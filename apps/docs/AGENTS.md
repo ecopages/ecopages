@@ -7,33 +7,32 @@
 - MDX modules resolve through `@ecopages/content-processor` (`ecopages:content/docs`).
 - Sidebar navigation is built in `src/lib/content-nav.ts` from processor `entries`.
 - Do not add layout or routing `export const config` in MDX files; the catch-all page owns routing and layout.
-- Shared MDX chrome like `CodeTabs` is registered on `DocsLayout` so its CSS/scripts load on every docs page. Entry-specific interactive demos still declare `export const config = { dependencies: { components: [...] } }` in MDX.
-- Each MDX document imports the interactive components it renders (`CodeTabs`, `RuiAlert`, `ApiField`, and so on).
-- Docs chrome uses `@ecopages/radiant-ui` (sidebar, toc, breadcrumb, tabs, alerts, buttons, cycle theme toggle).
-- Radiant and Lit custom-element hosts register scripts with `dependencies.scripts: [{ src: './…script.ts', ssr: true }]`. `docs-layout.script.ts` uses the same pattern so sidebar, triggers, and shell chrome SSR; guard `document` / navigation listeners with `isServer` from `@ecopages/radiant/is-server`. `base-layout.script.ts` stays browser-only (router, clipboard).
+- The site is built on `@ecopages/docs-kit`. `src/docs.config.ts` describes it once with `defineDocs()`: the header identity, the `docs` collection, its sections, and the `mermaid`, `markdownTwin` and `llmsTxt` features. The header, sidebar layout, breadcrumb, pagination, table of contents, theme toggle, code tabs, search palette and fenced-code copy button are the kit's; do not copy them into the site.
+- Each MDX document imports the interactive components it renders (`CodeTabs` from `@ecopages/docs-kit/code-tabs`, `RuiAlert`, `ApiField`, and so on). Extraction recognises `CodeTabs` by that import, so import it from the kit, never through a site re-export.
+- `src/layouts/` wraps the kit's `BaseLayout` and `DocsLayout`: `docs-layout.tsx` holds `DocsLayout` (docs nav, Copy for LLM) and `DevLayout` (developer nav, `sidebarId="dev-sidebar"`), and `site-header.tsx` the version chip and the search palette both put in the header. `site.script.ts` is browser-only (router, code copy, `<docs-search>`); `site-elements.script.ts` and `docs-elements.script.ts` are `ssr: true` and import the kit's elements. Radiant and Lit hosts of the site's own register scripts the same way; guard `document` listeners with `isServer` from `@ecopages/radiant/is-server`.
 - Prose styles must exclude `.unstyled` / `.unstyled *` so alerts, code tabs, and other chrome are not restyled by `.prose`.
 - Prose `<table>` elements scroll horizontally in CSS (`display: block`, `max-width: 100%`, `overflow-x: auto`). Do not wrap them in MDX or rehype markup.
 
 ## Recipes
 
 - `src/content/docs/recipes/` is the Recipes section. Each recipe is one page plus a fixture app under `examples/recipes/<name>/` (see its README); CI typechecks it and builds it with `pnpm run smoke:recipes`.
-- Recipe code on a page comes from the fixture. Leave the body of fences with `file="<path from the repo root>"` and optional `region="<name>"` empty. The HTML and Markdown routes both expand these fences through `src/lib/docs/snippet-include.ts`.
-- `src/lib/docs/mdx-plugin-options.ts` builds the MDX plugins with `createDocsMdxPlugins()` (heading ids, Pierre highlighting, Mermaid, snippet includes). `src/lib/docs/remark-mermaid.ts` is a copy of the Diagrams recipe's `examples/recipes/diagrams/src/lib/remark-mermaid.ts`; keep the two in step. `src/styles/components/diagram.css` is the docs theme mapping.
+- Recipe code on a page comes from the fixture. Leave the body of fences with `file="<path from the repo root>"` and optional `region="<name>"` empty. `remarkSnippetInclude` (`src/lib/docs/snippet-include.ts`) fills them, and a `CodeTabs` tab that names a `file` (and optional `region`) instead of `code`, from the repository root.
+- `src/lib/docs/content-remark-plugins.ts` is the site's content plugin list: `eco.config.ts` passes it to `docsMdx(docs, { remarkPlugins })`, and the Markdown twin and search index route files pass it too, so all three read the same snippets. The kit's MDX preset adds heading ids, Pierre highlighting and Mermaid. `src/styles/components/diagram.css` is the docs theme mapping for the diagrams.
 - The brand palette in `src/styles/theme.css` overrides Radiant's raw tokens (`--background`, `--surface*`, `--primary`, `--secondary`, `--border`) in `:root`, as `light-dark()` pairs where dark mode differs. Do not override `--color-*` aliases: Radiant UI components read the raw tokens, and an alias override leaves two palettes on screen.
 
 ## Developer area
 
 - `src/content/dev/<slug>.mdx` is the `dev` collection, served at `/dev/<slug>` by `src/pages/dev/[slug].tsx`; `index.mdx` is the overview served at `/dev` by `src/pages/dev/index.tsx`. It documents the framework's internals for maintainers. The `section` frontmatter value (`overview`, `build`, `rendering`, `development`, `hmr`, `packages`; see `DEV_SECTION_ORDER` in `src/content/dev.ts`) places a page in the sidebar and `order` sorts it. `sources:` is metadata, not checked in CI. Never link the area from the footer or site-wide navigation; only the "Under the hood" notes at the end of three public pages link in.
 - The area is hidden: the docs sidebar, pagination and `llms.txt` read only the `docs` collection, every page sets `robots: DEV_ROBOTS` (`noindex`, which also drops it from `sitemap.xml`), and the only links in are the "Under the hood" notes at the end of three public pages (Deployment, Custom Integration, HMR).
-- `DevLayout` (`src/layouts/docs-layout/`) is the docs shell with the developer sidebar (`src/lib/dev-nav.ts`) under its own persist id.
+- `DevLayout` (`src/layouts/docs-layout.tsx`) is the kit's `DocsLayout` with the developer sidebar and breadcrumb (`src/lib/dev-nav.ts`) under its own `sidebarId`. The header search covers the area too: `src/pages/search-index.json.file.ts` adds the `dev` collection to the index with `searchIndexFile()`'s `collections`, each record's section prefixed `Developers:`.
 - Frontmatter requires `title`, `description`, `section` and `sources`: the repository paths the page describes, a directory ending in `/`. Keep them accurate: when the code a page lists changes, update the page. Diagrams are `mermaid` code fences.
 
 ## Configuration
 
 - Register `contentProcessorPlugin()` from `@ecopages/content-processor/plugin` in `eco.config.ts`.
-- Docs layout chrome lives under `src/layouts/docs-layout/`; navigation helpers in `src/lib/content-nav.ts`; MDX config in `src/lib/docs/`.
-- Fenced MDX code blocks are highlighted at build time by `rehypePierreCode` (`src/lib/docs/rehype-pierre-code.ts`) with `@pierre/highlights`, a WebAssembly highlighter that runs in Node (the repo engines are 24.22 or later) and ships nothing to the browser. Each fence becomes `figure[data-rehype-pretty-code-figure] > pre > code > span[data-line]` plus a sibling copy button whose `data-rehype-pretty-copy` holds the exact source and whose two inline SVG icons come from `copy-icons.ts`, the one module `CodeTabs` also reads. `data-copy-state` (`copied` or `error`) is set by one delegated click handler in `src/layouts/base-layout/code-copy.ts`, which also writes the polite live region; `copy-button.css` draws it and respects `prefers-reduced-motion`. The colors use the `--shiki-light` / `--shiki-dark` custom properties, so `vendor/shiki.css` is unchanged in kind. `showLineNumbers` in a fence's meta draws a gutter. Unknown languages and fences without one fall back to `text`.
-- `CodeTabs` highlights every tab on the server in `src/lib/docs/code-highlighter.ts`, with the same Pierre themes as fences (`pierre-highlight.ts`); the browser only renders the HTML. A tab takes `code` plus an optional `lang` (inferred from the label, then shell for install commands, else `tsx`). MDX strips up to two columns of indentation from each continuation line of a template literal, so indented code goes in a file under `src/snippets/` and a tab names it with `file` (relative to the docs app root).
+- `eco.config.ts` registers `docs.collections` plus the `dev` collection, and `docsMdx()` as the Integration's MDX options. Navigation helpers live in `src/lib/content-nav.ts` and `src/lib/dev-nav.ts`.
+- Fenced code highlighting, the copy button and `CodeTabs` are the kit's ([Docs kit](/dev/docs-kit)). MDX strips up to two columns of indentation from each continuation line of a template literal, so indented `CodeTabs` code goes in a file under `src/snippets/` and the tab names it with `file`, a path from the repository root.
+- `src/styles/tailwind.css` imports the kit's stylesheets after radiant-ui's; `src/styles/components/site-header.css` restyles the kit's header to the site's (solid bar, larger wordmark, no text links in the docs shell).
 
 ## Styling
 
@@ -46,12 +45,12 @@
 
 ## Page metadata
 
-- Frontmatter requires `title` and `description`. The catch-all page sets `url` (`/docs/${entry.slug}`) for canonical and Open Graph tags.
-- HTML docs pages advertise their Markdown twin at the page pathname plus `.md`. The Markdown Endpoint lists its outputs with `paths`. Set `llms: false` to omit the twin, alternate link and index entry.
-- Route files serve `llms.txt` and `skill.txt` and emit them during `ecopages build`. Absolute index links use `configuredSiteOrigin()`, which `eco.config.ts` also sets as `baseUrl`.
-- Sitemap is opt-in in core; this app enables it (`extraUrls`: `/llms.txt`, `/skill.txt`; `exclude`: `/404`, `/500`). `/sitemap.xml` is not served by `ecopages dev`.
+- Frontmatter requires `title` and `description`. Each Page's `metadata` passes `url`, `origin: appConfig.baseUrl` and, on docs and developer pages, its `breadcrumbs`, which `src/includes/seo.tsx` turns into canonical, Open Graph and BreadcrumbList JSON-LD.
+- The kit's `markdownTwinFile()` serves each docs page as Markdown at its pathname plus `.md`, read through Extraction; the page advertises it as `rel="alternate"`. Set `llms: false` to omit the twin, alternate link and `llms.txt` entry, and `search: false` to leave a page out of the search index.
+- `llms.txt` is the kit's `llmsTxtFile()`, with `src/content/llms-preamble.md` under its summary and the Agent skill as an extra section; `skill.txt` is the site's own route. `eco.config.ts` sets `baseUrl` from `configuredSiteOrigin()`, and absolute links use it.
+- Sitemap is opt-in in core; this app enables it (`extraUrls`: `docs.sitemap.extraUrls` and `/skill.txt`; `exclude`: `/404`, `/500`). `/sitemap.xml` is not served by `ecopages dev`.
 
 ## Routing
 
 - The catch-all page parses slug segments, finds the entry with `entries.find` on the joined slug, then lazy-loads MDX via `getComponent(entry.slug)`.
-- Forward entry-specific deps with `mergePageDependencies({ components: [CopyForLlm] }, await getEntryDependencies(props.entry.slug))`. MDX components are called as `Content({})`.
+- Forward entry-specific deps with `getEntryDependencies(slug)`; the layout's components are discovered from its imports. MDX components are called as `Content({})`.

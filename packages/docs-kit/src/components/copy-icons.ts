@@ -26,3 +26,12 @@ export const COPY_ICON_SHAPES = {
 	],
 	check: [{ tag: 'path', attributes: { d: 'M5 12.5l4.5 4.5L19 7.5', pathLength: '1' } }],
 } as const;
+
+/** One element of an icon: its tag and attributes. */
+export type CopyIconShape = { readonly tag: string; readonly attributes: Readonly<Record<string, string>> };
+
+/** The link icon a heading anchor shows before its copy, in place of `COPY_ICON_SHAPES.copy`. */
+export const LINK_ICON_SHAPES = [
+	{ tag: 'path', attributes: { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' } },
+	{ tag: 'path', attributes: { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' } },
+] as const satisfies readonly CopyIconShape[];

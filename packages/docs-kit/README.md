@@ -1,6 +1,6 @@
 # @ecopages/docs-kit
 
-The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, search that needs no server, and the docs shell (the header, the sidebar layout, the colour-scheme toggle, code tabs and the search palette). The `docs-starter` template is built on it.
+The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, search that needs no server, and the docs shell (the header, the sidebar layout, the colour-scheme toggle, code tabs and the search palette). The `docs-starter` template and the Ecopages docs site are built on it.
 
 ## Installation
 
@@ -104,6 +104,19 @@ The browser searches it with `<docs-search>`, which wraps a `RuiCommandPalette` 
 <DocsLayout docs={docs} nav={docsNav} search={<DocsSearchPalette docs={docs} recentStorageKey="my-docs:search" />}>
 ```
 
+A site with a second collection, such as a developer area at `/dev` with a sidebar of its own, adds its pages to the same index with `collections`. The kit does not own those pages' URLs or sections, so the site gives each page's Site Path and the section its results show:
+
+```ts
+export default searchIndexFile(docs, entries, {
+	collections: [
+		{
+			name: 'dev',
+			pages: devEntries.map((entry) => ({ entry, path: `/dev/${entry.slug}`, section: 'Developers' })),
+		},
+	],
+});
+```
+
 Import `@ecopages/radiant-ui/command-palette` from an SSR script and `@ecopages/docs-kit/search/docs-search` from a Browser Script without SSR. A server answers searches from the same file with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`.
 
 Pages build their links with `docs.urls`. `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, and `llmsTxt()` return Site Paths such as `/docs/guides/intro`, which do not depend on where the site is served. A link writes `href(path)`, which adds the app's `basePath`, and an absolute URL, such as one in `llms.txt`, is `absolute(path, appConfig.baseUrl)`. `searchIndex()` is the URL `<docs-search>` fetches, under the `basePath`, and the index's records link under it too. Call `href()`, `absolute()` and `searchIndex()` while a Page renders, not at the top level of a module.
@@ -137,11 +150,12 @@ export const DocsLayout = eco.layout<JsxRenderable, LayoutProps<JsxRenderable> &
 ```ts
 // src/layouts/site.script.ts
 import { createRouter } from '@ecopages/browser-router/client';
-import { registerCodeCopy } from '@ecopages/docs-kit/components';
+import { registerCodeCopy, registerHeadingAnchors } from '@ecopages/docs-kit/components';
 import '@ecopages/docs-kit/search/docs-search';
 
 createRouter();
 registerCodeCopy();
+registerHeadingAnchors();
 ```
 
 ```ts
@@ -152,7 +166,13 @@ import '@ecopages/docs-kit/elements/theme-toggle';
 import '@ecopages/radiant-ui/command-palette';
 ```
 
-`BaseLayout` is the same for pages outside the docs, without the sidebar; its script needs `code-tabs` and `theme-toggle` only. Both layouts take the slots `header`, `logo`, `search` and `banner`; `DocsLayout` also takes `sidebarFooter`, `pageActions` and `afterArticle`, and a `sidebarId` for a second collection with its own sidebar.
+`BaseLayout` is the same for pages outside the docs, without the sidebar; its script needs `code-tabs` and `theme-toggle` only. Both layouts take the slots `header`, `logo`, `afterBrand` (after the home link, such as a version badge), `search` and `banner`; `DocsLayout` also takes `sidebarFooter`, `pageActions` and `afterArticle`, `crumbs` to replace the breadcrumb trail it builds from `nav`, such as one that starts with a home crumb (`buildDocsCrumbs(nav, path, { home })`), and a `sidebarId` for a second collection with its own sidebar:
+
+```tsx
+<KitDocsLayout docs={docs} nav={devNav} sidebarId="dev-sidebar" crumbs={devCrumbs(currentPath)} currentPath={currentPath}>
+```
+
+The header marks its text links `docs-site-header__link` and its icon links `docs-site-header__social`, so a site's stylesheet can restyle or hide one kind.
 
 The Html shell applies the saved colour scheme before first paint:
 
@@ -181,40 +201,42 @@ And the site's stylesheet imports the kit's styles after radiant-ui's:
 @import '@ecopages/docs-kit/css/theme-toggle.css';
 @import '@ecopages/docs-kit/css/docs-layout.css';
 @import '@ecopages/docs-kit/css/code-tabs.css';
+@import '@ecopages/docs-kit/css/heading-anchor.css';
 ```
 
 `CodeTabs` from `@ecopages/docs-kit/code-tabs` renders tabs of code that the server highlights, in a Page or an MDX file; the Markdown twin writes each tab as a fenced block with no rule of the site's.
 
 ## Features
 
-All features are off unless set. A feature that is off adds no plugin, sitemap URL or twin URL.
+All features are off unless set, except `headingAnchors`, which is on unless `false`. A feature that is off adds no plugin, sitemap URL or twin URL.
 
-| Feature        | Adds                                                                                                                                                                                                            |
-| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `markdownTwin` | `/docs/<section>/<slug>.md` for every page without `llms: false`, served by `markdownTwinFile()`. With the feature off its route lists no path.                                                                 |
-| `llmsTxt`      | `/llms.txt`, served by `llmsTxtFile()`, linking each page's twin or HTML page, and `/llms.txt` in the sitemap. `llmsTxtFile()` fails when the feature is off, since its route file then contradicts the config. |
-| `mermaid`      | A remark plugin that renders ` ```mermaid ` blocks to SVG with Pele at build. The SVG is inserted with `unsafeHtml` from `@ecopages/jsx`, so it needs the Ecopages JSX Integration, and the site styles it.     |
+| Feature          | Adds                                                                                                                                                                                                                                                                                                                  |
+| :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `markdownTwin`   | `/docs/<section>/<slug>.md` for every page without `llms: false`, served by `markdownTwinFile()`. With the feature off its route lists no path.                                                                                                                                                                       |
+| `llmsTxt`        | `/llms.txt`, served by `llmsTxtFile()`, linking each page's twin or HTML page, and `/llms.txt` in the sitemap. `llmsTxtFile()` fails when the feature is off, since its route file then contradicts the config.                                                                                                       |
+| `mermaid`        | A remark plugin that renders ` ```mermaid ` blocks to SVG with Pele at build. The SVG is inserted with `unsafeHtml` from `@ecopages/jsx`, so it needs the Ecopages JSX Integration, and the site styles it.                                                                                                           |
+| `headingAnchors` | A link icon after each section heading with an id, shown on hover and keyboard focus and always on touch screens (`css/heading-anchor.css`). `registerHeadingAnchors()` makes a click copy the heading's URL, base path included, and set the address bar's hash; without it the icon is a plain link to the heading. |
 
 ## Package exports
 
 Start-safe entries load no build tooling, so Pages and a production start may import them. Build-only entries load the MDX tooling. Compiled entries are start-safe too: JavaScript the kit compiles from its JSX into `lib/` when it is installed and before it is published, which Node loads as is.
 
-| Import                                  | Loads                                                                                                                                                                                             |
-| :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@ecopages/docs-kit/config`             | Start-safe. `defineDocs()`, its option types, `DOCS_ROOT` and the component rules such as `codeTabsToMarkdown`.                                                                                   |
-| `@ecopages/docs-kit/highlight`          | Start-safe. `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()`, `inferCodeLang()`, for components that highlight code at render.                                         |
-| `@ecopages/docs-kit/components`         | Start-safe. `registerCodeCopy()` for a Browser Script, `buildDocsCrumbs()` and `breadcrumbListJsonLd()` for the breadcrumb and its JSON-LD, `findAdjacentNavItems()` for previous and next links. |
-| `@ecopages/docs-kit/layouts`            | Compiled. `BaseLayout`, `DocsLayout`, `SiteHeader`, `DocsBreadcrumb`, `DocsPagination`, `ThemeToggle`, `DocsSearchPalette` and `DOCS_COLOR_SCHEME_BOOT_SCRIPT`.                                   |
-| `@ecopages/docs-kit/code-tabs`          | Compiled. `CodeTabs`, highlighted on the server.                                                                                                                                                  |
-| `@ecopages/docs-kit/elements/*`         | Compiled custom elements for a Browser Script: `theme-toggle`, `code-tabs`, and `docs-layout`, which registers the radiant-ui elements of the docs layout.                                        |
-| `@ecopages/docs-kit/search`             | Start-safe. The Search record, hit and provider types, `searchHitHref()` and `toPaletteItems()`.                                                                                                  |
-| `@ecopages/docs-kit/search/minisearch`  | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                                                               |
-| `@ecopages/docs-kit/search/docs-search` | Browser only. `<docs-search>`, defined on import.                                                                                                                                                 |
-| `@ecopages/docs-kit/mdx`                | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                                                          |
-| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()` and `searchIndexFile()`, for Generated Files.                                                                                                   |
-| `@ecopages/docs-kit/extract`            | Build-only. `extractDoc()`.                                                                                                                                                                       |
-| `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                                                           |
-| `@ecopages/docs-kit/css/*.css`          | Styles for the site's stylesheet: `copy-button`, `base-layout`, `site-header`, `theme-toggle`, `docs-layout` and `code-tabs`.                                                                     |
+| Import                                  | Loads                                                                                                                                                                                                                            |
+| :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@ecopages/docs-kit/config`             | Start-safe. `defineDocs()`, its option types, `DOCS_ROOT` and the component rules such as `codeTabsToMarkdown`.                                                                                                                  |
+| `@ecopages/docs-kit/highlight`          | Start-safe. `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()`, `inferCodeLang()`, for components that highlight code at render.                                                                        |
+| `@ecopages/docs-kit/components`         | Start-safe. `registerCodeCopy()` and `registerHeadingAnchors()` for a Browser Script, `buildDocsCrumbs()` and `breadcrumbListJsonLd()` for the breadcrumb and its JSON-LD, `findAdjacentNavItems()` for previous and next links. |
+| `@ecopages/docs-kit/layouts`            | Compiled. `BaseLayout`, `DocsLayout`, `SiteHeader`, `DocsBreadcrumb`, `DocsPagination`, `ThemeToggle`, `DocsSearchPalette` and `DOCS_COLOR_SCHEME_BOOT_SCRIPT`.                                                                  |
+| `@ecopages/docs-kit/code-tabs`          | Compiled. `CodeTabs`, highlighted on the server.                                                                                                                                                                                 |
+| `@ecopages/docs-kit/elements/*`         | Compiled custom elements for a Browser Script: `theme-toggle`, `code-tabs`, and `docs-layout`, which registers the radiant-ui elements of the docs layout.                                                                       |
+| `@ecopages/docs-kit/search`             | Start-safe. The Search record, hit and provider types, `searchHitHref()` and `toPaletteItems()`.                                                                                                                                 |
+| `@ecopages/docs-kit/search/minisearch`  | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                                                                                              |
+| `@ecopages/docs-kit/search/docs-search` | Browser only. `<docs-search>`, defined on import.                                                                                                                                                                                |
+| `@ecopages/docs-kit/mdx`                | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                                                                                         |
+| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()` and `searchIndexFile()`, for Generated Files.                                                                                                                                  |
+| `@ecopages/docs-kit/extract`            | Build-only. `extractDoc()`.                                                                                                                                                                                                      |
+| `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                                                                                          |
+| `@ecopages/docs-kit/css/*.css`          | Styles for the site's stylesheet: `copy-button`, `base-layout`, `site-header`, `theme-toggle`, `docs-layout`, `code-tabs` and `heading-anchor`.                                                                                  |
 
 ## Extraction
 

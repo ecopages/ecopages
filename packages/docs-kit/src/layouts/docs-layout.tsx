@@ -14,13 +14,13 @@ import {
 	RuiSidebarTrigger,
 } from '@ecopages/radiant-ui/sidebar';
 import { RuiToc } from '@ecopages/radiant-ui/toc';
-import { buildDocsCrumbs, type DocsNav } from '@ecopages/docs-kit/components';
+import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
 import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsShellSlots } from './base-layout.tsx';
 import { DocsBody } from './docs-body.tsx';
 import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
 import { DocsPagination } from './docs-pagination.tsx';
-import { SiteHeader } from './site-header.tsx';
+import { SiteActions, SiteHeader } from './site-header.tsx';
 
 const ECO_NAVIGATION_EVENTS = 'eco:page-load,eco:after-swap';
 
@@ -30,6 +30,14 @@ export type DocsLayoutProps = DocsShellSlots & {
 	nav: DocsNav;
 	/** The Site Path of the current page, as `docs.urls.page()` gives it; an error page has none. */
 	currentPath?: string;
+	/**
+	 * The breadcrumb trail above the article, `buildDocsCrumbs(nav, currentPath)` when left out.
+	 *
+	 * @remarks
+	 * A site passes its own to add a home crumb with `buildDocsCrumbs()`'s `home` option, or to give a second
+	 * collection a trail of its own; the head's JSON-LD should list the same trail.
+	 */
+	crumbs?: readonly DocsCrumb[];
 	/**
 	 * The id the sidebar persists by across client navigation.
 	 *
@@ -111,9 +119,11 @@ export function DocsLayout({
 	docs,
 	nav,
 	currentPath,
+	crumbs = buildDocsCrumbs(nav, currentPath),
 	sidebarId = 'docs-sidebar',
 	header,
 	logo,
+	afterBrand,
 	search,
 	banner,
 	sidebarFooter,
@@ -121,8 +131,6 @@ export function DocsLayout({
 	afterArticle,
 	children,
 }: DocsLayoutProps): JsxRenderable {
-	const crumbs = buildDocsCrumbs(nav, currentPath);
-
 	return (
 		<DocsBody banner={banner}>
 			<RuiSidebarProvider
@@ -133,6 +141,7 @@ export function DocsLayout({
 						<SiteHeader
 							docs={docs}
 							logo={logo}
+							afterBrand={afterBrand}
 							search={search}
 							start={<DocsSidebarTriggers sidebarId={sidebarId} />}
 						/>
@@ -154,7 +163,12 @@ export function DocsLayout({
 						<RuiSidebarContent aria-label="Documentation navigation">
 							<DocsSidebarNav docs={docs} nav={nav} />
 						</RuiSidebarContent>
-						{sidebarFooter ? <RuiSidebarFooter>{sidebarFooter}</RuiSidebarFooter> : null}
+						<RuiSidebarFooter class={sidebarFooter ? undefined : 'docs-layout__footer--drawer'}>
+							{sidebarFooter}
+							<div class="docs-layout__drawer-actions">
+								<SiteActions docs={docs} persistId={`${sidebarId}-theme-toggle`} />
+							</div>
+						</RuiSidebarFooter>
 					</RuiSidebar>
 				}
 			>

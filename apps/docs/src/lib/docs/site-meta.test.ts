@@ -1,33 +1,22 @@
 import { expect, test } from 'vitest';
 import {
 	DEFAULT_OG_IMAGE_PATH,
-	ECOPAGES_GITHUB,
-	SITE_NAME,
 	absoluteImageUrl,
-	absoluteUrl,
 	docsPageHeadLinks,
 	homepageSoftwareApplicationJsonLd,
-	normalizeSiteOrigin,
 	ogTypeForPathname,
 } from './site-meta';
+import { ECOPAGES_GITHUB, SITE_NAME } from '@/site';
 
-const origin = 'https://ecopages.app';
-
-test('absoluteUrl normalizes origin and pathname', () => {
-	expect(absoluteUrl('/', origin)).toBe('https://ecopages.app/');
-	expect(absoluteUrl('/docs/core/pages', origin)).toBe('https://ecopages.app/docs/core/pages');
-	expect(absoluteUrl('docs/core/pages', `${origin}/`)).toBe('https://ecopages.app/docs/core/pages');
-	expect(absoluteUrl('/docs/core/pages')).toMatch(/\/docs\/core\/pages$/);
-	expect(normalizeSiteOrigin(`${origin}/`)).toBe(origin);
-});
+const origin = 'http://localhost:3000';
 
 test('absoluteImageUrl strips public/ and falls back to the default OG path', () => {
-	expect(absoluteImageUrl(undefined, origin)).toBe(`https://ecopages.app${DEFAULT_OG_IMAGE_PATH}`);
+	expect(absoluteImageUrl(undefined, origin)).toBe(`http://localhost:3000${DEFAULT_OG_IMAGE_PATH}`);
 	expect(absoluteImageUrl('public/assets/images/default-og.png', origin)).toBe(
-		`https://ecopages.app${DEFAULT_OG_IMAGE_PATH}`,
+		`http://localhost:3000${DEFAULT_OG_IMAGE_PATH}`,
 	);
 	expect(absoluteImageUrl('/assets/images/default-og.png', origin)).toBe(
-		`https://ecopages.app${DEFAULT_OG_IMAGE_PATH}`,
+		`http://localhost:3000${DEFAULT_OG_IMAGE_PATH}`,
 	);
 	expect(absoluteImageUrl('https://your-domain.com/og-image.png', origin)).toBe(
 		'https://your-domain.com/og-image.png',
@@ -45,18 +34,20 @@ test('homepageSoftwareApplicationJsonLd names GitHub as sameAs', () => {
 	const jsonLd = homepageSoftwareApplicationJsonLd('A static site generator.', origin);
 	expect(jsonLd['@type']).toBe('SoftwareApplication');
 	expect(jsonLd.name).toBe(SITE_NAME);
-	expect(jsonLd.url).toBe('https://ecopages.app/');
+	expect(jsonLd.url).toBe('http://localhost:3000/');
 	expect(jsonLd.sameAs).toEqual([ECOPAGES_GITHUB]);
 });
 
-test('docsPageHeadLinks emits canonical and markdown alternate URLs', () => {
-	expect(docsPageHeadLinks(undefined, origin)).toEqual({ canonical: null, markdownAlternate: null });
-	expect(docsPageHeadLinks('/', origin)).toEqual({
-		canonical: 'https://ecopages.app/',
+test('docsPageHeadLinks emits the canonical URL and, for a page with a twin, its absolute Markdown alternate', () => {
+	expect(docsPageHeadLinks(undefined, null, origin)).toEqual({ canonical: null, markdownAlternate: null });
+	expect(docsPageHeadLinks('/', null, origin)).toEqual({
+		canonical: 'http://localhost:3000/',
 		markdownAlternate: null,
 	});
-	expect(docsPageHeadLinks('/docs/getting-started/nested/introduction', origin)).toEqual({
-		canonical: 'https://ecopages.app/docs/getting-started/nested/introduction',
-		markdownAlternate: 'https://ecopages.app/docs/getting-started/nested/introduction.md',
+	expect(
+		docsPageHeadLinks('/docs/getting-started/introduction', '/docs/getting-started/introduction.md', origin),
+	).toEqual({
+		canonical: 'http://localhost:3000/docs/getting-started/introduction',
+		markdownAlternate: 'http://localhost:3000/docs/getting-started/introduction.md',
 	});
 });

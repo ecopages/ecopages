@@ -1,65 +1,35 @@
-import type { JsxRenderable } from '@ecopages/jsx';
 import { entries } from 'ecopages:content/docs';
-import {
-	compareDocsEntries,
-	DOCS_ROOT,
-	DOCS_SECTION_CONFIG,
-	DOCS_SECTION_ORDER,
-	type DocsSectionId,
-} from '@/content/docs';
-
-export type DocsNavItem = {
-	title: string;
-	href: string;
-	section: string;
-	slug: string;
-};
-
-export type DocsNavSection = {
-	id: string;
-	title: string;
-	icon: JsxRenderable;
-	items: DocsNavItem[];
-};
-
-export type DocsNav = {
-	rootDir: string;
-	sections: DocsNavSection[];
-};
+import { buildDocsCrumbs, type DocsCrumb, type DocsNav, type DocsNavItem } from '@ecopages/docs-kit/components';
+import { docs } from '@/docs.config';
+import { compareDocsEntries, DOCS_SECTION_CONFIG, DOCS_SECTION_ORDER, type DocsContentEntry } from '@/content/docs';
 
 const itemsBySection = new Map<string, DocsNavItem[]>();
 
-for (const entry of [...entries].sort(compareDocsEntries)) {
+for (const entry of [...entries].sort((a, b) => compareDocsEntries(a as DocsContentEntry, b as DocsContentEntry))) {
 	const sectionId = entry.segments[0]!;
-	const pageSlug = entry.segments[entry.segments.length - 1]!;
-	const items = itemsBySection.get(sectionId) ?? [];
-
-	items.push({
-		title: entry.title,
-		href: `${DOCS_ROOT}/${sectionId}/${pageSlug}`,
-		section: sectionId,
-		slug: pageSlug,
-	});
-	itemsBySection.set(sectionId, items);
+	itemsBySection.set(sectionId, [
+		...(itemsBySection.get(sectionId) ?? []),
+		{ title: entry.title, href: docs.urls.page(entry) },
+	]);
 }
 
+/** The docs sidebar, in section order; each `href` is a Site Path. */
 export const docsNav: DocsNav = {
-	rootDir: DOCS_ROOT,
 	sections: DOCS_SECTION_ORDER.flatMap((sectionId) => {
 		const items = itemsBySection.get(sectionId);
 		if (!items || items.length === 0) {
 			return [];
 		}
 
-		const config = DOCS_SECTION_CONFIG[sectionId as DocsSectionId];
-
-		return [
-			{
-				id: sectionId,
-				title: config.title,
-				icon: config.icon,
-				items,
-			},
-		];
+		const { title, icon } = DOCS_SECTION_CONFIG[sectionId];
+		return [{ id: sectionId, title, icon, items }];
 	}),
 };
+
+/** The crumb every breadcrumb trail of the site starts with. */
+export const HOME_CRUMB: DocsCrumb = { label: 'Home', href: '/' };
+
+/** The breadcrumb trail of the docs page at `currentPath`: Home, Docs, the section and the page. */
+export function docsCrumbs(currentPath: string | undefined): DocsCrumb[] {
+	return buildDocsCrumbs(docsNav, currentPath, { home: HOME_CRUMB });
+}

@@ -10,7 +10,7 @@ import {
 } from '@ecopages/radiant-ui/feed';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { BaseLayout } from '@/layouts/base-layout';
-import { CodeTabs } from '@/components/code-tabs';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 import { componentExampleCode, configExampleCode, pageExampleCode } from '@/homepage/examples';
 
 const HomeFeedArticle = ({
@@ -134,11 +134,12 @@ export default eco.page<{}, JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./index.css'],
 	},
-	metadata: () => ({
+	metadata: ({ appConfig }) => ({
 		title: 'Ecopages',
 		description:
 			'Pick an Integration, author Pages that render HTML, and add a server only when a Page needs more than static HTML.',
 		url: '/',
+		origin: appConfig.baseUrl,
 	}),
 	render: () => (
 		<div class="home-layout not-prose">

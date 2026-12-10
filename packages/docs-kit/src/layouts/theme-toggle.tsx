@@ -7,7 +7,11 @@ import {
 import { COLOR_SCHEME_PREFERENCES } from '@ecopages/radiant-ui/helpers';
 import type { DocsThemeToggleProps } from '../elements/theme-toggle.ts';
 
-export type ThemeToggleProps = DocsThemeToggleProps & { label?: string };
+export type ThemeToggleProps = DocsThemeToggleProps & {
+	label?: string;
+	/** The `data-eco-persist` id that keeps the toggle across client navigation; unique per toggle on a page. */
+	persistId?: string;
+};
 
 /**
  * The header's colour-scheme toggle, which keeps its state across client navigation.
@@ -22,11 +26,12 @@ export function ThemeToggle({
 	variant = 'ghost',
 	size = 'sm',
 	disabled,
+	persistId = 'docs-theme-toggle',
 	...props
 }: ThemeToggleProps): JsxRenderable {
 	return (
 		<docs-theme-toggle
-			data-eco-persist="docs-theme-toggle"
+			data-eco-persist={persistId}
 			{...props}
 			value={value}
 			label={label}

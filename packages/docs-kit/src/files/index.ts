@@ -10,7 +10,7 @@ import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
 import { renderLlmsTxt } from './llms-txt.ts';
-import { toSearchRecords } from './search-records.ts';
+import { docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
 
 /** Reads `features.llmsTxt.preambleFile`, relative to the app `srcDir`. */
 async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string): Promise<string> {
@@ -74,31 +74,70 @@ export function markdownTwinFile(
 }
 
 /**
+ * Another content collection the search index covers, such as a `/dev` area with a sidebar of its own.
+ *
+ * @remarks
+ * Its pages are the site's, outside `docs.urls` and `docs.sections`, so the site gives each page's Site Path and the
+ * section its records show. Extraction reads each page through the content processor under `name`, with the same
+ * component rules and content plugins as the docs pages.
+ */
+export type SearchIndexCollection = {
+	/** The content collection's name, `ecopages:content/<name>`. */
+	name: string;
+	/** The collection's pages; one with `search: false` is left out. */
+	pages: readonly { entry: DocsEntry; path: string; section: string }[];
+};
+
+/**
  * The search index, for `src/pages/search-index.json.file.ts`: `export default searchIndexFile(docs, entries)`.
  *
  * @remarks
  * It holds the Search records of every page without `search: false`, read through Extraction, so each section links
  * to the heading id its page renders; whether a page has a Markdown twin or is listed in `llms.txt` does not matter.
- * `provider` writes the index, MiniSearch by default; the site's `DocsSearch` loads it with the same provider.
- * `remarkPlugins` are the site's content plugins, the list it gives `docsMdx()`, as for `markdownTwinFile()`. The route
- * file's path must be the one `docs.urls.searchIndex()` gives.
+ * A docs page's section is the sidebar title of its first slug segment, or the segment itself when the site does not
+ * declare it, as in `llms.txt`. `collections` adds the pages of other collections, whose record ids start with the
+ * collection's name and `:`, so they never clash with a docs page's. `provider` writes the index, MiniSearch by
+ * default; the site's `DocsSearch` loads it with the same provider. `remarkPlugins` are the site's content plugins,
+ * the list it gives `docsMdx()`, as for `markdownTwinFile()`. The route file's path must be the one
+ * `docs.urls.searchIndex()` gives. Record URLs are built when `content` runs, since `docs.urls.href()` reads the
+ * app's `basePath` then.
  */
 export function searchIndexFile(
 	docs: Docs,
 	entries: readonly DocsEntry[],
-	options: { remarkPlugins?: PluggableList; provider?: SearchProvider } = {},
+	options: {
+		remarkPlugins?: PluggableList;
+		provider?: SearchProvider;
+		collections?: readonly SearchIndexCollection[];
+	} = {},
 ): GeneratedFile {
-	const searchable = entries.filter((entry) => entry.search !== false);
 	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	const provider = options.provider ?? miniSearchProvider;
+	const sources: { name: string; pages: { entry: DocsEntry; page: () => SearchPage }[] }[] = [
+		{
+			name: docs.collectionName,
+			pages: entries.map((entry) => ({ entry, page: () => docsSearchPage(docs, entry) })),
+		},
+		...(options.collections ?? []).map(({ name, pages }) => ({
+			name,
+			pages: pages.map(({ entry, path, section }) => ({
+				entry,
+				page: () => ({ key: `${name}:${entry.slug}`, url: docs.urls.href(path), section }),
+			})),
+		})),
+	];
 	return eco.file({
 		content: async ({ appConfig }) => {
-			const pages = await Promise.all(
-				searchable.map(async (entry) =>
-					toSearchRecords(docs, entry, await extractEntry(docs, entry, appConfig, remarkPlugins)),
+			const records = await Promise.all(
+				sources.flatMap(({ name, pages }) =>
+					pages
+						.filter(({ entry }) => entry.search !== false)
+						.map(async ({ entry, page }) =>
+							searchRecordsOf(page(), await extractEntry(docs, entry, appConfig, remarkPlugins, name)),
+						),
 				),
 			);
-			return provider.write(pages.flat());
+			return provider.write(records.flat());
 		},
 	});
 }

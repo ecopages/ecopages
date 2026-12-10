@@ -105,6 +105,7 @@
 		"./css/code-tabs.css": "./src/css/code-tabs.css",
 		"./css/copy-button.css": "./src/css/copy-button.css",
 		"./css/docs-layout.css": "./src/css/docs-layout.css",
+		"./css/heading-anchor.css": "./src/css/heading-anchor.css",
 		"./css/site-header.css": "./src/css/site-header.css",
 		"./css/theme-toggle.css": "./src/css/theme-toggle.css"
 	},

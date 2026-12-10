@@ -13,9 +13,6 @@ import {
 } from './docs/section-icons';
 import type { JsxRenderable } from '@ecopages/jsx';
 
-/** Public URL prefix for docs pages. */
-export const DOCS_ROOT = '/docs';
-
 export const DOCS_SECTION_ORDER = [
 	'getting-started',
 	'core',
@@ -55,6 +52,7 @@ export const docsFrontmatterSchema = z.object({
 	description: z.string(),
 	order: z.coerce.number().optional(),
 	llms: z.boolean().optional(),
+	search: z.boolean().optional(),
 });
 
 export type DocsFrontmatter = z.infer<typeof docsFrontmatterSchema>;

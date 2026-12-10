@@ -5,6 +5,7 @@ import { toString } from 'mdast-util-to-string';
 import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
+import { rehypeHeadingAnchors } from '../mdx/rehype-heading-anchors.ts';
 import { rehypeHeadingIds } from '../mdx/rehype-heading-ids.ts';
 import { codeTabsToMarkdown, type ComponentRules } from './component-rules.ts';
 import { extractDoc, type ExtractDocInput } from './extract-doc.ts';
@@ -204,6 +205,24 @@ Aside text.
 			[...compiled.matchAll(/<_components\.h[23] id="([^"]+)"/gu)].map((match) => match[1]),
 		);
 		expect(compiled).not.toContain('id="inside-jsx"');
+	});
+
+	it('is unaffected by heading anchors: same ids as the anchored page, and no anchor text', async () => {
+		const compiled = String(
+			await compile(source, {
+				remarkPlugins,
+				rehypePlugins: [rehypeHeadingIds, rehypeHeadingAnchors],
+				jsx: true,
+			}),
+		);
+		const { sections, markdown } = await extract(source);
+
+		expect(compiled).toContain('docs-heading-anchor');
+		expect(sections.filter((section) => section.id !== '').map((section) => section.id)).toEqual(
+			[...compiled.matchAll(/<_components\.h[23] id="([^"]+)"/gu)].map((match) => match[1]),
+		);
+		expect(JSON.stringify(sections)).not.toContain('Link to section');
+		expect(markdown).not.toContain('Link to section');
 	});
 
 	it('keeps an explicit id, and numbers a later duplicate after it', async () => {

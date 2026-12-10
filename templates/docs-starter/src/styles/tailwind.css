@@ -11,6 +11,7 @@
 @import '@ecopages/docs-kit/css/theme-toggle.css';
 @import '@ecopages/docs-kit/css/docs-layout.css';
 @import '@ecopages/docs-kit/css/code-tabs.css';
+@import '@ecopages/docs-kit/css/heading-anchor.css';
 @import 'ecopages/css/view-transitions.css';
 
 html {

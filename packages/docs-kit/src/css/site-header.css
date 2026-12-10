@@ -64,20 +64,43 @@
 }
 
 .docs-site-header__title {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+/**
+ * The search trigger sits at the end of the header, before the links, and keeps its width; the title gives way
+ * first, then the shortcut hint on narrow screens.
+ */
 .docs-site-header__search {
 	display: flex;
-	min-width: 0;
-	flex: 1;
-	justify-content: center;
+	flex: 1 0 auto;
+	justify-content: flex-end;
+
+	@media (width < 40rem) {
+		.rui-command-palette__shortcut {
+			display: none;
+		}
+	}
 }
 
 .docs-site-header__nav {
 	display: flex;
 	align-items: center;
 	gap: 0.25rem;
+}
+
+.docs-site-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+/** Narrow screens keep the header to the brand and search; a docs page's drawer shows the social links and toggle. */
+.docs-site-header__actions {
+	@media (width < 48rem) {
+		display: none;
+	}
 }

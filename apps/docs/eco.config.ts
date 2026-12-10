@@ -6,23 +6,24 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-nesting';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
+import { docsMdx } from '@ecopages/docs-kit/mdx';
 import { compareDevEntries, devFrontmatterSchema, DEV_ROOT } from './src/content/dev';
-import { compareDocsEntries, docsFrontmatterSchema, DOCS_ROOT } from './src/content/docs';
-import { docsMdxPluginOptions } from './src/lib/docs/mdx-plugin-options';
-import { configuredSiteOrigin, DOCS_SITEMAP_EXTRA_URLS } from './src/lib/docs/site-meta';
+import { docs } from './src/docs.config';
+import { docsContentRemarkPlugins } from './src/lib/docs/content-remark-plugins';
+import { configuredSiteOrigin } from './src/lib/docs/site-meta';
 
 export default defineConfig({
 	rootDir: import.meta.dirname,
 	baseUrl: configuredSiteOrigin(),
 	sitemap: {
 		enabled: true,
-		extraUrls: [...DOCS_SITEMAP_EXTRA_URLS],
+		extraUrls: [...docs.sitemap.extraUrls, '/skill.txt'],
 		exclude: ['/404', '/500'],
 	},
 	integrations: [
 		ecopagesJsxPlugin({
 			extensions: ['.tsx', '.kita.tsx'],
-			mdx: docsMdxPluginOptions,
+			mdx: docsMdx(docs, { remarkPlugins: docsContentRemarkPlugins }),
 		}),
 	],
 	defaultMetadata: {
@@ -36,13 +37,7 @@ export default defineConfig({
 		contentProcessorPlugin({
 			options: {
 				collections: {
-					docs: {
-						contentDir: 'content/docs',
-						schema: docsFrontmatterSchema,
-						orderBy: compareDocsEntries,
-						entryType: './src/content/docs#DocsFrontmatter',
-						routePrefix: DOCS_ROOT,
-					},
+					...docs.collections,
 					dev: {
 						contentDir: 'content/dev',
 						schema: devFrontmatterSchema,

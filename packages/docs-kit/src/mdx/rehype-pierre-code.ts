@@ -1,6 +1,7 @@
 import type { Element, ElementContent, Root, RootContent } from 'hast';
 import type { Plugin } from 'unified';
-import { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES } from '../components/copy-icons.ts';
+import { COPY_ICON_SHAPES } from '../components/copy-icons.ts';
+import { copyIconHast } from './copy-icons-hast.ts';
 import { highlightCode, tokenStyle } from './pierre-highlight.ts';
 
 const LANGUAGE_CLASS = /^language-(.+)$/;
@@ -28,29 +29,9 @@ function codeOf(pre: Element): Element | undefined {
 	return only?.tagName === 'code' ? only : undefined;
 }
 
-const CAMEL_CASE_ATTRIBUTE: Record<string, string> = {
-	'stroke-width': 'strokeWidth',
-	'stroke-linecap': 'strokeLinecap',
-	'stroke-linejoin': 'strokeLinejoin',
-};
-
-function svgElement(tagName: string, properties: Element['properties'], children: Element[] = []): Element {
-	return { type: 'element', tagName, properties, children };
-}
-
-function hastProperties(attributes: Record<string, string>): Element['properties'] {
-	return Object.fromEntries(
-		Object.entries(attributes).map(([name, value]) => [CAMEL_CASE_ATTRIBUTE[name] ?? name, value]),
-	);
-}
-
 function copyIcons(): Element[] {
 	return (Object.keys(COPY_ICON_SHAPES) as (keyof typeof COPY_ICON_SHAPES)[]).map((kind) =>
-		svgElement(
-			'svg',
-			{ ...hastProperties(COPY_ICON_ATTRIBUTES), 'data-copy-icon': kind },
-			COPY_ICON_SHAPES[kind].map((shape) => svgElement(shape.tag, hastProperties(shape.attributes))),
-		),
+		copyIconHast(kind, COPY_ICON_SHAPES[kind]),
 	);
 }
 

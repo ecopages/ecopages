@@ -1,6 +1,5 @@
-import { eco } from '@ecopages/core';
+import { llmsTxtFile } from '@ecopages/docs-kit/files';
 import { entries } from 'ecopages:content/docs';
-import { renderLlmsIndex } from '@/lib/docs/llms-index';
-import { configuredSiteOrigin } from '@/lib/docs/site-meta';
+import { docs } from '@/docs.config';
 
-export default eco.file({ content: () => renderLlmsIndex(entries, configuredSiteOrigin()) });
+export default llmsTxtFile(docs, entries);

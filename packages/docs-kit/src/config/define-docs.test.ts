@@ -81,6 +81,7 @@ describe('defineDocs options', () => {
 		[{ ...base, feature: {} }, 'options.feature is not an option'],
 		[{ ...base, features: { mermiad: true } }, 'features.mermiad is not an option'],
 		[{ ...base, features: { markdownTwin: 'yes' } }, 'features.markdownTwin must be a boolean'],
+		[{ ...base, features: { headingAnchors: 'off' } }, 'features.headingAnchors must be a boolean'],
 		[{ ...base, features: { llmsTxt: {} } }, 'features.llmsTxt.title must be a non-empty string'],
 		[{ ...base, site: { title: 'E', origin: 'https://docs.example.test' } }, 'site.origin is not an option'],
 		[{ ...base, site: {} }, 'site.title must be a non-empty string'],

@@ -18,7 +18,7 @@
 		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/image-processor": "workspace:*",
-		"@ecopages/jsx": "^0.15.0",
+		"@ecopages/jsx": "^0.15.2",
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.0",

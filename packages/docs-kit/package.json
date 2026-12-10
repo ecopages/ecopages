@@ -81,6 +81,10 @@
 			"types": "./lib/layouts/index.d.ts",
 			"default": "./lib/layouts/index.js"
 		},
+		"./page": {
+			"types": "./lib/page/index.d.ts",
+			"default": "./lib/page/index.js"
+		},
 		"./code-tabs": {
 			"types": "./lib/code-tabs/index.d.ts",
 			"default": "./lib/code-tabs/index.js"

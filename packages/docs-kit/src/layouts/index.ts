@@ -28,3 +28,4 @@ export {
 	type DocsShellSlotRenderers,
 	type DocsSlot,
 } from './docs-layouts.tsx';
+export { DocsErrorView, type DocsErrorViewProps } from './docs-error-view.tsx';

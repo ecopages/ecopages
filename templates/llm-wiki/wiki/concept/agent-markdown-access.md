@@ -2,7 +2,7 @@
 title: Agent markdown access
 summary: reproducible markdown retrieval and search contract
 sources: []
-updated: 2026-09-13
+updated: 2026-12-10
 ---
 
 # Agent Markdown Access
@@ -30,7 +30,7 @@ Use the server API to search before fetching individual pages:
 curl -s 'http://localhost:3333/api/search?q=wiki&page=1&limit=10'
 ```
 
-Search matches every distinct query token as a whole token, ranks title matches above body matches, and limits a page to 50 results. It is intentionally a small in-memory search engine, not fuzzy or substring search.
+Search runs the docs kit's MiniSearch index, the one the browser palette loads: common words are ignored, any query word can match, a word matches its prefixes, a longer word survives a typo, and title matches rank above body matches. A page of results holds at most 50.
 
 ## Static-preview limitation
 

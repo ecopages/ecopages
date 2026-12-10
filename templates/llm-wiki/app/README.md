@@ -17,14 +17,14 @@ Framework skill packs live in the vault root at [`../.agents`](../.agents). See 
 
 ## Systems (`src/lib`)
 
-| System             | Role                                                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| **obsidian**       | Build-plugin watch/rebuild, and `pnpm sync:obsidian` which asks before copying into the vault                            |
-| **wiki**           | Vault load, ingest, catalog, graph lint, link rewrite, catch-all slugs ([README](./src/lib/wiki/README.md))              |
-| **md-response**    | Markdown negotiation (`Accept`, `.md` suffix, `/api/wiki/[...slug]`)                                                     |
-| **search**         | Token search engine, `/api/search` for agents, `search-index.json` for the browser                                       |
-| **remark-mermaid** | Build-time ` ```mermaid ` blocks to inline SVG with Pele; colours from `--pele-*` in `src/styles/components/diagram.css` |
-| **cx**             | `cx(...classes)` — join class names, skip falsy values                                                                   |
+| System             | Role                                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| **obsidian**       | Build-plugin watch/rebuild, and `pnpm sync:obsidian` which asks before copying into the vault                                   |
+| **wiki**           | Vault load, ingest, catalog, graph lint, link rewrite, catch-all slugs ([README](./src/lib/wiki/README.md))                     |
+| **md-response**    | Markdown negotiation (`Accept`, `.md` suffix, `/api/wiki/[...slug]`)                                                            |
+| **search**         | Wiki pages as Search records for the docs kit's MiniSearch index, `/api/search` for agents; `search-index.json` for the palette |
+| **remark-mermaid** | Build-time ` ```mermaid ` blocks to inline SVG with Pele; colours from `--pele-*` in `src/styles/components/diagram.css`        |
+| **cx**             | `cx(...classes)` — join class names, skip falsy values                                                                          |
 
 ## Commands
 

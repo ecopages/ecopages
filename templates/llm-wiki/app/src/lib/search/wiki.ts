@@ -1,30 +1,39 @@
-import path from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { categoryFromSlug, WIKI_ROOT } from '@/content/wiki';
+import { withBasePath } from '@ecopages/core';
+import { miniSearchProvider } from '@ecopages/docs-kit/search/minisearch';
+import type { SearchIndex, SearchRecord } from '@ecopages/docs-kit/search';
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { toString } from 'mdast-util-to-string';
+import { SKIP, visit } from 'unist-util-visit';
+import { categoryFromSlug, formatCategoryTitle, WIKI_ROOT } from '@/content/wiki';
 import { getWikiScanner, invalidateWikiCollectionCache, resolveWikiContentRoot } from '@/lib/wiki/collection';
-import { createSearchIndex, type SearchDocument, type SearchOptions } from './engine';
 
-export type WikiSearchDocument = SearchDocument & { category: string };
-
-export const WIKI_SEARCH_INDEX_FILENAME = 'search-index.json';
-
-type WikiSearchOptions = {
+export type WikiSearchOptions = {
+	page?: number;
+	limit?: number;
 	/** Absolute path to `src/content/wiki`. Defaults to `$cwd/src/content/wiki`. */
 	contentRoot?: string;
 };
 
-let activeContentRoot: string | undefined;
-let indexPromise: Promise<ReturnType<typeof createSearchIndex<WikiSearchDocument>>> | undefined;
-let documentsPromise: Promise<WikiSearchDocument[]> | undefined;
+export type WikiSearchResult = {
+	id: string;
+	title: string;
+	category: string;
+	url: string;
+	snippet: string;
+	score: number;
+};
 
-function resetCacheIfRootChanged(contentRoot: string): void {
-	if (activeContentRoot === contentRoot) {
-		return;
-	}
-	activeContentRoot = contentRoot;
-	indexPromise = undefined;
-	documentsPromise = undefined;
-}
+export type WikiSearchResponse = {
+	query: string;
+	page: number;
+	pageSize: number;
+	total: number;
+	totalPages: number;
+	results: WikiSearchResult[];
+};
+
+let activeContentRoot: string | undefined;
+let indexPromise: Promise<SearchIndex> | undefined;
 
 function stripFrontmatter(raw: string): string {
 	if (!raw.startsWith('---')) {
@@ -37,70 +46,83 @@ function stripFrontmatter(raw: string): string {
 	return raw.slice(end + 4).trim();
 }
 
-async function loadWikiDocuments(contentRoot: string): Promise<WikiSearchDocument[]> {
-	const scanner = getWikiScanner(contentRoot);
-	const manifest = await scanner.getManifest();
-	return Promise.all(
-		manifest.map(async (entry) => ({
-			id: entry.slug,
-			title: entry.title,
-			category: categoryFromSlug(entry.slug),
-			url: `${WIKI_ROOT}/${entry.slug}`,
-			content: stripFrontmatter(await scanner.getRawContent(entry.slug)),
-		})),
-	);
-}
-
-async function getWikiDocuments(contentRoot: string): Promise<WikiSearchDocument[]> {
-	resetCacheIfRootChanged(contentRoot);
-	if (!documentsPromise) {
-		documentsPromise = loadWikiDocuments(contentRoot);
-	}
-	return documentsPromise;
-}
-
-/** Clears cached documents/index so the next search or index write picks up wiki changes. */
-export function invalidateWikiSearchCache(): void {
-	indexPromise = undefined;
-	documentsPromise = undefined;
-	activeContentRoot = undefined;
-	invalidateWikiCollectionCache();
+/** The text blocks of a Markdown body, one per line, so the words of two blocks never run together. */
+function markdownText(markdown: string): string {
+	const blocks: string[] = [];
+	visit(fromMarkdown(markdown), (node) => {
+		if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'code' || node.type === 'tableCell') {
+			blocks.push(toString(node, { includeHtml: false }));
+			return SKIP;
+		}
+	});
+	return blocks.join('\n');
 }
 
 /**
- * Writes the wiki search corpus as JSON for static/preview clients.
+ * One Search record per wiki page, its summary and its body as plain text.
  *
  * @remarks
- * `pnpm preview` serves static files only — `/api/search` is unavailable there.
- * The SearchBox loads this file and runs {@link createSearchIndex} in the browser.
- * Pass every output directory in one call so the wiki is tokenized once.
+ * Wiki pages render their headings without ids, so a record links to its page, not to a section. `url` carries the
+ * app's base path, so call this while a request or a Generated File is handled.
  */
-export async function writeWikiSearchIndex(
-	directory: string | readonly string[],
-	options: WikiSearchOptions = {},
-): Promise<string[]> {
-	const directories = (Array.isArray(directory) ? directory : [directory]).filter(
-		(value): value is string => typeof value === 'string' && value.length > 0,
-	);
-	const contentRoot = resolveWikiContentRoot(options.contentRoot);
-	invalidateWikiSearchCache();
-	const documents = await getWikiDocuments(contentRoot);
-	const payload = `${JSON.stringify(documents)}\n`;
+export async function wikiSearchRecords(contentRoot = resolveWikiContentRoot()): Promise<SearchRecord[]> {
+	const scanner = getWikiScanner(contentRoot);
+	const manifest = await scanner.getManifest();
 	return Promise.all(
-		directories.map(async (dir) => {
-			await mkdir(dir, { recursive: true });
-			const filePath = path.join(dir, WIKI_SEARCH_INDEX_FILENAME);
-			await writeFile(filePath, payload, 'utf8');
-			return filePath;
+		manifest.map(async (entry) => {
+			const body = markdownText(stripFrontmatter(await scanner.getRawContent(entry.slug)));
+			return {
+				id: entry.slug,
+				url: withBasePath(`${WIKI_ROOT}/${entry.slug}`),
+				anchor: '',
+				page: entry.title,
+				heading: entry.title,
+				text: [entry.summary, body].filter(Boolean).join('\n\n'),
+				section: formatCategoryTitle(categoryFromSlug(entry.slug)),
+			};
 		}),
 	);
 }
 
-export function searchWiki(query: string, options?: SearchOptions & WikiSearchOptions) {
-	const contentRoot = resolveWikiContentRoot(options?.contentRoot);
-	resetCacheIfRootChanged(contentRoot);
-	if (!indexPromise) {
-		indexPromise = getWikiDocuments(contentRoot).then((documents) => createSearchIndex(documents));
+/**
+ * The search index of the wiki, as `src/pages/search-index.json.file.ts` serves it to the browser.
+ *
+ * @remarks
+ * `/api/search` loads this same content with the same provider, so a query ranks the same in the palette and for an
+ * agent.
+ */
+export async function writeWikiSearchIndex(contentRoot?: string): Promise<string> {
+	return miniSearchProvider.write(await wikiSearchRecords(contentRoot));
+}
+
+/** Clears the cached index so the next search picks up wiki changes. */
+export function invalidateWikiSearchCache(): void {
+	indexPromise = undefined;
+	activeContentRoot = undefined;
+	invalidateWikiCollectionCache();
+}
+
+/** Searches the wiki for `/api/search`, a page of results at a time, ranked as the browser palette ranks them. */
+export async function searchWiki(query: string, options: WikiSearchOptions = {}): Promise<WikiSearchResponse> {
+	const contentRoot = resolveWikiContentRoot(options.contentRoot);
+	if (activeContentRoot !== contentRoot) {
+		activeContentRoot = contentRoot;
+		indexPromise = undefined;
 	}
-	return indexPromise.then((index) => index.search(query, options));
+	indexPromise ??= writeWikiSearchIndex(contentRoot).then((content) => miniSearchProvider.load(content));
+	const hits = (await indexPromise).search(query);
+
+	const limit = options.limit ?? 10;
+	const total = hits.length;
+	const totalPages = Math.ceil(total / limit);
+	const page = total === 0 ? 1 : Math.min(Math.max(1, options.page ?? 1), totalPages);
+	const results = hits.slice((page - 1) * limit, page * limit).map((hit) => ({
+		id: hit.id,
+		title: hit.page,
+		category: hit.section,
+		url: hit.url,
+		snippet: hit.snippet,
+		score: hit.score,
+	}));
+	return { query, page, pageSize: limit, total, totalPages, results };
 }

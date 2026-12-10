@@ -1,7 +1,6 @@
 import { Processor } from '@ecopages/core/processor';
 import type { ProcessorWatchChanges, ProcessorWatchConfig } from '@ecopages/core/processor';
-import { join } from 'node:path';
-import { writeWikiSearchIndex } from '@/lib/search/wiki';
+import { invalidateWikiSearchCache } from '@/lib/search/wiki';
 import { ingestVault, resolveSourcesDir, resolveVaultDir } from '@/lib/wiki/ingest';
 
 /**
@@ -10,10 +9,10 @@ import { ingestVault, resolveSourcesDir, resolveVaultDir } from '@/lib/wiki/inge
  *
  * @remarks
  * Watches the wiki and sources directories (configured via `WIKI_DIR` and
- * `SOURCES_DIR` env vars). After ingest, writes the browser search index into
- * `publicDir` / `distDir` from one document pass. The content processor watches
- * the generated content directory; this processor only synchronizes it and
- * reloads browsers.
+ * `SOURCES_DIR` env vars). The content processor watches the generated content
+ * directory; this processor only synchronizes it, drops the cached `/api/search`
+ * index and reloads browsers. The browser index is the Generated File
+ * `src/pages/search-index.json.file.ts`, written from the synchronized pages.
  */
 export class ObsidianIngestProcessor extends Processor {
 	constructor() {
@@ -49,31 +48,15 @@ export class ObsidianIngestProcessor extends Processor {
 	 * Runs before the content processor's `setup()` scans the collections, because processors set up in the order
 	 * they are registered and `eco.config.ts` lists this one first. Core sets Processors up before it reads any
 	 * Page in `dev`, `build` and `preview`.
-	 *
-	 * @remarks
-	 * It also runs for `ecopages types`, which needs the generated pages but not the search index. Once the
-	 * setup context carries the run mode (`types`, `dev` or `build`), the index can be written for `dev` and
-	 * `build` only.
 	 */
 	async setup(): Promise<void> {
 		this.bindWatchPaths();
 		await ingestVault({ appRoot: this.getAppRoot() });
-		await this.writeSearchIndex();
-	}
-
-	private async writeSearchIndex(): Promise<void> {
-		const paths = this.context?.config.absolutePaths;
-		if (!paths?.publicDir) {
-			return;
-		}
-		const contentRoot = join(paths.srcDir, 'content/wiki');
-		const directories = paths.distDir ? [paths.publicDir, paths.distDir] : [paths.publicDir];
-		await writeWikiSearchIndex(directories, { contentRoot });
 	}
 
 	private async handleVaultEvent({ bridge }: ProcessorWatchChanges): Promise<void> {
 		await ingestVault({ appRoot: this.getAppRoot() });
-		await this.writeSearchIndex();
+		invalidateWikiSearchCache();
 		bridge.reload();
 	}
 }

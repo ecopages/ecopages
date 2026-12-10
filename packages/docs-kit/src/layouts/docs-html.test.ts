@@ -1,0 +1,111 @@
+import '@ecopages/radiant/server/install-ssr-runtime';
+import { renderToString } from '@ecopages/jsx/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineDocs } from '@ecopages/docs-kit/config';
+import { DocsHtml, DocsSeo, type DocsPageMetadata } from '@ecopages/docs-kit/layouts';
+
+const origin = 'http://localhost:3002';
+
+const docs = defineDocs({
+	site: {
+		title: 'Example',
+		description: 'An example product.',
+		favicon: { light: '/favicon/dark.svg', dark: '/favicon/light.svg' },
+		appleTouchIcon: '/favicon/apple-touch-icon.png',
+		manifest: '/favicon/site.webmanifest',
+		image: '/assets/og.png',
+	},
+	sections: { guides: { title: 'Guides' } },
+});
+
+const seo = (metadata: DocsPageMetadata) => renderToString(DocsSeo({ docs, metadata }));
+
+function jsonLdBlocks(html: string): { '@type': string; itemListElement?: { position: number; item: string }[] }[] {
+	return [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/gu)].map((match) =>
+		JSON.parse(match[1]!),
+	);
+}
+
+beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', origin));
+afterEach(() => vi.unstubAllEnvs());
+
+describe('DocsSeo', () => {
+	it('emits the canonical URL and the Markdown alternate of a docs page, on the app baseUrl', () => {
+		const html = seo({
+			title: 'Introduction | Example',
+			description: 'Getting started.',
+			url: '/docs/guides/intro',
+			markdownTwin: '/docs/guides/intro.md',
+			ogType: 'article',
+		});
+
+		expect(html).toContain(`<link rel="canonical" href="${origin}/docs/guides/intro"`);
+		expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/docs/guides/intro.md"`);
+		expect(html).toContain('<meta property="og:type" content="article"');
+	});
+
+	it('gives a page without a url no canonical link, and the site image as og:image', () => {
+		const html = seo({ title: 'Not found', description: 'Missing.' });
+
+		expect(html).not.toContain('rel="canonical"');
+		expect(html).not.toContain('type="text/markdown"');
+		expect(html).toContain(`<meta property="og:image" content="${origin}/assets/og.png"`);
+		expect(html).toContain('<meta property="og:type" content="website"');
+	});
+
+	it('prefers the page image, and keeps an absolute one', () => {
+		expect(seo({ title: 'T', description: 'D', image: 'https://cdn.test/a.png' })).toContain(
+			'<meta property="og:image" content="https://cdn.test/a.png"',
+		);
+	});
+
+	it('renders the favicons for each colour scheme, the touch icon and the manifest', () => {
+		const html = seo({ title: 'T', description: 'D' });
+
+		expect(html).toMatch(
+			/<link rel="icon" type="image\/svg\+xml" href="\/favicon\/dark.svg" media="\(prefers-color-scheme: light\)"/u,
+		);
+		expect(html).toMatch(
+			/<link rel="icon" type="image\/svg\+xml" href="\/favicon\/light.svg" media="\(prefers-color-scheme: dark\)"/u,
+		);
+		expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png"');
+		expect(html).toContain('<link rel="manifest" href="/favicon/site.webmanifest"');
+	});
+
+	it('lists the breadcrumb trail as a BreadcrumbList with absolute URLs, then the page JSON-LD', () => {
+		const html = seo({
+			title: 'Writing',
+			description: 'Writing pages.',
+			url: '/docs/guides/writing',
+			breadcrumbs: [
+				{ label: 'Docs', href: '/docs/guides/intro' },
+				{ label: 'Writing', href: '/docs/guides/writing' },
+			],
+			jsonLd: [{ '@context': 'https://schema.org', '@type': 'SoftwareApplication' }],
+		});
+		const blocks = jsonLdBlocks(html);
+
+		expect(blocks.map((block) => block['@type'])).toEqual(['BreadcrumbList', 'SoftwareApplication']);
+		expect(blocks[0]!.itemListElement?.map(({ position, item }) => [position, item])).toEqual([
+			[1, `${origin}/docs/guides/intro`],
+			[2, `${origin}/docs/guides/writing`],
+		]);
+	});
+});
+
+describe('DocsHtml', () => {
+	it('renders the document in the language given, with the head before the page', () => {
+		const html = renderToString(
+			DocsHtml({
+				docs,
+				metadata: { title: 'Home', description: 'D' },
+				language: 'fr',
+				pageProps: {},
+				children: 'Page',
+			}),
+		);
+
+		expect(html).toMatch(/^<html lang="fr"><head><meta charset="UTF-8">/u);
+		expect(html).toMatch(/<title>Home<\/title>[\s\S]*<\/head>Page<\/html>$/u);
+	});
+});

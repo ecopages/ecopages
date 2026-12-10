@@ -18,7 +18,7 @@ test.describe('Docs sidebar navigation', () => {
 		});
 		await gotoAndWait(page, '/');
 
-		const toggle = page.locator('docs-theme-toggle');
+		const toggle = page.locator('.docs-site-header docs-theme-toggle');
 		await expect(toggle).toBeVisible();
 		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
 		const backgroundBeforeNavigation = await page.evaluate(
@@ -78,11 +78,11 @@ test.describe('Docs sidebar navigation', () => {
 
 		const sameToggle = await page.evaluate(() => {
 			const initialToggle = (window as Window & { initialThemeToggle?: Element }).initialThemeToggle;
-			return initialToggle === document.querySelector('docs-theme-toggle');
+			return initialToggle === document.querySelector('.docs-site-header docs-theme-toggle');
 		});
 		expect(sameToggle).toBe(true);
 		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
-		await expect(page.locator('docs-theme-toggle')).toHaveAttribute('value', 'dark');
+		await expect(page.locator('.docs-site-header docs-theme-toggle')).toHaveAttribute('value', 'dark');
 		const backgroundAfterNavigation = await page.evaluate(
 			() => getComputedStyle(document.documentElement).backgroundColor,
 		);

@@ -235,6 +235,8 @@ import '@ecopages/radiant-ui/command-palette';
 
 Both layouts take slots: `header` replaces the header, `logo` the brand, `afterBrand` follows the brand, such as a version badge, `search` sits at the end of the header, before the links, and takes `DocsSearchPalette` (see [Search](#search)), and `banner` is a strip above the header. `DocsLayout` also takes `sidebarFooter`, `pageActions` beside the breadcrumb, such as a Copy for LLM button, and `afterArticle`. Its breadcrumb follows `nav`; pass `crumbs` to show another trail, such as `buildDocsCrumbs(nav, currentPath, { home: { label: 'Home', href: '/' } })`. A second collection with its own sidebar passes its own `nav`, a different `sidebarId` and, when its pages have no sections, its own `crumbs`.
 
+On screens narrower than 48rem, where the docs sidebar becomes a drawer, `DocsLayout` moves the social links and the theme toggle from the header to the bottom of the drawer. `BaseLayout` has no drawer and keeps them in the header. A custom header renders `SiteActions` to show the same group.
+
 In a Page or an MDX file, `CodeTabs` from `@ecopages/docs-kit/code-tabs` shows tabs of code highlighted on the server, each with a Copy button:
 
 ```mdx

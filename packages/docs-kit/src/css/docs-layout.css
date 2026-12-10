@@ -125,3 +125,17 @@
 	font-weight: 500;
 	color: var(--color-on-background);
 }
+
+/** The drawer repeats the header's social links and toggle, which the header hides below 48rem. */
+.docs-layout__drawer-actions {
+	@media (width >= 48rem) {
+		display: none;
+	}
+}
+
+/** A footer that holds only the drawer's actions has nothing to show on a wide screen. */
+.docs-layout__footer--drawer {
+	@media (width >= 48rem) {
+		display: none;
+	}
+}

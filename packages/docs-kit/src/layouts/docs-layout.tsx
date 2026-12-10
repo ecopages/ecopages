@@ -20,7 +20,7 @@ import type { DocsShellSlots } from './base-layout.tsx';
 import { DocsBody } from './docs-body.tsx';
 import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
 import { DocsPagination } from './docs-pagination.tsx';
-import { SiteHeader } from './site-header.tsx';
+import { SiteActions, SiteHeader } from './site-header.tsx';
 
 const ECO_NAVIGATION_EVENTS = 'eco:page-load,eco:after-swap';
 
@@ -144,6 +144,7 @@ export function DocsLayout({
 							afterBrand={afterBrand}
 							search={search}
 							start={<DocsSidebarTriggers sidebarId={sidebarId} />}
+							actionsInDrawer
 						/>
 					)
 				}
@@ -163,7 +164,12 @@ export function DocsLayout({
 						<RuiSidebarContent aria-label="Documentation navigation">
 							<DocsSidebarNav docs={docs} nav={nav} />
 						</RuiSidebarContent>
-						{sidebarFooter ? <RuiSidebarFooter>{sidebarFooter}</RuiSidebarFooter> : null}
+						<RuiSidebarFooter class={sidebarFooter ? undefined : 'docs-layout__footer--drawer'}>
+							{sidebarFooter}
+							<div class="docs-layout__drawer-actions">
+								<SiteActions docs={docs} persistId={`${sidebarId}-theme-toggle`} />
+							</div>
+						</RuiSidebarFooter>
 					</RuiSidebar>
 				}
 			>

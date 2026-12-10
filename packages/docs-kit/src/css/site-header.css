@@ -91,3 +91,16 @@
 	align-items: center;
 	gap: 0.25rem;
 }
+
+.docs-site-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+/** On a docs page the mobile drawer repeats the social links and the toggle, so the header drops them there. */
+.docs-site-header__actions--wide {
+	@media (width < 48rem) {
+		display: none;
+	}
+}

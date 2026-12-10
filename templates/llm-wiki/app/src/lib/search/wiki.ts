@@ -32,8 +32,8 @@ export type WikiSearchResponse = {
 	results: WikiSearchResult[];
 };
 
-let activeContentRoot: string | undefined;
-let indexPromise: Promise<SearchIndex> | undefined;
+/** The loaded index of one content root; `/api/search` reloads it when the root changes or the wiki is invalidated. */
+let cached: { contentRoot: string; index: Promise<SearchIndex> } | undefined;
 
 function stripFrontmatter(raw: string): string {
 	if (!raw.startsWith('---')) {
@@ -65,7 +65,7 @@ function markdownText(markdown: string): string {
  * Wiki pages render their headings without ids, so a record links to its page, not to a section. `url` carries the
  * app's base path, so call this while a request or a Generated File is handled.
  */
-export async function wikiSearchRecords(contentRoot = resolveWikiContentRoot()): Promise<SearchRecord[]> {
+async function wikiSearchRecords(contentRoot = resolveWikiContentRoot()): Promise<SearchRecord[]> {
 	const scanner = getWikiScanner(contentRoot);
 	const manifest = await scanner.getManifest();
 	return Promise.all(
@@ -97,20 +97,30 @@ export async function writeWikiSearchIndex(contentRoot?: string): Promise<string
 
 /** Clears the cached index so the next search picks up wiki changes. */
 export function invalidateWikiSearchCache(): void {
-	indexPromise = undefined;
-	activeContentRoot = undefined;
+	cached = undefined;
 	invalidateWikiCollectionCache();
+}
+
+/**
+ * @remarks
+ * A failed load is not kept, so the next search reads the wiki again, as after a vault edit lands mid-ingest.
+ */
+function loadWikiSearchIndex(contentRoot: string): Promise<SearchIndex> {
+	if (cached?.contentRoot === contentRoot) return cached.index;
+	const entry = {
+		contentRoot,
+		index: writeWikiSearchIndex(contentRoot).then((content) => miniSearchProvider.load(content)),
+	};
+	cached = entry;
+	entry.index.catch(() => {
+		if (cached === entry) cached = undefined;
+	});
+	return entry.index;
 }
 
 /** Searches the wiki for `/api/search`, a page of results at a time, ranked as the browser palette ranks them. */
 export async function searchWiki(query: string, options: WikiSearchOptions = {}): Promise<WikiSearchResponse> {
-	const contentRoot = resolveWikiContentRoot(options.contentRoot);
-	if (activeContentRoot !== contentRoot) {
-		activeContentRoot = contentRoot;
-		indexPromise = undefined;
-	}
-	indexPromise ??= writeWikiSearchIndex(contentRoot).then((content) => miniSearchProvider.load(content));
-	const hits = (await indexPromise).search(query);
+	const hits = (await loadWikiSearchIndex(resolveWikiContentRoot(options.contentRoot))).search(query);
 
 	const limit = options.limit ?? 10;
 	const total = hits.length;

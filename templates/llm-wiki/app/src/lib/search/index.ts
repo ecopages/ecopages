@@ -3,7 +3,6 @@ export { SearchIcon, type SearchIconProps } from './search-icon';
 export {
 	invalidateWikiSearchCache,
 	searchWiki,
-	wikiSearchRecords,
 	writeWikiSearchIndex,
 	type WikiSearchOptions,
 	type WikiSearchResponse,

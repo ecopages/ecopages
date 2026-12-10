@@ -80,6 +80,27 @@ describe('ecopages-jsx-mdx', () => {
 		expect(result?.contents).toContain('components: () => [Child]');
 	});
 
+	it('names the attributes of Markdown elements as HTML does, as @ecopages/jsx renders them', async () => {
+		const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-jsx-mdx-test-')));
+		tempDirs.push(tempDir);
+		const filePath = path.join(tempDir, 'post.mdx');
+		writeFileSync(filePath, '```ts\nconst x = 1;\n```\n');
+
+		const plugin = createMdxLoaderPlugin({
+			compilerOptions: resolveMdxCompilerOptions({}),
+			extensions: ['.mdx'],
+			projectRoot: tempDir,
+			requestPipelineMetrics: createRequestPipelineMetricsState(),
+		});
+		const { builder, getOnLoadCallback } = createBuilderHarness();
+		plugin.setup(builder);
+
+		const result = await getOnLoadCallback()({ path: filePath });
+
+		expect(result?.contents).toContain('class: "language-ts"');
+		expect(result?.contents).not.toContain('className');
+	});
+
 	it('reuses loader-attributed config by reference', () => {
 		const identity = { id: 'post', file: '/tmp/post.mdx', integration: 'ecopages-jsx' };
 		const config = { identity, dependencies: { stylesheets: ['./post.css'] } };

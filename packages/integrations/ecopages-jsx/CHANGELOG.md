@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.3
+
+### Patch Changes
+
+- [#1433](https://github.com/ecopages/ecopages/pull/1433) [`23c9069`](https://github.com/ecopages/ecopages/commit/23c9069545ddd0d0974d93928b50df63b661d759) Thanks [@andeeplus](https://github.com/andeeplus)! - Compile MDX with HTML attribute names, so a class or an SVG attribute such as `stroke-width` that Markdown or a rehype plugin adds reaches the rendered page instead of being dropped or written as `strokeWidth`.
+- Updated dependencies []:
+    - @ecopages/core@0.11.3
+    - @ecopages/file-system@0.11.3
+    - @ecopages/mdx@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes

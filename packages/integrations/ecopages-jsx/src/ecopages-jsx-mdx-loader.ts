@@ -14,12 +14,19 @@ export type ResolvedMdxCompileOptions = CompileOptions & { jsxImportSource: '@ec
 
 export { appendMdxExtensions };
 
+/**
+ * @remarks
+ * `elementAttributeNameCase: 'html'` names the attributes of the elements Markdown and rehype plugins produce as HTML
+ * does (`class`, `stroke-width`), which is what `@ecopages/jsx` renders; with MDX's React default a `className` was
+ * dropped and a `strokeWidth` was written as is.
+ */
 export const resolveMdxCompilerOptions = (mdxOptions: EcopagesJsxMdxOptions): ResolvedMdxCompileOptions =>
 	resolveMdxCompilerOptionsCore(mdxOptions, {
 		jsxImportSource: '@ecopages/jsx',
 		defaults: {
 			format: 'detect',
 			outputFormat: 'program',
+			elementAttributeNameCase: 'html',
 		},
 	}) as ResolvedMdxCompileOptions;
 

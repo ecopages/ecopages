@@ -79,4 +79,24 @@ describe('toSearchRecords', () => {
 
 		expect(records.map((record) => record.anchor)).toEqual(['setup']);
 	});
+
+	it('keeps a top record for a page with no text, so its title still finds it', () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides/api', segments: ['guides', 'api'], title: 'API' },
+			extracted({ slug: 'guides/api', title: 'API' }),
+		);
+
+		expect(records).toEqual([
+			{
+				id: 'guides/api',
+				url: '/docs/guides/api',
+				anchor: '',
+				page: 'API',
+				heading: 'API',
+				text: '',
+				section: 'Guides',
+			},
+		]);
+	});
 });

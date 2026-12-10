@@ -39,7 +39,7 @@ export const docs = defineDocs({
 });
 ```
 
-`llms` must be in the schema for a page to opt out with `llms: false`. `preambleFile` is a Markdown file relative to `srcDir`, the text `llms.txt` puts under its summary; it is read on every generation, so a dev edit shows on the next request.
+`llms` must be in the schema for a page to opt out with `llms: false`, and `search` for `search: false`. `preambleFile` is a Markdown file relative to `srcDir`, the text `llms.txt` puts under its summary; it is read on every generation, so a dev edit shows on the next request.
 
 Wire it into the app config. `docsMdx()` comes from the build-only `@ecopages/docs-kit/mdx`:
 

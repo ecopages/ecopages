@@ -50,7 +50,7 @@ async function fetchIndex(url: string): Promise<string> {
  * module from a browser script only: it defines the element on load.
  */
 export class DocsSearch extends HTMLElement {
-	/** Loads the provider that wrote the index. Defaults to MiniSearch, imported on the first search. */
+	/** Loads the provider that wrote the index, on the palette's first search. Defaults to MiniSearch. */
 	loadProvider: () => Promise<SearchProvider> = async () => (await import('./minisearch.ts')).miniSearchProvider;
 
 	private index: Promise<SearchIndex> | null = null;

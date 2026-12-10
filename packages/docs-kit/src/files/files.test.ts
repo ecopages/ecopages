@@ -3,11 +3,12 @@ import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
 import { path } from '@ecopages/file-system/path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
+import type { SearchProvider, SearchRecord } from '../search/types.ts';
 import { llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
 
 const base = {
@@ -206,5 +207,17 @@ describe('searchIndexFile', () => {
 		expect(pages).toContain('/docs/guides/hidden');
 		expect(pages).toContain('/docs/extras/faq');
 		expect(pages).not.toContain('/docs/guides/unlisted');
+	});
+
+	it('serves what the given Search provider writes from the records of the searchable pages', async () => {
+		const write = vi.fn((records: readonly SearchRecord[]) => `${records.length} records`);
+		const provider: SearchProvider = { name: 'counting', write, load: () => ({ search: () => [] }) };
+
+		const content = await searchIndexFile(docs, searchEntries, { provider }).content({ params: {}, appConfig });
+
+		const urls = new Set(write.mock.calls[0]![0].map((record) => record.url));
+		expect(content).toBe(`${write.mock.calls[0]![0].length} records`);
+		expect(urls).toContain('/docs/guides/intro');
+		expect(urls).not.toContain('/docs/guides/unlisted');
 	});
 });

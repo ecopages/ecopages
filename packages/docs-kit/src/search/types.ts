@@ -3,7 +3,8 @@
  *
  * @remarks
  * A docs site builds its records from Extraction (`searchIndexFile()` in `@ecopages/docs-kit/files`), so `anchor` is
- * the id the rendered heading has. A site without heading ids writes one record per page, with `anchor` `''`.
+ * the id the rendered heading has. A site that writes its records without Extraction, and renders no heading ids,
+ * writes one record per page, with `anchor` `''`.
  */
 export type SearchRecord = {
 	/** Unique in the index: the page slug, then `#` and the anchor for a heading section. */
@@ -40,7 +41,7 @@ export type SearchIndex = {
  *
  * @remarks
  * `write` runs at build, in the Generated File that serves the index. `load` runs where the index is searched: in the
- * browser, in `DocsSearch`, which imports the provider on the palette's first search, and on a server that answers
+ * browser, in `DocsSearch`, which loads the index on the palette's first search, and on a server that answers
  * search requests from the same index. Both use the same options, so a query ranks the same everywhere.
  */
 export type SearchProvider = {

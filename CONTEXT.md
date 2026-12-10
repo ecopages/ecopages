@@ -175,7 +175,7 @@ Reading an MDX page into Markdown and sections without rendering it: imports dro
 _Avoid_: Scraping, MDX to Markdown conversion
 
 **Search record**:
-One heading section of a page as a search index stores it: `{ id, url, anchor, page, heading, text, section }`, where `anchor` is the id of the rendered heading, or `''` for the top of the page. A **Docs kit** site builds its records through **Extraction**; a page with `search: false` has none, whatever its `llms` says.
+One heading section of a page as a search index stores it: `{ id, url, anchor, page, heading, text, section }`, where `anchor` is the id of the rendered heading, or `''` for the top of the page. A **Docs kit** site builds its records through **Extraction**; a page with `search: false` has none, whatever its `llms` says. A site without Extraction or heading ids, such as the llm-wiki template, writes one record per page.
 _Avoid_: Search document, chunk
 
 **Search provider**:

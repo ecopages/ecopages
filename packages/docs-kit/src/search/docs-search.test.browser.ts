@@ -60,7 +60,15 @@ function select(href: string): void {
 		);
 }
 
+let unregisterRouter: (() => void) | undefined;
+
+function registerRouter(navigate: () => Promise<boolean>): void {
+	unregisterRouter = getEcoNavigationRuntime().register({ owner: 'browser-router', navigate });
+}
+
 afterEach(() => {
+	unregisterRouter?.();
+	unregisterRouter = undefined;
 	document.body.innerHTML = '';
 	history.replaceState(null, '', '/');
 });
@@ -108,7 +116,7 @@ describe('<docs-search>', () => {
 		stubIndex();
 		await mount();
 		const navigate = vi.fn(async () => true);
-		const unregister = getEcoNavigationRuntime().register({ owner: 'browser-router', navigate });
+		registerRouter(navigate);
 
 		select('/docs/reference/deployment#static-hosts');
 
@@ -118,19 +126,17 @@ describe('<docs-search>', () => {
 				direction: 'forward',
 			}),
 		);
-		unregister();
 	});
 
 	it('scrolls to a heading of the current page through its fragment, without asking the router', async () => {
 		stubIndex();
 		await mount();
 		const navigate = vi.fn(async () => true);
-		const unregister = getEcoNavigationRuntime().register({ owner: 'browser-router', navigate });
+		registerRouter(navigate);
 
 		select(`${location.pathname}#static-hosts`);
 
 		expect(location.hash).toBe('#static-hosts');
 		expect(navigate).not.toHaveBeenCalled();
-		unregister();
 	});
 });

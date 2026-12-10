@@ -1,5 +1,6 @@
 import type { DocsUrls } from '../config/urls.ts';
 import type { DocsEntry, DocsSections, LlmsTxtLink, LlmsTxtOptions } from '../config/options.ts';
+import { sectionTitle } from './section-title.ts';
 
 /**
  * Renders `llms.txt`: the title, summary and preamble, then every page that does not set `llms: false`, grouped by
@@ -33,9 +34,7 @@ export function renderLlmsTxt(
 
 	for (const [section, pages] of pagesInSidebarOrder(entries, sections)) {
 		const links = pages.map((page) => ({ title: page.title, path: urls.markdownTwin(page) ?? urls.page(page) }));
-		lines.push(
-			...linkList(origin, Object.hasOwn(sections, section) ? sections[section]!.title : section, links, urls),
-		);
+		lines.push(...linkList(origin, sectionTitle(sections, section), links, urls));
 	}
 	for (const extra of options.extraSections ?? []) lines.push(...linkList(origin, extra.title, extra.links, urls));
 

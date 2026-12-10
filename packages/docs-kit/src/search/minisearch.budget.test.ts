@@ -10,7 +10,7 @@ import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
 import { miniSearchProvider } from './minisearch.ts';
 import type { SearchRecord } from './types.ts';
 
-/** The Ecopages docs, 60 pages: the representative corpus the budgets are set on. */
+/** The Ecopages docs: the representative corpus the budgets are set on. */
 const CORPUS = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../../apps/docs/src/content/docs');
 
 /**

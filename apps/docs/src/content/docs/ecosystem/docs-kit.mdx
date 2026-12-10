@@ -138,6 +138,8 @@ import { docs } from '@/docs.config';
 
 Import `@ecopages/radiant-ui/command-palette` from the layout's SSR script, so the trigger is in the server HTML, and `@ecopages/docs-kit/search/docs-search` from a Browser Script without SSR: the element is defined on load and only exists in the browser. The index is fetched on the first search. Results are grouped by page; set `attr:group-by="section"` to group them by sidebar section. Choosing a result opens it through the client router when the page has one, and scrolls to the heading when it is on the current page. `data-eco-persist` keeps the palette and its loaded index across browser-router swaps, and `recentStorageKey` keeps recent results under a key of your site's own.
 
+The route's path must be the one `docs.urls.searchIndex()` returns. A site without search leaves out the route and the `<docs-search>` markup. Another engine plugs in as a Search provider, `{ name, write, load }`: pass it as `searchIndexFile(docs, entries, { provider })` and set the `loadProvider` property of `<docs-search>` to load it.
+
 A server can answer searches from the same index: load the file's content with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`, which ranks a query as the palette does.
 
 ## Extraction

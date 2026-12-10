@@ -40,6 +40,7 @@ describe('miniSearchProvider', () => {
 
 	it('finds a page through a typo in a term longer than 4 characters', () => {
 		expect(index.search('deplyment')[0]?.url).toBe('/docs/reference/deployment');
+		expect(index.search('serch')[0]?.id).toBe('core/config#search-configuration');
 		expect(index.search('serch config')[0]?.id).toBe('core/config#search-configuration');
 	});
 

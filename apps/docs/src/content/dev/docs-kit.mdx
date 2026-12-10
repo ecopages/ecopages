@@ -1,6 +1,6 @@
 ---
 title: "Docs kit"
-description: "How @ecopages/docs-kit describes a docs site with a start-safe defineDocs(), wires its MDX options and Generated Files in build-only entries, and how Extraction reads an MDX page into a Markdown twin and sections."
+description: "How @ecopages/docs-kit describes a docs site with a start-safe defineDocs(), wires its MDX options and Generated Files in build-only entries, how Extraction reads an MDX page into a Markdown twin and sections, and how the search index and DocsSearch use them."
 section: packages
 order: 29.5
 sources:
@@ -9,6 +9,7 @@ sources:
   - packages/docs-kit/src/extract/
   - packages/docs-kit/src/mdx/
   - packages/docs-kit/src/components/
+  - packages/docs-kit/src/search/
   - packages/docs-kit/src/fonts/copy-font-assets.ts
   - packages/processors/content-processor/src/entry-source.ts
   - packages/integrations/mdx/src/core/mdx-ast.ts
@@ -16,11 +17,12 @@ sources:
   - templates/docs-starter/src/content-nav.ts
   - scripts/serve-entries.json
   - e2e/fixtures/templates/docs-starter.output.test.ts
+  - e2e/fixtures/templates/docs-starter.search.dev.test.e2e.ts
 ---
 
 # Docs kit
 
-`@ecopages/docs-kit` holds what a documentation site would otherwise copy: the MDX preset, the content collection, the Markdown twin, `llms.txt` and the helpers of the docs chrome. `templates/docs-starter` is its consumer. A site describes itself once with `defineDocs(options)` in `src/docs.config.ts`, which every part imports: `eco.config.ts`, the route files and the Pages.
+`@ecopages/docs-kit` holds what a documentation site would otherwise copy: the MDX preset, the content collection, the Markdown twin, `llms.txt`, search and the helpers of the docs chrome. `templates/docs-starter` is its consumer. A site describes itself once with `defineDocs(options)` in `src/docs.config.ts`, which every part imports: `eco.config.ts`, the route files and the Pages.
 
 ## Start-safe and build-only entries
 
@@ -31,8 +33,11 @@ The kit splits its entries by what a production start may load, and `scripts/ser
 | `config`              | `defineDocs()`, option types, `DOCS_ROOT`, the component rules     | the docs config, so Pages too                      |
 | `highlight`           | the Pierre highlighter (`highlightToHtml()`, `inferCodeLang()`)    | components that highlight at render, like CodeTabs |
 | `components`          | `registerCodeCopy()`, `findAdjacentNavItems()`                     | Browser Scripts and server code                    |
+| `search`              | the Search record and Search provider types, `toPaletteItems()`    | server code and Browser Scripts                    |
+| `search/minisearch`   | `miniSearchProvider`, MiniSearch                                   | a server that answers searches, `DocsSearch`       |
+| `search/docs-search`  | `<docs-search>`, which defines itself on load                      | a Browser Script only                              |
 | `mdx`                 | `docsMdx()` and the remark and rehype plugins: unified, remark-gfm | `eco.config.ts`                                    |
-| `files`               | `llmsTxtFile()`, `markdownTwinFile()`, Extraction                  | Generated Files                                    |
+| `files`               | `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()`         | Generated Files                                    |
 | `extract`             | `extractDoc()`                                                     | build code                                         |
 
 A Page that imports the docs config therefore loads no MDX tooling, and the build-only import guard needs no exception: `eco.config.ts` is build input, and a start never loads a Generated File ([Build pipeline](/dev/build-pipeline)). The site's own remark plugins are build-only values too: they go to `docsMdx(docs, { remarkPlugins })` and, so the twin reads what the page shows, to `markdownTwinFile(docs, entries, { remarkPlugins })`, never into `defineDocs()`.
@@ -58,9 +63,11 @@ The kit's routes are Generated Files the site declares, so the pages directory s
 export default llmsTxtFile(docs, entries);
 // src/pages/docs/[...slug].md.file.ts
 export default markdownTwinFile(docs, entries);
+// src/pages/search-index.json.file.ts
+export default searchIndexFile(docs, entries);
 ```
 
-`markdownTwinFile` lists one path per entry `docs.urls.markdownTwin()` gives a twin, none when the feature is off, and answers each with the entry's Extraction, or 404 for a slug without a twin. It reads the source with `readContentEntrySource()` from `@ecopages/content-processor`, which goes through the app's content processor ([Content processor](/dev/content-processor#reading-an-entrys-source)), so the file it reads is the one the processor scanned. `llmsTxtFile` throws when `features.llmsTxt` is off, since its route file then contradicts the config. It renders the title, summary and the text of `preambleFile`, which its `content` reads through `@ecopages/file-system` from `srcDir` on every call so a dev edit shows on the next request, every page without `llms: false` grouped by section in the order of `sections`, undeclared sections after them alphabetically, then `extraSections`. A page links to its twin when the site has twins, else to its HTML page; every link is absolute. The renderer and `extractEntry()` stay internal to `files` until a second caller needs them.
+`markdownTwinFile` lists one path per entry `docs.urls.markdownTwin()` gives a twin, none when the feature is off, and answers each with the entry's Extraction, or 404 for a slug without a twin. It reads the source with `readContentEntrySource()` from `@ecopages/content-processor`, which goes through the app's content processor ([Content processor](/dev/content-processor#reading-an-entrys-source)), so the file it reads is the one the processor scanned. `llmsTxtFile` throws when `features.llmsTxt` is off, since its route file then contradicts the config. It renders the title, summary and the text of `preambleFile`, which its `content` reads through `@ecopages/file-system` from `srcDir` on every call so a dev edit shows on the next request, every page without `llms: false` grouped by section in the order of `sections`, undeclared sections after them alphabetically, then `extraSections`. A page links to its twin when the site has twins, else to its HTML page; every link is absolute. The renderer and `extractEntry()`, which the twin and the search index share, stay internal to `files`.
 
 ## Extraction
 
@@ -75,6 +82,16 @@ A rule is found by import identity, the module specifier and the export name as 
 
 `sections` starts with an intro section, id `''` and depth 1, when text precedes the first `h2`. Then each `h2` and `h3` with an id starts one; deeper headings and headings inside JSX become text of the section they are in. `docs-starter.output.test.ts` builds the template and checks that the ids equal the heading ids of each built article, that no twin has an import or a JSX tag outside code blocks, and that each CodeTabs tab is a fenced block.
 
+## Search
+
+Search needs no server: the build writes one index file and the browser searches it in memory.
+
+`searchIndexFile(docs, entries, { remarkPlugins?, provider? })` extracts every page without `search: false` and writes its Search records with the Search provider, `miniSearchProvider` unless the site passes another. A page's records are its sections (`toSearchRecords()`): each `h2` and `h3` links to the heading id Extraction gives it, and the page description is searched with the text before the first heading, as the record at anchor `''`, which a page with no text at all keeps, so its title still finds it. `search` is independent of `llms`, so a page left out of `llms.txt` can still be found. The section of a record is the sidebar title of the page's first slug segment.
+
+A Search provider is `{ name, write(records), load(content) }`. `miniSearchProvider` writes `{ version, provider, index }` and `load` refuses another provider's or another version's index, so a stale file fails with "Rebuild the site" instead of being misread. Writing and loading share one set of options, tuned on the Ecopages docs (58 pages, 24 queries): stopwords dropped, terms combined with `OR`, prefix matching for terms longer than 2 characters, fuzzy matching (0.2) for terms longer than 4, and a match in the page title counted 3 times and in a heading twice. The index stores each record's link fields and a snippet of at most 160 characters, never its text. `minisearch.budget.test.ts` indexes the Ecopages docs and checks the index against a brotli size budget of 150 KiB and a load and query latency budget; a corpus past the size budget should trial a provider that splits its index before the budget is raised.
+
+`<docs-search>` (`search/docs-search`) wraps one `<rui-command-palette>` from `@ecopages/radiant-ui/command-palette`, which renders the trigger, the dialog, the results, the recents and the shortcuts. On the palette's first search it fetches `index-url` and loads it with `loadProvider()` (MiniSearch by default), and keeps the loaded index; a failed fetch is dropped, so Retry fetches again. `toPaletteItems()` turns at most 20 hits into palette items grouped by page, or by sidebar section with `group-by="section"`, each linking to `url#anchor`. The palette never navigates: `<docs-search>` handles `rui-select`, scrolls to a heading of the current page by setting the fragment, and asks the navigation runtime (`getEcoNavigationRuntime().requestNavigation()`) to open another page, so browser-router swaps it, falling back to a document load when no router owns the page. The site marks the element `data-eco-persist`, so one element, its index and the palette's one shortcut listener survive swaps. The element extends `HTMLElement` and defines itself on import, so only a Browser Script without SSR imports it; the palette's own script is imported by an SSR script, so its trigger is in the server HTML. Browser bundling puts MiniSearch in the kit's vendor chunk, so its code loads with the page; only the index waits for the first search.
+
 ## URLs
 
-`docs.urls` is the one place the kit builds a docs URL: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, and `absolute(pathname, origin)` joins an origin, the app's `baseUrl`, which a Generated File's `content` and a Page's hooks read from `appConfig`, so the kit has no origin option of its own and dev links follow the port the server binds. The twin route, `llms.txt`, the page's `rel="alternate"` link, its Copy for LLM menu, the template's sidebar (`content-nav.ts`) and its canonical, Open Graph and JSON-LD URLs (`site-meta.ts`) all call it. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).
+`docs.urls` is the one place the kit builds a docs URL: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, `searchIndex()` is `/search-index.json`, and `absolute(pathname, origin)` joins an origin, the app's `baseUrl`, which a Generated File's `content` and a Page's hooks read from `appConfig`, so the kit has no origin option of its own and dev links follow the port the server binds. The twin route, `llms.txt`, the search index's record URLs, the template's `<docs-search index-url>`, the page's `rel="alternate"` link, its Copy for LLM menu, the template's sidebar (`content-nav.ts`) and its canonical, Open Graph and JSON-LD URLs (`site-meta.ts`) all call it. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).

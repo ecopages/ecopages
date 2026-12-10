@@ -2,6 +2,7 @@ import { eco } from '@ecopages/core';
 import type { LayoutProps } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
+import { RuiCommandPalette } from '@ecopages/radiant-ui/command-palette';
 import {
 	RuiSidebar,
 	RuiSidebarContent,
@@ -19,6 +20,7 @@ import './docs-layout.css';
 import { RuiToc } from '@ecopages/radiant-ui/toc';
 import { ThemeToggle } from '@/components/theme-toggle/theme-toggle';
 import { docsNav, type DocsNav } from '@/content-nav';
+import { docs } from '@/docs.config';
 import { BaseLayout } from '@/layouts/base-layout';
 import { buildDocsCrumbs } from '@/lib/docs/docs-crumbs';
 import { DocsPagination } from './components/docs-pagination';
@@ -85,6 +87,13 @@ const DocsSiteHeader = ({ sidebarId }: { sidebarId: string }) => (
 			</a>
 		</div>
 		<nav class="rui-sidebar-provider__site-header-nav" aria-label="Site">
+			<docs-search attr:index-url={docs.urls.searchIndex()} data-eco-persist="docs-search">
+				<RuiCommandPalette
+					label="Search docs"
+					placeholder="Search the docs"
+					recentStorageKey="docs-starter:search"
+				/>
+			</docs-search>
 			<RuiButton
 				href="https://github.com/ecopages/ecopages"
 				target="_blank"
@@ -161,7 +170,7 @@ const DocsShell = ({ nav, sidebarId, bar, currentHref, children }: DocsShellProp
 
 export const DocsLayout = eco.layout<JsxRenderable>({
 	dependencies: {
-		scripts: [{ src: './docs-layout.script.ts', ssr: true }],
+		scripts: [{ src: './docs-layout.script.ts', ssr: true }, './docs-search.script.ts'],
 		components: [DocsBar, CodeTabs],
 	},
 	render: ({ children, section, slug, markdownPath }: DocsLayoutRenderProps) => {

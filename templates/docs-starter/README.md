@@ -14,7 +14,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 
 ## Structure
 
-- `src/content/docs/**` — MDX with YAML frontmatter (`title`, `description`, `order`, optional `llms`)
+- `src/content/docs/**` — MDX with YAML frontmatter (`title`, `description`, `order`, optional `llms` and `search`)
 - `src/content/docs.ts` — frontmatter schema, section order, icons, and sort helpers
 - `src/content-nav.ts` — sidebar navigation from `ecopages:content/docs`
 - `src/docs.config.ts` — `defineDocs()`: the docs collection, sections and features. It loads no build tooling, so `eco.config.ts`, the route files and the Pages import it, and Pages build their links with `docs.urls`
@@ -22,7 +22,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/site.ts` — `SITE_NAME` and `SITE_DESCRIPTION`, the site's name and summary for the default metadata and `llms.txt`
 - `src/lib/docs/` — the `CodeTabs` highlighter, catch-all slug helpers, breadcrumbs, SEO helpers, and `home-code.ts`, the homepage code samples that `home-code.test.ts` checks against the real files
 - `src/components/code-tabs/` — `CodeTabs`, a tabbed, highlighted block with its own Copy button (see [Code tabs](#code-tabs))
-- `src/layouts/docs-layout/` — sidebar, mobile trigger, table of contents, docs bar, pagination
+- `src/layouts/docs-layout/` — sidebar, mobile trigger, search palette, table of contents, docs bar, pagination
 - `src/pages/index.tsx` — homepage: a hero with code tabs showing how the site is built, then links into the docs set
 - `src/pages/docs/[...slug]/index.tsx` — catch-all route using `entries` and `getComponent`
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
@@ -45,6 +45,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
 - Cycle theme toggle — system / light / dark, persisted in `localStorage`
 - Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/base-layout/base-layout.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
+- Search — `<docs-search>` from `@ecopages/docs-kit/search/docs-search` around a `RuiCommandPalette` in the docs header; Cmd or Ctrl plus K opens it. `src/pages/search-index.json.file.ts` writes the index with `searchIndexFile(docs, entries)`, one result per heading section; the palette fetches it on the first search, so a static host serves search with no server. Set `search: false` in a page's frontmatter to leave it out
 - `CopyForLlm` — fetches the current page's Markdown twin, from `docs.urls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 

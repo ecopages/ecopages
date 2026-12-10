@@ -3,11 +3,13 @@ import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
 import { path } from '@ecopages/file-system/path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
-import { llmsTxtFile, markdownTwinFile } from './index.ts';
+import { miniSearchProvider } from '../search/minisearch.ts';
+import type { SearchProvider, SearchRecord } from '../search/types.ts';
+import { llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
 
 const base = {
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
@@ -170,5 +172,52 @@ describe('markdownTwinFile', () => {
 		});
 
 		expect(await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig })).toContain('## Rewritten');
+	});
+});
+
+describe('searchIndexFile', () => {
+	const docs = defineDocs({ ...base, collection: { ...base.collection, name: 'handbook' } });
+	const searchEntries = [
+		...entries,
+		{ slug: 'guides/unlisted', segments: ['guides', 'unlisted'], title: 'Unlisted', search: false },
+	];
+
+	async function search(query: string) {
+		const content = await searchIndexFile(docs, searchEntries).content({ params: {}, appConfig });
+		return miniSearchProvider.load(String(content)).search(query);
+	}
+
+	it('indexes each heading section of a page read through the content processor, linking to its heading id', async () => {
+		const hits = await search('From handbook/guides/intro');
+
+		expect(hits[0]).toMatchObject({
+			id: 'guides/intro#from-handbookguidesintro',
+			url: '/docs/guides/intro',
+			anchor: 'from-handbookguidesintro',
+			page: 'Intro',
+			heading: 'From handbook/guides/intro',
+			section: 'Guides',
+			snippet: expect.stringMatching(/^Hello there/u),
+		});
+	});
+
+	it('indexes a page with llms: false, and leaves out a page with search: false', async () => {
+		const pages = new Set((await search('hello')).map((hit) => hit.url));
+
+		expect(pages).toContain('/docs/guides/hidden');
+		expect(pages).toContain('/docs/extras/faq');
+		expect(pages).not.toContain('/docs/guides/unlisted');
+	});
+
+	it('serves what the given Search provider writes from the records of the searchable pages', async () => {
+		const write = vi.fn((records: readonly SearchRecord[]) => `${records.length} records`);
+		const provider: SearchProvider = { name: 'counting', write, load: () => ({ search: () => [] }) };
+
+		const content = await searchIndexFile(docs, searchEntries, { provider }).content({ params: {}, appConfig });
+
+		const urls = new Set(write.mock.calls[0]![0].map((record) => record.url));
+		expect(content).toBe(`${write.mock.calls[0]![0].length} records`);
+		expect(urls).toContain('/docs/guides/intro');
+		expect(urls).not.toContain('/docs/guides/unlisted');
 	});
 });

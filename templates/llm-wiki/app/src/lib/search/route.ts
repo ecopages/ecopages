@@ -1,6 +1,5 @@
 import { defineGet, json } from '@ecopages/core';
 import { z } from 'zod';
-import type { SearchDocument, SearchOptions, SearchResponse } from './engine';
 
 /** Query schema for a search route: `?q=...&page=...&limit=...`. */
 export const searchQuerySchema = z.object({
@@ -10,22 +9,21 @@ export const searchQuerySchema = z.object({
 });
 
 /**
- * Builds a ready-to-mount search API route from a search function. Plug any
- * `createSearchIndex(...).search` (or an async wrapper around one, like
- * `searchWiki`) into this to expose it as a paginated JSON endpoint at `path`.
+ * Builds a ready-to-mount search API route from a search function, such as `searchWiki`, to expose it as a paginated
+ * JSON endpoint at `path`.
  *
  * @remarks
- * Agent-facing. The SearchBox does not use this route — it searches
- * `/search-index.json` in the browser so `preview` still works.
+ * Agent-facing. The browser palette does not use this route: it searches `/search-index.json`, the same index, in
+ * the browser, so `preview` still works.
  *
  * @example
  * ```ts
  * app.add(createSearchRoute("/api/search", searchWiki))
  * ```
  */
-export function createSearchRoute<T extends SearchDocument, TPath extends string>(
+export function createSearchRoute<TResponse, TPath extends string>(
 	path: TPath,
-	search: (query: string, options: SearchOptions) => SearchResponse<T> | Promise<SearchResponse<T>>,
+	search: (query: string, options: { page: number; limit: number }) => Promise<TResponse>,
 ) {
 	return defineGet({
 		path,

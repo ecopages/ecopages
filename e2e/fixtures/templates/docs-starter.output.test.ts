@@ -11,6 +11,8 @@ import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fix
 import { ContentScanner } from '../../../packages/processors/content-processor/src/index.ts';
 import { extractEntry } from '../../../packages/docs-kit/src/files/extract-entry.ts';
 import { contentRemarkPlugins } from '../../../packages/docs-kit/src/mdx/content-remark-plugins.ts';
+import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
+import { searchHitHref } from '../../../packages/docs-kit/src/search/types.ts';
 import { stopProcessTree } from '../../utils/process-tree.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
@@ -150,6 +152,16 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		}
 	});
 
+	it('writes the search index as a static file whose heading results link to ids of the built article', () => {
+		const index = miniSearchProvider.load(readFileSync(path.join(clientDir, 'search-index.json'), 'utf8'));
+		const [hit] = index.search('Start a project');
+
+		expect(searchHitHref(hit!)).toBe('/docs/getting-started/introduction#start-a-project');
+		const html = readFileSync(path.join(clientDir, 'docs/getting-started/introduction/index.html'), 'utf8');
+		expect(articleHeadingIds(html)).toContain(hit!.anchor);
+		expect(html).toContain(`<docs-search index-url="${docs.urls.searchIndex()}"`);
+	});
+
 	it('lists each twin in llms.txt and advertises it as the page alternate, at the same URL', () => {
 		const llms = readFileSync(path.join(clientDir, 'llms.txt'), 'utf8');
 		for (const entry of entries) {
@@ -181,7 +193,8 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 			}
 			const page = await fetch(`${origin}/docs/getting-started/introduction`);
 			const twin = await fetch(`${origin}/docs/getting-started/introduction.md`);
-			expect([page.status, twin.status]).toEqual([200, 200]);
+			const searchIndex = await fetch(`${origin}${docs.urls.searchIndex()}`);
+			expect([page.status, twin.status, searchIndex.status]).toEqual([200, 200, 200]);
 			expect(await page.text()).toContain('<html');
 			expect(await twin.text()).not.toContain('<html');
 		},

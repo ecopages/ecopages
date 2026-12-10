@@ -39,6 +39,7 @@ This template is a minimal docs site: MDX files under `src/content/docs`, one ca
 - **On this page** table of contents from `h2` and `h3` headings
 - **Cycle theme toggle** for system, light, and dark
 - **Copy for LLM** plus [`llms.txt`](/llms.txt) (index) and `/docs/<section>/<slug>.md` (page bodies), served from route files in `dev` and emitted by `build`
+- **Search** from the header or Cmd/Ctrl+K, answered in the browser from `/search-index.json`, written at build
 - **Previous / next** pagination across the docs set
 
 ## How a page is rendered
@@ -47,4 +48,4 @@ This template is a minimal docs site: MDX files under `src/content/docs`, one ca
 2. The catch-all page at `src/pages/docs/[...slug]/index.tsx` finds the entry in `entries` and renders `Content({})`.
 3. `DocsLayout` supplies the sidebar, docs bar, prose styles, and pagination.
 
-[`llms.txt`](/llms.txt) is an index of **exported** pages, not every MDX file. Full bodies live at `/docs/<section>/<slug>.md`. Set `llms: false` in frontmatter to omit a page from the index, its Markdown URL and its `rel="alternate"` link.
+[`llms.txt`](/llms.txt) is an index of **exported** pages, not every MDX file. Full bodies live at `/docs/<section>/<slug>.md`. Set `llms: false` in frontmatter to omit a page from the index, its Markdown URL and its `rel="alternate"` link. Set `search: false` to leave a page out of search; the two are independent.

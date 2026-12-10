@@ -3,6 +3,7 @@ import { isServer } from '@ecopages/radiant/is-server';
 import '@ecopages/radiant-ui/alert';
 import '@ecopages/radiant-ui/breadcrumb';
 import '@ecopages/radiant-ui/button';
+import '@ecopages/radiant-ui/command-palette';
 import '@ecopages/radiant-ui/sidebar';
 import '@ecopages/radiant-ui/toc';
 

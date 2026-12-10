@@ -2,7 +2,7 @@
 title: LLM Wiki Site
 summary: runtime behavior and operational boundaries of the browsable site
 sources: []
-updated: 2026-09-13
+updated: 2026-12-10
 ---
 
 # LLM Wiki Site
@@ -23,7 +23,7 @@ Never edit the generated collection or `index.md` by hand. Make content changes 
 - The catalog and error Pages omit the docs bar.
 - `WIKI_HOME_SLUG` is an opt-in override: when set, `/` redirects to that wiki page instead of the catalog.
 - Source names in frontmatter render as links to `/sources/<source-name>.md`.
-- The browser search box reads the generated `/search-index.json`; `GET /api/search?q=<query>` is available in `dev` and `start`.
+- The header search palette (`<docs-search>` from `@ecopages/docs-kit` on Radiant UI's command palette) reads the generated `/search-index.json`; `GET /api/search?q=<query>` answers from the same index in `dev` and `start`, so both rank a query alike.
 - Markdown retrieval is available from the page URL through Accept negotiation, a `.md` suffix, or `?format=md`, and from `GET /api/wiki/<category>/<page>`. See [agent markdown access](../concept/agent-markdown-access.md).
 
 ## Operational boundary

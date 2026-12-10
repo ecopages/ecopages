@@ -26,6 +26,8 @@ export type DocsUrls = {
 	markdownTwin(entry: DocsUrlEntry): string | null;
 	/** The pathname of the `llms.txt` index. */
 	llmsTxt(): string;
+	/** The pathname of the search index, which `searchIndexFile()` writes and `DocsSearch` loads. */
+	searchIndex(): string;
 	/** An absolute URL for a root-relative pathname, on `origin`, the app's `baseUrl`; a trailing slash is dropped. */
 	absolute(pathname: string, origin: string): string;
 };
@@ -36,6 +38,7 @@ export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 		page: ({ slug }) => `${DOCS_ROOT}/${slug}`,
 		markdownTwin: ({ slug, llms }) => (markdownTwin && llms !== false ? `${DOCS_ROOT}/${slug}.md` : null),
 		llmsTxt: () => '/llms.txt',
+		searchIndex: () => '/search-index.json',
 		absolute: (pathname, origin) => {
 			const base = origin.replace(/\/+$/u, '');
 			if (!pathname || pathname === '/') return `${base}/`;

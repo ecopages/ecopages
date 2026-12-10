@@ -1,6 +1,6 @@
 # @ecopages/docs-kit
 
-The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, and the helpers of the docs chrome. The `docs-starter` template is built on it.
+The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, search that needs no server, and the helpers of the docs chrome. The `docs-starter` template is built on it.
 
 ## Installation
 
@@ -10,7 +10,7 @@ pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages
 
 The examples below use the Ecopages JSX Integration, which needs `@ecopages/jsx` and `@ecopages/radiant`, and Zod for the frontmatter schema; any Standard Schema library works.
 
-For the kit itself, `@ecopages/radiant` and `@ecopages/radiant-ui` are optional peers, for the components its helpers and Extraction rules target.
+For the kit itself, `@ecopages/radiant` and `@ecopages/radiant-ui` (0.8.5 or later) are optional peers, for the components its helpers, Extraction rules and search palette target.
 
 ## Usage
 
@@ -39,7 +39,7 @@ export const docs = defineDocs({
 });
 ```
 
-`llms` must be in the schema for a page to opt out with `llms: false`. `preambleFile` is a Markdown file relative to `srcDir`, the text `llms.txt` puts under its summary; it is read on every generation, so a dev edit shows on the next request.
+`llms` must be in the schema for a page to opt out with `llms: false`, and `search` for `search: false`. `preambleFile` is a Markdown file relative to `srcDir`, the text `llms.txt` puts under its summary; it is read on every generation, so a dev edit shows on the next request.
 
 Wire it into the app config. `docsMdx()` comes from the build-only `@ecopages/docs-kit/mdx`:
 
@@ -80,7 +80,30 @@ import { docs } from '@/docs.config';
 export default markdownTwinFile(docs, entries);
 ```
 
-Pages build their links with `docs.urls`: `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, and `absolute(pathname, appConfig.baseUrl)`. Absolute links, such as those in `llms.txt`, use the app's `baseUrl`.
+## Search
+
+The search index is a Generated File too, built from every page's heading sections, without the pages that set `search: false`:
+
+```ts
+// src/pages/search-index.json.file.ts
+import { searchIndexFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default searchIndexFile(docs, entries);
+```
+
+The browser searches it with `<docs-search>`, which wraps a `RuiCommandPalette` and fetches the index on the first search:
+
+```tsx
+<docs-search attr:index-url={docs.urls.searchIndex()} data-eco-persist="docs-search">
+	<RuiCommandPalette label="Search docs" recentStorageKey="my-docs:search" />
+</docs-search>
+```
+
+Import `@ecopages/radiant-ui/command-palette` from an SSR script and `@ecopages/docs-kit/search/docs-search` from a Browser Script without SSR. A server answers searches from the same file with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`.
+
+Pages build their links with `docs.urls`: `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, `searchIndex()`, and `absolute(pathname, appConfig.baseUrl)`. Absolute links, such as those in `llms.txt`, use the app's `baseUrl`.
 
 ## Features
 
@@ -101,8 +124,11 @@ Start-safe entries load no build tooling, so Pages and a production start may im
 | `@ecopages/docs-kit/config`              | Start-safe. `defineDocs()`, its option types, `DOCS_ROOT` and the component rules such as `codeTabsToMarkdown`.                                           |
 | `@ecopages/docs-kit/highlight`           | Start-safe. `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()`, `inferCodeLang()`, for components that highlight code at render. |
 | `@ecopages/docs-kit/components`          | Start-safe. `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server.                                |
+| `@ecopages/docs-kit/search`              | Start-safe. The Search record, hit and provider types, `searchHitHref()` and `toPaletteItems()`.                                                          |
+| `@ecopages/docs-kit/search/minisearch`   | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                       |
+| `@ecopages/docs-kit/search/docs-search`  | Browser only. `<docs-search>`, defined on import.                                                                                                         |
 | `@ecopages/docs-kit/mdx`                 | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                  |
-| `@ecopages/docs-kit/files`               | Build-only. `llmsTxtFile()` and `markdownTwinFile()`, for Generated Files.                                                                                |
+| `@ecopages/docs-kit/files`               | Build-only. `llmsTxtFile()`, `markdownTwinFile()` and `searchIndexFile()`, for Generated Files.                                                           |
 | `@ecopages/docs-kit/extract`             | Build-only. `extractDoc()`.                                                                                                                               |
 | `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                   |
 | `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                                                               |

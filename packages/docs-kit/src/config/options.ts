@@ -9,7 +9,10 @@ export type DocsEntry = {
 	segments: readonly string[];
 	title: string;
 	description?: string;
+	/** `false` leaves the page out of `llms.txt` and gives it no Markdown twin. */
 	llms?: boolean;
+	/** `false` leaves the page out of the search index, whatever `llms` says. */
+	search?: boolean;
 };
 
 /** Sidebar sections in display order, keyed by the first segment of an entry's slug. */

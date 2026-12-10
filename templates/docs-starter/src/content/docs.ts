@@ -27,6 +27,7 @@ export const docsFrontmatterSchema = z.object({
 	description: z.string(),
 	order: z.coerce.number().optional(),
 	llms: z.boolean().optional(),
+	search: z.boolean().optional(),
 });
 
 export type DocsFrontmatter = z.infer<typeof docsFrontmatterSchema>;

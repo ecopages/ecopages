@@ -42,6 +42,7 @@ describe('the MiniSearch index of the Ecopages docs', () => {
 
 	beforeAll(async () => {
 		const docs = defineDocs({
+			site: { title: 'Ecopages' },
 			collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 			sections: {},
 		});

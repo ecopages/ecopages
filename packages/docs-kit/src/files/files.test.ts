@@ -12,6 +12,7 @@ import type { SearchProvider, SearchRecord } from '../search/types.ts';
 import { llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
 
 const base = {
+	site: { title: 'Example' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;

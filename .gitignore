@@ -13,6 +13,7 @@ node_modules
 public/js
 **/dist
 **/dist-*/
+packages/docs-kit/lib/
 
 # misc
 .DS_Store

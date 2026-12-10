@@ -7,6 +7,7 @@ import { rehypePierreCode } from './rehype-pierre-code.ts';
 import { remarkMermaid } from './remark-mermaid.ts';
 
 const base = {
+	site: { title: 'Example' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' } },
 };

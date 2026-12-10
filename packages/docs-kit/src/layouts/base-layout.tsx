@@ -1,0 +1,46 @@
+import type { JsxRenderable } from '@ecopages/jsx';
+import type { Docs } from '@ecopages/docs-kit/config';
+import { DocsBody } from './docs-body.tsx';
+import { SiteHeader } from './site-header.tsx';
+
+/** The slots both layouts share. Each is empty, or the kit's default, when left out. */
+export type DocsShellSlots = {
+	/** Replaces the whole header. Render `SiteHeader` inside it to keep the default one. */
+	header?: JsxRenderable;
+	/** Replaces the brand inside the header's home link. */
+	logo?: JsxRenderable;
+	/** In the header, between the brand and the links, such as a search trigger. */
+	search?: JsxRenderable;
+	/** A full-width strip above the header, such as an announcement. */
+	banner?: JsxRenderable;
+};
+
+export type BaseLayoutProps = DocsShellSlots & {
+	docs: Docs;
+	/** Classes for the `<main>` that holds the page. */
+	class?: string;
+	children: JsxRenderable;
+};
+
+/**
+ * The layout of a page outside the docs, such as the home page: the site header above a centred `<main>`.
+ *
+ * @remarks
+ * A site wraps it in a Layout of its own that passes `docs` and fills the slots, so it never copies the kit's markup.
+ */
+export function BaseLayout({
+	docs,
+	header,
+	logo,
+	search,
+	banner,
+	class: className,
+	children,
+}: BaseLayoutProps): JsxRenderable {
+	return (
+		<DocsBody banner={banner}>
+			{header ?? <SiteHeader docs={docs} logo={logo} search={search} />}
+			<main class={className ? `docs-base-layout__main ${className}` : 'docs-base-layout__main'}>{children}</main>
+		</DocsBody>
+	);
+}

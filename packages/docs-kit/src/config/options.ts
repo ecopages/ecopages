@@ -66,7 +66,38 @@ export type DocsCollectionOptions<TFrontmatter extends Record<string, unknown>> 
 	entryType?: string;
 };
 
+/**
+ * The site's logo: one image, or a `light` and a `dark` variant the header swaps with the colour scheme.
+ *
+ * @remarks
+ * Each path is a Site Path to a file in `public/`, which the header prefixes with the app's `basePath`, or an absolute
+ * `http(s)` URL. With `replacesTitle`, the title stays in the header for screen readers only.
+ */
+export type DocsLogo = ({ src: string } | { light: string; dark: string }) & {
+	/** The image's text alternative; empty when the title next to it already names the site. */
+	alt?: string;
+	replacesTitle?: boolean;
+};
+
+/** The icons a social link can show. */
+export type DocsSocialIcon = 'github';
+
+/** A link to the project elsewhere, shown as an icon in the header; `label` is its accessible name. */
+export type DocsSocialLink = { label: string; href: string; icon: DocsSocialIcon };
+
+/** A text link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
+export type DocsHeaderLink = { label: string; href: string };
+
+/** The site's identity, which the kit's header renders on every page. */
+export type DocsSite = {
+	title: string;
+	logo?: DocsLogo;
+	nav?: readonly DocsHeaderLink[];
+	social?: readonly DocsSocialLink[];
+};
+
 export type DefineDocsOptions<TFrontmatter extends Record<string, unknown> = Record<string, unknown>> = {
+	site: DocsSite;
 	collection: DocsCollectionOptions<TFrontmatter>;
 	/**
 	 * Sidebar sections in display order, keyed by the first slug segment. Each needs a `title`; a site that keeps more
@@ -88,6 +119,7 @@ function keysOf<T>(keys: Record<keyof T, true>): readonly string[] {
 type Defined<T> = Exclude<T, undefined>;
 
 const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
+	site: true,
 	collection: true,
 	sections: true,
 	features: true,
@@ -102,6 +134,11 @@ const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 });
 const FEATURE_KEYS = keysOf<DocsFeatures>({ mermaid: true, markdownTwin: true, llmsTxt: true });
 const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preambleFile: true, extraSections: true });
+const SITE_KEYS = keysOf<DocsSite>({ title: true, logo: true, nav: true, social: true });
+const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
+const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({ label: true, href: true });
+const SOCIAL_LINK_KEYS = keysOf<DocsSocialLink>({ label: true, href: true, icon: true });
+const SOCIAL_ICONS = keysOf<Record<DocsSocialIcon, true>>({ github: true });
 const EXTRACT_KEYS = keysOf<Defined<DefineDocsOptions['extract']>>({ components: true });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -160,6 +197,68 @@ function checkLlmsTxt(value: unknown) {
 	});
 }
 
+function isHttpUrl(value: string): boolean {
+	return /^https?:\/\//u.test(value);
+}
+
+/** Whether `value` is a Site Path (`/x`, not `//host`) or an absolute `http(s)` URL. */
+function isLinkTarget(value: unknown): value is string {
+	return typeof value === 'string' && ((value.startsWith('/') && !value.startsWith('//')) || isHttpUrl(value));
+}
+
+function checkLinkTarget(value: unknown, key: string) {
+	if (!isLinkTarget(value)) fail(key, 'must be a Site Path that starts with "/" or an absolute http(s) URL.');
+}
+
+function checkNonEmptyString(value: unknown, key: string) {
+	if (typeof value !== 'string' || value === '') fail(key, 'must be a non-empty string.');
+}
+
+function checkLinks(
+	value: unknown,
+	key: string,
+	allowed: readonly string[],
+	check: (link: Record<string, unknown>, linkKey: string) => void,
+) {
+	if (!Array.isArray(value)) fail(key, 'must be an array.');
+	value.forEach((link: unknown, index) => {
+		const linkKey = `${key}[${index}]`;
+		const checked = checkObject(link, linkKey, allowed);
+		checkNonEmptyString(checked.label, `${linkKey}.label`);
+		check(checked, linkKey);
+	});
+}
+
+function checkSite(value: unknown) {
+	const site = checkObject(value, 'site', SITE_KEYS);
+	checkNonEmptyString(site.title, 'site.title');
+	if (site.logo !== undefined) {
+		const logo = checkObject(site.logo, 'site.logo', LOGO_KEYS);
+		const variants = logo.light !== undefined || logo.dark !== undefined;
+		if (logo.src !== undefined && variants) fail('site.logo', 'takes either src or light and dark, not both.');
+		if (variants) {
+			checkLinkTarget(logo.light, 'site.logo.light');
+			checkLinkTarget(logo.dark, 'site.logo.dark');
+		} else {
+			checkLinkTarget(logo.src, 'site.logo.src');
+		}
+		checkOptional(logo, 'site.logo', 'alt', 'string');
+		checkOptional(logo, 'site.logo', 'replacesTitle', 'boolean');
+	}
+	if (site.nav !== undefined) {
+		checkLinks(site.nav, 'site.nav', HEADER_LINK_KEYS, (link, key) => checkLinkTarget(link.href, `${key}.href`));
+	}
+	if (site.social !== undefined) {
+		checkLinks(site.social, 'site.social', SOCIAL_LINK_KEYS, (link, key) => {
+			if (typeof link.href !== 'string' || !isHttpUrl(link.href))
+				fail(`${key}.href`, 'must be an absolute http(s) URL.');
+			if (typeof link.icon !== 'string' || !SOCIAL_ICONS.includes(link.icon)) {
+				fail(`${key}.icon`, `must be one of: ${SOCIAL_ICONS.join(', ')}.`);
+			}
+		});
+	}
+}
+
 function checkCollection(value: unknown) {
 	const collection = checkObject(value, 'collection', COLLECTION_KEYS);
 	checkOptional(collection, 'collection', 'name', 'string');
@@ -209,6 +308,7 @@ function checkExtract(value: unknown) {
  */
 export function validateDocsOptions(options: unknown): void {
 	const root = checkObject(options, 'options', TOP_LEVEL_KEYS);
+	checkSite(root.site);
 	checkCollection(root.collection);
 	checkSections(root.sections);
 	if (root.features !== undefined) checkFeatures(root.features);

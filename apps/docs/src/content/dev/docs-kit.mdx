@@ -1,6 +1,6 @@
 ---
 title: "Docs kit"
-description: "How @ecopages/docs-kit describes a docs site with a start-safe defineDocs(), wires its MDX options and Generated Files in build-only entries, how Extraction reads an MDX page into a Markdown twin and sections, and how the search index and DocsSearch use them."
+description: "How @ecopages/docs-kit describes a docs site with a start-safe defineDocs(), wires its MDX options and Generated Files in build-only entries, ships the docs shell as compiled components, how Extraction reads an MDX page into a Markdown twin and sections, and how the search index and DocsSearch use them."
 section: packages
 order: 29.5
 sources:
@@ -10,11 +10,19 @@ sources:
   - packages/docs-kit/src/mdx/
   - packages/docs-kit/src/components/
   - packages/docs-kit/src/search/
+  - packages/docs-kit/src/layouts/
+  - packages/docs-kit/src/code-tabs/
+  - packages/docs-kit/src/elements/
+  - packages/docs-kit/src/css/
+  - packages/docs-kit/scripts/build.ts
+  - packages/docs-kit/package.json
   - packages/docs-kit/src/fonts/copy-font-assets.ts
   - packages/processors/content-processor/src/entry-source.ts
   - packages/integrations/mdx/src/core/mdx-ast.ts
   - templates/docs-starter/src/docs.config.ts
   - templates/docs-starter/src/content-nav.ts
+  - templates/docs-starter/src/layouts/
+  - templates/docs-starter/src/includes/html.tsx
   - scripts/serve-entries.json
   - e2e/fixtures/templates/docs-starter.output.test.ts
   - e2e/fixtures/templates/docs-starter.search.dev.test.e2e.ts
@@ -22,7 +30,7 @@ sources:
 
 # Docs kit
 
-`@ecopages/docs-kit` holds what a documentation site would otherwise copy: the MDX preset, the content collection, the Markdown twin, `llms.txt`, search and the helpers of the docs chrome. `templates/docs-starter` is its consumer. A site describes itself once with `defineDocs(options)` in `src/docs.config.ts`, which every part imports: `eco.config.ts`, the route files and the Pages.
+`@ecopages/docs-kit` holds what a documentation site would otherwise copy: the MDX preset, the content collection, the Markdown twin, `llms.txt`, search and the docs shell. `templates/docs-starter` is its consumer. A site describes itself once with `defineDocs(options)` in `src/docs.config.ts`, which every part imports: `eco.config.ts`, the route files and the Pages.
 
 ## Start-safe and build-only entries
 
@@ -32,20 +40,24 @@ The kit splits its entries by what a production start may load, and `scripts/ser
 | :-------------------- | :----------------------------------------------------------------- | :------------------------------------------------- |
 | `config`              | `defineDocs()`, option types, `DOCS_ROOT`, the component rules     | the docs config, so Pages too                      |
 | `highlight`           | the Pierre highlighter (`highlightToHtml()`, `inferCodeLang()`)    | components that highlight at render, like CodeTabs |
-| `components`          | `registerCodeCopy()`, `findAdjacentNavItems()`                     | Browser Scripts and server code                    |
+| `components`          | `registerCodeCopy()`, `buildDocsCrumbs()`, `findAdjacentNavItems()` | Browser Scripts and server code                    |
 | `search`              | the Search record and Search provider types, `toPaletteItems()`    | server code and Browser Scripts                    |
 | `search/minisearch`   | `miniSearchProvider`, MiniSearch                                   | a server that answers searches, `DocsSearch`       |
 | `search/docs-search`  | `<docs-search>`, which defines itself on load                      | a Browser Script only                              |
+| `layouts`, `code-tabs` | the compiled shell components; see [Layouts](#layouts)            | the site's Layouts, Html shell and Pages           |
 | `mdx`                 | `docsMdx()` and the remark and rehype plugins: unified, remark-gfm | `eco.config.ts`                                    |
 | `files`               | `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()`         | Generated Files                                    |
 | `extract`             | `extractDoc()`                                                     | build code                                         |
 
 A Page that imports the docs config therefore loads no MDX tooling, and the build-only import guard needs no exception: `eco.config.ts` is build input, and a start never loads a Generated File ([Build pipeline](/dev/build-pipeline)). The site's own remark plugins are build-only values too: they go to `docsMdx(docs, { remarkPlugins })` and, so the twin reads what the page shows, to `markdownTwinFile(docs, entries, { remarkPlugins })`, never into `defineDocs()`.
 
+The compiled entries, `layouts` and `code-tabs`, are start-safe roots too. `elements/*` and `css/*` are for the browser and the site's stylesheet, so no server code loads them.
+
 ## defineDocs
 
 `defineDocs()` validates its options when the config loads (`validateDocsOptions`): an unknown key, a feature that is not a boolean or an object, a `preambleFile` that is not relative, or a schema that is not a Standard Schema fails with `[@ecopages/docs-kit] defineDocs(): <key> <problem>`. It returns the resolved `features`, `sections` and `components` (the site's Extraction rules, `{}` when none), which the build-only entries read, and:
 
+- `site`, the identity the header renders: `title`, an optional `logo` (one `src`, or `light` and `dark` images the header swaps with the colour scheme, with `replacesTitle` keeping the title for screen readers only), and `nav` and `social` links, both `[]` when absent.
 - `collectionName` and `collections`, one content collection (`docs` unless `collection.name` says otherwise) for `contentProcessorPlugin()`.
 - `sitemap.extraUrls`, the URLs the features add: `/llms.txt` when `llmsTxt` is on.
 - `urls`, the one URL helper; see [URLs](#urls).
@@ -78,7 +90,7 @@ export default searchIndexFile(docs, entries);
 3. The transform drops imports, exports and frontmatter, keeps literal string and number expressions, and replaces each JSX element by its rule's Markdown or, without a rule, its children.
 4. `mdast-util-to-markdown` with GFM writes the Markdown, headed by the page's leading `h1`, or `# <title>` when the page does not start with one, then the description as a blockquote.
 
-A rule is found by import identity, the module specifier and the export name as the page imports them, so `import { RuiAlert as Callout }` still matches `RuiAlert`. The kit ships `RuiAlert` from `@ecopages/radiant-ui/alert` (a blockquote, its title in bold) and exports `codeTabsToMarkdown`, one fenced block per tab with the tab label as `title`, for the site to register under its own CodeTabs module through `defineDocs({ extract: { components } })`; the rules come from the start-safe `config` entry, so the docs config can name them. A site rule replaces a built-in one for the same identity. A prop that is not a literal is absent from the rule's `props` (`evaluateStaticExpression`); `codeTabsToMarkdown` then falls back to the children.
+A rule is found by import identity, the module specifier and the export name as the page imports them, so `import { RuiAlert as Callout }` still matches `RuiAlert`. The kit ships rules for `RuiAlert` from `@ecopages/radiant-ui/alert` (a blockquote, its title in bold) and `CodeTabs` from `@ecopages/docs-kit/code-tabs` (`codeTabsToMarkdown`, one fenced block per tab with the tab label as `title`). A site registers rules for its own components through `defineDocs({ extract: { components } })`; the rules come from the start-safe `config` entry, so the docs config can name them. A site rule replaces a built-in one for the same identity. A prop that is not a literal is absent from the rule's `props` (`evaluateStaticExpression`); `codeTabsToMarkdown` then falls back to the children.
 
 `sections` starts with an intro section, id `''` and depth 1, when text precedes the first `h2`. Then each `h2` and `h3` with an id starts one; deeper headings and headings inside JSX become text of the section they are in. `docs-starter.output.test.ts` builds the template and checks that the ids equal the heading ids of each built article, that no twin has an import or a JSX tag outside code blocks, and that each CodeTabs tab is a fenced block.
 
@@ -90,8 +102,23 @@ Search needs no server: the build writes one index file and the browser searches
 
 A Search provider is `{ name, write(records), load(content) }`. `miniSearchProvider` writes `{ version, provider, index }` and `load` refuses another provider's or another version's index, so a stale file fails with "Rebuild the site" instead of being misread. Writing and loading share one set of options, tuned on the Ecopages docs (58 pages, 24 queries): stopwords dropped, terms combined with `OR`, prefix matching for terms longer than 2 characters, fuzzy matching (0.2) for terms longer than 4, and a match in the page title counted 3 times and in a heading twice. The index stores each record's link fields and a snippet of at most 160 characters, never its text. `minisearch.budget.test.ts` indexes the Ecopages docs and checks the index against a brotli size budget of 150 KiB and a load and query latency budget; a corpus past the size budget should trial a provider that splits its index before the budget is raised.
 
-`<docs-search>` (`search/docs-search`) wraps one `<rui-command-palette>` from `@ecopages/radiant-ui/command-palette`, which renders the trigger, the dialog, the results, the recents and the shortcuts. On the palette's first search it fetches `index-url` and loads it with `loadProvider()` (MiniSearch by default), and keeps the loaded index; a failed fetch is dropped, so Retry fetches again. `toPaletteItems()` turns at most 20 hits into palette items grouped by page, or by sidebar section with `group-by="section"`, each linking to `url#anchor`. The palette never navigates: `<docs-search>` handles `rui-select`, scrolls to a heading of the current page by setting the fragment, and asks the navigation runtime (`getEcoNavigationRuntime().requestNavigation()`) to open another page, so browser-router swaps it, falling back to a document load when no router owns the page. The site marks the element `data-eco-persist`, so one element, its index and the palette's one shortcut listener survive swaps. The element extends `HTMLElement` and defines itself on import, so only a Browser Script without SSR imports it; the palette's own script is imported by an SSR script, so its trigger is in the server HTML. Browser bundling puts MiniSearch in the kit's vendor chunk, so its code loads with the page; only the index waits for the first search.
+`<docs-search>` (`search/docs-search`) wraps one `<rui-command-palette>` from `@ecopages/radiant-ui/command-palette`, which renders the trigger, the dialog, the results, the recents and the shortcuts. On the palette's first search it fetches `index-url` and loads it with `loadProvider()` (MiniSearch by default), and keeps the loaded index; a failed fetch is dropped, so Retry fetches again. `toPaletteItems()` turns at most 20 hits into palette items grouped by page, or by sidebar section with `group-by="section"`, each linking to `url#anchor`. The palette never navigates: `<docs-search>` handles `rui-select`, scrolls to a heading of the current page by setting the fragment, and asks the navigation runtime (`getEcoNavigationRuntime().requestNavigation()`) to open another page, so browser-router swaps it, falling back to a document load when no router owns the page. `DocsSearchPalette` in `layouts` renders `<docs-search>` with `docs.urls.searchIndex()` and the palette, for the layouts' `search` slot, and marks the element `data-eco-persist`, so one element, its index and the palette's one shortcut listener survive swaps. The element extends `HTMLElement` and defines itself on import, so only a Browser Script without SSR imports it; the palette's own script is imported by an SSR script, so its trigger is in the server HTML. Browser bundling puts MiniSearch in the kit's vendor chunk, so its code loads with the page; only the index waits for the first search.
+
+## Layouts
+
+The kit ships the docs shell the way `@ecopages/radiant-ui` ships its components: compiled JavaScript, custom elements the site's script imports, and plain CSS files the site's stylesheet imports. A published Ecopages package exports only modules Node loads as they are (`check:portability`, rule `native-loadable-exports`), so the JSX cannot be exported as source.
+
+`scripts/build.ts` compiles `src/layouts`, `src/code-tabs` and `src/elements` into `lib/` one file at a time: `ts.transpileModule` with the package tsconfig, so the JSX becomes `@ecopages/jsx/jsx-runtime` calls and the legacy decorators `__decorate`, and `ts.transpileDeclaration` for the `.d.ts`, which needs explicit types on what they export. These folders reach the rest of the kit only through its package exports (`@ecopages/docs-kit/components`, `/config`, `/highlight`), so `lib/` holds no copy of them and those modules stay single instances. `@ecopages/core`, `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/radiant-ui` stay imports too. The kit's `prepare` script runs the build on `pnpm install`, and `build-npm-packages.ts` runs a package's `build` script before it packs, so `lib/` is never older than the sources it publishes. `lib/` is ignored by git. After editing a compiled folder, run `pnpm --filter @ecopages/docs-kit build` and restart a running dev server: it does not watch an installed package, so it keeps the `lib/` it loaded.
+
+No kit module imports CSS or declares a Dependency, so the Page Package of a docs page is what the site declares:
+
+- The components are plain functions: `BaseLayout` (the header above a centred `<main>`), `DocsLayout` (header, sidebar, breadcrumb, article, previous and next links, table of contents), and the parts they render, `SiteHeader`, `DocsBody`, `DocsBreadcrumb`, `DocsPagination` and `ThemeToggle`, plus `DocsSearchPalette` for the `search` slot. They read `docs.site` and `docs.urls`, and take slots: `header`, `logo`, `search` and `banner` on both, `sidebarFooter`, `pageActions` and `afterArticle` on `DocsLayout`, with a `sidebarId` a second collection's layout changes so the two sidebars persist apart across client navigation.
+- The site wraps each in an `eco.layout()` that passes `docs` and declares two Browser Scripts: one that starts `createRouter()` and `registerCodeCopy()` and defines `<docs-search>`, and one with `ssr: true` that imports `@ecopages/docs-kit/elements/*` (`theme-toggle`, `code-tabs`, and `docs-layout`, which registers the radiant-ui sidebar, breadcrumb, button, alert and table of contents and scrolls the article to the top after a client navigation, and radiant-ui's command palette), so the elements render on the server too. The kit's layouts are package imports, so Dependency discovery never sees them, and they need nothing it would find.
+- The Html shell declares `{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT }`, which applies the saved colour scheme before first paint with radiant-ui's `colorSchemeBootScript()`. `docs-theme-toggle` extends radiant-ui's cycle toggle with its `ColorSchemeController`, on the same storage key and `<html>` classes, and a client navigation keeps `<html>`, so the scheme never flashes.
+- The site's stylesheet imports `@ecopages/docs-kit/css/*.css` after radiant-ui's styles. `docs-layout.css` imports radiant-ui's `sidebar/docs.css` itself.
+
+The breadcrumb comes from `buildDocsCrumbs(nav, currentPath)` in `components`; the head renders the same trail as JSON-LD with `breadcrumbListJsonLd()`, which needs the app's `baseUrl` that only a Page's hooks receive. `CodeTabs` highlights each inline `{ id, label, code }` tab on the server with the fenced-block themes and passes the result to `radiant-code-tabs` as rich tabs: `html` to show and `content` for the Copy button, which radiant-ui's `CopyController` writes.
 
 ## URLs
 
-`docs.urls` is the one place the kit builds a docs URL: `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, `llmsTxt()` is `/llms.txt`, `searchIndex()` is `/search-index.json`, and `absolute(pathname, origin)` joins an origin, the app's `baseUrl`, which a Generated File's `content` and a Page's hooks read from `appConfig`, so the kit has no origin option of its own and dev links follow the port the server binds. The twin route, `llms.txt`, the search index's record URLs, the template's `<docs-search index-url>`, the page's `rel="alternate"` link, its Copy for LLM menu, the template's sidebar (`content-nav.ts`) and its canonical, Open Graph and JSON-LD URLs (`site-meta.ts`) all call it. It is root-only: a site under a sub-path gets prefixed URLs once the app has a base path (#1406).
+`docs.urls` is the one place the kit builds a docs URL. `page(entry)` is `/docs/<slug>`, `markdownTwin(entry)` is `/docs/<slug>.md` or `null` when the feature is off or the entry sets `llms: false`, and `llmsTxt()` is `/llms.txt`: Site Paths, which a route, a sitemap entry and a nav lookup compare and which do not depend on where the site is served. `href(target)` turns a Site Path into the URL a link writes with core's `withBasePath()`, and leaves an absolute `http(s)` URL as it is; `absolute(path, origin)` is core's `toAbsoluteUrl()`, the origin, the app's `basePath`, then the path. The origin is the app's `baseUrl`, which a Generated File's `content` and a Page's hooks read from `appConfig`, so the kit has no origin option of its own and dev links follow the port the server binds. `searchIndex()` is the URL `<docs-search>` fetches, `/search-index.json` under the `basePath`, while the route file stays at the Site Path; each Search record's `url` goes through `href()`, so a result links under the prefix. These read the `basePath` when called, so they run while a Page renders or a Generated File's `content` runs, never at the top level of a module. The layouts, the twin route, `llms.txt`, the page's `rel="alternate"` link, its Copy for LLM menu and the template's canonical, Open Graph and JSON-LD URLs (`site-meta.ts`) all call it, so the shell of a site served under a `basePath` links under it. Links an MDX page writes are not rewritten. `docs-starter.output.test.ts` builds the template under a `basePath`, serves it with `ecopages preview` and checks that the pages answer under the prefix and not outside it, that every asset and link outside the article carries the prefix and loads, that `llms.txt` links under it, and that the search index answers at `docs.urls.searchIndex()` with record URLs under the prefix.

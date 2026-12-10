@@ -121,6 +121,7 @@ export const alertToMarkdown: ComponentRule = ({ element, extract, identityOf })
 /** The rules every extraction starts with; a site's rules for the same module and export replace them. */
 export const DEFAULT_COMPONENT_RULES: ComponentRules = {
 	'@ecopages/radiant-ui/alert': { RuiAlert: alertToMarkdown },
+	'@ecopages/docs-kit/code-tabs': { CodeTabs: codeTabsToMarkdown },
 };
 
 /** Merges rule sets module by module, a later set replacing an earlier one's rule for the same export. */

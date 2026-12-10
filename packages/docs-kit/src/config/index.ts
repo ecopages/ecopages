@@ -5,7 +5,12 @@ export {
 	type DocsCollectionOptions,
 	type DocsEntry,
 	type DocsFeatures,
+	type DocsHeaderLink,
+	type DocsLogo,
 	type DocsSections,
+	type DocsSite,
+	type DocsSocialIcon,
+	type DocsSocialLink,
 	type LlmsTxtLink,
 	type LlmsTxtOptions,
 } from './options.ts';

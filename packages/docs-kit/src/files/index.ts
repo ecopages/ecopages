@@ -6,8 +6,11 @@ import type { PluggableList } from 'unified';
 import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry } from '../config/options.ts';
 import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
+import { miniSearchProvider } from '../search/minisearch.ts';
+import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
 import { renderLlmsTxt } from './llms-txt.ts';
+import { toSearchRecords } from './search-records.ts';
 
 /** Reads `features.llmsTxt.preambleFile`, relative to the app `srcDir`. */
 async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string): Promise<string> {
@@ -66,6 +69,36 @@ export function markdownTwinFile(
 			const entry = twins.find((candidate) => candidate.slug === slug);
 			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${slug}".`);
 			return (await extractEntry(docs, entry, appConfig, remarkPlugins)).markdown;
+		},
+	});
+}
+
+/**
+ * The search index, for `src/pages/search-index.json.file.ts`: `export default searchIndexFile(docs, entries)`.
+ *
+ * @remarks
+ * It holds the Search records of every page without `search: false`, read through Extraction, so each section links
+ * to the heading id its page renders; whether a page has a Markdown twin or is listed in `llms.txt` does not matter.
+ * `provider` writes the index, MiniSearch by default; the site's `DocsSearch` loads it with the same provider.
+ * `remarkPlugins` are the site's content plugins, the list it gives `docsMdx()`, as for `markdownTwinFile()`. The route
+ * file's path must be the one `docs.urls.searchIndex()` gives.
+ */
+export function searchIndexFile(
+	docs: Docs,
+	entries: readonly DocsEntry[],
+	options: { remarkPlugins?: PluggableList; provider?: SearchProvider } = {},
+): GeneratedFile {
+	const searchable = entries.filter((entry) => entry.search !== false);
+	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
+	const provider = options.provider ?? miniSearchProvider;
+	return eco.file({
+		content: async ({ appConfig }) => {
+			const pages = await Promise.all(
+				searchable.map(async (entry) =>
+					toSearchRecords(docs, entry, await extractEntry(docs, entry, appConfig, remarkPlugins)),
+				),
+			);
+			return provider.write(pages.flat());
 		},
 	});
 }

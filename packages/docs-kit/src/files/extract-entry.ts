@@ -8,9 +8,6 @@ import { extractDoc, type ExtractedDoc } from '../extract/extract-doc.ts';
 /**
  * Extracts one entry of the site, reading its source through the app's content processor, with the site's component
  * rules and `remarkPlugins`, the content plugins the page compiles with.
- *
- * @remarks
- * Internal until a second caller, such as a search index, needs it.
  */
 export async function extractEntry(
 	docs: Docs,

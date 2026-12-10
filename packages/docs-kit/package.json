@@ -1,12 +1,13 @@
 {
 	"name": "@ecopages/docs-kit",
 	"version": "0.11.1",
-	"description": "Configure an Ecopages docs site with defineDocs: MDX presets, Markdown twins, llms.txt and content extraction",
+	"description": "Configure an Ecopages docs site with defineDocs: MDX presets, Markdown twins, llms.txt, search and content extraction",
 	"keywords": [
 		"ecopages",
 		"docs",
 		"mdx",
-		"llms.txt"
+		"llms.txt",
+		"search"
 	],
 	"license": "MIT",
 	"engines": {
@@ -50,6 +51,18 @@
 			"default": "./src/files/index.ts",
 			"types": "./src/files/index.ts"
 		},
+		"./search": {
+			"default": "./src/search/index.ts",
+			"types": "./src/search/index.ts"
+		},
+		"./search/minisearch": {
+			"default": "./src/search/minisearch.ts",
+			"types": "./src/search/minisearch.ts"
+		},
+		"./search/docs-search": {
+			"default": "./src/search/docs-search.ts",
+			"types": "./src/search/docs-search.ts"
+		},
 		"./components": {
 			"default": "./src/components/index.ts",
 			"types": "./src/components/index.ts"
@@ -86,6 +99,7 @@
 		"mdast-util-mdxjs-esm": "^2.0.1",
 		"mdast-util-to-markdown": "^2.1.2",
 		"mdast-util-to-string": "^4.0.0",
+		"minisearch": "^7.2.0",
 		"pele": "1.13.0",
 		"remark-gfm": "^4.0.1",
 		"unified": "^11.0.5"

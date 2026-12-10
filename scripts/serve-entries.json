@@ -24,7 +24,9 @@
 		"@ecopages/content-processor/ownership",
 		"@ecopages/docs-kit/components",
 		"@ecopages/docs-kit/config",
-		"@ecopages/docs-kit/highlight"
+		"@ecopages/docs-kit/highlight",
+		"@ecopages/docs-kit/search",
+		"@ecopages/docs-kit/search/minisearch"
 	],
 	"build": [
 		"packages/core/src/build/rolldown/**",

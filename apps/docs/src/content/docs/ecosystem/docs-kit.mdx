@@ -1,12 +1,12 @@
 ---
 title: 'Docs kit'
-description: 'Describe a documentation site once with defineDocs(), then wire its MDX preset, Markdown twins and llms.txt into the build.'
+description: 'Describe a documentation site once with defineDocs(), then wire its MDX preset, Markdown twins, llms.txt and search into the build.'
 order: 11
 ---
 
 # Docs kit
 
-`@ecopages/docs-kit` holds the shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page and `llms.txt`. You describe the site once with `defineDocs()`, in one config file that the app config, the route files and the Pages all import. The `docs-starter` template is built on it.
+`@ecopages/docs-kit` holds the shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt` and search that needs no server. You describe the site once with `defineDocs()`, in one config file that the app config, the route files and the Pages all import. The `docs-starter` template is built on it.
 
 ## Install
 
@@ -14,7 +14,7 @@ order: 11
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @mdx-js/mdx zod
 ```
 
-The examples use the Ecopages JSX Integration, which needs `@ecopages/jsx` and `@ecopages/radiant`, and Zod for the frontmatter schema; any [Standard Schema](https://standardschema.dev) library works. For the kit itself `@ecopages/radiant` and `@ecopages/radiant-ui` are optional peers, for the components its helpers and Extraction rules target.
+The examples use the Ecopages JSX Integration, which needs `@ecopages/jsx` and `@ecopages/radiant`, and Zod for the frontmatter schema; any [Standard Schema](https://standardschema.dev) library works. For the kit itself `@ecopages/radiant` and `@ecopages/radiant-ui` (0.8.5 or later) are optional peers, for the components its helpers, Extraction rules and search palette target.
 
 ## Define the site
 
@@ -61,7 +61,7 @@ export default defineConfig({
 
 | Option       | Purpose                                                                                                                                                                                                   |
 | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `collection` | The content collection: `contentDir` relative to `srcDir`, the frontmatter `schema`, and optionally `name` (default `docs`), `orderBy` and `entryType`. Add `llms` to the schema to let a page opt out. |
+| `collection` | The content collection: `contentDir` relative to `srcDir`, the frontmatter `schema`, and optionally `name` (default `docs`), `orderBy` and `entryType`. Add `llms` and `search` to the schema to let a page opt out. |
 | `sections`   | Sidebar sections in display order, keyed by the first slug segment. Each needs a `title`. To keep more fields, such as an icon, define the object in a typed variable of your own and pass it.                                                                                             |
 | `features`   | The opt-in features below.                                                                                                                                                                                |
 | `extract`    | `components`: rules for the site's own components, merged over the kit's.                                                                                                                                |
@@ -70,7 +70,7 @@ export default defineConfig({
 
 ### Your own MDX plugins
 
-Plugins are build tooling, so they go to `docsMdx()`, not to `defineDocs()`: `docsMdx(docs, { remarkPlugins, presentationRemarkPlugins, rehypePlugins })` adds them after the kit's. `remarkPlugins` change what a page says, such as an include, so the Markdown twin needs them too. Keep them in a build-only module that `eco.config.ts` and the twin route both import, and pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })`. A plugin that only changes how a page looks goes in `presentationRemarkPlugins`.
+Plugins are build tooling, so they go to `docsMdx()`, not to `defineDocs()`: `docsMdx(docs, { remarkPlugins, presentationRemarkPlugins, rehypePlugins })` adds them after the kit's. `remarkPlugins` change what a page says, such as an include, so the Markdown twin needs them too. Keep them in a build-only module that `eco.config.ts` and the twin route both import, and pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })` and `searchIndexFile(docs, entries, { remarkPlugins })`. A plugin that only changes how a page looks goes in `presentationRemarkPlugins`.
 
 ### Features
 
@@ -110,6 +110,36 @@ To turn `llms.txt` off, delete its route file as well as the feature: `llmsTxtFi
 
 Links in `llms.txt` are absolute, on the app's `baseUrl`, which the Generated File reads from `appConfig`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds, but `ecopages build` writes `llms.txt` with `http://localhost:3000` links.
 
+## Search
+
+Search runs in the browser from one index file written at build, so a static export needs no server. Add the index route:
+
+```ts
+// src/pages/search-index.json.file.ts
+import { searchIndexFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default searchIndexFile(docs, entries);
+```
+
+It indexes every heading section of every page, read through Extraction, so a result links to the heading it matched. A page with `search: false` in its frontmatter is left out; `llms: false` does not affect search. The index is MiniSearch's, tuned for docs: common words are ignored, a result needs only one of the query's words, a word matches its prefixes, a longer word survives a typo, and a match in the page title or a heading ranks higher.
+
+Then put the palette in your layout's header. `<docs-search>` wraps a `RuiCommandPalette`, which draws the trigger and the dialog and opens on Cmd or Ctrl plus K:
+
+```tsx
+import { RuiCommandPalette } from '@ecopages/radiant-ui/command-palette';
+import { docs } from '@/docs.config';
+
+<docs-search attr:index-url={docs.urls.searchIndex()} data-eco-persist="docs-search">
+	<RuiCommandPalette label="Search docs" recentStorageKey="my-docs:search" />
+</docs-search>;
+```
+
+Import `@ecopages/radiant-ui/command-palette` from the layout's SSR script, so the trigger is in the server HTML, and `@ecopages/docs-kit/search/docs-search` from a Browser Script without SSR: the element is defined on load and only exists in the browser. The index is fetched on the first search. Results are grouped by page; set `attr:group-by="section"` to group them by sidebar section. Choosing a result opens it through the client router when the page has one, and scrolls to the heading when it is on the current page. `data-eco-persist` keeps the palette and its loaded index across browser-router swaps, and `recentStorageKey` keeps recent results under a key of your site's own.
+
+A server can answer searches from the same index: load the file's content with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`, which ranks a query as the palette does.
+
 ## Extraction
 
 Extraction reads a page's MDX into Markdown and sections without rendering it: `{ slug, title, description, markdown, sections }`, where each section has the `id` the rendered heading carries, so `<page>#<id>` lands on it. The Markdown twin serves `markdown`, and `extractDoc()` from `@ecopages/docs-kit/extract` runs it on a source you already have.
@@ -128,11 +158,11 @@ A rule receives the element, its literal props, and `extract()` to read its chil
 
 ## URLs in Pages
 
-Pages import the same `docs` and build docs links with `docs.urls`: `docs.urls.page(entry)`, `docs.urls.markdownTwin(entry)` (or `null` when the page has none) and `docs.urls.llmsTxt()` return root-relative paths, and `docs.urls.absolute(pathname, appConfig.baseUrl)` makes one absolute in a Page's `metadata` hook. The twin route, `llms.txt` and your Pages then agree on which pages have a twin.
+Pages import the same `docs` and build docs links with `docs.urls`: `docs.urls.page(entry)`, `docs.urls.markdownTwin(entry)` (or `null` when the page has none), `docs.urls.llmsTxt()` and `docs.urls.searchIndex()` return root-relative paths, and `docs.urls.absolute(pathname, appConfig.baseUrl)` makes one absolute in a Page's `metadata` hook. The twin route, `llms.txt` and your Pages then agree on which pages have a twin.
 
 ## Start-safe and build-only entries
 
-A production start loads every module app code imports, so the kit splits its entries by what a start may load. `@ecopages/docs-kit/config`, `/highlight` and `/components` load no build tooling, so your docs config and Pages import them. `/mdx`, `/files` and `/extract` load the MDX parser and its plugins: only `eco.config.ts`, which is build input, and Generated Files, which a start never loads, may import them. A Page that imports one fails the build with the build-only import guard's error, naming the chain of imports. That split is why your plugins go to `docsMdx()` and not to `defineDocs()`, and why the docs config is one file every part can import.
+A production start loads every module app code imports, so the kit splits its entries by what a start may load. `@ecopages/docs-kit/config`, `/highlight`, `/components`, `/search` and `/search/minisearch` load no build tooling, so your docs config and Pages import them. `/mdx`, `/files` and `/extract` load the MDX parser and its plugins: only `eco.config.ts`, which is build input, and Generated Files, which a start never loads, may import them. A Page that imports one fails the build with the build-only import guard's error, naming the chain of imports. That split is why your plugins go to `docsMdx()` and not to `defineDocs()`, and why the docs config is one file every part can import.
 
 ## Package exports
 
@@ -141,12 +171,15 @@ A production start loads every module app code imports, so the kit splits its en
 | `@ecopages/docs-kit/config`              | `defineDocs()`, its option types and the component rules such as `codeTabsToMarkdown`. Safe for Pages and the server.   |
 | `@ecopages/docs-kit/highlight`           | `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()` and `inferCodeLang()`, for components that highlight code at render. Safe for Pages and the server. |
 | `@ecopages/docs-kit/components`          | `registerCodeCopy()` for a Browser Script, `findAdjacentNavItems()` for previous and next links on the server.          |
+| `@ecopages/docs-kit/search`              | The `SearchRecord`, `SearchHit` and `SearchProvider` types, `searchHitHref()` and `toPaletteItems()`. Safe for Pages and the server. |
+| `@ecopages/docs-kit/search/minisearch`   | `miniSearchProvider`, which writes and loads the index. Safe for Pages and the server.                                  |
+| `@ecopages/docs-kit/search/docs-search`  | `<docs-search>`, for a Browser Script without SSR.                                                                   |
 | `@ecopages/docs-kit/mdx`                 | `docsMdx()` and the remark and rehype plugins of the preset. Build only.                                                |
-| `@ecopages/docs-kit/files`               | `llmsTxtFile()` and `markdownTwinFile()`. Generated Files only.                                                         |
+| `@ecopages/docs-kit/files`               | `llmsTxtFile()`, `markdownTwinFile()` and `searchIndexFile()`. Generated Files only.                                   |
 | `@ecopages/docs-kit/extract`             | `extractDoc()`. Build only.                                                                                             |
 | `@ecopages/docs-kit/fonts`               | `copyFontAssets()`, for a script that copies font files into `public/`.                                                 |
 | `@ecopages/docs-kit/css/copy-button.css` | Styles for the copy button.                                                                                             |
 
 ## Not in this release
 
-This release is the foundation. The docs shell (layout, sidebar and table of contents as kit components), site search, and moving this docs site onto the kit come in later releases; until then the `docs-starter` template owns its shell. Docs links are root-only: a site served under a sub-path waits for the app base path.
+This release is the foundation. The docs shell (layout, sidebar and table of contents as kit components) and moving this docs site onto the kit come in later releases; until then the `docs-starter` template owns its shell. Docs links are root-only: a site served under a sub-path waits for the app base path.

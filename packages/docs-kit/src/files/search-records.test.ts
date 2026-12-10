@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { defineDocs } from '../config/define-docs.ts';
+import type { ExtractedDoc } from '../extract/extract-doc.ts';
+import { toSearchRecords } from './search-records.ts';
+
+const docs = defineDocs({
+	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
+	sections: { guides: { title: 'Guides' } },
+});
+
+const extracted = (fields: Partial<ExtractedDoc>): ExtractedDoc => ({
+	slug: 'guides/intro',
+	title: 'Intro',
+	markdown: '',
+	sections: [],
+	...fields,
+});
+
+describe('toSearchRecords', () => {
+	it('searches the description with the text before the first heading, at the top of the page', () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+			extracted({
+				description: 'Start here.',
+				sections: [
+					{ id: '', depth: 1, heading: 'Intro', text: 'Welcome.' },
+					{ id: 'setup', depth: 2, heading: 'Setup', text: 'Install it.' },
+				],
+			}),
+		);
+
+		expect(records).toEqual([
+			{
+				id: 'guides/intro',
+				url: '/docs/guides/intro',
+				anchor: '',
+				page: 'Intro',
+				heading: 'Intro',
+				text: 'Start here.\n\nWelcome.',
+				section: 'Guides',
+			},
+			{
+				id: 'guides/intro#setup',
+				url: '/docs/guides/intro',
+				anchor: 'setup',
+				page: 'Intro',
+				heading: 'Setup',
+				text: 'Install it.',
+				section: 'Guides',
+			},
+		]);
+	});
+
+	it('gives a page that starts with a heading a top record for its description, and names an undeclared section by its segment', () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'extras/faq', segments: ['extras', 'faq'], title: 'FAQ' },
+			extracted({
+				title: 'FAQ',
+				description: 'Common questions.',
+				sections: [{ id: 'why', depth: 2, heading: 'Why', text: 'Because.' }],
+			}),
+		);
+
+		expect(records.map(({ anchor, text, section }) => ({ anchor, text, section }))).toEqual([
+			{ anchor: '', text: 'Common questions.', section: 'extras' },
+			{ anchor: 'why', text: 'Because.', section: 'extras' },
+		]);
+	});
+
+	it('gives a page with neither a description nor intro text no top record', () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+			extracted({ sections: [{ id: 'setup', depth: 2, heading: 'Setup', text: 'Install it.' }] }),
+		);
+
+		expect(records.map((record) => record.anchor)).toEqual(['setup']);
+	});
+});

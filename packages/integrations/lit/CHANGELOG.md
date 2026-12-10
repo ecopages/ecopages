@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @ecopages/core@0.11.3
+    - @ecopages/file-system@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes

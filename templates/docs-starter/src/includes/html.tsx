@@ -1,20 +1,16 @@
 import { eco } from '@ecopages/core';
-import { DOCS_COLOR_SCHEME_BOOT_SCRIPT } from '@ecopages/docs-kit/layouts';
-import { Head } from '@/includes/head';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { DOCS_COLOR_SCHEME_BOOT_SCRIPT, DocsHtml } from '@ecopages/docs-kit/layouts';
+import { docs } from '@/docs.config';
+import '../styles/tailwind.css';
 
-const HtmlTemplate = eco.html<JsxRenderable>({
+export default eco.html<JsxRenderable>({
 	dependencies: {
-		scripts: [{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT }],
+		scripts: [
+			{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT },
+			{ src: './docs-elements.script.ts', ssr: true },
+			'./docs.script.ts',
+		],
 	},
-	render: ({ children, metadata, headContent, language = 'en' }) => {
-		return (
-			<html lang={language}>
-				<Head metadata={metadata}>{headContent}</Head>
-				{children as 'safe'}
-			</html>
-		);
-	},
+	render: (props) => <DocsHtml docs={docs} {...props} />,
 });
-
-export default HtmlTemplate;

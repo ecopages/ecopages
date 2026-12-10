@@ -28,7 +28,7 @@ export type BaseLayoutProps = DocsShellSlots & {
  * The layout of a page outside the docs, such as the home page: the site header above a centred `<main>`.
  *
  * @remarks
- * A site wraps it in a Layout of its own that passes `docs` and fills the slots, so it never copies the kit's markup.
+ * `docsBaseLayout()` renders it with the site's `docs` and slots, so a site never copies the kit's markup.
  */
 export function BaseLayout({
 	docs,

@@ -89,17 +89,13 @@
 			"types": "./lib/code-tabs/index.d.ts",
 			"default": "./lib/code-tabs/index.js"
 		},
-		"./elements/theme-toggle": {
-			"types": "./lib/elements/theme-toggle.d.ts",
-			"default": "./lib/elements/theme-toggle.js"
+		"./elements": {
+			"types": "./lib/elements/index.d.ts",
+			"default": "./lib/elements/index.js"
 		},
-		"./elements/code-tabs": {
-			"types": "./lib/elements/code-tabs.d.ts",
-			"default": "./lib/elements/code-tabs.js"
-		},
-		"./elements/docs-layout": {
-			"types": "./lib/elements/docs-layout.d.ts",
-			"default": "./lib/elements/docs-layout.js"
+		"./client": {
+			"types": "./lib/client/index.d.ts",
+			"default": "./lib/client/index.js"
 		},
 		"./fonts": {
 			"default": "./src/fonts/copy-font-assets.ts",

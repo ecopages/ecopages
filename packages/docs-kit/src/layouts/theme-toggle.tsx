@@ -17,8 +17,7 @@ export type ThemeToggleProps = DocsThemeToggleProps & {
  * The header's colour-scheme toggle, which keeps its state across client navigation.
  *
  * @remarks
- * It renders the `docs-theme-toggle` element, which the site's Browser Script registers by importing
- * `@ecopages/docs-kit/elements/theme-toggle`.
+ * It renders the `docs-theme-toggle` element, which `@ecopages/docs-kit/elements` registers.
  */
 export function ThemeToggle({
 	label = 'Theme',

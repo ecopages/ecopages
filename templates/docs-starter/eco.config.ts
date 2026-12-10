@@ -27,7 +27,7 @@ export default defineConfig({
 			mdx: docsMdx(docs),
 		}),
 	],
-	additionalWatchPaths: ['src/content', 'src/lib/docs', 'src/layouts/docs-layout'],
+	additionalWatchPaths: ['src/content', 'src/lib/docs', 'src/layouts'],
 	processors: [
 		lightningCssProcessorPlugin({
 			...tailwindV4Preset({

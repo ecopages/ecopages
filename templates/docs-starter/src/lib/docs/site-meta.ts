@@ -2,6 +2,7 @@
  * SEO helpers for the docs starter. Absolute URLs go through `docs.urls.absolute()` on the app's `baseUrl`.
  */
 import type { PageMetadataProps } from '@ecopages/core';
+import type { DocsCrumb } from '@ecopages/docs-kit/components';
 import { docs } from '@/docs.config';
 import { SITE_NAME } from '@/site';
 
@@ -41,10 +42,14 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 
 /**
  * Page metadata with the path of the page's Markdown twin, from `docs.urls.markdownTwin()`, or `null` when it has
- * none, and the origin absolute URLs use: the app's `baseUrl`, which a Page's `metadata` hook reads from
- * `appConfig`. A page without one gets no absolute links.
+ * none, the page's breadcrumb trail, which the head lists as JSON-LD, and the origin absolute URLs use: the app's
+ * `baseUrl`, which a Page's `metadata` hook reads from `appConfig`. A page without one gets no absolute links.
  */
-export type DocsPageMetadata = PageMetadataProps & { markdownTwin?: string | null; origin?: string };
+export type DocsPageMetadata = PageMetadataProps & {
+	markdownTwin?: string | null;
+	breadcrumbs?: readonly DocsCrumb[];
+	origin?: string;
+};
 
 export type DocsPageHeadLinks = {
 	canonical: string | null;

@@ -2,6 +2,7 @@ import { eco } from '@ecopages/core';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { docs } from '@/docs.config';
 import { DocsLayout } from '@/layouts/docs-layout';
 import './500.css';
 
@@ -22,7 +23,7 @@ export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
 					</p>
 					{stack ? <pre class="error500__stack">{stack}</pre> : null}
 					<div class="error500__actions">
-						<RuiButton href="/" variant="outline">
+						<RuiButton href={docs.urls.href('/')} variant="outline">
 							Return Home
 						</RuiButton>
 					</div>

@@ -194,6 +194,7 @@ export const DocsLayout = eco.layout<JsxRenderable, LayoutProps<JsxRenderable> &
 // src/layouts/site.script.ts
 import { createRouter } from '@ecopages/browser-router/client';
 import { registerCodeCopy } from '@ecopages/docs-kit/components';
+import '@ecopages/docs-kit/search/docs-search';
 
 createRouter();
 registerCodeCopy();
@@ -204,6 +205,7 @@ registerCodeCopy();
 import '@ecopages/docs-kit/elements/code-tabs';
 import '@ecopages/docs-kit/elements/docs-layout';
 import '@ecopages/docs-kit/elements/theme-toggle';
+import '@ecopages/radiant-ui/command-palette';
 ```
 
 `ssr: true` registers the elements on the server too, so they render before the script loads. `BaseLayout` wraps the pages outside the docs, such as the home page, without the sidebar; its elements script needs `code-tabs` and `theme-toggle` only. Your Html shell declares `{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT }` from `@ecopages/docs-kit/layouts` as a script, which applies the saved colour scheme before first paint, and your stylesheet imports the kit's styles after radiant-ui's:
@@ -218,7 +220,7 @@ import '@ecopages/docs-kit/elements/theme-toggle';
 @import '@ecopages/docs-kit/css/code-tabs.css';
 ```
 
-Both layouts take slots: `header` replaces the header, `logo` the brand, `search` sits between the brand and the links, and `banner` is a strip above the header. `DocsLayout` also takes `sidebarFooter`, `pageActions` beside the breadcrumb, such as a Copy for LLM button, and `afterArticle`. A second collection with its own sidebar passes its own `nav` and a different `sidebarId`.
+Both layouts take slots: `header` replaces the header, `logo` the brand, `search` sits between the brand and the links and takes `DocsSearchPalette` (see [Search](#search)), and `banner` is a strip above the header. `DocsLayout` also takes `sidebarFooter`, `pageActions` beside the breadcrumb, such as a Copy for LLM button, and `afterArticle`. A second collection with its own sidebar passes its own `nav` and a different `sidebarId`.
 
 In a Page or an MDX file, `CodeTabs` from `@ecopages/docs-kit/code-tabs` shows tabs of code highlighted on the server, each with a Copy button:
 

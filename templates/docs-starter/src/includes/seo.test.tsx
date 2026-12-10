@@ -49,3 +49,29 @@ test('Seo emits no absolute link when the page gives no origin', () => {
 	expect(html).not.toContain('rel="canonical"');
 	expect(html).not.toContain('og:image');
 });
+
+test('Seo lists the breadcrumb trail as a BreadcrumbList with absolute URLs', () => {
+	const html = renderToString(
+		Seo({
+			title: 'Docs | Writing',
+			description: 'Writing pages.',
+			url: '/docs/guides/writing',
+			breadcrumbs: [
+				{ label: 'Docs', href: '/docs/getting-started/introduction' },
+				{ label: 'Guides', href: '/docs/guides/writing' },
+				{ label: 'Writing', href: '/docs/guides/writing' },
+			],
+			origin,
+		}),
+	);
+	const jsonLd = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/gu)].map(
+		(match) => JSON.parse(match[1]!) as { '@type': string; itemListElement?: { position: number; item: string }[] },
+	);
+	const trail = jsonLd.find((entry) => entry['@type'] === 'BreadcrumbList');
+
+	expect(trail?.itemListElement?.map(({ position, item }) => [position, item])).toEqual([
+		[1, `${origin}/docs/getting-started/introduction`],
+		[2, `${origin}/docs/guides/writing`],
+		[3, `${origin}/docs/guides/writing`],
+	]);
+});

@@ -1,7 +1,7 @@
-import type { CodeTabSource } from './code-highlighter';
+import type { RadiantCodeTabItem } from '@ecopages/docs-kit/code-tabs';
 
 /** A homepage code tab, with the file it is cut from. */
-type HomeCodeTab = Extract<CodeTabSource, { code: string }> & { file: string };
+type HomeCodeTab = Extract<RadiantCodeTabItem, { code: string }> & { file: string };
 
 /**
  * The code the homepage shows: how the site is wired, cut from the real files.
@@ -15,9 +15,13 @@ export const HOME_CODE_TABS: HomeCodeTab[] = [
 		id: 'docs-config',
 		label: 'docs.config.ts',
 		file: 'src/docs.config.ts',
-		code: `import { codeTabsToMarkdown, defineDocs } from '@ecopages/docs-kit/config';
+		code: `import { defineDocs } from '@ecopages/docs-kit/config';
 // ...
 export const docs = defineDocs({
+	site: {
+		title: SITE_NAME,
+		// ...
+	},
 	collection: {
 		name: 'docs',
 		contentDir: 'content/docs',
@@ -33,7 +37,6 @@ export const docs = defineDocs({
 			preambleFile: 'content/llms-preamble.md',
 		},
 	},
-	// ...
 });`,
 	},
 	{

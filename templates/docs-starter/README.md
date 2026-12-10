@@ -45,6 +45,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `RuiBreadcrumb` — resolved server-side from `docsNav` and passed into the docs layout
 - Cycle theme toggle — system / light / dark, persisted in `localStorage`
 - Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, called in `src/layouts/base-layout/base-layout.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that `BaseLayout` renders at the end of `<body>`, so it is present on every page after browser-router navigation
+- Search — `<docs-search>` from `@ecopages/docs-kit/search/docs-search` around a `RuiCommandPalette` in the docs header; Cmd or Ctrl plus K opens it. `src/pages/search-index.json.file.ts` writes the index with `searchIndexFile(docs, entries)`, one result per heading section; the palette fetches it on the first search, so a static host serves search with no server. Set `search: false` in a page's frontmatter to leave it out
 - `CopyForLlm` — fetches the current page's Markdown twin, from `docs.urls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server
 

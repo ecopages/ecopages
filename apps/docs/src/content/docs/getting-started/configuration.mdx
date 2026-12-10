@@ -63,7 +63,20 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="baseUrl" defaultValue="http://localhost:3000" type="string">
-	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. When neither sets it, `ecopages dev` uses the origin it listens on, after any port fallback, so absolute URLs in development point at the running server; `ecopages build` and `ecopages start` use `http://localhost:3000`. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
+	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. When neither sets it, `ecopages dev` uses the origin it listens on, after any port fallback, so absolute URLs in development point at the running server; `ecopages build` and `ecopages start` use `http://localhost:3000`. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it. It must be an `http` or `https` origin with no credentials, path, query or hash, also when it comes from `ECOPAGES_BASE_URL`; a site served under a path sets that path in `basePath`.
+</ApiField>
+
+<ApiField name="basePath" defaultValue="''" type="string">
+	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Ecopages prefixes the URLs it emits and serves the site under the prefix in dev, start and preview: the bare prefix redirects to it with a trailing slash, and a path outside it answers 404. Routes, `headers` sources and `sitemap.exclude` stay site paths, written without the prefix; see [Deployment](/docs/reference/deployment#under-a-sub-path). Links your app writes go through `withBasePath()`:
+
+	```ts
+	import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
+
+	withBasePath('/docs/intro'); // '/repo/docs/intro'
+	toAbsoluteUrl('/docs/intro', 'https://user.github.io'); // 'https://user.github.io/repo/docs/intro'
+	```
+
+	`withBasePath` keeps a query and hash, and returns the path unchanged when `basePath` is empty. It takes a path that starts with one `/` and throws a `TypeError` otherwise. Calling it on a URL it already returned adds the prefix twice. On the server, call the helpers while a Page renders or a handler runs, not at the top level of a module your app entry imports: such a module runs before `createApp()` reads the config, so the helpers would still see the origin root. In the browser, `@ecopages/core/client` exports the same helpers and `isWithinBasePath(pathname)`; pass `location.origin` to `toAbsoluteUrl`.
 </ApiField>
 
 <ApiField
@@ -263,7 +276,7 @@ Ecopages checks the origin of unsafe requests by default. In `defineConfig`, set
 <ApiField name="headers" type="{ source: string; headers: Record<string, string> }[]">
 	Headers added to every response Ecopages serves: rendered Pages, Explicit Routes and Endpoints, and files from `public/`
 	and `dist/client`, under `ecopages dev`, `ecopages start` and `ecopages preview`. `source` is a URL pathname pattern
-	that starts with `/`. `*` matches any characters except `/`, and `**` matches any characters including `/`; nothing
+	that starts with `/`, matched against the path below `basePath`. `*` matches any characters except `/`, and `**` matches any characters including `/`; nothing
 	else is a pattern. `/**` matches every path, `/assets/*` the files directly in `/assets/`, `/assets/**` everything
 	below it, and `/**/*.wasm` every `.wasm` file. Rules apply in order. Framework headers such as `Content-Type`,
 	`Cache-Control`, `ETag`, `Content-Encoding` and `Vary` stay, except that a configured header replaces one of the

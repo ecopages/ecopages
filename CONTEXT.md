@@ -174,6 +174,10 @@ _Avoid_: Markdown export, raw page
 Reading an MDX page into Markdown and sections without rendering it: imports dropped, known Components turned into Markdown by import identity, other Components reduced to their text. Each section carries the id the rendered heading has.
 _Avoid_: Scraping, MDX to Markdown conversion
 
+**Base Path**:
+The path a site is served under, such as `/repo` for `https://user.github.io/repo/`, set with `basePath` in app config. It is `''` for a site at the origin root. A **Site Path** is a pathname relative to it (`/about`); the public URL is the Base Path followed by the Site Path (`/repo/about`). `baseUrl` stays an origin.
+_Avoid_: base URL (the origin), mount path
+
 ## Relationships
 
 - A **Page** is composed from a **Component** tree, optionally wrapped by a **Layout**, all rendered within an **Html** shell

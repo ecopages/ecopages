@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { stubBasePath } from '../../core/src/utils/base-path.test-utils.ts';
 import { userEvent } from 'vitest/browser';
 import {
 	clearNavigationHtmlCache,
@@ -80,6 +81,16 @@ describe('PrefetchManager', () => {
 			new URL('/prefetch-priority', window.location.href).href,
 			expect.objectContaining({ priority: 'low' }),
 		);
+	});
+
+	it('makes no request for a page outside the Base Path, which another app may own', async () => {
+		stubBasePath('/sub');
+		const prefetchManager = new PrefetchManager({ strategy: 'hover' });
+
+		await prefetchManager.prefetch(new URL('/outside', window.location.href).href);
+		await prefetchManager.prefetch(new URL('/sub/inside', window.location.href).href);
+
+		expect(fetchSpy.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/sub/inside']);
 	});
 
 	it('requests the HTML of a hovered link with the default network priority', async () => {

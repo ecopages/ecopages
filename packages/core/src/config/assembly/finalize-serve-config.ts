@@ -7,6 +7,7 @@ import { HTML_PAGES_INTEGRATION_NAME } from '../../html-pages/html-page-module.t
 import { IntegrationPlugin, type AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { invariant } from '../../utils/invariant.ts';
+import { normalizeBasePath, setProcessBasePath } from '../../utils/base-path.ts';
 import { FILE_ROLE_SUFFIXES, matchRoleSuffix } from '../../utils/file-roles.ts';
 import {
 	DEFAULT_ECOPAGES_DIST_DIR,
@@ -108,8 +109,28 @@ function resolveBaseUrl(
 	const fromEnv = getEcopagesEnv('ECOPAGES_BASE_URL');
 	const resolved = startsFromServerGraph ? fromEnv || baseUrl : baseUrl || fromEnv;
 	return resolved
-		? { baseUrl: resolved, baseUrlFromDefault: false }
+		? { baseUrl: assertOriginBaseUrl(resolved), baseUrlFromDefault: false }
 		: { baseUrl: `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`, baseUrlFromDefault: true };
+}
+
+/**
+ * @remarks
+ * Checks the effective value, after `ECOPAGES_BASE_URL`, so the variable cannot carry a path either. A path belongs in
+ * `basePath`, which the build records and no variable overrides.
+ *
+ * @throws When `baseUrl` is not an `http(s)` origin: it has credentials, a path other than `/`, a query or a hash.
+ */
+function assertOriginBaseUrl(baseUrl: string): string {
+	const url = URL.parse(baseUrl);
+	if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+		throw new Error(`baseUrl must be an http(s) origin, received ${JSON.stringify(baseUrl)}.`);
+	}
+	if (url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+		const suggestion =
+			url.pathname === '/' ? '' : `; put ${JSON.stringify(url.pathname.replace(/\/$/u, ''))} in basePath`;
+		throw new Error(`baseUrl must be an origin, received ${JSON.stringify(baseUrl)}${suggestion}.`);
+	}
+	return baseUrl;
 }
 
 function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConfig['sitemap'] {
@@ -350,6 +371,7 @@ export function resolveServeConfig(
 	const integrations = userConfig.integrations ?? [];
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 		...resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
+		basePath: normalizeBasePath(userConfig.basePath ?? ''),
 		rootDir,
 		...directories,
 		robotsTxt: userConfig.robotsTxt ?? { preferences: { '*': [] } },
@@ -455,6 +477,7 @@ export function finalizeServeConfig(
 		{ serverGraph, configFilePath: path.join(serverGraph.dir, SERVE_CONFIG_FILENAME) },
 	);
 	config.recordedStylesheetKinds = stylesheets;
+	setProcessBasePath(config.basePath);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 	return config;
 }

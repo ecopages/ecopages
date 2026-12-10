@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { serveDevDocument } from '../hmr/hmr-html-response.ts';
 import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
@@ -18,6 +18,7 @@ import { testIntegration } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
+import type { RequestPath } from '../../../router/server/request-path.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { prebuildProductionPageBrowserGraphs } from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
 import { restoreProductionBrowserBuild } from './restore-production-browser-build.ts';
@@ -101,7 +102,9 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 		});
 	}
 
-	public setRouteHandlerForTest(handleResponse: (request: Request) => Promise<Response>): void {
+	public setRouteHandlerForTest(
+		handleResponse: (request: Request, context: unknown, requestPath: RequestPath) => Promise<Response>,
+	): void {
 		this.routeHandler = {
 			handleResponse,
 		} as any;
@@ -126,13 +129,14 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 		return this['createSharedPageCacheServiceFromConfig']();
 	}
 
-	constructor(rootDir: string, appConfig?: EcoPagesAppConfig, options: { watch?: boolean } = {}) {
+	constructor(rootDir: string, appConfig?: EcoPagesAppConfig, options: { watch?: boolean; basePath?: string } = {}) {
 		const config =
 			appConfig ??
 			({
 				rootDir,
 				distDir: 'dist',
 				baseUrl: 'http://localhost:3000',
+				basePath: options.basePath ?? '',
 				loaders: new Map(),
 				processors: new Map(),
 				integrations: [],
@@ -182,6 +186,84 @@ test('ServerRequestPipeline dispatches matching API handlers before filesystem r
 
 	assert.equal(response.status, 200);
 	assert.equal(await response.text(), 'api:123');
+});
+
+test('ServerRequestPipeline answers a malformed path escape with HTTP 400 before any route', async () => {
+	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-malformed'));
+	const routeHandler = vi.fn(async () => new Response('filesystem'));
+	adapter.setRouteHandlerForTest(routeHandler);
+
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/api/posts/%E0%A4%A'), [
+		{ path: '/api/posts/[slug]', method: 'GET', handler: () => new Response('unreachable') },
+	]);
+
+	assert.equal(response.status, 400);
+	expect(routeHandler).not.toHaveBeenCalled();
+});
+
+describe('ServerRequestPipeline under a Base Path', () => {
+	const createAdapter = () =>
+		new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-base-path'), undefined, {
+			basePath: '/sub',
+		});
+
+	test('matches the Site Path while the handler sees the public URL', async () => {
+		const adapter = createAdapter();
+		adapter.setRouteHandlerForTest(async () => new Response('filesystem'));
+
+		const response = await adapter.handleSharedRequestForTest(new Request('http://host/sub/whoami/7?x=1'), [
+			{
+				path: '/whoami/[id]',
+				method: 'GET',
+				handler: ({ request, params }) => Response.json({ url: request.url, params }),
+			},
+		]);
+
+		expect(await response.json()).toEqual({ url: 'http://host/sub/whoami/7?x=1', params: { id: '7' } });
+	});
+
+	test('hands the route handler the original request and its Site Path', async () => {
+		const adapter = createAdapter();
+		const routeHandler = vi.fn(async () => new Response('filesystem'));
+		adapter.setRouteHandlerForTest(routeHandler);
+		const request = new Request('http://host/sub/docs/a%20b');
+
+		await adapter.handleSharedRequestForTest(request, []);
+
+		expect(routeHandler).toHaveBeenCalledWith(request, expect.anything(), {
+			pathname: '/docs/a%20b',
+			segments: ['docs', 'a b'],
+		});
+	});
+
+	test('redirects the bare prefix with 308, keeping the query, for any method', async () => {
+		const adapter = createAdapter();
+
+		const response = await adapter.handleSharedRequestForTest(
+			new Request('http://host/sub?x=1', { method: 'POST', body: 'payload' }),
+			[],
+		);
+
+		expect(response.status).toBe(308);
+		expect(response.headers.get('Location')).toBe('/sub/?x=1');
+	});
+
+	test.each(['/', '/about', '/subway', '/Sub/about'])(
+		'answers %s, outside the prefix, with a plain 404 and no route',
+		async (pathname) => {
+			const adapter = createAdapter();
+			const routeHandler = vi.fn(async () => new Response('filesystem'));
+			adapter.setRouteHandlerForTest(routeHandler);
+
+			const response = await adapter.handleSharedRequestForTest(new Request(`http://host${pathname}`), [
+				{ path: '/about', method: 'GET', handler: () => new Response('api') },
+			]);
+
+			expect(response.status).toBe(404);
+			expect(await response.text()).toBe('Not Found');
+			expect(routeHandler).not.toHaveBeenCalled();
+		},
+	);
 });
 
 test('ServerRequestPipeline falls back to the route handler when no API handler matches', async () => {

@@ -10,6 +10,8 @@ import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-re
 import { contentHash } from '../../utils/content-hash.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer } from './dev-transform-server.ts';
+import { appLogger } from '../../global/app-logger.ts';
+import { BASE_PATH_ENV } from '../../utils/base-path.ts';
 import { DevTransformVendorRegistry, VendorGraphUnsettledError } from './dev-transform-vendor-registry.ts';
 import { requireBuildQueue } from '../../build/runtime/build-queue.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
@@ -106,6 +108,21 @@ describe('DevTransformServer', () => {
 		const stable = await get(second);
 		expect(stable.status).toBe(200);
 		expect(await stable.text()).toContain('/assets/vendors/');
+	});
+
+	it('checks for an install on a built asset request under the Base Path', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-base-path-install')));
+		fs.writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'app', type: 'module' }));
+		vi.stubEnv(BASE_PATH_ENV, '');
+		const config = await finalizeEcoPagesConfig({ rootDir, basePath: '/sub', integrations: [] });
+		const server = new DevTransformServer({ appConfig: config });
+		const info = vi.spyOn(appLogger, 'info').mockImplementation(() => appLogger);
+
+		fs.writeFileSync(path.join(rootDir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+		vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000);
+		await server.tryHandleRequest(new Request('http://localhost/sub/assets/app.css'));
+
+		expect(info).toHaveBeenCalledWith(expect.stringContaining('Installed packages changed'));
 	});
 
 	it('builds an entry that failed alone again when an install fixed it, on the next resolution for a document', async () => {

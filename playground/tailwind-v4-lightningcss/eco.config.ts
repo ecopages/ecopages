@@ -5,7 +5,7 @@ import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailw
 import { reactPlugin } from '@ecopages/react';
 
 export default defineConfig({
-	baseUrl: process.env.ECOPAGES_BASE_URL ?? '/',
+	baseUrl: process.env.ECOPAGES_BASE_URL,
 	integrations: [reactPlugin()],
 	processors: [
 		lightningCssProcessorPlugin(

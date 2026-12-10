@@ -50,11 +50,12 @@ export class ImageProcessor {
 	/**
 	 * @remarks
 	 * Includes encoding options so a quality or format change cannot reuse a previous
-	 * variant. File names come from a hash of the encoded bytes, not this key.
+	 * variant, and `publicPath`, since the cached entry holds the `src` and `srcset` built from it, so a Base Path
+	 * change cannot reuse URLs under the old prefix. File names come from a hash of the encoded bytes, not this key.
 	 */
 	private encodingCacheKey(imagePath: string, fileHash: string): string {
 		const sizesKey = this.config.sizes.map((size) => `${size.width}:${size.label}`).join(',');
-		return `${path.basename(imagePath)}:${fileHash}:q${this.config.quality}:${this.config.format}:${sizesKey}`;
+		return `${path.basename(imagePath)}:${fileHash}:q${this.config.quality}:${this.config.format}:${sizesKey}:${this.config.publicPath}`;
 	}
 
 	private writeEncodedVariant(bytes: Buffer): string {

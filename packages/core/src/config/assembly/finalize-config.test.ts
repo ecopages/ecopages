@@ -21,6 +21,7 @@ import type { EcoPagesUserConfig } from '../user-config-types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import { BASE_PATH_ENV, getBasePath } from '../../utils/base-path.ts';
 
 const createMockIntegration = (
 	name: string,
@@ -230,6 +231,16 @@ describe('finalizeEcoPagesConfig', () => {
 		vi.stubEnv('ECOPAGES_BASE_URL', 'https://env.example.com');
 		const config = await finalize();
 		expect(config.baseUrl).toBe('https://env.example.com');
+	});
+
+	test('sets the base path on the process, so the last finalized app overwrites it', async () => {
+		vi.stubEnv(BASE_PATH_ENV, '/stale');
+		const config = await finalize({ basePath: '/docs/' });
+		expect(config.basePath).toBe('/docs');
+		expect(getBasePath()).toBe('/docs');
+
+		await finalize();
+		expect(getBasePath()).toBe('');
 	});
 
 	test('should default absolutePaths.config to eco.config.ts in rootDir', async () => {

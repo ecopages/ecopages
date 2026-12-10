@@ -124,7 +124,7 @@ Ecopages listens to environment variables for configuration. When these are set,
 
 ### Canonical Base URL
 
-Used for generating absolute URLs in production builds (meta tags, [sitemap](/docs/core/sitemap) locations, etc.).
+Used for generating absolute URLs in production builds (meta tags, [sitemap](/docs/core/sitemap) locations, etc.). The value must be an `http` or `https` origin, such as `https://example.com`; a site served under a path sets the path in `basePath`.
 
 1. **`baseUrl` in `eco.config.ts`**: Set directly via `defineConfig({ baseUrl: '...' })`. When set, it wins over the flag and the variable.
 2. **`--base-url <url>`**: The CLI flag exports `ECOPAGES_BASE_URL` for the process, so it applies only when the config does not set `baseUrl`.

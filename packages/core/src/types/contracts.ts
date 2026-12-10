@@ -1016,6 +1016,7 @@ export type RegisteredProcessor = { readonly name: string };
 
 export type EcoPagesAppConfig = {
 	baseUrl: string;
+	basePath: string;
 	rootDir: string;
 	srcDir: string;
 	publicDir: string;

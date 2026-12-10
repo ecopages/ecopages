@@ -43,6 +43,10 @@ export type EcoPagesAppConfig = {
 	 */
 	baseUrlFromDefault: boolean;
 	/**
+	 * The Base Path the site is served under, normalized to `''` or `/seg[/seg]` with no trailing slash.
+	 */
+	basePath: string;
+	/**
 	 * The root directory of the project
 	 * @default "."
 	 */

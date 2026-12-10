@@ -17,6 +17,7 @@ import { anyHostPolicy } from './host-policy.fixture.ts';
 import { ClientAbortError } from '../shared/http/client-abort-error.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
+import { requestPathOf } from '../../router/server/request-path.test-utils.ts';
 
 describe('NodeRuntimeHost', () => {
 	afterEach(() => {
@@ -384,8 +385,13 @@ describe('NodeRuntimeHost', () => {
 			hostname: '127.0.0.1',
 			port: 0,
 			handleRequest: async (request) =>
-				(await pipeline.tryHandle(request, compileApiRoutes(apiHandlers), undefined)) ??
-				new Response(null, { status: 404 }),
+				(await pipeline.tryHandle(
+					request,
+					compileApiRoutes(apiHandlers),
+					undefined,
+					undefined,
+					requestPathOf(request).segments,
+				)) ?? new Response(null, { status: 404 }),
 		});
 
 		try {
@@ -432,6 +438,7 @@ describe('NodeRuntimeHost', () => {
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: origin,
 			hostPolicy: anyHostPolicy,
+			basePath: '',
 			websocketHandlers: new Map([['/ws', { onClose }]]),
 		});
 		const client = new WebSocket(`${origin.replace('http', 'ws')}/ws`);
@@ -457,6 +464,7 @@ describe('NodeRuntimeHost', () => {
 		attachNodeHttpWebSocketUpgrades(server, {
 			runtimeOrigin: origin,
 			hostPolicy: anyHostPolicy,
+			basePath: '',
 			websocketHandlers: new Map([['/ws', {}]]),
 		});
 		const handshake = (headers: Record<string, string>) =>

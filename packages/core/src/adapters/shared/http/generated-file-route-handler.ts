@@ -6,11 +6,11 @@ import type { RouteMatch, RouteParams, RouteRegistry, TemplateRoute } from '../.
 import {
 	buildSegmentPath,
 	compileSegmentPattern,
-	parseSegmentPath,
 	readLiteralRouteExtension,
 	type ParsedSegmentPath,
 } from '../../../router/server/segment-path-matcher.ts';
 import { isGeneratedFile, type GeneratedFile } from '../../../types/generated-file.ts';
+import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { invariant } from '../../../utils/invariant.ts';
 import { createFileResponse, serveDistFile } from './dist-file-handler.ts';
 
@@ -25,7 +25,7 @@ export type GeneratedFileRouteHandlerOptions = {
 	 * build output's 404 answers it in production. It never serves a file from disk, which could be an earlier
 	 * build's output of a path no longer listed.
 	 */
-	notFound: (request: Request) => Promise<Response>;
+	notFound: (request: Request, requestPath: RequestPath) => Promise<Response>;
 };
 
 type GeneratedFileRoute = Pick<TemplateRoute, 'pathname' | 'filePath' | 'kind'>;
@@ -103,8 +103,9 @@ async function listFiles(
 	return entries.map(({ params }) => {
 		const url = new URL(runtimeOrigin);
 		url.pathname = buildSegmentPath(route.pathname, params, 'filesystem');
-		const segments = parseSegmentPath(url.pathname);
-		const match = router.matchRequest(url.href, segments);
+		const requestPath = createRequestPath(url.pathname);
+		const { segments } = requestPath;
+		const match = router.matchPath(requestPath, url.searchParams);
 		invariant(
 			match?.templateRoute.filePath === route.filePath && areFileSegments(segments),
 			`${route.filePath}: "${url.pathname}" is not a file path owned by this Generated File.`,
@@ -281,13 +282,16 @@ export class GeneratedFileRouteHandler {
 	 * decodes to. The response carries the content type of the extension and the file's ETag, as `ecopages start`
 	 * serves it; its cache headers are development's, and it is never gzipped.
 	 */
-	async answerFile(match: RouteMatch, request: Request): Promise<Response | undefined> {
-		const segments = parseSegmentPath(new URL(request.url).pathname);
+	async answerFile(match: RouteMatch, request: Request, requestPath: RequestPath): Promise<Response | undefined> {
+		const { segments } = requestPath;
 		if (!areFileSegments(segments)) return undefined;
 		if (isProductionRuntime()) {
 			const output = path.resolve(this.requireStaticOutputDir(), ...segments);
 			if (!fileSystem.exists(output) || fileSystem.isDirectory(output)) return undefined;
-			return await serveDistFile(request, { distDir: this.requireStaticOutputDir(), watchMode: false });
+			return await serveDistFile(request, requestPath.pathname, {
+				distDir: this.requireStaticOutputDir(),
+				watchMode: false,
+			});
 		}
 		const route = match.templateRoute;
 		const found = await this.findListed(route, segments);
@@ -301,11 +305,11 @@ export class GeneratedFileRouteHandler {
 	}
 
 	/** Answers a request matched to a Generated File: only GET and HEAD are allowed, and a path with no file is a 404. */
-	async handleMatch(match: RouteMatch, request: Request): Promise<Response> {
+	async handleMatch(match: RouteMatch, request: Request, requestPath: RequestPath): Promise<Response> {
 		const method = request.method.toUpperCase();
 		if (method !== 'GET' && method !== 'HEAD') {
 			return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
 		}
-		return (await this.answerFile(match, request)) ?? (await this.notFound(request));
+		return (await this.answerFile(match, request, requestPath)) ?? (await this.notFound(request, requestPath));
 	}
 }

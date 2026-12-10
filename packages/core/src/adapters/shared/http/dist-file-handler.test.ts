@@ -5,7 +5,12 @@ import { path } from '@ecopages/file-system/path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { recordHashedBrowserAsset } from '../../../assets/hashed-browser-asset.ts';
-import { serveDistFile } from './dist-file-handler.ts';
+import { serveDistFile, type ServeDistFileOptions } from './dist-file-handler.ts';
+
+/** Serves `request` from an output served at the origin root, where its pathname is its Site Path. */
+function serveAtRoot(request: Request, options: ServeDistFileOptions): Promise<Response> {
+	return serveDistFile(request, new URL(request.url).pathname, options);
+}
 
 const tempRoots: string[] = [];
 
@@ -24,18 +29,34 @@ afterEach(() => {
 });
 
 describe('serveDistFile', () => {
+	it('serves the file its Site Path names, whatever prefix the public URL carries', async () => {
+		const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eco-dist-site-path-'));
+		try {
+			fs.writeFileSync(path.join(distDir, 'about.html'), '<p>about</p>');
+			const response = await serveDistFile(new Request('http://localhost/sub/about'), '/about', {
+				distDir,
+				watchMode: false,
+				resolveExportedPages: true,
+			});
+			expect(response.status).toBe(200);
+			expect(await response.text()).toBe('<p>about</p>');
+		} finally {
+			fs.rmSync(distDir, { recursive: true, force: true });
+		}
+	});
+
 	it('serves an exported page by its extensionless route and directory index', async () => {
 		const distDir = createDist();
 		fs.mkdirSync(path.join(distDir, 'release.notes'), { recursive: true });
 		fs.writeFileSync(path.join(distDir, 'release.notes', 'index.html'), '<h1>Notes</h1>');
 		fs.writeFileSync(path.join(distDir, 'privacy.html'), '<h1>Privacy</h1>');
 
-		const privacy = await serveDistFile(new Request('http://localhost/privacy'), {
+		const privacy = await serveAtRoot(new Request('http://localhost/privacy'), {
 			distDir,
 			watchMode: false,
 			resolveExportedPages: true,
 		});
-		const notes = await serveDistFile(new Request('http://localhost/release.notes'), {
+		const notes = await serveAtRoot(new Request('http://localhost/release.notes'), {
 			distDir,
 			watchMode: false,
 			resolveExportedPages: true,
@@ -56,27 +77,27 @@ describe('serveDistFile', () => {
 		fs.writeFileSync(hashedPath, source);
 		recordHashedBrowserAsset(hashedPath);
 
-		const plain = await serveDistFile(new Request('http://localhost/assets/site-navigation.js'), {
+		const plain = await serveAtRoot(new Request('http://localhost/assets/site-navigation.js'), {
 			distDir,
 			watchMode: false,
 		});
-		const compressed = await serveDistFile(
+		const compressed = await serveAtRoot(
 			new Request('http://localhost/assets/site-navigation.js', { headers: { 'Accept-Encoding': 'gzip' } }),
 			{ distDir, watchMode: false },
 		);
-		const gzipExcluded = await serveDistFile(
+		const gzipExcluded = await serveAtRoot(
 			new Request('http://localhost/assets/site-navigation.js', {
 				headers: { 'Accept-Encoding': 'gzip;q=0, *;q=1' },
 			}),
 			{ distDir, watchMode: false },
 		);
-		const notModified = await serveDistFile(
+		const notModified = await serveAtRoot(
 			new Request('http://localhost/assets/site-navigation.js', {
 				headers: { 'Accept-Encoding': 'gzip', 'If-None-Match': compressed.headers.get('etag') ?? '' },
 			}),
 			{ distDir, watchMode: false },
 		);
-		const hashed = await serveDistFile(new Request('http://localhost/assets/pages__home-DlXqs-Dv.js'), {
+		const hashed = await serveAtRoot(new Request('http://localhost/assets/pages__home-DlXqs-Dv.js'), {
 			distDir,
 			watchMode: false,
 		});
@@ -100,7 +121,7 @@ describe('serveDistFile', () => {
 		fs.writeFileSync(assetPath, 'body { color: tomato; }');
 		fs.writeFileSync(`${assetPath}.gz`, gzipSync('body { color: tomato; }'));
 
-		const response = await serveDistFile(
+		const response = await serveAtRoot(
 			new Request('http://localhost/assets/app.css', { headers: { 'Accept-Encoding': 'gzip' } }),
 			{ distDir, watchMode: true },
 		);
@@ -116,11 +137,11 @@ describe('serveDistFile', () => {
 		fs.writeFileSync(htmlPath, '<h1>Privacy</h1>');
 		recordHashedBrowserAsset(htmlPath);
 
-		const response = await serveDistFile(new Request('http://localhost/privacy.html'), {
+		const response = await serveAtRoot(new Request('http://localhost/privacy.html'), {
 			distDir,
 			watchMode: false,
 		});
-		const notModified = await serveDistFile(
+		const notModified = await serveAtRoot(
 			new Request('http://localhost/privacy.html', {
 				headers: { 'If-None-Match': response.headers.get('etag') ?? '' },
 			}),
@@ -136,7 +157,7 @@ describe('serveDistFile', () => {
 		const distDir = createDist();
 		fs.writeFileSync(path.join(distDir, 'index.html'), '<h1>Home</h1>');
 
-		const response = await serveDistFile(new Request('http://localhost/', { method: 'HEAD' }), {
+		const response = await serveAtRoot(new Request('http://localhost/', { method: 'HEAD' }), {
 			distDir,
 			watchMode: false,
 			resolveExportedPages: true,
@@ -149,7 +170,7 @@ describe('serveDistFile', () => {
 
 	it('rejects unsupported methods before looking up the file', async () => {
 		const distDir = createDist();
-		const response = await serveDistFile(new Request('http://localhost/assets/app.js', { method: 'POST' }), {
+		const response = await serveAtRoot(new Request('http://localhost/assets/app.js', { method: 'POST' }), {
 			distDir,
 			watchMode: false,
 		});
@@ -160,12 +181,12 @@ describe('serveDistFile', () => {
 
 	it('rejects malformed encodings and traversal outside the output directory', async () => {
 		const distDir = createDist();
-		const malformed = await serveDistFile(new Request('http://localhost/%E0%A4%A.js'), {
+		const malformed = await serveAtRoot(new Request('http://localhost/%E0%A4%A.js'), {
 			distDir,
 			watchMode: false,
 		});
 		fs.writeFileSync(path.join(distDir, '..', 'secret.txt'), 'secret');
-		const traversal = await serveDistFile(new Request('http://localhost/%2e%2e%2fsecret.txt'), {
+		const traversal = await serveAtRoot(new Request('http://localhost/%2e%2e%2fsecret.txt'), {
 			distDir,
 			watchMode: false,
 		});
@@ -180,7 +201,7 @@ describe('serveDistFile', () => {
 		fs.mkdirSync(path.join(distDir, 'docs', 'core'), { recursive: true });
 		fs.writeFileSync(path.join(distDir, 'docs', 'core', 'routing.md'), '# Routing');
 		const serve = (pathname: string) =>
-			serveDistFile(new Request(`http://localhost${pathname}`), { distDir, watchMode: false });
+			serveAtRoot(new Request(`http://localhost${pathname}`), { distDir, watchMode: false });
 
 		expect(await (await serve('/docs/core/%72outing.md')).text()).toBe('# Routing');
 		expect((await serve('/docs/core%2Frouting.md')).status).toBe(404);
@@ -193,12 +214,12 @@ describe('serveDistFile', () => {
 		fs.mkdirSync(path.join(distDir, 'assets'), { recursive: true });
 		fs.writeFileSync(path.join(distDir, 'assets', '.ecopages-hashed-assets'), 'internal');
 
-		const missing = await serveDistFile(new Request('http://localhost/missing'), {
+		const missing = await serveAtRoot(new Request('http://localhost/missing'), {
 			distDir,
 			watchMode: false,
 			resolveExportedPages: true,
 		});
-		const metadata = await serveDistFile(new Request('http://localhost/assets/.ecopages-hashed-assets'), {
+		const metadata = await serveAtRoot(new Request('http://localhost/assets/.ecopages-hashed-assets'), {
 			distDir,
 			watchMode: false,
 		});
@@ -221,9 +242,9 @@ describe('serveDistFile', () => {
 			process.platform === 'win32' ? 'junction' : 'dir',
 		);
 
-		const home = await serveDistFile(new Request('http://localhost/'), { distDir, watchMode: false });
+		const home = await serveAtRoot(new Request('http://localhost/'), { distDir, watchMode: false });
 		for (const pathname of ['/server/app.mjs', '/linked-server/app.mjs', '/%2Eserver/app.mjs']) {
-			const response = await serveDistFile(new Request(`http://localhost${pathname}`), {
+			const response = await serveAtRoot(new Request(`http://localhost${pathname}`), {
 				distDir,
 				watchMode: false,
 			});
@@ -241,7 +262,7 @@ describe('serveDistFile', () => {
 		fs.writeFileSync(path.join(serverDir, 'app.mjs'), 'private server bundle');
 		fs.symlinkSync('../server/app.mjs', path.join(distDir, '404.html'));
 
-		const response = await serveDistFile(new Request('http://localhost/missing'), { distDir, watchMode: false });
+		const response = await serveAtRoot(new Request('http://localhost/missing'), { distDir, watchMode: false });
 
 		expect(response.status).toBe(404);
 		expect(await response.text()).toBe('404 Not Found');
@@ -258,7 +279,7 @@ describe('serveDistFile', () => {
 		fs.writeFileSync(path.join(serverDir, 'app.mjs'), 'private server bundle');
 		fs.symlinkSync('../../server/app.mjs', path.join(assetDir, 'app.js.gz'));
 
-		const response = await serveDistFile(
+		const response = await serveAtRoot(
 			new Request('http://localhost/assets/app.js', { headers: { 'Accept-Encoding': 'gzip' } }),
 			{ distDir, watchMode: false },
 		);
@@ -275,19 +296,19 @@ describe('serveDistFile', () => {
 				status: 404,
 				headers: { 'Content-Type': 'text/html' },
 			});
-		const response = await serveDistFile(new Request('http://localhost/missing'), {
+		const response = await serveAtRoot(new Request('http://localhost/missing'), {
 			distDir,
 			watchMode: true,
 			staticFilesOnly: true,
 			notFound,
 		});
-		const methodNotAllowed = await serveDistFile(new Request('http://localhost/missing', { method: 'POST' }), {
+		const methodNotAllowed = await serveAtRoot(new Request('http://localhost/missing', { method: 'POST' }), {
 			distDir,
 			watchMode: true,
 			staticFilesOnly: true,
 			notFound,
 		});
-		const headNotFound = await serveDistFile(new Request('http://localhost/missing.css', { method: 'HEAD' }), {
+		const headNotFound = await serveAtRoot(new Request('http://localhost/missing.css', { method: 'HEAD' }), {
 			distDir,
 			watchMode: true,
 			staticFilesOnly: true,

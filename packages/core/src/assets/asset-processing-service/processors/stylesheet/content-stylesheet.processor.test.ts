@@ -10,6 +10,7 @@ function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAp
 	return {
 		baseUrl: 'http://localhost:3000',
 		baseUrlFromDefault: false,
+		basePath: '',
 		maxRequestBodySize: 1024,
 		rootDir: '/test/project',
 		appRuntime: createPartialAppRuntime('/test/project'),

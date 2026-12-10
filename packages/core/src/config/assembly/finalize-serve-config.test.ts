@@ -8,6 +8,7 @@ import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '.
 import type { ServeConfig, ServeConfigData } from '../../deployment/serve-config.ts';
 import { finalizeServeConfig, resolveServeConfig } from './finalize-serve-config.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import { BASE_PATH_ENV, getBasePath } from '../../utils/base-path.ts';
 
 vi.mock('../../build/rolldown/rolldown-build-adapter.ts', () => {
 	throw new Error('Serve finalization imported the Rolldown build adapter.');
@@ -82,6 +83,18 @@ describe('finalizeServeConfig', () => {
 		expect(hosts.allows('shop.example')).toBe(true);
 		expect(hosts.allows('built.example')).toBe(false);
 	});
+
+	test('restores the recorded basePath, which ECOPAGES_BASE_URL never changes, and sets it on the process', () => {
+		vi.stubEnv(BASE_PATH_ENV, undefined);
+		vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
+
+		const started = finalizeServeConfig(serveConfigOf({ baseUrl: 'https://built.example', basePath: '/sub' }), {
+			serverGraph,
+		});
+
+		expect(started.basePath).toBe('/sub');
+		expect(getBasePath()).toBe('/sub');
+	});
 });
 
 describe('resolveServeConfig', () => {
@@ -121,5 +134,58 @@ describe('resolveServeConfig', () => {
 			baseUrl: expected,
 			baseUrlFromDefault: fallback,
 		});
+	});
+});
+
+describe('resolveServeConfig basePath and baseUrl', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test('normalizes basePath and defaults it to the origin root', () => {
+		expect(resolveServeConfig({ rootDir: '/project' }).basePath).toBe('');
+		expect(resolveServeConfig({ rootDir: '/project', basePath: '/' }).basePath).toBe('');
+		expect(resolveServeConfig({ rootDir: '/project', basePath: 'docs/' }).basePath).toBe('/docs');
+	});
+
+	test('rejects a basePath segment it cannot serve', () => {
+		expect(() => resolveServeConfig({ rootDir: '/project', basePath: '/a/../b' })).toThrow('segment ".."');
+	});
+
+	test('rejects a basePath inside a root folder of the dev server endpoints', () => {
+		expect(() => resolveServeConfig({ rootDir: '/project', basePath: '/assets' })).toThrow(
+			'Invalid basePath "/assets": it cannot start with "/assets", where the dev server answers its own endpoints.',
+		);
+	});
+
+	test('accepts a baseUrl origin with or without a trailing slash', () => {
+		expect(resolveServeConfig({ rootDir: '/project', baseUrl: 'https://example.test/' }).baseUrl).toBe(
+			'https://example.test/',
+		);
+	});
+
+	test('rejects a baseUrl with a path and points at basePath', () => {
+		expect(() => resolveServeConfig({ rootDir: '/project', baseUrl: 'https://example.test/sub/' })).toThrow(
+			'baseUrl must be an origin, received "https://example.test/sub/"; put "/sub" in basePath.',
+		);
+	});
+
+	test('rejects a path, query or hash that ECOPAGES_BASE_URL brings', () => {
+		vi.stubEnv('ECOPAGES_BASE_URL', 'https://example.test/sub');
+		expect(() => resolveServeConfig({ rootDir: '/project' })).toThrow('put "/sub" in basePath');
+		vi.stubEnv('ECOPAGES_BASE_URL', 'https://example.test/?x=1');
+		expect(() => resolveServeConfig({ rootDir: '/project' })).toThrow('baseUrl must be an origin');
+	});
+
+	test('rejects a baseUrl with credentials, which is not an origin', () => {
+		expect(() => resolveServeConfig({ rootDir: '/project', baseUrl: 'https://user:secret@example.test' })).toThrow(
+			'baseUrl must be an origin, received "https://user:secret@example.test".',
+		);
+	});
+
+	test('rejects a baseUrl that is not http(s)', () => {
+		expect(() => resolveServeConfig({ rootDir: '/project', baseUrl: 'example.test' })).toThrow(
+			'baseUrl must be an http(s) origin',
+		);
 	});
 });

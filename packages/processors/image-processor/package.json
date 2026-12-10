@@ -28,7 +28,7 @@
 	},
 	"peerDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@ecopages/jsx": "^0.15.0"
+		"@ecopages/jsx": "^0.15.2"
 	},
 	"peerDependenciesMeta": {
 		"@ecopages/jsx": {

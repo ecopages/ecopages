@@ -8,7 +8,7 @@ import { MISSING_BUILD_RUNTIME, requireAppRuntime, requireBuildRuntime } from '.
 import type { ServeConfig, ServeConfigData } from '../../deployment/serve-config.ts';
 import { finalizeServeConfig, resolveServeConfig } from './finalize-serve-config.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
-import { BASE_PATH_ENV, getBasePath } from '../../utils/base-path.ts';
+import { BASE_PATH_ENV, BASE_URL_ENV, getBasePath, getBaseUrl } from '../../utils/base-path.ts';
 
 vi.mock('../../build/rolldown/rolldown-build-adapter.ts', () => {
 	throw new Error('Serve finalization imported the Rolldown build adapter.');
@@ -69,12 +69,14 @@ describe('finalizeServeConfig', () => {
 		expect(() => requireBuildRuntime(config)).toThrow(MISSING_BUILD_RUNTIME);
 	});
 
-	test('ECOPAGES_BASE_URL overrides the recorded baseUrl at a start, for the hosts it answers too', () => {
+	test('ECOPAGES_BASE_URL overrides the recorded baseUrl at a start, for getBaseUrl() and the hosts it answers', () => {
+		vi.stubEnv(BASE_URL_ENV, undefined);
 		vi.stubEnv('ECOPAGES_BASE_URL', 'https://shop.example');
 
 		const started = finalizeServeConfig(serveConfigOf({ baseUrl: 'https://built.example' }), { serverGraph });
 
 		expect(started.baseUrl).toBe('https://shop.example');
+		expect(getBaseUrl()).toBe('https://shop.example');
 		const hosts = createHostPolicy({
 			allowedHosts: started.allowedHosts,
 			baseUrl: started.baseUrl,
@@ -94,6 +96,15 @@ describe('finalizeServeConfig', () => {
 
 		expect(started.basePath).toBe('/sub');
 		expect(getBasePath()).toBe('/sub');
+	});
+
+	test('sets the recorded baseUrl on the process when ECOPAGES_BASE_URL is unset', () => {
+		vi.stubEnv(BASE_URL_ENV, undefined);
+		vi.stubEnv('ECOPAGES_BASE_URL', '');
+
+		finalizeServeConfig(serveConfigOf({ baseUrl: 'https://built.example' }), { serverGraph });
+
+		expect(getBaseUrl()).toBe('https://built.example');
 	});
 });
 

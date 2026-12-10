@@ -38,6 +38,7 @@ import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { resolveStaticView, type StaticViewInput } from '../../build/server/resolve-static-view.ts';
 import { invariant } from '../../utils/invariant.ts';
+import { setProcessBaseUrl } from '../../utils/base-path.ts';
 import type { AppHost, DevHost } from '../app-host.ts';
 import type { CacheStore } from '../../types/cache-types.ts';
 
@@ -648,10 +649,13 @@ export class EcopagesApp implements AsyncDisposable {
 
 	/**
 	 * Sets `baseUrl` to the origin `ecopages dev` bound, after any port fallback, when neither the config nor
-	 * `ECOPAGES_BASE_URL` set it, so absolute URLs built in development point at the running server.
+	 * `ECOPAGES_BASE_URL` set it, so absolute URLs built in development, through `appConfig` or `getBaseUrl()`, point
+	 * at the running server.
 	 */
 	private adoptDevOrigin(runtimeOrigin: string): void {
-		if (this.cliArgs.dev && this.appConfig.baseUrlFromDefault) this.appConfig.baseUrl = runtimeOrigin;
+		if (!this.cliArgs.dev || !this.appConfig.baseUrlFromDefault) return;
+		this.appConfig.baseUrl = runtimeOrigin;
+		setProcessBaseUrl(runtimeOrigin);
 	}
 
 	private async releaseFailedStartup(session: AppSession, error: unknown): Promise<never> {

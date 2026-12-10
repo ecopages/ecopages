@@ -14,6 +14,12 @@ describe('resolveBuildEnvironmentOptions', () => {
 		});
 	});
 
+	it('defines the baseUrl of browser code as the origin the page was loaded from', () => {
+		expect(resolveBuildEnvironmentOptions('browser', appConfig('/sub')).define).toMatchObject({
+			'process.env.__ECOPAGES_BASE_URL__': 'globalThis.location.origin',
+		});
+	});
+
 	it('leaves server code to read the process environment', () => {
 		expect(resolveBuildEnvironmentOptions('server', appConfig('/sub')).define).toBeUndefined();
 	});

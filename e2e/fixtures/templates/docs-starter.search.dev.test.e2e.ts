@@ -30,6 +30,9 @@ test.describe('docs starter search', () => {
 		await expect(page).toHaveURL(/\/docs\/guides\/writing#a-nested-heading$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Writing content' })).toBeVisible();
 		expect(await page.evaluate(() => 'searchMarker' in window)).toBe(true);
+
+		await openSearch(page);
+		await expect(page.getByRole('option', { name: /^A nested heading/ })).toBeVisible();
 	});
 
 	test('finds a page through a typo, and scrolls to a heading of the current page', async ({ page }) => {

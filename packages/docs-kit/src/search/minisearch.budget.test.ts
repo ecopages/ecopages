@@ -1,21 +1,11 @@
-import { fileSystem } from '@ecopages/file-system';
-import { path } from '@ecopages/file-system/path';
 import { brotliCompressSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import { defineDocs } from '../config/define-docs.ts';
-import { extractDoc } from '../extract/extract-doc.ts';
-import { toSearchRecords } from '../files/search-records.ts';
-import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
+import { ecopagesDocsRecords } from './ecopages-docs.test-support.ts';
 import { miniSearchProvider } from './minisearch.ts';
-import type { SearchRecord } from './types.ts';
-
-/** The Ecopages docs: the representative corpus the budgets are set on. */
-const CORPUS = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../../apps/docs/src/content/docs');
 
 /**
  * @remarks
- * Measured at 123 KiB brotli, 29 KiB of it snippets. Past this budget, trial a provider that splits the index, such as
+ * Measured at 85 KiB brotli. Past this budget, trial a provider that splits the index, such as
  * Pagefind, before raising it.
  */
 const INDEX_BROTLI_BUDGET = 150 * 1024;
@@ -41,24 +31,7 @@ describe('the MiniSearch index of the Ecopages docs', () => {
 	let content = '';
 
 	beforeAll(async () => {
-		const docs = defineDocs({
-			site: { title: 'Ecopages' },
-			collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
-			sections: {},
-		});
-		const files = await fileSystem.glob(['**/*.mdx'], { cwd: CORPUS });
-		const records: SearchRecord[] = [];
-		for (const file of files) {
-			const source = await fileSystem.readFile(path.join(CORPUS, file));
-			const frontmatter = /^---\n([\s\S]*?)\n---\n/u.exec(source)?.[1] ?? '';
-			const title = /^title:\s*["']?(.*?)["']?$/mu.exec(frontmatter)?.[1] ?? '';
-			const description = /^description:\s*["']?(.*?)["']?$/mu.exec(frontmatter)?.[1] || undefined;
-			const slug = file.replace(/\.mdx$/u, '');
-			const entry = { slug, segments: slug.split('/'), title, description };
-			const extracted = await extractDoc({ entry, source, remarkPlugins: contentRemarkPlugins() });
-			records.push(...toSearchRecords(docs, entry, extracted));
-		}
-		content = miniSearchProvider.write(records);
+		content = miniSearchProvider.write(await ecopagesDocsRecords());
 	});
 
 	it('stays within the size budget, compressed with brotli', () => {

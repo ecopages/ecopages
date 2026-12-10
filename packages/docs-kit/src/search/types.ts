@@ -58,7 +58,7 @@ export type SearchProvider = {
 };
 
 /** The longest snippet a hit carries. */
-export const SEARCH_SNIPPET_LENGTH = 160;
+export const SEARCH_SNIPPET_LENGTH = 100;
 
 /** The link a hit opens: its page, and its heading as the fragment when it has one. */
 export function searchHitHref(hit: Pick<SearchHit, 'url' | 'anchor'>): string {

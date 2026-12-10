@@ -1,0 +1,17 @@
+/**
+ * Every stylesheet of the kit, for the site's Tailwind entry after radiant-ui's styles:
+ * `@import '@ecopages/docs-kit/css/index.css';`. Each file is also exported on its own, as
+ * `@ecopages/docs-kit/css/<name>.css`, for a site that takes only some.
+ */
+@import './shiki.css';
+@import './copy-button.css';
+@import './base-layout.css';
+@import './site-header.css';
+@import './theme-toggle.css';
+@import './docs-layout.css';
+@import './code-tabs.css';
+@import './heading-anchor.css';
+@import './copy-for-llm.css';
+@import './error-pages.css';
+@import './diagram.css';
+@import './scrollbar.css';

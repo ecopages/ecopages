@@ -1,3 +1,4 @@
+import { toAbsoluteUrl } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { flattenDocsNav } from './adjacent-nav.ts';
 
@@ -63,19 +64,10 @@ export type BreadcrumbListJsonLd = {
 };
 
 /**
- * The JSON-LD of a breadcrumb trail, for a `<script type="application/ld+json">` in the page head.
- *
- * @param toAbsoluteUrl - Turns a crumb's Site Path into an absolute URL, such as
- * `(path) => docs.urls.absolute(path, appConfig.baseUrl)`.
- *
- * @remarks
- * Search engines want absolute URLs, and only a Page's hooks know the app's `baseUrl`, so the head renders it from
- * the trail `DocsBreadcrumb` shows rather than the layout.
+ * The JSON-LD of a breadcrumb trail, for a `<script type="application/ld+json">` in the page head. Each crumb's Site
+ * Path becomes an absolute URL on the app's `baseUrl`, under its `basePath`, as search engines want.
  */
-export function breadcrumbListJsonLd(
-	crumbs: readonly DocsCrumb[],
-	toAbsoluteUrl: (path: string) => string,
-): BreadcrumbListJsonLd {
+export function breadcrumbListJsonLd(crumbs: readonly DocsCrumb[]): BreadcrumbListJsonLd {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'BreadcrumbList',

@@ -26,7 +26,7 @@ function isAbsoluteHttpUrl(value: string): boolean {
 /**
  * Resolves `metadata.image` (public path, `public/...`, or absolute `http(s)` URL) to an absolute URL.
  */
-export function absoluteImageUrl(image: string | undefined, origin: string): string {
+export function absoluteImageUrl(image: string | undefined): string {
 	const raw = image?.trim() || DEFAULT_OG_IMAGE_PATH;
 	if (isAbsoluteHttpUrl(raw)) {
 		return raw;
@@ -34,7 +34,7 @@ export function absoluteImageUrl(image: string | undefined, origin: string): str
 
 	const withoutPublic = raw.replace(/^public\//, '/');
 	const path = withoutPublic.startsWith('/') ? withoutPublic : `/${withoutPublic}`;
-	return docs.urls.absolute(path, origin);
+	return docs.urls.absolute(path);
 }
 
 export function ogTypeForPathname(pathname: string | undefined): 'website' | 'article' {
@@ -47,13 +47,11 @@ export function ogTypeForPathname(pathname: string | undefined): 'website' | 'ar
 
 /**
  * Page metadata with the path of the page's Markdown twin, from `docs.urls.markdownTwin()`, or `null` when it has
- * none, the page's breadcrumb trail, which the head lists as JSON-LD, and the origin absolute URLs use: the app's
- * `baseUrl`, which a Page's `metadata` hook reads from `appConfig`. A page without one gets no absolute links.
+ * none, and the page's breadcrumb trail, which the head lists as JSON-LD.
  */
 export type DocsPageMetadata = PageMetadataProps & {
 	markdownTwin?: string | null;
 	breadcrumbs?: readonly DocsCrumb[];
-	origin?: string;
 };
 
 export type DocsPageHeadLinks = {
@@ -71,15 +69,14 @@ export type DocsPageHeadLinks = {
 export function docsPageHeadLinks(
 	pathname: string | undefined,
 	markdownTwin: string | null | undefined,
-	origin: string,
 ): DocsPageHeadLinks {
 	if (!pathname) {
 		return { canonical: null, markdownAlternate: null };
 	}
 
 	return {
-		canonical: docs.urls.absolute(pathname, origin),
-		markdownAlternate: markdownTwin ? docs.urls.absolute(markdownTwin, origin) : null,
+		canonical: docs.urls.absolute(pathname),
+		markdownAlternate: markdownTwin ? docs.urls.absolute(markdownTwin) : null,
 	};
 }
 
@@ -98,13 +95,13 @@ export type SoftwareApplicationJsonLd = {
 /**
  * Homepage identity for agents that parse JSON-LD.
  */
-export function homepageSoftwareApplicationJsonLd(description: string, origin: string): SoftwareApplicationJsonLd {
+export function homepageSoftwareApplicationJsonLd(description: string): SoftwareApplicationJsonLd {
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'SoftwareApplication',
 		name: SITE_NAME,
 		description,
-		url: docs.urls.absolute('/', origin),
+		url: docs.urls.absolute('/'),
 		applicationCategory: 'DeveloperApplication',
 		operatingSystem: 'Any',
 		license: 'https://opensource.org/licenses/MIT',

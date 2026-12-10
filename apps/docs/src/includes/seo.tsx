@@ -13,17 +13,12 @@ function JsonLd({ data }: { data: object | null }) {
 	return data ? <script type="application/ld+json">{JSON.stringify(data)}</script> : null;
 }
 
-export function Seo({ title, description, url, keywords, image, markdownTwin, breadcrumbs, origin }: DocsPageMetadata) {
-	const { canonical, markdownAlternate } = origin
-		? docsPageHeadLinks(url, markdownTwin, origin)
-		: { canonical: null, markdownAlternate: null };
-	const ogImage = origin ? absoluteImageUrl(image, origin) : null;
+export function Seo({ title, description, url, keywords, image, markdownTwin, breadcrumbs }: DocsPageMetadata) {
+	const { canonical, markdownAlternate } = docsPageHeadLinks(url, markdownTwin);
+	const ogImage = absoluteImageUrl(image);
 	const ogType = ogTypeForPathname(url);
-	const jsonLd = origin && url === '/' ? homepageSoftwareApplicationJsonLd(description, origin) : null;
-	const breadcrumbJsonLd =
-		origin && breadcrumbs?.length
-			? breadcrumbListJsonLd(breadcrumbs, (path) => docs.urls.absolute(path, origin))
-			: null;
+	const jsonLd = url === '/' ? homepageSoftwareApplicationJsonLd(description) : null;
+	const breadcrumbJsonLd = breadcrumbs?.length ? breadcrumbListJsonLd(breadcrumbs) : null;
 
 	return (
 		<>

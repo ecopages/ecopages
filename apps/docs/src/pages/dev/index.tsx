@@ -10,13 +10,12 @@ const overview = devEntries.find((entry) => entry.slug === DEV_INDEX_SLUG)!;
 
 export default eco.page<{}, JsxRenderable>({
 	layout: { component: DevLayout, props: () => ({ currentPath: DEV_ROOT }) },
-	metadata: ({ appConfig }) => ({
+	metadata: () => ({
 		title: `Developers | ${overview.title}`,
 		description: overview.description,
 		url: DEV_ROOT,
 		robots: DEV_ROBOTS,
 		breadcrumbs: devCrumbs(DEV_ROOT),
-		origin: appConfig.baseUrl,
 	}),
 	dependencies: () => getEntryDependencies(DEV_INDEX_SLUG),
 	render: async () => {

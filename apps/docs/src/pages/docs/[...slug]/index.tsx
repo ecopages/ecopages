@@ -16,10 +16,7 @@ type DocsCatchAllProps = {
 	markdownTwin: string | null;
 };
 
-const getMetadata: GetMetadata<DocsCatchAllProps> = ({
-	props: { slug, title, description, markdownTwin },
-	appConfig,
-}) => {
+const getMetadata: GetMetadata<DocsCatchAllProps> = ({ props: { slug, title, description, markdownTwin } }) => {
 	const url = docs.urls.page({ slug });
 	return {
 		title: `Docs | ${title}`,
@@ -27,7 +24,6 @@ const getMetadata: GetMetadata<DocsCatchAllProps> = ({
 		url,
 		markdownTwin,
 		breadcrumbs: docsCrumbs(url),
-		origin: appConfig.baseUrl,
 	};
 };
 

@@ -39,14 +39,16 @@ describe('defineDocs', () => {
 		});
 	});
 
-	it('joins an origin and a Site Path into an absolute URL', () => {
+	it('joins the app baseUrl and a Site Path into an absolute URL', () => {
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test/');
 		const { urls } = defineDocs(base);
-		expect(urls.absolute('/docs/a', 'https://x.test/')).toBe('https://x.test/docs/a');
-		expect(urls.absolute('/', 'https://x.test')).toBe('https://x.test/');
+		expect(urls.absolute('/docs/a')).toBe('https://x.test/docs/a');
+		expect(urls.absolute('/')).toBe('https://x.test/');
 	});
 
 	it('puts every link and absolute URL under the app basePath, and keeps Site Paths and external URLs as they are', () => {
 		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 		const { urls, sitemap } = defineDocs({ ...base, features: { markdownTwin: true, llmsTxt: { title: 'E' } } });
 
 		expect(urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
@@ -54,7 +56,7 @@ describe('defineDocs', () => {
 		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/docs/guides/intro');
 		expect(urls.href('/')).toBe('/repo/');
 		expect(urls.href('https://github.com/ecopages')).toBe('https://github.com/ecopages');
-		expect(urls.absolute('/llms.txt', 'https://x.test')).toBe('https://x.test/repo/llms.txt');
+		expect(urls.absolute('/llms.txt')).toBe('https://x.test/repo/llms.txt');
 		expect(urls.searchIndex()).toBe('/repo/search-index.json');
 	});
 

@@ -40,7 +40,6 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 				options,
 				sections: docs.sections,
 				urls: docs.urls,
-				origin: appConfig.baseUrl,
 				preamble: options.preambleFile && (await readPreamble(appConfig, options.preambleFile)),
 			}),
 	});

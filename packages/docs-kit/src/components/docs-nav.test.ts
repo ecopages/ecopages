@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { breadcrumbListJsonLd, buildDocsCrumbs, type DocsNav } from './docs-nav.ts';
 
 const nav: DocsNav = {
@@ -43,9 +43,11 @@ describe('buildDocsCrumbs', () => {
 
 describe('breadcrumbListJsonLd', () => {
 	it('lists every crumb in order as a schema.org ListItem with an absolute URL', () => {
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
 		const crumbs = buildDocsCrumbs(nav, '/docs/guides/deploying');
 
-		expect(breadcrumbListJsonLd(crumbs, (path) => `https://x.test/repo${path}`)).toEqual({
+		expect(breadcrumbListJsonLd(crumbs)).toEqual({
 			'@context': 'https://schema.org',
 			'@type': 'BreadcrumbList',
 			itemListElement: [

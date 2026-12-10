@@ -16,7 +16,7 @@ export type DocsUrlEntry = {
  * `page`, `markdownTwin` and `llmsTxt` return Site Paths (`/docs/guides/intro`), the paths a route, a sitemap entry
  * and a nav lookup compare, which do not depend on where the site is served. A link turns one into the URL the
  * browser requests with `href()`, which adds the app's `basePath`, and an absolute URL with `absolute()`, which adds
- * the origin and the `basePath`. Both read the `basePath` when they are called, so call them while a Page renders or
+ * the app's `baseUrl` and the `basePath`. Both read them when they are called, so call them while a Page renders or
  * a Generated File's `content` runs, not at the top level of a module.
  */
 export type DocsUrls = {
@@ -41,12 +41,11 @@ export type DocsUrls = {
 	 */
 	href(target: string): string;
 	/**
-	 * The absolute URL of a Site Path: `origin`, the app's `basePath`, then `path`.
+	 * The absolute URL of a Site Path: the app's `baseUrl`, its `basePath`, then `path`.
 	 *
-	 * @param origin - The app's `baseUrl`, which a Generated File's `content` and a Page's hooks read from `appConfig`.
 	 * @throws {TypeError} When `path` does not start with exactly one `/`.
 	 */
-	absolute(path: string, origin: string): string;
+	absolute(path: string): string;
 };
 
 /** Builds the docs URLs of a site whose Markdown twins are on or off. */
@@ -57,6 +56,6 @@ export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 		llmsTxt: () => '/llms.txt',
 		searchIndex: () => withBasePath('/search-index.json'),
 		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),
-		absolute: (path, origin) => toAbsoluteUrl(path, origin),
+		absolute: (path) => toAbsoluteUrl(path),
 	};
 }

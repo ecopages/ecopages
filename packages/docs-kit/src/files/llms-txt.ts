@@ -9,7 +9,7 @@ import { sectionTitle } from './section-title.ts';
  * @remarks
  * A page links to its Markdown twin when the site has twins, and to its HTML page otherwise. Sections the site does
  * not declare follow the declared ones, alphabetically, under their slug segment. Every link is absolute, built by
- * `urls` on `origin`, the app's `baseUrl`.
+ * `urls` on the app's `baseUrl`.
  */
 export function renderLlmsTxt(
 	entries: readonly DocsEntry[],
@@ -17,13 +17,11 @@ export function renderLlmsTxt(
 		options,
 		sections,
 		urls,
-		origin,
 		preamble,
 	}: {
 		options: LlmsTxtOptions;
 		sections: DocsSections;
 		urls: DocsUrls;
-		origin: string;
 		/** The text of `options.preambleFile`, read by the caller. */
 		preamble?: string;
 	},
@@ -34,9 +32,9 @@ export function renderLlmsTxt(
 
 	for (const [section, pages] of pagesInSidebarOrder(entries, sections)) {
 		const links = pages.map((page) => ({ title: page.title, path: urls.markdownTwin(page) ?? urls.page(page) }));
-		lines.push(...linkList(origin, sectionTitle(sections, section), links, urls));
+		lines.push(...linkList(sectionTitle(sections, section), links, urls));
 	}
-	for (const extra of options.extraSections ?? []) lines.push(...linkList(origin, extra.title, extra.links, urls));
+	for (const extra of options.extraSections ?? []) lines.push(...linkList(extra.title, extra.links, urls));
 
 	return `${lines.join('\n').trimEnd()}\n`;
 }
@@ -56,6 +54,6 @@ function pagesInSidebarOrder(entries: readonly DocsEntry[], sections: DocsSectio
 	});
 }
 
-function linkList(origin: string, title: string, links: readonly LlmsTxtLink[], urls: DocsUrls): string[] {
-	return [`## ${title}`, '', ...links.map((link) => `- [${link.title}](${urls.absolute(link.path, origin)})`), ''];
+function linkList(title: string, links: readonly LlmsTxtLink[], urls: DocsUrls): string[] {
+	return [`## ${title}`, '', ...links.map((link) => `- [${link.title}](${urls.absolute(link.path)})`), ''];
 }

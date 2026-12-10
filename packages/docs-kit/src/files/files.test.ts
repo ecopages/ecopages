@@ -3,7 +3,7 @@ import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
 import { path } from '@ecopages/file-system/path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
@@ -39,12 +39,15 @@ const contentProcessor = {
 };
 
 const appConfig = {
-	baseUrl: 'https://docs.example.test/',
 	absolutePaths: { srcDir },
 	processors: new Map([[CONTENT_PROCESSOR_NAME, contentProcessor]]),
 } as unknown as EcoPagesAppConfig;
 
 describe('llmsTxtFile', () => {
+	beforeEach(() => {
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/');
+	});
+
 	it('writes llms.txt in sidebar order, linking twins with absolute URLs on the app baseUrl', async () => {
 		const docs = defineDocs({
 			...base,

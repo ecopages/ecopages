@@ -213,7 +213,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 				expect(html).not.toContain('type="text/markdown"');
 				continue;
 			}
-			const twin = docs.urls.absolute(twinPath, origin);
+			const twin = `${origin}${twinPath}`;
 			expect(llms).toContain(`(${twin})`);
 			expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${twin}"`);
 		}

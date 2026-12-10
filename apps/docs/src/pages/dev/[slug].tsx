@@ -6,7 +6,7 @@ import { getComponent, getEntryDependencies } from 'ecopages:content/dev/server'
 import { DEV_INDEX_SLUG, DEV_ROBOTS, devEntryHref, type DevContentEntry } from '@/content/dev';
 import { DevSources } from '@/components/dev-page';
 import { devCrumbs, devEntries } from '@/lib/dev-nav';
-import { DevLayout } from '@/layouts/docs-layout';
+import { DevLayout } from '@/layouts/dev-layout';
 
 type DevPageProps = {
 	entry: DevContentEntry;

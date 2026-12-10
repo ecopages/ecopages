@@ -1,8 +1,8 @@
 # Ecopages Docs
 
-Public documentation app for the framework (ecopages.app), built on [`@ecopages/docs-kit`](../../packages/docs-kit/README.md). `src/docs.config.ts` describes the site once; the kit supplies the MDX preset (heading ids, build-time Pierre highlighting with a Copy button on every fence, Mermaid), the header, the sidebar layout, the table of contents, the theme toggle, code tabs, the search palette, the Markdown twins and `llms.txt`. The site keeps its homepage, the components its MDX pages demo, Copy for LLM, the developer area and the Agent skill. The version chip beside the logo reads `packages/ecopages/package.json`; Version Packages copies that same version onto the workspace root manifest.
+Public documentation app for the framework (ecopages.app), built on [`@ecopages/docs-kit`](../../packages/docs-kit/README.md). `src/docs.config.ts` describes the site once; the kit supplies the MDX preset (heading ids, build-time Pierre highlighting with a Copy button on every fence, Mermaid), the Html and its SEO head, the header, the layouts, the docs route, the 404 page, the table of contents, the theme toggle, code tabs, the search palette, Copy for LLM, the Markdown twins and `llms.txt`; `withDocs()` in `eco.config.ts` registers the Integration and the content processor. The site keeps its homepage, its 500 page, the components its MDX pages demo, the developer area and the Agent skill. The version chip beside the logo reads `packages/ecopages/package.json`; Version Packages copies that same version onto the workspace root manifest.
 
-The default Open Graph and Twitter preview uses `src/public/assets/images/default-og.png`; `src/lib/docs/site-meta.ts` supplies its public URL when a Page has no custom image.
+The default Open Graph and Twitter preview uses `src/public/assets/images/default-og.png`, the `site.image` of `src/docs.config.ts`, when a Page has no custom image.
 
 ## Developer area
 

@@ -4,7 +4,7 @@ import { getComponent, getEntryDependencies } from 'ecopages:content/dev/server'
 import { DEV_INDEX_SLUG, DEV_ROBOTS, DEV_ROOT } from '@/content/dev';
 import { DevSources } from '@/components/dev-page';
 import { devCrumbs, devEntries } from '@/lib/dev-nav';
-import { DevLayout } from '@/layouts/docs-layout';
+import { DevLayout } from '@/layouts/dev-layout';
 
 const overview = devEntries.find((entry) => entry.slug === DEV_INDEX_SLUG)!;
 

@@ -41,6 +41,8 @@ Per collection, `regenerateCollectionModule` writes three files under the Proces
 | `ecopages:content/<c>/server` | `<c>.server.ts` | Per-slug lazy `import()` of each MDX file, `getComponent(slug)`, `getEntryDependencies(slug)`. |
 | `ecopages:content/<c>/component` | `<c>.server.ts` or `<c>.browser.ts` | `loadComponent(slug)` with a `collection` property. |
 
+The `.d.ts` files type each entry with the collection's `entryType`, `<module>#<Type>`. A relative module under `src` is imported through the app's `@/` alias, any other relative module by a path from the `.d.ts` file, and a package specifier, such as `@ecopages/docs-kit/config#DocsFrontmatter`, as written.
+
 `/component` is one specifier with two resolutions. The server graph backs it with the same module as `/server`, so a Page importing both shares one component cache per slug. The Page Browser Graph backs it with the browser module, which loads a browser-compiled entry and returns the module's own default export.
 
 ## Server and client boundary

@@ -67,7 +67,7 @@ There is no island entry generator here. The two pieces are:
 
 ## MDX
 
-`ecopages-jsx-mdx-loader.ts`, which only the plugin imports, wraps the shared `@ecopages/mdx/core/loader` and `/core/utils` helpers with `jsxImportSource: '@ecopages/jsx'`, `format: 'detect'` and `outputFormat: 'program'`. The renderer imports `ecopages-jsx-mdx.ts` instead, whose `normalizeMdxPageModule` adapts MDX Page modules (layouts via `ensurePageConfigLayouts`) and which loads no MDX compiler. See [MDX](/dev/mdx).
+`ecopages-jsx-mdx-loader.ts`, which only the plugin imports, wraps the shared `@ecopages/mdx/core/loader` and `/core/utils` helpers with `jsxImportSource: '@ecopages/jsx'`, `format: 'detect'`, `outputFormat: 'program'` and `elementAttributeNameCase: 'html'`, so the elements Markdown and rehype plugins produce carry HTML attribute names (`class`, `stroke-width`), which `@ecopages/jsx` renders as written. The renderer imports `ecopages-jsx-mdx.ts` instead, whose `normalizeMdxPageModule` adapts MDX Page modules (layouts via `ensurePageConfigLayouts`) and which loads no MDX compiler. See [MDX](/dev/mdx).
 
 ## HMR
 

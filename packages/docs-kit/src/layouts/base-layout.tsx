@@ -9,6 +9,8 @@ export type DocsShellSlots = {
 	header?: JsxRenderable;
 	/** Replaces the brand inside the header's home link. */
 	logo?: JsxRenderable;
+	/** In the header, after the home link, such as a version badge. */
+	afterBrand?: JsxRenderable;
 	/** In the header, between the brand and the links, such as a search trigger. */
 	search?: JsxRenderable;
 	/** A full-width strip above the header, such as an announcement. */
@@ -32,6 +34,7 @@ export function BaseLayout({
 	docs,
 	header,
 	logo,
+	afterBrand,
 	search,
 	banner,
 	class: className,
@@ -39,7 +42,7 @@ export function BaseLayout({
 }: BaseLayoutProps): JsxRenderable {
 	return (
 		<DocsBody banner={banner}>
-			{header ?? <SiteHeader docs={docs} logo={logo} search={search} />}
+			{header ?? <SiteHeader docs={docs} logo={logo} afterBrand={afterBrand} search={search} />}
 			<main class={className ? `docs-base-layout__main ${className}` : 'docs-base-layout__main'}>{children}</main>
 		</DocsBody>
 	);

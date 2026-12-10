@@ -1,6 +1,6 @@
 # @ecopages/docs-kit
 
-The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, search that needs no server, and the docs shell (the header, the sidebar layout, the colour-scheme toggle, code tabs and the search palette). The `docs-starter` template is built on it.
+The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, search that needs no server, and the docs shell (the header, the sidebar layout, the colour-scheme toggle, code tabs and the search palette). The `docs-starter` template and the Ecopages docs site are built on it.
 
 ## Installation
 
@@ -104,6 +104,19 @@ The browser searches it with `<docs-search>`, which wraps a `RuiCommandPalette` 
 <DocsLayout docs={docs} nav={docsNav} search={<DocsSearchPalette docs={docs} recentStorageKey="my-docs:search" />}>
 ```
 
+A site with a second collection, such as a developer area at `/dev` with a sidebar of its own, adds its pages to the same index with `collections`. The kit does not own those pages' URLs or sections, so the site gives each page's Site Path and the section its results show:
+
+```ts
+export default searchIndexFile(docs, entries, {
+	collections: [
+		{
+			name: 'dev',
+			pages: devEntries.map((entry) => ({ entry, path: `/dev/${entry.slug}`, section: 'Developers' })),
+		},
+	],
+});
+```
+
 Import `@ecopages/radiant-ui/command-palette` from an SSR script and `@ecopages/docs-kit/search/docs-search` from a Browser Script without SSR. A server answers searches from the same file with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`.
 
 Pages build their links with `docs.urls`. `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, and `llmsTxt()` return Site Paths such as `/docs/guides/intro`, which do not depend on where the site is served. A link writes `href(path)`, which adds the app's `basePath`, and an absolute URL, such as one in `llms.txt`, is `absolute(path, appConfig.baseUrl)`. `searchIndex()` is the URL `<docs-search>` fetches, under the `basePath`, and the index's records link under it too. Call `href()`, `absolute()` and `searchIndex()` while a Page renders, not at the top level of a module.
@@ -152,7 +165,13 @@ import '@ecopages/docs-kit/elements/theme-toggle';
 import '@ecopages/radiant-ui/command-palette';
 ```
 
-`BaseLayout` is the same for pages outside the docs, without the sidebar; its script needs `code-tabs` and `theme-toggle` only. Both layouts take the slots `header`, `logo`, `search` and `banner`; `DocsLayout` also takes `sidebarFooter`, `pageActions` and `afterArticle`, and a `sidebarId` for a second collection with its own sidebar.
+`BaseLayout` is the same for pages outside the docs, without the sidebar; its script needs `code-tabs` and `theme-toggle` only. Both layouts take the slots `header`, `logo`, `afterBrand` (after the home link, such as a version badge), `search` and `banner`; `DocsLayout` also takes `sidebarFooter`, `pageActions` and `afterArticle`, `crumbs` to replace the breadcrumb trail it builds from `nav`, such as one that starts with a home crumb (`buildDocsCrumbs(nav, path, { home })`), and a `sidebarId` for a second collection with its own sidebar:
+
+```tsx
+<KitDocsLayout docs={docs} nav={devNav} sidebarId="dev-sidebar" crumbs={devCrumbs(currentPath)} currentPath={currentPath}>
+```
+
+The header marks its text links `docs-site-header__link` and its icon links `docs-site-header__social`, so a site's stylesheet can restyle or hide one kind.
 
 The Html shell applies the saved colour scheme before first paint:
 

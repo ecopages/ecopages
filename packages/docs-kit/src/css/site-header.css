@@ -64,16 +64,23 @@
 }
 
 .docs-site-header__title {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
+/** The search trigger keeps its width; the title gives way first, then the shortcut hint on narrow screens. */
 .docs-site-header__search {
 	display: flex;
-	min-width: 0;
-	flex: 1;
+	flex: 1 0 auto;
 	justify-content: center;
+
+	@media (width < 40rem) {
+		.rui-command-palette__shortcut {
+			display: none;
+		}
+	}
 }
 
 .docs-site-header__nav {

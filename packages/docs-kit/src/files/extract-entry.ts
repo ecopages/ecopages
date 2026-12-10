@@ -8,13 +8,16 @@ import { extractDoc, type ExtractedDoc } from '../extract/extract-doc.ts';
 /**
  * Extracts one entry of the site, reading its source through the app's content processor, with the site's component
  * rules and `remarkPlugins`, the content plugins the page compiles with.
+ *
+ * @param collectionName - The collection the entry is in: the docs collection unless the search index reads another.
  */
 export async function extractEntry(
 	docs: Docs,
 	entry: DocsEntry,
 	appConfig: EcoPagesAppConfig,
 	remarkPlugins: PluggableList,
+	collectionName: string = docs.collectionName,
 ): Promise<ExtractedDoc> {
-	const { filePath, source } = await readContentEntrySource(appConfig, docs.collectionName, entry.slug);
+	const { filePath, source } = await readContentEntrySource(appConfig, collectionName, entry.slug);
 	return extractDoc({ entry, source, filePath, remarkPlugins, components: docs.components });
 }

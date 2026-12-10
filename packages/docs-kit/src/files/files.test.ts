@@ -3,7 +3,7 @@ import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
 import { path } from '@ecopages/file-system/path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
@@ -220,5 +220,53 @@ describe('searchIndexFile', () => {
 		expect(content).toBe(`${write.mock.calls[0]![0].length} records`);
 		expect(urls).toContain('/docs/guides/intro');
 		expect(urls).not.toContain('/docs/guides/unlisted');
+	});
+
+	describe('records', () => {
+		afterEach(() => vi.unstubAllEnvs());
+
+		async function records(options: Parameters<typeof searchIndexFile>[2] = {}) {
+			const write = vi.fn((written: readonly SearchRecord[]) => JSON.stringify(written));
+			const provider: SearchProvider = { name: 'recording', write, load: () => ({ search: () => [] }) };
+			await searchIndexFile(docs, searchEntries, { ...options, provider }).content({ params: {}, appConfig });
+			return write.mock.calls[0]![0];
+		}
+
+		it("indexes another collection's pages at the Site Paths and sections the site gives, read under its name", async () => {
+			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+			const written = await records({
+				collections: [
+					{
+						name: 'dev',
+						pages: [
+							{
+								entry: { slug: 'index', segments: ['index'], title: 'Overview' },
+								path: '/dev',
+								section: 'Developers',
+							},
+							{
+								entry: { slug: 'secret', segments: ['secret'], title: 'Secret', search: false },
+								path: '/dev/secret',
+								section: 'Developers',
+							},
+						],
+					},
+				],
+			});
+			const dev = written.filter((record) => record.url.startsWith('/repo/dev'));
+
+			expect(dev.map(({ id, url, anchor, heading, section }) => ({ id, url, anchor, heading, section }))).toEqual(
+				[
+					{
+						id: 'dev:index#from-devindex',
+						url: '/repo/dev',
+						anchor: 'from-devindex',
+						heading: 'From dev/index',
+						section: 'Developers',
+					},
+				],
+			);
+			expect(written.some((record) => record.id === 'guides/intro#from-handbookguidesintro')).toBe(true);
+		});
 	});
 });

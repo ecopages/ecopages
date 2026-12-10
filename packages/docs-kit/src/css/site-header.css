@@ -70,11 +70,14 @@
 	white-space: nowrap;
 }
 
-/** The search trigger keeps its width; the title gives way first, then the shortcut hint on narrow screens. */
+/**
+ * The search trigger sits at the end of the header, before the links, and keeps its width; the title gives way
+ * first, then the shortcut hint on narrow screens.
+ */
 .docs-site-header__search {
 	display: flex;
 	flex: 1 0 auto;
-	justify-content: center;
+	justify-content: flex-end;
 
 	@media (width < 40rem) {
 		.rui-command-palette__shortcut {

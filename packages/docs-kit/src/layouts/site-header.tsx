@@ -12,7 +12,7 @@ export type SiteHeaderProps = {
 	logo?: JsxRenderable;
 	/** After the home link, such as a version badge. */
 	afterBrand?: JsxRenderable;
-	/** Between the brand and the links, such as a search trigger. Empty by default. */
+	/** At the end of the header, before the links, such as a search trigger. Empty by default. */
 	search?: JsxRenderable;
 };
 

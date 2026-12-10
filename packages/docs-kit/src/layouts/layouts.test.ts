@@ -74,22 +74,21 @@ describe('the site header', () => {
 });
 
 describe('the social links and the colour-scheme toggle', () => {
-	it('repeat in the docs drawer under their own persist id, and the header hides its copy on narrow screens', async () => {
+	it('repeat in the docs drawer under their own persist id', async () => {
 		const html = await renderToString(
 			DocsLayout({ docs, nav, currentPath: '/docs/guides/setup', children: 'Body' }),
 		);
 		const drawer = html.slice(html.indexOf('docs-layout__drawer-actions'));
 
-		expect(html).toContain('docs-site-header__actions docs-site-header__actions--wide');
 		expect(drawer).toContain('docs-site-header__social');
 		expect(drawer).toContain('data-eco-persist="docs-sidebar-theme-toggle"');
 		expect(html.match(/data-eco-persist="docs-theme-toggle"/gu)).toHaveLength(1);
 	});
 
-	it('stay in the header of a page without a drawer', async () => {
+	it('render once, in the header, on a page without a drawer', async () => {
 		const html = await renderToString(BaseLayout({ docs, children: 'Body' }));
 
-		expect(html).not.toContain('docs-site-header__actions--wide');
+		expect(html).toContain('docs-site-header__actions');
 		expect(html).not.toContain('docs-layout__drawer-actions');
 	});
 });

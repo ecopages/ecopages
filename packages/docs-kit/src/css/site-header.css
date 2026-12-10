@@ -98,8 +98,8 @@
 	gap: 0.25rem;
 }
 
-/** On a docs page the mobile drawer repeats the social links and the toggle, so the header drops them there. */
-.docs-site-header__actions--wide {
+/** Narrow screens keep the header to the brand and search; a docs page's drawer shows the social links and toggle. */
+.docs-site-header__actions {
 	@media (width < 48rem) {
 		display: none;
 	}

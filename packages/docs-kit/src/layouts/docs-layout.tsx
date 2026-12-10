@@ -144,7 +144,6 @@ export function DocsLayout({
 							afterBrand={afterBrand}
 							search={search}
 							start={<DocsSidebarTriggers sidebarId={sidebarId} />}
-							actionsInDrawer
 						/>
 					)
 				}

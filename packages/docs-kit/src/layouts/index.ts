@@ -16,3 +16,4 @@ export {
 	type DocsPageMetadata,
 	type DocsSeoProps,
 } from './docs-html.tsx';
+export { CopyForLlm, type CopyForLlmProps } from './copy-for-llm.tsx';

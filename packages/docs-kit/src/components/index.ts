@@ -1,6 +1,6 @@
 export { findAdjacentNavItems, flattenDocsNav, type AdjacentNav, type AdjacentNavLink } from './adjacent-nav.ts';
 export { registerCodeCopy } from './code-copy.ts';
-export { COPY_FEEDBACK_MS } from './copy-feedback.ts';
+export { COPY_FEEDBACK_MS, copyTextToClipboard } from './copy-feedback.ts';
 export { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES, LINK_ICON_SHAPES, type CopyIconShape } from './copy-icons.ts';
 export {
 	breadcrumbListJsonLd,

@@ -1,7 +1,10 @@
 import { path } from '@ecopages/file-system/path';
 import type { StandardSchema } from '@ecopages/core';
 import type { ContentEntry } from '@ecopages/content-processor/types';
+import type { JsxRenderable } from '@ecopages/jsx';
 import type { ComponentRules } from '../extract/component-rules.ts';
+import type { DocsSearchGroupBy } from '../search/palette-items.ts';
+import type { DocsFrontmatter } from './frontmatter.ts';
 
 /** A collection entry as the kit reads it. */
 export type DocsEntry = {
@@ -15,15 +18,25 @@ export type DocsEntry = {
 	search?: boolean;
 };
 
-/** Sidebar sections in display order, keyed by the first segment of an entry's slug. */
-export type DocsSections = Readonly<Record<string, { readonly title: string }>>;
+/**
+ * Sidebar sections, keyed by the first segment of an entry's slug: key order is display order, and a section the
+ * site does not declare comes after the declared ones, alphabetically, titled by its segment.
+ */
+export type DocsSections = Readonly<Record<string, DocsSection>>;
+
+/** One sidebar section. */
+export type DocsSection = {
+	readonly title: string;
+	/** Rendered before the title in the sidebar group header. */
+	readonly icon?: JsxRenderable;
+};
 
 export type LlmsTxtLink = { title: string; path: string };
 
 export type LlmsTxtOptions = {
-	/** The `# ` heading, usually the product name. */
-	title: string;
-	/** The `> ` line under the heading: what the product is, in one sentence. */
+	/** The `# ` heading, usually the product name. Defaults to `site.title`. */
+	title?: string;
+	/** The `> ` line under the heading: what the product is, in one sentence. Defaults to `site.description`. */
 	summary?: string;
 	/**
 	 * A Markdown file the site owns, relative to the app `srcDir` like `collection.contentDir`, whose text goes between
@@ -37,37 +50,70 @@ export type LlmsTxtOptions = {
 	extraSections?: readonly { title: string; links: readonly LlmsTxtLink[] }[];
 };
 
+/** The search palette's options. */
+export type DocsSearchOptions = {
+	/** Groups results under their page, the default, or under their sidebar section. */
+	groupBy?: DocsSearchGroupBy;
+	/** The localStorage key the palette keeps recent results under. Defaults to `docs-search`. */
+	recentStorageKey?: string;
+};
+
 /**
- * The features a docs site turns on. Each is off when absent, except `headingAnchors`, which is on unless `false`. `mermaid` adds its remark plugin to `docsMdx()`,
- * `markdownTwin` gives pages a twin URL and its route paths, and `llmsTxt` lets `llmsTxtFile()` render and adds
- * `/llms.txt` to the sitemap; with it off `llmsTxtFile()` throws. The one interaction: with `markdownTwin` on,
- * `llms.txt` links each page's twin instead of its HTML page.
+ * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`.
+ *
+ * @remarks
+ * `withDocs()` requires the route file of each feature that has one, and `llmsTxtFile()`, `markdownTwinFile()` and
+ * `searchIndexFile()` throw when their feature is off, so the config and the route files cannot disagree. The one
+ * interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
  */
 export type DocsFeatures = {
-	/** Renders ```` ```mermaid ```` fences to SVG at build. */
+	/** Renders ```` ```mermaid ```` fences to SVG at build. Off unless `true`. */
 	mermaid?: boolean;
 	/**
-	 * Serves each page as Markdown at `/docs/<section>/<slug>.md`. The site advertises it as the page's alternate with
-	 * `urls.markdownTwin()`.
+	 * Serves each page as Markdown at `/docs/<section>/<slug>.md`, which the head advertises as the page's alternate and
+	 * Copy for LLM fetches.
 	 */
 	markdownTwin?: boolean;
-	/** Writes `/llms.txt`, listing the pages in sidebar order. */
-	llmsTxt?: LlmsTxtOptions;
+	/** Writes `/llms.txt`, listing the pages in sidebar order, and adds it to the sitemap. */
+	llmsTxt?: boolean | LlmsTxtOptions;
+	/** Writes the search index and renders the search palette in the header. */
+	search?: boolean | DocsSearchOptions;
 	/**
 	 * Adds a link to itself to each section heading with an id, which `registerHeadingAnchors()` turns into a copy of
-	 * the heading's URL. On unless `false`.
+	 * the heading's URL.
 	 */
 	headingAnchors?: boolean;
 };
 
-export type DocsCollectionOptions<TFrontmatter extends Record<string, unknown>> = {
+/** The features with their defaults applied: an object for each that is on, `false` for each that is off. */
+export type ResolvedDocsFeatures = {
+	readonly mermaid: boolean;
+	readonly markdownTwin: boolean;
+	readonly llmsTxt: Readonly<LlmsTxtOptions & { title: string }> | false;
+	readonly search: Readonly<Required<DocsSearchOptions>> | false;
+	readonly headingAnchors: boolean;
+};
+
+export type DocsCollectionOptions<TExtra extends Record<string, unknown>> = {
 	/** The content collection's name, `ecopages:content/<name>`. Defaults to `docs`. */
 	name?: string;
-	/** Directory relative to the app `srcDir`, such as `content/docs`. */
-	contentDir: string;
-	schema: StandardSchema<unknown, TFrontmatter>;
-	orderBy?(a: ContentEntry<TFrontmatter>, b: ContentEntry<TFrontmatter>): number;
-	/** Frontmatter type for the generated module, as `./path/to/file#TypeName`. */
+	/** Directory relative to the app `srcDir`. Defaults to `content/docs`. */
+	contentDir?: string;
+	/**
+	 * Frontmatter fields the site adds to the kit's, {@link DocsFrontmatter}. It validates the same frontmatter after the
+	 * kit's schema, and its output is merged under the kit's, so it cannot redefine a base field.
+	 *
+	 * @remarks
+	 * A schema that rejects unknown keys, such as a Zod `.strict()` object, rejects the base fields: leave it
+	 * non-strict.
+	 */
+	schema?: StandardSchema<unknown, TExtra>;
+	/** Defaults to section order, then `order`, then title. */
+	orderBy?(a: ContentEntry<DocsFrontmatter & TExtra>, b: ContentEntry<DocsFrontmatter & TExtra>): number;
+	/**
+	 * Frontmatter type for the generated module, as `./path/to/file#TypeName` or a package specifier. Defaults to
+	 * `@ecopages/docs-kit/config#DocsFrontmatter`; a site with a `schema` names a type that includes its fields.
+	 */
 	entryType?: string;
 };
 
@@ -84,6 +130,15 @@ export type DocsLogo = ({ src: string } | { light: string; dark: string }) & {
 	replacesTitle?: boolean;
 };
 
+/**
+ * The tab icon: one image, or one per `prefers-color-scheme`, each a Site Path or an absolute `http(s)` URL.
+ *
+ * @remarks
+ * `light` is the icon a browser in light mode shows, `dark` the one in dark mode. A path ending in `.svg` is
+ * declared `image/svg+xml`.
+ */
+export type DocsFavicon = string | { light: string; dark: string };
+
 /** The icons a social link can show. */
 export type DocsSocialIcon = 'github';
 
@@ -93,20 +148,29 @@ export type DocsSocialLink = { label: string; href: string; icon: DocsSocialIcon
 /** A text link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
 export type DocsHeaderLink = { label: string; href: string };
 
-/** The site's identity, which the kit's header renders on every page. */
+/** The site's identity, which the kit's header and head render on every page. */
 export type DocsSite = {
 	title: string;
+	/** What the site is, in one sentence: the default page description and the `llms.txt` summary. */
+	description: string;
 	logo?: DocsLogo;
 	nav?: readonly DocsHeaderLink[];
 	social?: readonly DocsSocialLink[];
+	favicon?: DocsFavicon;
+	/** A Site Path or an absolute `http(s)` URL. */
+	appleTouchIcon?: string;
+	/** The web app manifest: a Site Path or an absolute `http(s)` URL. */
+	manifest?: string;
+	/** The default `og:image`: a Site Path or an absolute `http(s)` URL. */
+	image?: string;
 };
 
-export type DefineDocsOptions<TFrontmatter extends Record<string, unknown> = Record<string, unknown>> = {
+export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<string, unknown>> = {
 	site: DocsSite;
-	collection: DocsCollectionOptions<TFrontmatter>;
+	collection?: DocsCollectionOptions<TExtra>;
 	/**
-	 * Sidebar sections in display order, keyed by the first slug segment. Each needs a `title`; a site that keeps more
-	 * fields, such as an icon, defines the object in a typed variable of its own and passes it.
+	 * Sidebar sections, keyed by the first slug segment, in display order. A site that keeps more fields on a section
+	 * defines the object in a typed variable of its own and passes it.
 	 */
 	sections: DocsSections;
 	features?: DocsFeatures;
@@ -137,9 +201,27 @@ const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	orderBy: true,
 	entryType: true,
 });
-const FEATURE_KEYS = keysOf<DocsFeatures>({ mermaid: true, markdownTwin: true, llmsTxt: true, headingAnchors: true });
+const FEATURE_KEYS = keysOf<DocsFeatures>({
+	mermaid: true,
+	markdownTwin: true,
+	llmsTxt: true,
+	search: true,
+	headingAnchors: true,
+});
+const SEARCH_KEYS = keysOf<DocsSearchOptions>({ groupBy: true, recentStorageKey: true });
+const SEARCH_GROUP_BY: readonly DocsSearchGroupBy[] = ['page', 'section'];
 const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preambleFile: true, extraSections: true });
-const SITE_KEYS = keysOf<DocsSite>({ title: true, logo: true, nav: true, social: true });
+const SITE_KEYS = keysOf<DocsSite>({
+	title: true,
+	description: true,
+	logo: true,
+	nav: true,
+	social: true,
+	favicon: true,
+	appleTouchIcon: true,
+	manifest: true,
+	image: true,
+});
 const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
 const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({ label: true, href: true });
 const SOCIAL_LINK_KEYS = keysOf<DocsSocialLink>({ label: true, href: true, icon: true });
@@ -172,9 +254,9 @@ function checkOptional(
 }
 
 function checkLlmsTxt(value: unknown) {
+	if (typeof value === 'boolean') return;
 	const llmsTxt = checkObject(value, 'features.llmsTxt', LLMS_TXT_KEYS);
-	if (typeof llmsTxt.title !== 'string' || llmsTxt.title === '')
-		fail('features.llmsTxt.title', 'must be a non-empty string.');
+	if (llmsTxt.title !== undefined) checkNonEmptyString(llmsTxt.title, 'features.llmsTxt.title');
 	checkOptional(llmsTxt, 'features.llmsTxt', 'summary', 'string');
 	const { preambleFile } = llmsTxt;
 	if (
@@ -237,6 +319,17 @@ function checkLinks(
 function checkSite(value: unknown) {
 	const site = checkObject(value, 'site', SITE_KEYS);
 	checkNonEmptyString(site.title, 'site.title');
+	checkNonEmptyString(site.description, 'site.description');
+	if (typeof site.favicon === 'string') {
+		checkLinkTarget(site.favicon, 'site.favicon');
+	} else if (site.favicon !== undefined) {
+		const favicon = checkObject(site.favicon, 'site.favicon', ['light', 'dark']);
+		checkLinkTarget(favicon.light, 'site.favicon.light');
+		checkLinkTarget(favicon.dark, 'site.favicon.dark');
+	}
+	for (const name of ['appleTouchIcon', 'manifest', 'image'] as const) {
+		if (site[name] !== undefined) checkLinkTarget(site[name], `site.${name}`);
+	}
 	if (site.logo !== undefined) {
 		const logo = checkObject(site.logo, 'site.logo', LOGO_KEYS);
 		const variants = logo.light !== undefined || logo.dark !== undefined;
@@ -267,10 +360,8 @@ function checkSite(value: unknown) {
 function checkCollection(value: unknown) {
 	const collection = checkObject(value, 'collection', COLLECTION_KEYS);
 	checkOptional(collection, 'collection', 'name', 'string');
-	if (typeof collection.contentDir !== 'string' || collection.contentDir === '') {
-		fail('collection.contentDir', 'must be a non-empty string.');
-	}
-	if (!isRecord(collection.schema) || !('~standard' in collection.schema)) {
+	if (collection.contentDir !== undefined) checkNonEmptyString(collection.contentDir, 'collection.contentDir');
+	if (collection.schema !== undefined && (!isRecord(collection.schema) || !('~standard' in collection.schema))) {
 		fail('collection.schema', 'must be a Standard Schema, such as a Zod object.');
 	}
 	checkOptional(collection, 'collection', 'orderBy', 'function');
@@ -278,7 +369,7 @@ function checkCollection(value: unknown) {
 }
 
 function checkSections(value: unknown) {
-	if (!isRecord(value)) fail('sections', 'must be an object of { title } keyed by section.');
+	if (!isRecord(value)) fail('sections', 'must be an object of { title, icon? } keyed by section.');
 	for (const [section, config] of Object.entries(value)) {
 		if (!isRecord(config) || typeof config.title !== 'string')
 			fail(`sections.${section}.title`, 'must be a string.');
@@ -291,6 +382,15 @@ function checkFeatures(value: unknown) {
 	checkOptional(features, 'features', 'markdownTwin', 'boolean');
 	checkOptional(features, 'features', 'headingAnchors', 'boolean');
 	if (features.llmsTxt !== undefined) checkLlmsTxt(features.llmsTxt);
+	if (features.search !== undefined && typeof features.search !== 'boolean') {
+		const search = checkObject(features.search, 'features.search', SEARCH_KEYS);
+		if (search.groupBy !== undefined && !SEARCH_GROUP_BY.includes(search.groupBy as DocsSearchGroupBy)) {
+			fail('features.search.groupBy', `must be one of: ${SEARCH_GROUP_BY.join(', ')}.`);
+		}
+		if (search.recentStorageKey !== undefined) {
+			checkNonEmptyString(search.recentStorageKey, 'features.search.recentStorageKey');
+		}
+	}
 }
 
 function checkExtract(value: unknown) {
@@ -315,7 +415,7 @@ function checkExtract(value: unknown) {
 export function validateDocsOptions(options: unknown): void {
 	const root = checkObject(options, 'options', TOP_LEVEL_KEYS);
 	checkSite(root.site);
-	checkCollection(root.collection);
+	if (root.collection !== undefined) checkCollection(root.collection);
 	checkSections(root.sections);
 	if (root.features !== undefined) checkFeatures(root.features);
 	if (root.extract !== undefined) checkExtract(root.extract);

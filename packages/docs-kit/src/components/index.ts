@@ -5,9 +5,13 @@ export { COPY_ICON_ATTRIBUTES, COPY_ICON_SHAPES, LINK_ICON_SHAPES, type CopyIcon
 export {
 	breadcrumbListJsonLd,
 	buildDocsCrumbs,
+	buildDocsNav,
+	groupBySection,
+	sectionTitle,
 	type BreadcrumbListJsonLd,
 	type DocsCrumb,
 	type DocsNav,
+	type DocsNavEntry,
 	type DocsNavItem,
 	type DocsNavSection,
 } from './docs-nav.ts';

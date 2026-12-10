@@ -8,6 +8,7 @@ import { BaseLayout, DocsLayout } from '@ecopages/docs-kit/layouts';
 const docs = defineDocs({
 	site: {
 		title: 'Example',
+		description: 'An example product.',
 		nav: [{ label: 'Docs', href: '/docs/guides/intro' }],
 		social: [{ label: 'GitHub', href: 'https://github.com/example/example', icon: 'github' }],
 	},

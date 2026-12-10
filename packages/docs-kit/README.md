@@ -119,7 +119,7 @@ export default searchIndexFile(docs, entries, {
 
 Import `@ecopages/radiant-ui/command-palette` from an SSR script and `@ecopages/docs-kit/search/docs-search` from a Browser Script without SSR. A server answers searches from the same file with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`.
 
-Pages build their links with `docs.urls`. `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, and `llmsTxt()` return Site Paths such as `/docs/guides/intro`, which do not depend on where the site is served. A link writes `href(path)`, which adds the app's `basePath`, and an absolute URL, such as one in `llms.txt`, is `absolute(path, appConfig.baseUrl)`. `searchIndex()` is the URL `<docs-search>` fetches, under the `basePath`, and the index's records link under it too. Call `href()`, `absolute()` and `searchIndex()` while a Page renders, not at the top level of a module.
+Pages build their links with `docs.urls`. `page(entry)`, `markdownTwin(entry)`, which is `null` when a page has no twin, and `llmsTxt()` return Site Paths such as `/docs/guides/intro`, which do not depend on where the site is served. A link writes `href(path)`, which adds the app's `basePath`, and an absolute URL, such as one in `llms.txt`, is `absolute(path)`, on the app's `baseUrl`. `searchIndex()` is the URL `<docs-search>` fetches, under the `basePath`, and the index's records link under it too. Call `href()`, `absolute()` and `searchIndex()` while a Page renders, not at the top level of a module.
 
 ## Layouts
 

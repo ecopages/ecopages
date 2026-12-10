@@ -7,7 +7,7 @@ import { HTML_PAGES_INTEGRATION_NAME } from '../../html-pages/html-page-module.t
 import { IntegrationPlugin, type AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { invariant } from '../../utils/invariant.ts';
-import { normalizeBasePath, setProcessBasePath } from '../../utils/base-path.ts';
+import { normalizeBasePath, setProcessBasePath, setProcessBaseUrl } from '../../utils/base-path.ts';
 import { FILE_ROLE_SUFFIXES, matchRoleSuffix } from '../../utils/file-roles.ts';
 import {
 	DEFAULT_ECOPAGES_DIST_DIR,
@@ -478,6 +478,7 @@ export function finalizeServeConfig(
 	);
 	config.recordedStylesheetKinds = stylesheets;
 	setProcessBasePath(config.basePath);
+	setProcessBaseUrl(config.baseUrl);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 	return config;
 }

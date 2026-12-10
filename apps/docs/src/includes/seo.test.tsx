@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { renderToString } from '@ecopages/jsx/server';
 import { Seo } from './seo';
 import { docs } from '@/docs.config';
@@ -6,17 +6,20 @@ import { docsPageHeadLinks } from '@/lib/docs/site-meta';
 
 const origin = 'http://localhost:3002';
 
+beforeEach(() => {
+	vi.stubEnv('__ECOPAGES_BASE_URL__', origin);
+});
+
 test('Seo emits canonical and markdown alternate tags for docs pages', () => {
 	const pathname = '/docs/getting-started/introduction';
 	const markdownTwin = docs.urls.markdownTwin({ slug: 'getting-started/introduction' });
-	const { canonical, markdownAlternate } = docsPageHeadLinks(pathname, markdownTwin, origin);
+	const { canonical, markdownAlternate } = docsPageHeadLinks(pathname, markdownTwin);
 	const html = renderToString(
 		Seo({
 			title: 'Docs | Introduction',
 			description: 'Getting started.',
 			url: pathname,
 			markdownTwin,
-			origin,
 		}),
 	);
 
@@ -35,19 +38,11 @@ test('Seo omits markdown alternate on non-docs pages', () => {
 			title: 'Home',
 			description: 'Docs home.',
 			url: '/',
-			origin,
 		}),
 	);
 
 	expect(html).toContain(`rel="canonical"`);
 	expect(html).not.toContain(`type="text/markdown"`);
-});
-
-test('Seo emits no absolute link when the page gives no origin', () => {
-	const html = renderToString(Seo({ title: 'Not found', description: 'Missing.', url: '/404' }));
-
-	expect(html).not.toContain('rel="canonical"');
-	expect(html).not.toContain('og:image');
 });
 
 test('Seo lists the breadcrumb trail as a BreadcrumbList with absolute URLs', () => {
@@ -61,7 +56,6 @@ test('Seo lists the breadcrumb trail as a BreadcrumbList with absolute URLs', ()
 				{ label: 'Guides', href: '/docs/guides/writing' },
 				{ label: 'Writing', href: '/docs/guides/writing' },
 			],
-			origin,
 		}),
 	);
 	const jsonLd = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/gu)].map(

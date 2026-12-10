@@ -17,11 +17,10 @@ const writingPath =
 
 export default eco.page<{}, JsxRenderable>({
 	layout: BaseLayout,
-	metadata: ({ appConfig }) => ({
+	metadata: () => ({
 		title: SITE_NAME,
 		description: SITE_DESCRIPTION,
 		url: '/',
-		origin: appConfig.baseUrl,
 	}),
 	render: () => (
 		<div class="home-layout">

@@ -12,13 +12,12 @@ type DevPageProps = {
 	entry: DevContentEntry;
 };
 
-const getMetadata: GetMetadata<DevPageProps> = ({ props: { entry }, appConfig }) => ({
+const getMetadata: GetMetadata<DevPageProps> = ({ props: { entry } }) => ({
 	title: `Developers | ${entry.title}`,
 	description: entry.description,
 	url: devEntryHref(entry.slug),
 	robots: DEV_ROBOTS,
 	breadcrumbs: devCrumbs(devEntryHref(entry.slug)),
-	origin: appConfig.baseUrl,
 });
 
 const getProps: GetProps<DevPageProps> = async ({ params }) => {

@@ -45,7 +45,7 @@
 
 ## Page metadata
 
-- Frontmatter requires `title` and `description`. Each Page's `metadata` passes `url`, `origin: appConfig.baseUrl` and, on docs and developer pages, its `breadcrumbs`, which `src/includes/seo.tsx` turns into canonical, Open Graph and BreadcrumbList JSON-LD.
+- Frontmatter requires `title` and `description`. Each Page's `metadata` passes `url` and, on docs and developer pages, its `breadcrumbs`, which `src/includes/seo.tsx` turns into canonical, Open Graph and BreadcrumbList JSON-LD on the app's `baseUrl`.
 - The kit's `markdownTwinFile()` serves each docs page as Markdown at its pathname plus `.md`, read through Extraction; the page advertises it as `rel="alternate"`. Set `llms: false` to omit the twin, alternate link and `llms.txt` entry, and `search: false` to leave a page out of the search index.
 - `llms.txt` is the kit's `llmsTxtFile()`, with `src/content/llms-preamble.md` under its summary and the Agent skill as an extra section; `skill.txt` is the site's own route. `eco.config.ts` sets `baseUrl` from `configuredSiteOrigin()`, and absolute links use it.
 - Sitemap is opt-in in core; this app enables it (`extraUrls`: `docs.sitemap.extraUrls` and `/skill.txt`; `exclude`: `/404`, `/500`). `/sitemap.xml` is not served by `ecopages dev`.

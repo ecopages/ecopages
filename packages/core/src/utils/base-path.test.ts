@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	BASE_PATH_ENV,
+	BASE_URL_ENV,
 	getBasePath,
+	getBaseUrl,
 	isWithinBasePath,
 	joinBasePath,
 	normalizeBasePath,
@@ -88,6 +90,21 @@ describe('the process base path', () => {
 		expect(withBasePath('/docs/intro')).toBe('/sub/docs/intro');
 		expect(toAbsoluteUrl('/docs/intro', 'https://example.test/')).toBe('https://example.test/sub/docs/intro');
 		expect(toAbsoluteUrl('/', 'https://example.test')).toBe('https://example.test/sub/');
+	});
+
+	it('builds absolute URLs on the process baseUrl when no origin is given', () => {
+		vi.stubEnv(BASE_PATH_ENV, '/sub');
+		vi.stubEnv(BASE_URL_ENV, 'https://app.example/');
+		expect(getBaseUrl()).toBe('https://app.example/');
+		expect(toAbsoluteUrl('/docs/intro')).toBe('https://app.example/sub/docs/intro');
+		expect(toAbsoluteUrl('/docs/intro', 'https://other.example')).toBe('https://other.example/sub/docs/intro');
+	});
+
+	it('has no baseUrl before an app config is finalized', () => {
+		vi.stubEnv(BASE_URL_ENV, undefined);
+		expect(() => getBaseUrl()).toThrow('getBaseUrl() was called before createApp() finalized the app config.');
+		expect(() => toAbsoluteUrl('/a')).toThrow('before createApp()');
+		expect(toAbsoluteUrl('/a', 'https://example.test')).toBe('https://example.test/a');
 	});
 
 	it('matches whole segments only', () => {

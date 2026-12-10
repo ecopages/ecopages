@@ -134,12 +134,11 @@ export default eco.page<{}, JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./index.css'],
 	},
-	metadata: ({ appConfig }) => ({
+	metadata: () => ({
 		title: 'Ecopages',
 		description:
 			'Pick an Integration, author Pages that render HTML, and add a server only when a Page needs more than static HTML.',
 		url: '/',
-		origin: appConfig.baseUrl,
 	}),
 	render: () => (
 		<div class="home-layout not-prose">

@@ -1,7 +1,7 @@
 export { setActivePageModule } from './client/active-page-module.ts';
 /** @internal Lets Integration packages and core drop development-only work from a production build. */
 export { IS_PRODUCTION_BUILD } from './browser-env.ts';
-export { isWithinBasePath, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
+export { getBaseUrl, isWithinBasePath, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {

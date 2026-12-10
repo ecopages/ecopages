@@ -19,6 +19,7 @@ import type {
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { defineGet } from '../shared/http/define-api-handler.ts';
 import { defineWebSocket } from '../shared/ws/define-websocket.ts';
+import { BASE_URL_ENV, getBaseUrl } from '../../utils/base-path.ts';
 import { EcopagesApp } from './create-app.ts';
 import { anyHostPolicy } from './host-policy.fixture.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
@@ -522,8 +523,9 @@ describe('EcopagesApp startup', () => {
 		{ mode: 'dev', dev: true, baseUrlFromDefault: false, expected: 'http://localhost:3000' },
 		{ mode: 'start', dev: false, baseUrlFromDefault: true, expected: 'http://localhost:3000' },
 	])(
-		'sets baseUrl to the origin it listens on only in $mode with the fallback baseUrl ($baseUrlFromDefault)',
+		'sets baseUrl and getBaseUrl() to the origin it listens on only in $mode with the fallback baseUrl ($baseUrlFromDefault)',
 		async ({ dev, baseUrlFromDefault, expected }) => {
+			vi.stubEnv(BASE_URL_ENV, 'http://localhost:3000');
 			const { runtimeHost } = createRuntimeHost();
 			vi.mocked(runtimeHost.getOrigin).mockReturnValue('http://localhost:47124');
 			const appConfig = {
@@ -545,6 +547,7 @@ describe('EcopagesApp startup', () => {
 				await app.start();
 
 				expect(appConfig.baseUrl).toBe(expected);
+				expect(getBaseUrl()).toBe(expected);
 			} finally {
 				vi.restoreAllMocks();
 			}

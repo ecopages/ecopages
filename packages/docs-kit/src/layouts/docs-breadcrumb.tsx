@@ -20,8 +20,7 @@ export type DocsBreadcrumbProps = {
  * The breadcrumb trail above a docs page.
  *
  * @remarks
- * The head renders the same trail as JSON-LD with `breadcrumbListJsonLd()`, which needs the app's `baseUrl` that only
- * a Page's hooks receive.
+ * The head renders the same trail as JSON-LD with `breadcrumbListJsonLd()`, from the Page's metadata.
  */
 export function DocsBreadcrumb({ docs, crumbs }: DocsBreadcrumbProps): JsxRenderable {
 	return crumbs.length === 0 ? null : (

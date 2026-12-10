@@ -10,6 +10,17 @@ import { HMR_WEBSOCKET_PATH, RESOLVED_ASSETS_DIR } from '../constants.ts';
 export const BASE_PATH_ENV = '__ECOPAGES_BASE_PATH__';
 
 /**
+ * The process environment key that carries the app's resolved `baseUrl`.
+ *
+ * @remarks
+ * Config finalization writes it into `process.env` for server code, and `ecopages dev` rewrites it when it adopts the
+ * origin it binds. Every browser build defines it as `globalThis.location.origin`, the origin the page was loaded
+ * from, since a start can serve the bundles on another origin than the one the build recorded. It is never a user
+ * input: `ECOPAGES_BASE_URL` is.
+ */
+export const BASE_URL_ENV = '__ECOPAGES_BASE_URL__';
+
+/**
  * First segments a Base Path may not start with: the root folders of the dev server's own endpoints
  * (`/assets/__eco_dev__`, `/assets/vendors`, `/_hmr`).
  *
@@ -93,6 +104,38 @@ export function setProcessBasePath(basePath: string): void {
 }
 
 /**
+ * The app's `baseUrl`, the origin absolute URLs start with: the config's value, or `ECOPAGES_BASE_URL`, or the origin
+ * `ecopages dev` binds. In the browser it is `location.origin`.
+ *
+ * @remarks
+ * The key is spelled out, not read through {@link BASE_URL_ENV}, because a browser build replaces this exact
+ * expression with its define. On the server, call it while rendering or handling a request, as with
+ * {@link getBasePath}.
+ *
+ * @throws When no app config was finalized in this process, so there is no `baseUrl` to read.
+ */
+export function getBaseUrl(): string {
+	const baseUrl = process.env.__ECOPAGES_BASE_URL__;
+	if (!baseUrl) {
+		throw new Error(
+			'getBaseUrl() was called before createApp() finalized the app config. Call it while a Page renders or a handler runs, not at the top level of a module.',
+		);
+	}
+	return baseUrl;
+}
+
+/**
+ * Sets the `baseUrl` of the process, which {@link getBaseUrl} reads on the server.
+ *
+ * @remarks
+ * Called by config finalization and by `ecopages dev` when it adopts the origin it binds: one `baseUrl` per process,
+ * as with {@link setProcessBasePath}.
+ */
+export function setProcessBaseUrl(baseUrl: string): void {
+	process.env[BASE_URL_ENV] = baseUrl;
+}
+
+/**
  * Turns a site-root path into the URL the browser requests under the app's `basePath`.
  *
  * @example
@@ -113,11 +156,17 @@ export function withBasePath(path: string): string {
 /**
  * Builds the absolute URL of a site-root path: `origin`, then the app's `basePath`, then `path`.
  *
- * @param origin - `appConfig.baseUrl` on the server, `location.origin` in the browser
+ * @example
+ * ```ts
+ * toAbsoluteUrl('/docs/intro'); // 'https://example.com/sub/docs/intro' with baseUrl 'https://example.com'
+ * ```
+ *
+ * @param origin - Another origin to build on than the app's, which {@link getBaseUrl} gives.
  *
  * @throws {TypeError} When `path` does not start with exactly one `/`.
+ * @throws When `origin` is omitted on the server before the app config was finalized; see {@link getBaseUrl}.
  */
-export function toAbsoluteUrl(path: string, origin: string): string {
+export function toAbsoluteUrl(path: string, origin: string = getBaseUrl()): string {
 	return `${origin.replace(/\/+$/u, '')}${withBasePath(path)}`;
 }
 

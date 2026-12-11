@@ -134,9 +134,6 @@
 		"@ecopages/browser-router": {
 			"optional": true
 		},
-		"@ecopages/jsx": {
-			"optional": true
-		},
 		"@ecopages/radiant": {
 			"optional": true
 		},

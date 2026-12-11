@@ -72,6 +72,7 @@ export function docsPage(
 	options: DocsPageOptions = {},
 ): StaticPageOptions<DocsPageProps, JsxRenderable> {
 	const { entries } = content;
+	const { contentDir } = docs.collections[docs.collectionName]!;
 	const layoutOptions: DocsLayoutOptions = { ...options.layout, nav: docs.nav(entries) };
 	const title = options.title ?? ((entry: DocsEntry) => `${entry.title} | ${docs.site.title}`);
 
@@ -87,7 +88,7 @@ export function docsPage(
 			entries.map((entry) => {
 				if (entry.segments.length < 2) {
 					throw new Error(
-						`[@ecopages/docs-kit] The docs entry "${entry.slug}" is not in a section: move it to content/docs/<section>/${entry.slug}.mdx.`,
+						`[@ecopages/docs-kit] The docs entry "${entry.slug}" is not in a section: move it to ${contentDir}/<section>/${entry.slug}.mdx.`,
 					);
 				}
 				return { params: { slug: [...entry.segments] } };

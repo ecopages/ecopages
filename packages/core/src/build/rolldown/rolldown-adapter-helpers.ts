@@ -963,26 +963,68 @@ export function getEcopagesPackageChunkName(moduleId: string): string | null {
 	return packageName ? `vendor-ecopages-${packageName.slice(ECOPAGES_PACKAGE_SCOPE.length)}` : null;
 }
 
+/** The modules of one chunking pass an entry reaches through static imports, and the ones it does not. */
+type EntryReach = { loaded: Set<string>; unloaded: Set<string> };
+
+/**
+ * One {@link EntryReach} per chunking context.
+ *
+ * @remarks
+ * Rolldown's `ChunkingContext` exposes a module's info but not the list of entries, so the reach cannot be computed
+ * up front. It grows with the questions asked instead. A context lives for one chunking pass, one per build, and
+ * the module graph does not change within it, so what is learned stays true until the context is collected.
+ */
+const entryReachByContext = new WeakMap<ChunkingContext, EntryReach>();
+
+/**
+ * Marks every module an entry reaches through static imports as loaded with an entry.
+ */
+function markReachedFrom(entryId: string, reach: EntryReach, context: ChunkingContext): void {
+	const pending = [entryId];
+	while (pending.length > 0) {
+		const id = pending.pop()!;
+		if (reach.loaded.has(id)) continue;
+		reach.loaded.add(id);
+		const info = context.getModuleInfo(id);
+		if (info) pending.push(...info.importedIds);
+	}
+}
+
 /**
  * Whether a module is loaded together with an entry, that is, an entry reaches it through static imports alone.
  *
  * @remarks
  * A module that only `import()` reaches, directly or through modules that only `import()` reaches, loads on demand.
  * The search runs backwards over the static importers, so a module imported both ways counts as loaded with an
- * entry. Rolldown reuses the module info it returns for the whole chunking pass, so nothing is cached here.
+ * entry. Reaching an entry marks everything it imports statically, and a search that finds none marks every module
+ * it visited as not loaded, so each module is walked once per pass however many modules ask. Rolldown reuses the
+ * module info it returns for the whole chunking pass, so the module graph is read as is.
  */
 function isLoadedWithEntry(moduleId: string, context: ChunkingContext): boolean {
+	let reach = entryReachByContext.get(context);
+	if (!reach) {
+		reach = { loaded: new Set(), unloaded: new Set() };
+		entryReachByContext.set(context, reach);
+	}
+	if (reach.loaded.has(moduleId)) return true;
+	if (reach.unloaded.has(moduleId)) return false;
 	const visited = new Set<string>();
 	const pending = [moduleId];
 	while (pending.length > 0) {
 		const id = pending.pop()!;
 		if (visited.has(id)) continue;
+		if (reach.loaded.has(id)) return true;
+		if (reach.unloaded.has(id)) continue;
 		visited.add(id);
 		const info = context.getModuleInfo(id);
 		if (!info) continue;
-		if (info.isEntry) return true;
+		if (info.isEntry) {
+			markReachedFrom(id, reach, context);
+			return true;
+		}
 		pending.push(...info.importers);
 	}
+	for (const id of visited) reach.unloaded.add(id);
 	return false;
 }
 

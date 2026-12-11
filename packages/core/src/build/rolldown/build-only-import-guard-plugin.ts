@@ -7,7 +7,7 @@ import { findPackageRoot, readPackageIdentity } from '../../utils/package-path.t
 import { isGeneratedFileModule } from '../../utils/file-roles.ts';
 import { ECOPAGES_PACKAGE_SCOPE, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
-import { ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
+import { moduleSourceFile, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 
 /**
  * Packages a production start must not load: bundlers, parsers, image and CSS tooling, the MDX compiler and
@@ -145,10 +145,7 @@ export function createBuildOnlyImportGuardPlugin(options: {
 			: undefined;
 	const display = (file: string) => path.relative(options.appRoot, file);
 	const describe = (modules: string[], packages: string[]) => {
-		const [first, ...rest] = [
-			...modules.map((id) => display(ssrScriptEntryFile(id) ?? fromRolldownModuleId(id))),
-			...packages,
-		];
+		const [first, ...rest] = [...modules.map((id) => display(moduleSourceFile(id))), ...packages];
 		return `${first} imports ${rest.join(', which imports ')}`;
 	};
 	return {
@@ -161,12 +158,7 @@ export function createBuildOnlyImportGuardPlugin(options: {
 					(imported) => imported.startsWith('\0') || path.isAbsolute(fromRolldownModuleId(imported)),
 				);
 			};
-			const idsByFile = new Map(
-				[...this.getModuleIds()].map((id) => [
-					path.normalize(ssrScriptEntryFile(id) ?? fromRolldownModuleId(id)),
-					id,
-				]),
-			);
+			const idsByFile = new Map([...this.getModuleIds()].map((id) => [path.normalize(moduleSourceFile(id)), id]));
 			const roots = options
 				.startEntries()
 				.map((file) => {
@@ -220,7 +212,7 @@ function findEcopagesBuildEntryImport(
 			const reach = findBuildOnlyReachFrom(ssrScript, reachCache);
 			const packageRoot = findPackageRoot(ssrScript);
 			const name = packageRoot && readPackageIdentity(path.join(packageRoot, 'package.json'))?.name;
-			if (reach && name) return { importer: id, packages: [name, ...reach] };
+			if (reach) return { importer: id, packages: [name || ssrScript, ...reach] };
 			continue;
 		}
 		const file = fromRolldownModuleId(id);

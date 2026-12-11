@@ -96,6 +96,16 @@ export function ssrScriptEntryFile(facadeModuleId: string): string | undefined {
 	return start === -1 ? undefined : facadeModuleId.slice(start + SSR_SCRIPT_MODULE_PREFIX.length);
 }
 
+/**
+ * The source file a module id stands for: the file of an `ssr: true` script entry, or the path of any other module.
+ *
+ * @remarks
+ * A virtual id (`\0...`) that is not an `ssr: true` script entry comes back unchanged.
+ */
+export function moduleSourceFile(moduleId: string): string {
+	return ssrScriptEntryFile(moduleId) ?? fromRolldownModuleId(moduleId);
+}
+
 /** Where a package specifier an `ssr: true` script declares is imported from. */
 type SsrScriptSpecifier = { specifier: string; declaringFile: string };
 

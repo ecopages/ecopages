@@ -58,7 +58,10 @@ async function buildGraph(
 		input,
 		cwd: root,
 		platform: 'node',
-		external: (id) => id === '@ecopages/core/view-reference' || id.startsWith('node:'),
+		external: (id) =>
+			id === '@ecopages/core/view-reference' ||
+			id.startsWith('@ecopages/image-processor') ||
+			id.startsWith('node:'),
 		plugins: [...plugins, ...createServerGraphPlugins(options)],
 	});
 	await bundle.write({
@@ -361,6 +364,63 @@ describe('createServerGraphPlugins', () => {
 				}),
 			),
 		).rejects.toThrow(/pages\/index\.ts imports views\/latest\.html.*server entry/su);
+	});
+
+	/** An app whose server entry renders a View Reference outside the Pages, which imports `viewImport`. */
+	function viewReferenceApp(root: string, viewImport: string): { app: string; index: string } {
+		write(
+			root,
+			'node_modules/@ecopages/image-processor/package.json',
+			JSON.stringify({
+				name: '@ecopages/image-processor',
+				exports: { '.': { default: './src/index.ts' }, './runtime': { default: './src/runtime.ts' } },
+			}),
+		);
+		write(root, 'node_modules/@ecopages/image-processor/src/index.ts', "export * from 'sharp';\n");
+		write(root, 'node_modules/@ecopages/image-processor/src/runtime.ts', 'export const encode = 1;\n');
+		write(
+			root,
+			'src/views/gallery.kita.tsx',
+			`import * as images from '${viewImport}';\nexport default eco.page({ render: () => String(images) });\n`,
+		);
+		write(root, 'src/pages/index.ts', "export default 'home';\n");
+		write(
+			root,
+			'app.ts',
+			"import Gallery from './src/views/gallery.kita.tsx';\nexport const render = (ctx: { render: (view: unknown) => unknown }) => ctx.render(Gallery);\n",
+		);
+		return { app: path.join(root, 'app.ts'), index: path.join(root, 'src/pages/index.ts') };
+	}
+
+	it('fails, naming the view, when a View Reference reaches a build-only package as a Page would', async () => {
+		const root = createRoot();
+		const input = viewReferenceApp(root, '@ecopages/image-processor');
+
+		await expect(
+			buildGraph(
+				root,
+				input,
+				graphOptions(root, {
+					routeEntries: () => [input.index],
+					serveConfigSource: 'export default {};\n',
+				}),
+			),
+		).rejects.toThrow(
+			'src/views/gallery.kita.tsx imports @ecopages/image-processor, which imports sharp. A production start loads every module app code imports, so it would load this build-only package.',
+		);
+	});
+
+	it('builds a View Reference that imports only a runtime export', async () => {
+		const root = createRoot();
+		const input = viewReferenceApp(root, '@ecopages/image-processor/runtime');
+
+		const files = await buildGraph(
+			root,
+			input,
+			graphOptions(root, { routeEntries: () => [input.index], serveConfigSource: 'export default {};\n' }),
+		);
+
+		expect(fileFor(files, 'src/views/gallery.kita')).toBeDefined();
 	});
 
 	it('turns an HTML view a handler of the server entry imports into a View Reference', async () => {

@@ -304,8 +304,14 @@ function findRouteReachedModules(
  *
  * To tell a view, the hook resolves the import with every other plugin (`this.resolve`), and an import that is not a
  * reference keeps that result, external or not, so no import it checks is resolved twice.
+ *
+ * Each view the plugin emits as a chunk of its own is added to `emittedViews`: a start loads it from
+ * `ctx.render`, yet no module imports it, so the build-only import guard walks from it as a start entry.
  */
-function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
+function createViewReferencePlugin(
+	options: ServerGraphBuildOptions,
+	emittedViews: Set<string> = new Set(),
+): RolldownPlugin {
 	const entryPath = realpathOf(options.entryPath);
 	const scanning = options.scanEntryGraph !== undefined;
 	const entryGraph = new Set([entryPath, ...[...(options.entryGraph ?? [])].map(realpathOf)]);
@@ -400,6 +406,7 @@ function createViewReferencePlugin(options: ServerGraphBuildOptions): RolldownPl
 			options.onEntryGraphView?.(file);
 			if (!scanning && (!owner || !compilesPageModules.has(owner.name))) {
 				this.emitFile({ type: 'chunk', id: file });
+				emittedViews.add(file);
 			}
 			return { code: viewReferenceModuleSource(file, owner?.name, options.appRoot), moduleSideEffects: false };
 		},
@@ -691,6 +698,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 	if (options.scanEntryGraph) {
 		return [createViewReferencePlugin(options), createEntryGraphCollectorPlugin(options.scanEntryGraph)];
 	}
+	const emittedViews = new Set<string>();
 	return [
 		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
 		createProductionModePlugin(options),
@@ -702,11 +710,11 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 					createBuildOnlyImportGuardPlugin({
 						appRoot: options.appRoot,
 						configModule: options.configModule,
-						startEntries: () => [options.entryPath, ...(options.routeEntries?.() ?? [])],
+						startEntries: () => [options.entryPath, ...(options.routeEntries?.() ?? []), ...emittedViews],
 						boundSpecifiers: serverGraphBoundSpecifiers(options.appRoot),
 					}),
 				]),
-		createViewReferencePlugin(options),
+		createViewReferencePlugin(options, emittedViews),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),
 		createModuleSignaturePlugin(),

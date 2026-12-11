@@ -2,6 +2,7 @@ export { BaseLayout, type BaseLayoutProps, type DocsShellSlots } from './base-la
 export { DocsLayout, DocsSidebarTriggers, type DocsLayoutProps } from './docs-layout.tsx';
 export { DocsBody, type DocsBodyProps } from './docs-body.tsx';
 export { SiteActions, SiteHeader, type SiteActionsProps, type SiteHeaderProps } from './site-header.tsx';
+export { DocsBadge, type DocsBadgeProps } from './docs-badge.tsx';
 export { DocsBreadcrumb, type DocsBreadcrumbProps } from './docs-breadcrumb.tsx';
 export { DocsPagination, type DocsPaginationProps } from './docs-pagination.tsx';
 export { DocsSearchPalette, type DocsSearchPaletteProps } from './docs-search-palette.tsx';

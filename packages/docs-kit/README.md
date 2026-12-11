@@ -31,7 +31,7 @@ export const docs = defineDocs({
 });
 ```
 
-The collection defaults to `docs` in `content/docs`, with the kit's frontmatter (`title`, and the optional `description`, `order`, `llms` and `search`); a `collection.schema` adds fields of your own. The Markdown twin, `llms.txt`, search and heading anchors are on unless set to `false`; Mermaid is off unless `true`.
+The collection defaults to `docs` in `content/docs`, with the kit's frontmatter (`title`, and the optional `description`, `order`, `llms`, `search` and `badge`); a `collection.schema` adds fields of your own. `badge: experimental` shows a page badge in the sidebar, the breadcrumb, above the article, in search results and in `llms.txt`; `badges` adds badges to the kit's `experimental` and `deprecated`, replaces them or removes them. The Markdown twin, `llms.txt`, search and heading anchors are on unless set to `false`; Mermaid is off unless `true`.
 
 Wrap the app config in `withDocs()`, from the build-only `@ecopages/docs-kit/app`. It registers the Ecopages JSX Integration with the kit's MDX preset and the content processor, turns on the sitemap and takes `defaultMetadata` from `site`:
 
@@ -101,25 +101,25 @@ A Page outside the docs uses `docsBaseLayout(docs)`, and `docs.nav(entries)` giv
 
 Start-safe entries load no build tooling, so Pages and a production start may import them. Build-only entries load the MDX tooling. Compiled entries are start-safe too: JavaScript the kit compiles from its JSX into `lib/` when it is installed and before it is published, which Node loads as is.
 
-| Import                                  | Loads                                                                                                                                                                 |
-| :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@ecopages/docs-kit/config`             | Start-safe. `defineDocs()`, its option types, `docsFrontmatterSchema`, `DocsFrontmatter`, `DOCS_ROOT` and the component rules.                                        |
-| `@ecopages/docs-kit/app`                | Build-only. `withDocs()`, for `eco.config.ts`.                                                                                                                        |
-| `@ecopages/docs-kit/page`               | Compiled. `docsPage()` and `docsErrorPage()`.                                                                                                                         |
-| `@ecopages/docs-kit/layouts`            | Compiled. `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, their components, `CopyForLlm`, `DocsErrorView` and `DOCS_COLOR_SCHEME_BOOT_SCRIPT`. |
-| `@ecopages/docs-kit/code-tabs`          | Compiled. `CodeTabs`, highlighted on the server.                                                                                                                      |
-| `@ecopages/docs-kit/elements`           | Compiled. Registers every custom element the kit renders, for an SSR Browser Script.                                                                                  |
-| `@ecopages/docs-kit/client`             | Compiled, browser only. The client router, the copy buttons and `<docs-search>`.                                                                                      |
-| `@ecopages/docs-kit/highlight`          | Start-safe. `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()`, `inferCodeLang()`.                                                           |
-| `@ecopages/docs-kit/components`         | Start-safe. `buildDocsNav()`, `buildDocsCrumbs()`, `breadcrumbListJsonLd()`, `findAdjacentNavItems()`, `registerCodeCopy()`, `registerHeadingAnchors()`.              |
-| `@ecopages/docs-kit/search`             | Start-safe. The Search record, hit and provider types, `searchHitHref()` and `toPaletteItems()`.                                                                      |
-| `@ecopages/docs-kit/search/minisearch`  | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                                   |
-| `@ecopages/docs-kit/search/docs-search` | Browser only. `<docs-search>`, defined on import.                                                                                                                     |
-| `@ecopages/docs-kit/mdx`                | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                              |
-| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()`, for Generated Files.                                        |
-| `@ecopages/docs-kit/extract`            | Build-only. `extractDoc()`.                                                                                                                                           |
-| `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                               |
-| `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for the site's stylesheet.                                                                                                         |
+| Import                                  | Loads                                                                                                                                                                                  |
+| :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@ecopages/docs-kit/config`             | Start-safe. `defineDocs()`, its option types, `docsFrontmatterSchema`, `createDocsFrontmatterSchema()`, `DocsFrontmatter`, `DEFAULT_DOCS_BADGES`, `DOCS_ROOT` and the component rules. |
+| `@ecopages/docs-kit/app`                | Build-only. `withDocs()`, for `eco.config.ts`.                                                                                                                                         |
+| `@ecopages/docs-kit/page`               | Compiled. `docsPage()` and `docsErrorPage()`.                                                                                                                                          |
+| `@ecopages/docs-kit/layouts`            | Compiled. `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, their components, `CopyForLlm`, `DocsErrorView` and `DOCS_COLOR_SCHEME_BOOT_SCRIPT`.                  |
+| `@ecopages/docs-kit/code-tabs`          | Compiled. `CodeTabs`, highlighted on the server.                                                                                                                                       |
+| `@ecopages/docs-kit/elements`           | Compiled. Registers every custom element the kit renders, for an SSR Browser Script.                                                                                                   |
+| `@ecopages/docs-kit/client`             | Compiled, browser only. The client router, the copy buttons and `<docs-search>`.                                                                                                       |
+| `@ecopages/docs-kit/highlight`          | Start-safe. `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()`, `inferCodeLang()`.                                                                            |
+| `@ecopages/docs-kit/components`         | Start-safe. `buildDocsNav()`, `buildDocsCrumbs()`, `breadcrumbListJsonLd()`, `findAdjacentNavItems()`, `registerCodeCopy()`, `registerHeadingAnchors()`.                               |
+| `@ecopages/docs-kit/search`             | Start-safe. The Search record, hit and provider types, `searchHitHref()` and `toPaletteItems()`.                                                                                       |
+| `@ecopages/docs-kit/search/minisearch`  | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                                                    |
+| `@ecopages/docs-kit/search/docs-search` | Browser only. `<docs-search>`, defined on import.                                                                                                                                      |
+| `@ecopages/docs-kit/mdx`                | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                                               |
+| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()`, for Generated Files.                                                         |
+| `@ecopages/docs-kit/extract`            | Build-only. `extractDoc()`.                                                                                                                                                            |
+| `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                                                |
+| `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for the site's stylesheet.                                                                                                                          |
 
 The [Docs kit guide](https://ecopages.app/docs/ecosystem/docs-kit) covers the options, the features, search, Extraction and the layouts' slots.
 

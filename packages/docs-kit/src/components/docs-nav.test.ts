@@ -20,6 +20,26 @@ const nav: DocsNav = {
 };
 
 describe('buildDocsNav', () => {
+	it("carries each entry's badge to its item, and the page's badge to its crumb", () => {
+		const built = buildDocsNav(
+			[
+				{ slug: 'guides/a', segments: ['guides', 'a'], title: 'A', badge: 'experimental' },
+				{ slug: 'guides/b', segments: ['guides', 'b'], title: 'B' },
+			],
+			{ sections: { guides: { title: 'Guides' } }, href: (entry) => `/docs/${entry.slug}` },
+		);
+
+		expect(built.sections[0]!.items).toEqual([
+			{ title: 'A', href: '/docs/guides/a', badge: 'experimental' },
+			{ title: 'B', href: '/docs/guides/b' },
+		]);
+		expect(buildDocsCrumbs(built, '/docs/guides/a').at(-1)).toEqual({
+			label: 'A',
+			href: '/docs/guides/a',
+			badge: 'experimental',
+		});
+	});
+
 	it('groups by the section an entry names, in declared order, with each section icon and the hrefs given', () => {
 		const entries = [
 			{ slug: 'a', segments: ['a'], title: 'A', description: 'First', area: 'run' },

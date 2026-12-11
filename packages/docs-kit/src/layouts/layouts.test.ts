@@ -60,6 +60,66 @@ describe('DocsLayout', () => {
 	});
 });
 
+describe('page badges', () => {
+	const badgedNav = {
+		sections: [
+			{
+				id: 'guides',
+				title: 'Guides',
+				items: [
+					{ title: 'Intro', href: '/docs/guides/intro', badge: 'experimental' },
+					{ title: 'Setup', href: '/docs/guides/setup', badge: 'deprecated' },
+				],
+			},
+		],
+	};
+
+	it('shows the kit flask in the sidebar and breadcrumb, named by its label, and the label above the article', async () => {
+		const html = await renderToString(
+			DocsLayout({ docs, nav: badgedNav, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+		const sidebar = html.slice(0, html.indexOf('docs-breadcrumb'));
+		const header = html.slice(html.indexOf('docs-layout__badges'), html.indexOf('docs-layout__article'));
+
+		expect(sidebar).toMatch(/data-badge="experimental"[^>]*aria-label="Experimental"[^>]*>\s*<svg/u);
+		expect(breadcrumb(html)).toContain('data-badge="experimental"');
+		expect(header).toContain('<span class="docs-badge__label">Experimental</span>');
+		expect(sidebar).toContain('<span class="docs-badge__label">Deprecated</span>');
+	});
+
+	it("shows a site badge's own icon, no icon for icon: null, and nothing for a page without a badge", async () => {
+		const site = defineDocs({
+			site: { title: 'Example', description: 'D' },
+			sections: {},
+			badges: { experimental: { label: 'Beta', icon: null }, new: { label: 'New', icon: 'N!' } },
+		});
+		const html = await renderToString(
+			DocsLayout({
+				docs: site,
+				nav: {
+					sections: [
+						{
+							id: 'guides',
+							title: 'Guides',
+							items: [
+								{ title: 'A', href: '/a', badge: 'experimental' },
+								{ title: 'B', href: '/b', badge: 'new' },
+								{ title: 'C', href: '/c' },
+							],
+						},
+					],
+				},
+				currentPath: '/c',
+				children: 'Body',
+			}),
+		);
+
+		expect(html).toContain('<span class="docs-badge__label">Beta</span>');
+		expect(html).toMatch(/aria-label="New"[^>]*>N!/u);
+		expect(html).not.toContain('docs-layout__badges');
+	});
+});
+
 describe('the site header', () => {
 	it('renders afterBrand after the home link, and marks text and social links apart', async () => {
 		const html = await renderToString(BaseLayout({ docs, afterBrand: 'v1.2.3', children: 'Body' }));

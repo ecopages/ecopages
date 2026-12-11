@@ -17,6 +17,7 @@ import { RuiToc } from '@ecopages/radiant-ui/toc';
 import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
 import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsShellSlots } from './base-layout.tsx';
+import { DocsBadge } from './docs-badge.tsx';
 import { DocsBody } from './docs-body.tsx';
 import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
 import { DocsPagination } from './docs-pagination.tsx';
@@ -94,7 +95,14 @@ function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRendera
 							{section.items.map((page) => (
 								<RuiSidebarMenuItem>
 									<RuiSidebarMenuButton as="a" href={docs.urls.href(page.href)}>
-										{page.title}
+										{page.badge ? (
+											<span class="docs-nav-label">
+												<span>{page.title}</span>
+												<DocsBadge docs={docs} badge={page.badge} compact />
+											</span>
+										) : (
+											page.title
+										)}
 									</RuiSidebarMenuButton>
 								</RuiSidebarMenuItem>
 							))}
@@ -130,6 +138,7 @@ export function DocsLayout({
 	afterArticle,
 	children,
 }: DocsLayoutProps): JsxRenderable {
+	const badge = nav.sections.flatMap((section) => section.items).find((item) => item.href === currentPath)?.badge;
 	return (
 		<DocsBody banner={banner}>
 			<RuiSidebarProvider
@@ -177,6 +186,11 @@ export function DocsLayout({
 							<div class="docs-layout__bar">
 								<DocsBreadcrumb docs={docs} crumbs={crumbs} />
 								{pageActions}
+							</div>
+						) : null}
+						{badge ? (
+							<div class="docs-layout__badges">
+								<DocsBadge docs={docs} badge={badge} />
 							</div>
 						) : null}
 						<article class="docs-layout__article prose">{children}</article>

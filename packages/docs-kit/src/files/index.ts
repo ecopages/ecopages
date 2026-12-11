@@ -10,7 +10,7 @@ import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
 import { renderLlmsTxt } from './llms-txt.ts';
-import { docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
+import { badgeOf, docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
 
 /** Reads `features.llmsTxt.preambleFile`, relative to the app `srcDir`. */
 async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string): Promise<string> {
@@ -39,6 +39,7 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 			renderLlmsTxt(entries, {
 				options,
 				sections: docs.sections,
+				badges: docs.badges,
 				urls: docs.urls,
 				preamble: options.preambleFile && (await readPreamble(appConfig, options.preambleFile)),
 			}),
@@ -176,7 +177,7 @@ export function collectionSearchIndexFile(
 		collection.name,
 		collection.pages.map(({ entry, path, section }) => ({
 			entry,
-			page: () => ({ key: entry.slug, url: docs.urls.href(path), section }),
+			page: () => ({ key: entry.slug, url: docs.urls.href(path), section, ...badgeOf(docs, entry) }),
 		})),
 		options,
 	);

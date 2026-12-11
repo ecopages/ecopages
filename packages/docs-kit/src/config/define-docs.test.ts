@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineDocs } from './define-docs.ts';
 import { docsFrontmatterSchema } from './frontmatter.ts';
 import type { DefineDocsOptions } from './options.ts';
+import { z } from 'zod';
 
 const base = {
 	site: { title: 'Example', description: 'An example product.' },
@@ -51,13 +52,15 @@ describe('defineDocs', () => {
 		expect(docs.features.search).toEqual({ groupBy: 'section', recentStorageKey: 'docs-search' });
 	});
 
-	it('describes the docs collection with the kit schema and type, under content/docs, by default', () => {
+	it('describes the docs collection with the kit schema and type, under content/docs, by default', async () => {
 		const docs = defineDocs(base);
 		const collection = docs.collections.docs!;
 
 		expect(docs.collectionName).toBe('docs');
 		expect(collection.contentDir).toBe('content/docs');
-		expect(collection.schema).toBe(docsFrontmatterSchema);
+		expect(await collection.schema!['~standard'].validate({ title: 'A', order: '1' })).toEqual(
+			await docsFrontmatterSchema['~standard'].validate({ title: 'A', order: '1' }),
+		);
 		expect(collection.entryType).toBe('@ecopages/docs-kit/config#DocsFrontmatter');
 	});
 
@@ -158,6 +161,40 @@ describe('defineDocs', () => {
 	});
 });
 
+describe('badges', () => {
+	it('has the kit badges by default, which the site replaces, removes and adds to', () => {
+		expect(Object.keys(defineDocs(base).badges)).toEqual(['experimental', 'deprecated']);
+
+		const docs = defineDocs({
+			...base,
+			badges: { experimental: { label: 'Beta' }, deprecated: false, new: { label: 'New', tone: 'filled' } },
+		});
+
+		expect(docs.badges).toEqual({ experimental: { label: 'Beta' }, new: { label: 'New', tone: 'filled' } });
+	});
+
+	it('accepts a frontmatter badge the site defines and fails the build on any other', async () => {
+		const docs = defineDocs({ ...base, badges: { deprecated: false, new: { label: 'New' } } });
+		const validate = (input: unknown) => docs.collections.docs!.schema!['~standard'].validate(input);
+
+		expect(await validate({ title: 'A', badge: 'new' })).toEqual({ value: { title: 'A', badge: 'new' } });
+		expect((await validate({ title: 'A', badge: 'deprecated' })).issues?.[0]?.message).toBe(
+			'badge must name a badge the site defines: experimental, new.',
+		);
+	});
+
+	it('checks the badge against the site badges when the site adds frontmatter fields', async () => {
+		const docs = defineDocs({ ...base, collection: { schema: z.object({ owner: z.string() }) } });
+		const result = await docs.collections.docs!.schema!['~standard'].validate({
+			title: 'A',
+			owner: 'me',
+			badge: 'beta',
+		});
+
+		expect(result.issues?.map((issue) => issue.path)).toEqual([['badge']]);
+	});
+});
+
 describe('defineDocs options', () => {
 	it.each([
 		[{ ...base, feature: {} }, 'options.feature is not an option'],
@@ -212,6 +249,9 @@ describe('defineDocs options', () => {
 			'site.social[0].icon must be one of: github',
 		],
 		[{ ...base, mdx: { remarkPlugins: [] } }, 'options.mdx is not an option'],
+		[{ ...base, badges: { beta: {} } }, 'badges.beta.label must be a non-empty string'],
+		[{ ...base, badges: { beta: { label: 'Beta', tone: 'red' } } }, 'badges.beta.tone must be one of: muted'],
+		[{ ...base, badges: { beta: { label: 'Beta', colour: 'red' } } }, 'badges.beta.colour is not an option'],
 		[
 			{ ...base, features: { llmsTxt: { title: 'T', preamble: '## Read' } } },
 			'features.llmsTxt.preamble is not an option',

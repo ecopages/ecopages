@@ -1,9 +1,17 @@
 export { defineDocs, type Docs } from './define-docs.ts';
-export { docsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
 export {
+	createDocsFrontmatterSchema,
+	docsFrontmatterSchema,
+	withDocsFrontmatter,
+	type DocsFrontmatter,
+} from './frontmatter.ts';
+export {
+	DEFAULT_DOCS_BADGES,
 	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
 	type DefineDocsOptions,
+	type DocsBadge,
+	type DocsBadgeTone,
 	type DocsCollectionOptions,
 	type DocsEntry,
 	type DocsFavicon,

@@ -12,6 +12,8 @@ export type SearchPage = {
 	url: string;
 	/** The title of the sidebar section the page is in. */
 	section: string;
+	/** The label of the page's badge, when it has one. */
+	badge?: string;
 };
 
 /**
@@ -28,7 +30,15 @@ export function docsSearchPage(docs: Docs, entry: DocsEntry): SearchPage {
 		key: entry.slug,
 		url: docs.urls.href(docs.urls.page(entry)),
 		section: sectionTitle(docs.sections, entry.segments[0] ?? ''),
+		...badgeOf(docs, entry),
 	};
+}
+
+/** The label of `entry`'s badge, as a record carries it. */
+export function badgeOf(docs: Docs, entry: DocsEntry): { badge?: string } {
+	return entry.badge !== undefined && Object.hasOwn(docs.badges, entry.badge)
+		? { badge: docs.badges[entry.badge]!.label }
+		: {};
 }
 
 /**
@@ -39,7 +49,8 @@ export function docsSearchPage(docs: Docs, entry: DocsEntry): SearchPage {
  * heading still gets a record for its top, at anchor `''`. A page with no text at all keeps that top record, so its
  * title still finds it.
  */
-export function searchRecordsOf({ key, url, section }: SearchPage, extracted: ExtractedDoc): SearchRecord[] {
+export function searchRecordsOf({ key, url, section, badge }: SearchPage, extracted: ExtractedDoc): SearchRecord[] {
+	const badged = badge === undefined ? {} : { badge };
 	const introText = extracted.sections.find((candidate) => candidate.id === '')?.text;
 	const intro = [extracted.description, introText].filter(Boolean).join('\n\n');
 	const records: SearchRecord[] = extracted.sections
@@ -52,6 +63,7 @@ export function searchRecordsOf({ key, url, section }: SearchPage, extracted: Ex
 			heading,
 			text,
 			section,
+			...badged,
 		}));
 	if (intro || records.length === 0) {
 		records.unshift({
@@ -62,6 +74,7 @@ export function searchRecordsOf({ key, url, section }: SearchPage, extracted: Ex
 			heading: extracted.title,
 			text: intro,
 			section,
+			...badged,
 		});
 	}
 	return records;

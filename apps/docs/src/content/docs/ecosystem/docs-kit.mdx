@@ -59,10 +59,28 @@ The second argument is the rest of your app config, such as `processors` and `de
 | `sections`   | Sidebar sections, keyed by the first slug segment, in display order. Each needs a `title` and may take an `icon`. Sections you do not declare follow, alphabetically. |
 | `features`   | The features below. |
 | `extract`    | `components`: rules for the site's own components, merged over the kit's. |
+| `badges`     | Page badges, keyed by name: `{ label, icon?, tone? }`, or `false` to remove one. See [Page badges](#page-badges). |
 
-The kit's frontmatter is `title`, and the optional `description`, `order`, `llms` and `search`. A `collection.schema`, any [Standard Schema](https://standardschema.dev), adds fields of your own: it runs on the same frontmatter after the kit's, and the results are merged with the kit's fields winning. A strict schema, such as Zod's `.strict()`, rejects the kit's fields, so leave it loose. Pages sort by section, then `order` (`0` when unset), then title.
+The kit's frontmatter is `title`, and the optional `description`, `order`, `llms`, `search` and `badge`. A `collection.schema`, any [Standard Schema](https://standardschema.dev), adds fields of your own: it runs on the same frontmatter after the kit's, and the results are merged with the kit's fields winning. A strict schema, such as Zod's `.strict()`, rejects the kit's fields, so leave it loose. Pages sort by section, then `order` (`0` when unset), then title.
 
 `defineDocs()` checks its options when the config loads, so a typo fails the build naming the key instead of turning a feature off without a word: `[@ecopages/docs-kit] defineDocs(): <key> <problem>`. It rejects, for example, an unknown key, a missing `site.description`, a schema that is not a Standard Schema, a section without a string `title`, a feature that is neither a boolean nor an object, an absolute `preambleFile`, an `extraSections` link whose `path` does not start with `/`, and a component rule that is not a function.
+
+### Page badges
+
+A page sets `badge: <key>` in its frontmatter to show a badge beside its sidebar link and its breadcrumb (the icon, with the label as its accessible name and tooltip, or the label when the badge has no icon), above its article (the icon and the label), after its title in search results and in its `llms.txt` link, as in `[Forms (Experimental)](...)`. The kit has two badges, `experimental`, with a flask, and `deprecated`. `badges` adds yours, replaces a kit badge, or removes one with `false`:
+
+```ts
+defineDocs({
+	// ...
+	badges: {
+		experimental: { label: 'Beta', tone: 'filled' },
+		deprecated: false,
+		new: { label: 'New', icon: sparkIcon },
+	},
+});
+```
+
+`label` is required; `tone` is `muted` (the default), `filled`, `outline`, `ghost` or `destructive`, after radiant-ui's badge variants; `icon` is any JSX, imported from a `.tsx` module, as a section icon is. A badge under a kit key keeps the kit's icon unless it sets `icon`, and `icon: null` shows none. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
 
 ### Your own MDX plugins
 

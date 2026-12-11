@@ -8,6 +8,8 @@ export type DocsNavItem = {
 	title: string;
 	href: string;
 	description?: string;
+	/** The key of the page's badge in `docs.badges`. */
+	badge?: string;
 };
 
 /** A sidebar section, keyed by the first slug segment of its pages. */
@@ -54,7 +56,13 @@ export function groupBySection<T>(
 }
 
 /** What {@link buildDocsNav} reads from the entries of a collection. */
-export type DocsNavEntry = { slug: string; segments: readonly string[]; title: string; description?: string };
+export type DocsNavEntry = {
+	slug: string;
+	segments: readonly string[];
+	title: string;
+	description?: string;
+	badge?: string;
+};
 
 /**
  * Builds a sidebar from the entries of a collection, in their order, grouped by {@link groupBySection}.
@@ -80,6 +88,7 @@ export function buildDocsNav<TEntry extends DocsNavEntry>(
 				title: entry.title,
 				href: options.href(entry),
 				...(entry.description === undefined ? {} : { description: entry.description }),
+				...(entry.badge === undefined ? {} : { badge: entry.badge }),
 			})),
 		})),
 	};
@@ -89,6 +98,8 @@ export function buildDocsNav<TEntry extends DocsNavEntry>(
 export type DocsCrumb = {
 	label: string;
 	href: string;
+	/** The key of the page's badge in `docs.badges`, on the crumb of a page that has one. */
+	badge?: string;
 };
 
 /**
@@ -112,7 +123,7 @@ export function buildDocsCrumbs(
 			...(options.home ? [options.home] : []),
 			{ label: 'Docs', href: flattenDocsNav(nav)[0]!.href },
 			{ label: section.title, href: section.items[0]!.href },
-			{ label: page.title, href: page.href },
+			{ label: page.title, href: page.href, ...(page.badge === undefined ? {} : { badge: page.badge }) },
 		];
 	}
 	return [];

@@ -139,3 +139,40 @@
 		display: none;
 	}
 }
+
+/** A page's title and its compact badge share the sidebar link; the badge keeps to the end. */
+.docs-nav-label {
+	display: flex;
+	width: 100%;
+	min-width: 0;
+	align-items: center;
+	gap: 0.5rem;
+
+	> :first-child {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.docs-badge {
+		margin-left: auto;
+	}
+}
+
+.docs-badge {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.docs-breadcrumb .docs-badge {
+	margin-left: 0.5rem;
+}
+
+.docs-layout__badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-bottom: 0.75rem;
+}

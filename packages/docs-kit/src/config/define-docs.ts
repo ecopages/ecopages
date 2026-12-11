@@ -2,11 +2,13 @@ import type { ContentCollectionDefinition } from '@ecopages/content-processor';
 import type { ContentEntry } from '@ecopages/content-processor/types';
 import { buildDocsNav, type DocsNav } from '../components/docs-nav.ts';
 import type { ComponentRules } from '../extract/component-rules.ts';
-import { docsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
+import { createDocsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
 import {
+	DEFAULT_DOCS_BADGES,
 	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
 	type DefineDocsOptions,
+	type DocsBadge,
 	type DocsEntry,
 	type DocsHeaderLink,
 	type DocsSections,
@@ -31,6 +33,8 @@ export type Docs = {
 	readonly site: DocsSite & { readonly nav: readonly DocsHeaderLink[]; readonly social: readonly DocsSocialLink[] };
 	readonly features: ResolvedDocsFeatures;
 	readonly sections: DocsSections;
+	/** The badges a page can name in frontmatter `badge`: the kit's, with the site's `badges` applied. */
+	readonly badges: Readonly<Record<string, DocsBadge>>;
 	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
 	readonly components: ComponentRules;
 	/** The content collection's name, `ecopages:content/<name>`. */
@@ -80,6 +84,15 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 	};
 }
 
+function resolveBadges(badges: DefineDocsOptions['badges'] = {}): Record<string, DocsBadge> {
+	const resolved: Record<string, DocsBadge> = { ...DEFAULT_DOCS_BADGES };
+	for (const [key, badge] of Object.entries(badges)) {
+		if (badge === false) delete resolved[key];
+		else resolved[key] = badge;
+	}
+	return resolved;
+}
+
 /**
  * Describes a docs site once, for the app config, the route files and the Pages.
  *
@@ -94,9 +107,13 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 	const features = resolveFeatures(options as DefineDocsOptions<Record<string, unknown>>);
 	const urls = createDocsUrls(features.markdownTwin);
 	const navs = new WeakMap<readonly DocsEntry[], DocsNav>();
+	const badges = resolveBadges(options.badges);
+	const badgeKeys = Object.keys(badges);
 	const definition: ContentCollectionDefinition = {
 		contentDir: collection.contentDir ?? 'content/docs',
-		schema: collection.schema ? withDocsFrontmatter(collection.schema) : docsFrontmatterSchema,
+		schema: collection.schema
+			? withDocsFrontmatter(collection.schema, badgeKeys)
+			: createDocsFrontmatterSchema(badgeKeys),
 		orderBy: collection.orderBy ?? compareBySection(options.sections),
 		entryType: collection.entryType ?? '@ecopages/docs-kit/config#DocsFrontmatter',
 	};
@@ -104,6 +121,7 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 		site: { ...options.site, nav: options.site.nav ?? [], social: options.site.social ?? [] },
 		features,
 		sections: options.sections,
+		badges,
 		components: options.extract?.components ?? {},
 		collectionName,
 		collections: { [collectionName]: definition },

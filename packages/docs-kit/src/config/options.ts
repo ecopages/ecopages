@@ -16,6 +16,8 @@ export type DocsEntry = {
 	llms?: boolean;
 	/** `false` leaves the page out of the search index, whatever `llms` says. */
 	search?: boolean;
+	/** The key of the page's badge in `docs.badges`, from frontmatter `badge`. */
+	badge?: string;
 };
 
 /**
@@ -29,6 +31,30 @@ export type DocsSection = {
 	readonly title: string;
 	/** Rendered before the title in the sidebar group header. */
 	readonly icon?: JsxRenderable;
+};
+
+/** How a badge stands out, after radiant-ui's badge variants. */
+export type DocsBadgeTone = 'muted' | 'filled' | 'outline' | 'ghost' | 'destructive';
+
+/**
+ * A badge a page shows by setting frontmatter `badge: <key>`: beside its sidebar link and its breadcrumb, above its
+ * article, in its search results and in its `llms.txt` link.
+ *
+ * @remarks
+ * `label` is the badge's text, and its accessible name where the badge shows only its icon. A key of the kit's own,
+ * `experimental` or `deprecated`, shows the kit's icon unless `icon` is set; `icon: null` shows none.
+ */
+export type DocsBadge = {
+	label: string;
+	icon?: JsxRenderable;
+	/** `muted` unless set. */
+	tone?: DocsBadgeTone;
+};
+
+/** The badges every site has unless it removes them: `experimental`, with a flask, and `deprecated`. */
+export const DEFAULT_DOCS_BADGES: Readonly<Record<string, DocsBadge>> = {
+	experimental: { label: 'Experimental', tone: 'outline' },
+	deprecated: { label: 'Deprecated', tone: 'destructive' },
 };
 
 export type LlmsTxtLink = { title: string; path: string };
@@ -184,6 +210,11 @@ export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<st
 		/** Rules for the site's own components, merged over the kit's. */
 		components?: ComponentRules;
 	};
+	/**
+	 * The badges pages can name in frontmatter `badge`, keyed by name, added to {@link DEFAULT_DOCS_BADGES}. A badge
+	 * under a kit key replaces the kit's, and `false` removes it. A page naming a key no badge has fails the build.
+	 */
+	badges?: Readonly<Record<string, DocsBadge | false>>;
 };
 
 /** The option names of `T`, listed once and checked against its type, so a new option cannot be left out. */
@@ -199,6 +230,7 @@ const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
 	sections: true,
 	features: true,
 	extract: true,
+	badges: true,
 });
 const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	name: true,
@@ -232,6 +264,14 @@ const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
 const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({ label: true, href: true });
 const SOCIAL_LINK_KEYS = keysOf<DocsSocialLink>({ label: true, href: true, icon: true });
 const SOCIAL_ICONS = keysOf<Record<DocsSocialIcon, true>>({ github: true });
+const BADGE_KEYS = keysOf<DocsBadge>({ label: true, icon: true, tone: true });
+const BADGE_TONES = keysOf<Record<DocsBadgeTone, true>>({
+	muted: true,
+	filled: true,
+	outline: true,
+	ghost: true,
+	destructive: true,
+});
 const EXTRACT_KEYS = keysOf<Defined<DefineDocsOptions['extract']>>({ components: true });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -412,6 +452,19 @@ function checkExtract(value: unknown) {
 	}
 }
 
+function checkBadges(value: unknown) {
+	if (!isRecord(value)) fail('badges', 'must be an object of { label, icon?, tone? } or false, keyed by name.');
+	for (const [name, badge] of Object.entries(value)) {
+		if (badge === false) continue;
+		const key = `badges.${name}`;
+		const checked = checkObject(badge, key, BADGE_KEYS);
+		checkNonEmptyString(checked.label, `${key}.label`);
+		if (checked.tone !== undefined && !BADGE_TONES.includes(checked.tone as string)) {
+			fail(`${key}.tone`, `must be one of: ${BADGE_TONES.join(', ')}.`);
+		}
+	}
+}
+
 /**
  * Checks `defineDocs()` options when the config loads, so a typo fails the build naming the key instead of turning
  * a feature off without a word.
@@ -425,4 +478,5 @@ export function validateDocsOptions(options: unknown): void {
 	checkSections(root.sections);
 	if (root.features !== undefined) checkFeatures(root.features);
 	if (root.extract !== undefined) checkExtract(root.extract);
+	if (root.badges !== undefined) checkBadges(root.badges);
 }

@@ -97,6 +97,18 @@ describe('llmsTxtFile', () => {
 		);
 	});
 
+	it("adds a page's badge label to its link text", async () => {
+		const docs = defineDocs({ ...base, badges: { beta: { label: 'Beta' } } });
+		const badged = [
+			{ ...entries[1]!, badge: 'beta' },
+			{ ...entries[0]!, badge: 'deprecated' },
+		];
+		const text = String(await llmsTxtFile(docs, badged).content({ params: {}, appConfig }));
+
+		expect(text).toContain('- [Intro (Beta)](https://docs.example.test/docs/guides/intro.md)');
+		expect(text).toContain('- [CLI (Deprecated)](https://docs.example.test/docs/reference/cli.md)');
+	});
+
 	it('links HTML pages when the site has no twins', async () => {
 		const docs = defineDocs({ ...base, features: { markdownTwin: false } });
 

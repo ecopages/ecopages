@@ -177,8 +177,26 @@ export type DocsSocialIcon = 'github';
 /** A link to the project elsewhere, shown as an icon in the header; `label` is its accessible name. */
 export type DocsSocialLink = { label: string; href: string; icon: DocsSocialIcon };
 
-/** A text link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
-export type DocsHeaderLink = { label: string; href: string };
+/** The breakpoints a header link can hide below: 40rem, 48rem and 64rem. */
+export type DocsBreakpoint = 'sm' | 'md' | 'lg';
+
+/** The browsing contexts a header link can open in. */
+export type DocsLinkTarget = '_self' | '_blank' | '_parent' | '_top';
+
+/** A link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
+export type DocsHeaderLink = {
+	/** The link's text, or its accessible name and tooltip when it shows an `icon`. */
+	label: string;
+	href: string;
+	/** The link's `target`, such as `_blank`. */
+	target?: DocsLinkTarget;
+	/** The link's `rel`; `noopener noreferrer` by default when `target` is `_blank`. */
+	rel?: string;
+	/** Shows this icon instead of the label. */
+	icon?: JsxRenderable;
+	/** Hides the link on screens narrower than the breakpoint. */
+	hideBelow?: DocsBreakpoint;
+};
 
 /**
  * How the visitor's colour scheme is saved and marked on `<html>`, which the boot script and the theme toggle share.
@@ -286,7 +304,16 @@ const SITE_KEYS = keysOf<DocsSite>({
 	image: true,
 });
 const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
-const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({ label: true, href: true });
+const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({
+	label: true,
+	href: true,
+	target: true,
+	rel: true,
+	icon: true,
+	hideBelow: true,
+});
+const LINK_TARGETS = keysOf<Record<DocsLinkTarget, true>>({ _self: true, _blank: true, _parent: true, _top: true });
+const BREAKPOINTS = keysOf<Record<DocsBreakpoint, true>>({ sm: true, md: true, lg: true });
 const SOCIAL_LINK_KEYS = keysOf<DocsSocialLink>({ label: true, href: true, icon: true });
 const SOCIAL_ICONS = keysOf<Record<DocsSocialIcon, true>>({ github: true });
 const BADGE_KEYS = keysOf<DocsBadge>({ label: true, icon: true, tone: true });
@@ -421,7 +448,16 @@ function checkSite(value: unknown) {
 		checkOptional(logo, 'site.logo', 'replacesTitle', 'boolean');
 	}
 	if (site.nav !== undefined) {
-		checkLinks(site.nav, 'site.nav', HEADER_LINK_KEYS, (link, key) => checkLinkTarget(link.href, `${key}.href`));
+		checkLinks(site.nav, 'site.nav', HEADER_LINK_KEYS, (link, key) => {
+			checkLinkTarget(link.href, `${key}.href`);
+			if (link.target !== undefined && !LINK_TARGETS.includes(link.target as string)) {
+				fail(`${key}.target`, `must be one of: ${LINK_TARGETS.join(', ')}.`);
+			}
+			if (link.rel !== undefined) checkNonEmptyString(link.rel, `${key}.rel`);
+			if (link.hideBelow !== undefined && !BREAKPOINTS.includes(link.hideBelow as string)) {
+				fail(`${key}.hideBelow`, `must be one of: ${BREAKPOINTS.join(', ')}.`);
+			}
+		});
 	}
 	if (site.social !== undefined) {
 		checkLinks(site.social, 'site.social', SOCIAL_LINK_KEYS, (link, key) => {

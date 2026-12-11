@@ -162,6 +162,42 @@ describe('the site header', () => {
 	});
 });
 
+describe('the header links', () => {
+	it('take a target and rel, show an icon named by the label, and mark the breakpoint they hide below', async () => {
+		const site = defineDocs({
+			site: {
+				title: 'E',
+				description: 'D',
+				nav: [
+					{ label: 'Docs', href: '/docs', hideBelow: 'md' },
+					{ label: 'Blog', href: 'https://blog.example.test', target: '_blank' },
+					{
+						label: 'Chat',
+						href: 'https://chat.example.test',
+						target: '_blank',
+						rel: 'me',
+						icon: 'CHAT-ICON',
+					},
+				],
+			},
+			sections: {},
+		});
+		const html = await renderToString(BaseLayout({ docs: site, children: 'Body' }));
+		const links = [...html.matchAll(/<a [^>]*docs-site-header__link[^>]*>.*?<\/a>/gu)].map((match) => match[0]);
+
+		expect(links).toHaveLength(3);
+		expect(links[0]).toContain('data-hide-below="md"');
+		expect(links[0]).not.toContain('target=');
+		expect(links[0]).toContain('>Docs<');
+		expect(links[1]).toContain('target="_blank"');
+		expect(links[1]).toContain('rel="noopener noreferrer"');
+		expect(links[2]).toContain('rel="me"');
+		expect(links[2]).toContain('aria-label="Chat"');
+		expect(links[2]).toContain('CHAT-ICON');
+		expect(links[2]).not.toContain('>Chat<');
+	});
+});
+
 describe('the social links and the colour-scheme toggle', () => {
 	it('repeat in the docs drawer under their own persist id', async () => {
 		const html = await renderToString(

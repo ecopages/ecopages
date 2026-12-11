@@ -1,6 +1,6 @@
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
-import type { Docs } from '@ecopages/docs-kit/config';
+import type { Docs, DocsHeaderLink } from '@ecopages/docs-kit/config';
 import { SocialIcon } from './social-icons.tsx';
 import { ThemeToggle } from './theme-toggle.tsx';
 
@@ -80,6 +80,28 @@ function SiteBrand({ docs }: { docs: Docs }): JsxRenderable {
 }
 
 /**
+ * One of the header's links from `site.nav`: its label, or its icon named by the label, hidden below `hideBelow`.
+ */
+function HeaderLink({ docs, link }: { docs: Docs; link: DocsHeaderLink }): JsxRenderable {
+	const iconOnly = link.icon !== undefined && link.icon !== null;
+	return (
+		<RuiButton
+			class={iconOnly ? 'docs-site-header__link docs-site-header__link--icon' : 'docs-site-header__link'}
+			href={docs.urls.href(link.href)}
+			target={link.target}
+			rel={link.rel ?? (link.target === '_blank' ? 'noopener noreferrer' : undefined)}
+			aria-label={iconOnly ? link.label : undefined}
+			title={iconOnly ? link.label : undefined}
+			data-hide-below={link.hideBelow}
+			variant="ghost"
+			size="sm"
+		>
+			{iconOnly ? link.icon : link.label}
+		</RuiButton>
+	);
+}
+
+/**
  * The header every page of a docs site shares: the brand, the header links, the social links and the colour-scheme
  * toggle, all read from `docs.site`.
  *
@@ -101,14 +123,7 @@ export function SiteHeader({ docs, start, logo, afterBrand, search }: SiteHeader
 				{search ? <div class="docs-site-header__search">{search}</div> : null}
 				<nav class="docs-site-header__nav" aria-label="Site">
 					{docs.site.nav.map((link) => (
-						<RuiButton
-							class="docs-site-header__link"
-							href={docs.urls.href(link.href)}
-							variant="ghost"
-							size="sm"
-						>
-							{link.label}
-						</RuiButton>
+						<HeaderLink docs={docs} link={link} />
 					))}
 					<div class="docs-site-header__actions">
 						<SiteActions docs={docs} />

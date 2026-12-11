@@ -54,7 +54,7 @@ The second argument is the rest of your app config, such as `processors` and `de
 
 | Option       | Purpose |
 | :----------- | :------ |
-| `site`       | What the header and the head show on every page: `title`, `description`, an optional `logo` (one `src`, or `light` and `dark` images swapped with the colour scheme; `replacesTitle` keeps the title for screen readers only), `nav` text links, `social` icon links, and `favicon` (one path, or `light` and `dark` icons for each colour scheme), `appleTouchIcon`, `manifest` and `image`, the default Open Graph image. Paths are Site Paths under `public/` or absolute URLs. |
+| `site`       | What the header and the head show on every page: `title`, `description`, an optional `logo` (one `src`, or `light` and `dark` images swapped with the colour scheme; `replacesTitle` keeps the title for screen readers only), `nav` header links (`{ label, href }`, with optional `target`, `rel`, an `icon` shown instead of the label, which becomes its accessible name, and `hideBelow`: `sm`, `md` or `lg`, the 40rem, 48rem and 64rem breakpoints), `social` icon links, and `favicon` (one path, or `light` and `dark` icons for each colour scheme), `appleTouchIcon`, `manifest` and `image`, the default Open Graph image. Paths are Site Paths under `public/` or absolute URLs. |
 | `collection` | The content collection, every key optional: `name` (`docs`), `contentDir` relative to `srcDir` (`content/docs`), a `schema` for frontmatter fields of your own, `orderBy` and `entryType`. |
 | `sections`   | Sidebar sections, keyed by the first slug segment, in display order. Each needs a `title` and may take an `icon`. Sections you do not declare follow, alphabetically. |
 | `features`   | The features below. |

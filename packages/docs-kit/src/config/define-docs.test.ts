@@ -258,6 +258,14 @@ describe('defineDocs options', () => {
 		],
 		[{ ...base, mdx: { remarkPlugins: [] } }, 'options.mdx is not an option'],
 		[{ ...base, badges: { beta: {} } }, 'badges.beta.label must be a non-empty string'],
+		[
+			{ ...base, site: { title: 'E', description: 'D', nav: [{ label: 'D', href: '/d', hideBelow: 'xl' }] } },
+			'site.nav[0].hideBelow must be one of: sm, md, lg',
+		],
+		[
+			{ ...base, site: { title: 'E', description: 'D', nav: [{ label: 'D', href: '/d', target: 'new' }] } },
+			'site.nav[0].target must be one of: _self, _blank, _parent, _top',
+		],
 		[{ ...base, colorScheme: { storage: 'x' } }, 'colorScheme.storage is not an option'],
 		[{ ...base, colorScheme: { queryKey: '' } }, 'colorScheme.queryKey must be a non-empty string'],
 		[{ ...base, colorScheme: { classes: { dark: 'd' } } }, 'colorScheme.classes.light must be a non-empty string'],

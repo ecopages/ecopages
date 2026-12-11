@@ -41,6 +41,8 @@ If your site **does not** use API routes, request-time Pages or programmatic ser
 - **Vercel / Netlify**: Connect your repository, set the build command to `pnpm run build`, and set the output directory to `dist/client`.
 - **GitHub Pages**: Use a GitHub Action to run `pnpm run build` and deploy `dist/client/`.
 
+A static host does not read the `Accept` header, so it serves a page's HTML even to a client that asks for its [Markdown twin](/docs/core/generated-files#markdown-twins). Agents still find the twin through the page's `<link rel="alternate" type="text/markdown">` and the `.md` URL itself; [Agent readiness](/docs/ecosystem/agent-readiness#markdown-from-static-files) explains what a docs-kit site exposes there.
+
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Base URL Configuration</RuiAlertTitle>
 	<RuiAlertDescription>

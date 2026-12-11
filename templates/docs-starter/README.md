@@ -6,7 +6,7 @@ An Ecopages docs site on `@ecopages/docs-kit` and `@ecopages/content-processor`:
 
 [AGENTS.md](./AGENTS.md). Packs in this template:
 
-- [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/skill/SKILL.md))
+- [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md))
 - [Building with Radiant UI](.agents/skills/radiant-ui/SKILL.md) ([hosted](https://radiant-ui.ecopages.app/skill/SKILL.md))
 - [Radiant reactive hosts](.agents/skills/radiant/SKILL.md) ([hosted](https://radiant.ecopages.app/skill/SKILL.md))
 
@@ -23,7 +23,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/pages/index.tsx` — homepage: a hero with code tabs showing how the site is built, then links into the docs set, in the kit's `docsBaseLayout(docs)`
 - `src/pages/docs/[...slug]/index.tsx` — the catch-all docs route, `eco.page(docsPage(docs, content, server))`
 - `src/pages/404.tsx` and `500.tsx` — `eco.page(docsErrorPage(docs, content))`
-- `src/pages/llms.txt.file.ts`, `src/pages/docs/[...slug].md.file.ts` and `src/pages/search-index.json.file.ts` — the Generated Files: `llms.txt`, the Markdown twins and the search index
+- `src/pages/llms.txt.file.ts`, `src/pages/docs/[...slug].md.file.ts`, `src/pages/404.md.file.ts` and `src/pages/search-index.json.file.ts` — the Generated Files: `llms.txt`, the Markdown twins, the Markdown not-found page and the search index
 - `src/lib/docs/home-code.ts` — the homepage code samples, which `home-code.test.ts` checks against the real files
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
 - `src/styles/tailwind.css` — imports radiant-ui's styles and then the kit's, `@ecopages/docs-kit/css/index.css`
@@ -76,7 +76,7 @@ This template publishes an agent index; it is not a hosted API.
 | `/docs/<section>/<slug>.md` | One exported page as Markdown, without imports or JSX        |
 | HTML `rel="alternate"`      | Advertises the twin URL from `docs.urls.markdownTwin(entry)` |
 
-`src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `llmsTxtFile()` and `markdownTwinFile()` (`@ecopages/docs-kit/files`): they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page.
+`src/pages/llms.txt.file.ts` and `src/pages/docs/[...slug].md.file.ts` are Generated Files from `llmsTxtFile()` and `markdownTwinFile()` (`@ecopages/docs-kit/files`): they serve the index and each Markdown twin in development and emit them during `ecopages build`. The twin is the page's MDX read into Markdown: imports dropped, alerts as blockquotes, code tabs as fenced blocks. Set `llms: false` to omit a twin, its index entry, and its alternate link on the HTML Page. `src/pages/404.md.file.ts` (`notFoundTwinFile()`) writes `/404.md`, which `ecopages dev` and `ecopages start` send, with status 404, to an agent that asks for Markdown at a missing URL. Keep that route file while `features.notFoundTwin` is on: the build fails without it. A static host serves `/404.md` and the twins as files but does not negotiate; see [Agent readiness](https://ecopages.app/docs/ecosystem/agent-readiness).
 
 The `llms.txt` title and summary are the site's `title` and `description` from `src/docs.config.ts`, which `withDocs()` also uses as the default metadata, and the text under them is `src/content/llms-preamble.md`. Absolute links in `llms.txt`, canonical URLs and the Markdown alternate use the app's `baseUrl`. Set `baseUrl` in `eco.config.ts` or `ECOPAGES_BASE_URL` to your site's origin; without either, `ecopages dev` uses the origin it listens on and `ecopages build` uses `http://localhost:3000`.
 

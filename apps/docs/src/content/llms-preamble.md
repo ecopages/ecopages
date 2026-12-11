@@ -7,7 +7,7 @@
 ## How to read the docs
 
 - Follow the Markdown links for full page exports. HTML pages advertise the same URLs as alternates.
-- For a task-oriented build guide, start with the skill index.
+- For a task-oriented build guide, start with the Agent skill section below: its `SKILL.md`, then one reference module.
 
 ## CLI
 

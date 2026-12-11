@@ -45,7 +45,10 @@ describe('official template contracts', () => {
 	test('the getting-started skill reference names every official template id', () => {
 		const manifest = readTemplateManifest();
 		const reference = readFileSync(
-			path.resolve(import.meta.dirname, '../apps/docs/src/public/skill/reference/getting-started.md'),
+			path.resolve(
+				import.meta.dirname,
+				'../apps/docs/src/agent-skills/building-with-ecopages/reference/getting-started.md',
+			),
 			'utf8',
 		);
 		const named = new Set(

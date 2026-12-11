@@ -146,7 +146,17 @@ import { docs } from '@/docs.config';
 export default eco.page(docsPage(docs, content, server));
 ```
 
-Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build fails on a page with one segment. `docsPage()` takes `{ layout, title }`: `layout` is the docs layout's options below, and `title(entry)` replaces the page title. The 404 and 500 Pages are `eco.page(docsErrorPage(docs, content))`, in the docs layout with the sidebar; without `content`, in the base layout.
+Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build fails on a page with one segment. `docsPage()` takes `{ layout, title, dependencies }`: `layout` is the docs layout's options below, `title(entry)` replaces the page title, and `dependencies` adds to what each page loads in the browser. A page's own dependencies are only its compiled MDX, so an island its MDX embeds, or a Browser Script its demos need, goes in `dependencies`, one set for every page or a function of the entry; relative paths resolve against the route file:
+
+```tsx
+export default eco.page(
+	docsPage(docs, content, server, {
+		dependencies: (entry) => (entry.slug.startsWith('react/') ? { components: [ReactDemo] } : undefined),
+	}),
+);
+```
+
+`layout.component` renders a Layout of your own instead of the kit's docs layout. It gets the same props, `currentPath` and `markdownTwin`, and the rest of `layout` still gives the breadcrumb trail of the page's metadata. The 404 and 500 Pages are `eco.page(docsErrorPage(docs, content))`, in the docs layout with the sidebar; without `content`, in the base layout; `docsErrorPage(docs, content, { layout: { component } })` renders them in a Layout of yours, such as your homepage's.
 
 ## Layouts
 

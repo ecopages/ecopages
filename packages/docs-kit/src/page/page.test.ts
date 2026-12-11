@@ -92,6 +92,42 @@ describe('docsPage', () => {
 		expect(server.getEntryDependencies).toHaveBeenCalledWith('guides/intro');
 	});
 
+	it('merges the dependencies option after the entry ones, given once or per entry', async () => {
+		const call = async (options: Parameters<typeof docsPage>[3], slug: string) => {
+			const { dependencies } = docsPage(docs, { entries }, server, options);
+			if (typeof dependencies !== 'function') throw new Error('docsPage() must give dependencies as a function.');
+			return dependencies({ props: { slug } } as never);
+		};
+		server.getEntryDependencies.mockResolvedValue({ stylesheets: ['/entry.css'] });
+
+		expect(await call({ dependencies: { scripts: ['./demo.script.ts'] } }, 'guides/intro')).toEqual({
+			contributions: [{ stylesheets: ['/entry.css'] }, { scripts: ['./demo.script.ts'] }],
+		});
+		const perEntry = vi.fn((entry: { slug: string }) =>
+			entry.slug === 'guides/intro' ? { scripts: ['./intro.script.ts'] } : undefined,
+		);
+		expect(await call({ dependencies: perEntry }, 'guides/intro')).toEqual({
+			contributions: [{ stylesheets: ['/entry.css'] }, { scripts: ['./intro.script.ts'] }],
+		});
+		expect(await call({ dependencies: perEntry }, 'guides/hidden')).toEqual({ stylesheets: ['/entry.css'] });
+		expect(perEntry).toHaveBeenCalledWith(entries[0]);
+		server.getEntryDependencies.mockReset();
+		server.getEntryDependencies.mockImplementation(async () => ({}));
+	});
+
+	it("renders the site's layout component instead of the kit's, keeping the options' breadcrumb trail", async () => {
+		const component = vi.fn(({ children }: { children: unknown }) => `<site>${String(children)}</site>`);
+		const custom = docsPage(docs, { entries }, server, {
+			layout: { component, home: { label: 'Home', href: '/' } },
+		});
+		const props = await custom.props!({ params: { slug: ['guides', 'intro'] } } as never);
+
+		expect((custom.layout as { component: unknown }).component).toBe(component);
+		expect(custom.metadata!({ props, appConfig } as never)).toMatchObject({
+			breadcrumbs: [{ label: 'Home', href: '/' }, { label: 'Docs' }, { label: 'Guides' }, { label: 'Intro' }],
+		});
+	});
+
 	it('renders the entry MDX', async () => {
 		expect(await page.render!({ slug: 'guides/intro' } as never)).toBe('MDX of guides/intro');
 	});
@@ -106,6 +142,13 @@ describe('docsErrorPage', () => {
 		expect(html).toContain('href="/docs/guides/intro"');
 		expect(html).toContain('href="/llms.txt"');
 		expect(page.metadata!({ appConfig } as never)).toEqual(appConfig.defaultMetadata);
+	});
+
+	it("renders in the site's layout when given one, with or without content", () => {
+		const component = () => 'site layout';
+
+		expect(docsErrorPage(docs, undefined, { layout: { component } }).layout).toBe(component);
+		expect(docsErrorPage(docs, { entries }, { layout: { component } }).layout).toBe(component);
 	});
 
 	it('renders the error view with the message and stack', async () => {

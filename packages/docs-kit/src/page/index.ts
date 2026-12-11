@@ -1,9 +1,12 @@
-import type {
-	EcoComponent,
-	ErrorPageTemplateProps,
-	PageDependenciesResult,
-	PageParams,
-	StaticPageOptions,
+import {
+	mergePageDependencies,
+	type EcoComponent,
+	type EcoComponentDependencies,
+	type ErrorPageTemplateProps,
+	type LayoutProps,
+	type PageDependenciesResult,
+	type PageParams,
+	type StaticPageOptions,
 } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
@@ -14,6 +17,7 @@ import {
 	docsLayoutCrumbs,
 	DocsErrorView,
 	type DocsLayoutOptions,
+	type DocsPageLayoutProps,
 	type DocsPageMetadata,
 } from '@ecopages/docs-kit/layouts';
 
@@ -26,13 +30,42 @@ export type DocsServerModule = {
 	getEntryDependencies(slug: string): Promise<PageDependenciesResult>;
 };
 
+/** A Layout of the site's own that renders a docs page, given the props the kit's docs layout takes. */
+export type DocsPageLayout = (props: LayoutProps<JsxRenderable> & DocsPageLayoutProps) => JsxRenderable;
+
 /** The docs layout's options without the nav, which the page builds from the collection. */
-export type DocsPageLayoutOptions = Omit<DocsLayoutOptions, 'nav'>;
+export type DocsPageLayoutOptions = Omit<DocsLayoutOptions, 'nav'> & {
+	/**
+	 * A Layout of the site's own, rendered instead of the kit's docs layout. The other options still give the page's
+	 * breadcrumb trail in its metadata, so a Layout that renders a trail builds the same one.
+	 */
+	component?: DocsPageLayout;
+};
+
+/** What a page needs in the browser besides its entry's own module, such as the islands its MDX embeds. */
+export type DocsPageDependencies =
+	| EcoComponentDependencies
+	| ((
+			entry: DocsEntry,
+	  ) =>
+			| EcoComponentDependencies
+			| PageDependenciesResult
+			| undefined
+			| Promise<EcoComponentDependencies | PageDependenciesResult | undefined>);
 
 export type DocsPageOptions = {
 	layout?: DocsPageLayoutOptions;
 	/** The page title, `<entry title> | <site title>` by default. */
 	title?: (entry: DocsEntry) => string;
+	/**
+	 * Dependencies merged after each entry's own: one set for every page, or a function of the entry.
+	 *
+	 * @remarks
+	 * The entry's dependencies hold only its compiled module, so an island it embeds, a React component through
+	 * `EcoEmbed` for example, or a Browser Script its demos need, goes here. Relative paths resolve against the route
+	 * file.
+	 */
+	dependencies?: DocsPageDependencies;
 };
 
 /** The props of a docs page, plain data from the collection entry. */
@@ -73,12 +106,14 @@ export function docsPage(
 ): StaticPageOptions<DocsPageProps, JsxRenderable> {
 	const { entries } = content;
 	const { contentDir } = docs.collections[docs.collectionName]!;
-	const layoutOptions: DocsLayoutOptions = { ...options.layout, nav: docs.nav(entries) };
+	const { component, ...layout } = options.layout ?? {};
+	const layoutOptions: DocsLayoutOptions = { ...layout, nav: docs.nav(entries) };
 	const title = options.title ?? ((entry: DocsEntry) => `${entry.title} | ${docs.site.title}`);
+	const extraDependencies = options.dependencies;
 
 	return {
 		layout: {
-			component: docsLayout(docs, layoutOptions),
+			component: component ?? docsLayout(docs, layoutOptions),
 			props: ({ params }) => {
 				const entry = findEntry(entries, params?.slug);
 				return entry ? { currentPath: docs.urls.page(entry), markdownTwin: docs.urls.markdownTwin(entry) } : {};
@@ -114,7 +149,14 @@ export function docsPage(
 				ogType: 'article',
 			};
 		},
-		dependencies: ({ props }) => server.getEntryDependencies(props.slug),
+		dependencies: async ({ props }) => {
+			const own = await server.getEntryDependencies(props.slug);
+			if (!extraDependencies) return own;
+			const entry = findEntry(entries, props.slug);
+			const extra =
+				typeof extraDependencies === 'function' ? entry && (await extraDependencies(entry)) : extraDependencies;
+			return mergePageDependencies(own, extra);
+		},
 		render: async ({ slug }) => {
 			const Content = await server.getComponent(slug);
 			return (await Content({})) as JsxRenderable;
@@ -123,8 +165,13 @@ export function docsPage(
 }
 
 export type DocsErrorPageOptions = {
-	/** The docs layout's options, for a site that passes `content`; only `slots` apply without it. */
-	layout?: DocsPageLayoutOptions;
+	/**
+	 * The docs layout's options, for a site that passes `content`; only `slots` apply without it. `component` replaces
+	 * the kit's layout with the site's, such as the Layout of its homepage.
+	 */
+	layout?: Omit<DocsPageLayoutOptions, 'component'> & {
+		component?: (props: LayoutProps<JsxRenderable>) => JsxRenderable;
+	};
 };
 
 /**
@@ -133,19 +180,19 @@ export type DocsErrorPageOptions = {
  *
  * @remarks
  * With the collection's `content` it renders in `docsLayout()` with the sidebar, and links to the first docs page;
- * without it, in `docsBaseLayout()`. Its metadata is the app's `defaultMetadata`.
+ * without it, in `docsBaseLayout()`. `layout.component` replaces either. Its metadata is the app's `defaultMetadata`.
  */
 export function docsErrorPage(
 	docs: Docs,
 	content?: DocsContentModule,
 	options: DocsErrorPageOptions = {},
 ): StaticPageOptions<ErrorPageTemplateProps, JsxRenderable> {
+	const { component, ...layout } = options.layout ?? {};
 	const nav = content ? docs.nav(content.entries) : undefined;
 	const docsHref = nav?.sections[0]?.items[0]?.href;
 	return {
-		layout: nav
-			? docsLayout(docs, { ...options.layout, nav })
-			: docsBaseLayout(docs, { slots: options.layout?.slots }),
+		layout:
+			component ?? (nav ? docsLayout(docs, { ...layout, nav }) : docsBaseLayout(docs, { slots: layout.slots })),
 		metadata: ({ appConfig }) => appConfig.defaultMetadata,
 		render: ({ status, message, stack }) => DocsErrorView({ docs, status, message, stack, docsHref }),
 	};

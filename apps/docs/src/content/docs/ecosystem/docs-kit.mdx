@@ -82,6 +82,16 @@ defineDocs({
 
 `label` is required; `tone` is `muted` (the default), `filled`, `outline`, `ghost` or `destructive`, after radiant-ui's badge variants; `icon` is any JSX, imported from a `.tsx` module, as a section icon is. A badge under a kit key keeps the kit's icon unless it sets `icon`, and `icon: null` shows none. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
 
+### Fenced code
+
+Fenced blocks are highlighted at build, each with a Copy button. The fence meta takes `showLineNumbers`, which adds a line number gutter, and `title="<file>"`, which names the file in a bar above the code; the Markdown twin keeps the meta on its fence:
+
+````mdx
+```ts title="eco.config.ts" showLineNumbers
+export default defineConfig(withDocs(docs));
+```
+````
+
 ### Your own MDX plugins
 
 Plugins are build tooling, so they go to `withDocs()`, not to `defineDocs()`: `withDocs(docs, config, { mdx: { remarkPlugins, presentationRemarkPlugins, rehypePlugins } })` adds them after the kit's. `remarkPlugins` change what a page says, such as an include, so the Markdown twin and the search index need them too. Keep them in a build-only module that `eco.config.ts` and the route files import, and pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })` and `searchIndexFile(docs, entries, { remarkPlugins })`. A plugin that only changes how a page looks goes in `presentationRemarkPlugins`.

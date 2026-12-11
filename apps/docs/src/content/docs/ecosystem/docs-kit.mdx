@@ -145,7 +145,7 @@ export default eco.page<{}, JsxRenderable>({
 });
 ```
 
-`docsLayout(docs, { nav, sidebarId, home, crumbs, slots })` is the docs layout, which `docsPage()` builds for you: header, sidebar, breadcrumb with Copy for LLM, article, previous and next links, table of contents. `home` is a crumb every trail starts with, such as `{ label: 'Home', href: '/' }`, and `crumbs(currentPath)` replaces the trail. A second collection with its own sidebar builds its own: its `nav` from `buildDocsNav(entries, { sections, sectionOf, href })`, a different `sidebarId`, and its own `crumbs` when its pages have no sections.
+`docsLayout(docs, { nav, sidebarId, home, crumbs, searchIndex, slots })` is the docs layout, which `docsPage()` builds for you: header, sidebar, breadcrumb with Copy for LLM, article, previous and next links, table of contents. `home` is a crumb every trail starts with, such as `{ label: 'Home', href: '/' }`, and `crumbs(currentPath)` replaces the trail. A second collection with its own sidebar builds its own: its `nav` from `buildDocsNav(entries, { sections, sectionOf, href })`, a different `sidebarId`, its own `crumbs` when its pages have no sections, and its own `searchIndex` when it has a [search index](#search) of its own.
 
 Both factories take `slots`, functions that return JSX: `header` replaces the header, `logo` the brand, `afterBrand` follows the brand, such as a version badge, `search` replaces the search palette, and `banner` is a strip above the header. The docs layout also takes `sidebarFooter` and `afterArticle`.
 
@@ -206,20 +206,24 @@ The kit's layouts put the palette in the header: `DocsSearchPalette` renders `<d
 
 The route file sits at `/search-index.json`, the Site Path `docs.urls.searchIndex()` adds the `basePath` to. A site without search sets `search: false` and deletes the route: `searchIndexFile()` fails the build when the feature is off. To render the palette yourself, pass a `search` slot to the layouts. Another engine plugs in as a Search provider, `{ name, write, load }`: pass it as `searchIndexFile(docs, entries, { provider })` and set the `loadProvider` property of `<docs-search>` to load it.
 
-A second content collection, such as a developer area at `/dev`, joins the same index with `collections`. Its URLs and sections are the site's, so give each page's Site Path and the section its results show:
+A second content collection, such as a developer area at `/dev`, has an index of its own, so a search from its pages neither downloads nor finds the docs. Write it from its own route file with `collectionSearchIndexFile()`. Its URLs and sections are the site's, so give each page's Site Path and the section its results show, then name the index's Site Path in the collection's layout with `searchIndex`:
 
 ```ts
-export default searchIndexFile(docs, entries, {
-	collections: [
-		{
-			name: 'dev',
-			pages: devEntries.map((entry) => ({ entry, path: `/dev/${entry.slug}`, section: 'Developers' })),
-		},
-	],
+// src/pages/dev/search-index.json.file.ts
+import { collectionSearchIndexFile } from '@ecopages/docs-kit/files';
+
+export default collectionSearchIndexFile(docs, {
+	name: 'dev',
+	pages: devEntries.map((entry) => ({ entry, path: `/dev/${entry.slug}`, section: 'Developers' })),
 });
+
+// src/layouts/dev-layout.ts
+export const DevLayout = docsLayout(docs, { nav: devNav, sidebarId: 'dev-sidebar', searchIndex: '/dev/search-index.json' });
 ```
 
-A server can answer searches from the same index: load the file's content with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`, which ranks a query as the palette does.
+A page searches the index its layout names, the docs index when it names none, and a client navigation into the other area swaps in that area's palette and index. The route file's path and `searchIndex` must agree; the kit does not check them.
+
+A server can answer searches from the same index file: load the file's content with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`, which ranks a query as the palette does.
 
 ## Extraction
 

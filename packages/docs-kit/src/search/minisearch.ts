@@ -1,8 +1,9 @@
-import MiniSearch, { type AsPlainObject, type Options, type SearchResult } from 'minisearch';
+import MiniSearch, { type Options, type SearchResult } from 'minisearch';
+import { compactIndex, expandIndex, type CompactIndex } from './compact-index.ts';
 import { searchSnippet, type SearchHit, type SearchIndex, type SearchProvider, type SearchRecord } from './types.ts';
 
 /** Bumped when the stored fields, the options or the file layout change, so an older index is refused, not misread. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 
 const PROVIDER_NAME = 'minisearch';
 
@@ -86,103 +87,7 @@ const OPTIONS: Options<IndexedRecord> = {
 	},
 };
 
-/**
- * A term's matches in one field, by record: the gap from the previous record's number (from -1), or `[gap, count]`
- * when the term occurs more than once in the record. `0` when the field has none.
- */
-type CompactPostings = (number | [number, number])[] | 0;
-
-/**
- * MiniSearch's serialised index with its maps turned into arrays, about 15% smaller compressed.
- *
- * @remarks
- * MiniSearch numbers records from 0 in the order they are added and the provider never removes one, so a record's
- * number is its position in `ids`, `fieldLength` and `stored`. Postings store gaps between record numbers, which are
- * small because a page's sections are added together.
- */
-type CompactIndex = {
-	serializationVersion: number;
-	ids: string[];
-	fieldLength: number[][];
-	averageFieldLength: number[];
-	stored: (string | undefined)[][];
-	terms: [string, ...CompactPostings[]][];
-};
-
 type IndexFile = { version: number; provider: string; index: CompactIndex };
-
-function compactPostings(postings: Record<string, number> | undefined): CompactPostings {
-	if (!postings) return 0;
-	let previous = -1;
-	return Object.keys(postings)
-		.map(Number)
-		.sort((a, b) => a - b)
-		.map((record) => {
-			const gap = record - previous;
-			previous = record;
-			const count = postings[record]!;
-			return count === 1 ? gap : [gap, count];
-		});
-}
-
-function expandPostings(compact: CompactPostings): Record<string, number> | undefined {
-	if (compact === 0) return undefined;
-	const postings: Record<string, number> = {};
-	let record = -1;
-	for (const entry of compact) {
-		const [gap, count] = typeof entry === 'number' ? [entry, 1] : entry;
-		record += gap;
-		postings[record] = count;
-	}
-	return postings;
-}
-
-function compact(index: AsPlainObject): CompactIndex {
-	const count = index.documentCount;
-	if (index.nextId !== count)
-		throw new Error('[@ecopages/docs-kit] The MiniSearch index numbers its records with gaps.');
-	const numbers = Array.from({ length: count }, (_, record) => record);
-	const fieldCount = index.averageFieldLength.length;
-	return {
-		serializationVersion: index.serializationVersion,
-		ids: numbers.map((record) => String(index.documentIds[record])),
-		fieldLength: numbers.map((record) => index.fieldLength[record]!),
-		averageFieldLength: index.averageFieldLength,
-		stored: numbers.map((record) => {
-			const stored = index.storedFields[record] as Record<string, string | undefined>;
-			return STORE_FIELDS.map((field) => stored[field]);
-		}),
-		terms: index.index.map(([term, fields]) => [
-			term,
-			...Array.from({ length: fieldCount }, (_, field) => compactPostings(fields[field])),
-		]),
-	};
-}
-
-function expand(index: CompactIndex): AsPlainObject {
-	const byRecord = <T>(values: readonly T[]) => Object.fromEntries(values.map((value, record) => [record, value]));
-	return {
-		documentCount: index.ids.length,
-		nextId: index.ids.length,
-		documentIds: byRecord(index.ids),
-		fieldIds: Object.fromEntries(OPTIONS.fields.map((field, id) => [field, id])),
-		fieldLength: byRecord(index.fieldLength),
-		averageFieldLength: index.averageFieldLength,
-		storedFields: byRecord(
-			index.stored.map((values) => Object.fromEntries(STORE_FIELDS.map((field, i) => [field, values[i]]))),
-		),
-		dirtCount: 0,
-		index: index.terms.map(([term, ...fields]) => {
-			const entries: Record<string, Record<string, number>> = {};
-			fields.forEach((postings, field) => {
-				const expanded = expandPostings(postings);
-				if (expanded) entries[field] = expanded;
-			});
-			return [term, entries];
-		}),
-		serializationVersion: index.serializationVersion,
-	};
-}
 
 function toHit(result: SearchResult): SearchHit {
 	const stored = result as SearchResult & StoredRecord;
@@ -220,7 +125,7 @@ export const miniSearchProvider: SearchProvider = {
 		return JSON.stringify({
 			version: INDEX_VERSION,
 			provider: PROVIDER_NAME,
-			index: compact(index.toJSON()),
+			index: compactIndex(index.toJSON(), STORE_FIELDS),
 		} satisfies IndexFile);
 	},
 	load(content) {
@@ -230,7 +135,7 @@ export const miniSearchProvider: SearchProvider = {
 				`[@ecopages/docs-kit] The search index was not written by the ${PROVIDER_NAME} provider, index version ${INDEX_VERSION}. Rebuild the site.`,
 			);
 		}
-		const index = MiniSearch.loadJS<IndexedRecord>(expand(file.index), OPTIONS);
+		const index = MiniSearch.loadJS<IndexedRecord>(expandIndex(file.index, OPTIONS.fields, STORE_FIELDS), OPTIONS);
 		return {
 			search: (query) => index.search(query).map(toHit),
 		} satisfies SearchIndex;

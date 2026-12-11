@@ -73,7 +73,7 @@ export function markdownTwinFile(
 }
 
 /**
- * Another content collection the search index covers, such as a `/dev` area with a sidebar of its own.
+ * Another content collection with a search index of its own, such as a `/dev` area with a sidebar of its own.
  *
  * @remarks
  * Its pages are the site's, outside `docs.urls` and `docs.sections`, so the site gives each page's Site Path and the
@@ -87,8 +87,46 @@ export type SearchIndexCollection = {
 	pages: readonly { entry: DocsEntry; path: string; section: string }[];
 };
 
+type SearchIndexOptions = {
+	remarkPlugins?: PluggableList;
+	provider?: SearchProvider;
+};
+
+/** One content collection's index: its records, written with the Search provider when `content` runs. */
+function searchIndexOf(
+	docs: Docs,
+	factory: string,
+	collectionName: string,
+	pages: readonly { entry: DocsEntry; page: () => SearchPage }[],
+	options: SearchIndexOptions,
+): GeneratedFile {
+	if (!docs.features.search) {
+		throw new Error(
+			`[@ecopages/docs-kit] A route file exports ${factory}(), but features.search is off in defineDocs(). Turn the feature on, or delete the route file.`,
+		);
+	}
+	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
+	const provider = options.provider ?? miniSearchProvider;
+	return eco.file({
+		content: async ({ appConfig }) => {
+			const records = await Promise.all(
+				pages
+					.filter(({ entry }) => entry.search !== false)
+					.map(async ({ entry, page }) =>
+						searchRecordsOf(
+							page(),
+							await extractEntry(docs, entry, appConfig, remarkPlugins, collectionName),
+						),
+					),
+			);
+			return provider.write(records.flat());
+		},
+	});
+}
+
 /**
- * The search index, for `src/pages/search-index.json.file.ts`: `export default searchIndexFile(docs, entries)`.
+ * The search index of the docs collection, for `src/pages/search-index.json.file.ts`:
+ * `export default searchIndexFile(docs, entries)`.
  *
  * @throws When `features.search` is off, as {@link llmsTxtFile} does for its feature.
  *
@@ -96,54 +134,50 @@ export type SearchIndexCollection = {
  * It holds the Search records of every page without `search: false`, read through Extraction, so each section links
  * to the heading id its page renders; whether a page has a Markdown twin or is listed in `llms.txt` does not matter.
  * A docs page's section is the sidebar title of its first slug segment, or the segment itself when the site does not
- * declare it, as in `llms.txt`. `collections` adds the pages of other collections, whose record ids start with the
- * collection's name and `:`, so they never clash with a docs page's. `provider` writes the index, MiniSearch by
- * default; the site's `DocsSearch` loads it with the same provider. `remarkPlugins` are the site's content plugins,
- * the list it gives `docsMdx()`, as for `markdownTwinFile()`. The route file's path must be the one
- * `docs.urls.searchIndex()` gives. Record URLs are built when `content` runs, since `docs.urls.href()` reads the
- * app's `basePath` then.
+ * declare it, as in `llms.txt`. `provider` writes the index, MiniSearch by default; the site's `DocsSearch` loads it
+ * with the same provider. `remarkPlugins` are the site's content plugins, the list it gives `docsMdx()`, as for
+ * `markdownTwinFile()`. The route file's path must be the one `docs.urls.searchIndex()` gives. Record URLs are built
+ * when `content` runs, since `docs.urls.href()` reads the app's `basePath` then. Another collection has an index of
+ * its own, see {@link collectionSearchIndexFile}.
  */
 export function searchIndexFile(
 	docs: Docs,
 	entries: readonly DocsEntry[],
-	options: {
-		remarkPlugins?: PluggableList;
-		provider?: SearchProvider;
-		collections?: readonly SearchIndexCollection[];
-	} = {},
+	options: SearchIndexOptions = {},
 ): GeneratedFile {
-	if (!docs.features.search) {
-		throw new Error(
-			'[@ecopages/docs-kit] A route file exports searchIndexFile(), but features.search is off in defineDocs(). Turn the feature on, or delete the route file.',
-		);
-	}
-	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
-	const provider = options.provider ?? miniSearchProvider;
-	const sources: { name: string; pages: { entry: DocsEntry; page: () => SearchPage }[] }[] = [
-		{
-			name: docs.collectionName,
-			pages: entries.map((entry) => ({ entry, page: () => docsSearchPage(docs, entry) })),
-		},
-		...(options.collections ?? []).map(({ name, pages }) => ({
-			name,
-			pages: pages.map(({ entry, path, section }) => ({
-				entry,
-				page: () => ({ key: `${name}:${entry.slug}`, url: docs.urls.href(path), section }),
-			})),
+	return searchIndexOf(
+		docs,
+		'searchIndexFile',
+		docs.collectionName,
+		entries.map((entry) => ({ entry, page: () => docsSearchPage(docs, entry) })),
+		options,
+	);
+}
+
+/**
+ * The search index of another content collection, for a route file of its own, such as `src/pages/dev/search-index.json.file.ts`:
+ * `export default collectionSearchIndexFile(docs, { name, pages })`.
+ *
+ * @throws When `features.search` is off.
+ *
+ * @remarks
+ * A collection's index holds only its own pages, so a search from its layouts neither pays for the docs index nor
+ * finds the docs pages: the layout names the index with `searchIndex`, the Site Path of the route file. Record ids are the page slug, as in the docs index, since the two indexes
+ * are never merged.
+ */
+export function collectionSearchIndexFile(
+	docs: Docs,
+	collection: SearchIndexCollection,
+	options: SearchIndexOptions = {},
+): GeneratedFile {
+	return searchIndexOf(
+		docs,
+		'collectionSearchIndexFile',
+		collection.name,
+		collection.pages.map(({ entry, path, section }) => ({
+			entry,
+			page: () => ({ key: entry.slug, url: docs.urls.href(path), section }),
 		})),
-	];
-	return eco.file({
-		content: async ({ appConfig }) => {
-			const records = await Promise.all(
-				sources.flatMap(({ name, pages }) =>
-					pages
-						.filter(({ entry }) => entry.search !== false)
-						.map(async ({ entry, page }) =>
-							searchRecordsOf(page(), await extractEntry(docs, entry, appConfig, remarkPlugins, name)),
-						),
-				),
-			);
-			return provider.write(records.flat());
-		},
-	});
+		options,
+	);
 }

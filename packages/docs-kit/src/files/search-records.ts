@@ -6,7 +6,7 @@ import { sectionTitle } from '../components/docs-nav.ts';
 
 /** What a page's Search records carry besides its Extraction. */
 export type SearchPage = {
-	/** The page's key in the index, unique across collections; each heading record adds `#` and its anchor. */
+	/** The page's key in the index, unique in its index; each heading record adds `#` and its anchor. */
 	key: string;
 	/** The page URL the records link to, under the app's `basePath`. */
 	url: string;

@@ -121,6 +121,19 @@ describe('docsLayout', () => {
 		expect(html).toContain('<docs-copy-for-llm');
 	});
 
+	it('searches the docs index unless the layout names another, which its palette persists under', async () => {
+		const page = { currentPath: '/docs/guides/setup', children: 'Body' };
+		const own = docsLayout(docs, { nav, searchIndex: '/dev/search-index.json' });
+
+		const docsHtml = await renderToString(layout(page));
+		const ownHtml = await renderToString(own(page));
+
+		expect(docsHtml).toContain('<docs-search index-url="/search-index.json"');
+		expect(docsHtml).toContain('data-eco-persist="docs-search"');
+		expect(ownHtml).toContain('<docs-search index-url="/dev/search-index.json"');
+		expect(ownHtml).toContain('data-eco-persist="docs-search:/dev/search-index.json"');
+	});
+
 	it('renders no Copy for LLM for a page without a twin', async () => {
 		const html = await renderToString(layout({ currentPath: '/docs/guides/setup', children: 'Body' }));
 

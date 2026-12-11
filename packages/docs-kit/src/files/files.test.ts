@@ -9,7 +9,7 @@ import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider, SearchRecord } from '../search/types.ts';
-import { llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
+import { collectionSearchIndexFile, llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
 
 const base = {
 	site: { title: 'Example', description: 'An example product.' },
@@ -237,41 +237,61 @@ describe('searchIndexFile', () => {
 			return write.mock.calls[0]![0];
 		}
 
-		it("indexes another collection's pages at the Site Paths and sections the site gives, read under its name", async () => {
-			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
-			const written = await records({
-				collections: [
-					{
-						name: 'dev',
-						pages: [
-							{
-								entry: { slug: 'index', segments: ['index'], title: 'Overview' },
-								path: '/dev',
-								section: 'Developers',
-							},
-							{
-								entry: { slug: 'secret', segments: ['secret'], title: 'Secret', search: false },
-								path: '/dev/secret',
-								section: 'Developers',
-							},
-						],
-					},
-				],
-			});
-			const dev = written.filter((record) => record.url.startsWith('/repo/dev'));
+		it('leaves the pages of another collection to an index of their own', async () => {
+			const written = await records();
 
-			expect(dev.map(({ id, url, anchor, heading, section }) => ({ id, url, anchor, heading, section }))).toEqual(
-				[
-					{
-						id: 'dev:index#from-devindex',
-						url: '/repo/dev',
-						anchor: 'from-devindex',
-						heading: 'From dev/index',
-						section: 'Developers',
-					},
-				],
-			);
-			expect(written.some((record) => record.id === 'guides/intro#from-handbookguidesintro')).toBe(true);
+			expect(written.some((record) => record.url.startsWith('/dev'))).toBe(false);
 		});
+	});
+});
+
+describe('collectionSearchIndexFile', () => {
+	const docs = defineDocs(base);
+	const collection = {
+		name: 'dev',
+		pages: [
+			{
+				entry: { slug: 'index', segments: ['index'], title: 'Overview' },
+				path: '/dev',
+				section: 'Developers',
+			},
+			{
+				entry: { slug: 'secret', segments: ['secret'], title: 'Secret', search: false },
+				path: '/dev/secret',
+				section: 'Developers',
+			},
+		],
+	};
+
+	it("indexes only the collection's pages, at the Site Paths and sections the site gives, read under its name", async () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+		const write = vi.fn((records: readonly SearchRecord[]) => JSON.stringify(records));
+		const provider: SearchProvider = { name: 'recording', write, load: () => ({ search: () => [] }) };
+
+		await collectionSearchIndexFile(docs, collection, { provider }).content({ params: {}, appConfig });
+
+		expect(
+			write.mock.calls[0]![0].map(({ id, url, anchor, heading, section }) => ({
+				id,
+				url,
+				anchor,
+				heading,
+				section,
+			})),
+		).toEqual([
+			{
+				id: 'index#from-devindex',
+				url: '/repo/dev',
+				anchor: 'from-devindex',
+				heading: 'From dev/index',
+				section: 'Developers',
+			},
+		]);
+	});
+
+	it('fails naming the mismatch when search is off', () => {
+		expect(() =>
+			collectionSearchIndexFile(defineDocs({ ...base, features: { search: false } }), collection),
+		).toThrow('A route file exports collectionSearchIndexFile(), but features.search is off in defineDocs()');
 	});
 });

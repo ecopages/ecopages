@@ -31,7 +31,7 @@ export {
 	type LlmsTxtOptions,
 	type ResolvedDocsFeatures,
 } from './options.ts';
-export { DOCS_ROOT, type DocsUrlEntry, type DocsUrls } from './urls.ts';
+export { DOCS_ROOT, docsEntryPath, isDocsLanding, type DocsUrlEntry, type DocsUrls } from './urls.ts';
 export {
 	alertToMarkdown,
 	codeTabsToMarkdown,

@@ -25,12 +25,16 @@ const appConfig = { defaultMetadata: { title: 'Example', description: 'An exampl
 describe('docsPage', () => {
 	const page = docsPage(docs, { entries }, server);
 
-	it('lists a path per entry, a section landing page at /docs/<section>', async () => {
+	it('lists a path per entry, a section landing page at /docs/<section>, and fails the build naming an entry outside a section', async () => {
 		expect(await page.paths?.({} as never)).toEqual([
 			{ params: { slug: ['guides', 'intro'] } },
 			{ params: { slug: ['guides', 'hidden'] } },
 		]);
-		const landing = { slug: 'guides', segments: ['guides'], title: 'Guides overview' };
+		const flat = docsPage(docs, { entries: [{ slug: 'intro', segments: ['intro'], title: 'Intro' }] }, server);
+		await expect(flat.paths?.({} as never)).rejects.toThrow(
+			'The docs entry "intro" is not in a section: move it to content/docs/<section>/intro.mdx, or to content/docs/intro/index.mdx',
+		);
+		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
 		const withLanding = docsPage(docs, { entries: [landing, ...entries] }, server);
 
 		expect((await withLanding.paths?.({} as never))?.[0]).toEqual({ params: { slug: ['guides'] } });

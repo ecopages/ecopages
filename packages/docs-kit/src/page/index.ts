@@ -11,7 +11,7 @@ import {
 import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { flattenDocsNav } from '@ecopages/docs-kit/components';
-import type { Docs, DocsEntry } from '@ecopages/docs-kit/config';
+import { docsEntryPath, type Docs, type DocsEntry } from '@ecopages/docs-kit/config';
 import {
 	docsBaseLayout,
 	docsLayout,
@@ -77,9 +77,10 @@ export type DocsPageProps = {
 	markdownTwin: string | null;
 };
 
+/** The entry a route's `slug` param names, matched against its path under `/docs`. */
 function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] | undefined): DocsEntry | undefined {
-	const slug = Array.isArray(slugParam) ? slugParam.join('/') : slugParam;
-	return entries.find((entry) => entry.slug === slug);
+	const path = Array.isArray(slugParam) ? slugParam.join('/') : slugParam;
+	return entries.find((entry) => docsEntryPath(entry.slug) === path);
 }
 
 /**
@@ -96,8 +97,9 @@ function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] 
  * It lists a path per entry, renders the entry's MDX in `docsLayout()` with the collection's nav, and gives the page
  * its title, description, URL, Markdown twin and breadcrumb trail as {@link DocsPageMetadata}. The route file keeps
  * the literal `eco.page()` call core reads a Page from. A URL with no entry answers 404. A docs page lives at
- * `/docs/<section>/<page>`, and an entry with one slug segment, `content/docs/<section>.mdx`, is its section's
- * landing page, at `/docs/<section>`.
+ * `/docs/<section>/<page>`, and `content/docs/<section>/index.mdx` is its section's landing page, at `/docs/<section>`.
+ *
+ * @throws When an entry's slug has one segment, `content/docs/<page>.mdx`: a page belongs to a section.
  */
 export function docsPage(
 	docs: Docs,
@@ -106,6 +108,7 @@ export function docsPage(
 	options: DocsPageOptions = {},
 ): StaticPageOptions<DocsPageProps, JsxRenderable> {
 	const { entries } = content;
+	const { contentDir } = docs.collections[docs.collectionName]!;
 	const { component, ...layout } = options.layout ?? {};
 	const layoutOptions: DocsLayoutOptions = { ...layout, nav: docs.nav(entries) };
 	const title = options.title ?? ((entry: DocsEntry) => `${entry.title} | ${docs.site.title}`);
@@ -119,7 +122,15 @@ export function docsPage(
 				return entry ? { currentPath: docs.urls.page(entry), markdownTwin: docs.urls.markdownTwin(entry) } : {};
 			},
 		},
-		paths: async () => entries.map((entry) => ({ params: { slug: [...entry.segments] } })),
+		paths: async () =>
+			entries.map((entry) => {
+				if (entry.segments.length < 2) {
+					throw new Error(
+						`[@ecopages/docs-kit] The docs entry "${entry.slug}" is not in a section: move it to ${contentDir}/<section>/${entry.slug}.mdx, or to ${contentDir}/${entry.slug}/index.mdx to make it the landing page of a section "${entry.slug}".`,
+					);
+				}
+				return { params: { slug: docsEntryPath(entry.slug).split('/') } };
+			}),
 		props: async ({ params }) => {
 			const entry = findEntry(entries, params.slug);
 			if (!entry) throw HttpError.NotFound(`Unknown docs entry: ${[params.slug].flat().join('/')}`);
@@ -144,7 +155,7 @@ export function docsPage(
 		dependencies: async ({ props }) => {
 			const own = await server.getEntryDependencies(props.slug);
 			if (!extraDependencies) return own;
-			const entry = findEntry(entries, props.slug);
+			const entry = entries.find((candidate) => candidate.slug === props.slug);
 			const extra =
 				typeof extraDependencies === 'function' ? entry && (await extraDependencies(entry)) : extraDependencies;
 			return mergePageDependencies(own, extra);

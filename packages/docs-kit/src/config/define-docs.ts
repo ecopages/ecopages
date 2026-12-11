@@ -17,7 +17,7 @@ import {
 	type DocsSocialLink,
 	type ResolvedDocsFeatures,
 } from './options.ts';
-import { createDocsUrls, type DocsUrls } from './urls.ts';
+import { createDocsUrls, isDocsLanding, type DocsUrls } from './urls.ts';
 
 /**
  * A docs site: the options it was defined with, with their defaults, and the values the app config, the route files
@@ -49,8 +49,8 @@ export type Docs = {
 	/** The one source of every docs URL, and of whether a page has a Markdown twin. */
 	readonly urls: DocsUrls;
 	/**
-	 * The docs sidebar of the collection's `entries`: the sections in order, each with its landing page, an entry
-	 * with one slug segment such as `content/docs/guides.mdx`, and its pages in entry order.
+	 * The docs sidebar of the collection's `entries`: the sections in order, each with its landing page,
+	 * `content/docs/<section>/index.mdx`, and its pages in entry order.
 	 *
 	 * @remarks
 	 * Built once per `entries` array, so the Pages and the layout of every render share it.
@@ -149,7 +149,7 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 				nav = buildDocsNav(entries, {
 					sections: options.sections,
 					href: (entry) => urls.page(entry),
-					isLanding: (entry) => entry.segments.length === 1,
+					isLanding: isDocsLanding,
 				});
 				navs.set(entries, nav);
 			}

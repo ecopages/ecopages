@@ -3,6 +3,23 @@ import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
 /** Site Path prefix of every docs page and Markdown twin. */
 export const DOCS_ROOT = '/docs';
 
+/** The file name of a section's landing page, `content/docs/<section>/index.mdx`. */
+const LANDING_SEGMENT = 'index';
+
+/** Whether an entry is its section's landing page, `content/docs/<section>/index.mdx`. */
+export function isDocsLanding(entry: { segments: readonly string[] }): boolean {
+	return entry.segments.length === 2 && entry.segments[1] === LANDING_SEGMENT;
+}
+
+/**
+ * The path of an entry under `/docs`: its slug, or the section alone for a section's landing page, so
+ * `guides/index` is served at `/docs/guides` and its Markdown twin at `/docs/guides.md`.
+ */
+export function docsEntryPath(slug: string): string {
+	const segments = slug.split('/');
+	return isDocsLanding({ segments }) ? segments[0]! : slug;
+}
+
 /** The entry fields a URL depends on. */
 export type DocsUrlEntry = {
 	slug: string;
@@ -20,11 +37,11 @@ export type DocsUrlEntry = {
  * a Generated File's `content` runs, not at the top level of a module.
  */
 export type DocsUrls = {
-	/** The Site Path of a docs page: `/docs/<section>/<slug>`. */
+	/** The Site Path of a docs page: `/docs/<section>/<slug>`, or `/docs/<section>` for a section's landing page. */
 	page(entry: Pick<DocsUrlEntry, 'slug'>): string;
 	/**
-	 * The Site Path of a page's Markdown twin, `/docs/<section>/<slug>.md`, or `null` when it has none: the
-	 * `markdownTwin` feature is off, or the entry sets `llms: false`.
+	 * The Site Path of a page's Markdown twin, `/docs/<section>/<slug>.md` or `/docs/<section>.md` for a section's
+	 * landing page, or `null` when it has none: the `markdownTwin` feature is off, or the entry sets `llms: false`.
 	 */
 	markdownTwin(entry: DocsUrlEntry): string | null;
 	/** The Site Path of the `llms.txt` index. */
@@ -52,8 +69,9 @@ export type DocsUrls = {
 /** Builds the docs URLs of a site whose Markdown twins are on or off. */
 export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 	return {
-		page: ({ slug }) => `${DOCS_ROOT}/${slug}`,
-		markdownTwin: ({ slug, llms }) => (markdownTwin && llms !== false ? `${DOCS_ROOT}/${slug}.md` : null),
+		page: ({ slug }) => `${DOCS_ROOT}/${docsEntryPath(slug)}`,
+		markdownTwin: ({ slug, llms }) =>
+			markdownTwin && llms !== false ? `${DOCS_ROOT}/${docsEntryPath(slug)}.md` : null,
 		llmsTxt: () => '/llms.txt',
 		searchIndex: () => withBasePath('/search-index.json'),
 		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),

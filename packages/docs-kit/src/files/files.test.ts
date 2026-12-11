@@ -99,7 +99,7 @@ describe('llmsTxtFile', () => {
 
 	it('lists a section landing page first in its section, linking its twin', async () => {
 		const docs = defineDocs(base);
-		const landing = { slug: 'guides', segments: ['guides'], title: 'Guides overview' };
+		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
 		const text = String(await llmsTxtFile(docs, [entries[1]!, landing]).content({ params: {}, appConfig }));
 
 		expect(text).toContain(
@@ -150,7 +150,7 @@ describe('llmsTxtFile', () => {
 describe('markdownTwinFile', () => {
 	it('lists the twin of a section landing page at /docs/<section>.md', async () => {
 		const docs = defineDocs(base);
-		const landing = { slug: 'guides', segments: ['guides'], title: 'Guides overview' };
+		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
 
 		expect(await markdownTwinFile(docs, [landing]).paths!({} as never)).toEqual([{ params: { slug: ['guides'] } }]);
 	});

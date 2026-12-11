@@ -5,6 +5,7 @@ import { path } from '@ecopages/file-system/path';
 import type { PluggableList } from 'unified';
 import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry } from '../config/options.ts';
+import { docsEntryPath } from '../config/urls.ts';
 import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
@@ -63,11 +64,11 @@ export function markdownTwinFile(
 	const twins = entries.filter((entry) => docs.urls.markdownTwin(entry) !== null);
 	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	return eco.file({
-		paths: async () => twins.map((entry) => ({ params: { slug: [...entry.segments] } })),
+		paths: async () => twins.map((entry) => ({ params: { slug: docsEntryPath(entry.slug).split('/') } })),
 		content: async ({ params, appConfig }) => {
-			const slug = Array.isArray(params.slug) ? params.slug.join('/') : params.slug;
-			const entry = twins.find((candidate) => candidate.slug === slug);
-			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${slug}".`);
+			const path = Array.isArray(params.slug) ? params.slug.join('/') : params.slug;
+			const entry = twins.find((candidate) => docsEntryPath(candidate.slug) === path);
+			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${path}".`);
 			return (await extractEntry(docs, entry, appConfig, remarkPlugins)).markdown;
 		},
 	});

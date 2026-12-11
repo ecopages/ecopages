@@ -99,8 +99,16 @@ describe('defineDocs', () => {
 		]);
 	});
 
-	it("makes an entry with one slug segment its section's landing page", () => {
-		const nav = defineDocs(base).nav([entry('guides/intro', 'Intro'), entry('guides', 'Guides overview')]);
+	it('serves only a section index at its folder, so a deeper index keeps its slug', () => {
+		const { urls } = defineDocs(base);
+
+		expect(urls.page({ slug: 'guides/index' })).toBe('/docs/guides');
+		expect(urls.markdownTwin({ slug: 'guides/index' })).toBe('/docs/guides.md');
+		expect(urls.page({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced/index');
+	});
+
+	it("makes <section>/index its section's landing page, at /docs/<section>", () => {
+		const nav = defineDocs(base).nav([entry('guides/intro', 'Intro'), entry('guides/index', 'Guides overview')]);
 
 		expect(nav.sections[0]).toMatchObject({
 			landing: { title: 'Guides overview', href: '/docs/guides' },

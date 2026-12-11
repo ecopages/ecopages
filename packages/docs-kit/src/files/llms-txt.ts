@@ -1,4 +1,4 @@
-import type { DocsUrls } from '../config/urls.ts';
+import { isDocsLanding, type DocsUrls } from '../config/urls.ts';
 import type { DocsBadge, DocsEntry, DocsSections, LlmsTxtLink, LlmsTxtOptions } from '../config/options.ts';
 import { groupBySection, sectionTitle } from '../components/docs-nav.ts';
 
@@ -36,8 +36,8 @@ export function renderLlmsTxt(
 	const listed = entries.filter((entry) => entry.llms !== false);
 	for (const [section, sectionPages] of groupBySection(listed, sections, (entry) => entry.segments[0] ?? '')) {
 		const pages = [
-			...sectionPages.filter((page) => page.segments.length === 1),
-			...sectionPages.filter((page) => page.segments.length !== 1),
+			...sectionPages.filter((page) => isDocsLanding(page)),
+			...sectionPages.filter((page) => !isDocsLanding(page)),
 		];
 		const links = pages.map((page) => ({
 			title: withBadgeLabel(page.title, page.badge, badges),

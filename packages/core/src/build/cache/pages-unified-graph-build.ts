@@ -237,7 +237,10 @@ export type ServerGraphBuildOutput = {
 	views: Set<string>;
 	/** Each module emitted as its own chunk, by real source path, with its file relative to the output directory. */
 	chunks: Map<string, string>;
-	/** The modules of the entry's graph a route reaches, which import real views, with a route that reaches each. */
+	/**
+	 * The modules of the entry's graph a route or a View Reference's view reaches, which import real views, with one
+	 * such entry that reaches each.
+	 */
 	sharedModules: ReadonlyMap<string, string>;
 	/** The modules of the entry's graph that import a view, as a View Reference or, when shared, as the real view. */
 	viewImporters: ReadonlySet<string>;

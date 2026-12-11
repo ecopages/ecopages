@@ -58,7 +58,10 @@ async function buildGraph(
 		input,
 		cwd: root,
 		platform: 'node',
-		external: (id) => id === '@ecopages/core/view-reference' || id.startsWith('node:'),
+		external: (id) =>
+			id === '@ecopages/core/view-reference' ||
+			id.startsWith('@ecopages/image-processor') ||
+			id.startsWith('node:'),
 		plugins: [...plugins, ...createServerGraphPlugins(options)],
 	});
 	await bundle.write({
@@ -299,6 +302,55 @@ describe('createServerGraphPlugins', () => {
 		]);
 	});
 
+	/** A View Reference whose view imports a barrel of the server entry's graph and renders the view it exports. */
+	function viewImportsEntryBarrelApp(root: string): { app: string; barrel: string; featured: string } {
+		write(root, 'views/post.kita.tsx', 'export default eco.page({ render: () => "post" });\n');
+		write(root, 'views/registry.ts', "export { default as Post } from './post.kita.tsx';\n");
+		const featured = write(
+			root,
+			'views/featured.kita.tsx',
+			"import { Post } from './registry.ts';\nexport default eco.page({ render: () => Post });\n",
+		);
+		write(
+			root,
+			'app.ts',
+			"import Featured from './views/featured.kita.tsx';\nimport { Post } from './views/registry.ts';\nexport default [Featured, Post];\n",
+		);
+		return { app: path.join(root, 'app.ts'), barrel: path.join(root, 'views/registry.ts'), featured };
+	}
+
+	it('names, as shared, a module of the entry graph that a View Reference view imports', async () => {
+		const root = createRoot();
+		const { app, barrel, featured } = viewImportsEntryBarrelApp(root);
+		const shared: Array<ReadonlyMap<string, string>> = [];
+
+		await expect(
+			buildGraph(
+				root,
+				{ app },
+				graphOptions(root, {
+					entryGraph: new Set([app, barrel]),
+					onSharedModules: (modules) => shared.push(modules),
+				}),
+			),
+		).rejects.toThrow(SHARED_ENTRY_MODULES_MESSAGE);
+		expect(shared).toEqual([new Map([[barrel, featured]])]);
+	});
+
+	it('gives a View Reference view the real view that a shared module of the entry graph exports', async () => {
+		const root = createRoot();
+		const { app, barrel, featured } = viewImportsEntryBarrelApp(root);
+
+		const files = await buildGraph(
+			root,
+			{ app },
+			graphOptions(root, { entryGraph: new Set([app, barrel]), sharedModules: new Map([[barrel, featured]]) }),
+		);
+
+		expect(files.get(fileFor(files, 'views/registry'))).toMatch(/from "\.\/post\.kita-[^"]+\.mjs"/u);
+		expect(files.get(fileFor(files, 'views/featured.kita'))).not.toMatch(/view-ref/u);
+	});
+
 	it("collects the server entry's graph in scan mode, stopping at the views it imports", async () => {
 		const root = createRoot();
 		write(
@@ -361,6 +413,63 @@ describe('createServerGraphPlugins', () => {
 				}),
 			),
 		).rejects.toThrow(/pages\/index\.ts imports views\/latest\.html.*server entry/su);
+	});
+
+	/** An app whose server entry renders a View Reference outside the Pages, which imports `viewImport`. */
+	function viewReferenceApp(root: string, viewImport: string): { app: string; index: string } {
+		write(
+			root,
+			'node_modules/@ecopages/image-processor/package.json',
+			JSON.stringify({
+				name: '@ecopages/image-processor',
+				exports: { '.': { default: './src/index.ts' }, './runtime': { default: './src/runtime.ts' } },
+			}),
+		);
+		write(root, 'node_modules/@ecopages/image-processor/src/index.ts', "export * from 'sharp';\n");
+		write(root, 'node_modules/@ecopages/image-processor/src/runtime.ts', 'export const encode = 1;\n');
+		write(
+			root,
+			'src/views/gallery.kita.tsx',
+			`import * as images from '${viewImport}';\nexport default eco.page({ render: () => String(images) });\n`,
+		);
+		write(root, 'src/pages/index.ts', "export default 'home';\n");
+		write(
+			root,
+			'app.ts',
+			"import Gallery from './src/views/gallery.kita.tsx';\nexport const render = (ctx: { render: (view: unknown) => unknown }) => ctx.render(Gallery);\n",
+		);
+		return { app: path.join(root, 'app.ts'), index: path.join(root, 'src/pages/index.ts') };
+	}
+
+	it('fails, naming the view, when a View Reference reaches a build-only package as a Page would', async () => {
+		const root = createRoot();
+		const input = viewReferenceApp(root, '@ecopages/image-processor');
+
+		await expect(
+			buildGraph(
+				root,
+				input,
+				graphOptions(root, {
+					routeEntries: () => [input.index],
+					serveConfigSource: 'export default {};\n',
+				}),
+			),
+		).rejects.toThrow(
+			'src/views/gallery.kita.tsx imports @ecopages/image-processor, which imports sharp. A production start loads every module app code imports, so it would load this build-only package.',
+		);
+	});
+
+	it('builds a View Reference that imports only a runtime export', async () => {
+		const root = createRoot();
+		const input = viewReferenceApp(root, '@ecopages/image-processor/runtime');
+
+		const files = await buildGraph(
+			root,
+			input,
+			graphOptions(root, { routeEntries: () => [input.index], serveConfigSource: 'export default {};\n' }),
+		);
+
+		expect(fileFor(files, 'src/views/gallery.kita')).toBeDefined();
 	});
 
 	it('turns an HTML view a handler of the server entry imports into a View Reference', async () => {

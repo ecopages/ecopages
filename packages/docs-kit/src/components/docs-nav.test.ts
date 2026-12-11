@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { findAdjacentNavItems, flattenDocsNav } from './adjacent-nav.ts';
 import { breadcrumbListJsonLd, buildDocsCrumbs, buildDocsNav, type DocsNav } from './docs-nav.ts';
 
 const nav: DocsNav = {
@@ -18,6 +19,59 @@ const nav: DocsNav = {
 		},
 	],
 };
+
+describe('section landing pages', () => {
+	const landingNav = buildDocsNav(
+		[
+			{ slug: 'start/a', segments: ['start', 'a'], title: 'A' },
+			{ slug: 'guides/writing', segments: ['guides', 'writing'], title: 'Writing' },
+			{ slug: 'guides', segments: ['guides'], title: 'Guides overview', badge: 'experimental' },
+			{ slug: 'guides/deploying', segments: ['guides', 'deploying'], title: 'Deploying' },
+		],
+		{
+			sections: { start: { title: 'Start' }, guides: { title: 'Guides' } },
+			href: (entry) => `/docs/${entry.slug}`,
+			isLanding: (entry) => entry.segments.length === 1,
+		},
+	);
+
+	it('holds the landing page apart from the pages it lists', () => {
+		expect(landingNav.sections[1]).toMatchObject({
+			id: 'guides',
+			landing: { title: 'Guides overview', href: '/docs/guides', badge: 'experimental' },
+			items: [
+				{ title: 'Writing', href: '/docs/guides/writing' },
+				{ title: 'Deploying', href: '/docs/guides/deploying' },
+			],
+		});
+		expect(landingNav.sections[0]).not.toHaveProperty('landing');
+	});
+
+	it('links the section crumb to the landing page, and ends the landing page trail at its section', () => {
+		expect(buildDocsCrumbs(landingNav, '/docs/guides/deploying')).toEqual([
+			{ label: 'Docs', href: '/docs/start/a' },
+			{ label: 'Guides', href: '/docs/guides' },
+			{ label: 'Deploying', href: '/docs/guides/deploying' },
+		]);
+		expect(buildDocsCrumbs(landingNav, '/docs/guides')).toEqual([
+			{ label: 'Docs', href: '/docs/start/a' },
+			{ label: 'Guides overview', href: '/docs/guides', badge: 'experimental' },
+		]);
+	});
+
+	it('puts the landing page before its section pages in the previous and next order', () => {
+		expect(flattenDocsNav(landingNav).map((item) => item.href)).toEqual([
+			'/docs/start/a',
+			'/docs/guides',
+			'/docs/guides/writing',
+			'/docs/guides/deploying',
+		]);
+		expect(findAdjacentNavItems(landingNav, '/docs/guides')).toMatchObject({
+			prev: { href: '/docs/start/a' },
+			next: { href: '/docs/guides/writing' },
+		});
+	});
+});
 
 describe('buildDocsNav', () => {
 	it("carries each entry's badge to its item, and the page's badge to its crumb", () => {

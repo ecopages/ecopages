@@ -14,7 +14,7 @@ import {
 	RuiSidebarTrigger,
 } from '@ecopages/radiant-ui/sidebar';
 import { RuiToc } from '@ecopages/radiant-ui/toc';
-import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
+import { buildDocsCrumbs, flattenDocsNav, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
 import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsShellSlots } from './base-layout.tsx';
 import { DocsBadge } from './docs-badge.tsx';
@@ -98,7 +98,19 @@ export function DocsSidebarTriggers({ sidebarId }: { sidebarId: string }): JsxRe
 	);
 }
 
-function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRenderable {
+/**
+ * @remarks
+ * A section with a landing page links its title there, marked as the current page on the landing page itself.
+ */
+function DocsSidebarNav({
+	docs,
+	nav,
+	currentPath,
+}: {
+	docs: Docs;
+	nav: DocsNav;
+	currentPath: string | undefined;
+}): JsxRenderable {
 	return (
 		<>
 			{nav.sections.map((section, index) => (
@@ -109,7 +121,17 @@ function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRendera
 							label={
 								<>
 									{section.icon ? <span class="rui-sidebar__group-icon">{section.icon}</span> : null}
-									<span>{section.title}</span>
+									{section.landing ? (
+										<a
+											class="docs-layout__section-link"
+											href={docs.urls.href(section.landing.href)}
+											aria-current={section.landing.href === currentPath ? 'page' : undefined}
+										>
+											{section.title}
+										</a>
+									) : (
+										<span>{section.title}</span>
+									)}
 								</>
 							}
 						/>
@@ -161,7 +183,7 @@ export function DocsLayout({
 	toc,
 	children,
 }: DocsLayoutProps): JsxRenderable {
-	const badge = nav.sections.flatMap((section) => section.items).find((item) => item.href === currentPath)?.badge;
+	const badge = flattenDocsNav(nav).find((item) => item.href === currentPath)?.badge;
 	return (
 		<DocsBody banner={banner}>
 			<RuiSidebarProvider
@@ -192,7 +214,7 @@ export function DocsLayout({
 						navigationEvents={ECO_NAVIGATION_EVENTS}
 					>
 						<RuiSidebarContent aria-label="Documentation navigation">
-							<DocsSidebarNav docs={docs} nav={nav} />
+							<DocsSidebarNav docs={docs} nav={nav} currentPath={currentPath} />
 						</RuiSidebarContent>
 						<RuiSidebarFooter class={sidebarFooter ? undefined : 'docs-layout__footer--drawer'}>
 							{sidebarFooter}

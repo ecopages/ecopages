@@ -10,6 +10,7 @@ import {
 } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { flattenDocsNav } from '@ecopages/docs-kit/components';
 import type { Docs, DocsEntry } from '@ecopages/docs-kit/config';
 import {
 	docsBaseLayout,
@@ -94,9 +95,9 @@ function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] 
  * @remarks
  * It lists a path per entry, renders the entry's MDX in `docsLayout()` with the collection's nav, and gives the page
  * its title, description, URL, Markdown twin and breadcrumb trail as {@link DocsPageMetadata}. The route file keeps
- * the literal `eco.page()` call core reads a Page from. A URL with no entry answers 404.
- *
- * @throws When an entry's slug has fewer than two segments: a docs page lives at `/docs/<section>/<page>`.
+ * the literal `eco.page()` call core reads a Page from. A URL with no entry answers 404. A docs page lives at
+ * `/docs/<section>/<page>`, and an entry with one slug segment, `content/docs/<section>.mdx`, is its section's
+ * landing page, at `/docs/<section>`.
  */
 export function docsPage(
 	docs: Docs,
@@ -105,7 +106,6 @@ export function docsPage(
 	options: DocsPageOptions = {},
 ): StaticPageOptions<DocsPageProps, JsxRenderable> {
 	const { entries } = content;
-	const { contentDir } = docs.collections[docs.collectionName]!;
 	const { component, ...layout } = options.layout ?? {};
 	const layoutOptions: DocsLayoutOptions = { ...layout, nav: docs.nav(entries) };
 	const title = options.title ?? ((entry: DocsEntry) => `${entry.title} | ${docs.site.title}`);
@@ -119,15 +119,7 @@ export function docsPage(
 				return entry ? { currentPath: docs.urls.page(entry), markdownTwin: docs.urls.markdownTwin(entry) } : {};
 			},
 		},
-		paths: async () =>
-			entries.map((entry) => {
-				if (entry.segments.length < 2) {
-					throw new Error(
-						`[@ecopages/docs-kit] The docs entry "${entry.slug}" is not in a section: move it to ${contentDir}/<section>/${entry.slug}.mdx.`,
-					);
-				}
-				return { params: { slug: [...entry.segments] } };
-			}),
+		paths: async () => entries.map((entry) => ({ params: { slug: [...entry.segments] } })),
 		props: async ({ params }) => {
 			const entry = findEntry(entries, params.slug);
 			if (!entry) throw HttpError.NotFound(`Unknown docs entry: ${[params.slug].flat().join('/')}`);
@@ -189,7 +181,7 @@ export function docsErrorPage(
 ): StaticPageOptions<ErrorPageTemplateProps, JsxRenderable> {
 	const { component, ...layout } = options.layout ?? {};
 	const nav = content ? docs.nav(content.entries) : undefined;
-	const docsHref = nav?.sections[0]?.items[0]?.href;
+	const docsHref = nav ? flattenDocsNav(nav)[0]?.href : undefined;
 	return {
 		layout:
 			component ?? (nav ? docsLayout(docs, { ...layout, nav }) : docsBaseLayout(docs, { slots: layout.slots })),

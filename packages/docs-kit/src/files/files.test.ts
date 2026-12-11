@@ -97,6 +97,16 @@ describe('llmsTxtFile', () => {
 		);
 	});
 
+	it('lists a section landing page first in its section, linking its twin', async () => {
+		const docs = defineDocs(base);
+		const landing = { slug: 'guides', segments: ['guides'], title: 'Guides overview' };
+		const text = String(await llmsTxtFile(docs, [entries[1]!, landing]).content({ params: {}, appConfig }));
+
+		expect(text).toContain(
+			'## Guides\n\n- [Guides overview](https://docs.example.test/docs/guides.md)\n- [Intro](https://docs.example.test/docs/guides/intro.md)\n',
+		);
+	});
+
 	it("adds a page's badge label to its link text", async () => {
 		const docs = defineDocs({ ...base, badges: { beta: { label: 'Beta' } } });
 		const badged = [
@@ -138,6 +148,13 @@ describe('llmsTxtFile', () => {
 });
 
 describe('markdownTwinFile', () => {
+	it('lists the twin of a section landing page at /docs/<section>.md', async () => {
+		const docs = defineDocs(base);
+		const landing = { slug: 'guides', segments: ['guides'], title: 'Guides overview' };
+
+		expect(await markdownTwinFile(docs, [landing]).paths!({} as never)).toEqual([{ params: { slug: ['guides'] } }]);
+	});
+
 	it('lists a twin for each page without llms: false', async () => {
 		const docs = defineDocs(base);
 

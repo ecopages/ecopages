@@ -176,3 +176,16 @@
 	gap: 0.5rem;
 	margin-bottom: 0.75rem;
 }
+
+/** A section with a landing page links its sidebar title there. */
+.docs-layout__section-link {
+	color: inherit;
+	text-decoration: none;
+
+	&:hover,
+	&[aria-current='page'] {
+		color: var(--color-on-background);
+		text-decoration: underline;
+		text-underline-offset: 0.25em;
+	}
+}

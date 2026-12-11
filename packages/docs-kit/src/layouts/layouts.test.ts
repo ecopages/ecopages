@@ -66,6 +66,34 @@ describe('DocsLayout', () => {
 	});
 });
 
+describe('a section with a landing page', () => {
+	const landingNav = {
+		sections: [
+			{
+				id: 'guides',
+				title: 'Guides',
+				landing: { title: 'Guides overview', href: '/docs/guides' },
+				items: [{ title: 'Intro', href: '/docs/guides/intro' }],
+			},
+		],
+	};
+
+	it('links its sidebar title to the landing page, current on the landing page itself', async () => {
+		const onPage = await renderToString(
+			DocsLayout({ docs, nav: landingNav, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+		const onLanding = await renderToString(
+			DocsLayout({ docs, nav: landingNav, currentPath: '/docs/guides', children: 'Body' }),
+		);
+
+		expect(onPage).toContain('<a class="docs-layout__section-link" href="/docs/guides">Guides</a>');
+		expect(onLanding).toContain(
+			'<a class="docs-layout__section-link" href="/docs/guides" aria-current="page">Guides</a>',
+		);
+		expect(onLanding).toContain('data-direction="next"');
+	});
+});
+
 describe('page badges', () => {
 	const badgedNav = {
 		sections: [

@@ -49,7 +49,8 @@ export type Docs = {
 	/** The one source of every docs URL, and of whether a page has a Markdown twin. */
 	readonly urls: DocsUrls;
 	/**
-	 * The docs sidebar of the collection's `entries`: the sections in order, each with its pages in entry order.
+	 * The docs sidebar of the collection's `entries`: the sections in order, each with its landing page, an entry
+	 * with one slug segment such as `content/docs/guides.mdx`, and its pages in entry order.
 	 *
 	 * @remarks
 	 * Built once per `entries` array, so the Pages and the layout of every render share it.
@@ -134,7 +135,11 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 		nav(entries) {
 			let nav = navs.get(entries);
 			if (!nav) {
-				nav = buildDocsNav(entries, { sections: options.sections, href: (entry) => urls.page(entry) });
+				nav = buildDocsNav(entries, {
+					sections: options.sections,
+					href: (entry) => urls.page(entry),
+					isLanding: (entry) => entry.segments.length === 1,
+				});
 				navs.set(entries, nav);
 			}
 			return nav;

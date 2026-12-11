@@ -170,7 +170,7 @@ import { docs } from '@/docs.config';
 export default eco.page(docsPage(docs, content, server));
 ```
 
-Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build fails on a page with one segment. `docsPage()` takes `{ layout, title, dependencies }`: `layout` is the docs layout's options below, `title(entry)` replaces the page title, and `dependencies` adds to what each page loads in the browser. A page's own dependencies are only its compiled MDX, so an island its MDX embeds, or a Browser Script its demos need, goes in `dependencies`, one set for every page or a function of the entry; relative paths resolve against the route file:
+Every page lives under a section, `content/docs/<section>/<slug>.mdx`. A file beside the section's folder, `content/docs/<section>.mdx`, is the section's landing page, served at `/docs/<section>` from the same route: the section's title in the sidebar links to it, the section crumb of the section's pages points to it, the previous and next links reach it before the section's first page, `llms.txt` lists it first in its section, and it has a Markdown twin, `/docs/<section>.md`, and search records like any page. `docsPage()` takes `{ layout, title, dependencies }`: `layout` is the docs layout's options below, `title(entry)` replaces the page title, and `dependencies` adds to what each page loads in the browser. A page's own dependencies are only its compiled MDX, so an island its MDX embeds, or a Browser Script its demos need, goes in `dependencies`, one set for every page or a function of the entry; relative paths resolve against the route file:
 
 ```tsx
 export default eco.page(

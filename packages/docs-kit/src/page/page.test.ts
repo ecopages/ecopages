@@ -25,13 +25,24 @@ const appConfig = { defaultMetadata: { title: 'Example', description: 'An exampl
 describe('docsPage', () => {
 	const page = docsPage(docs, { entries }, server);
 
-	it('lists a path per entry, and fails the build naming an entry outside a section', async () => {
+	it('lists a path per entry, a section landing page at /docs/<section>', async () => {
 		expect(await page.paths?.({} as never)).toEqual([
 			{ params: { slug: ['guides', 'intro'] } },
 			{ params: { slug: ['guides', 'hidden'] } },
 		]);
-		const flat = docsPage(docs, { entries: [{ slug: 'intro', segments: ['intro'], title: 'Intro' }] }, server);
-		await expect(flat.paths?.({} as never)).rejects.toThrow('The docs entry "intro" is not in a section');
+		const landing = { slug: 'guides', segments: ['guides'], title: 'Guides overview' };
+		const withLanding = docsPage(docs, { entries: [landing, ...entries] }, server);
+
+		expect((await withLanding.paths?.({} as never))?.[0]).toEqual({ params: { slug: ['guides'] } });
+		const props = await withLanding.props!({ params: { slug: ['guides'] } } as never);
+		expect(withLanding.metadata!({ props, appConfig } as never)).toMatchObject({
+			url: '/docs/guides',
+			markdownTwin: '/docs/guides.md',
+			breadcrumbs: [
+				{ label: 'Docs', href: '/docs/guides' },
+				{ label: 'Guides overview', href: '/docs/guides' },
+			],
+		});
 	});
 
 	it('gives a page its title, twin, URL and breadcrumb trail, and 404 for a URL with no entry', async () => {

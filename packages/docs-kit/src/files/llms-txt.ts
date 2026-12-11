@@ -4,7 +4,7 @@ import { groupBySection, sectionTitle } from '../components/docs-nav.ts';
 
 /**
  * Renders `llms.txt`: the title, summary and preamble, then every page that does not set `llms: false`, grouped by
- * section in sidebar order, then the extra sections.
+ * section in sidebar order, each section's landing page first, then the extra sections.
  *
  * @remarks
  * A page links to its Markdown twin when the site has twins, and to its HTML page otherwise. Sections the site does
@@ -34,7 +34,11 @@ export function renderLlmsTxt(
 	if (preamble?.trim()) lines.push(preamble.trim(), '');
 
 	const listed = entries.filter((entry) => entry.llms !== false);
-	for (const [section, pages] of groupBySection(listed, sections, (entry) => entry.segments[0] ?? '')) {
+	for (const [section, sectionPages] of groupBySection(listed, sections, (entry) => entry.segments[0] ?? '')) {
+		const pages = [
+			...sectionPages.filter((page) => page.segments.length === 1),
+			...sectionPages.filter((page) => page.segments.length !== 1),
+		];
 		const links = pages.map((page) => ({
 			title: withBadgeLabel(page.title, page.badge, badges),
 			path: urls.markdownTwin(page) ?? urls.page(page),

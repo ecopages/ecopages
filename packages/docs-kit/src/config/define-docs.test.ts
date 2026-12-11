@@ -99,6 +99,15 @@ describe('defineDocs', () => {
 		]);
 	});
 
+	it("makes an entry with one slug segment its section's landing page", () => {
+		const nav = defineDocs(base).nav([entry('guides/intro', 'Intro'), entry('guides', 'Guides overview')]);
+
+		expect(nav.sections[0]).toMatchObject({
+			landing: { title: 'Guides overview', href: '/docs/guides' },
+			items: [{ title: 'Intro', href: '/docs/guides/intro' }],
+		});
+	});
+
 	it('builds the sidebar from the entries in their order, grouped by section, once per entries array', () => {
 		const docs = defineDocs({
 			...base,

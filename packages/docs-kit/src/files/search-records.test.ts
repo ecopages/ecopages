@@ -30,6 +30,16 @@ describe('toSearchRecords', () => {
 		expect(records.map(({ url, anchor }) => [url, anchor])).toEqual([['/repo/docs/guides/intro', 'setup']]);
 	});
 
+	it('links the records of a section landing page to /docs/<section>, under its section', () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides', segments: ['guides'], title: 'Guides overview' },
+			extracted({ slug: 'guides', title: 'Guides overview', description: 'Every guide.' }),
+		);
+
+		expect(records).toMatchObject([{ id: 'guides', url: '/docs/guides', section: 'Guides' }]);
+	});
+
 	it("carries the label of the page's badge on every record of the page", () => {
 		const records = toSearchRecords(
 			docs,

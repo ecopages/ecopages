@@ -15,16 +15,23 @@ const MDX_NODE_TYPES: Options['passThrough'] = [
 	'mdxjsEsm',
 ];
 
+/** HTML whitespace, the only text the MDX compiler drops between JSX when it unwraps a paragraph. */
+const HTML_WHITESPACE = /[ \t\n\f\r]/g;
+
 /**
- * Whether a paragraph holds only JSX elements and expressions, with at most whitespace between them, as in
+ * Whether a paragraph holds only JSX elements and expressions, with at most HTML whitespace between them, as in
  * `<Note>Read this.</Note>` alone on a line.
+ *
+ * @remarks
+ * HTML whitespace, not `String.prototype.trim()`'s: a non-breaking space between two expressions is content, so the
+ * compiler keeps that paragraph, and so must this.
  */
 function isJsxOnlyParagraph(node: MdastContent): node is Paragraph {
 	if (node.type !== 'paragraph') return false;
 	let jsx = false;
 	for (const child of node.children) {
 		if (child.type === 'mdxJsxTextElement' || child.type === 'mdxTextExpression') jsx = true;
-		else if (child.type !== 'text' || child.value.trim() !== '') return false;
+		else if (child.type !== 'text' || child.value.replace(HTML_WHITESPACE, '') !== '') return false;
 	}
 	return jsx;
 }

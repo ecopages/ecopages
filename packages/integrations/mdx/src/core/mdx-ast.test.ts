@@ -32,6 +32,18 @@ describe('parseMdxAst', () => {
 
 		expect(tree.children.map((node) => node.type)).toEqual(['paragraph', 'mdxFlowExpression', 'mdxFlowExpression']);
 	});
+
+	test('unwraps across a form feed or a vertical tab and keeps the form feed, as the MDX compiler does', async () => {
+		const formFeed = await parseMdxAst("{'Hello'}&#12;{'world'}\n");
+		const verticalTab = await parseMdxAst("{'Hello'}\v{'world'}\n");
+
+		expect(formFeed.children.map((node) => node.type)).toEqual(['mdxFlowExpression', 'text', 'mdxFlowExpression']);
+		expect(verticalTab.children.map((node) => node.type)).toEqual([
+			'mdxFlowExpression',
+			'text',
+			'mdxFlowExpression',
+		]);
+	});
 });
 
 describe('mdxAstToHast', () => {

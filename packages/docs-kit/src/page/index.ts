@@ -172,8 +172,10 @@ export function docsPage(
  * props.
  *
  * @remarks
- * Core passes the error props with the render, over what the hook returns, so the hook cannot return them and they
- * are typed optional.
+ * Core's `StaticPageOptions<T>` types the `props` hook's return and `render`'s props with the one `T`, but core
+ * passes the error props with the render, over what the hook returns, so the hook cannot return them and they are
+ * typed optional. `render` defaults `status` to 500 for that reason only: core always passes it to an error page.
+ * Splitting the two types is a change to core, not to the kit.
  */
 export type DocsErrorPageProps = Partial<ErrorPageTemplateProps> & { sitemap: boolean };
 

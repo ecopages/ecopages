@@ -86,9 +86,11 @@ describe('a section with a landing page', () => {
 			DocsLayout({ docs, nav: landingNav, currentPath: '/docs/guides', children: 'Body' }),
 		);
 
-		expect(onPage).toContain('<a class="docs-layout__section-link" href="/docs/guides">Guides</a>');
+		expect(onPage).toContain(
+			'<a class="docs-layout__section-link" data-ref="menu-button" href="/docs/guides">Guides</a>',
+		);
 		expect(onLanding).toContain(
-			'<a class="docs-layout__section-link" href="/docs/guides" aria-current="page">Guides</a>',
+			'<a class="docs-layout__section-link" data-ref="menu-button" href="/docs/guides" aria-current="page">Guides</a>',
 		);
 		expect(onLanding).toContain('data-direction="next"');
 	});

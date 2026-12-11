@@ -36,9 +36,8 @@ export function docsSearchPage(docs: Docs, entry: DocsEntry): SearchPage {
 
 /** The label of `entry`'s badge, as a record carries it. */
 export function badgeOf(docs: Docs, entry: DocsEntry): { badge?: string } {
-	return entry.badge !== undefined && Object.hasOwn(docs.badges, entry.badge)
-		? { badge: docs.badges[entry.badge]!.label }
-		: {};
+	const label = docs.badge(entry.badge)?.label;
+	return label === undefined ? {} : { badge: label };
 }
 
 /**

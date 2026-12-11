@@ -101,7 +101,9 @@ export function DocsSidebarTriggers({ sidebarId }: { sidebarId: string }): JsxRe
 
 /**
  * @remarks
- * A section with a landing page links its title there, marked as the current page on the landing page itself.
+ * A section with a landing page links its title there, marked as the current page on the landing page itself. The
+ * link is a `menu-button` of the sidebar, so `matchActive` keeps that mark in step with the URL after a client
+ * navigation, as it does for the page links: the sidebar persists across navigations and is not rendered again.
  */
 function DocsSidebarNav({
 	docs,
@@ -125,6 +127,7 @@ function DocsSidebarNav({
 									{section.landing ? (
 										<a
 											class="docs-layout__section-link"
+											data-ref="menu-button"
 											href={docs.urls.href(section.landing.href)}
 											aria-current={section.landing.href === currentPath ? 'page' : undefined}
 										>

@@ -42,10 +42,9 @@ writeSkill(
 beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/'));
 afterEach(() => vi.unstubAllEnvs());
 
-const appConfig = (overrides: { sitemap?: boolean; basePath?: string } = {}) =>
+const appConfig = (overrides: { sitemap?: boolean } = {}) =>
 	({
 		absolutePaths: { srcDir },
-		basePath: overrides.basePath ?? '',
 		sitemap: { enabled: overrides.sitemap ?? true },
 	}) as unknown as EcoPagesAppConfig;
 
@@ -92,6 +91,23 @@ describe('notFoundTwinFile', () => {
 		});
 
 		expect(body).toContain('- [Documentation index](https://docs.example.test/docs/guides.md): start at Guides');
+	});
+
+	it('starts at the first page in sidebar order, not in entry order', async () => {
+		const docs = defineDocs({
+			...base,
+			sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
+		});
+		const unordered = [
+			{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI' },
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+		];
+
+		const body = await notFoundTwinFile(docs, unordered).content({ params: {}, appConfig: appConfig() });
+
+		expect(body).toContain(
+			'- [Documentation index](https://docs.example.test/docs/guides/intro.md): start at Intro',
+		);
 	});
 
 	it('fails naming the mismatch when the route file exists but notFoundTwin is off', () => {
@@ -141,15 +157,43 @@ describe('agent skills', () => {
 		).rejects.toThrow('No agent skill file');
 	});
 
+	const indexOf = (skills: string[]) =>
+		agentSkillsIndexFile(defineDocs({ ...base, features: { agentSkills: { skills } } })).content({
+			params: {},
+			appConfig: appConfig(),
+		});
+
 	it.each([
 		['name: Building\ndescription: Something.', 'name must be'],
 		['name: ok-name', 'description must be a non-empty string'],
+		[`name: ok-name\ndescription: ${'x'.repeat(1025)}`, 'description must be at most 1024 characters'],
+		['- name\n- description', 'frontmatter that is not a YAML mapping'],
 	])('fails the build on a skill whose frontmatter is %j', async (frontmatter, problem) => {
 		writeSkill('skills/broken', frontmatter);
-		const broken = defineDocs({ ...base, features: { agentSkills: { skills: ['skills/broken'] } } });
 
-		await expect(agentSkillsIndexFile(broken).content({ params: {}, appConfig: appConfig() })).rejects.toThrow(
-			problem,
+		await expect(indexOf(['skills/broken'])).rejects.toThrow(problem);
+	});
+
+	it('fails the build on a SKILL.md without frontmatter', async () => {
+		mkdirSync(path.join(srcDir, 'skills/bare'), { recursive: true });
+		writeFileSync(path.join(srcDir, 'skills/bare/SKILL.md'), '# Skill\n');
+
+		await expect(indexOf(['skills/bare'])).rejects.toThrow('has no YAML frontmatter');
+	});
+
+	it('fails the build on a skill folder with no SKILL.md', async () => {
+		mkdirSync(path.join(srcDir, 'skills/empty'), { recursive: true });
+
+		await expect(indexOf(['skills/empty'])).rejects.toThrow(
+			`${path.join(srcDir, 'skills/empty/SKILL.md')} does not exist`,
+		);
+	});
+
+	it('fails the build on two skills with the same name', async () => {
+		writeSkill('skills/twin', 'name: building-with-example\ndescription: Again.');
+
+		await expect(indexOf(['skills/building', 'skills/twin'])).rejects.toThrow(
+			'two skills are named "building-with-example"',
 		);
 	});
 

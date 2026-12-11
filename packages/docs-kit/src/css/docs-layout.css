@@ -173,10 +173,15 @@
 	margin-bottom: 0.75rem;
 }
 
-/** A section with a landing page links its sidebar title there. */
+/**
+ * A section with a landing page links its sidebar title there. The link is a sidebar `menu-button`, which marks it
+ * active; it keeps the look of a title instead of the active menu button's.
+ */
 .docs-layout__section-link {
 	color: inherit;
 	text-decoration: none;
+	background-color: transparent;
+	font-weight: inherit;
 
 	&:hover,
 	&[aria-current='page'] {

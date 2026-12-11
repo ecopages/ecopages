@@ -5,6 +5,9 @@ export const DOCS_ROOT = '/docs';
 
 /** Site Path prefix of the agent skills a site publishes, the Well-Known URI of Agent Skills Discovery. */
 export const AGENT_SKILLS_ROOT = '/.well-known/agent-skills';
+/** The Site Path of the docs collection's search index, which `searchIndexFile()` writes. */
+export const SEARCH_INDEX_PATH = '/search-index.json';
+
 /** The file name of a section's landing page, `content/docs/<section>/index.mdx`. */
 const LANDING_SEGMENT = 'index';
 
@@ -81,7 +84,7 @@ export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 		llmsTxt: () => '/llms.txt',
 		notFoundTwin: () => '/404.md',
 		agentSkillsIndex: () => `${AGENT_SKILLS_ROOT}/index.json`,
-		searchIndex: () => withBasePath('/search-index.json'),
+		searchIndex: () => withBasePath(SEARCH_INDEX_PATH),
 		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),
 		absolute: (path) => (/^https?:\/\//u.test(path) ? path : toAbsoluteUrl(path)),
 	};

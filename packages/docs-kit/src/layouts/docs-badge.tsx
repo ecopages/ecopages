@@ -62,8 +62,8 @@ export type DocsBadgeProps = {
  * The kit renders it beside a page's sidebar link, compact, and above its article, with its label.
  */
 export function DocsBadge({ docs, badge, compact = false }: DocsBadgeProps): JsxRenderable {
-	if (badge === undefined || !Object.hasOwn(docs.badges, badge)) return null;
-	const entry = docs.badges[badge]!;
+	const entry = docs.badge(badge);
+	if (badge === undefined || !entry) return null;
 	const { label, tone = 'neutral' } = entry;
 	const icon = entry.kit ? KIT_BADGE_ICONS[badge]?.() : entry.icon;
 	const iconOnly = compact && icon !== null && icon !== undefined;

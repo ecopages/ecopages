@@ -65,12 +65,6 @@ describe('extractDoc', () => {
 		expect(markdown).toContain('```typescript title="eco.config.ts"\nexport default {};\n```');
 	});
 
-	it('keeps the file title of a fenced block, as the page shows it', async () => {
-		const { markdown } = await extract('```ts title="eco.config.ts"\nexport default {};\n```\n');
-
-		expect(markdown).toContain('```ts title="eco.config.ts"\nexport default {};\n```');
-	});
-
 	it('heads the Markdown with the page title and description, once', async () => {
 		const { markdown } = await extract(page);
 

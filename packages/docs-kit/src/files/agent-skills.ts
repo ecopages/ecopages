@@ -86,6 +86,32 @@ export async function readAgentSkills(srcDir: string, dirs: readonly string[]): 
 }
 
 /**
+ * The file a skill serves at `<name>/<path>.md`, or `undefined` when no skill of `dirs` has that name or that file.
+ *
+ * @remarks
+ * It reads only the `SKILL.md` frontmatter it needs to find the skill and checks the one file, so answering a file
+ * neither lists every skill's files nor validates them again, which {@link readAgentSkills} does for the paths.
+ */
+export async function findAgentSkillFile(
+	srcDir: string,
+	dirs: readonly string[],
+	segments: readonly string[],
+): Promise<string | undefined> {
+	const [name, ...rest] = segments;
+	if (!name || rest.length === 0 || rest.some((segment) => segment === '' || segment.startsWith('.')))
+		return undefined;
+	for (const relativeDir of dirs) {
+		const dir = path.join(srcDir, relativeDir);
+		const skillFile = path.join(dir, 'SKILL.md');
+		if (!fileSystem.exists(skillFile)) continue;
+		if (readFrontmatter(await fileSystem.readFile(skillFile), skillFile).name !== name) continue;
+		const file = path.join(dir, `${rest.join('/')}.md`);
+		return fileSystem.exists(file) ? file : undefined;
+	}
+	return undefined;
+}
+
+/**
  * The discovery index of `skills`: one `skill-md` entry per skill, with the SHA-256 digest of its `SKILL.md`.
  *
  * @remarks

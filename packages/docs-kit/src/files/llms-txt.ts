@@ -1,5 +1,6 @@
 import { isDocsLanding, type DocsUrls } from '../config/urls.ts';
-import type { DocsBadge, DocsEntry, DocsSections, LlmsTxtLink, LlmsTxtOptions } from '../config/options.ts';
+import type { Docs } from '../config/define-docs.ts';
+import type { DocsEntry, DocsSections, LlmsTxtLink, LlmsTxtOptions } from '../config/options.ts';
 import { groupBySection, sectionTitle } from '../components/docs-nav.ts';
 
 /**
@@ -17,13 +18,13 @@ export function renderLlmsTxt(
 	{
 		options,
 		sections,
-		badges,
+		badge,
 		urls,
 		preamble,
 	}: {
 		options: LlmsTxtOptions & { title: string };
 		sections: DocsSections;
-		badges: Readonly<Record<string, DocsBadge>>;
+		badge: Docs['badge'];
 		urls: DocsUrls;
 		/** The text of `options.preambleFile`, read by the caller. */
 		preamble?: string;
@@ -40,7 +41,7 @@ export function renderLlmsTxt(
 			...sectionPages.filter((page) => !isDocsLanding(page)),
 		];
 		const links = pages.map((page) => ({
-			title: withBadgeLabel(page.title, page.badge, badges),
+			title: withBadgeLabel(page.title, badge(page.badge)?.label),
 			path: urls.markdownTwin(page) ?? urls.page(page),
 		}));
 		lines.push(...linkList(sectionTitle(sections, section), links, urls));
@@ -50,13 +51,9 @@ export function renderLlmsTxt(
 	return `${lines.join('\n').trimEnd()}\n`;
 }
 
-/** `title` with the label of the badge `badge` names after it, as text that names a page with its badge does. */
-export function withBadgeLabel(
-	title: string,
-	badge: string | undefined,
-	badges: Readonly<Record<string, DocsBadge>>,
-): string {
-	return badge !== undefined && Object.hasOwn(badges, badge) ? `${title} (${badges[badge]!.label})` : title;
+/** `title` with a badge's `label` after it, as text that names a page with its badge does. */
+export function withBadgeLabel(title: string, label: string | undefined): string {
+	return label === undefined ? title : `${title} (${label})`;
 }
 
 function linkList(title: string, links: readonly LlmsTxtLink[], urls: DocsUrls): string[] {

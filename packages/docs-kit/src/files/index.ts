@@ -5,12 +5,13 @@ import { path } from '@ecopages/file-system/path';
 import type { PluggableList } from 'unified';
 import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry } from '../config/options.ts';
-import { AGENT_SKILLS_ROOT, docsEntryPath, isDocsLanding } from '../config/urls.ts';
+import { flattenDocsNav } from '../components/adjacent-nav.ts';
+import { AGENT_SKILLS_ROOT, docsEntryPath } from '../config/urls.ts';
 import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
-import { readAgentSkills, renderAgentSkillsIndex } from './agent-skills.ts';
+import { findAgentSkillFile, readAgentSkills, renderAgentSkillsIndex } from './agent-skills.ts';
 import { renderLlmsTxt } from './llms-txt.ts';
 import { renderNotFoundMarkdown, type NotFoundLink } from './not-found-markdown.ts';
 import { badgeOf, docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
@@ -42,7 +43,7 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 			renderLlmsTxt(entries, {
 				options,
 				sections: docs.sections,
-				badges: docs.badges,
+				badge: (key) => docs.badge(key),
 				urls: docs.urls,
 				preamble: options.preambleFile && (await readPreamble(appConfig, options.preambleFile)),
 			}),
@@ -81,8 +82,8 @@ export function markdownTwinFile(
  * `export default notFoundTwinFile(docs, entries)`.
  *
  * @remarks
- * It links the first docs page in sidebar order, a section's landing page before the section's other pages (its
- * Markdown twin when it has one), `llms.txt` when that feature is on, the sitemap
+ * It links the first docs page in sidebar order, `flattenDocsNav()`'s first, as `docsErrorPage()` does, so a
+ * section's landing page comes before the section's other pages (its Markdown twin when it has one), `llms.txt` when that feature is on, the sitemap
  * when the app writes one, and the home page, each absolute on the app's `baseUrl`. Core answers a missing path with
  * it, at status 404, when the request prefers Markdown.
  *
@@ -94,9 +95,8 @@ export function notFoundTwinFile(docs: Docs, entries: readonly DocsEntry[]): Gen
 			'[@ecopages/docs-kit] A route file exports notFoundTwinFile(), but features.notFoundTwin is off in defineDocs(). Turn the feature on, or delete the route file.',
 		);
 	}
-	const firstPage = entries.find((entry) => entry.segments.length >= 2);
-	const first =
-		entries.find((entry) => isDocsLanding(entry) && entry.segments[0] === firstPage?.segments[0]) ?? firstPage;
+	const firstHref = flattenDocsNav(docs.nav(entries))[0]?.href;
+	const first = entries.find((entry) => docs.urls.page(entry) === firstHref);
 	return eco.file({
 		content: ({ appConfig }) => {
 			const { urls } = docs;
@@ -166,23 +166,19 @@ export function agentSkillsIndexFile(docs: Docs): GeneratedFile {
  */
 export function agentSkillFiles(docs: Docs): GeneratedFile {
 	const { skills } = requireAgentSkills(docs, 'agentSkillFiles');
-	const filesOf = async (srcDir: string) =>
-		(await readAgentSkills(srcDir, skills)).flatMap((skill) =>
-			skill.files.map((file) => ({
-				segments: [skill.name, ...file.replace(/\.md$/u, '').split('/')],
-				file: path.join(skill.dir, file),
-			})),
-		);
 	return eco.file({
 		paths: async ({ appConfig }) =>
-			(await filesOf(appConfig.absolutePaths.srcDir)).map(({ segments }) => ({ params: { path: segments } })),
+			(await readAgentSkills(appConfig.absolutePaths.srcDir, skills)).flatMap((skill) =>
+				skill.files.map((file) => ({
+					params: { path: [skill.name, ...file.replace(/\.md$/u, '').split('/')] },
+				})),
+			),
 		content: async ({ params, appConfig }) => {
-			const requested = [params.path].flat().join('/');
-			const found = (await filesOf(appConfig.absolutePaths.srcDir)).find(
-				({ segments }) => segments.join('/') === requested,
-			);
-			if (!found) throw HttpError.NotFound(`No agent skill file at ${AGENT_SKILLS_ROOT}/${requested}.md.`);
-			return fileSystem.readFile(found.file);
+			const segments = [params.path ?? []].flat();
+			const file = await findAgentSkillFile(appConfig.absolutePaths.srcDir, skills, segments);
+			if (!file)
+				throw HttpError.NotFound(`No agent skill file at ${AGENT_SKILLS_ROOT}/${segments.join('/')}.md.`);
+			return fileSystem.readFile(file);
 		},
 	});
 }

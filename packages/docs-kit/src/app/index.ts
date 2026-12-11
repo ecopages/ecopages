@@ -6,7 +6,7 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { Docs } from '../config/define-docs.ts';
-import { AGENT_SKILLS_ROOT } from '../config/urls.ts';
+import { AGENT_SKILLS_ROOT, DOCS_ROOT, SEARCH_INDEX_PATH } from '../config/urls.ts';
 import { docsMdx, type DocsMdxPlugins } from '../mdx/docs-mdx.ts';
 
 /** The name `ecopagesJsxPlugin()` registers under. */
@@ -21,15 +21,21 @@ export type WithDocsOptions = {
 	collections?: Record<string, ContentCollectionDefinition>;
 };
 
+/** The route file of the Generated File at a Site Path, relative to the pages directory, without its extension. */
+function routeFileOf(sitePath: string): string {
+	return `${sitePath.slice(1)}.file`;
+}
+
 /** The route file each feature needs, relative to the pages directory, without its `.ts` or `.js` extension. */
 function featureRouteFiles(docs: Docs): string[] {
+	const { features, urls } = docs;
 	return [
-		...(docs.features.markdownTwin ? ['docs/[...slug].md.file'] : []),
-		...(docs.features.llmsTxt ? ['llms.txt.file'] : []),
-		...(docs.features.search ? ['search-index.json.file'] : []),
-		...(docs.features.notFoundTwin ? ['404.md.file'] : []),
-		...(docs.features.agentSkills
-			? [`${AGENT_SKILLS_ROOT.slice(1)}/index.json.file`, `${AGENT_SKILLS_ROOT.slice(1)}/[...path].md.file`]
+		...(features.markdownTwin ? [routeFileOf(`${DOCS_ROOT}/[...slug].md`)] : []),
+		...(features.llmsTxt ? [routeFileOf(urls.llmsTxt())] : []),
+		...(features.search ? [routeFileOf(SEARCH_INDEX_PATH)] : []),
+		...(features.notFoundTwin ? [routeFileOf(urls.notFoundTwin())] : []),
+		...(features.agentSkills
+			? [routeFileOf(urls.agentSkillsIndex()), routeFileOf(`${AGENT_SKILLS_ROOT}/[...path].md`)]
 			: []),
 	];
 }

@@ -215,6 +215,15 @@ describe('badges', () => {
 		});
 	});
 
+	it('looks a badge up by key, with nothing for an unset key or one no badge has', () => {
+		const docs = defineDocs({ ...base, badges: { deprecated: false, new: { label: 'New' } } });
+
+		expect(docs.badge('new')).toEqual({ label: 'New', kit: false });
+		expect(docs.badge('deprecated')).toBeUndefined();
+		expect(docs.badge('toString')).toBeUndefined();
+		expect(docs.badge(undefined)).toBeUndefined();
+	});
+
 	it('accepts a frontmatter badge the site defines and fails the build on any other', async () => {
 		const docs = defineDocs({ ...base, badges: { deprecated: false, new: { label: 'New' } } });
 		const validate = (input: unknown) => docs.collections.docs!.schema!['~standard'].validate(input);

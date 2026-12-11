@@ -75,7 +75,7 @@ test.describe('Docs search', () => {
 		expect(requested).not.toContain('/search-index.json');
 	});
 
-	test('searches the developer pages after a client navigation from the docs, and the docs after one back', async ({
+	test('searches the developer pages after a client navigation from the docs, and the docs after one back, each with its own recents', async ({
 		page,
 	}) => {
 		await gotoAndWait(page, '/docs/getting-started/introduction');
@@ -103,6 +103,7 @@ test.describe('Docs search', () => {
 
 		await clientNavigate(page, '/docs/ecosystem/file-system');
 		await openSearch(page);
+		await expect(page.getByRole('option', { name: /^Strategies/ })).toHaveCount(0);
 		await page.keyboard.type('watching paths');
 		await expect(page.getByRole('option', { name: /Watching paths/ }).first()).toBeVisible();
 		expect(await page.evaluate(() => 'searchMarker' in window)).toBe(true);

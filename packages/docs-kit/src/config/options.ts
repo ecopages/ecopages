@@ -68,9 +68,9 @@ export const DOCS_SEARCH_DEFAULTS: Readonly<Required<DocsSearchOptions>> = {
  * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`.
  *
  * @remarks
- * `withDocs()` requires the route file of each feature that has one, and `llmsTxtFile()`, `markdownTwinFile()` and
- * `searchIndexFile()` throw when their feature is off, so the config and the route files cannot disagree. The one
- * interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
+ * `withDocs()` requires the route file of each feature that has one, and `llmsTxtFile()` and `searchIndexFile()` throw
+ * when their feature is off, so the config and the route files cannot disagree; `markdownTwinFile()` lists no path
+ * instead. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
  */
 export type DocsFeatures = {
 	/** Renders ```` ```mermaid ```` fences to SVG at build. Off unless `true`. */

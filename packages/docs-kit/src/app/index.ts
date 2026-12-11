@@ -58,6 +58,21 @@ class DocsRouteFilesCheck extends Processor {
 	}
 }
 
+/** The kit's collection beside `extra`, failing when an extra one reuses the kit's collection name. */
+function mergeCollections(
+	docs: Docs,
+	extra: Record<string, ContentCollectionDefinition> = {},
+): Record<string, ContentCollectionDefinition> {
+	for (const name of Object.keys(extra)) {
+		if (name in docs.collections) {
+			throw new Error(
+				`[@ecopages/docs-kit] withDocs(): options.collections has a collection named "${name}", which the docs collection already uses. Rename it, or set another \`collection.name\` in defineDocs().`,
+			);
+		}
+	}
+	return { ...docs.collections, ...extra };
+}
+
 /** Fails when `config` registers what `withDocs()` adds itself. */
 function assertNoOwnedPlugins(config: EcoPagesUserConfig): void {
 	if (config.integrations?.some((integration) => integration.name === ECOPAGES_JSX_PLUGIN_NAME)) {
@@ -94,7 +109,8 @@ function docsSitemap(docs: Docs, sitemap: EcoPagesUserConfig['sitemap']): EcoPag
  * Build-only: it loads the MDX tooling, so only `eco.config.ts` imports it. The Integration and the content
  * processor come before the site's own. `config.defaultMetadata` and `config.sitemap` are merged over the kit's.
  *
- * @throws When `config` registers Ecopages JSX or the content processor itself, which `withDocs()` owns. The build and
+ * @throws When `config` registers Ecopages JSX or the content processor itself, which `withDocs()` owns, or when
+ * `options.collections` reuses the name of the docs collection. The build and
  * the dev server's start fail, naming the file, when the route file of a feature that is on is missing.
  */
 export function withDocs(
@@ -104,7 +120,7 @@ export function withDocs(
 ): EcoPagesUserConfig {
 	assertNoOwnedPlugins(config);
 	const srcDir = config.srcDir ?? 'src';
-	const collections = { ...docs.collections, ...options.collections };
+	const collections = mergeCollections(docs, options.collections);
 	const { site } = docs;
 	return {
 		...config,

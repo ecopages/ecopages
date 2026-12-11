@@ -1,5 +1,0 @@
----
-'@ecopages/docs-kit': minor
----
-
-Add the docs shell. `defineDocs()` takes a required `site` with the title, an optional logo, and header and social links. `@ecopages/docs-kit/layouts` exports `BaseLayout` and `DocsLayout`, which render the header, the sidebar, the breadcrumb, the previous and next links and the table of contents from `docs.site` and the sidebar nav, with slots for the header, logo, search, banner, sidebar footer, page actions and the end of the article, and `DOCS_COLOR_SCHEME_BOOT_SCRIPT` for the Html shell. `@ecopages/docs-kit/code-tabs` exports `CodeTabs`, highlighted on the server, which the Markdown twin writes as fenced blocks with no site rule. The components ship compiled, like `@ecopages/radiant-ui`'s: a site's Browser Script imports the custom elements from `@ecopages/docs-kit/elements/theme-toggle`, `/code-tabs` and `/docs-layout`, and its stylesheet imports `@ecopages/docs-kit/css/*.css`. `DocsSearchPalette` puts the search palette in the layouts' `search` slot. `docs.urls.href()`, `absolute()` and `searchIndex()` add the app's `basePath`, and the search index's records link under it.

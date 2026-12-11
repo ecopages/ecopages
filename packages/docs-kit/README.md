@@ -8,7 +8,7 @@ The shared parts of an Ecopages documentation site: the MDX preset, the docs con
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-`@ecopages/ecopages-jsx` is a peer dependency. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.5 or later), `@ecopages/jsx` and `@ecopages/browser-router` are optional peers: the layouts, the Pages, the elements, the search palette and the Extraction rules need them, the config and the MDX preset do not.
+`@ecopages/ecopages-jsx` and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.5 or later) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, the elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
 
 ## Usage
 
@@ -44,7 +44,7 @@ import { docs } from './src/docs.config';
 export default defineConfig(withDocs(docs, { baseUrl: 'https://docs.example.com' }));
 ```
 
-The Html renders `DocsHtml` and declares two one-line script files, `import '@ecopages/docs-kit/elements'` (with `ssr: true`) and `import '@ecopages/docs-kit/client'`:
+The Html renders `DocsHtml` and names two Browser Scripts by package specifier, `@ecopages/docs-kit/elements` (with `ssr: true`) and `@ecopages/docs-kit/client`:
 
 ```tsx
 // src/includes/html.tsx
@@ -95,7 +95,7 @@ export default markdownTwinFile(docs, entries);
 export default searchIndexFile(docs, entries);
 ```
 
-A Page outside the docs uses `docsBaseLayout(docs)`, and `docs.nav(entries)` gives it the sidebar's links. `docsLayout(docs, { nav, sidebarId, crumbs })` builds the docs layout for a second collection, with a nav from `buildDocsNav()`.
+A Page outside the docs uses `docsBaseLayout(docs)`, and `docs.nav(entries)` gives it the sidebar's links. `docsLayout(docs, { nav, sidebarId, crumbs, searchIndex })` builds the docs layout for a second collection, with a nav from `buildDocsNav()` and, through `searchIndex`, the index `collectionSearchIndexFile()` writes for it.
 
 ## Package exports
 
@@ -116,7 +116,7 @@ Start-safe entries load no build tooling, so Pages and a production start may im
 | `@ecopages/docs-kit/search/minisearch`  | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                                   |
 | `@ecopages/docs-kit/search/docs-search` | Browser only. `<docs-search>`, defined on import.                                                                                                                     |
 | `@ecopages/docs-kit/mdx`                | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                              |
-| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()` and `searchIndexFile()`, for Generated Files.                                                                       |
+| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()`, for Generated Files.                                        |
 | `@ecopages/docs-kit/extract`            | Build-only. `extractDoc()`.                                                                                                                                           |
 | `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                               |
 | `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for the site's stylesheet.                                                                                                         |

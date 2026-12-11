@@ -5,7 +5,10 @@ import type { DocsSearchGroupBy } from '@ecopages/docs-kit/search';
 
 export type DocsSearchPaletteProps = {
 	docs: Docs;
-	/** The localStorage key the palette keeps recent results under; `features.search.recentStorageKey` by default. */
+	/**
+	 * The localStorage key the palette keeps recent results under: `features.search.recentStorageKey` by default, with
+	 * `:<index>` after it for a palette with its own `index`, so each index keeps its own recents.
+	 */
 	recentStorageKey?: string;
 	/** The trigger's and the dialog's accessible name. */
 	label?: string;
@@ -36,17 +39,14 @@ export function DocsSearchPalette({
 	index,
 }: DocsSearchPaletteProps): JsxRenderable {
 	const defaults = docs.features.search || DOCS_SEARCH_DEFAULTS;
+	const recents = recentStorageKey ?? (index ? `${defaults.recentStorageKey}:${index}` : defaults.recentStorageKey);
 	return (
 		<docs-search
 			attr:index-url={index ? docs.urls.href(index) : docs.urls.searchIndex()}
 			attr:group-by={groupBy ?? defaults.groupBy}
 			data-eco-persist={index ? `docs-search:${index}` : 'docs-search'}
 		>
-			<RuiCommandPalette
-				label={label}
-				placeholder={placeholder}
-				recentStorageKey={recentStorageKey ?? defaults.recentStorageKey}
-			/>
+			<RuiCommandPalette label={label} placeholder={placeholder} recentStorageKey={recents} />
 		</docs-search>
 	);
 }

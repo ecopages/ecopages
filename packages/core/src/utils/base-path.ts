@@ -112,6 +112,11 @@ export function setProcessBasePath(basePath: string): void {
  * expression with its define. On the server, call it while rendering or handling a request, as with
  * {@link getBasePath}.
  *
+ * The server and the browser can answer differently: the server returns the configured value, the browser the origin
+ * it was loaded from, which differs when a start serves the build on another origin. Markup a client hydrates must
+ * not depend on it, or hydration mismatches. Use it for output that is never hydrated, such as head metadata, the
+ * canonical link, Open Graph tags and JSON-LD.
+ *
  * @throws When no app config was finalized in this process, so there is no `baseUrl` to read.
  */
 export function getBaseUrl(): string {
@@ -160,6 +165,10 @@ export function withBasePath(path: string): string {
  * ```ts
  * toAbsoluteUrl('/docs/intro'); // 'https://example.com/sub/docs/intro' with baseUrl 'https://example.com'
  * ```
+ *
+ * @remarks
+ * The default origin is {@link getBaseUrl}, which differs between the server and the browser, so the result of the
+ * default must not appear in markup a client hydrates; see {@link getBaseUrl}.
  *
  * @param origin - Another origin to build on than the app's, which {@link getBaseUrl} gives.
  *

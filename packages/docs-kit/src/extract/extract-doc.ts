@@ -4,6 +4,7 @@ import { gfmToMarkdown } from 'mdast-util-gfm';
 import type { MdxjsEsm } from 'mdast-util-mdxjs-esm';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { toString } from 'mdast-util-to-string';
+import { remarkFrontmatter } from '@ecopages/content-processor/mdx';
 import { mdxAstToHast, parseMdxAst } from '@ecopages/mdx/core/ast';
 import { unified, type PluggableList } from 'unified';
 import { rehypeHeadingIds } from '../mdx/rehype-heading-ids.ts';
@@ -47,8 +48,9 @@ export type ExtractDocInput = {
 	/** The source path, which remark plugins may read. */
 	filePath?: string;
 	/**
-	 * The remark plugins that change what the page says, in the order the page compiles with them: frontmatter,
-	 * GFM, includes. Plugins that only change how it looks, such as diagram rendering, stay out.
+	 * The remark plugins that change what the page says, in the order the page compiles with them, such as GFM and
+	 * includes. Plugins that only change how it looks, such as diagram rendering, stay out. The YAML frontmatter is
+	 * parsed whether or not the list has `remark-frontmatter`, so it never becomes page content.
 	 */
 	remarkPlugins?: PluggableList;
 	/** Rules for the page's components, merged over {@link DEFAULT_COMPONENT_RULES}. */
@@ -256,7 +258,7 @@ export async function extractDoc({
 	remarkPlugins,
 	components,
 }: ExtractDocInput): Promise<ExtractedDoc> {
-	const tree = await parseMdxAst(source, { filePath, remarkPlugins });
+	const tree = await parseMdxAst(source, { filePath, remarkPlugins: [remarkFrontmatter, ...(remarkPlugins ?? [])] });
 	const ids = headingIds(tree);
 	const extract = createTransformer(collectImports(tree), mergeComponentRules(DEFAULT_COMPONENT_RULES, components));
 	const body = extract(tree.children);

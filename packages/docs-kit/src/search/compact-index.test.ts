@@ -1,5 +1,5 @@
 import MiniSearch from 'minisearch';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { compactIndex, expandIndex } from './compact-index.ts';
 import { ecopagesDevRecords, ecopagesDocsRecords } from './ecopages-docs.test-support.ts';
 
@@ -37,21 +37,28 @@ describe('the compact index', () => {
 		);
 	});
 
-	it('writes an index that answers every query as the index it was made from', async () => {
-		const records = [...(await ecopagesDocsRecords()), ...(await ecopagesDevRecords())].map((record, number) => ({
-			...record,
-			id: `${number}:${record.id}`,
-		}));
-		const direct = new MiniSearch({ fields: ['page', 'heading', 'text'], storeFields: ['url'] });
-		direct.addAll(records);
-		const queries = ['websocket', 'sitemap exclude', 'defineGet', 'build pipeline', 'hydration island'];
-		const loaded = MiniSearch.loadJS(
-			expandIndex(compactIndex(direct.toJSON(), ['url']), ['page', 'heading', 'text'], ['url']),
-			{ fields: ['page', 'heading', 'text'], storeFields: ['url'] },
-		);
+	describe('on the Ecopages docs and developer pages', () => {
+		let records: Awaited<ReturnType<typeof ecopagesDocsRecords>> = [];
 
-		for (const query of queries) {
-			expect(loaded.search(query), query).toEqual(direct.search(query));
-		}
+		beforeAll(async () => {
+			records = [...(await ecopagesDocsRecords()), ...(await ecopagesDevRecords())].map((record, number) => ({
+				...record,
+				id: `${number}:${record.id}`,
+			}));
+		});
+
+		it('writes an index that answers every query as the index it was made from', () => {
+			const direct = new MiniSearch({ fields: ['page', 'heading', 'text'], storeFields: ['url'] });
+			direct.addAll(records);
+			const queries = ['websocket', 'sitemap exclude', 'defineGet', 'build pipeline', 'hydration island'];
+			const loaded = MiniSearch.loadJS(
+				expandIndex(compactIndex(direct.toJSON(), ['url']), ['page', 'heading', 'text'], ['url']),
+				{ fields: ['page', 'heading', 'text'], storeFields: ['url'] },
+			);
+
+			for (const query of queries) {
+				expect(loaded.search(query), query).toEqual(direct.search(query));
+			}
+		});
 	});
 });

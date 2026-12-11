@@ -79,7 +79,6 @@ export function DocsSeo({ docs, metadata }: DocsSeoProps): JsxRenderable {
 				<link rel="apple-touch-icon" sizes="180x180" href={docs.urls.href(appleTouchIcon)} />
 			) : null}
 			{manifest ? <link rel="manifest" href={docs.urls.href(manifest)} /> : null}
-			<link rel="robots" href={docs.urls.href('/robots.txt')} />
 			<meta name="description" content={description} />
 			{keywords?.length ? <meta name="keywords" content={keywords.join(',')} /> : null}
 			{url ? <link rel="canonical" href={docs.urls.absolute(url)} /> : null}

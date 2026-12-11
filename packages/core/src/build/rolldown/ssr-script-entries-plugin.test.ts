@@ -114,4 +114,69 @@ describe('createSsrScriptEntriesPlugin', () => {
 
 		expect(reported).toEqual([]);
 	});
+	it('leaves { src, ssr: true } objects outside dependencies.scripts alone, specifiers included', async () => {
+		const { page } = appWithPackage('[]');
+		write(
+			'components/card.ts',
+			[
+				"export const video = { src: 'demo.mp4', ssr: true };",
+				"export const player = { scripts: [{ src: 'demo.mp4', ssr: true }] };",
+				"export const widget = { src: '@acme/ui/elements', ssr: true };",
+				'export const card = { dependencies: { scripts: [] } };',
+				'',
+			].join('\n'),
+		);
+		const reported: string[] = [];
+
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			plugins: [createSsrScriptEntriesPlugin(root, (script) => reported.push(script))],
+		});
+		await bundle.generate({ format: 'esm' });
+		await bundle.close();
+
+		expect(reported).toEqual([]);
+	});
+	it.each([
+		[
+			'a module constant',
+			"const registration = { src: '@acme/ui/elements', ssr: true } as const;\nexport const card = { dependencies: { scripts: [registration] } };\n",
+		],
+		[
+			'a satisfies clause',
+			"export const card = { dependencies: { scripts: [{ src: '@acme/ui/elements', ssr: true }] } satisfies object };\n",
+		],
+	])('emits an ssr: true specifier listed through %s', async (_case, source) => {
+		const { page, elements } = appWithPackage('[]');
+		write('components/card.ts', source);
+		const reported: string[] = [];
+
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			external: [/^@acme\//u],
+			plugins: [createSsrScriptEntriesPlugin(root, (script) => reported.push(script))],
+		});
+		await bundle.generate({ format: 'esm' });
+		await bundle.close();
+
+		expect(reported).toEqual([elements]);
+	});
+
+	it('leaves a computed key named dependencies alone', async () => {
+		const { page } = appWithPackage('[]');
+		write(
+			'components/card.ts',
+			"const dependencies = 'media';\nexport const player = { [dependencies]: { scripts: [{ src: 'demo.mp4', ssr: true }] } };\n",
+		);
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			plugins: [createSsrScriptEntriesPlugin(root)],
+		});
+
+		await expect(bundle.generate({ format: 'esm' })).resolves.toBeDefined();
+		await bundle.close();
+	});
 });

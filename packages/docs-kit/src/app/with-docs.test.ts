@@ -3,10 +3,11 @@ import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
 import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
 import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { path } from '@ecopages/file-system/path';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defineDocs } from '../config/define-docs.ts';
+import { docsFrontmatterSchema } from '../config/frontmatter.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
 import { withDocs } from './index.ts';
 
@@ -52,7 +53,7 @@ describe('withDocs', () => {
 				defaultMetadata: { title: 'Example | Docs', description: 'An example product.', keywords: ['x'] },
 				additionalWatchPaths: ['src/data'],
 			},
-			{ collections: { dev: { contentDir: 'content/dev', schema: base as never } } },
+			{ collections: { dev: { contentDir: 'content/dev', schema: docsFrontmatterSchema } } },
 		);
 
 		expect(config.sitemap).toEqual({
@@ -88,19 +89,50 @@ describe('withDocs', () => {
 		).toThrow('config.processors registers contentProcessorPlugin()');
 	});
 
-	it('fails setup naming the route file a feature that is on needs, and needs none for a feature that is off', async () => {
-		rmSync(path.join(rootDir, 'src/pages/llms.txt.file.ts'));
+	describe('route files', () => {
 		const setUp = (config: EcoPagesUserConfig) => {
 			const check = config.processors!.find((processor) => processor.name === '@ecopages/docs-kit')!;
 			check.setContext({ rootDir, absolutePaths: { pagesDir: path.join(rootDir, 'src/pages') } } as never);
 			return check.setup();
 		};
 
-		await expect(setUp(withDocs(defineDocs(base), { rootDir }))).rejects.toThrow(
-			`${path.join(rootDir, 'src/pages/llms.txt.file.ts')} is missing`,
+		it.each([
+			{ file: 'llms.txt.file', feature: 'llmsTxt' },
+			{ file: 'search-index.json.file', feature: 'search' },
+			{ file: 'docs/[...slug].md.file', feature: 'markdownTwin' },
+		])(
+			'fails setup naming $file.ts when $feature is on and needs none when it is off',
+			async ({ file, feature }) => {
+				rmSync(path.join(rootDir, `src/pages/${file}.ts`));
+
+				await expect(setUp(withDocs(defineDocs(base), { rootDir }))).rejects.toThrow(
+					`${path.join(rootDir, `src/pages/${file}.ts`)} is missing`,
+				);
+				await expect(
+					setUp(withDocs(defineDocs({ ...base, features: { [feature]: false } }), { rootDir })),
+				).resolves.toBeUndefined();
+			},
 		);
-		await expect(
-			setUp(withDocs(defineDocs({ ...base, features: { llmsTxt: false } }), { rootDir })),
-		).resolves.toBeUndefined();
+
+		it('accepts a route file with a .js extension', async () => {
+			renameSync(
+				path.join(rootDir, 'src/pages/llms.txt.file.ts'),
+				path.join(rootDir, 'src/pages/llms.txt.file.js'),
+			);
+
+			await expect(setUp(withDocs(defineDocs(base), { rootDir }))).resolves.toBeUndefined();
+		});
+	});
+
+	it('fails when an extra collection reuses the name of the docs collection', () => {
+		const docs = defineDocs(base);
+
+		expect(() =>
+			withDocs(
+				docs,
+				{ rootDir },
+				{ collections: { docs: { contentDir: 'content/other', schema: docsFrontmatterSchema } } },
+			),
+		).toThrow('options.collections has a collection named "docs"');
 	});
 });

@@ -16,15 +16,28 @@ const MDX_NODE_TYPES: Options['passThrough'] = [
 ];
 
 /**
- * Whether a paragraph holds only JSX elements and expressions, with at most whitespace between them, as in
+ * The text the MDX compiler counts as blank between JSX when it decides a paragraph holds only JSX: HTML whitespace
+ * and the vertical tab, as `collapse-white-space`'s `html` style matches.
+ */
+const BLANK_BETWEEN_JSX = /[\t\n\v\f\r ]/g;
+
+/** The blank text the MDX compiler drops when it unwraps such a paragraph; any other blank text stays, as a text node. */
+const DROPPED_BETWEEN_JSX = /^[\t\r\n ]+$/;
+
+/**
+ * Whether a paragraph holds only JSX elements and expressions, with at most blank text between them, as in
  * `<Note>Read this.</Note>` alone on a line.
+ *
+ * @remarks
+ * Blank as the compiler means it ({@link BLANK_BETWEEN_JSX}), not as `String.prototype.trim()` does: a non-breaking
+ * space between two expressions is content, so the compiler keeps that paragraph, and so must this.
  */
 function isJsxOnlyParagraph(node: MdastContent): node is Paragraph {
 	if (node.type !== 'paragraph') return false;
 	let jsx = false;
 	for (const child of node.children) {
 		if (child.type === 'mdxJsxTextElement' || child.type === 'mdxTextExpression') jsx = true;
-		else if (child.type !== 'text' || child.value.trim() !== '') return false;
+		else if (child.type !== 'text' || child.value.replace(BLANK_BETWEEN_JSX, '') !== '') return false;
 	}
 	return jsx;
 }
@@ -46,6 +59,7 @@ function unravelJsxParagraphs(node: MdastNodes): void {
 				if (inner.type === 'mdxJsxTextElement')
 					children.push({ ...inner, type: 'mdxJsxFlowElement' } as MdastContent);
 				else if (inner.type === 'mdxTextExpression') children.push({ ...inner, type: 'mdxFlowExpression' });
+				else if (inner.type !== 'text' || !DROPPED_BETWEEN_JSX.test(inner.value)) children.push(inner);
 			}
 		} else {
 			children.push(child);

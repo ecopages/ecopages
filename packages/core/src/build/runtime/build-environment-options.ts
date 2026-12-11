@@ -20,9 +20,10 @@ export function resolveTranspileOptions(environment: BuildEnvironment): BuildTra
  * CommonJS packages such as React pick their development or production build from `process.env.NODE_ENV`. Defining it
  * for every browser build gives the app-wide build, route builds and the development vendor graph the same choice;
  * Rolldown would otherwise choose by `minify`. The Base Path constant is what `getBasePath()` reads, so a component
- * renders the same URL on the server and after hydration. The `baseUrl` constant, which `getBaseUrl()` reads, is the
+ * renders the same path on the server and after hydration. The `baseUrl` constant, which `getBaseUrl()` reads, is the
  * page's own origin instead of the recorded `baseUrl`: a start can serve the same bundles on another origin
- * (`ECOPAGES_BASE_URL`), and `ecopages dev` learns its origin only once it binds.
+ * (`ECOPAGES_BASE_URL`), and `ecopages dev` learns its origin only once it binds. Absolute URLs built from it can
+ * therefore differ between the server render and the browser.
  */
 function createBrowserEnvironmentDefines(appConfig: EcoPagesAppConfig): Record<string, string> {
 	const nodeEnvironment = JSON.stringify(getNodeEnvironment() ?? 'development');

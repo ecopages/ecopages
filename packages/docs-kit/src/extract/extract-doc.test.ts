@@ -253,4 +253,10 @@ Aside text.
 			{ id: 'included', heading: 'Included' },
 		]);
 	});
+	it('parses the frontmatter when the remark plugins leave it out', async () => {
+		const doc = await extractDoc({ entry, source: page, components: codeTabs });
+
+		expect(doc.markdown).not.toContain('title: Install');
+		expect(doc.sections.map((section) => section.id)).not.toContainEqual(expect.stringContaining('title'));
+	});
 });

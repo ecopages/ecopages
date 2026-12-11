@@ -26,6 +26,24 @@ describe('parseMdxAst', () => {
 		expect(tree.children.map((node) => node.type)).toEqual(['mdxjsEsm', 'heading', 'mdxJsxFlowElement', 'heading']);
 		expect(seen).toEqual(['first:/docs/intro.mdx', 'second']);
 	});
+
+	test('keeps a paragraph whose expressions a non-breaking space separates, as the MDX compiler does', async () => {
+		const tree = await parseMdxAst("{'Hello'}&nbsp;{'world'}\n\n{'alone'} {'together'}\n");
+
+		expect(tree.children.map((node) => node.type)).toEqual(['paragraph', 'mdxFlowExpression', 'mdxFlowExpression']);
+	});
+
+	test('unwraps across a form feed or a vertical tab and keeps the form feed, as the MDX compiler does', async () => {
+		const formFeed = await parseMdxAst("{'Hello'}&#12;{'world'}\n");
+		const verticalTab = await parseMdxAst("{'Hello'}\v{'world'}\n");
+
+		expect(formFeed.children.map((node) => node.type)).toEqual(['mdxFlowExpression', 'text', 'mdxFlowExpression']);
+		expect(verticalTab.children.map((node) => node.type)).toEqual([
+			'mdxFlowExpression',
+			'text',
+			'mdxFlowExpression',
+		]);
+	});
 });
 
 describe('mdxAstToHast', () => {

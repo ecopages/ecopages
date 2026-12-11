@@ -1,14 +1,22 @@
 import { path } from '@ecopages/file-system/path';
 
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/u;
+
 /**
  * Whether a `dependencies.scripts` `src` names a package entry instead of a file beside its declaration.
  *
  * @remarks
- * A path relative to the declaring file starts with `./` or `../`, and an absolute one with `/`. Anything else is a
+ * A path relative to the declaring file starts with `./` or `../`, and an absolute one with `/` or a drive letter, on every host. Anything else is a
  * package specifier such as `@acme/ui/elements`, so `'x.script.ts'` is the package `x.script.ts`, not a sibling file.
  */
 export function isScriptPackageSpecifier(src: string): boolean {
-	return !src.startsWith('./') && !src.startsWith('../') && !path.isAbsolute(src) && !src.includes('://');
+	return (
+		!src.startsWith('./') &&
+		!src.startsWith('../') &&
+		!path.isAbsolute(src) &&
+		!WINDOWS_DRIVE_PATH.test(src) &&
+		!src.includes('://')
+	);
 }
 
 /**

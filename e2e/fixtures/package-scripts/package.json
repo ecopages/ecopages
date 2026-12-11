@@ -10,6 +10,10 @@
 		"./probe": {
 			"types": "./src/package-probe.tsx",
 			"default": "./src/package-probe.tsx"
+		},
+		"./dynamic-probe": {
+			"types": "./src/dynamic-probe.tsx",
+			"default": "./src/dynamic-probe.tsx"
 		}
 	},
 	"peerDependencies": {

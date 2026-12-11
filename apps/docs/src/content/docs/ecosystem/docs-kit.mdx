@@ -14,7 +14,7 @@ order: 11
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-`@ecopages/ecopages-jsx` is a peer dependency, which `withDocs()` registers. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.5 or later), `@ecopages/jsx` and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, the config and the MDX preset do not.
+`@ecopages/ecopages-jsx`, which `withDocs()` registers, and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.5 or later) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
 
 ## Define the site
 
@@ -82,7 +82,7 @@ Every feature is on unless set to `false`, except `mermaid`. A feature that is o
 
 ## Html, scripts and styles
 
-The Html shell renders `DocsHtml`, which writes the head from the Page's metadata (title, favicons, description, canonical and Markdown alternate links, Open Graph and Twitter tags, breadcrumb JSON-LD) and the body. It declares the colour-scheme boot script and two script files of one line each:
+The Html shell renders `DocsHtml`, which writes the head from the Page's metadata (title, favicons, description, canonical and Markdown alternate links, Open Graph and Twitter tags, breadcrumb JSON-LD) and the body. It declares the colour-scheme boot script and names two Browser Scripts by package specifier:
 
 ```tsx
 // src/includes/html.tsx
@@ -266,7 +266,7 @@ A production start loads every module app code imports, so the kit splits its en
 | `@ecopages/docs-kit/search/minisearch`  | `miniSearchProvider`, which writes and loads the index. Safe for Pages and the server. |
 | `@ecopages/docs-kit/search/docs-search` | `<docs-search>`, for a Browser Script without SSR; `/client` imports it. |
 | `@ecopages/docs-kit/mdx`                | `docsMdx()` and the remark and rehype plugins of the preset. Build only. |
-| `@ecopages/docs-kit/files`              | `llmsTxtFile()`, `markdownTwinFile()` and `searchIndexFile()`. Generated Files only. |
+| `@ecopages/docs-kit/files`              | `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()`. Generated Files only. |
 | `@ecopages/docs-kit/extract`            | `extractDoc()`. Build only. |
 | `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`. |
 | `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for your stylesheet; each one is also importable alone. |

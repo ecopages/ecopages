@@ -47,8 +47,8 @@ This app is documentation, not a hosted API. Agents should follow a progressive 
 
 1. **`/llms.txt`** — index only (when-to-use, CLI, section links). It is not a dump of every page body.
 2. **`/docs/<section>/<slug>.md`** — one page as Markdown, without imports or components. HTML docs pages advertise that URL as `rel="alternate" type="text/markdown"`.
-3. **`/skill.txt`** then **`/skill/SKILL.md`** — task-oriented build guide. Read one reference module, not the whole pack.
+3. **`/.well-known/agent-skills/index.json`** then **`/.well-known/agent-skills/building-with-ecopages/SKILL.md`** — task-oriented build guide. Read one reference module, not the whole pack.
 
 Route files under `src/pages` serve these outputs in development and emit them during `ecopages build`. Each Markdown URL is the HTML page pathname plus `.md`. Set `llms: false` to omit the Markdown output, alternate link and index entry. Absolute index links and `baseUrl` use the same `ECOPAGES_BASE_URL` setting.
 
-`/search-index.json` is the docs header search's index, over the docs only. `/dev/search-index.json` is the developer area's, written by `collectionSearchIndexFile()` and loaded by the `/dev` layout through `docsLayout()`'s `searchIndex`. `sitemap.xml` is written during `ecopages build` (`extraUrls`: `/llms.txt`, `/skill.txt`). `ecopages dev` does not generate or serve it.
+`/search-index.json` is the docs header search's index, over the docs only. `/dev/search-index.json` is the developer area's, written by `collectionSearchIndexFile()` and loaded by the `/dev` layout through `docsLayout()`'s `searchIndex`. `sitemap.xml` is written during `ecopages build` (`extraUrls`: the kit's `/llms.txt`). `ecopages dev` does not generate or serve it.

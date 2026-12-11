@@ -163,7 +163,7 @@ An optional `sitemap.xml` written during static export when enabled in app confi
 _Avoid_: URL list, crawl map
 
 **Docs kit**:
-`@ecopages/docs-kit`: a documentation site described once through `defineDocs()`, its content collection, sections and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid), wired into the build by `docsMdx()` and the `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()` Generated Files. A feature left off contributes no plugin, URL or script.
+`@ecopages/docs-kit`: a documentation site described once through `defineDocs()`, its content collection, sections and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid, the not-found twin `/404.md`, agent skills), wired into the build by `docsMdx()` and the `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()`, `collectionSearchIndexFile()`, `notFoundTwinFile()`, `agentSkillsIndexFile()` and `agentSkillFiles()` Generated Files. A section's `index.mdx` is its landing page, at `/docs/<section>`. A feature left off contributes no plugin, URL or script.
 _Avoid_: Docs theme, docs framework
 
 **Markdown twin**:

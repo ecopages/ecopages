@@ -99,7 +99,7 @@ Plugins are build tooling, so they go to `withDocs()`, not to `defineDocs()`: `w
 
 ### Features
 
-Every feature is on unless set to `false`, except `mermaid` and `agentSkills`, which are off until set. A feature that is off adds no plugin, no sitemap URL and no twin URL, and needs no route file. [Agent readiness](/docs/ecosystem/agent-readiness) explains what the agent-facing ones emit and how to serve them from a static host.
+Every feature is on unless set to `false`, except `mermaid` and `agentSkills`, which are off until set. A feature that is off adds no plugin, no sitemap URL and no twin URL, and needs no route file. [Agent readiness](/docs/ecosystem/agent-readiness) explains what the agent-facing ones emit and what a static host exposes.
 
 | Feature          | Adds |
 | :--------------- | :--- |
@@ -108,7 +108,7 @@ Every feature is on unless set to `false`, except `mermaid` and `agentSkills`, w
 | `search`         | The search palette in the header and the index it reads. `groupBy: 'section'` groups results by sidebar section; `recentStorageKey` names the storage key of recent results. |
 | `headingAnchors` | A link icon after each section heading, shown on hover and keyboard focus and always on touch screens. A click copies the heading's URL and puts its hash in the address bar. |
 | `mermaid`        | Off unless `true`. Renders ` ```mermaid ` fences to SVG at build. |
-| `notFoundTwin`   | `/404.md`, which `ecopages dev` and `start` send, with status 404, to a request for a missing page that prefers `text/markdown`. It links the docs index, `/llms.txt` and the sitemap. |
+| `notFoundTwin`   | `/404.md`, which `ecopages dev` and `start` send, with status 404, to a request for a missing page that prefers `text/markdown`. It links the first docs page, `/llms.txt` when `llmsTxt` is on, the sitemap when the app writes one, and the home page. |
 | `agentSkills`    | Off unless set. `{ skills: ['skills/my-skill'] }` serves each skill folder's Markdown under `/.well-known/agent-skills/<name>/` and writes the discovery index `/.well-known/agent-skills/index.json`. |
 
 ## Html, scripts and styles

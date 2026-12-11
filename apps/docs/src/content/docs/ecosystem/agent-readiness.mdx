@@ -13,15 +13,13 @@ A site built on the [docs kit](/docs/ecosystem/docs-kit) is readable by AI agent
 | Output | Why | Turn it off |
 | :----- | :-- | :---------- |
 | A Markdown twin of each page, `/docs/<section>/<slug>.md`, or `/docs/<section>.md` for a section's landing page, advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
-| Markdown content negotiation, with `ecopages start`: a page requested with `Accept: text/markdown` answers with its twin, and every response carries `Vary: Accept` | An agent that asks for Markdown at the page's own URL gets it, and a cache never mixes the two. | Turn off `markdownTwin` |
+| Markdown content negotiation, with `ecopages start`: a page requested with `Accept: text/markdown` answers with its twin, and every response for a page that has a twin carries `Vary: Accept`, as does every 404 when `/404.md` exists | An agent that asks for Markdown at the page's own URL gets it, and a cache never mixes the two. | Turn off `markdownTwin` |
 | `/llms.txt`, listing every page in sidebar order, a section's landing page first and a page's badge label after its title | One index an agent can read first. | `features.llmsTxt: false` |
 | `/404.md`, the not-found page's twin, served with status 404 to a request that prefers Markdown | A missing page still points to the docs index, `/llms.txt` and the sitemap, instead of returning an HTML page an agent cannot use. | `features.notFoundTwin: false`, and delete `src/pages/404.md.file.ts` |
 | Links from the HTML not-found page to the docs index, `/llms.txt` and, when the app writes one, `/sitemap.xml` | An agent that reads the HTML can recover the same way. | Always on |
 | A sitemap with every docs page and `/llms.txt` | Crawlers find every URL. | `sitemap: { enabled: false }` in `withDocs()`'s config |
 | Canonical URL, description, Open Graph and Twitter tags, and `BreadcrumbList` JSON-LD on every docs page | Agents and crawlers identify the page, its title and its place in the docs. | Always on |
 | `<meta name="is-agentic-site-type" content="content">` | Tells an agent-readiness scanner such as [is-agentic.com](https://is-agentic.com) what kind of site this is, so it applies the checks of a content site. | `site.agenticSiteType: false`, or another type: `'business'`, `'app'` or `'store'` |
-
-With `ecopages dev` and `ecopages start`, the server also answers `Accept: text/markdown` at a page URL; deployed as static files it does not, and agents find the Markdown through links ([Markdown from static files](#markdown-from-static-files)).
 
 The not-found twin is on by default, and it needs a route file. While `features.notFoundTwin` is on and this file is missing, `ecopages build` and `ecopages dev` fail, naming it:
 
@@ -92,7 +90,7 @@ The build fails, naming the file, on a folder without `SKILL.md`, an invalid `na
 
 ## Markdown with `ecopages start`
 
-An agent that wants Markdown can request a page's own URL with `Accept: text/markdown`. When Ecopages serves the site, with `ecopages start` (or `ecopages dev`), the server answers it with the page's twin, a missing page with `/404.md` at status `404`, and adds `Vary: Accept` to every page response so a cache never mixes the two:
+An agent that wants Markdown can request a page's own URL with `Accept: text/markdown`. When Ecopages serves the site, with `ecopages start` (or `ecopages dev`), the server answers it with the page's twin, a missing page with `/404.md` at status `404`, and adds `Vary: Accept` to every response for a page that has a twin, and to every 404 when `/404.md` exists, so a cache never mixes the two:
 
 ```bash
 curl -s -o /dev/null -D - -H 'Accept: text/markdown' https://docs.example.com/docs/getting-started/introduction

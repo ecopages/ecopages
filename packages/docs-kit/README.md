@@ -125,7 +125,7 @@ Start-safe entries load no build tooling, so Pages and a production start may im
 | `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                                                                                      |
 | `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for the site's stylesheet.                                                                                                                                                                |
 
-The [Docs kit guide](https://ecopages.app/docs/ecosystem/docs-kit) covers the options, the features, search, Extraction and the layouts' slots; [Agent readiness](https://ecopages.app/docs/ecosystem/agent-readiness) covers what agents get and the config of each static host.
+The [Docs kit guide](https://ecopages.app/docs/ecosystem/docs-kit) covers the options, the features, search, Extraction and the layouts' slots; [Agent readiness](https://ecopages.app/docs/ecosystem/agent-readiness) covers what agents get and how agents find Markdown on a static host.
 
 ## License
 

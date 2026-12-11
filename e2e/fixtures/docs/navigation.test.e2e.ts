@@ -138,4 +138,23 @@ test.describe('Docs sidebar navigation', () => {
 		const markerAfter = await sidebar.evaluate((el) => (el as HTMLElement & { docsMarker?: string }).docsMarker);
 		expect(markerAfter).toBe('kept');
 	});
+	test('keeps one analytics script, loaded once, across client-side navigation', async ({ page }) => {
+		const ANALYTICS = 'script[src="https://analytics.andeeplus.com/script.js"]';
+		let analyticsLoads = 0;
+		await page.route('https://analytics.andeeplus.com/**', (route) => {
+			analyticsLoads++;
+			return route.fulfill({ contentType: 'text/javascript', body: '' });
+		});
+		await gotoAndWait(page, '/docs/getting-started/introduction');
+		await expect(page.locator(ANALYTICS)).toHaveCount(1);
+		await expect(page.locator(ANALYTICS)).toHaveAttribute('data-domains', 'ecopages.app');
+
+		for (const href of ['/docs/getting-started/configuration', '/docs/getting-started/introduction']) {
+			await page.click(navLink(href));
+			await page.waitForURL(`**${href}`);
+			await waitForPageReady(page, href);
+			await expect(page.locator(ANALYTICS)).toHaveCount(1);
+		}
+		expect(analyticsLoads).toBe(1);
+	});
 });

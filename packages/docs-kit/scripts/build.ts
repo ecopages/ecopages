@@ -16,7 +16,7 @@ import ts from 'typescript';
 const packageDir = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '..');
 const sourceDir = path.join(packageDir, 'src');
 const outputDir = path.join(packageDir, 'lib');
-const compiledFolders = ['layouts', 'code-tabs', 'elements'];
+const compiledFolders = ['layouts', 'code-tabs', 'elements', 'client', 'page'];
 
 function readCompilerOptions(): ts.CompilerOptions {
 	const configPath = path.join(packageDir, 'tsconfig.json');

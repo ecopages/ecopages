@@ -111,9 +111,8 @@ function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRendera
  * previous and next links and the table of contents.
  *
  * @remarks
- * A site wraps it in a Layout of its own that passes `docs`, the `nav` and the current page's Site Path, and fills
- * the slots. The site's Browser Script registers the elements it renders by importing
- * `@ecopages/docs-kit/elements/docs-layout`.
+ * `docsLayout()` renders it with the site's `docs`, nav and slots; a site that needs its own Layout renders it the
+ * same way. `@ecopages/docs-kit/elements` registers the elements it renders.
  */
 export function DocsLayout({
 	docs,

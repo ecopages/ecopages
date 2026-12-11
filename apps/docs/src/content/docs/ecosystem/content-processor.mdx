@@ -103,11 +103,13 @@ development: `'all'` schedules every collection route and can compete with the P
 
 ### Docs app wiring
 
-- **Frontmatter schema and section config** — `src/content/docs.ts`
-- **Sidebar navigation** — `src/lib/content-nav.ts` joins section config with processor `entries`
-- **Catch-all route** — `src/pages/docs/[...slug]/index.tsx` resolves entries and renders MDX
+This site registers its collections through [`withDocs()`](/docs/ecosystem/docs-kit), which owns the processor's options:
+
+- **Frontmatter schema and sections** — the kit's frontmatter schema, and `sections` in `src/docs.config.ts`
+- **Sidebar navigation** — `docs.nav(entries)` groups the processor's `entries` by section
+- **Catch-all route** — `src/pages/docs/[...slug]/index.tsx` passes the collection's modules to `docsPage()`, which resolves entries and renders MDX
 - **MDX component dependencies** — each document imports the components it renders
-- **Layout chrome** — `src/layouts/docs-layout/`
+- **A second collection** — the `dev` collection in `eco.config.ts`, with its own nav from `buildDocsNav()` in `src/lib/dev-nav.ts`
 
 Example frontmatter:
 

@@ -3,11 +3,12 @@ import { renderToString } from '@ecopages/jsx/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '@ecopages/docs-kit/config';
-import { BaseLayout, DocsLayout } from '@ecopages/docs-kit/layouts';
+import { BaseLayout, DocsLayout, docsBaseLayout, docsLayout } from '@ecopages/docs-kit/layouts';
 
 const docs = defineDocs({
 	site: {
 		title: 'Example',
+		description: 'An example product.',
 		nav: [{ label: 'Docs', href: '/docs/guides/intro' }],
 		social: [{ label: 'GitHub', href: 'https://github.com/example/example', icon: 'github' }],
 	},
@@ -90,5 +91,52 @@ describe('the social links and the colour-scheme toggle', () => {
 
 		expect(html).toContain('docs-site-header__actions');
 		expect(html).not.toContain('docs-layout__drawer-actions');
+	});
+});
+
+describe('docsLayout', () => {
+	const layout = docsLayout(docs, {
+		nav,
+		home: { label: 'Home', href: '/' },
+		slots: { afterBrand: () => 'v9.9.9' },
+	});
+
+	it('renders the same page from props that went through JSON, as a layout entry sends them', async () => {
+		const props = { currentPath: '/docs/guides/setup', markdownTwin: '/docs/guides/setup.md' };
+		const roundTripped = JSON.parse(JSON.stringify(props)) as typeof props;
+
+		expect(await renderToString(layout({ ...roundTripped, children: 'Body' }))).toBe(
+			await renderToString(layout({ ...props, children: 'Body' })),
+		);
+	});
+
+	it('adds the home crumb, the slots, the search palette and Copy for LLM for a page with a twin', async () => {
+		const html = await renderToString(
+			layout({ currentPath: '/docs/guides/setup', markdownTwin: '/docs/guides/setup.md', children: 'Body' }),
+		);
+
+		expect(breadcrumb(html)).toContain('Home');
+		expect(html).toContain('v9.9.9');
+		expect(html).toContain('<docs-search');
+		expect(html).toContain('<docs-copy-for-llm');
+	});
+
+	it('renders no Copy for LLM for a page without a twin', async () => {
+		const html = await renderToString(layout({ currentPath: '/docs/guides/setup', children: 'Body' }));
+
+		expect(html).not.toContain('<docs-copy-for-llm');
+	});
+});
+
+describe('docsBaseLayout', () => {
+	it('renders no search palette while search is off', async () => {
+		const noSearch = defineDocs({
+			site: { title: 'Example', description: 'D' },
+			sections: {},
+			features: { search: false },
+		});
+
+		expect(await renderToString(docsBaseLayout(noSearch)({ children: 'Body' }))).not.toContain('<docs-search');
+		expect(await renderToString(docsBaseLayout(docs)({ children: 'Body' }))).toContain('<docs-search');
 	});
 });

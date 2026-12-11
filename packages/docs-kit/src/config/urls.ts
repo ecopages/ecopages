@@ -41,9 +41,10 @@ export type DocsUrls = {
 	 */
 	href(target: string): string;
 	/**
-	 * The absolute URL of a Site Path: the app's `baseUrl`, its `basePath`, then `path`.
+	 * The absolute URL of a Site Path: the app's `baseUrl`, its `basePath`, then `path`. An absolute `http(s)` URL is
+	 * returned unchanged.
 	 *
-	 * @throws {TypeError} When `path` does not start with exactly one `/`.
+	 * @throws {TypeError} When `path` is neither a Site Path nor an absolute `http(s)` URL.
 	 */
 	absolute(path: string): string;
 };
@@ -56,6 +57,6 @@ export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 		llmsTxt: () => '/llms.txt',
 		searchIndex: () => withBasePath('/search-index.json'),
 		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),
-		absolute: (path) => toAbsoluteUrl(path),
+		absolute: (path) => (/^https?:\/\//u.test(path) ? path : toAbsoluteUrl(path)),
 	};
 }

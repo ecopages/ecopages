@@ -2,24 +2,23 @@ import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
-import { docsNav } from '@/content-nav';
 import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+import { docsBaseLayout } from '@ecopages/docs-kit/layouts';
+import { entries } from 'ecopages:content/docs';
 import { docs } from '@/docs.config';
-import { BaseLayout } from '@/layouts/base-layout';
 import { HOME_CODE_TABS } from '@/lib/docs/home-code';
-import { SITE_DESCRIPTION, SITE_NAME } from '@/site';
 import './index.css';
 
-const docsIndexPath = docsNav.sections[0]?.items[0]?.href ?? '/docs/getting-started/introduction';
-const writingPath =
-	docsNav.sections.flatMap((section) => section.items).find((page) => page.slug === 'writing')?.href ??
-	'/docs/guides/writing';
+const docsNav = docs.nav(entries);
+const pages = docsNav.sections.flatMap((section) => section.items);
+const docsIndexPath = pages[0]?.href ?? '/docs/getting-started/introduction';
+const writingPath = pages.find((page) => page.href.endsWith('/writing'))?.href ?? '/docs/guides/writing';
 
 export default eco.page<{}, JsxRenderable>({
-	layout: BaseLayout,
+	layout: docsBaseLayout(docs),
 	metadata: () => ({
-		title: SITE_NAME,
-		description: SITE_DESCRIPTION,
+		title: docs.site.title,
+		description: docs.site.description,
 		url: '/',
 	}),
 	render: () => (
@@ -63,12 +62,12 @@ export default eco.page<{}, JsxRenderable>({
 						Add MDX under <code>src/content/docs/&lt;section&gt;/&lt;slug&gt;.mdx</code>.
 					</li>
 					<li>
-						Add a section to <code>DOCS_SECTION_ORDER</code> and <code>DOCS_SECTION_CONFIG</code> in{' '}
-						<code>src/content/docs.ts</code>.
+						Add a section to <code>sections</code> in <code>src/docs.config.ts</code>; its key order is the
+						sidebar order.
 					</li>
 					<li>
-						Set the title, logo and header links, and turn features on or off, in{' '}
-						<code>src/docs.config.ts</code>, the one docs config the build, the layouts and the Pages share.
+						Set the title, logo and header links, and turn features on or off, in the same file, the one
+						docs config the build, the Html and the Pages share.
 					</li>
 				</ol>
 				<div class="home-cards">

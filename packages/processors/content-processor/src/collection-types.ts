@@ -25,7 +25,8 @@ export type ContentCollectionDefinition<TFrontmatter extends Record<string, unkn
 	/**
 	 * Frontmatter type for generated `ecopages:content/<collection>` modules.
 	 * The processor wraps it with {@link ContentEntry} (`slug` and `segments` come from the library).
-	 * Format: `./path/to/schema-file#ExportedTypeName`
+	 * Format: `./path/to/schema-file#ExportedTypeName`, relative to the app root, or a package specifier such as
+	 * `@ecopages/docs-kit/config#DocsFrontmatter`.
 	 */
 	entryType?: string;
 	/**

@@ -83,15 +83,15 @@ export default defineConfig({
 
 ### Collection options
 
-| Option        | Required | Description                                                                                                                                                                                    |
-| :------------ | :------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contentDir`  |   yes    | Directory relative to app `srcDir`, e.g. `content/docs`.                                                                                                                                       |
-| `schema`      |   yes    | Standard Schema validator for frontmatter.                                                                                                                                                     |
-| `entryType`   |    no    | Frontmatter type for generated virtual-module types. Format: `./path/to/schema#TypeName`. The processor wraps it as `ContentEntry<YourFrontmatter>`.                                           |
-| `orderBy`     |    no    | Comparator function for manifest sort. Default: {@link compareEntriesBySlug}. Use {@link compareEntriesByField} for frontmatter fields.                                                        |
-| `extensions`  |    no    | File extensions to scan. Default: `['.mdx']`. Multi-dot extensions (`.radiant.mdx`, `.react.mdx`) are matched longest-first; declaration order does not matter.                                |
-| `routePrefix` |    no    | Public URL prefix for entries, e.g. `/docs`. Used with `devPrewarm`.                                                                                                                           |
-| `devPrewarm`  |    no    | Dev prewarm: `'first'`, `'all'`, `{ slugs }`, or `{ limit }`. Core SSR-prewarms after the HMR-ready pipeline exists; prewarm schedules renders only and does not control HTML cache admission. |
+| Option        | Required | Description                                                                                                                                                                                                                        |
+| :------------ | :------: | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contentDir`  |   yes    | Directory relative to app `srcDir`, e.g. `content/docs`.                                                                                                                                                                           |
+| `schema`      |   yes    | Standard Schema validator for frontmatter.                                                                                                                                                                                         |
+| `entryType`   |    no    | Frontmatter type for generated virtual-module types. Format: `./path/to/schema#TypeName`, relative to the app root, or `package/subpath#TypeName`, imported as written. The processor wraps it as `ContentEntry<YourFrontmatter>`. |
+| `orderBy`     |    no    | Comparator function for manifest sort. Default: {@link compareEntriesBySlug}. Use {@link compareEntriesByField} for frontmatter fields.                                                                                            |
+| `extensions`  |    no    | File extensions to scan. Default: `['.mdx']`. Multi-dot extensions (`.radiant.mdx`, `.react.mdx`) are matched longest-first; declaration order does not matter.                                                                    |
+| `routePrefix` |    no    | Public URL prefix for entries, e.g. `/docs`. Used with `devPrewarm`.                                                                                                                                                               |
+| `devPrewarm`  |    no    | Dev prewarm: `'first'`, `'all'`, `{ slugs }`, or `{ limit }`. Core SSR-prewarms after the HMR-ready pipeline exists; prewarm schedules renders only and does not control HTML cache admission.                                     |
 
 Collection keys must be kebab-case (`docs`, `api-reference`). Each key becomes `ecopages:content/<key>`.
 
@@ -275,7 +275,7 @@ export const docsNav = entries.map((entry) => ({
 }));
 ```
 
-Group or sort in your app — for example by a `group` frontmatter field and an `order` number. See `apps/docs` (`src/lib/content-nav.ts`) and `templates/docs-starter` (`src/content-nav.ts`) for full layouts with sections and sidebars.
+Group or sort in your app — for example by a `group` frontmatter field and an `order` number. `@ecopages/docs-kit` builds a docs sidebar this way: see `buildDocsNav()` and `apps/docs/src/lib/dev-nav.ts`.
 
 ## Build scripts
 

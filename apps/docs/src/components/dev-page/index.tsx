@@ -1,4 +1,4 @@
-import { ECOPAGES_GITHUB } from '@/site';
+import { ECOPAGES_GITHUB } from '@/docs.config';
 
 /** Lists the `sources:` of a developer page, each linked to the `next` branch on GitHub. */
 export const DevSources = ({ sources }: { sources: string[] }) => (

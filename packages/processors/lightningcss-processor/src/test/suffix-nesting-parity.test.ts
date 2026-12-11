@@ -14,7 +14,6 @@ const DOCS_FILES = [
 	'styles/components/button.css',
 	'components/error-diagnostics/error-diagnostics.css',
 	'components/api-field/api-field.css',
-	'pages/404.css',
 	'pages/500.css',
 ];
 

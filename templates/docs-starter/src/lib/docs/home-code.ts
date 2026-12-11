@@ -19,23 +19,16 @@ export const HOME_CODE_TABS: HomeCodeTab[] = [
 // ...
 export const docs = defineDocs({
 	site: {
-		title: SITE_NAME,
+		title: 'Docs starter',
 		// ...
 	},
-	collection: {
-		name: 'docs',
-		contentDir: 'content/docs',
-		schema: docsFrontmatterSchema,
-		// ...
+	sections: {
+		'getting-started': { title: 'Getting Started', icon: gettingStartedIcon },
+		guides: { title: 'Guides', icon: guidesIcon },
 	},
-	sections: DOCS_SECTION_CONFIG,
 	features: {
-		markdownTwin: true,
-		llmsTxt: {
-			title: SITE_NAME,
-			summary: SITE_DESCRIPTION,
-			preambleFile: 'content/llms-preamble.md',
-		},
+		llmsTxt: { preambleFile: 'content/llms-preamble.md' },
+		// ...
 	},
 });`,
 	},
@@ -43,36 +36,28 @@ export const docs = defineDocs({
 		id: 'eco-config',
 		label: 'eco.config.ts',
 		file: 'eco.config.ts',
-		code: `import { docsMdx } from '@ecopages/docs-kit/mdx';
+		code: `import { withDocs } from '@ecopages/docs-kit/app';
 // ...
 import { docs } from './src/docs.config';
 // ...
-export default defineConfig({
-	sitemap: {
-		enabled: true,
-		extraUrls: docs.sitemap.extraUrls,
-		// ...
-	},
-	// ...
-		ecopagesJsxPlugin({
-			extensions: ['.tsx'],
-			mdx: docsMdx(docs),
-		}),
-	// ...
-		contentProcessorPlugin({
-			options: { collections: docs.collections },
-		}),
-	// ...
-});`,
+export default defineConfig(
+	withDocs(docs, {
+		processors: [
+			// ...
+		],
+	}),
+);`,
 	},
 	{
-		id: 'llms-txt',
-		label: 'llms.txt.file.ts',
-		file: 'src/pages/llms.txt.file.ts',
-		code: `import { llmsTxtFile } from '@ecopages/docs-kit/files';
-import { entries } from 'ecopages:content/docs';
+		id: 'docs-page',
+		label: '[...slug]/index.tsx',
+		file: 'src/pages/docs/[...slug]/index.tsx',
+		code: `import { eco } from '@ecopages/core';
+import { docsPage } from '@ecopages/docs-kit/page';
+import * as content from 'ecopages:content/docs';
+import * as server from 'ecopages:content/docs/server';
 import { docs } from '@/docs.config';
 
-export default llmsTxtFile(docs, entries);`,
+export default eco.page(docsPage(docs, content, server));`,
 	},
 ];

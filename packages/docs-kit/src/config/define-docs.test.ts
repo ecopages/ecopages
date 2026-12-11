@@ -1,55 +1,130 @@
-import { describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineDocs } from './define-docs.ts';
+import { docsFrontmatterSchema } from './frontmatter.ts';
 import type { DefineDocsOptions } from './options.ts';
 
 const base = {
-	site: { title: 'Example' },
-	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
+	site: { title: 'Example', description: 'An example product.' },
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;
 
+const allOff = { markdownTwin: false, llmsTxt: false, search: false, headingAnchors: false } as const;
+
+function entry(slug: string, title: string, order?: number) {
+	return { slug, segments: slug.split('/'), title, order };
+}
+
 describe('defineDocs', () => {
-	it('with every feature off, adds no sitemap URL and gives pages no Markdown twin', () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it('turns on every feature but mermaid by default, with llms.txt titled and summarized by the site', () => {
 		const docs = defineDocs(base);
 
+		expect(docs.features).toEqual({
+			mermaid: false,
+			markdownTwin: true,
+			llmsTxt: { title: 'Example', summary: 'An example product.' },
+			search: { groupBy: 'page', recentStorageKey: 'docs-search' },
+			headingAnchors: true,
+		});
+		expect(docs.sitemap.extraUrls).toEqual(['/llms.txt']);
+		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
+		expect(docs.urls.markdownTwin({ slug: 'guides/hidden', llms: false })).toBeNull();
+	});
+
+	it('with every feature off, adds no sitemap URL and gives pages no Markdown twin', () => {
+		const docs = defineDocs({ ...base, features: allOff });
+
+		expect(docs.features).toEqual({ ...allOff, mermaid: false });
 		expect(docs.sitemap.extraUrls).toEqual([]);
 		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBeNull();
 	});
 
-	it('gives a twin to each page without llms: false when markdownTwin is on', () => {
-		const docs = defineDocs({ ...base, features: { markdownTwin: true } });
+	it('keeps the llms.txt and search options the site gives over the defaults', () => {
+		const docs = defineDocs({
+			...base,
+			features: { llmsTxt: { title: 'Handbook' }, search: { groupBy: 'section' } },
+		});
 
-		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
-		expect(docs.urls.markdownTwin({ slug: 'guides/hidden', llms: false })).toBeNull();
+		expect(docs.features.llmsTxt).toEqual({ title: 'Handbook', summary: 'An example product.' });
+		expect(docs.features.search).toEqual({ groupBy: 'section', recentStorageKey: 'docs-search' });
 	});
 
-	it('adds llms.txt to the sitemap when llmsTxt is on', () => {
-		expect(defineDocs({ ...base, features: { llmsTxt: { title: 'E' } } }).sitemap.extraUrls).toEqual(['/llms.txt']);
+	it('describes the docs collection with the kit schema and type, under content/docs, by default', () => {
+		const docs = defineDocs(base);
+		const collection = docs.collections.docs!;
+
+		expect(docs.collectionName).toBe('docs');
+		expect(collection.contentDir).toBe('content/docs');
+		expect(collection.schema).toBe(docsFrontmatterSchema);
+		expect(collection.entryType).toBe('@ecopages/docs-kit/config#DocsFrontmatter');
 	});
 
-	it('describes the content collection under its name, docs by default', () => {
+	it('keeps the collection options the site gives', () => {
 		const orderBy = () => 0;
-		const docs = defineDocs({ ...base, collection: { ...base.collection, name: 'guides', orderBy } });
+		const docs = defineDocs({
+			...base,
+			collection: { name: 'guides', contentDir: 'content/guides', orderBy, entryType: './src/types#Guide' },
+		});
 
-		expect(defineDocs(base).collectionName).toBe('docs');
-		expect(docs.collections).toEqual({
-			guides: { contentDir: 'content/docs', schema: base.collection.schema, orderBy, entryType: undefined },
+		expect(docs.collections.guides).toMatchObject({
+			contentDir: 'content/guides',
+			orderBy,
+			entryType: './src/types#Guide',
 		});
 	});
 
-	it('joins the app baseUrl and a Site Path into an absolute URL', () => {
+	it('orders entries by section key order, undeclared sections last and alphabetically, then order, then title', () => {
+		const { orderBy } = defineDocs(base).collections.docs!;
+		const entries = [
+			entry('zeta/a', 'A'),
+			entry('reference/cli', 'CLI'),
+			entry('guides/setup', 'Setup', 2),
+			entry('extras/faq', 'FAQ'),
+			entry('guides/beta', 'Beta', 1),
+			entry('guides/alpha', 'Alpha', 1),
+		];
+
+		expect([...entries].sort(orderBy).map((candidate) => candidate.slug)).toEqual([
+			'guides/alpha',
+			'guides/beta',
+			'guides/setup',
+			'reference/cli',
+			'extras/faq',
+			'zeta/a',
+		]);
+	});
+
+	it('builds the sidebar from the entries in their order, grouped by section, once per entries array', () => {
+		const docs = defineDocs({
+			...base,
+			sections: { reference: { title: 'Reference' }, guides: { title: 'Guides' } },
+		});
+		const entries = [entry('guides/intro', 'Intro'), entry('extras/faq', 'FAQ'), entry('reference/cli', 'CLI')];
+
+		expect(docs.nav(entries).sections.map(({ id, title, items }) => [id, title, items.map((i) => i.href)])).toEqual(
+			[
+				['reference', 'Reference', ['/docs/reference/cli']],
+				['guides', 'Guides', ['/docs/guides/intro']],
+				['extras', 'extras', ['/docs/extras/faq']],
+			],
+		);
+		expect(docs.nav(entries)).toBe(docs.nav(entries));
+	});
+
+	it('joins the app baseUrl and a Site Path into an absolute URL, and keeps an absolute URL', () => {
 		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test/');
 		const { urls } = defineDocs(base);
 		expect(urls.absolute('/docs/a')).toBe('https://x.test/docs/a');
 		expect(urls.absolute('/')).toBe('https://x.test/');
+		expect(urls.absolute('https://cdn.test/og.png')).toBe('https://cdn.test/og.png');
 	});
 
 	it('puts every link and absolute URL under the app basePath, and keeps Site Paths and external URLs as they are', () => {
 		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
 		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
-		const { urls, sitemap } = defineDocs({ ...base, features: { markdownTwin: true, llmsTxt: { title: 'E' } } });
+		const { urls, sitemap } = defineDocs(base);
 
 		expect(urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
 		expect(sitemap.extraUrls).toEqual(['/llms.txt']);
@@ -67,12 +142,17 @@ describe('defineDocs', () => {
 	});
 
 	it('gives the site identity, with no header or social links when the options leave them out', () => {
-		expect(defineDocs(base).site).toEqual({ title: 'Example', nav: [], social: [] });
+		expect(defineDocs(base).site).toEqual({ ...base.site, nav: [], social: [] });
 		const site = {
 			title: 'Example',
+			description: 'An example product.',
 			logo: { light: '/logo-light.svg', dark: '/logo-dark.svg', alt: 'Example', replacesTitle: true },
 			nav: [{ label: 'Docs', href: '/docs/guides/intro' }],
 			social: [{ label: 'GitHub', href: 'https://github.com/ecopages', icon: 'github' as const }],
+			favicon: { light: '/favicon-dark.svg', dark: '/favicon-light.svg' },
+			appleTouchIcon: '/apple-touch-icon.png',
+			manifest: '/site.webmanifest',
+			image: '/og.png',
 		};
 		expect(defineDocs({ ...base, site }).site).toEqual(site);
 	});
@@ -84,25 +164,51 @@ describe('defineDocs options', () => {
 		[{ ...base, features: { mermiad: true } }, 'features.mermiad is not an option'],
 		[{ ...base, features: { markdownTwin: 'yes' } }, 'features.markdownTwin must be a boolean'],
 		[{ ...base, features: { headingAnchors: 'off' } }, 'features.headingAnchors must be a boolean'],
-		[{ ...base, features: { llmsTxt: {} } }, 'features.llmsTxt.title must be a non-empty string'],
-		[{ ...base, site: { title: 'E', origin: 'https://docs.example.test' } }, 'site.origin is not an option'],
-		[{ ...base, site: {} }, 'site.title must be a non-empty string'],
-		[{ ...base, site: { title: 'E', logo: { src: 'logo.svg' } } }, 'site.logo.src must be a Site Path'],
-		[{ ...base, site: { title: 'E', logo: { light: '/l.svg' } } }, 'site.logo.dark must be a Site Path'],
+		[{ ...base, features: { llmsTxt: { title: '' } } }, 'features.llmsTxt.title must be a non-empty string'],
 		[
-			{ ...base, site: { title: 'E', logo: { src: '/a.svg', light: '/l.svg', dark: '/d.svg' } } },
+			{ ...base, features: { search: { groupBy: 'title' } } },
+			'features.search.groupBy must be one of: page, section',
+		],
+		[{ ...base, site: { title: 'E' } }, 'site.description must be a non-empty string'],
+		[{ ...base, site: { ...base.site, favicon: { light: '/l.svg' } } }, 'site.favicon.dark must be a Site Path'],
+		[{ ...base, site: { ...base.site, image: 'og.png' } }, 'site.image must be a Site Path'],
+		[
+			{ ...base, site: { title: 'E', description: 'D', origin: 'https://docs.example.test' } },
+			'site.origin is not an option',
+		],
+		[{ ...base, site: {} }, 'site.title must be a non-empty string'],
+		[
+			{ ...base, site: { title: 'E', description: 'D', logo: { src: 'logo.svg' } } },
+			'site.logo.src must be a Site Path',
+		],
+		[
+			{ ...base, site: { title: 'E', description: 'D', logo: { light: '/l.svg' } } },
+			'site.logo.dark must be a Site Path',
+		],
+		[
+			{
+				...base,
+				site: { title: 'E', description: 'D', logo: { src: '/a.svg', light: '/l.svg', dark: '/d.svg' } },
+			},
 			'site.logo takes either src or light and dark',
 		],
 		[
-			{ ...base, site: { title: 'E', nav: [{ label: 'Docs', href: 'docs' }] } },
+			{ ...base, site: { title: 'E', description: 'D', nav: [{ label: 'Docs', href: 'docs' }] } },
 			'site.nav[0].href must be a Site Path',
 		],
 		[
-			{ ...base, site: { title: 'E', social: [{ label: 'GH', href: '/gh', icon: 'github' }] } },
+			{ ...base, site: { title: 'E', description: 'D', social: [{ label: 'GH', href: '/gh', icon: 'github' }] } },
 			'site.social[0].href must be an absolute http(s) URL',
 		],
 		[
-			{ ...base, site: { title: 'E', social: [{ label: 'GH', href: 'https://x.test', icon: 'myspace' }] } },
+			{
+				...base,
+				site: {
+					title: 'E',
+					description: 'D',
+					social: [{ label: 'GH', href: 'https://x.test', icon: 'myspace' }],
+				},
+			},
 			'site.social[0].icon must be one of: github',
 		],
 		[{ ...base, mdx: { remarkPlugins: [] } }, 'options.mdx is not an option'],
@@ -115,7 +221,7 @@ describe('defineDocs options', () => {
 			'features.llmsTxt.preambleFile must be a path relative to the app srcDir',
 		],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
-		[{ ...base, collection: { ...base.collection, schema: {} } }, 'collection.schema must be a Standard Schema'],
+		[{ ...base, collection: { schema: {} } }, 'collection.schema must be a Standard Schema'],
 		[
 			{ ...base, extract: { components: { x: { Y: 'rule' } } } },
 			'extract.components["x"].Y must be a rule function',

@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../../packages/core/src/config/internal-types.ts';
 import { loadEcoPagesConfig } from '../../../packages/core/src/config/load-eco-config.ts';
-import type { DocsFrontmatter } from '../../../templates/docs-starter/src/content/docs.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { ContentScanner } from '../../../packages/processors/content-processor/src/index.ts';
+import { docsFrontmatterSchema, type DocsFrontmatter } from '../../../packages/docs-kit/src/config/frontmatter.ts';
 import { extractEntry } from '../../../packages/docs-kit/src/files/extract-entry.ts';
 import { contentRemarkPlugins } from '../../../packages/docs-kit/src/mdx/content-remark-plugins.ts';
 import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
@@ -25,7 +25,6 @@ vi.mock('../../../templates/docs-starter/src/content/section-icons.tsx', () => (
 }));
 
 const { docs } = await import('../../../templates/docs-starter/src/docs.config.ts');
-const { docsFrontmatterSchema } = await import('../../../templates/docs-starter/src/content/docs.ts');
 
 /** The `id` of each `h2` and `h3` of the page's article, the `<article>` the kit's docs layout renders it in, in order. */
 function articleHeadingIds(html: string): string[] {
@@ -88,10 +87,7 @@ async function buildUnderBasePath(basePath: string): Promise<{ appDir: string; o
 	const appDir = copyFixtureApp(templateDir);
 	const configPath = path.join(appDir, 'eco.config.ts');
 	const config = readFileSync(configPath, 'utf8');
-	writeFileSync(
-		configPath,
-		config.replace('export default defineConfig({', `export default defineConfig({\n\tbasePath: '${basePath}',`),
-	);
+	writeFileSync(configPath, config.replace('withDocs(docs, {', `withDocs(docs, {\n\t\tbasePath: '${basePath}',`));
 	const origin = `http://127.0.0.1:${await reservePort()}`;
 	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node'], {
 		cwd: appDir,

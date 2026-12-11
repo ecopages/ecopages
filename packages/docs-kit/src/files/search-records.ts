@@ -2,7 +2,7 @@ import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry } from '../config/options.ts';
 import type { ExtractedDoc } from '../extract/extract-doc.ts';
 import type { SearchRecord } from '../search/types.ts';
-import { sectionTitle } from './section-title.ts';
+import { sectionTitle } from '../components/docs-nav.ts';
 
 /** What a page's Search records carry besides its Extraction. */
 export type SearchPage = {

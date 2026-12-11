@@ -1,36 +1,31 @@
 import { defineDocs } from '@ecopages/docs-kit/config';
-import { compareDocsEntries, DOCS_SECTION_CONFIG, docsFrontmatterSchema } from './content/docs';
-import { SITE_DESCRIPTION, SITE_NAME } from './site';
+import { gettingStartedIcon, guidesIcon } from './content/section-icons';
 
 /**
- * The docs site: its identity, collection, sections and features.
+ * The docs site: its identity, sections and features.
  *
  * @remarks
- * It loads no build tooling, so Pages import it for `docs.urls` and the layouts for `docs.site`. `eco.config.ts`
- * passes it to `docsMdx()` and the route files under `src/pages` to `llmsTxtFile()` and `markdownTwinFile()`, so a
- * feature turned off here removes its plugin and its links, and its route file then fails or lists nothing.
+ * It loads no build tooling, so the Html, the Pages and the route files import it. `eco.config.ts` passes it to
+ * `withDocs()`, which adds the MDX preset, the content collection, the sitemap URLs and the default metadata.
  */
 export const docs = defineDocs({
 	site: {
-		title: SITE_NAME,
+		title: 'Docs starter',
+		description: 'An Ecopages docs template with MDX pages, sidebar navigation, and a theme toggle.',
 		logo: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg', alt: '' },
 		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction' }],
 		social: [{ label: 'GitHub repository', href: 'https://github.com/ecopages/ecopages', icon: 'github' }],
+		favicon: { light: '/favicon/favicon-dark.svg', dark: '/favicon/favicon-light.svg' },
+		appleTouchIcon: '/favicon/apple-touch-icon.png',
+		manifest: '/favicon/site.webmanifest',
+		image: '/assets/images/default-og.png',
 	},
-	collection: {
-		name: 'docs',
-		contentDir: 'content/docs',
-		schema: docsFrontmatterSchema,
-		orderBy: compareDocsEntries,
-		entryType: './src/content/docs#DocsFrontmatter',
+	sections: {
+		'getting-started': { title: 'Getting Started', icon: gettingStartedIcon },
+		guides: { title: 'Guides', icon: guidesIcon },
 	},
-	sections: DOCS_SECTION_CONFIG,
 	features: {
-		markdownTwin: true,
-		llmsTxt: {
-			title: SITE_NAME,
-			summary: SITE_DESCRIPTION,
-			preambleFile: 'content/llms-preamble.md',
-		},
+		llmsTxt: { preambleFile: 'content/llms-preamble.md' },
+		search: { recentStorageKey: 'docs-starter:search' },
 	},
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { breadcrumbListJsonLd, buildDocsCrumbs, type DocsNav } from './docs-nav.ts';
+import { breadcrumbListJsonLd, buildDocsCrumbs, buildDocsNav, type DocsNav } from './docs-nav.ts';
 
 const nav: DocsNav = {
 	sections: [
@@ -18,6 +18,27 @@ const nav: DocsNav = {
 		},
 	],
 };
+
+describe('buildDocsNav', () => {
+	it('groups by the section an entry names, in declared order, with each section icon and the hrefs given', () => {
+		const entries = [
+			{ slug: 'a', segments: ['a'], title: 'A', description: 'First', area: 'run' },
+			{ slug: 'b', segments: ['b'], title: 'B', area: 'build' },
+			{ slug: 'c', segments: ['c'], title: 'C', area: 'other' },
+		];
+		const built = buildDocsNav(entries, {
+			sections: { build: { title: 'Build', icon: 'B-icon' }, run: { title: 'Run' } },
+			sectionOf: (entry) => entry.area,
+			href: (entry) => `/dev/${entry.slug}`,
+		});
+
+		expect(built.sections).toEqual([
+			{ id: 'build', title: 'Build', icon: 'B-icon', items: [{ title: 'B', href: '/dev/b' }] },
+			{ id: 'run', title: 'Run', icon: undefined, items: [{ title: 'A', href: '/dev/a', description: 'First' }] },
+			{ id: 'other', title: 'other', icon: undefined, items: [{ title: 'C', href: '/dev/c' }] },
+		]);
+	});
+});
 
 describe('buildDocsCrumbs', () => {
 	it('links Docs to the first page of the set, the section to its first page, and ends at the page', () => {

@@ -10,8 +10,8 @@ export type DocsBodyProps = {
  * block or a heading anchor.
  *
  * @remarks
- * What every docs page needs once in the browser is the site's: its Html shell runs `DOCS_COLOR_SCHEME_BOOT_SCRIPT`
- * before first paint, and its Browser Script starts the browser router, `registerCodeCopy()` and
+ * What every docs page needs once in the browser is the site's Html: it runs `DOCS_COLOR_SCHEME_BOOT_SCRIPT` before
+ * first paint, and loads `@ecopages/docs-kit/client`, which starts the browser router, `registerCodeCopy()` and
  * `registerHeadingAnchors()`.
  */
 export function DocsBody({ banner, children }: DocsBodyProps): JsxRenderable {

@@ -10,8 +10,7 @@ export type CodeTabsProps = JsxCustomElementAttributes<HTMLElement, RadiantCodeT
  * server highlights with the themes of fenced blocks.
  *
  * @remarks
- * It renders the `radiant-code-tabs` element, which the site's Browser Script registers by importing
- * `@ecopages/docs-kit/elements/code-tabs`; its styles are `@ecopages/docs-kit/css/code-tabs.css`. Extraction writes
+ * It renders the `radiant-code-tabs` element, which `@ecopages/docs-kit/elements` registers; its styles are `@ecopages/docs-kit/css/code-tabs.css`. Extraction writes
  * each tab as a fenced block in the Markdown twin through the kit's built-in rule for this module, so a site
  * registers nothing for it.
  */

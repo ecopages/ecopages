@@ -12,7 +12,7 @@ import type { SearchProvider, SearchRecord } from '../search/types.ts';
 import { llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
 
 const base = {
-	site: { title: 'Example' },
+	site: { title: 'Example', description: 'An example product.' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;
@@ -38,24 +38,20 @@ const contentProcessor = {
 	}),
 };
 
+beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/'));
+afterEach(() => vi.unstubAllEnvs());
+
 const appConfig = {
 	absolutePaths: { srcDir },
 	processors: new Map([[CONTENT_PROCESSOR_NAME, contentProcessor]]),
 } as unknown as EcoPagesAppConfig;
 
 describe('llmsTxtFile', () => {
-	beforeEach(() => {
-		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/');
-	});
-
-	it('writes llms.txt in sidebar order, linking twins with absolute URLs on the app baseUrl', async () => {
+	it('writes llms.txt under the site title and description, in sidebar order, linking twins on the app baseUrl', async () => {
 		const docs = defineDocs({
 			...base,
 			features: {
-				markdownTwin: true,
 				llmsTxt: {
-					title: 'Example',
-					summary: 'An example product.',
 					preambleFile: 'llms-preamble.md',
 					extraSections: [{ title: 'More', links: [{ title: 'Changelog', path: '/changelog' }] }],
 				},
@@ -93,16 +89,16 @@ describe('llmsTxtFile', () => {
 	});
 
 	it('lists an undeclared section named like an Object property', async () => {
-		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
+		const docs = defineDocs(base);
 		const constructorEntry = { slug: 'constructor/intro', segments: ['constructor', 'intro'], title: 'Ctor' };
 
 		expect(await llmsTxtFile(docs, [constructorEntry]).content({ params: {}, appConfig })).toContain(
-			'## constructor\n\n- [Ctor](https://docs.example.test/docs/constructor/intro)\n',
+			'## constructor\n\n- [Ctor](https://docs.example.test/docs/constructor/intro.md)\n',
 		);
 	});
 
 	it('links HTML pages when the site has no twins', async () => {
-		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'Example' } } });
+		const docs = defineDocs({ ...base, features: { markdownTwin: false } });
 
 		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toContain(
 			'- [Intro](https://docs.example.test/docs/guides/intro)\n',
@@ -112,7 +108,7 @@ describe('llmsTxtFile', () => {
 	it('reads the preamble file each time llms.txt is generated, and names a missing one', async () => {
 		const file = path.join(srcDir, 'edited-preamble.md');
 		writeFileSync(file, 'First.\n');
-		const docs = defineDocs({ ...base, features: { llmsTxt: { title: 'E', preambleFile: 'edited-preamble.md' } } });
+		const docs = defineDocs({ ...base, features: { llmsTxt: { preambleFile: 'edited-preamble.md' } } });
 		const llms = llmsTxtFile(docs, entries);
 
 		expect(await llms.content({ params: {}, appConfig })).toContain('\nFirst.\n');
@@ -123,7 +119,7 @@ describe('llmsTxtFile', () => {
 	});
 
 	it('fails naming the mismatch when the route file exists but llmsTxt is off', () => {
-		expect(() => llmsTxtFile(defineDocs(base), entries)).toThrow(
+		expect(() => llmsTxtFile(defineDocs({ ...base, features: { llmsTxt: false } }), entries)).toThrow(
 			'A route file exports llmsTxtFile(), but features.llmsTxt is off in defineDocs()',
 		);
 	});
@@ -131,7 +127,7 @@ describe('llmsTxtFile', () => {
 
 describe('markdownTwinFile', () => {
 	it('lists a twin for each page without llms: false', async () => {
-		const docs = defineDocs({ ...base, features: { markdownTwin: true } });
+		const docs = defineDocs(base);
 
 		expect(await markdownTwinFile(docs, entries).paths?.({ appConfig, runtimeOrigin: 'http://localhost' })).toEqual(
 			[
@@ -144,7 +140,10 @@ describe('markdownTwinFile', () => {
 
 	it('lists no path when markdownTwin is off', async () => {
 		expect(
-			await markdownTwinFile(defineDocs(base), entries).paths?.({ appConfig, runtimeOrigin: 'http://localhost' }),
+			await markdownTwinFile(defineDocs({ ...base, features: { markdownTwin: false } }), entries).paths?.({
+				appConfig,
+				runtimeOrigin: 'http://localhost',
+			}),
 		).toEqual([]);
 	});
 
@@ -152,7 +151,6 @@ describe('markdownTwinFile', () => {
 		const docs = defineDocs({
 			...base,
 			collection: { ...base.collection, name: 'handbook' },
-			features: { markdownTwin: true },
 		});
 		const twin = markdownTwinFile(docs, entries);
 
@@ -171,7 +169,7 @@ describe('markdownTwinFile', () => {
 				if (node.type === 'heading' && node.children?.[0]) node.children[0].value = 'Rewritten';
 			}
 		};
-		const twin = markdownTwinFile(defineDocs({ ...base, features: { markdownTwin: true } }), entries, {
+		const twin = markdownTwinFile(defineDocs(base), entries, {
 			remarkPlugins: [rewriteHeadings],
 		});
 
@@ -213,6 +211,12 @@ describe('searchIndexFile', () => {
 		expect(pages).not.toContain('/docs/guides/unlisted');
 	});
 
+	it('fails naming the mismatch when the route file exists but search is off', () => {
+		expect(() => searchIndexFile(defineDocs({ ...base, features: { search: false } }), entries)).toThrow(
+			'A route file exports searchIndexFile(), but features.search is off in defineDocs()',
+		);
+	});
+
 	it('serves what the given Search provider writes from the records of the searchable pages', async () => {
 		const write = vi.fn((records: readonly SearchRecord[]) => `${records.length} records`);
 		const provider: SearchProvider = { name: 'counting', write, load: () => ({ search: () => [] }) };
@@ -226,8 +230,6 @@ describe('searchIndexFile', () => {
 	});
 
 	describe('records', () => {
-		afterEach(() => vi.unstubAllEnvs());
-
 		async function records(options: Parameters<typeof searchIndexFile>[2] = {}) {
 			const write = vi.fn((written: readonly SearchRecord[]) => JSON.stringify(written));
 			const provider: SearchProvider = { name: 'recording', write, load: () => ({ search: () => [] }) };

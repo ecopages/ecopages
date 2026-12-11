@@ -2,12 +2,20 @@ import { eco, isDevelopmentRuntime } from '@ecopages/core';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { ErrorDiagnostics } from '@/components/error-diagnostics';
-import { DocsLayout } from '@/layouts/docs-layout';
+import { docsLayout } from '@ecopages/docs-kit/layouts';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+import { siteLayout } from '@/layouts/site-layout';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 
+/**
+ * @remarks
+ * Not the kit's `docsErrorPage()`: this one shows the error diagnostics while developing.
+ */
 export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
-	layout: DocsLayout,
+	layout: docsLayout(docs, { ...siteLayout, nav: docs.nav(entries) }),
+	metadata: ({ appConfig }) => appConfig.defaultMetadata,
 	dependencies: {
 		stylesheets: ['./500.css'],
 	},

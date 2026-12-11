@@ -90,6 +90,8 @@ export type SearchIndexCollection = {
 /**
  * The search index, for `src/pages/search-index.json.file.ts`: `export default searchIndexFile(docs, entries)`.
  *
+ * @throws When `features.search` is off, as {@link llmsTxtFile} does for its feature.
+ *
  * @remarks
  * It holds the Search records of every page without `search: false`, read through Extraction, so each section links
  * to the heading id its page renders; whether a page has a Markdown twin or is listed in `llms.txt` does not matter.
@@ -110,6 +112,11 @@ export function searchIndexFile(
 		collections?: readonly SearchIndexCollection[];
 	} = {},
 ): GeneratedFile {
+	if (!docs.features.search) {
+		throw new Error(
+			'[@ecopages/docs-kit] A route file exports searchIndexFile(), but features.search is off in defineDocs(). Turn the feature on, or delete the route file.',
+		);
+	}
 	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	const provider = options.provider ?? miniSearchProvider;
 	const sources: { name: string; pages: { entry: DocsEntry; page: () => SearchPage }[] }[] = [

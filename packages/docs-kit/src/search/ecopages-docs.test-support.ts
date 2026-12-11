@@ -19,7 +19,7 @@ const CORPUS = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '..
  */
 export async function ecopagesDocsRecords(): Promise<SearchRecord[]> {
 	const docs = defineDocs({
-		site: { title: 'Ecopages' },
+		site: { title: 'Ecopages', description: 'Ecopages docs.' },
 		collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 		sections: {},
 	});

@@ -1,42 +1,21 @@
 import path from 'node:path';
 import { defineConfig } from '@ecopages/core/config';
-import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
-import { docsMdx } from '@ecopages/docs-kit/mdx';
-import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
+import { withDocs } from '@ecopages/docs-kit/app';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { docs } from './src/docs.config';
-import { SITE_DESCRIPTION, SITE_NAME } from './src/site';
 
 const appRoot = process.cwd();
 
-export default defineConfig({
-	sitemap: {
-		enabled: true,
-		extraUrls: docs.sitemap.extraUrls,
-		exclude: ['/404', '/500'],
-	},
-	defaultMetadata: {
-		title: SITE_NAME,
-		description: SITE_DESCRIPTION,
-		image: '/assets/images/default-og.png',
-	},
-	integrations: [
-		ecopagesJsxPlugin({
-			extensions: ['.tsx'],
-			mdx: docsMdx(docs),
-		}),
-	],
-	additionalWatchPaths: ['src/content', 'src/lib/docs', 'src/layouts'],
-	processors: [
-		lightningCssProcessorPlugin({
-			...tailwindV4Preset({
-				referencePath: path.resolve(appRoot, 'src/styles/tailwind.css'),
+export default defineConfig(
+	withDocs(docs, {
+		processors: [
+			lightningCssProcessorPlugin({
+				...tailwindV4Preset({
+					referencePath: path.resolve(appRoot, 'src/styles/tailwind.css'),
+				}),
+				targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
 			}),
-			targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
-		}),
-		contentProcessorPlugin({
-			options: { collections: docs.collections },
-		}),
-	],
-});
+		],
+	}),
+);

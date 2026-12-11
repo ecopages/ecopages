@@ -5,7 +5,7 @@ import type { ExtractedDoc } from '../extract/extract-doc.ts';
 import { toSearchRecords } from './search-records.ts';
 
 const docs = defineDocs({
-	site: { title: 'Example' },
+	site: { title: 'Example', description: 'An example product.' },
 	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
 	sections: { guides: { title: 'Guides' } },
 });

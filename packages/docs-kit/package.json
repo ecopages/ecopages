@@ -1,7 +1,7 @@
 {
 	"name": "@ecopages/docs-kit",
 	"version": "0.11.1",
-	"description": "Configure an Ecopages docs site with defineDocs: MDX presets, Markdown twins, llms.txt, search, content extraction and the docs layouts",
+	"description": "Build an Ecopages docs site from one defineDocs() config: the app config, the docs and error Pages, the layouts, Markdown twins, llms.txt and search",
 	"keywords": [
 		"ecopages",
 		"docs",
@@ -19,6 +19,7 @@
 	},
 	"files": [
 		"lib",
+		"src/app",
 		"src/components",
 		"src/config",
 		"src/css",
@@ -44,6 +45,10 @@
 		"./config": {
 			"default": "./src/config/index.ts",
 			"types": "./src/config/index.ts"
+		},
+		"./app": {
+			"default": "./src/app/index.ts",
+			"types": "./src/app/index.ts"
 		},
 		"./mdx": {
 			"default": "./src/mdx/index.ts",
@@ -81,21 +86,21 @@
 			"types": "./lib/layouts/index.d.ts",
 			"default": "./lib/layouts/index.js"
 		},
+		"./page": {
+			"types": "./lib/page/index.d.ts",
+			"default": "./lib/page/index.js"
+		},
 		"./code-tabs": {
 			"types": "./lib/code-tabs/index.d.ts",
 			"default": "./lib/code-tabs/index.js"
 		},
-		"./elements/theme-toggle": {
-			"types": "./lib/elements/theme-toggle.d.ts",
-			"default": "./lib/elements/theme-toggle.js"
+		"./elements": {
+			"types": "./lib/elements/index.d.ts",
+			"default": "./lib/elements/index.js"
 		},
-		"./elements/code-tabs": {
-			"types": "./lib/elements/code-tabs.d.ts",
-			"default": "./lib/elements/code-tabs.js"
-		},
-		"./elements/docs-layout": {
-			"types": "./lib/elements/docs-layout.d.ts",
-			"default": "./lib/elements/docs-layout.js"
+		"./client": {
+			"types": "./lib/client/index.d.ts",
+			"default": "./lib/client/index.js"
 		},
 		"./fonts": {
 			"default": "./src/fonts/copy-font-assets.ts",
@@ -104,8 +109,14 @@
 		"./css/base-layout.css": "./src/css/base-layout.css",
 		"./css/code-tabs.css": "./src/css/code-tabs.css",
 		"./css/copy-button.css": "./src/css/copy-button.css",
+		"./css/copy-for-llm.css": "./src/css/copy-for-llm.css",
+		"./css/diagram.css": "./src/css/diagram.css",
 		"./css/docs-layout.css": "./src/css/docs-layout.css",
+		"./css/error-pages.css": "./src/css/error-pages.css",
 		"./css/heading-anchor.css": "./src/css/heading-anchor.css",
+		"./css/index.css": "./src/css/index.css",
+		"./css/scrollbar.css": "./src/css/scrollbar.css",
+		"./css/shiki.css": "./src/css/shiki.css",
 		"./css/site-header.css": "./src/css/site-header.css",
 		"./css/theme-toggle.css": "./src/css/theme-toggle.css"
 	},
@@ -113,6 +124,7 @@
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/content-processor": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/jsx": "^0.15.2",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.2",
@@ -152,6 +164,7 @@
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/content-processor": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/jsx": "^0.15.2",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.2",

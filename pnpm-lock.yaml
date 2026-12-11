@@ -830,6 +830,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../integrations/ecopages-jsx
       '@ecopages/jsx':
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/signals@0.15.2)
@@ -2017,9 +2020,6 @@ importers:
       vitest:
         specifier: ^4.1.10
         version: 4.1.11(@types/node@24.13.3)(@vitest/browser-playwright@4.1.11)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
-      zod:
-        specifier: ^4.4.3
-        version: 4.5.4
 
   templates/eco-commerce:
     dependencies:

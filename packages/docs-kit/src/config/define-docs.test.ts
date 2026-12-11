@@ -180,14 +180,20 @@ describe('colorScheme', () => {
 
 describe('badges', () => {
 	it('has the kit badges by default, which the site replaces, removes and adds to', () => {
-		expect(Object.keys(defineDocs(base).badges)).toEqual(['experimental', 'deprecated']);
+		expect(defineDocs(base).badges).toEqual({
+			experimental: { label: 'Experimental', tone: 'warning', kit: true },
+			deprecated: { label: 'Deprecated', tone: 'danger', kit: true },
+		});
 
 		const docs = defineDocs({
 			...base,
 			badges: { experimental: { label: 'Beta' }, deprecated: false, new: { label: 'New', tone: 'success' } },
 		});
 
-		expect(docs.badges).toEqual({ experimental: { label: 'Beta' }, new: { label: 'New', tone: 'success' } });
+		expect(docs.badges).toEqual({
+			experimental: { label: 'Beta', kit: false },
+			new: { label: 'New', tone: 'success', kit: false },
+		});
 	});
 
 	it('accepts a frontmatter badge the site defines and fails the build on any other', async () => {

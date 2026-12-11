@@ -81,7 +81,7 @@ defineDocs({
 });
 ```
 
-`label` is required; `tone` is `neutral` (the default), `info`, `success`, `warning` or `danger`, and the kit colours the badge from the theme's matching tokens (`--info-container`, `--error` and so on); `icon` is any JSX, imported from a `.tsx` module, as a section icon is. A badge under a kit key keeps the kit's icon unless it sets `icon`, and `icon: null` shows none. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
+`label` is required; `tone` is `neutral` (the default), `info`, `success`, `warning` or `danger`, and the kit colours the badge from the theme's matching tokens (`--info-container`, `--error` and so on); `icon` is any JSX, imported from a `.tsx` module, as a section icon is, and a badge without one shows only its label. A badge under a kit key replaces the kit's whole, icon included: `experimental: { label: 'Beta' }` has no flask. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
 
 ### Fenced code
 

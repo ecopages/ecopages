@@ -24,7 +24,6 @@ function FlaskIcon(): JsxRenderable {
 	);
 }
 
-/** The icons of the kit's own badges, which a site's badge under the same key shows unless it sets `icon`. */
 /**
  * The radiant-ui badge each tone renders as.
  *
@@ -40,6 +39,13 @@ const TONE_VARIANTS: Readonly<Record<DocsBadgeTone, RuiBadgeVariant>> = {
 	danger: 'destructive',
 };
 
+/**
+ * The icons of the kit's own badges.
+ *
+ * @remarks
+ * They show only on the kit's own entries, which `docs.badges` marks `kit`: a site badge under the same key replaces
+ * the kit's whole, icon included.
+ */
 const KIT_BADGE_ICONS: Readonly<Record<string, () => JsxRenderable>> = {
 	experimental: FlaskIcon,
 };
@@ -63,8 +69,9 @@ export type DocsBadgeProps = {
  */
 export function DocsBadge({ docs, badge, compact = false }: DocsBadgeProps): JsxRenderable {
 	if (badge === undefined || !Object.hasOwn(docs.badges, badge)) return null;
-	const { label, icon: ownIcon, tone = 'neutral' } = docs.badges[badge]!;
-	const icon = ownIcon !== undefined ? ownIcon : KIT_BADGE_ICONS[badge]?.();
+	const entry = docs.badges[badge]!;
+	const { label, tone = 'neutral' } = entry;
+	const icon = entry.kit ? KIT_BADGE_ICONS[badge]?.() : entry.icon;
 	const iconOnly = compact && icon !== null && icon !== undefined;
 	return (
 		<RuiBadge

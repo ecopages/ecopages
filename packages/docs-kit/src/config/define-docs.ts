@@ -35,7 +35,7 @@ export type Docs = {
 	readonly features: ResolvedDocsFeatures;
 	readonly sections: DocsSections;
 	/** The badges a page can name in frontmatter `badge`: the kit's, with the site's `badges` applied. */
-	readonly badges: Readonly<Record<string, DocsBadge>>;
+	readonly badges: Readonly<Record<string, ResolvedDocsBadge>>;
 	/** The colour-scheme options, `{}` when the site gives none; see `docsColorSchemeBootScript()`. */
 	readonly colorScheme: Readonly<DocsColorSchemeOptions>;
 	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
@@ -88,11 +88,22 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 	};
 }
 
-function resolveBadges(badges: DefineDocsOptions['badges'] = {}): Record<string, DocsBadge> {
-	const resolved: Record<string, DocsBadge> = { ...DEFAULT_DOCS_BADGES };
+/**
+ * A badge of `docs.badges`.
+ *
+ * @remarks
+ * `kit` is true on an entry of `DEFAULT_DOCS_BADGES` the site left in place, the only entries `DocsBadge` shows with
+ * the kit's icon: config modules hold no JSX, so the icon is attached when the layout renders. A site badge under a
+ * kit key replaces the kit's whole, icon included.
+ */
+export type ResolvedDocsBadge = DocsBadge & { readonly kit: boolean };
+
+function resolveBadges(badges: DefineDocsOptions['badges'] = {}): Record<string, ResolvedDocsBadge> {
+	const resolved: Record<string, ResolvedDocsBadge> = {};
+	for (const [key, badge] of Object.entries(DEFAULT_DOCS_BADGES)) resolved[key] = { ...badge, kit: true };
 	for (const [key, badge] of Object.entries(badges)) {
 		if (badge === false) delete resolved[key];
-		else resolved[key] = badge;
+		else resolved[key] = { ...badge, kit: false };
 	}
 	return resolved;
 }

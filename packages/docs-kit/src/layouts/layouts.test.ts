@@ -130,11 +130,11 @@ describe('page badges', () => {
 		expect(html).toMatch(/rui-badge--destructive[^"]*"[^>]*data-badge="deprecated" data-tone="danger"/u);
 	});
 
-	it("shows a site badge's own icon, no icon for icon: null, and nothing for a page without a badge", async () => {
+	it("replaces a kit badge whole, so a site badge under its key shows no kit icon, and shows a site badge's own icon", async () => {
 		const site = defineDocs({
 			site: { title: 'Example', description: 'D' },
 			sections: {},
-			badges: { experimental: { label: 'Beta', icon: null }, new: { label: 'New', icon: 'N!', tone: 'info' } },
+			badges: { experimental: { label: 'Beta' }, new: { label: 'New', icon: 'N!', tone: 'info' } },
 		});
 		const html = await renderToString(
 			DocsLayout({
@@ -158,6 +158,7 @@ describe('page badges', () => {
 		);
 
 		expect(html).toContain('<span class="docs-badge__label">Beta</span>');
+		expect(html).not.toMatch(/data-badge="experimental"[^>]*>\s*<svg/u);
 		expect(html).toMatch(/data-tone="info"[^>]*aria-label="New"[^>]*>N!/u);
 		expect(html).not.toContain('docs-layout__badges');
 	});

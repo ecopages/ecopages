@@ -41,8 +41,9 @@ export type DocsBadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger
  * article, in its search results and in its `llms.txt` link.
  *
  * @remarks
- * `label` is the badge's text, and its accessible name where the badge shows only its icon. A key of the kit's own,
- * `experimental` or `deprecated`, shows the kit's icon unless `icon` is set; `icon: null` shows none.
+ * `label` is the badge's text, and its accessible name where the badge shows only its icon. A badge without `icon`
+ * shows only its label. A site badge under a key of the kit's own, `experimental` or `deprecated`, replaces the kit's
+ * whole, icon included.
  */
 export type DocsBadge = {
 	label: string;

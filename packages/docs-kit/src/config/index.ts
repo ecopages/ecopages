@@ -1,4 +1,4 @@
-export { defineDocs, type Docs } from './define-docs.ts';
+export { defineDocs, type Docs, type ResolvedDocsBadge } from './define-docs.ts';
 export {
 	createDocsFrontmatterSchema,
 	docsFrontmatterSchema,

@@ -317,3 +317,27 @@ describe('docsBaseLayout', () => {
 		expect(await renderToString(docsBaseLayout(docs)({ children: 'Body' }))).toContain('<docs-search');
 	});
 });
+
+describe('SiteFooter', () => {
+	const trusted = defineDocs({
+		site: { title: 'Example', description: 'D', trust: { privacy: '/privacy', about: '/about' } },
+		sections: { guides: { title: 'Guides' } },
+	});
+
+	it('lists the trust links in both layouts, in a fixed order', async () => {
+		const footer = (html: string) => html.slice(html.indexOf('<footer class="docs-site-footer">'));
+
+		for (const html of [
+			await renderToString(BaseLayout({ docs: trusted, children: 'Body' })),
+			await renderToString(
+				DocsLayout({ docs: trusted, nav, currentPath: '/docs/guides/intro', children: 'Body' }),
+			),
+		]) {
+			expect(footer(html)).toMatch(/href="\/about">About<\/a>[\s\S]*href="\/privacy">Privacy<\/a>/u);
+		}
+	});
+
+	it('renders no footer for a site without trust links', async () => {
+		expect(await renderToString(BaseLayout({ docs, children: 'Body' }))).not.toContain('docs-site-footer');
+	});
+});

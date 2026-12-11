@@ -53,17 +53,76 @@ function Favicons({ docs }: { docs: Docs }): JsxRenderable {
 	);
 }
 
+/** The site's `Organization` JSON-LD, with its URLs absolute, or `null` when the site names no organization. */
+function organizationJsonLd(docs: Docs): object | null {
+	const { organization } = docs.site;
+	if (!organization) return null;
+	return {
+		'@context': 'https://schema.org',
+		'@type': 'Organization',
+		name: organization.name,
+		url: docs.urls.absolute(organization.url),
+		...(organization.logo ? { logo: docs.urls.absolute(organization.logo) } : {}),
+		...(organization.email ? { email: organization.email } : {}),
+		...(organization.sameAs?.length ? { sameAs: organization.sameAs } : {}),
+	};
+}
+
+/** The site's agent and trust metadata: the site type, the trust links with a registered relation, and the organization. */
+function AgentMetadata({ docs }: { docs: Docs }): JsxRenderable {
+	const { agenticSiteType, trust } = docs.site;
+	const organization = organizationJsonLd(docs);
+	return (
+		<>
+			{agenticSiteType ? <meta name="is-agentic-site-type" content={agenticSiteType} /> : null}
+			{trust?.privacy ? <link rel="privacy-policy" href={docs.urls.absolute(trust.privacy)} /> : null}
+			{trust?.terms ? <link rel="terms-of-service" href={docs.urls.absolute(trust.terms)} /> : null}
+			{organization ? <JsonLd data={organization} /> : null}
+		</>
+	);
+}
+
+/** The Open Graph and Twitter tags of a page. */
+function SocialTags({
+	title,
+	description,
+	ogType,
+	ogImage,
+}: {
+	title: string;
+	description: string;
+	ogType: string;
+	ogImage: string | null;
+}): JsxRenderable {
+	return (
+		<>
+			<meta property="og:title" content={title} />
+			<meta property="og:description" content={description} />
+			<meta property="og:type" content={ogType} />
+			{ogImage ? <meta property="og:image" content={ogImage} /> : null}
+			<meta name="twitter:card" content="summary_large_image" />
+			<meta name="twitter:title" content={title} />
+			<meta name="twitter:description" content={description} />
+			{ogImage ? <meta name="twitter:image" content={ogImage} /> : null}
+		</>
+	);
+}
+
 export type DocsSeoProps = {
 	docs: Docs;
 	metadata: DocsPageMetadata;
 };
 
 /**
- * The page's title, icons, description, canonical URL, Markdown alternate, Open Graph and Twitter tags, and JSON-LD.
+ * The page's title, icons, description, canonical URL, Markdown alternate, Open Graph and Twitter tags, the site's
+ * agent and trust metadata, and JSON-LD.
  *
  * @remarks
  * Absolute URLs are built with `docs.urls.absolute()`, on the app's `baseUrl`. The canonical URL needs the page's
  * `url`, so a page without one, such as an error page, has none. The image is `metadata.image`, or `site.image`.
+ * Every page carries the `is-agentic-site-type` meta tag unless `site.agenticSiteType` is `false`, the trust links
+ * that have a registered relation (`privacy-policy`, `terms-of-service`), and the site's `Organization` JSON-LD
+ * before the breadcrumb list.
  */
 export function DocsSeo({ docs, metadata }: DocsSeoProps): JsxRenderable {
 	const { title, description, url, keywords, markdownTwin, breadcrumbs, ogType = 'website', jsonLd } = metadata;
@@ -85,14 +144,8 @@ export function DocsSeo({ docs, metadata }: DocsSeoProps): JsxRenderable {
 			{markdownTwin ? (
 				<link rel="alternate" type="text/markdown" href={docs.urls.absolute(markdownTwin)} />
 			) : null}
-			<meta property="og:title" content={title} />
-			<meta property="og:description" content={description} />
-			<meta property="og:type" content={ogType} />
-			{ogImage ? <meta property="og:image" content={ogImage} /> : null}
-			<meta name="twitter:card" content="summary_large_image" />
-			<meta name="twitter:title" content={title} />
-			<meta name="twitter:description" content={description} />
-			{ogImage ? <meta name="twitter:image" content={ogImage} /> : null}
+			<SocialTags title={title} description={description} ogType={ogType} ogImage={ogImage} />
+			<AgentMetadata docs={docs} />
 			{breadcrumbs?.length ? <JsonLd data={breadcrumbListJsonLd(breadcrumbs)} /> : null}
 			{(jsonLd ?? []).map((data) => (
 				<JsonLd data={data} />

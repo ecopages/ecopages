@@ -1,12 +1,12 @@
 import '@ecopages/radiant/server/install-ssr-runtime';
 import { renderToString } from '@ecopages/jsx/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineDocs } from '@ecopages/docs-kit/config';
+import { defineDocs, type DefineDocsOptions } from '@ecopages/docs-kit/config';
 import { DocsHtml, DocsSeo, type DocsPageMetadata } from '@ecopages/docs-kit/layouts';
 
 const origin = 'http://localhost:3002';
 
-const docs = defineDocs({
+const options = {
 	site: {
 		title: 'Example',
 		description: 'An example product.',
@@ -16,7 +16,8 @@ const docs = defineDocs({
 		image: '/assets/og.png',
 	},
 	sections: { guides: { title: 'Guides' } },
-});
+} satisfies DefineDocsOptions;
+const docs = defineDocs(options);
 
 const seo = (metadata: DocsPageMetadata) => renderToString(DocsSeo({ docs, metadata }));
 
@@ -90,6 +91,73 @@ describe('DocsSeo', () => {
 			[1, `${origin}/docs/guides/intro`],
 			[2, `${origin}/docs/guides/writing`],
 		]);
+	});
+});
+
+describe('DocsSeo agent and trust metadata', () => {
+	it('declares the site type as content by default', () => {
+		expect(seo({ title: 'T', description: 'D' })).toContain('<meta name="is-agentic-site-type" content="content"');
+	});
+
+	it('takes another site type, and leaves the tag out with false', () => {
+		const typed = defineDocs({ ...options, site: { ...options.site, agenticSiteType: 'business' } });
+		const off = defineDocs({ ...options, site: { ...options.site, agenticSiteType: false } });
+
+		expect(renderToString(DocsSeo({ docs: typed, metadata: { title: 'T', description: 'D' } }))).toContain(
+			'<meta name="is-agentic-site-type" content="business"',
+		);
+		expect(renderToString(DocsSeo({ docs: off, metadata: { title: 'T', description: 'D' } }))).not.toContain(
+			'is-agentic-site-type',
+		);
+	});
+
+	it('renders the Organization JSON-LD first and the privacy and terms links, absolute on the baseUrl', () => {
+		const site = defineDocs({
+			...options,
+			site: {
+				...options.site,
+				organization: {
+					name: 'Example Inc.',
+					url: '/',
+					logo: '/logo.png',
+					email: 'hello@example.test',
+					sameAs: ['https://github.com/example'],
+				},
+				trust: { about: '/about', privacy: '/privacy', terms: 'https://example.test/terms' },
+			},
+		});
+		const html = renderToString(
+			DocsSeo({
+				docs: site,
+				metadata: {
+					title: 'T',
+					description: 'D',
+					breadcrumbs: [{ label: 'Docs', href: '/docs/guides/intro' }],
+				},
+			}),
+		);
+
+		expect(jsonLdBlocks(html)).toEqual([
+			{
+				'@context': 'https://schema.org',
+				'@type': 'Organization',
+				name: 'Example Inc.',
+				url: `${origin}/`,
+				logo: `${origin}/logo.png`,
+				email: 'hello@example.test',
+				sameAs: ['https://github.com/example'],
+			},
+			expect.objectContaining({ '@type': 'BreadcrumbList' }),
+		]);
+		expect(html).toContain(`<link rel="privacy-policy" href="${origin}/privacy"`);
+		expect(html).toContain('<link rel="terms-of-service" href="https://example.test/terms"');
+	});
+
+	it('renders no organization or trust links when the site gives none', () => {
+		const html = seo({ title: 'T', description: 'D' });
+
+		expect(html).not.toContain('Organization');
+		expect(html).not.toContain('privacy-policy');
 	});
 });
 

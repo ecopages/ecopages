@@ -7,6 +7,7 @@
 		"docs",
 		"mdx",
 		"llms.txt",
+		"agent-ready",
 		"search"
 	],
 	"license": "MIT",
@@ -117,6 +118,7 @@
 		"./css/index.css": "./src/css/index.css",
 		"./css/scrollbar.css": "./src/css/scrollbar.css",
 		"./css/shiki.css": "./src/css/shiki.css",
+		"./css/site-footer.css": "./src/css/site-footer.css",
 		"./css/site-header.css": "./src/css/site-header.css",
 		"./css/theme-toggle.css": "./src/css/theme-toggle.css"
 	},
@@ -155,7 +157,8 @@
 		"minisearch": "^7.2.0",
 		"pele": "1.13.0",
 		"remark-gfm": "^4.0.1",
-		"unified": "^11.0.5"
+		"unified": "^11.0.5",
+		"yaml": "^2.9.0"
 	},
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",

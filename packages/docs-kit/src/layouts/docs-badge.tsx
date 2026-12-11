@@ -1,6 +1,6 @@
 import type { JsxRenderable } from '@ecopages/jsx';
-import { RuiBadge } from '@ecopages/radiant-ui/badge';
-import type { Docs } from '@ecopages/docs-kit/config';
+import { RuiBadge, type RuiBadgeVariant } from '@ecopages/radiant-ui/badge';
+import type { Docs, DocsBadgeTone } from '@ecopages/docs-kit/config';
 
 function FlaskIcon(): JsxRenderable {
 	return (
@@ -25,6 +25,21 @@ function FlaskIcon(): JsxRenderable {
 }
 
 /** The icons of the kit's own badges, which a site's badge under the same key shows unless it sets `icon`. */
+/**
+ * The radiant-ui badge each tone renders as.
+ *
+ * @remarks
+ * radiant-ui has no info, success or warning badge, so those render as `muted` and `docs-layout.css` colours them from
+ * the theme's `--info-container`, `--success-container` and `--warning-container` tokens by `data-tone`.
+ */
+const TONE_VARIANTS: Readonly<Record<DocsBadgeTone, RuiBadgeVariant>> = {
+	neutral: 'muted',
+	info: 'muted',
+	success: 'muted',
+	warning: 'muted',
+	danger: 'destructive',
+};
+
 const KIT_BADGE_ICONS: Readonly<Record<string, () => JsxRenderable>> = {
 	experimental: FlaskIcon,
 };
@@ -48,14 +63,15 @@ export type DocsBadgeProps = {
  */
 export function DocsBadge({ docs, badge, compact = false }: DocsBadgeProps): JsxRenderable {
 	if (badge === undefined || !Object.hasOwn(docs.badges, badge)) return null;
-	const { label, icon: ownIcon, tone = 'muted' } = docs.badges[badge]!;
+	const { label, icon: ownIcon, tone = 'neutral' } = docs.badges[badge]!;
 	const icon = ownIcon !== undefined ? ownIcon : KIT_BADGE_ICONS[badge]?.();
 	const iconOnly = compact && icon !== null && icon !== undefined;
 	return (
 		<RuiBadge
-			variant={tone}
+			variant={TONE_VARIANTS[tone]}
 			class="docs-badge"
 			data-badge={badge}
+			data-tone={tone}
 			title={iconOnly ? label : undefined}
 			aria-label={iconOnly ? label : undefined}
 			role={iconOnly ? 'img' : undefined}

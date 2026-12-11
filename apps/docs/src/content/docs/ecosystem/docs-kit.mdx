@@ -68,20 +68,20 @@ The kit's frontmatter is `title`, and the optional `description`, `order`, `llms
 
 ### Page badges
 
-A page sets `badge: <key>` in its frontmatter to show a badge beside its sidebar link and its breadcrumb (the icon, with the label as its accessible name and tooltip, or the label when the badge has no icon), above its article (the icon and the label), after its title in search results and in its `llms.txt` link, as in `[Forms (Experimental)](...)`. The kit has two badges, `experimental`, with a flask, and `deprecated`. `badges` adds yours, replaces a kit badge, or removes one with `false`:
+A page sets `badge: <key>` in its frontmatter to show a badge beside its sidebar link and its breadcrumb (the icon, with the label as its accessible name and tooltip, or the label when the badge has no icon), above its article (the icon and the label), after its title in search results and in its `llms.txt` link, as in `[Forms (Experimental)](...)`. The kit has two badges, `experimental`, a warning with a flask, and `deprecated`, a danger. `badges` adds yours, replaces a kit badge, or removes one with `false`:
 
 ```ts
 defineDocs({
 	// ...
 	badges: {
-		experimental: { label: 'Beta', tone: 'filled' },
+		experimental: { label: 'Beta', tone: 'info' },
 		deprecated: false,
 		new: { label: 'New', icon: sparkIcon },
 	},
 });
 ```
 
-`label` is required; `tone` is `muted` (the default), `filled`, `outline`, `ghost` or `destructive`, after radiant-ui's badge variants; `icon` is any JSX, imported from a `.tsx` module, as a section icon is. A badge under a kit key keeps the kit's icon unless it sets `icon`, and `icon: null` shows none. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
+`label` is required; `tone` is `neutral` (the default), `info`, `success`, `warning` or `danger`, and the kit colours the badge from the theme's matching tokens (`--info-container`, `--error` and so on); `icon` is any JSX, imported from a `.tsx` module, as a section icon is. A badge under a kit key keeps the kit's icon unless it sets `icon`, and `icon: null` shows none. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
 
 ### Fenced code
 

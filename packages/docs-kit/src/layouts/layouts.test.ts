@@ -121,11 +121,20 @@ describe('page badges', () => {
 		expect(sidebar).toContain('<span class="docs-badge__label">Deprecated</span>');
 	});
 
+	it('renders the kit tones as warning and danger, mapping danger to the destructive variant', async () => {
+		const html = await renderToString(
+			DocsLayout({ docs, nav: badgedNav, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+
+		expect(html).toMatch(/rui-badge--muted[^"]*"[^>]*data-badge="experimental" data-tone="warning"/u);
+		expect(html).toMatch(/rui-badge--destructive[^"]*"[^>]*data-badge="deprecated" data-tone="danger"/u);
+	});
+
 	it("shows a site badge's own icon, no icon for icon: null, and nothing for a page without a badge", async () => {
 		const site = defineDocs({
 			site: { title: 'Example', description: 'D' },
 			sections: {},
-			badges: { experimental: { label: 'Beta', icon: null }, new: { label: 'New', icon: 'N!' } },
+			badges: { experimental: { label: 'Beta', icon: null }, new: { label: 'New', icon: 'N!', tone: 'info' } },
 		});
 		const html = await renderToString(
 			DocsLayout({
@@ -149,7 +158,7 @@ describe('page badges', () => {
 		);
 
 		expect(html).toContain('<span class="docs-badge__label">Beta</span>');
-		expect(html).toMatch(/aria-label="New"[^>]*>N!/u);
+		expect(html).toMatch(/data-tone="info"[^>]*aria-label="New"[^>]*>N!/u);
 		expect(html).not.toContain('docs-layout__badges');
 	});
 });

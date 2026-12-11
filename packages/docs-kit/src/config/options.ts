@@ -33,8 +33,8 @@ export type DocsSection = {
 	readonly icon?: JsxRenderable;
 };
 
-/** How a badge stands out, after radiant-ui's badge variants. */
-export type DocsBadgeTone = 'muted' | 'filled' | 'outline' | 'ghost' | 'destructive';
+/** What a badge signals; the kit picks its colours from the theme's matching tokens. */
+export type DocsBadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
 /**
  * A badge a page shows by setting frontmatter `badge: <key>`: beside its sidebar link and its breadcrumb, above its
@@ -47,14 +47,14 @@ export type DocsBadgeTone = 'muted' | 'filled' | 'outline' | 'ghost' | 'destruct
 export type DocsBadge = {
 	label: string;
 	icon?: JsxRenderable;
-	/** `muted` unless set. */
+	/** `neutral` unless set. */
 	tone?: DocsBadgeTone;
 };
 
 /** The badges every site has unless it removes them: `experimental`, with a flask, and `deprecated`. */
 export const DEFAULT_DOCS_BADGES: Readonly<Record<string, DocsBadge>> = {
-	experimental: { label: 'Experimental', tone: 'outline' },
-	deprecated: { label: 'Deprecated', tone: 'destructive' },
+	experimental: { label: 'Experimental', tone: 'warning' },
+	deprecated: { label: 'Deprecated', tone: 'danger' },
 };
 
 export type LlmsTxtLink = { title: string; path: string };
@@ -318,11 +318,11 @@ const SOCIAL_LINK_KEYS = keysOf<DocsSocialLink>({ label: true, href: true, icon:
 const SOCIAL_ICONS = keysOf<Record<DocsSocialIcon, true>>({ github: true });
 const BADGE_KEYS = keysOf<DocsBadge>({ label: true, icon: true, tone: true });
 const BADGE_TONES = keysOf<Record<DocsBadgeTone, true>>({
-	muted: true,
-	filled: true,
-	outline: true,
-	ghost: true,
-	destructive: true,
+	neutral: true,
+	info: true,
+	success: true,
+	warning: true,
+	danger: true,
 });
 const COLOR_SCHEME_KEYS = keysOf<DocsColorSchemeOptions>({
 	storageKey: true,

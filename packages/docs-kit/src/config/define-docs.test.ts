@@ -184,10 +184,10 @@ describe('badges', () => {
 
 		const docs = defineDocs({
 			...base,
-			badges: { experimental: { label: 'Beta' }, deprecated: false, new: { label: 'New', tone: 'filled' } },
+			badges: { experimental: { label: 'Beta' }, deprecated: false, new: { label: 'New', tone: 'success' } },
 		});
 
-		expect(docs.badges).toEqual({ experimental: { label: 'Beta' }, new: { label: 'New', tone: 'filled' } });
+		expect(docs.badges).toEqual({ experimental: { label: 'Beta' }, new: { label: 'New', tone: 'success' } });
 	});
 
 	it('accepts a frontmatter badge the site defines and fails the build on any other', async () => {
@@ -278,7 +278,10 @@ describe('defineDocs options', () => {
 		[{ ...base, colorScheme: { storage: 'x' } }, 'colorScheme.storage is not an option'],
 		[{ ...base, colorScheme: { queryKey: '' } }, 'colorScheme.queryKey must be a non-empty string'],
 		[{ ...base, colorScheme: { classes: { dark: 'd' } } }, 'colorScheme.classes.light must be a non-empty string'],
-		[{ ...base, badges: { beta: { label: 'Beta', tone: 'red' } } }, 'badges.beta.tone must be one of: muted'],
+		[
+			{ ...base, badges: { beta: { label: 'Beta', tone: 'red' } } },
+			'badges.beta.tone must be one of: neutral, info, success, warning, danger.',
+		],
 		[{ ...base, badges: { beta: { label: 'Beta', colour: 'red' } } }, 'badges.beta.colour is not an option'],
 		[
 			{ ...base, features: { llmsTxt: { title: 'T', preamble: '## Read' } } },

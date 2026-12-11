@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isScriptPackageSpecifier } from '../../utils/script-specifier.ts';
-import { findScriptPackageSpecifier, resolveScriptPackageSpecifier } from '../resolve-script-package-specifier.ts';
+import { resolveScriptPackageSpecifier } from '../resolve-script-package-specifier.ts';
 
 const SSR_SCRIPT_PATTERN = /\bssr\s*:\s*(?:true|!0)/u;
 
@@ -25,13 +25,13 @@ function propertyValue(object: AstNode, name: string): unknown {
 	return undefined;
 }
 
-/** A script a declaration lists with a literal `src`. */
 /**
  * A script a module declares with a literal `src`.
  *
  * @remarks
- * `listed` is true for an entry of a literal `scripts: [...]` array. A `{ src, ssr: true }` object found anywhere else,
- * such as one bound to a variable the array names later, may also be an unrelated object with those two fields.
+ * `listed` is true for an entry of a literal `dependencies: { scripts: [...] }`. A `{ src, ssr: true }` object found
+ * anywhere else, such as one bound to a variable the array names later, may also be an unrelated object with those two
+ * fields.
  */
 export type DeclaredScript = { src: string; ssr: boolean; listed: boolean };
 
@@ -44,6 +44,13 @@ function declaredScriptOf(value: unknown, listed: boolean): DeclaredScript | und
 	return { src: src.value, ssr: isNode(ssr) && ssr.value === true, listed };
 }
 
+/** The elements of an object's literal `dependencies: { scripts: [...] }`, or none. */
+function listedScripts(object: AstNode): unknown[] {
+	const dependencies = propertyValue(object, 'dependencies');
+	const listed = isNode(dependencies) ? propertyValue(dependencies, 'scripts') : undefined;
+	return isNode(listed) && listed.type === 'ArrayExpression' && Array.isArray(listed.elements) ? listed.elements : [];
+}
+
 function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void {
 	if (Array.isArray(value)) {
 		for (const child of value) collectDeclaredScripts(child, scripts);
@@ -51,12 +58,9 @@ function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void
 	}
 	if (!isNode(value)) return;
 	if (value.type === 'ObjectExpression') {
-		const listed = propertyValue(value, 'scripts');
-		if (isNode(listed) && listed.type === 'ArrayExpression' && Array.isArray(listed.elements)) {
-			for (const element of listed.elements) {
-				const script = declaredScriptOf(element, true);
-				if (script) scripts.push(script);
-			}
+		for (const element of listedScripts(value)) {
+			const script = declaredScriptOf(element, true);
+			if (script) scripts.push(script);
 		}
 		const own = declaredScriptOf(value, false);
 		if (own?.ssr) scripts.push(own);
@@ -71,8 +75,8 @@ function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void
  * specifier.
  *
  * @remarks
- * Finds each string or `{ src }` entry of a literal `scripts: [...]` array, and any `{ src, ssr: true }` object.
- * A `src` that is computed at runtime is not found.
+ * Finds each string or `{ src }` entry of a literal `dependencies: { scripts: [...] }`, and any `{ src, ssr: true }`
+ * object. A `src` that is computed at runtime is not found.
  */
 function findDeclaredScripts(file: string, code: string, lang: (typeof PARSER_LANGUAGES)[number]): DeclaredScript[] {
 	const scripts: DeclaredScript[] = [];
@@ -132,9 +136,9 @@ type SsrScriptSpecifier = { specifier: string; declaringFile: string };
  * load from the one installed copy, and an entry cannot be external. The entry is a module that re-exports the
  * specifier, imported as the declaring module would import it, so the build bundles or externalizes the package by the
  * rules of any other import, `onEntry` still reports the file the specifier resolves to, and the entry's facade maps
- * back to that file ({@link ssrScriptEntryFile}). A specifier no package provides fails the build when a `scripts` array
- * lists it; a `{ src, ssr: true }` object outside one may be any object with those fields, so it counts only when its
- * `src` resolves, as a relative path counts only when its file exists.
+ * back to that file ({@link ssrScriptEntryFile}). Only a literal `dependencies: { scripts: [...] }` declares a specifier,
+ * and one no package provides fails the build; a `{ src, ssr: true }` object outside it may be any object with those
+ * fields, so its `src` counts only as a relative path whose file exists.
  */
 export function createSsrScriptEntriesPlugin(
 	rootDir: string,
@@ -167,12 +171,11 @@ export function createSsrScriptEntriesPlugin(
 				for (const { src, ssr, listed } of findDeclaredScripts(file, code, lang)) {
 					if (!ssr) continue;
 					const isSpecifier = isScriptPackageSpecifier(src);
-					const script = !isSpecifier
-						? path.resolve(path.dirname(file), src)
-						: listed
-							? resolveScriptPackageSpecifier(rootDir, path.dirname(file), src, file)
-							: findScriptPackageSpecifier(rootDir, path.dirname(file), src);
-					if (!script || !fileSystem.exists(script) || isEmitted?.(fileSystem.realpath(script))) continue;
+					if (isSpecifier && !listed) continue;
+					const script = isSpecifier
+						? resolveScriptPackageSpecifier(rootDir, path.dirname(file), src, file)
+						: path.resolve(path.dirname(file), src);
+					if (!fileSystem.exists(script) || isEmitted?.(fileSystem.realpath(script))) continue;
 					if (isSpecifier) {
 						const entryId = `${SSR_SCRIPT_MODULE_PREFIX}${script}`;
 						if (!specifiers.has(entryId)) {

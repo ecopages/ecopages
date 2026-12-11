@@ -114,11 +114,17 @@ describe('createSsrScriptEntriesPlugin', () => {
 
 		expect(reported).toEqual([]);
 	});
-	it('leaves an unrelated { src, ssr: true } object outside a scripts array alone when its src resolves to nothing', async () => {
+	it('leaves { src, ssr: true } objects outside dependencies.scripts alone, specifiers included', async () => {
 		const { page } = appWithPackage('[]');
 		write(
 			'components/card.ts',
-			"export const video = { src: 'demo.mp4', ssr: true };\nexport const card = { dependencies: { scripts: [] } };\n",
+			[
+				"export const video = { src: 'demo.mp4', ssr: true };",
+				"export const player = { scripts: [{ src: 'demo.mp4', ssr: true }] };",
+				"export const widget = { src: '@acme/ui/elements', ssr: true };",
+				'export const card = { dependencies: { scripts: [] } };',
+				'',
+			].join('\n'),
 		);
 		const reported: string[] = [];
 

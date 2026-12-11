@@ -16,13 +16,57 @@ function isNode(value: unknown): value is AstNode {
 	return typeof value === 'object' && value !== null;
 }
 
+/** Expression wrappers that only type or group a value: `as`, `satisfies`, `!`, `<T>` and parentheses. */
+const TRANSPARENT_EXPRESSIONS = new Set([
+	'TSAsExpression',
+	'TSSatisfiesExpression',
+	'TSNonNullExpression',
+	'TSTypeAssertion',
+	'ParenthesizedExpression',
+]);
+
+/** The value under any {@link TRANSPARENT_EXPRESSIONS}, as in `{ ... } satisfies EcoComponentDependencies`. */
+function unwrapExpression(value: unknown): unknown {
+	let current = value;
+	while (isNode(current) && typeof current.type === 'string' && TRANSPARENT_EXPRESSIONS.has(current.type)) {
+		current = current.expression;
+	}
+	return current;
+}
+
+/**
+ * The value of an object literal's property spelled `name`, unwrapped ({@link unwrapExpression}).
+ *
+ * @remarks
+ * A computed key, as in `{ [dependencies]: ... }`, is skipped: its name is whatever the expression holds at runtime.
+ */
 function propertyValue(object: AstNode, name: string): unknown {
 	for (const property of Array.isArray(object.properties) ? object.properties : []) {
 		if (!isNode(property) || (property.type !== 'ObjectProperty' && property.type !== 'Property')) continue;
+		if (property.computed === true) continue;
 		const key = property.key;
-		if (isNode(key) && (key.name === name || key.value === name)) return property.value;
+		if (isNode(key) && (key.name === name || key.value === name)) return unwrapExpression(property.value);
 	}
 	return undefined;
+}
+
+/** The module's top-level `const` bindings, by name, each to its unwrapped initializer. */
+type ModuleConstants = Map<string, unknown>;
+
+function moduleConstants(program: unknown): ModuleConstants {
+	const constants: ModuleConstants = new Map();
+	const body = isNode(program) && Array.isArray(program.body) ? program.body : [];
+	for (const statement of body) {
+		const declaration =
+			isNode(statement) && statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
+		if (!isNode(declaration) || declaration.type !== 'VariableDeclaration' || declaration.kind !== 'const')
+			continue;
+		for (const declarator of Array.isArray(declaration.declarations) ? declaration.declarations : []) {
+			if (!isNode(declarator) || !isNode(declarator.id) || typeof declarator.id.name !== 'string') continue;
+			constants.set(declarator.id.name, unwrapExpression(declarator.init));
+		}
+	}
+	return constants;
 }
 
 /**
@@ -35,7 +79,8 @@ function propertyValue(object: AstNode, name: string): unknown {
  */
 export type DeclaredScript = { src: string; ssr: boolean; listed: boolean };
 
-function declaredScriptOf(value: unknown, listed: boolean): DeclaredScript | undefined {
+function declaredScriptOf(declared: unknown, listed: boolean): DeclaredScript | undefined {
+	const value = unwrapExpression(declared);
 	if (isNode(value) && typeof value.value === 'string') return { src: value.value, ssr: false, listed };
 	if (!isNode(value) || value.type !== 'ObjectExpression') return undefined;
 	const src = propertyValue(value, 'src');
@@ -44,21 +89,34 @@ function declaredScriptOf(value: unknown, listed: boolean): DeclaredScript | und
 	return { src: src.value, ssr: isNode(ssr) && ssr.value === true, listed };
 }
 
-/** The elements of an object's literal `dependencies: { scripts: [...] }`, or none. */
-function listedScripts(object: AstNode): unknown[] {
+/**
+ * The elements of an object's literal `dependencies: { scripts: [...] }`, or none, each element that names a
+ * top-level `const` of the module replaced by its initializer, as in `const chip = { src: '@acme/ui/chip', ssr: true }`
+ * listed as `scripts: [chip]`.
+ */
+function listedScripts(object: AstNode, constants: ModuleConstants): unknown[] {
 	const dependencies = propertyValue(object, 'dependencies');
 	const listed = isNode(dependencies) ? propertyValue(dependencies, 'scripts') : undefined;
-	return isNode(listed) && listed.type === 'ArrayExpression' && Array.isArray(listed.elements) ? listed.elements : [];
+	if (!isNode(listed) || listed.type !== 'ArrayExpression' || !Array.isArray(listed.elements)) return [];
+	return listed.elements.map((element) => {
+		const value = unwrapExpression(element);
+		return isNode(value) &&
+			value.type === 'Identifier' &&
+			typeof value.name === 'string' &&
+			constants.has(value.name)
+			? constants.get(value.name)
+			: value;
+	});
 }
 
-function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void {
+function collectDeclaredScripts(value: unknown, constants: ModuleConstants, scripts: DeclaredScript[]): void {
 	if (Array.isArray(value)) {
-		for (const child of value) collectDeclaredScripts(child, scripts);
+		for (const child of value) collectDeclaredScripts(child, constants, scripts);
 		return;
 	}
 	if (!isNode(value)) return;
 	if (value.type === 'ObjectExpression') {
-		for (const element of listedScripts(value)) {
+		for (const element of listedScripts(value, constants)) {
 			const script = declaredScriptOf(element, true);
 			if (script) scripts.push(script);
 		}
@@ -66,7 +124,7 @@ function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void
 		if (own?.ssr) scripts.push(own);
 	}
 	for (const [key, child] of Object.entries(value)) {
-		if (key !== 'type' && typeof child === 'object') collectDeclaredScripts(child, scripts);
+		if (key !== 'type' && typeof child === 'object') collectDeclaredScripts(child, constants, scripts);
 	}
 }
 
@@ -75,12 +133,14 @@ function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void
  * specifier.
  *
  * @remarks
- * Finds each string or `{ src }` entry of a literal `dependencies: { scripts: [...] }`, and any `{ src, ssr: true }`
- * object. A `src` that is computed at runtime is not found.
+ * Finds each string or `{ src }` entry of a literal `dependencies: { scripts: [...] }`, written inline or as a
+ * top-level `const` of the module, and any `{ src, ssr: true }` object. `as` and `satisfies` are looked through. A
+ * `src` that is computed at runtime, or an entry imported from another module, is not found.
  */
 function findDeclaredScripts(file: string, code: string, lang: (typeof PARSER_LANGUAGES)[number]): DeclaredScript[] {
 	const scripts: DeclaredScript[] = [];
-	collectDeclaredScripts(parseModuleSource(file, code, { sourceType: 'module', lang }).program, scripts);
+	const { program } = parseModuleSource(file, code, { sourceType: 'module', lang });
+	collectDeclaredScripts(program, moduleConstants(program), scripts);
 	return scripts;
 }
 

@@ -2,6 +2,7 @@
 title: 'Writing content'
 description: 'Author MDX with headings, lists, tables, code, and alerts that respect prose styles.'
 order: 1
+badge: experimental
 ---
 
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
@@ -43,9 +44,9 @@ Use **bold** for UI labels and `inline code` for file paths and APIs.
 
 ## Code
 
-Fence a block when the example is more than one line:
+Fence a block when the example is more than one line, and add `title="..."` after the language to show the file it comes from:
 
-```ts
+```ts title="src/frontmatter.ts"
 export const docsFrontmatterSchema = z.object({
 	title: z.string(),
 	description: z.string(),
@@ -64,6 +65,7 @@ GitHub-flavored markdown tables work via `remark-gfm`.
 | `order` | no | Sort within a section |
 | `llms` | no | Set `false` to skip LLM export |
 | `search` | no | Set `false` to leave the page out of search |
+| `badge` | no | A badge such as `experimental`, beside the sidebar link and above the title, as on this page |
 
 ## Horizontal rule
 

@@ -166,7 +166,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	it('writes a Markdown twin for every page, with no import or JSX and one fenced block per code tab', () => {
 		expect(entries.length).toBeGreaterThan(0);
 		for (const entry of entries.filter((candidate) => docs.urls.markdownTwin(candidate) !== null)) {
-			const twin = withoutFences(readFileSync(path.join(clientDir, `docs/${entry.slug}.md`), 'utf8'));
+			const twin = withoutFences(readFileSync(path.join(clientDir, `${docs.urls.markdownTwin(entry)}`), 'utf8'));
 			expect(twin).not.toMatch(/^import /mu);
 			expect(twin).not.toMatch(/<\/?[A-Z][\w.]*[\s/>]/u);
 		}
@@ -180,7 +180,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 
 	it('extracts sections whose ids are the heading ids of the built article', async () => {
 		for (const entry of entries) {
-			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
+			const html = readFileSync(path.join(clientDir, `${docs.urls.page(entry)}/index.html`), 'utf8');
 			const { sections } = await extractEntry(docs, entry, appConfig, contentRemarkPlugins());
 			const ids = sections.filter((section) => section.id !== '').map((section) => section.id);
 
@@ -203,9 +203,9 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		const llms = readFileSync(path.join(clientDir, 'llms.txt'), 'utf8');
 		for (const entry of entries) {
 			const twinPath = docs.urls.markdownTwin(entry);
-			const html = readFileSync(path.join(clientDir, `docs/${entry.slug}/index.html`), 'utf8');
+			const html = readFileSync(path.join(clientDir, `${docs.urls.page(entry)}/index.html`), 'utf8');
 			if (twinPath === null) {
-				expect(existsSync(path.join(clientDir, `docs/${entry.slug}.md`))).toBe(false);
+				expect(existsSync(path.join(clientDir, `${docs.urls.page(entry)}.md`))).toBe(false);
 				expect(html).not.toContain('type="text/markdown"');
 				continue;
 			}

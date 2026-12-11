@@ -184,7 +184,7 @@ export default eco.page(
 
 ## Layouts
 
-The kit's layouts render the docs shell from `docs.site` and the sidebar. A Page outside the docs, such as the home page, uses `docsBaseLayout(docs)`, the header above a centred `<main>`, and `docs.nav(entries)` gives it the docs sidebar's links:
+The kit's layouts render the docs shell from `docs.site` and the sidebar. A Page outside the docs, such as the home page, uses `docsBaseLayout(docs)`, the header above a centred `<main>` with no padding, so the page sets its own spacing, and `docs.nav(entries)` gives it the docs sidebar's links:
 
 ```tsx
 import { docsBaseLayout } from '@ecopages/docs-kit/layouts';

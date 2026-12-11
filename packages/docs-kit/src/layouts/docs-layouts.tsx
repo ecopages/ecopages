@@ -54,6 +54,14 @@ export type DocsLayoutOptions = {
 	 * collection gives its own.
 	 */
 	crumbs?: (currentPath: string | undefined) => readonly DocsCrumb[];
+	/**
+	 * The Site Path of the search index the header's palette loads, `docs.urls.searchIndex()` when left out.
+	 *
+	 * @remarks
+	 * A second collection with an index of its own, written by `collectionSearchIndexFile()` at that path, names it
+	 * here, so a page of the collection searches its own pages. A `search` slot replaces the palette and ignores it.
+	 */
+	searchIndex?: string;
 	slots?: DocsLayoutSlotRenderers;
 };
 
@@ -72,12 +80,16 @@ export function docsLayoutCrumbs(options: DocsLayoutOptions, currentPath: string
 		: buildDocsCrumbs(options.nav, currentPath, options.home ? { home: options.home } : {});
 }
 
-function renderSlots(docs: Docs, slots: DocsShellSlotRenderers = {}) {
+function renderSlots(docs: Docs, slots: DocsShellSlotRenderers = {}, searchIndex?: string) {
 	return {
 		header: slots.header?.(),
 		logo: slots.logo?.(),
 		afterBrand: slots.afterBrand?.(),
-		search: slots.search ? slots.search() : docs.features.search ? <DocsSearchPalette docs={docs} /> : null,
+		search: slots.search ? (
+			slots.search()
+		) : docs.features.search ? (
+			<DocsSearchPalette docs={docs} index={searchIndex} />
+		) : null,
 		banner: slots.banner?.(),
 	};
 }
@@ -124,7 +136,7 @@ export function docsLayout(
 				currentPath={currentPath}
 				crumbs={docsLayoutCrumbs(options, currentPath)}
 				sidebarId={options.sidebarId}
-				{...renderSlots(docs, slots)}
+				{...renderSlots(docs, slots, options.searchIndex)}
 				sidebarFooter={slots.sidebarFooter?.()}
 				afterArticle={slots.afterArticle?.()}
 				pageActions={markdownTwin ? <CopyForLlm llmUrl={docs.urls.href(markdownTwin)} /> : null}

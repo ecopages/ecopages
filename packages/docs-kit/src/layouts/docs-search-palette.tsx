@@ -12,16 +12,20 @@ export type DocsSearchPaletteProps = {
 	placeholder?: string;
 	/** Groups results under their page or under their sidebar section; `features.search.groupBy` by default. */
 	groupBy?: DocsSearchGroupBy;
+	/** The Site Path of the index the palette searches; `docs.urls.searchIndex()`, the docs index, when left out. */
+	index?: string;
 };
 
 /**
  * The search palette for the layouts' `search` slot: `<docs-search>` around a `RuiCommandPalette`, loading the index
- * from `docs.urls.searchIndex()`.
+ * from `docs.urls.searchIndex()` or from `index`.
  *
  * @remarks
  * `@ecopages/docs-kit/elements`, the site's SSR script, registers the command palette, so the trigger is in the
  * server HTML, and `@ecopages/docs-kit/client` registers `<docs-search>` in the browser. `data-eco-persist` keeps the
- * element, its loaded index and the palette's shortcut listener across client navigation.
+ * element, its loaded index and the palette's shortcut listener across client navigation, so a palette with its own
+ * `index` persists under an id that names it: a client navigation between two indexes swaps in the other palette, and
+ * its index, instead of keeping an element that searches the first.
  */
 export function DocsSearchPalette({
 	docs,
@@ -29,13 +33,14 @@ export function DocsSearchPalette({
 	label = 'Search docs',
 	placeholder = 'Search the docs',
 	groupBy,
+	index,
 }: DocsSearchPaletteProps): JsxRenderable {
 	const defaults = docs.features.search || DOCS_SEARCH_DEFAULTS;
 	return (
 		<docs-search
-			attr:index-url={docs.urls.searchIndex()}
+			attr:index-url={index ? docs.urls.href(index) : docs.urls.searchIndex()}
 			attr:group-by={groupBy ?? defaults.groupBy}
-			data-eco-persist="docs-search"
+			data-eco-persist={index ? `docs-search:${index}` : 'docs-search'}
 		>
 			<RuiCommandPalette
 				label={label}

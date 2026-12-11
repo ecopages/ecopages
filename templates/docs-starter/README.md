@@ -23,7 +23,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/pages/index.tsx` — homepage: a hero with code tabs showing how the site is built, then links into the docs set, in the kit's `docsBaseLayout(docs)`
 - `src/pages/docs/[...slug]/index.tsx` — the catch-all docs route, `eco.page(docsPage(docs, content, server))`
 - `src/pages/404.tsx` and `500.tsx` — `eco.page(docsErrorPage(docs, content))`
-- `src/pages/*.file.ts` — the Generated Files: `llms.txt`, the Markdown twins and the search index
+- `src/pages/llms.txt.file.ts`, `src/pages/docs/[...slug].md.file.ts` and `src/pages/search-index.json.file.ts` — the Generated Files: `llms.txt`, the Markdown twins and the search index
 - `src/lib/docs/home-code.ts` — the homepage code samples, which `home-code.test.ts` checks against the real files
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
 - `src/styles/tailwind.css` — imports radiant-ui's styles and then the kit's, `@ecopages/docs-kit/css/index.css`

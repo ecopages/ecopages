@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withVaryAccept } from './markdown-negotiation.ts';
-import { prefersMarkdown } from './prefers-markdown.ts';
+import { prefersMarkdown, withVaryAccept } from './markdown-negotiation.ts';
 import { createFileResponse, isFileResponse } from './dist-file-handler.ts';
 
 describe('prefersMarkdown', () => {

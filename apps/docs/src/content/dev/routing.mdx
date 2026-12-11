@@ -15,7 +15,6 @@ sources:
   - packages/core/src/adapters/shared/http/generated-file-route-handler.ts
   - packages/core/src/types/generated-file.ts
   - packages/core/src/adapters/shared/http/markdown-negotiation.ts
-  - packages/core/src/adapters/shared/http/prefers-markdown.ts
   - packages/core/src/adapters/shared/http/api-request-pipeline.ts
   - packages/core/src/adapters/shared/http/run-middleware-chain.ts
   - packages/core/src/adapters/shared/http/file-route-middleware-pipeline.ts
@@ -100,9 +99,9 @@ API handlers and WebSocket routes are compiled once, when the server adapter is 
 
 ## Content negotiation
 
-In a server deployment, a request for a Page path whose `Accept` header prefers `text/markdown` over `text/html` is answered by the route registered for the same path plus `.md`, when one exists (`prefersMarkdown()` in `prefers-markdown.ts`). Quality values decide: an exact media range overrides `text/*` and `*/*` even at `q=0`, and a tie keeps HTML. A Generated File twin answers only when it writes that path (`GeneratedFileRouteHandler.answerFile()` answers nothing otherwise: no written file in production, no listed path in development), so a Page its `paths` leaves out, such as one excluded from `llms.txt`, keeps its HTML instead of a 404. Every response for a path a twin route matches carries `Vary: Accept` (`withVaryAccept()`), so a cache never mixes the two. A path no `.md` route matches is untouched, and a static host relies on the `.md` URLs alone.
+In a server deployment, a request for a Page path whose `Accept` header prefers `text/markdown` over `text/html` is answered by the route registered for the same path plus `.md`, when one exists (`prefersMarkdown()` in `markdown-negotiation.ts`). Quality values decide: an exact media range overrides `text/*` and `*/*` even at `q=0`, and a tie keeps HTML. A Generated File twin answers only when it writes that path (`GeneratedFileRouteHandler.answerFile()` answers nothing otherwise: no written file in production, no listed path in development), so a Page its `paths` leaves out, such as one excluded from `llms.txt`, keeps its HTML instead of a 404. Every response for a path a twin route matches carries `Vary: Accept` (`withVaryAccept()`), so a cache never mixes the two. A path no `.md` route matches is untouched, and a static host relies on the `.md` URLs alone.
 
-The not-found page has a twin the same way (`negotiateNotFound()` in `server-route-handler.ts`): when a Generated File route matches `/404.md`, every 404 response of the page, Generated File and no-match branches carries `Vary: Accept`, and one for a request that prefers Markdown is replaced by that file's response (`answerFile()`), keeping status 404 and dropping its `ETag` and `Cache-Control`, which describe the file. The endpoint branch returns before it, so an endpoint's own 404 stays its answer, and a twin that answers anything but 200 leaves the HTML page in place.
+The not-found page has a twin the same way (`negotiateNotFound()` in `server-route-handler.ts`): when a Generated File route matches `/404.md`, every 404 response of the page, Generated File and no-match branches carries `Vary: Accept`, and one to a `GET` or `HEAD` that prefers Markdown is replaced by that file's response (`answerFile()`), keeping status 404, dropping the file's `ETag` and answering `Cache-Control: no-cache`. Another method's 404 is only varied. The endpoint branch returns before it, and `handleFilesystemMatch()` negotiates only the Page's HTML answer, never a Markdown twin's, so an endpoint's own 404, a twin endpoint's included, stays its answer; a twin that answers anything but 200 leaves the HTML page in place.
 
 ## Static expansion
 

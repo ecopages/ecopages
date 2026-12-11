@@ -9,8 +9,7 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
-import { withVaryAccept } from '../http/markdown-negotiation.ts';
-import { prefersMarkdown } from '../http/prefers-markdown.ts';
+import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
 /** The Site Path of the not-found page's Markdown twin. */
 const NOT_FOUND_TWIN_PATH = '/404.md';
@@ -120,10 +119,7 @@ export class ServerRouteHandler {
 			const refusal = this.refuseCrossSite(request);
 			if (refusal) return refusal;
 			if (!fsMatch) return await this.negotiateNotFound(request, await this.handleNoMatch(request, requestPath));
-			return await this.negotiateNotFound(
-				request,
-				await this.handleFilesystemMatch(fsMatch, request, requestContext),
-			);
+			return await this.handleFilesystemMatch(fsMatch, request, requestContext);
 		} catch (error) {
 			if (error instanceof HttpError) {
 				return error.toResponse();
@@ -138,11 +134,14 @@ export class ServerRouteHandler {
 	 *
 	 * @remarks
 	 * The twin keeps the 404 status, so an agent learns the page is missing and reads where to go next. Every
-	 * not-found response of an app with the twin carries `Vary: Accept`. An endpoint's own 404 is its answer and is
-	 * never replaced. The twin drops its `ETag` and `Cache-Control`, which describe the file and not the 404.
+	 * not-found response to a `GET` or `HEAD` of an app with the twin carries `Vary: Accept`; another method's 404 is
+	 * only varied, never replaced. An endpoint's own 404, including a Markdown twin endpoint's, is its answer and never
+	 * reaches here. The twin drops the file's `ETag` and answers `Cache-Control: no-cache`, since both describe the
+	 * file and not the 404.
 	 */
 	private async negotiateNotFound(request: Request, response: Response): Promise<Response> {
 		if (response.status !== 404) return response;
+		if (request.method !== 'GET' && request.method !== 'HEAD') return withVaryAccept(response);
 		const path = createRequestPath(NOT_FOUND_TWIN_PATH);
 		const url = new URL(request.url);
 		url.pathname = joinBasePath(this.router.appConfig.basePath, path.pathname);
@@ -166,20 +165,23 @@ export class ServerRouteHandler {
 	 * @remarks
 	 * Every response for a pathname a twin route matches carries `Vary: Accept`, so a cache never mixes the
 	 * twin's response with the HTML response of the same path. A Generated File twin answers only when its file
-	 * exists ({@link GeneratedFileRouteHandler.answerFile}): a path its `paths` leaves out keeps the HTML.
+	 * exists ({@link GeneratedFileRouteHandler.answerFile}): a path its `paths` leaves out keeps the HTML. Only the HTML
+	 * answer goes through {@link negotiateNotFound}: a twin's own 404 is the twin's answer.
 	 */
 	private async handleFilesystemMatch(
 		match: RouteMatch,
 		request: Request,
 		requestContext: EndpointRequestContext,
 	): Promise<Response> {
+		const answerHtml = async () =>
+			await this.negotiateNotFound(request, await this.fileSystemResponseMatcher.handleMatch(match, request));
 		const twin = this.matchMarkdownTwin(match.requestedPathname, request);
-		if (!twin) return await this.fileSystemResponseMatcher.handleMatch(match, request);
+		if (!twin) return await answerHtml();
 		try {
 			const twinResponse = prefersMarkdown(request.headers.get('Accept'))
 				? await this.answerTwin(twin.match, new Request(twin.url, request), twin.path, requestContext)
 				: undefined;
-			return withVaryAccept(twinResponse ?? (await this.fileSystemResponseMatcher.handleMatch(match, request)));
+			return withVaryAccept(twinResponse ?? (await answerHtml()));
 		} catch (error) {
 			if (error instanceof HttpError) return withVaryAccept(error.toResponse());
 			throw error;

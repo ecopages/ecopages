@@ -265,6 +265,210 @@ describe('ServerRouteHandler', () => {
 			expect(response.headers.get('Vary')).toBe('Accept');
 		});
 
+		describe('the not-found Markdown twin', () => {
+			const notFoundTwinMatch = {
+				...endpointMatch,
+				requestedPathname: '/404.md',
+				templateRoute: { ...endpointMatch.templateRoute, role: 'file', pathname: '/404.md' },
+			} as const;
+
+			function setup(options: { twin: boolean }) {
+				const deps = createMockDependencies();
+				const handler = new ServerRouteHandler({
+					router: deps.Router,
+					fileSystemResponseMatcher: deps.FileSystemResponseMatcher,
+					endpointRouteHandler: deps.EndpointRouteHandler,
+					generatedFileRouteHandler: deps.GeneratedFileRouteHandler,
+				});
+				vi.spyOn(deps.Router, 'matchPath').mockImplementation(({ pathname }) =>
+					options.twin && pathname === '/404.md' ? notFoundTwinMatch : null,
+				);
+				vi.mocked(deps.GeneratedFileRouteHandler.answerFile).mockResolvedValue(
+					new Response('# Not found', {
+						headers: { 'Content-Type': 'text/markdown', ETag: '"abc"', 'Cache-Control': 'public' },
+					}),
+				);
+				return { ...deps, handler };
+			}
+
+			it('answers a missing path with /404.md and status 404 when the request prefers Markdown', async () => {
+				const { handler, GeneratedFileRouteHandler } = setup({ twin: true });
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/missing', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe('# Not found');
+				expect(response.headers.get('Content-Type')).toBe('text/markdown');
+				expect(response.headers.get('Vary')).toBe('Accept');
+				expect(response.headers.get('ETag')).toBeNull();
+				expect(response.headers.get('Cache-Control')).toBe('no-cache');
+				expect(GeneratedFileRouteHandler.answerFile).toHaveBeenCalledWith(
+					notFoundTwinMatch,
+					expect.objectContaining({ url: 'http://localhost/404.md' }),
+					{ pathname: '/404.md', segments: ['404.md'] },
+				);
+			});
+
+			it('keeps the HTML not-found page, with Vary: Accept, for a browser', async () => {
+				const { handler, GeneratedFileRouteHandler } = setup({ twin: true });
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/missing', { headers: { Accept: 'text/html,*/*;q=0.8' } }),
+					{},
+				);
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe('Not Found');
+				expect(response.headers.get('Vary')).toBe('Accept');
+				expect(GeneratedFileRouteHandler.answerFile).not.toHaveBeenCalled();
+			});
+
+			it('leaves the not-found page alone when no Generated File writes /404.md', async () => {
+				const { handler } = setup({ twin: false });
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/missing', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(await response.text()).toBe('Not Found');
+				expect(response.headers.get('Vary')).toBeNull();
+			});
+
+			it("never replaces an endpoint's own 404", async () => {
+				const { handler, Router, EndpointRouteHandler } = setup({ twin: true });
+				vi.mocked(Router.matchPath).mockImplementation(({ pathname }) =>
+					pathname === '/404.md' ? notFoundTwinMatch : endpointMatch,
+				);
+				vi.mocked(EndpointRouteHandler.handleMatch).mockResolvedValue(
+					new Response('{"error":"missing"}', { status: 404 }),
+				);
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/api/users', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(await response.text()).toBe('{"error":"missing"}');
+			});
+
+			it("keeps a Markdown twin endpoint's own 404 for a Page path", async () => {
+				const { handler, Router, EndpointRouteHandler } = setup({ twin: true });
+				vi.mocked(Router.matchPath).mockImplementation(({ pathname }) => {
+					if (pathname === '/404.md') return notFoundTwinMatch;
+					const role = pathname.endsWith('.md') ? 'endpoint' : 'page';
+					return {
+						...endpointMatch,
+						requestedPathname: pathname,
+						templateRoute: { ...endpointMatch.templateRoute, role, pathname },
+					};
+				});
+				vi.mocked(EndpointRouteHandler.handleMatch).mockResolvedValue(
+					new Response('# No such doc', { status: 404 }),
+				);
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/docs/x', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe('# No such doc');
+				expect(response.headers.get('Vary')).toBe('Accept');
+			});
+
+			it('only varies the 404 of a method other than GET and HEAD', async () => {
+				const { handler, GeneratedFileRouteHandler } = setup({ twin: true });
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/missing', {
+						method: 'POST',
+						headers: { Accept: 'text/markdown', Origin: 'http://localhost' },
+					}),
+					{},
+				);
+
+				expect(await response.text()).toBe('Not Found');
+				expect(response.headers.get('Vary')).toBe('Accept');
+				expect(GeneratedFileRouteHandler.answerFile).not.toHaveBeenCalled();
+			});
+
+			it('serves the twin under a Base Path, at the public URL of /404.md', async () => {
+				const { handler, Router, GeneratedFileRouteHandler } = setup({ twin: true });
+				Router.appConfig.basePath = '/sub';
+
+				const response = await handler.handleResponse(
+					new Request('http://localhost/sub/missing', { headers: { Accept: 'text/markdown' } }),
+					{},
+					requestPathOf('http://localhost/missing'),
+				);
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe('# Not found');
+				expect(GeneratedFileRouteHandler.answerFile).toHaveBeenCalledWith(
+					notFoundTwinMatch,
+					expect.objectContaining({ url: 'http://localhost/sub/404.md' }),
+					{ pathname: '/404.md', segments: ['404.md'] },
+				);
+			});
+
+			it('keeps the HTML not-found page, with Vary: Accept, when the twin does not answer 200', async () => {
+				const { handler, GeneratedFileRouteHandler } = setup({ twin: true });
+				vi.mocked(GeneratedFileRouteHandler.answerFile).mockResolvedValue(
+					new Response('gone', { status: 500 }),
+				);
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/missing', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe('Not Found');
+				expect(response.headers.get('Vary')).toBe('Accept');
+			});
+
+			it("answers a Generated File route's 404 with the twin", async () => {
+				const { handler, Router, GeneratedFileRouteHandler } = setup({ twin: true });
+				const docsTwinMatch = {
+					...endpointMatch,
+					requestedPathname: '/docs/missing.md',
+					templateRoute: {
+						...endpointMatch.templateRoute,
+						role: 'file',
+						kind: 'catch-all',
+						pathname: '/docs/[...slug].md',
+					},
+				} as const;
+				vi.mocked(Router.matchPath).mockImplementation(({ pathname }) =>
+					pathname === '/404.md' ? notFoundTwinMatch : pathname === '/docs/missing.md' ? docsTwinMatch : null,
+				);
+				vi.mocked(GeneratedFileRouteHandler.handleMatch).mockResolvedValue(
+					new Response('Not Found', { status: 404 }),
+				);
+
+				const response = await respond(
+					handler,
+					new Request('http://localhost/docs/missing.md', { headers: { Accept: 'text/markdown' } }),
+					{},
+				);
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toBe('# Not found');
+				expect(response.headers.get('Vary')).toBe('Accept');
+			});
+		});
+
 		it('hands a matched Generated File to its handler', async () => {
 			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
 				createMockDependencies();

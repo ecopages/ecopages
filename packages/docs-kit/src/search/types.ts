@@ -21,6 +21,8 @@ export type SearchRecord = {
 	text: string;
 	/** The title of the sidebar section the page is in. */
 	section: string;
+	/** The label of the page's badge, such as `Experimental`, when it has one. */
+	badge?: string;
 };
 
 /** A record a search matched, in rank order, with the start of its text. */

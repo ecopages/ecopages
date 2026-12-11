@@ -14,15 +14,37 @@ import {
 	RuiSidebarTrigger,
 } from '@ecopages/radiant-ui/sidebar';
 import { RuiToc } from '@ecopages/radiant-ui/toc';
-import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
+import { buildDocsCrumbs, flattenDocsNav, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
 import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsShellSlots } from './base-layout.tsx';
+import { DocsBadge } from './docs-badge.tsx';
 import { DocsBody } from './docs-body.tsx';
 import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
 import { DocsPagination } from './docs-pagination.tsx';
+import { SiteFooter } from './site-footer.tsx';
 import { SiteActions, SiteHeader } from './site-header.tsx';
 
 const ECO_NAVIGATION_EVENTS = 'eco:page-load,eco:after-swap';
+
+/** Which headings of the article the table of contents lists. */
+export type DocsTocOptions = {
+	/** The headings listed, as a selector: `h2,h3` by default. */
+	headings?: string;
+	/**
+	 * Headings left out, and the headings inside them, as a selector: `[data-toc-exclude]` by default, so a demo that
+	 * renders headings of its own is wrapped in an element with `data-toc-exclude`.
+	 */
+	exclude?: string;
+};
+
+/**
+ * The selector the table of contents finds its headings with: `toc.headings`, less those that match `toc.exclude`
+ * or sit inside an element that does.
+ */
+export function docsTocHeadingSelector(toc: DocsTocOptions = {}): string {
+	const { headings = 'h2,h3', exclude = '[data-toc-exclude]' } = toc;
+	return `:is(${headings}):not(${exclude}, ${exclude} *)`;
+}
 
 export type DocsLayoutProps = DocsShellSlots & {
 	docs: Docs;
@@ -52,6 +74,8 @@ export type DocsLayoutProps = DocsShellSlots & {
 	pageActions?: JsxRenderable;
 	/** Between the article and the previous and next links. */
 	afterArticle?: JsxRenderable;
+	/** Which headings the table of contents lists. */
+	toc?: DocsTocOptions;
 	children: JsxRenderable;
 };
 
@@ -75,7 +99,21 @@ export function DocsSidebarTriggers({ sidebarId }: { sidebarId: string }): JsxRe
 	);
 }
 
-function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRenderable {
+/**
+ * @remarks
+ * A section with a landing page links its title there, marked as the current page on the landing page itself. The
+ * link is a `menu-button` of the sidebar, so `matchActive` keeps that mark in step with the URL after a client
+ * navigation, as it does for the page links: the sidebar persists across navigations and is not rendered again.
+ */
+function DocsSidebarNav({
+	docs,
+	nav,
+	currentPath,
+}: {
+	docs: Docs;
+	nav: DocsNav;
+	currentPath: string | undefined;
+}): JsxRenderable {
 	return (
 		<>
 			{nav.sections.map((section, index) => (
@@ -86,7 +124,18 @@ function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRendera
 							label={
 								<>
 									{section.icon ? <span class="rui-sidebar__group-icon">{section.icon}</span> : null}
-									<span>{section.title}</span>
+									{section.landing ? (
+										<a
+											class="docs-layout__section-link"
+											data-ref="menu-button"
+											href={docs.urls.href(section.landing.href)}
+											aria-current={section.landing.href === currentPath ? 'page' : undefined}
+										>
+											{section.title}
+										</a>
+									) : (
+										<span>{section.title}</span>
+									)}
 								</>
 							}
 						/>
@@ -94,7 +143,14 @@ function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRendera
 							{section.items.map((page) => (
 								<RuiSidebarMenuItem>
 									<RuiSidebarMenuButton as="a" href={docs.urls.href(page.href)}>
-										{page.title}
+										{page.badge ? (
+											<span class="docs-nav-label">
+												<span>{page.title}</span>
+												<DocsBadge docs={docs} badge={page.badge} compact />
+											</span>
+										) : (
+											page.title
+										)}
 									</RuiSidebarMenuButton>
 								</RuiSidebarMenuItem>
 							))}
@@ -108,7 +164,7 @@ function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRendera
 
 /**
  * The layout of a docs page: the site header with the sidebar toggle, the sidebar, the breadcrumb, the article, the
- * previous and next links and the table of contents.
+ * previous and next links, the footer of trust links when the site has any, and the table of contents.
  *
  * @remarks
  * `docsLayout()` renders it with the site's `docs`, nav and slots; a site that needs its own Layout renders it the
@@ -128,8 +184,10 @@ export function DocsLayout({
 	sidebarFooter,
 	pageActions,
 	afterArticle,
+	toc,
 	children,
 }: DocsLayoutProps): JsxRenderable {
+	const badge = flattenDocsNav(nav).find((item) => item.href === currentPath)?.badge;
 	return (
 		<DocsBody banner={banner}>
 			<RuiSidebarProvider
@@ -160,7 +218,7 @@ export function DocsLayout({
 						navigationEvents={ECO_NAVIGATION_EVENTS}
 					>
 						<RuiSidebarContent aria-label="Documentation navigation">
-							<DocsSidebarNav docs={docs} nav={nav} />
+							<DocsSidebarNav docs={docs} nav={nav} currentPath={currentPath} />
 						</RuiSidebarContent>
 						<RuiSidebarFooter class={sidebarFooter ? undefined : 'docs-layout__footer--drawer'}>
 							{sidebarFooter}
@@ -179,15 +237,21 @@ export function DocsLayout({
 								{pageActions}
 							</div>
 						) : null}
+						{badge ? (
+							<div class="docs-layout__badges">
+								<DocsBadge docs={docs} badge={badge} />
+							</div>
+						) : null}
 						<article class="docs-layout__article prose">{children}</article>
 						{afterArticle}
 						<DocsPagination docs={docs} nav={nav} currentPath={currentPath} />
+						<SiteFooter docs={docs} />
 					</div>
 				</RuiSidebarInset>
 				<RuiToc
 					class="docs-layout__toc"
 					target=".docs-layout__content"
-					headingSelector="h2,h3"
+					headingSelector={docsTocHeadingSelector(toc)}
 					label="On this page"
 					scrollOffset={120}
 					navigationEvents={ECO_NAVIGATION_EVENTS}

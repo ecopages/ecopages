@@ -1,0 +1,127 @@
+---
+title: 'Agent readiness'
+description: 'What a docs-kit site gives AI agents by default, how to turn each part off, and how agents get Markdown with ecopages start and from static files.'
+order: 12
+---
+
+# Agent readiness
+
+A site built on the [docs kit](/docs/ecosystem/docs-kit) is readable by AI agents without extra work: every page has a Markdown version, the head describes the page and the site, and a missing page tells an agent where to go next. This page lists what the kit emits, why, and how to turn each part off, then how agents get Markdown with `ecopages start` and from static files.
+
+## What the kit emits by default
+
+| Output | Why | Turn it off |
+| :----- | :-- | :---------- |
+| A Markdown twin of each page, `/docs/<section>/<slug>.md`, or `/docs/<section>.md` for a section's landing page, advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
+| Markdown content negotiation, with `ecopages start`: a page requested with `Accept: text/markdown` answers with its twin, and every response for a page that has a twin carries `Vary: Accept`, as does every 404 when `/404.md` exists | An agent that asks for Markdown at the page's own URL gets it, and a cache never mixes the two. | Turn off `markdownTwin` |
+| `/llms.txt`, listing every page in sidebar order, a section's landing page first and a page's badge label after its title | One index an agent can read first. | `features.llmsTxt: false` |
+| `/404.md`, the not-found page's twin, served with status 404 to a request that prefers Markdown | A missing page still points to the docs index, `/llms.txt` and the sitemap, instead of returning an HTML page an agent cannot use. | `features.notFoundTwin: false`, and delete `src/pages/404.md.file.ts` |
+| Links from the HTML not-found page to the docs index, `/llms.txt` and, when the app writes one, `/sitemap.xml` | An agent that reads the HTML can recover the same way. | Always on |
+| A sitemap with every docs page and `/llms.txt` | Crawlers find every URL. | `sitemap: { enabled: false }` in `withDocs()`'s config |
+| Canonical URL, description, Open Graph and Twitter tags, and `BreadcrumbList` JSON-LD on every docs page | Agents and crawlers identify the page, its title and its place in the docs. | Always on |
+| `<meta name="is-agentic-site-type" content="content">` | Tells an agent-readiness scanner such as [is-agentic.com](https://is-agentic.com) what kind of site this is, so it applies the checks of a content site. | `site.agenticSiteType: false`, or another type: `'business'`, `'app'` or `'store'` |
+
+The not-found twin is on by default, and it needs a route file. While `features.notFoundTwin` is on and this file is missing, `ecopages build` and `ecopages dev` fail, naming it:
+
+```ts
+// src/pages/404.md.file.ts
+import { notFoundTwinFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default notFoundTwinFile(docs, entries);
+```
+
+To go without it, set `features.notFoundTwin: false` and delete the file.
+
+## Opt-in, because the content is yours
+
+These are off until you set them, since only you know what they should say.
+
+### Organization and trust pages
+
+```ts
+export const docs = defineDocs({
+	site: {
+		title: 'Example',
+		description: 'Example is a tool for examples.',
+		organization: {
+			name: 'Example Inc.',
+			url: '/',
+			logo: '/logo.png',
+			email: 'hello@example.com',
+			sameAs: ['https://github.com/example'],
+		},
+		trust: { about: '/about', contact: '/contact', privacy: '/privacy', terms: '/terms' },
+	},
+	// ...
+});
+```
+
+`organization` adds an `Organization` JSON-LD block to the head of every page, with `url` and `logo` made absolute on the app's `baseUrl`. `trust` adds a footer to both layouts that links each page you list, in the order About, Contact, Privacy, Terms, and the head links `privacy` as `<link rel="privacy-policy">` and `terms` as `<link rel="terms-of-service">`. Each link is a Site Path or an absolute URL; the pages themselves are yours to write.
+
+### Agent skills
+
+An [agent skill](https://agentskills.io) is a `SKILL.md` file with the files it links, which teaches an agent how to use your product. List the folders of the skills you publish:
+
+```ts
+features: { agentSkills: { skills: ['skills/using-example'] } },
+```
+
+Each folder, relative to `srcDir`, is named after its skill and holds a `SKILL.md` whose YAML frontmatter has that `name` (lowercase letters, digits and single hyphens, at most 64 characters) and a `description` (at most 1024 characters). The kit serves every `.md` file of the folder under `/.well-known/agent-skills/<name>/`, keeping its path, and writes the discovery index `/.well-known/agent-skills/index.json` in the [Agent Skills Discovery](https://github.com/cloudflare/agent-skills-discovery-rfc) format, v0.2.0: one `skill-md` entry per skill, with the SHA-256 digest of its `SKILL.md`. Files of other types are not served. It needs two route files:
+
+```ts
+// src/pages/.well-known/agent-skills/index.json.file.ts
+import { agentSkillsIndexFile } from '@ecopages/docs-kit/files';
+import { docs } from '@/docs.config';
+
+export default agentSkillsIndexFile(docs);
+```
+
+```ts
+// src/pages/.well-known/agent-skills/[...path].md.file.ts
+import { agentSkillFiles } from '@ecopages/docs-kit/files';
+import { docs } from '@/docs.config';
+
+export default agentSkillFiles(docs);
+```
+
+The build fails, naming the file, on a folder without `SKILL.md`, an invalid `name` or `description`, a folder not named after its skill, as the Agent Skills specification requires, or two skills with the same name. The skills a template ships in `.agents/skills` are for the agent that edits the project; publish only the skills meant for your users. A site under a `basePath` publishes the index under the prefix, where a client that looks at the origin root does not find it.
+
+## Markdown with `ecopages start`
+
+An agent that wants Markdown can request a page's own URL with `Accept: text/markdown`. When Ecopages serves the site, with `ecopages start` (or `ecopages dev`), the server answers it with the page's twin, a missing page with `/404.md` at status `404`, and adds `Vary: Accept` to every response for a page that has a twin, and to every 404 when `/404.md` exists, so a cache never mixes the two:
+
+```bash
+curl -s -o /dev/null -D - -H 'Accept: text/markdown' https://docs.example.com/docs/getting-started/introduction
+curl -s -o /dev/null -D - -H 'Accept: text/markdown' https://docs.example.com/docs/no-such-page
+```
+
+```text
+HTTP/1.1 200 OK
+content-type: text/markdown
+vary: Accept
+
+HTTP/1.1 404 Not Found
+content-type: text/markdown
+vary: Accept
+```
+
+## Markdown from static files
+
+Deployed as the files of `dist/client/`, on Cloudflare Pages, Netlify, Vercel, GitHub Pages or behind nginx, the site is served by something that does not read `Accept`, so the page URL always answers HTML. The kit adds no host config or edge code for that. Agents get the same Markdown through links instead:
+
+- every docs page head carries `<link rel="alternate" type="text/markdown" href="/docs/<section>/<slug>.md">`, or `/docs/<section>.md` on a section's landing page;
+- `/llms.txt` lists every page, linking its twin;
+- each twin is a file at its `.md` URL, and `/404.md` is a file too.
+
+```bash
+curl -s https://docs.example.com/docs/getting-started/introduction | grep 'rel="alternate"'
+curl -s -o /dev/null -D - https://docs.example.com/docs/getting-started/introduction.md
+```
+
+The first prints the alternate link; the second answers `200` with the Markdown.
+
+## Not covered
+
+The kit does not run an MCP server, and `robots.txt` stays core's: see [Sitemap](/docs/core/sitemap) and [Deployment](/docs/reference/deployment).

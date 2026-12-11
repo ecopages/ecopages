@@ -7,6 +7,7 @@ import { highlightCode, tokenStyle } from './pierre-highlight.ts';
 const LANGUAGE_CLASS = /^language-(.+)$/;
 const BACKGROUND_VARIABLE = /^--shiki-(light|dark)-bg:/;
 const SHOW_LINE_NUMBERS = /(^|\s)showLineNumbers(\s|$)/;
+const TITLE = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/;
 
 function isElement(node: Root | RootContent | ElementContent): node is Element {
 	return node.type === 'element';
@@ -40,7 +41,16 @@ function metaOf(code: Element): string {
 	return (code.data as { meta?: string } | undefined)?.meta ?? '';
 }
 
+/** The file name a fence names in its meta, as in ```` ```ts title="eco.config.ts" ````. */
+function titleOf(meta: string): string | undefined {
+	const match = TITLE.exec(meta);
+	const title = match?.[1] ?? match?.[2];
+	return title ? title : undefined;
+}
+
 function buildFigure(code: Element): Element {
+	const meta = metaOf(code);
+	const title = titleOf(meta);
 	const language = classNames(code)
 		.map((name) => LANGUAGE_CLASS.exec(name)?.[1])
 		.find(Boolean);
@@ -68,10 +78,20 @@ function buildFigure(code: Element): Element {
 		tagName: 'figure',
 		properties: {
 			'data-rehype-pretty-code-figure': '',
-			...(SHOW_LINE_NUMBERS.test(metaOf(code)) ? { 'data-line-numbers': '' } : {}),
+			...(SHOW_LINE_NUMBERS.test(meta) ? { 'data-line-numbers': '' } : {}),
 			style: [...backgrounds, `--line-digits:${String(lines.length).length}`].join(';'),
 		},
 		children: [
+			...(title
+				? [
+						{
+							type: 'element',
+							tagName: 'figcaption',
+							properties: { 'data-rehype-pretty-code-title': '' },
+							children: [{ type: 'text', value: title }],
+						} satisfies Element,
+					]
+				: []),
 			{
 				type: 'element',
 				tagName: 'pre',
@@ -132,7 +152,10 @@ function visit(node: Root | RootContent | ElementContent): void {
  * clipboard handling lives in the base layout script. Lines are marked with `data-line`, which the stylesheet
  * selects alongside `.line`, because the MDX-to-JSX pass drops the class of an element it did not write. A fence with no
  * language, or one Pierre has no grammar for, is rendered as unhighlighted text. A fence whose meta holds
- * `showLineNumbers` gets `data-line-numbers` on its figure, which the stylesheet turns into a gutter.
+ * `showLineNumbers` gets `data-line-numbers` on its figure, which the stylesheet turns into a gutter, and one whose
+ * meta names a file, `title="eco.config.ts"`, gets a `figcaption` with `data-rehype-pretty-code-title` above its
+ * `pre`, which the stylesheet draws as the block's file bar. Extraction reads the fence meta from the source, so the
+ * Markdown twin keeps `title="..."` on the fence.
  */
 export const rehypePierreCode: Plugin<[], Root> = () => (tree) => {
 	visit(tree);

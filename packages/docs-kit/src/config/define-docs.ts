@@ -2,11 +2,15 @@ import type { ContentCollectionDefinition } from '@ecopages/content-processor';
 import type { ContentEntry } from '@ecopages/content-processor/types';
 import { buildDocsNav, type DocsNav } from '../components/docs-nav.ts';
 import type { ComponentRules } from '../extract/component-rules.ts';
-import { docsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
+import { createDocsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
 import {
+	DEFAULT_DOCS_BADGES,
 	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
 	type DefineDocsOptions,
+	type DocsAgenticSiteType,
+	type DocsBadge,
+	type DocsColorSchemeOptions,
 	type DocsEntry,
 	type DocsHeaderLink,
 	type DocsSections,
@@ -14,7 +18,7 @@ import {
 	type DocsSocialLink,
 	type ResolvedDocsFeatures,
 } from './options.ts';
-import { createDocsUrls, type DocsUrls } from './urls.ts';
+import { createDocsUrls, isDocsLanding, type DocsUrls } from './urls.ts';
 
 /**
  * A docs site: the options it was defined with, with their defaults, and the values the app config, the route files
@@ -27,10 +31,23 @@ import { createDocsUrls, type DocsUrls } from './urls.ts';
  * from `@ecopages/docs-kit/files` for the route files.
  */
 export type Docs = {
-	/** The site's identity, with `nav` and `social` empty when the options leave them out. */
-	readonly site: DocsSite & { readonly nav: readonly DocsHeaderLink[]; readonly social: readonly DocsSocialLink[] };
+	/**
+	 * The site's identity, with `nav` and `social` empty when the options leave them out, and `agenticSiteType`
+	 * `content` unless set.
+	 */
+	readonly site: DocsSite & {
+		readonly nav: readonly DocsHeaderLink[];
+		readonly social: readonly DocsSocialLink[];
+		readonly agenticSiteType: DocsAgenticSiteType | false;
+	};
 	readonly features: ResolvedDocsFeatures;
 	readonly sections: DocsSections;
+	/** The badges a page can name in frontmatter `badge`: the kit's, with the site's `badges` applied. */
+	readonly badges: Readonly<Record<string, ResolvedDocsBadge>>;
+	/** The badge `key` names in `badges`, or `undefined` when it is unset or names none: the one lookup of a page's badge. */
+	badge(key: string | undefined): ResolvedDocsBadge | undefined;
+	/** The colour-scheme options, `{}` when the site gives none; see `docsColorSchemeBootScript()`. */
+	readonly colorScheme: Readonly<DocsColorSchemeOptions>;
 	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
 	readonly components: ComponentRules;
 	/** The content collection's name, `ecopages:content/<name>`. */
@@ -42,7 +59,8 @@ export type Docs = {
 	/** The one source of every docs URL, and of whether a page has a Markdown twin. */
 	readonly urls: DocsUrls;
 	/**
-	 * The docs sidebar of the collection's `entries`: the sections in order, each with its pages in entry order.
+	 * The docs sidebar of the collection's `entries`: the sections in order, each with its landing page,
+	 * `content/docs/<section>/index.mdx`, and its pages in entry order.
 	 *
 	 * @remarks
 	 * Built once per `entries` array, so the Pages and the layout of every render share it.
@@ -77,7 +95,29 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 				: { title: site.title, summary: site.description, ...(llmsTxt === true ? {} : llmsTxt) },
 		search: search === false ? false : { ...DOCS_SEARCH_DEFAULTS, ...(search === true ? {} : search) },
 		headingAnchors: features.headingAnchors !== false,
+		notFoundTwin: features.notFoundTwin !== false,
+		agentSkills: features.agentSkills ?? false,
 	};
+}
+
+/**
+ * A badge of `docs.badges`.
+ *
+ * @remarks
+ * `kit` is true on an entry of `DEFAULT_DOCS_BADGES` the site left in place, the only entries `DocsBadge` shows with
+ * the kit's icon: config modules hold no JSX, so the icon is attached when the layout renders. A site badge under a
+ * kit key replaces the kit's whole, icon included.
+ */
+export type ResolvedDocsBadge = DocsBadge & { readonly kit: boolean };
+
+function resolveBadges(badges: DefineDocsOptions['badges'] = {}): Record<string, ResolvedDocsBadge> {
+	const resolved: Record<string, ResolvedDocsBadge> = {};
+	for (const [key, badge] of Object.entries(DEFAULT_DOCS_BADGES)) resolved[key] = { ...badge, kit: true };
+	for (const [key, badge] of Object.entries(badges)) {
+		if (badge === false) delete resolved[key];
+		else resolved[key] = { ...badge, kit: false };
+	}
+	return resolved;
 }
 
 /**
@@ -94,16 +134,28 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 	const features = resolveFeatures(options as DefineDocsOptions<Record<string, unknown>>);
 	const urls = createDocsUrls(features.markdownTwin);
 	const navs = new WeakMap<readonly DocsEntry[], DocsNav>();
+	const badges = resolveBadges(options.badges);
+	const badgeKeys = Object.keys(badges);
 	const definition: ContentCollectionDefinition = {
 		contentDir: collection.contentDir ?? 'content/docs',
-		schema: collection.schema ? withDocsFrontmatter(collection.schema) : docsFrontmatterSchema,
+		schema: collection.schema
+			? withDocsFrontmatter(collection.schema, badgeKeys)
+			: createDocsFrontmatterSchema(badgeKeys),
 		orderBy: collection.orderBy ?? compareBySection(options.sections),
 		entryType: collection.entryType ?? '@ecopages/docs-kit/config#DocsFrontmatter',
 	};
 	return {
-		site: { ...options.site, nav: options.site.nav ?? [], social: options.site.social ?? [] },
+		site: {
+			...options.site,
+			nav: options.site.nav ?? [],
+			social: options.site.social ?? [],
+			agenticSiteType: options.site.agenticSiteType ?? 'content',
+		},
 		features,
 		sections: options.sections,
+		badges,
+		badge: (key) => (key !== undefined && Object.hasOwn(badges, key) ? badges[key] : undefined),
+		colorScheme: options.colorScheme ?? {},
 		components: options.extract?.components ?? {},
 		collectionName,
 		collections: { [collectionName]: definition },
@@ -112,7 +164,11 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 		nav(entries) {
 			let nav = navs.get(entries);
 			if (!nav) {
-				nav = buildDocsNav(entries, { sections: options.sections, href: (entry) => urls.page(entry) });
+				nav = buildDocsNav(entries, {
+					sections: options.sections,
+					href: (entry) => urls.page(entry),
+					isLanding: isDocsLanding,
+				});
 				navs.set(entries, nav);
 			}
 			return nav;

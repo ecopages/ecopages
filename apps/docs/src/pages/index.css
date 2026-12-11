@@ -1,5 +1,5 @@
 .home-layout {
-	@apply flex flex-col gap-8 px-2 md:-mx-2 md:px-0 lg:grid lg:grid-cols-12 lg:items-start;
+	@apply flex flex-col gap-8 px-6 py-8 md:py-12 lg:grid lg:grid-cols-12 lg:items-start;
 }
 
 .home-header {

@@ -8,6 +8,8 @@ export type DocsNavItem = {
 	title: string;
 	href: string;
 	description?: string;
+	/** The key of the page's badge in `docs.badges`. */
+	badge?: string;
 };
 
 /** A sidebar section, keyed by the first slug segment of its pages. */
@@ -16,6 +18,8 @@ export type DocsNavSection<TItem extends DocsNavItem = DocsNavItem> = {
 	title: string;
 	/** Rendered before the title in the sidebar group header. */
 	icon?: JsxRenderable;
+	/** The section's landing page, at `/docs/<section>`, which the section title links to. */
+	landing?: TItem;
 	items: TItem[];
 };
 
@@ -54,13 +58,31 @@ export function groupBySection<T>(
 }
 
 /** What {@link buildDocsNav} reads from the entries of a collection. */
-export type DocsNavEntry = { slug: string; segments: readonly string[]; title: string; description?: string };
+export type DocsNavEntry = {
+	slug: string;
+	segments: readonly string[];
+	title: string;
+	description?: string;
+	badge?: string;
+};
+
+/** A sidebar item of `entry`, with its page at `href`. */
+function navItem(entry: DocsNavEntry, href: string): DocsNavItem {
+	return {
+		title: entry.title,
+		href,
+		...(entry.description === undefined ? {} : { description: entry.description }),
+		...(entry.badge === undefined ? {} : { badge: entry.badge }),
+	};
+}
 
 /**
  * Builds a sidebar from the entries of a collection, in their order, grouped by {@link groupBySection}.
  *
  * @param options.sectionOf - The section of an entry, its first slug segment by default.
  * @param options.href - The Site Path of an entry's page.
+ * @param options.isLanding - Whether an entry is its section's landing page, which the section links to instead of
+ * listing it; none is by default. The first such entry of a section is its landing page.
  *
  * @remarks
  * `docs.nav(entries)` builds the docs sidebar with it; a second collection, such as a `/dev` area, builds its own
@@ -68,20 +90,28 @@ export type DocsNavEntry = { slug: string; segments: readonly string[]; title: s
  */
 export function buildDocsNav<TEntry extends DocsNavEntry>(
 	entries: readonly TEntry[],
-	options: { sections: DocsSections; sectionOf?: (entry: TEntry) => string; href: (entry: TEntry) => string },
+	options: {
+		sections: DocsSections;
+		sectionOf?: (entry: TEntry) => string;
+		href: (entry: TEntry) => string;
+		isLanding?: (entry: TEntry) => boolean;
+	},
 ): DocsNav {
 	const sectionOf = options.sectionOf ?? ((entry: TEntry) => entry.segments[0] ?? '');
+	const isLanding = options.isLanding ?? (() => false);
 	return {
-		sections: groupBySection(entries, options.sections, sectionOf).map(([id, sectionEntries]) => ({
-			id,
-			title: sectionTitle(options.sections, id),
-			icon: Object.hasOwn(options.sections, id) ? options.sections[id]!.icon : undefined,
-			items: sectionEntries.map((entry) => ({
-				title: entry.title,
-				href: options.href(entry),
-				...(entry.description === undefined ? {} : { description: entry.description }),
-			})),
-		})),
+		sections: groupBySection(entries, options.sections, sectionOf).map(([id, sectionEntries]) => {
+			const landing = sectionEntries.find(isLanding);
+			return {
+				id,
+				title: sectionTitle(options.sections, id),
+				icon: Object.hasOwn(options.sections, id) ? options.sections[id]!.icon : undefined,
+				...(landing ? { landing: navItem(landing, options.href(landing)) } : {}),
+				items: sectionEntries
+					.filter((entry) => entry !== landing)
+					.map((entry) => navItem(entry, options.href(entry))),
+			};
+		}),
 	};
 }
 
@@ -96,24 +126,23 @@ export type DocsCrumb = {
  * page.
  *
  * @remarks
- * Docs and the section link to the first page of the docs and of the section, so they follow the nav instead of a
- * fixed path. The last crumb is the page itself, which `DocsBreadcrumb` renders as the current page and the JSON-LD
- * lists with its URL. A path that is not in the nav has no trail.
+ * Docs links to the first page of the docs, and the section to its landing page or else its first page, so they
+ * follow the nav instead of a fixed path. The last crumb is the page itself, which `DocsBreadcrumb` renders as the
+ * current page and the JSON-LD lists with its URL; on a landing page that is the section crumb, with the landing
+ * page's title. A path that is not in the nav has no trail.
  */
 export function buildDocsCrumbs(
 	nav: DocsNav,
 	currentPath: string | undefined,
 	options: { home?: DocsCrumb } = {},
 ): DocsCrumb[] {
+	const crumbOf = (item: DocsNavItem): DocsCrumb => ({ label: item.title, href: item.href });
 	for (const section of nav.sections) {
+		const trail = [...(options.home ? [options.home] : []), { label: 'Docs', href: flattenDocsNav(nav)[0]!.href }];
+		if (section.landing && section.landing.href === currentPath) return [...trail, crumbOf(section.landing)];
 		const page = section.items.find((item) => item.href === currentPath);
 		if (!page) continue;
-		return [
-			...(options.home ? [options.home] : []),
-			{ label: 'Docs', href: flattenDocsNav(nav)[0]!.href },
-			{ label: section.title, href: section.items[0]!.href },
-			{ label: page.title, href: page.href },
-		];
+		return [...trail, { label: section.title, href: (section.landing ?? section.items[0]!).href }, crumbOf(page)];
 	}
 	return [];
 }

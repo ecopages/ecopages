@@ -1,5 +1,5 @@
 .home-layout {
-	@apply flex flex-col gap-12;
+	@apply flex flex-col gap-12 px-4 py-8 md:px-8 md:py-12;
 }
 
 .home-hero {

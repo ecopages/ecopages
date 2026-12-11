@@ -1,7 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 
 import { DEV_TRANSFORM_URL_PREFIX, stripModuleUrlQuery } from '../../hmr/hmr-asset-paths.ts';
-import { decodeHmrDynamicSegments, encodeHmrDynamicSegments } from '../../hmr/hmr-entrypoint-output.ts';
 import { PLAIN_CSS_KINDS, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
 
@@ -18,8 +17,13 @@ export { DEV_TRANSFORM_URL_PREFIX } from '../../hmr/hmr-asset-paths.ts';
 const SOURCE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.mdx', '.md', '.mts', '.mjs', '.cjs'];
 const FS_URL_SEGMENT = '@fs';
 
+/**
+ * @remarks
+ * Each segment is percent-encoded, so the brackets of a dynamic route segment become `%5B` and `%5D` and every path,
+ * an installed package's `_name_` segments included, decodes back to itself.
+ */
 function toDevTransformUrlPath(relativeOrAbsolutePath: string): string {
-	return encodeHmrDynamicSegments(relativeOrAbsolutePath).split('/').map(encodeURIComponent).join('/');
+	return relativeOrAbsolutePath.split('/').map(encodeURIComponent).join('/');
 }
 
 /**
@@ -86,14 +90,10 @@ export function resolveDevTransformModuleSourcePath(
 	const fsPrefix = `${FS_URL_SEGMENT}/`;
 
 	if (relativeUrlPath.startsWith(fsPrefix)) {
-		const fsPath = decodeHmrDynamicSegments(relativeUrlPath.slice(fsPrefix.length));
+		const fsPath = relativeUrlPath.slice(fsPrefix.length);
 		const absoluteJsPath = path.resolve(path.isAbsolute(fsPath) ? fsPath : `/${fsPath}`);
 		return resolveExistingModuleFile(absoluteJsPath, access, kinds);
 	}
 
-	return resolveExistingModuleFile(
-		path.resolve(access.srcDir, decodeHmrDynamicSegments(relativeUrlPath)),
-		access,
-		kinds,
-	);
+	return resolveExistingModuleFile(path.resolve(access.srcDir, relativeUrlPath), access, kinds);
 }

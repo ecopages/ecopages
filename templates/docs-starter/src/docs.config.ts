@@ -7,6 +7,7 @@ import { gettingStartedIcon, guidesIcon } from './content/section-icons';
  * @remarks
  * It loads no build tooling, so the Html, the Pages and the route files import it. `eco.config.ts` passes it to
  * `withDocs()`, which adds the MDX preset, the content collection, the sitemap URLs and the default metadata.
+ * The commented options are opt-in agent readiness; see https://ecopages.app/docs/ecosystem/agent-readiness.
  */
 export const docs = defineDocs({
 	site: {
@@ -19,6 +20,9 @@ export const docs = defineDocs({
 		appleTouchIcon: '/favicon/apple-touch-icon.png',
 		manifest: '/favicon/site.webmanifest',
 		image: '/assets/images/default-og.png',
+		// Agent readiness, all opt-in since the content is yours:
+		// organization: { name: 'Example Inc.', url: '/', sameAs: ['https://github.com/example'] },
+		// trust: { about: '/about', contact: '/contact', privacy: '/privacy' },
 	},
 	sections: {
 		'getting-started': { title: 'Getting Started', icon: gettingStartedIcon },
@@ -27,5 +31,7 @@ export const docs = defineDocs({
 	features: {
 		llmsTxt: { preambleFile: 'content/llms-preamble.md' },
 		search: { recentStorageKey: 'docs-starter:search' },
+		// Publish skill folders at /.well-known/agent-skills/ with the two route files under src/pages/.well-known/:
+		// agentSkills: { skills: ['skills/my-skill'] },
 	},
 });

@@ -5,12 +5,16 @@ import { path } from '@ecopages/file-system/path';
 import type { PluggableList } from 'unified';
 import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry } from '../config/options.ts';
+import { flattenDocsNav } from '../components/adjacent-nav.ts';
+import { AGENT_SKILLS_ROOT, docsEntryPath } from '../config/urls.ts';
 import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
+import { findAgentSkillFile, readAgentSkills, renderAgentSkillsIndex } from './agent-skills.ts';
 import { renderLlmsTxt } from './llms-txt.ts';
-import { docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
+import { renderNotFoundMarkdown, type NotFoundLink } from './not-found-markdown.ts';
+import { badgeOf, docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
 
 /** Reads `features.llmsTxt.preambleFile`, relative to the app `srcDir`. */
 async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string): Promise<string> {
@@ -39,6 +43,7 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 			renderLlmsTxt(entries, {
 				options,
 				sections: docs.sections,
+				badge: (key) => docs.badge(key),
 				urls: docs.urls,
 				preamble: options.preambleFile && (await readPreamble(appConfig, options.preambleFile)),
 			}),
@@ -62,12 +67,118 @@ export function markdownTwinFile(
 	const twins = entries.filter((entry) => docs.urls.markdownTwin(entry) !== null);
 	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	return eco.file({
-		paths: async () => twins.map((entry) => ({ params: { slug: [...entry.segments] } })),
+		paths: async () => twins.map((entry) => ({ params: { slug: docsEntryPath(entry.slug).split('/') } })),
 		content: async ({ params, appConfig }) => {
-			const slug = Array.isArray(params.slug) ? params.slug.join('/') : params.slug;
-			const entry = twins.find((candidate) => candidate.slug === slug);
-			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${slug}".`);
+			const path = Array.isArray(params.slug) ? params.slug.join('/') : params.slug;
+			const entry = twins.find((candidate) => docsEntryPath(candidate.slug) === path);
+			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${path}".`);
 			return (await extractEntry(docs, entry, appConfig, remarkPlugins)).markdown;
+		},
+	});
+}
+
+/**
+ * `/404.md`, the not-found page's Markdown twin, for `src/pages/404.md.file.ts`:
+ * `export default notFoundTwinFile(docs, entries)`.
+ *
+ * @remarks
+ * It links the first docs page in sidebar order, `flattenDocsNav()`'s first, as `docsErrorPage()` does, so a
+ * section's landing page comes before the section's other pages (its Markdown twin when it has one), `llms.txt` when that feature is on, the sitemap
+ * when the app writes one, and the home page, each absolute on the app's `baseUrl`. Core answers a missing path with
+ * it, at status 404, when the request prefers Markdown.
+ *
+ * @throws When `features.notFoundTwin` is off, as {@link llmsTxtFile} does for its feature.
+ */
+export function notFoundTwinFile(docs: Docs, entries: readonly DocsEntry[]): GeneratedFile {
+	if (!docs.features.notFoundTwin) {
+		throw new Error(
+			'[@ecopages/docs-kit] A route file exports notFoundTwinFile(), but features.notFoundTwin is off in defineDocs(). Turn the feature on, or delete the route file.',
+		);
+	}
+	const firstHref = flattenDocsNav(docs.nav(entries))[0]?.href;
+	const first = entries.find((entry) => docs.urls.page(entry) === firstHref);
+	return eco.file({
+		content: ({ appConfig }) => {
+			const { urls } = docs;
+			const links: NotFoundLink[] = [];
+			if (first) {
+				const twin = urls.markdownTwin(first);
+				links.push({
+					title: 'Documentation index',
+					url: urls.absolute(twin ?? urls.page(first)),
+					note: `start at ${first.title}`,
+				});
+			}
+			if (docs.features.llmsTxt) {
+				links.push({
+					title: 'llms.txt',
+					url: urls.absolute(urls.llmsTxt()),
+					note: 'every page of the docs, listed for agents',
+				});
+			}
+			if (appConfig.sitemap.enabled) {
+				links.push({ title: 'Sitemap', url: urls.absolute('/sitemap.xml'), note: 'every public URL' });
+			}
+			links.push({ title: 'Home', url: urls.absolute('/') });
+			return renderNotFoundMarkdown(docs.site.title, links);
+		},
+	});
+}
+
+function requireAgentSkills(docs: Docs, factory: string) {
+	const options = docs.features.agentSkills;
+	if (!options) {
+		throw new Error(
+			`[@ecopages/docs-kit] A route file exports ${factory}(), but features.agentSkills is not set in defineDocs(). Set it, or delete the route file.`,
+		);
+	}
+	return options;
+}
+
+/**
+ * The Agent Skills Discovery index, for `src/pages/.well-known/agent-skills/index.json.file.ts`:
+ * `export default agentSkillsIndexFile(docs)`.
+ *
+ * @remarks
+ * It lists each skill of `features.agentSkills.skills` as a `skill-md` entry with the SHA-256 digest of its
+ * `SKILL.md`, read when `content` runs, so an edit shows on the next request in development.
+ *
+ * @throws When `features.agentSkills` is not set; when `content` runs, when a skill folder or its frontmatter is
+ * invalid.
+ */
+export function agentSkillsIndexFile(docs: Docs): GeneratedFile {
+	const { skills } = requireAgentSkills(docs, 'agentSkillsIndexFile');
+	return eco.file({
+		content: async ({ appConfig }) =>
+			renderAgentSkillsIndex(await readAgentSkills(appConfig.absolutePaths.srcDir, skills)),
+	});
+}
+
+/**
+ * Every Markdown file of the site's skills, for `src/pages/.well-known/agent-skills/[...path].md.file.ts`:
+ * `export default agentSkillFiles(docs)`.
+ *
+ * @remarks
+ * A skill's files are served under `/.well-known/agent-skills/<name>/`, keeping their paths in its folder, so
+ * `SKILL.md` and the files it links resolve as they do in the repository.
+ *
+ * @throws When `features.agentSkills` is not set.
+ */
+export function agentSkillFiles(docs: Docs): GeneratedFile {
+	const { skills } = requireAgentSkills(docs, 'agentSkillFiles');
+	return eco.file({
+		paths: async ({ appConfig }) =>
+			(await readAgentSkills(appConfig.absolutePaths.srcDir, skills)).flatMap((skill) =>
+				skill.files.map((file) => ({
+					params: { path: [skill.name, ...file.replace(/\.md$/u, '').split('/')] },
+				})),
+			),
+		content: async ({ params, appConfig }) => {
+			const segments = [params.path ?? []].flat();
+			const file = findAgentSkillFile(appConfig.absolutePaths.srcDir, skills, segments);
+			if (!file)
+				throw HttpError.NotFound(`No agent skill file at ${AGENT_SKILLS_ROOT}/${segments.join('/')}.md.`);
+			return fileSystem.readFile(file);
 		},
 	});
 }
@@ -176,8 +287,9 @@ export function collectionSearchIndexFile(
 		collection.name,
 		collection.pages.map(({ entry, path, section }) => ({
 			entry,
-			page: () => ({ key: entry.slug, url: docs.urls.href(path), section }),
+			page: () => ({ key: entry.slug, url: docs.urls.href(path), section, ...badgeOf(docs, entry) }),
 		})),
 		options,
 	);
 }
+export { AGENT_SKILLS_DISCOVERY_SCHEMA, type AgentSkillsIndex, type AgentSkillsIndexEntry } from './agent-skills.ts';

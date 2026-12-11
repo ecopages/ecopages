@@ -4,7 +4,7 @@ import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-ki
 import type { Docs } from '@ecopages/docs-kit/config';
 import { BaseLayout } from './base-layout.tsx';
 import { CopyForLlm } from './copy-for-llm.tsx';
-import { DocsLayout } from './docs-layout.tsx';
+import { DocsLayout, type DocsTocOptions } from './docs-layout.tsx';
 import { DocsSearchPalette } from './docs-search-palette.tsx';
 
 /** A slot's content, rendered for each page. */
@@ -62,6 +62,8 @@ export type DocsLayoutOptions = {
 	 * here, so a page of the collection searches its own pages. A `search` slot replaces the palette and ignores it.
 	 */
 	searchIndex?: string;
+	/** Which headings the table of contents lists: `h2,h3`, less those inside `[data-toc-exclude]`, by default. */
+	toc?: DocsTocOptions;
 	slots?: DocsLayoutSlotRenderers;
 };
 
@@ -136,6 +138,7 @@ export function docsLayout(
 				currentPath={currentPath}
 				crumbs={docsLayoutCrumbs(options, currentPath)}
 				sidebarId={options.sidebarId}
+				toc={options.toc}
 				{...renderSlots(docs, slots, options.searchIndex)}
 				sidebarFooter={slots.sidebarFooter?.()}
 				afterArticle={slots.afterArticle?.()}

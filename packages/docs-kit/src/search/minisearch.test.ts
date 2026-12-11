@@ -93,6 +93,23 @@ describe('miniSearchProvider', () => {
 		expect(records[3]!.text.startsWith(hit!.snippet.slice(0, -1))).toBe(true);
 	});
 
+	it("keeps a page's badge label on its hits, and none on a page without one", () => {
+		const badged = miniSearchProvider.load(
+			miniSearchProvider.write([
+				record('guides/forms', {
+					page: 'Forms',
+					heading: 'Forms',
+					text: 'Build forms.',
+					badge: 'Experimental',
+				}),
+				record('guides/tables', { page: 'Tables', heading: 'Tables', text: 'Build tables.' }),
+			]),
+		);
+
+		expect(badged.search('forms')[0]).toMatchObject({ id: 'guides/forms', badge: 'Experimental' });
+		expect(badged.search('tables')[0]).not.toHaveProperty('badge');
+	});
+
 	it('refuses an index another provider or index version wrote', () => {
 		const written = JSON.parse(miniSearchProvider.write(records)) as { version: number };
 

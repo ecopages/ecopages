@@ -2,13 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineDocs } from './define-docs.ts';
 import { docsFrontmatterSchema } from './frontmatter.ts';
 import type { DefineDocsOptions } from './options.ts';
+import { z } from 'zod';
 
 const base = {
 	site: { title: 'Example', description: 'An example product.' },
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;
 
-const allOff = { markdownTwin: false, llmsTxt: false, search: false, headingAnchors: false } as const;
+const allOff = {
+	markdownTwin: false,
+	llmsTxt: false,
+	search: false,
+	headingAnchors: false,
+	notFoundTwin: false,
+} as const;
 
 function entry(slug: string, title: string, order?: number) {
 	return { slug, segments: slug.split('/'), title, order };
@@ -26,6 +33,8 @@ describe('defineDocs', () => {
 			llmsTxt: { title: 'Example', summary: 'An example product.' },
 			search: { groupBy: 'page', recentStorageKey: 'docs-search' },
 			headingAnchors: true,
+			notFoundTwin: true,
+			agentSkills: false,
 		});
 		expect(docs.sitemap.extraUrls).toEqual(['/llms.txt']);
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
@@ -35,7 +44,7 @@ describe('defineDocs', () => {
 	it('with every feature off, adds no sitemap URL and gives pages no Markdown twin', () => {
 		const docs = defineDocs({ ...base, features: allOff });
 
-		expect(docs.features).toEqual({ ...allOff, mermaid: false });
+		expect(docs.features).toEqual({ ...allOff, mermaid: false, agentSkills: false });
 		expect(docs.sitemap.extraUrls).toEqual([]);
 		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBeNull();
@@ -51,13 +60,15 @@ describe('defineDocs', () => {
 		expect(docs.features.search).toEqual({ groupBy: 'section', recentStorageKey: 'docs-search' });
 	});
 
-	it('describes the docs collection with the kit schema and type, under content/docs, by default', () => {
+	it('describes the docs collection with the kit schema and type, under content/docs, by default', async () => {
 		const docs = defineDocs(base);
 		const collection = docs.collections.docs!;
 
 		expect(docs.collectionName).toBe('docs');
 		expect(collection.contentDir).toBe('content/docs');
-		expect(collection.schema).toBe(docsFrontmatterSchema);
+		expect(await collection.schema!['~standard'].validate({ title: 'A', order: '1' })).toEqual(
+			await docsFrontmatterSchema['~standard'].validate({ title: 'A', order: '1' }),
+		);
 		expect(collection.entryType).toBe('@ecopages/docs-kit/config#DocsFrontmatter');
 	});
 
@@ -94,6 +105,23 @@ describe('defineDocs', () => {
 			'extras/faq',
 			'zeta/a',
 		]);
+	});
+
+	it('serves only a section index at its folder, so a deeper index keeps its slug', () => {
+		const { urls } = defineDocs(base);
+
+		expect(urls.page({ slug: 'guides/index' })).toBe('/docs/guides');
+		expect(urls.markdownTwin({ slug: 'guides/index' })).toBe('/docs/guides.md');
+		expect(urls.page({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced/index');
+	});
+
+	it("makes <section>/index its section's landing page, at /docs/<section>", () => {
+		const nav = defineDocs(base).nav([entry('guides/intro', 'Intro'), entry('guides/index', 'Guides overview')]);
+
+		expect(nav.sections[0]).toMatchObject({
+			landing: { title: 'Guides overview', href: '/docs/guides' },
+			items: [{ title: 'Intro', href: '/docs/guides/intro' }],
+		});
 	});
 
 	it('builds the sidebar from the entries in their order, grouped by section, once per entries array', () => {
@@ -142,7 +170,7 @@ describe('defineDocs', () => {
 	});
 
 	it('gives the site identity, with no header or social links when the options leave them out', () => {
-		expect(defineDocs(base).site).toEqual({ ...base.site, nav: [], social: [] });
+		expect(defineDocs(base).site).toEqual({ ...base.site, nav: [], social: [], agenticSiteType: 'content' });
 		const site = {
 			title: 'Example',
 			description: 'An example product.',
@@ -153,8 +181,68 @@ describe('defineDocs', () => {
 			appleTouchIcon: '/apple-touch-icon.png',
 			manifest: '/site.webmanifest',
 			image: '/og.png',
+			agenticSiteType: false as const,
+			organization: { name: 'Example Inc.', url: '/', sameAs: ['https://github.com/ecopages'] },
+			trust: { about: '/about', privacy: 'https://example.test/privacy' },
 		};
 		expect(defineDocs({ ...base, site }).site).toEqual(site);
+	});
+});
+
+describe('colorScheme', () => {
+	it('is empty unless the site gives options, which it keeps', () => {
+		expect(defineDocs(base).colorScheme).toEqual({});
+		const colorScheme = { storageKey: 'k', classes: false as const, attribute: 'data-theme', queryKey: 'theme' };
+		expect(defineDocs({ ...base, colorScheme }).colorScheme).toEqual(colorScheme);
+	});
+});
+
+describe('badges', () => {
+	it('has the kit badges by default, which the site replaces, removes and adds to', () => {
+		expect(defineDocs(base).badges).toEqual({
+			experimental: { label: 'Experimental', tone: 'warning', kit: true },
+			deprecated: { label: 'Deprecated', tone: 'danger', kit: true },
+		});
+
+		const docs = defineDocs({
+			...base,
+			badges: { experimental: { label: 'Beta' }, deprecated: false, new: { label: 'New', tone: 'success' } },
+		});
+
+		expect(docs.badges).toEqual({
+			experimental: { label: 'Beta', kit: false },
+			new: { label: 'New', tone: 'success', kit: false },
+		});
+	});
+
+	it('looks a badge up by key, with nothing for an unset key or one no badge has', () => {
+		const docs = defineDocs({ ...base, badges: { deprecated: false, new: { label: 'New' } } });
+
+		expect(docs.badge('new')).toEqual({ label: 'New', kit: false });
+		expect(docs.badge('deprecated')).toBeUndefined();
+		expect(docs.badge('toString')).toBeUndefined();
+		expect(docs.badge(undefined)).toBeUndefined();
+	});
+
+	it('accepts a frontmatter badge the site defines and fails the build on any other', async () => {
+		const docs = defineDocs({ ...base, badges: { deprecated: false, new: { label: 'New' } } });
+		const validate = (input: unknown) => docs.collections.docs!.schema!['~standard'].validate(input);
+
+		expect(await validate({ title: 'A', badge: 'new' })).toEqual({ value: { title: 'A', badge: 'new' } });
+		expect((await validate({ title: 'A', badge: 'deprecated' })).issues?.[0]?.message).toBe(
+			'badge must name a badge the site defines: experimental, new.',
+		);
+	});
+
+	it('checks the badge against the site badges when the site adds frontmatter fields', async () => {
+		const docs = defineDocs({ ...base, collection: { schema: z.object({ owner: z.string() }) } });
+		const result = await docs.collections.docs!.schema!['~standard'].validate({
+			title: 'A',
+			owner: 'me',
+			badge: 'beta',
+		});
+
+		expect(result.issues?.map((issue) => issue.path)).toEqual([['badge']]);
 	});
 });
 
@@ -212,6 +300,23 @@ describe('defineDocs options', () => {
 			'site.social[0].icon must be one of: github',
 		],
 		[{ ...base, mdx: { remarkPlugins: [] } }, 'options.mdx is not an option'],
+		[{ ...base, badges: { beta: {} } }, 'badges.beta.label must be a non-empty string'],
+		[
+			{ ...base, site: { title: 'E', description: 'D', nav: [{ label: 'D', href: '/d', hideBelow: 'xl' }] } },
+			'site.nav[0].hideBelow must be one of: sm, md, lg',
+		],
+		[
+			{ ...base, site: { title: 'E', description: 'D', nav: [{ label: 'D', href: '/d', target: 'new' }] } },
+			'site.nav[0].target must be one of: _self, _blank, _parent, _top',
+		],
+		[{ ...base, colorScheme: { storage: 'x' } }, 'colorScheme.storage is not an option'],
+		[{ ...base, colorScheme: { queryKey: '' } }, 'colorScheme.queryKey must be a non-empty string'],
+		[{ ...base, colorScheme: { classes: { dark: 'd' } } }, 'colorScheme.classes.light must be a non-empty string'],
+		[
+			{ ...base, badges: { beta: { label: 'Beta', tone: 'red' } } },
+			'badges.beta.tone must be one of: neutral, info, success, warning, danger.',
+		],
+		[{ ...base, badges: { beta: { label: 'Beta', colour: 'red' } } }, 'badges.beta.colour is not an option'],
 		[
 			{ ...base, features: { llmsTxt: { title: 'T', preamble: '## Read' } } },
 			'features.llmsTxt.preamble is not an option',
@@ -221,6 +326,26 @@ describe('defineDocs options', () => {
 			'features.llmsTxt.preambleFile must be a path relative to the app srcDir',
 		],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
+		[{ ...base, features: { notFoundTwin: 'yes' } }, 'features.notFoundTwin must be a boolean'],
+		[
+			{ ...base, features: { agentSkills: { skills: [] } } },
+			'features.agentSkills.skills must be a non-empty array',
+		],
+		[
+			{ ...base, features: { agentSkills: { skills: ['/abs/skill'] } } },
+			'features.agentSkills.skills[0] must be a folder relative to the app srcDir',
+		],
+		[
+			{ ...base, site: { ...base.site, agenticSiteType: 'blog' } },
+			'site.agenticSiteType must be false or one of: content, business, app, store',
+		],
+		[{ ...base, site: { ...base.site, organization: { url: '/' } } }, 'site.organization.name must be a non-empty'],
+		[
+			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', sameAs: ['/gh'] } } },
+			'site.organization.sameAs[0] must be an absolute http(s) URL',
+		],
+		[{ ...base, site: { ...base.site, trust: { privacy: 'privacy' } } }, 'site.trust.privacy must be a Site Path'],
+		[{ ...base, site: { ...base.site, trust: { imprint: '/imprint' } } }, 'site.trust.imprint is not an option'],
 		[{ ...base, collection: { schema: {} } }, 'collection.schema must be a Standard Schema'],
 		[
 			{ ...base, extract: { components: { x: { Y: 'rule' } } } },

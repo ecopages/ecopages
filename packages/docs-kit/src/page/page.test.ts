@@ -25,13 +25,28 @@ const appConfig = { defaultMetadata: { title: 'Example', description: 'An exampl
 describe('docsPage', () => {
 	const page = docsPage(docs, { entries }, server);
 
-	it('lists a path per entry, and fails the build naming an entry outside a section', async () => {
+	it('lists a path per entry, a section landing page at /docs/<section>, and fails the build naming an entry outside a section', async () => {
 		expect(await page.paths?.({} as never)).toEqual([
 			{ params: { slug: ['guides', 'intro'] } },
 			{ params: { slug: ['guides', 'hidden'] } },
 		]);
 		const flat = docsPage(docs, { entries: [{ slug: 'intro', segments: ['intro'], title: 'Intro' }] }, server);
-		await expect(flat.paths?.({} as never)).rejects.toThrow('The docs entry "intro" is not in a section');
+		await expect(flat.paths?.({} as never)).rejects.toThrow(
+			'The docs entry "intro" is not in a section: move it to content/docs/<section>/intro.mdx, or to content/docs/intro/index.mdx',
+		);
+		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
+		const withLanding = docsPage(docs, { entries: [landing, ...entries] }, server);
+
+		expect((await withLanding.paths?.({} as never))?.[0]).toEqual({ params: { slug: ['guides'] } });
+		const props = await withLanding.props!({ params: { slug: ['guides'] } } as never);
+		expect(withLanding.metadata!({ props, appConfig } as never)).toMatchObject({
+			url: '/docs/guides',
+			markdownTwin: '/docs/guides.md',
+			breadcrumbs: [
+				{ label: 'Docs', href: '/docs/guides' },
+				{ label: 'Guides overview', href: '/docs/guides' },
+			],
+		});
 	});
 
 	it('gives a page its title, twin, URL and breadcrumb trail, and 404 for a URL with no entry', async () => {
@@ -92,6 +107,42 @@ describe('docsPage', () => {
 		expect(server.getEntryDependencies).toHaveBeenCalledWith('guides/intro');
 	});
 
+	it('merges the dependencies option after the entry ones, given once or per entry', async () => {
+		const call = async (options: Parameters<typeof docsPage>[3], slug: string) => {
+			const { dependencies } = docsPage(docs, { entries }, server, options);
+			if (typeof dependencies !== 'function') throw new Error('docsPage() must give dependencies as a function.');
+			return dependencies({ props: { slug } } as never);
+		};
+		server.getEntryDependencies.mockResolvedValue({ stylesheets: ['/entry.css'] });
+
+		expect(await call({ dependencies: { scripts: ['./demo.script.ts'] } }, 'guides/intro')).toEqual({
+			contributions: [{ stylesheets: ['/entry.css'] }, { scripts: ['./demo.script.ts'] }],
+		});
+		const perEntry = vi.fn((entry: { slug: string }) =>
+			entry.slug === 'guides/intro' ? { scripts: ['./intro.script.ts'] } : undefined,
+		);
+		expect(await call({ dependencies: perEntry }, 'guides/intro')).toEqual({
+			contributions: [{ stylesheets: ['/entry.css'] }, { scripts: ['./intro.script.ts'] }],
+		});
+		expect(await call({ dependencies: perEntry }, 'guides/hidden')).toEqual({ stylesheets: ['/entry.css'] });
+		expect(perEntry).toHaveBeenCalledWith(entries[0]);
+		server.getEntryDependencies.mockReset();
+		server.getEntryDependencies.mockImplementation(async () => ({}));
+	});
+
+	it("renders the site's layout component instead of the kit's, keeping the options' breadcrumb trail", async () => {
+		const component = vi.fn(({ children }: { children: unknown }) => `<site>${String(children)}</site>`);
+		const custom = docsPage(docs, { entries }, server, {
+			layout: { component, home: { label: 'Home', href: '/' } },
+		});
+		const props = await custom.props!({ params: { slug: ['guides', 'intro'] } } as never);
+
+		expect((custom.layout as { component: unknown }).component).toBe(component);
+		expect(custom.metadata!({ props, appConfig } as never)).toMatchObject({
+			breadcrumbs: [{ label: 'Home', href: '/' }, { label: 'Docs' }, { label: 'Guides' }, { label: 'Intro' }],
+		});
+	});
+
 	it('renders the entry MDX', async () => {
 		expect(await page.render!({ slug: 'guides/intro' } as never)).toBe('MDX of guides/intro');
 	});
@@ -100,7 +151,7 @@ describe('docsPage', () => {
 describe('docsErrorPage', () => {
 	it('renders the not-found view, linking to the first docs page and llms.txt', async () => {
 		const page = docsErrorPage(docs, { entries });
-		const html = await renderToString(await page.render!({ status: 404 } as never));
+		const html = await renderToString(await page.render!({ status: 404, sitemap: false }));
 
 		expect(html).toContain('Page Not Found');
 		expect(html).toContain('href="/docs/guides/intro"');
@@ -108,9 +159,29 @@ describe('docsErrorPage', () => {
 		expect(page.metadata!({ appConfig } as never)).toEqual(appConfig.defaultMetadata);
 	});
 
+	it("renders in the site's layout when given one, with or without content", () => {
+		const component = () => 'site layout';
+
+		expect(docsErrorPage(docs, undefined, { layout: { component } }).layout).toBe(component);
+		expect(docsErrorPage(docs, { entries }, { layout: { component } }).layout).toBe(component);
+	});
+
+	it.each([
+		[true, true],
+		[false, false],
+		[undefined, false],
+	])('links /sitemap.xml from the not-found view when sitemap.enabled is %s: %s', async (enabled, linked) => {
+		const page = docsErrorPage(docs, { entries });
+		const props = await page.props!({ params: {}, appConfig: { sitemap: { enabled } } } as never);
+		const html = await renderToString(await page.render!({ status: 404, ...props }));
+
+		expect(props).toEqual({ sitemap: linked });
+		expect(html.includes('href="/sitemap.xml"')).toBe(linked);
+	});
+
 	it('renders the error view with the message and stack', async () => {
 		const html = await renderToString(
-			await docsErrorPage(docs).render!({ status: 500, message: 'Boom', stack: 'at x' } as never),
+			await docsErrorPage(docs).render!({ status: 500, message: 'Boom', stack: 'at x', sitemap: false }),
 		);
 
 		expect(html).toContain('Something went wrong');

@@ -10,7 +10,7 @@ export type DocsBodyProps = {
  * block or a heading anchor.
  *
  * @remarks
- * What every docs page needs once in the browser is the site's Html: it runs `DOCS_COLOR_SCHEME_BOOT_SCRIPT` before
+ * What every docs page needs once in the browser is the site's Html: it runs `docsColorSchemeBootScript(docs)` before
  * first paint, and loads `@ecopages/docs-kit/client`, which starts the browser router, `registerCodeCopy()` and
  * `registerHeadingAnchors()`.
  */

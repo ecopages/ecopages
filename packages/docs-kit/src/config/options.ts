@@ -16,6 +16,8 @@ export type DocsEntry = {
 	llms?: boolean;
 	/** `false` leaves the page out of the search index, whatever `llms` says. */
 	search?: boolean;
+	/** The key of the page's badge in `docs.badges`, from frontmatter `badge`. */
+	badge?: string;
 };
 
 /**
@@ -29,6 +31,31 @@ export type DocsSection = {
 	readonly title: string;
 	/** Rendered before the title in the sidebar group header. */
 	readonly icon?: JsxRenderable;
+};
+
+/** What a badge signals; the kit picks its colours from the theme's matching tokens. */
+export type DocsBadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+/**
+ * A badge a page shows by setting frontmatter `badge: <key>`: beside its sidebar link, above its article, in its
+ * search results and in its `llms.txt` link.
+ *
+ * @remarks
+ * `label` is the badge's text, and its accessible name where the badge shows only its icon. A badge without `icon`
+ * shows only its label. A site badge under a key of the kit's own, `experimental` or `deprecated`, replaces the kit's
+ * whole, icon included.
+ */
+export type DocsBadge = {
+	label: string;
+	icon?: JsxRenderable;
+	/** `neutral` unless set. */
+	tone?: DocsBadgeTone;
+};
+
+/** The badges every site has unless it removes them: `experimental`, with a flask, and `deprecated`. */
+export const DEFAULT_DOCS_BADGES: Readonly<Record<string, DocsBadge>> = {
+	experimental: { label: 'Experimental', tone: 'warning' },
+	deprecated: { label: 'Deprecated', tone: 'danger' },
 };
 
 export type LlmsTxtLink = { title: string; path: string };
@@ -65,12 +92,13 @@ export const DOCS_SEARCH_DEFAULTS: Readonly<Required<DocsSearchOptions>> = {
 };
 
 /**
- * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`.
+ * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`, and
+ * `agentSkills`, which is off unless set.
  *
  * @remarks
- * `withDocs()` requires the route file of each feature that has one, and `llmsTxtFile()` and `searchIndexFile()` throw
- * when their feature is off, so the config and the route files cannot disagree; `markdownTwinFile()` lists no path
- * instead. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
+ * `withDocs()` requires the route file of each feature that has one, and every route file factory but
+ * `markdownTwinFile()` throws when its feature is off, so the config and the route files cannot disagree;
+ * `markdownTwinFile()` lists no path instead. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
  */
 export type DocsFeatures = {
 	/** Renders ```` ```mermaid ```` fences to SVG at build. Off unless `true`. */
@@ -89,6 +117,37 @@ export type DocsFeatures = {
 	 * the heading's URL.
 	 */
 	headingAnchors?: boolean;
+	/**
+	 * Writes `/404.md`, the not-found page's Markdown twin: a short body that points an agent to `/llms.txt`, the
+	 * sitemap and the docs index.
+	 *
+	 * @remarks
+	 * `ecopages dev` and `ecopages start` answer a missing path with it, at status 404, when the request prefers
+	 * `text/markdown`. A static host serves the file at `/404.md` but does not negotiate.
+	 *
+	 * It needs the route file `src/pages/404.md.file.ts`, `export default notFoundTwinFile(docs, entries)`: the build
+	 * and the dev server's start fail, naming it, while it is missing.
+	 */
+	notFoundTwin?: boolean;
+	/**
+	 * Publishes the site's agent skills at `/.well-known/agent-skills/`, with the discovery index
+	 * `/.well-known/agent-skills/index.json`. Off unless set: the skills are the site's own content.
+	 */
+	agentSkills?: AgentSkillsOptions;
+};
+
+/** The agent skills a site publishes, in the Agent Skills Discovery format (v0.2.0). */
+export type AgentSkillsOptions = {
+	/**
+	 * Skill folders, relative to the app `srcDir`, each holding a `SKILL.md` whose frontmatter gives the skill's
+	 * `name` and `description`, and the Markdown files it links.
+	 *
+	 * @remarks
+	 * Every `.md` file of a folder is served under `/.well-known/agent-skills/<name>/`, keeping its path, so the links
+	 * of `SKILL.md` resolve. The index lists each skill as a `skill-md` entry with the SHA-256 digest of its `SKILL.md`.
+	 * A file of another type is not served.
+	 */
+	skills: readonly string[];
 };
 
 /** The features with their defaults applied: an object for each that is on, `false` for each that is off. */
@@ -98,6 +157,8 @@ export type ResolvedDocsFeatures = {
 	readonly llmsTxt: Readonly<LlmsTxtOptions & { title: string }> | false;
 	readonly search: Readonly<Required<DocsSearchOptions>> | false;
 	readonly headingAnchors: boolean;
+	readonly notFoundTwin: boolean;
+	readonly agentSkills: Readonly<AgentSkillsOptions> | false;
 };
 
 export type DocsCollectionOptions<TExtra extends Record<string, unknown>> = {
@@ -151,8 +212,51 @@ export type DocsSocialIcon = 'github';
 /** A link to the project elsewhere, shown as an icon in the header; `label` is its accessible name. */
 export type DocsSocialLink = { label: string; href: string; icon: DocsSocialIcon };
 
-/** A text link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
-export type DocsHeaderLink = { label: string; href: string };
+/** The breakpoints a header link can hide below: 40rem, 48rem and 64rem. */
+export type DocsBreakpoint = 'sm' | 'md' | 'lg';
+
+/** The browsing contexts a header link can open in. */
+export type DocsLinkTarget = '_self' | '_blank' | '_parent' | '_top';
+
+/** A link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
+export type DocsHeaderLink = {
+	/** The link's text, or its accessible name and tooltip when it shows an `icon`. */
+	label: string;
+	href: string;
+	/** The link's `target`, such as `_blank`. */
+	target?: DocsLinkTarget;
+	/** The link's `rel`; `noopener noreferrer` by default when `target` is `_blank`. */
+	rel?: string;
+	/** Shows this icon instead of the label. */
+	icon?: JsxRenderable;
+	/** Hides the link on screens narrower than the breakpoint. */
+	hideBelow?: DocsBreakpoint;
+};
+
+/**
+ * How the visitor's colour scheme is saved and marked on `<html>`, which the boot script and the theme toggle share.
+ *
+ * @remarks
+ * radiant-ui's defaults apply to what is left out: the `rui-color-scheme` storage key and the `.dark` and `.light`
+ * classes. `color-scheme` is always set, which radiant-ui's colours read; a marker serves markup that selects on
+ * something else, such as a Tailwind `@custom-variant` that reads `data-theme`.
+ */
+export type DocsColorSchemeOptions = {
+	/** The `localStorage` key of the saved choice. */
+	storageKey?: string;
+	/** The classes set for the dark and the light scheme, `dark` and `light` by default; `false` sets none. */
+	classes?: { dark: string; light: string } | false;
+	/** An attribute set to `dark` or `light`, such as `data-theme`. */
+	attribute?: string;
+	/**
+	 * A query parameter that picks the scheme for the page it loads with, such as `?theme=dark` on a shared link,
+	 * without changing the saved choice.
+	 */
+	queryKey?: string;
+};
+
+/** The kinds of site an agent-readiness scanner tells apart, as the `is-agentic-site-type` meta tag declares them. */
+export type DocsAgenticSiteType = 'content' | 'business' | 'app' | 'store';
 
 /** The site's identity, which the kit's header and head render on every page. */
 export type DocsSite = {
@@ -169,6 +273,43 @@ export type DocsSite = {
 	manifest?: string;
 	/** The default `og:image`: a Site Path or an absolute `http(s)` URL. */
 	image?: string;
+	/**
+	 * The `is-agentic-site-type` meta tag, which tells an agent-readiness scanner what kind of site this is. Defaults
+	 * to `content`; `false` leaves the tag out.
+	 */
+	agenticSiteType?: DocsAgenticSiteType | false;
+	/** The organization behind the site, which every page's head describes as an `Organization` JSON-LD block. */
+	organization?: DocsOrganization;
+	/**
+	 * Links to the pages that say who runs the site and on what terms, shown in the footer of both layouts. The head
+	 * also links `privacy` as `rel="privacy-policy"` and `terms` as `rel="terms-of-service"`. Each is a Site Path or an
+	 * absolute `http(s)` URL.
+	 */
+	trust?: DocsTrustLinks;
+};
+
+/**
+ * The organization behind a docs site, rendered as `Organization` JSON-LD.
+ *
+ * @remarks
+ * `url` and `logo` are Site Paths or absolute `http(s)` URLs, made absolute on the app's `baseUrl`. `sameAs` lists
+ * the organization's profiles elsewhere, such as its repository, as absolute URLs.
+ */
+export type DocsOrganization = {
+	name: string;
+	url: string;
+	logo?: string;
+	sameAs?: readonly string[];
+	/** An address agents and people can write to, rendered as the organization's `email`. */
+	email?: string;
+};
+
+/** The trust pages of a docs site; each is a Site Path or an absolute `http(s)` URL. */
+export type DocsTrustLinks = {
+	about?: string;
+	contact?: string;
+	privacy?: string;
+	terms?: string;
 };
 
 export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<string, unknown>> = {
@@ -184,6 +325,13 @@ export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<st
 		/** Rules for the site's own components, merged over the kit's. */
 		components?: ComponentRules;
 	};
+	/**
+	 * The badges pages can name in frontmatter `badge`, keyed by name, added to {@link DEFAULT_DOCS_BADGES}. A badge
+	 * under a kit key replaces the kit's, and `false` removes it. A page naming a key no badge has fails the build.
+	 */
+	badges?: Readonly<Record<string, DocsBadge | false>>;
+	/** How the colour scheme is saved and marked, for the boot script and the theme toggle alike. */
+	colorScheme?: DocsColorSchemeOptions;
 };
 
 /** The option names of `T`, listed once and checked against its type, so a new option cannot be left out. */
@@ -199,6 +347,8 @@ const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
 	sections: true,
 	features: true,
 	extract: true,
+	badges: true,
+	colorScheme: true,
 });
 const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	name: true,
@@ -213,6 +363,8 @@ const FEATURE_KEYS = keysOf<DocsFeatures>({
 	llmsTxt: true,
 	search: true,
 	headingAnchors: true,
+	notFoundTwin: true,
+	agentSkills: true,
 });
 const SEARCH_KEYS = keysOf<DocsSearchOptions>({ groupBy: true, recentStorageKey: true });
 const SEARCH_GROUP_BY: readonly DocsSearchGroupBy[] = ['page', 'section'];
@@ -227,11 +379,46 @@ const SITE_KEYS = keysOf<DocsSite>({
 	appleTouchIcon: true,
 	manifest: true,
 	image: true,
+	agenticSiteType: true,
+	organization: true,
+	trust: true,
 });
+const ORGANIZATION_KEYS = keysOf<DocsOrganization>({ name: true, url: true, logo: true, sameAs: true, email: true });
+const AGENTIC_SITE_TYPES = keysOf<Record<DocsAgenticSiteType, true>>({
+	content: true,
+	business: true,
+	app: true,
+	store: true,
+});
+const TRUST_KEYS = keysOf<DocsTrustLinks>({ about: true, contact: true, privacy: true, terms: true });
+const AGENT_SKILLS_KEYS = keysOf<AgentSkillsOptions>({ skills: true });
 const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
-const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({ label: true, href: true });
+const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({
+	label: true,
+	href: true,
+	target: true,
+	rel: true,
+	icon: true,
+	hideBelow: true,
+});
+const LINK_TARGETS = keysOf<Record<DocsLinkTarget, true>>({ _self: true, _blank: true, _parent: true, _top: true });
+const BREAKPOINTS = keysOf<Record<DocsBreakpoint, true>>({ sm: true, md: true, lg: true });
 const SOCIAL_LINK_KEYS = keysOf<DocsSocialLink>({ label: true, href: true, icon: true });
 const SOCIAL_ICONS = keysOf<Record<DocsSocialIcon, true>>({ github: true });
+const BADGE_KEYS = keysOf<DocsBadge>({ label: true, icon: true, tone: true });
+const BADGE_TONES = keysOf<Record<DocsBadgeTone, true>>({
+	neutral: true,
+	info: true,
+	success: true,
+	warning: true,
+	danger: true,
+});
+const COLOR_SCHEME_KEYS = keysOf<DocsColorSchemeOptions>({
+	storageKey: true,
+	classes: true,
+	attribute: true,
+	queryKey: true,
+});
 const EXTRACT_KEYS = keysOf<Defined<DefineDocsOptions['extract']>>({ components: true });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -349,8 +536,18 @@ function checkSite(value: unknown) {
 		checkOptional(logo, 'site.logo', 'alt', 'string');
 		checkOptional(logo, 'site.logo', 'replacesTitle', 'boolean');
 	}
+	checkAgentMetadata(site);
 	if (site.nav !== undefined) {
-		checkLinks(site.nav, 'site.nav', HEADER_LINK_KEYS, (link, key) => checkLinkTarget(link.href, `${key}.href`));
+		checkLinks(site.nav, 'site.nav', HEADER_LINK_KEYS, (link, key) => {
+			checkLinkTarget(link.href, `${key}.href`);
+			if (link.target !== undefined && !LINK_TARGETS.includes(link.target as string)) {
+				fail(`${key}.target`, `must be one of: ${LINK_TARGETS.join(', ')}.`);
+			}
+			if (link.rel !== undefined) checkNonEmptyString(link.rel, `${key}.rel`);
+			if (link.hideBelow !== undefined && !BREAKPOINTS.includes(link.hideBelow as string)) {
+				fail(`${key}.hideBelow`, `must be one of: ${BREAKPOINTS.join(', ')}.`);
+			}
+		});
 	}
 	if (site.social !== undefined) {
 		checkLinks(site.social, 'site.social', SOCIAL_LINK_KEYS, (link, key) => {
@@ -361,6 +558,48 @@ function checkSite(value: unknown) {
 			}
 		});
 	}
+}
+
+/** Checks the site options agents read: `agenticSiteType`, `organization` and `trust`. */
+function checkAgentMetadata(site: Record<string, unknown>) {
+	const type = site.agenticSiteType;
+	if (type !== undefined && type !== false && (typeof type !== 'string' || !AGENTIC_SITE_TYPES.includes(type))) {
+		fail('site.agenticSiteType', `must be false or one of: ${AGENTIC_SITE_TYPES.join(', ')}.`);
+	}
+	if (site.organization !== undefined) checkOrganization(site.organization);
+	if (site.trust !== undefined) {
+		const trust = checkObject(site.trust, 'site.trust', TRUST_KEYS);
+		for (const name of TRUST_KEYS) {
+			if (trust[name] !== undefined) checkLinkTarget(trust[name], `site.trust.${name}`);
+		}
+	}
+}
+
+function checkOrganization(value: unknown) {
+	const organization = checkObject(value, 'site.organization', ORGANIZATION_KEYS);
+	checkNonEmptyString(organization.name, 'site.organization.name');
+	checkLinkTarget(organization.url, 'site.organization.url');
+	if (organization.logo !== undefined) checkLinkTarget(organization.logo, 'site.organization.logo');
+	checkOptional(organization, 'site.organization', 'email', 'string');
+	const { sameAs } = organization;
+	if (sameAs === undefined) return;
+	if (!Array.isArray(sameAs)) fail('site.organization.sameAs', 'must be an array.');
+	sameAs.forEach((url: unknown, index) => {
+		if (typeof url !== 'string' || !isHttpUrl(url)) {
+			fail(`site.organization.sameAs[${index}]`, 'must be an absolute http(s) URL.');
+		}
+	});
+}
+
+function checkAgentSkills(value: unknown) {
+	const { skills } = checkObject(value, 'features.agentSkills', AGENT_SKILLS_KEYS);
+	if (!Array.isArray(skills) || skills.length === 0)
+		fail('features.agentSkills.skills', 'must be a non-empty array.');
+	skills.forEach((dir: unknown, index) => {
+		if (typeof dir !== 'string' || dir === '' || path.isAbsolute(dir)) {
+			fail(`features.agentSkills.skills[${index}]`, 'must be a folder relative to the app srcDir.');
+		}
+	});
 }
 
 function checkCollection(value: unknown) {
@@ -387,6 +626,8 @@ function checkFeatures(value: unknown) {
 	checkOptional(features, 'features', 'mermaid', 'boolean');
 	checkOptional(features, 'features', 'markdownTwin', 'boolean');
 	checkOptional(features, 'features', 'headingAnchors', 'boolean');
+	checkOptional(features, 'features', 'notFoundTwin', 'boolean');
+	if (features.agentSkills !== undefined) checkAgentSkills(features.agentSkills);
 	if (features.llmsTxt !== undefined) checkLlmsTxt(features.llmsTxt);
 	if (features.search !== undefined && typeof features.search !== 'boolean') {
 		const search = checkObject(features.search, 'features.search', SEARCH_KEYS);
@@ -412,6 +653,31 @@ function checkExtract(value: unknown) {
 	}
 }
 
+function checkBadges(value: unknown) {
+	if (!isRecord(value)) fail('badges', 'must be an object of { label, icon?, tone? } or false, keyed by name.');
+	for (const [name, badge] of Object.entries(value)) {
+		if (badge === false) continue;
+		const key = `badges.${name}`;
+		const checked = checkObject(badge, key, BADGE_KEYS);
+		checkNonEmptyString(checked.label, `${key}.label`);
+		if (checked.tone !== undefined && !BADGE_TONES.includes(checked.tone as string)) {
+			fail(`${key}.tone`, `must be one of: ${BADGE_TONES.join(', ')}.`);
+		}
+	}
+}
+
+function checkColorScheme(value: unknown) {
+	const colorScheme = checkObject(value, 'colorScheme', COLOR_SCHEME_KEYS);
+	for (const name of ['storageKey', 'attribute', 'queryKey'] as const) {
+		if (colorScheme[name] !== undefined) checkNonEmptyString(colorScheme[name], `colorScheme.${name}`);
+	}
+	if (colorScheme.classes !== undefined && colorScheme.classes !== false) {
+		const classes = checkObject(colorScheme.classes, 'colorScheme.classes', ['dark', 'light']);
+		checkNonEmptyString(classes.dark, 'colorScheme.classes.dark');
+		checkNonEmptyString(classes.light, 'colorScheme.classes.light');
+	}
+}
+
 /**
  * Checks `defineDocs()` options when the config loads, so a typo fails the build naming the key instead of turning
  * a feature off without a word.
@@ -425,4 +691,6 @@ export function validateDocsOptions(options: unknown): void {
 	checkSections(root.sections);
 	if (root.features !== undefined) checkFeatures(root.features);
 	if (root.extract !== undefined) checkExtract(root.extract);
+	if (root.badges !== undefined) checkBadges(root.badges);
+	if (root.colorScheme !== undefined) checkColorScheme(root.colorScheme);
 }

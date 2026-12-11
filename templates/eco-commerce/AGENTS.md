@@ -7,7 +7,7 @@ Ecopages JSX storefront with Radiant, Radiant UI, Drizzle and libSQL.
 - [Radiant UI](.agents/skills/radiant-ui/SKILL.md) — `Rui*` components, themes, semantic tokens
 - Database and server code: `.agents/skills/ecopages/reference/server.md`, `.agents/skills/ecopages/reference/full-stack.md`
 
-Hosted copies: [Ecopages](https://ecopages.app/skill/SKILL.md), [Radiant UI](https://radiant-ui.ecopages.app/skill/SKILL.md), [Radiant](https://radiant.ecopages.app/skill/SKILL.md).
+Hosted copies: [Ecopages](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md), [Radiant UI](https://radiant-ui.ecopages.app/skill/SKILL.md), [Radiant](https://radiant.ecopages.app/skill/SKILL.md).
 
 - Pages and Endpoints reach data only through `getCommerceBackend()` from `src/lib/commerce/index.server.ts`; agent tools call those Endpoints. Only `src/lib/commerce/drizzle/` imports Drizzle, the schema or SQL; a new capability goes on the `CommerceBackend` interface first, with a case in `src/lib/commerce/contract.fixture.ts`.
 - Browser Scripts (`*.script.ts`, `*.script.tsx`) import only browser-safe modules, never `*.server.ts`.

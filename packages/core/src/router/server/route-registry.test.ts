@@ -823,6 +823,25 @@ describe('RouteRegistry', () => {
 			]);
 		});
 
+		test('routes Generated Files and Endpoints under .well-known, and no Page there or other dot folder', async () => {
+			await writePages([
+				'.well-known/agent-skills/index.json.file.ts',
+				'.well-known/webfinger.api.ts',
+				'.well-known/about.tsx',
+				'.hidden/notes.txt.file.ts',
+			]);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+
+			expect(registry.templateRoutes.map(({ pathname, role }) => [pathname, role]).sort()).toEqual([
+				['/.well-known/agent-skills/index.json', 'file'],
+				['/.well-known/webfinger', 'endpoint'],
+			]);
+			expect(matchUrl(registry, 'http://localhost:3000/.well-known/agent-skills/index.json')).toMatchObject({
+				templateRoute: { role: 'file' },
+			});
+		});
+
 		test('lets a Generated File claim its extension against a Page of the same pattern', async () => {
 			await writePages(['docs/[...slug].md.file.ts', 'docs/[...slug].tsx']);
 			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });

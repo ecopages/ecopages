@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { path } from '@ecopages/file-system/path';
-import {
-	encodeHmrDynamicSegments,
-	isRegisteredDevTransformEntrypoint,
-	isRegisteredScriptEntrypoint,
-} from './hmr-entrypoint-output.ts';
+import { isRegisteredDevTransformEntrypoint, isRegisteredScriptEntrypoint } from './hmr-entrypoint-output.ts';
 import type { ResolvedHmrEntrypoint } from '../types/contracts.ts';
 
 function createRegisteredEntrypoint(
@@ -17,12 +13,6 @@ function createRegisteredEntrypoint(
 		...overrides,
 	};
 }
-
-describe('encodeHmrDynamicSegments', () => {
-	it('encodes dynamic route segments in output paths', () => {
-		expect(encodeHmrDynamicSegments('pages/blog/[slug]')).toBe('pages/blog/_slug_');
-	});
-});
 
 describe('isRegisteredDevTransformEntrypoint', () => {
 	it('matches paths registered in the HMR entrypoint map', () => {

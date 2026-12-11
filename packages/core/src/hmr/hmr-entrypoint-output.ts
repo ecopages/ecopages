@@ -21,11 +21,3 @@ export function isRegisteredScriptEntrypoint(
 ): boolean {
 	return resolveRegisteredEntrypoint(registered, filePath)?.role === 'script';
 }
-
-export function encodeHmrDynamicSegments(filepath: string): string {
-	return filepath.replace(/\[([^\]]+)\]/g, '_$1_');
-}
-
-export function decodeHmrDynamicSegments(filepath: string): string {
-	return filepath.replace(/_([^_/\\]+)_/g, '[$1]');
-}

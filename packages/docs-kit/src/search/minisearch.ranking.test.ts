@@ -11,8 +11,8 @@ type Query = { query: string; kind: QueryKind; expect: readonly string[] };
 type Scores = Record<QueryKind, { top1: number; top5: number }>;
 
 /**
- * The query set of the search proof of concept (`.audit/docs-kit/2026-12-08`, "Search POC results"): page-level
- * answers, written with knowledge of the corpus, so the scores are directional.
+ * The query set of the search proof of concept that picked MiniSearch, whose baseline the scores below are held
+ * to: page-level answers, written with knowledge of the corpus, so the scores are directional.
  */
 const DOCS_QUERIES: readonly Query[] = [
 	{ query: 'websocket', kind: 'keyword', expect: ['/docs/server/websockets'] },

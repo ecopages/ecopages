@@ -80,6 +80,18 @@ describe('docsPage', () => {
 		expect(layout.props({ params: { slug: ['nope'] } })).toEqual({});
 	});
 
+	it("loads the dependencies of the entry's slug", async () => {
+		server.getEntryDependencies.mockResolvedValueOnce({ stylesheets: ['/entry.css'] });
+
+		const { dependencies } = page;
+		if (typeof dependencies !== 'function') throw new Error('docsPage() must give dependencies as a function.');
+
+		expect(await dependencies({ props: { slug: 'guides/intro' } } as never)).toEqual({
+			stylesheets: ['/entry.css'],
+		});
+		expect(server.getEntryDependencies).toHaveBeenCalledWith('guides/intro');
+	});
+
 	it('renders the entry MDX', async () => {
 		expect(await page.render!({ slug: 'guides/intro' } as never)).toBe('MDX of guides/intro');
 	});

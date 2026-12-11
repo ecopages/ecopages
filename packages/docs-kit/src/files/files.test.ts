@@ -228,21 +228,6 @@ describe('searchIndexFile', () => {
 		expect(urls).toContain('/docs/guides/intro');
 		expect(urls).not.toContain('/docs/guides/unlisted');
 	});
-
-	describe('records', () => {
-		async function records(options: Parameters<typeof searchIndexFile>[2] = {}) {
-			const write = vi.fn((written: readonly SearchRecord[]) => JSON.stringify(written));
-			const provider: SearchProvider = { name: 'recording', write, load: () => ({ search: () => [] }) };
-			await searchIndexFile(docs, searchEntries, { ...options, provider }).content({ params: {}, appConfig });
-			return write.mock.calls[0]![0];
-		}
-
-		it('leaves the pages of another collection to an index of their own', async () => {
-			const written = await records();
-
-			expect(written.some((record) => record.url.startsWith('/dev'))).toBe(false);
-		});
-	});
 });
 
 describe('collectionSearchIndexFile', () => {
@@ -287,6 +272,25 @@ describe('collectionSearchIndexFile', () => {
 				section: 'Developers',
 			},
 		]);
+	});
+
+	it("keeps an area's pages out of the docs index and the docs pages out of the area's index", async () => {
+		const urlsWritten = async (build: (provider: SearchProvider) => ReturnType<typeof searchIndexFile>) => {
+			const write = vi.fn((records: readonly SearchRecord[]) => JSON.stringify(records));
+			await build({ name: 'recording', write, load: () => ({ search: () => [] }) }).content({
+				params: {},
+				appConfig,
+			});
+			return write.mock.calls[0]![0].map((record) => record.url);
+		};
+
+		const docsUrls = await urlsWritten((provider) => searchIndexFile(docs, entries, { provider }));
+		const areaUrls = await urlsWritten((provider) => collectionSearchIndexFile(docs, collection, { provider }));
+
+		expect(docsUrls.length).toBeGreaterThan(0);
+		expect(areaUrls.length).toBeGreaterThan(0);
+		expect(docsUrls.every((url) => url.startsWith('/docs/'))).toBe(true);
+		expect(areaUrls.every((url) => url.startsWith('/dev'))).toBe(true);
 	});
 
 	it('fails naming the mismatch when search is off', () => {

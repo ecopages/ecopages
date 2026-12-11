@@ -99,8 +99,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/signals':
         specifier: ^0.15.0
         version: 0.15.2
@@ -858,8 +858,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -1340,8 +1340,8 @@ importers:
         specifier: ^0.15.0
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.0
-        version: 0.8.0(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/signals':
         specifier: ^0.15.0
         version: 0.15.2
@@ -1894,8 +1894,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -2003,8 +2003,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@fontsource/ibm-plex-mono':
         specifier: ^5.3.0
         version: 5.3.0
@@ -2070,8 +2070,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/signals':
         specifier: ^0.15.2
         version: 0.15.2
@@ -2128,8 +2128,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/signals':
         specifier: ^0.15.2
         version: 0.15.2
@@ -2177,10 +2177,10 @@ importers:
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-themes':
         specifier: ^0.8.0
-        version: 0.8.0(@ecopages/radiant-ui@0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))
+        version: 0.8.0(@ecopages/radiant-ui@0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       better-auth:
         specifier: 1.7.19
         version: 1.7.19(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.1.0)
@@ -2429,8 +2429,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -2513,8 +2513,8 @@ importers:
         specifier: ^0.15.2
         version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/radiant-ui':
-        specifier: ^0.8.5
-        version: 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+        specifier: ^0.8.7
+        version: 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
       '@ecopages/signals':
         specifier: ^0.15.2
         version: 0.15.2
@@ -3305,15 +3305,8 @@ packages:
     peerDependencies:
       '@ecopages/radiant-ui': '>=0.8.0'
 
-  '@ecopages/radiant-ui@0.8.0':
-    resolution: {integrity: sha512-paWKcVWJYsbT/5n62GMKr0xpR1tJg5JfiHP9vU8+ggdoXL0QeTGOQOmCCmd2qfiFsViIGD7nsFDBt8+XG09Rwg==}
-    peerDependencies:
-      '@ecopages/jsx': '>=0.15.0'
-      '@ecopages/radiant': '>=0.15.0'
-      '@ecopages/signals': '>=0.15.0'
-
-  '@ecopages/radiant-ui@0.8.6':
-    resolution: {integrity: sha512-QyWsLaOw1o2se5AfgVWw3l99P55PN07XVHsEUUkMdzS9nnE+YxXXM4vY8Lhpgw0qvYcKOVgluhnC1hbZ/fCuAQ==}
+  '@ecopages/radiant-ui@0.8.7':
+    resolution: {integrity: sha512-9c53kDiDes1Cfbocpidj3aPnlwPynvNwBGgJNyA+zhRoMxrorHRxwDnaJ9vep6mCav43oRfn0qhvNJ9C2UB4mg==}
     peerDependencies:
       '@ecopages/jsx': '>=0.15.2'
       '@ecopages/radiant': '>=0.15.2'
@@ -9278,17 +9271,11 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
-  '@ecopages/radiant-themes@0.8.0(@ecopages/radiant-ui@0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))':
+  '@ecopages/radiant-themes@0.8.0(@ecopages/radiant-ui@0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))':
     dependencies:
-      '@ecopages/radiant-ui': 0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+      '@ecopages/radiant-ui': 0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
 
-  '@ecopages/radiant-ui@0.8.0(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)':
-    dependencies:
-      '@ecopages/jsx': 0.15.2(@ecopages/signals@0.15.2)
-      '@ecopages/radiant': 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
-      '@ecopages/signals': 0.15.2
-
-  '@ecopages/radiant-ui@0.8.6(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)':
+  '@ecopages/radiant-ui@0.8.7(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/radiant@0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)':
     dependencies:
       '@ecopages/jsx': 0.15.2(@ecopages/signals@0.15.2)
       '@ecopages/radiant': 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)

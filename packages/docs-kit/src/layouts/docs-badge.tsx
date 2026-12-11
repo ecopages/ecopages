@@ -24,18 +24,12 @@ function FlaskIcon(): JsxRenderable {
 	);
 }
 
-/**
- * The radiant-ui badge each tone renders as.
- *
- * @remarks
- * radiant-ui has no info, success or warning badge, so those render as `muted` and `docs-layout.css` colours them from
- * the theme's `--info-container`, `--success-container` and `--warning-container` tokens by `data-tone`.
- */
+/** The radiant-ui badge variant each tone renders as. */
 const TONE_VARIANTS: Readonly<Record<DocsBadgeTone, RuiBadgeVariant>> = {
 	neutral: 'muted',
-	info: 'muted',
-	success: 'muted',
-	warning: 'muted',
+	info: 'info',
+	success: 'success',
+	warning: 'warning',
 	danger: 'destructive',
 };
 
@@ -78,7 +72,6 @@ export function DocsBadge({ docs, badge, compact = false }: DocsBadgeProps): Jsx
 			variant={TONE_VARIANTS[tone]}
 			class="docs-badge"
 			data-badge={badge}
-			data-tone={tone}
 			title={iconOnly ? label : undefined}
 			aria-label={iconOnly ? label : undefined}
 			role={iconOnly ? 'img' : undefined}

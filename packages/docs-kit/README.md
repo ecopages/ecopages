@@ -8,7 +8,7 @@ The shared parts of an Ecopages documentation site: the MDX preset, the docs con
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-`@ecopages/ecopages-jsx` and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.5 or later) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, the elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
+`@ecopages/ecopages-jsx` and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.7 or later) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, the elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
 
 ## Usage
 

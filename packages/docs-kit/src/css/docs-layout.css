@@ -166,21 +166,6 @@
 	gap: 0.25rem;
 }
 
-.docs-badge[data-tone='info'] {
-	background-color: var(--info-container);
-	color: var(--on-info-container);
-}
-
-.docs-badge[data-tone='success'] {
-	background-color: var(--success-container);
-	color: var(--on-success-container);
-}
-
-.docs-badge[data-tone='warning'] {
-	background-color: var(--warning-container);
-	color: var(--on-warning-container);
-}
-
 .docs-breadcrumb .docs-badge {
 	margin-left: 0.5rem;
 }

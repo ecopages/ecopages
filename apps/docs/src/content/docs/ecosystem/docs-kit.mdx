@@ -14,7 +14,7 @@ order: 11
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-`@ecopages/ecopages-jsx`, which `withDocs()` registers, and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.5 or later) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
+`@ecopages/ecopages-jsx`, which `withDocs()` registers, and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.8.7 or later) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
 
 ## Define the site
 
@@ -81,7 +81,7 @@ defineDocs({
 });
 ```
 
-`label` is required; `tone` is `neutral` (the default), `info`, `success`, `warning` or `danger`, and the kit colours the badge from the theme's matching tokens (`--info-container`, `--error` and so on); `icon` is any JSX, imported from a `.tsx` module, as a section icon is, and a badge without one shows only its label. A badge under a kit key replaces the kit's whole, icon included: `experimental: { label: 'Beta' }` has no flask. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
+`label` is required; `tone` is `neutral` (the default), `info`, `success`, `warning` or `danger`, rendered as radiant-ui's badge variants (`muted`, `info`, `success`, `warning` and `destructive`), so the theme's status colours apply; `icon` is any JSX, imported from a `.tsx` module, as a section icon is, and a badge without one shows only its label. A badge under a kit key replaces the kit's whole, icon included: `experimental: { label: 'Beta' }` has no flask. A page whose `badge` names a key with no badge fails the build, naming the keys there are.
 
 ### Fenced code
 

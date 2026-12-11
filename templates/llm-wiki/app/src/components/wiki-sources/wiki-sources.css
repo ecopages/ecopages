@@ -1,0 +1,21 @@
+@reference '../../styles/tailwind.css';
+
+.prose .wiki-sources {
+	@apply mt-12 border-t border-border/40 pt-8;
+
+	h2 {
+		@apply text-on-background/60 m-0 font-mono text-xs font-normal tracking-widest uppercase;
+	}
+
+	ul {
+		@apply m-0 mt-3 flex list-none flex-wrap gap-2 p-0;
+	}
+
+	li {
+		@apply m-0 list-none p-0;
+	}
+
+	a {
+		@apply bg-background-accent/10 hover:bg-background-accent/40 inline-flex items-center gap-1.5 rounded-md border border-border/40 px-3 py-1.5 font-mono text-xs no-underline transition-all duration-200 hover:border-border/80;
+	}
+}

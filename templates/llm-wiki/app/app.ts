@@ -1,9 +1,9 @@
 import { redirect } from '@ecopages/core';
 import { createApp } from '@ecopages/core/create-app';
 import { env } from './src/lib/env';
-import { createMarkdownRoute, installMarkdownNegotiation } from './src/lib/md-response';
+import { createMarkdownRoute } from './src/lib/md-response';
 import { createSearchRoute, searchWiki } from './src/lib/search';
-import { getWikiHomePath, getWikiMarkdown, matchWikiMarkdownPath } from './src/lib/wiki';
+import { getWikiHomePath, getWikiMarkdown } from './src/lib/wiki';
 
 const app = await createApp();
 
@@ -24,10 +24,5 @@ app.add(
 		getMarkdown: getWikiMarkdown,
 	}),
 );
-
-await installMarkdownNegotiation(app, {
-	match: matchWikiMarkdownPath,
-	getMarkdown: getWikiMarkdown,
-});
 
 await app.start();

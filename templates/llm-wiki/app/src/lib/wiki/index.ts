@@ -3,7 +3,6 @@ export {
 	copySources,
 	ingestVault,
 	resolveContentOutputDir,
-	resolvePublicWikiDir,
 	resolveSourcesDir,
 	resolveSourcesOutputDir,
 	resolveVaultDir,
@@ -25,6 +24,6 @@ export {
 	rewriteWikiLinkUrl,
 	rewriteWikiMarkdownLinks,
 } from './links';
-export { getWikiMarkdown, matchWikiMarkdownPath, wikiMarkdownAlternatePath } from './markdown';
+export { getWikiMarkdown, wikiMarkdownAlternatePath } from './markdown';
 export { remarkWikiLinks } from './remark-links';
 export { lintWiki, type WikiLintFinding, type WikiLintOptions, type WikiLintResult } from './lint';

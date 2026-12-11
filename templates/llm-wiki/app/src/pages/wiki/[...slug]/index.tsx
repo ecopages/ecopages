@@ -1,69 +1,76 @@
 import { eco } from '@ecopages/core';
 import type { GetMetadata, GetProps, PageParams } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
+import type { DocsPageMetadata } from '@ecopages/docs-kit/layouts';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { entries } from 'ecopages:content/wiki';
 import { getComponent, getEntryDependencies } from 'ecopages:content/wiki/server';
-import { getCategoryForEntry, type WikiContentEntry } from '@/content/wiki';
-import { wikiNav } from '@/content-nav';
+import { WikiSources } from '@/components/wiki-sources';
+import type { WikiContentEntry } from '@/content/wiki';
+import { wikiCrumbs, wikiEntries, wikiPagePath } from '@/content-nav';
+import { docs } from '@/docs.config';
+import { WikiLayout } from '@/layouts/wiki-layout';
 import { parseWikiCatchAllSegments } from '@/lib/wiki/catch-all';
-import { DocsLayout } from '@/layouts/docs-layout';
+import { wikiMarkdownAlternatePath } from '@/lib/wiki/markdown';
 
-type WikiCatchAllProps = {
-	section: string;
+type WikiPageProps = {
 	slug: string;
 	title: string;
-	nav: typeof wikiNav;
-	rootLabel: string;
+	summary: string;
 	sources: string[];
 };
 
-function wikiPageFromCatchAll(slugParam: PageParams[string] | undefined): WikiCatchAllProps {
-	const segments = parseWikiCatchAllSegments(slugParam);
-	const slug = segments.join('/');
-	const entry = entries.find((candidate) => candidate.slug === slug);
-
+function findWikiEntry(slugParam: PageParams[string] | undefined): WikiContentEntry {
+	const slug = parseWikiCatchAllSegments(slugParam).join('/');
+	const entry = wikiEntries.find((candidate) => candidate.slug === slug);
 	if (!entry) {
 		throw HttpError.NotFound(`Unknown wiki entry: ${slug}`);
 	}
-
-	const wikiEntry = entry as WikiContentEntry;
-
-	return {
-		section: getCategoryForEntry(wikiEntry),
-		slug: wikiEntry.slug,
-		title: wikiEntry.title,
-		nav: wikiNav,
-		rootLabel: 'Wiki',
-		sources: wikiEntry.sources ?? [],
-	};
+	return entry;
 }
 
-const getMetadata: GetMetadata<WikiCatchAllProps> = ({ props: { title, slug } }) => ({
-	title: `Wiki | ${title}`,
-	description: `Wiki page for ${title}`,
-	url: `wiki/${slug}`,
-});
+const getProps: GetProps<WikiPageProps> = async ({ params }) => {
+	const entry = findWikiEntry(params.slug);
+	return { slug: entry.slug, title: entry.title, summary: entry.summary, sources: entry.sources ?? [] };
+};
 
-const getProps: GetProps<WikiCatchAllProps> = async ({ params }) => wikiPageFromCatchAll(params.slug);
+const getMetadata: GetMetadata<WikiPageProps> = ({ props }): DocsPageMetadata => {
+	const url = wikiPagePath(props.slug);
+	return {
+		title: `${props.title} | ${docs.site.title}`,
+		description: props.summary,
+		url,
+		markdownTwin: wikiMarkdownAlternatePath(props.slug),
+		breadcrumbs: wikiCrumbs(url),
+		ogType: 'article',
+	};
+};
 
-export default eco.page<WikiCatchAllProps, JsxRenderable>({
+/**
+ * Every wiki page, at `/wiki/<category>/<page>`, in the kit's docs layout.
+ *
+ * @remarks
+ * The kit's `docsPage()` serves its collection under `/docs`, so the wiki keeps this route and gives the layout and
+ * the head the page's Site Path and Markdown twin itself.
+ */
+export default eco.page<WikiPageProps, JsxRenderable>({
 	layout: {
-		component: DocsLayout,
-		props: ({ params }) => wikiPageFromCatchAll(params?.slug),
+		component: WikiLayout,
+		props: ({ params }) => {
+			const { slug } = findWikiEntry(params?.slug);
+			return { currentPath: wikiPagePath(slug), markdownTwin: wikiMarkdownAlternatePath(slug) };
+		},
 	},
-	paths: async () =>
-		entries.map((entry) => ({
-			params: {
-				slug: entry.segments,
-			},
-		})),
+	paths: async () => wikiEntries.map((entry) => ({ params: { slug: entry.segments } })),
 	props: getProps,
 	metadata: getMetadata,
 	dependencies: async ({ props }) => getEntryDependencies(props.slug),
-	render: async ({ slug }) => {
+	render: async ({ slug, sources }) => {
 		const Content = await getComponent(slug);
-
-		return await Content({});
+		return (
+			<>
+				{await Content({})}
+				<WikiSources sources={sources} />
+			</>
+		);
 	},
 });

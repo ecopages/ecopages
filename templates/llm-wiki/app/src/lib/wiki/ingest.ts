@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { env } from '@/lib/env';
 import { logger } from '@/lib/logger';
@@ -21,11 +21,6 @@ export function resolveVaultDir(_appRoot: string): string {
 
 export function resolveContentOutputDir(appRoot: string): string {
 	return join(appRoot, 'src/content/wiki');
-}
-
-/** Static markdown alternates consumed by `preview` and static hosting. */
-export function resolvePublicWikiDir(appRoot: string): string {
-	return join(appRoot, 'src/public/wiki');
 }
 
 /** Resolves the sources directory from the `SOURCES_DIR` environment variable. */
@@ -53,17 +48,11 @@ function generatedPageMarkdown(page: VaultPage): string {
 	return [...frontmatter, '---', '', rewriteWikiMarkdownLinks(page.body, page.category)].join('\n');
 }
 
-async function writeGeneratedPage(page: VaultPage, outputDir: string, publicWikiDir: string): Promise<void> {
+async function writeGeneratedPage(page: VaultPage, outputDir: string): Promise<void> {
 	const slug = page.slug.slice(page.slug.indexOf('/') + 1);
 	const outputCategoryDir = join(outputDir, page.category);
-	const publicCategoryDir = join(publicWikiDir, page.category);
 	await mkdir(outputCategoryDir, { recursive: true });
-	await mkdir(publicCategoryDir, { recursive: true });
-	const output = generatedPageMarkdown(page);
-	await Promise.all([
-		writeFile(join(outputCategoryDir, `${slug}.mdx`), output, 'utf8'),
-		writeFile(join(publicCategoryDir, `${slug}.md`), output, 'utf8'),
-	]);
+	await writeFileIfChanged(join(outputCategoryDir, `${slug}.mdx`), generatedPageMarkdown(page));
 }
 
 /**
@@ -72,22 +61,22 @@ async function writeGeneratedPage(page: VaultPage, outputDir: string, publicWiki
  * @remarks
  * Layout detection is intentionally separate from page materialization: flat and
  * directory vaults differ only in where their category comes from. Ingest also
- * rewrites the vault-root `index.md` catalog from page `summary` fields and
- * writes `/wiki/<category>/<page>.md` into `src/public/wiki` for static preview.
- * A generated page that already exists is replaced. `wiki-sort-order.json` and the
- * catalog are rewritten only when their contents change. Directories are not deleted,
+ * rewrites the vault-root `index.md` catalog from page `summary` fields; the
+ * route `src/pages/wiki/[...slug].md.file.ts` serves each page's Markdown twin.
+ * Generated pages, copied sources, `wiki-sort-order.json` and the catalog are written
+ * only when their contents change, so an ingest that changes nothing raises no watch
+ * event and `ecopages dev` does not run it again. Directories are not deleted,
  * so a page removed from the vault stays on disk until that file is removed by hand.
  */
 export async function ingestVault(options: IngestVaultOptions = {}): Promise<void> {
 	const appRoot = options.appRoot ?? process.cwd();
 	const sourceDir = options.sourceDir ?? resolveVaultDir(appRoot);
 	const outputDir = assertDirectoryTarget(options.outputDir ?? resolveContentOutputDir(appRoot));
-	const publicWikiDir = assertDirectoryTarget(resolvePublicWikiDir(appRoot));
 	const { layout, pages } = await loadVaultPages(sourceDir, env.WIKI_CATEGORY_MODE);
 
-	await Promise.all([mkdir(outputDir, { recursive: true }), mkdir(publicWikiDir, { recursive: true })]);
+	await mkdir(outputDir, { recursive: true });
 
-	await Promise.all(pages.map((page) => writeGeneratedPage(page, outputDir, publicWikiDir)));
+	await Promise.all(pages.map((page) => writeGeneratedPage(page, outputDir)));
 
 	const sortOrder = await resolveVaultSortOrder({ layout, sourceDir, pages });
 	await writeFileIfChanged(
@@ -119,7 +108,7 @@ export type CopySourcesOptions = {
  * Copies raw source markdown into public assets.
  *
  * @remarks
- * Replaces an output file when the same source file still exists. Does not delete
+ * Replaces an output file whose source file still exists and differs. Does not delete
  * the output directory or files that are no longer in the source set.
  */
 export async function copySources(options: CopySourcesOptions = {}): Promise<void> {
@@ -143,7 +132,7 @@ export async function copySources(options: CopySourcesOptions = {}): Promise<voi
 	await Promise.all(
 		sourceFiles.map(async (entry) => {
 			const content = await readFile(join(sourcesDir, entry.name), 'utf8');
-			await writeFile(join(outputDir, entry.name), content, 'utf8');
+			await writeFileIfChanged(join(outputDir, entry.name), content);
 		}),
 	);
 	logger.info(`${sourceFiles.length} source(s) from ${sourcesDir} -> ${outputDir}`);

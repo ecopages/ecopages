@@ -1,14 +1,15 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { CatalogSearchHero } from '@/components/catalog-search-hero';
+import { docs } from '@/docs.config';
 import { wikiNav } from '@/content-nav';
-import { DocsLayout } from '@/layouts/docs-layout';
+import { WikiLayout } from '@/layouts/wiki-layout';
 import './index.css';
 
 export default eco.page<{}, JsxRenderable>({
-	layout: DocsLayout,
+	layout: WikiLayout,
 	metadata: () => ({
-		title: 'Wiki',
+		title: docs.site.title,
 		description: 'Catalog of wiki pages, grouped by category.',
 		url: '/',
 	}),
@@ -25,8 +26,8 @@ export default eco.page<{}, JsxRenderable>({
 					<ul>
 						{section.items.map((page) => (
 							<li>
-								<a href={page.href}>{page.title}</a>
-								{` — ${page.summary}`}
+								<a href={docs.urls.href(page.href)}>{page.title}</a>
+								{` — ${page.description}`}
 							</li>
 						))}
 					</ul>

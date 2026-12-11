@@ -1,76 +1,49 @@
-import { entries as wikiEntries } from 'ecopages:content/wiki';
-import {
-	compareWikiEntries,
-	formatCategoryTitle,
-	getCategoryForEntry,
-	getCategoryOrder,
-	type WikiContentEntry,
-	WIKI_ROOT,
-} from '@/content/wiki';
+import { entries } from 'ecopages:content/wiki';
+import { buildDocsNav, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
+import { docs } from '@/docs.config';
+import { categoryFromSlug, compareWikiEntries, WIKI_ROOT, type WikiContentEntry } from '@/content/wiki';
 
-const CATALOG_HREF = '/';
+/** The wiki pages in sidebar order. */
+export const wikiEntries: readonly WikiContentEntry[] = [...entries]
+	.map((entry) => entry as WikiContentEntry)
+	.sort(compareWikiEntries);
 
-export type WikiNavItem = {
-	title: string;
-	summary: string;
-	href: string;
-	section: string;
-	slug: string;
-};
-
-export type WikiNavSection = {
-	id: string;
-	title: string;
-	items: WikiNavItem[];
-};
-
-export type WikiNav = {
-	rootDir: string;
-	sections: WikiNavSection[];
-};
-
-const wikiItemsBySection = new Map<string, WikiNavItem[]>();
-
-for (const entry of [...wikiEntries].sort(compareWikiEntries)) {
-	const wikiEntry = entry as WikiContentEntry;
-	const sectionId = getCategoryForEntry(wikiEntry);
-	const items = wikiItemsBySection.get(sectionId) ?? [];
-
-	items.push({
-		title: wikiEntry.title,
-		summary: wikiEntry.summary,
-		href: `${WIKI_ROOT}/${wikiEntry.slug}`,
-		section: sectionId,
-		slug: wikiEntry.slug,
-	});
-	wikiItemsBySection.set(sectionId, items);
+/** The Site Path of a wiki page. */
+export function wikiPagePath(slug: string): string {
+	return `${WIKI_ROOT}/${slug}`;
 }
 
-export const wikiNav: WikiNav = {
-	rootDir: CATALOG_HREF,
-	sections: (() => {
-		const orderFromSpec = getCategoryOrder();
-		if (orderFromSpec.length > 0) {
-			return orderFromSpec.flatMap((category) => {
-				const items = wikiItemsBySection.get(category);
-				if (!items || items.length === 0) {
-					return [];
-				}
+/**
+ * The wiki sidebar: one section per category, in `docs.sections` order, each page described by its `summary`.
+ *
+ * @remarks
+ * Built with the kit's `buildDocsNav()` rather than `docs.nav()`, which links pages under `/docs`.
+ */
+export const wikiNav: DocsNav = buildDocsNav(
+	wikiEntries.map((entry) => ({ ...entry, description: entry.summary })),
+	{
+		sections: docs.sections,
+		sectionOf: (entry) => categoryFromSlug(entry.slug),
+		href: (entry) => wikiPagePath(entry.slug),
+	},
+);
 
-				return [
-					{
-						id: category,
-						title: formatCategoryTitle(category),
-						items,
-					},
-				];
-			});
+const WIKI_CRUMB: DocsCrumb = { label: 'Wiki', href: '/' };
+
+/**
+ * The breadcrumb trail of the wiki page at `currentPath`: Wiki (the catalog), the category, which links to its first
+ * page, then the page. Any other path has none.
+ */
+export function wikiCrumbs(currentPath: string | undefined): DocsCrumb[] {
+	for (const section of wikiNav.sections) {
+		const page = section.items.find((item) => item.href === currentPath);
+		if (page) {
+			return [
+				WIKI_CRUMB,
+				{ label: section.title, href: section.items[0]!.href },
+				{ label: page.title, href: page.href },
+			];
 		}
-
-		return [...wikiItemsBySection.entries()].map(([category, items]) => ({
-			id: category,
-			title: formatCategoryTitle(category),
-			items,
-		}));
-	})(),
-};
+	}
+	return [];
+}

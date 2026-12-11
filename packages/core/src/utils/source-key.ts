@@ -2,6 +2,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { findPackageRoot, readPackageIdentity } from './package-path.ts';
 import { isPathInside } from './path-containment.ts';
+import { isScriptPackageSpecifier, type ScriptSpecifierResolver } from './script-specifier.ts';
 
 /** The prefix of the key of a source file outside the app root, which names the file by its package. */
 const PACKAGE_KEY_PREFIX = 'package:';
@@ -15,6 +16,12 @@ type SourceFile = { key: string; packageId?: string; packageName?: string; packa
  * root.
  */
 const ROOT_SPELLING = '<root>/';
+
+/**
+ * The start of a recorded declaration that was a package specifier ({@link SourceKeys.declaredScript}). It keeps the
+ * specifier apart from a relative path of the same spelling declared from the same folder.
+ */
+const SPECIFIER_SPELLING = 'specifier:';
 
 /** What a build records for {@link SourceKeys.seal}: the keys a sealed start cannot get by key arithmetic. */
 export type RecordedSourceKeys = {
@@ -125,6 +132,7 @@ export class SourceKeys {
 	private readonly declaredByDir = new Map<string, Map<string, string>>();
 	private readonly keysByPath = new Map<string, string>();
 	private sealed: RecordedSourceKeys | undefined;
+	private specifierResolver: ScriptSpecifierResolver | undefined;
 	/**
 	 * The `node_modules` entry that links each package folder a file was keyed in, or `null` when none does
 	 * ({@link isInstalled}).
@@ -254,6 +262,37 @@ export class SourceKeys {
 	}
 
 	/**
+	 * The key of a script `src` the file `declaringKey` declares: as {@link declared} keys a path, or, for a package
+	 * specifier ({@link isScriptPackageSpecifier}), the key of the file the specifier resolves to from the declaring
+	 * folder.
+	 *
+	 * @remarks
+	 * A process that compiles resolves the specifier and records the key under the specifier, as it does a path key
+	 * arithmetic would not give, so a sealed start finds it in the build's record and resolves nothing: the package may
+	 * not be installed where it runs.
+	 *
+	 * @throws When no installed package provides the specifier, naming it and the declaring file; in a sealed start,
+	 * for a specifier the build did not record.
+	 */
+	declaredScript(declaringKey: string, src: string): string {
+		const dirKey = sourceKeyDir(declaringKey);
+		if (!isScriptPackageSpecifier(src)) return this.declared(dirKey, src);
+		const spelling = `${SPECIFIER_SPELLING}${src}`;
+		if (this.sealed) return this.recordedDeclaration(this.sealed, dirKey, src, spelling, undefined);
+		if (!this.specifierResolver) {
+			throw new Error(
+				`[ecopages] ${declaringKey}: the script \`${src}\` names a package, which only ecopages build and ecopages dev resolve. Run \`ecopages build\` first, or start the built app.`,
+			);
+		}
+		const key = this.key(this.specifierResolver(this.rootDir, this.resolve(dirKey), src, declaringKey));
+		this.declaredByDir.set(
+			dirKey,
+			(this.declaredByDir.get(dirKey) ?? new Map<string, string>()).set(spelling, key),
+		);
+		return key;
+	}
+
+	/**
 	 * The key the build recorded for a declaration, or else the key `joined` by key arithmetic.
 	 *
 	 * @throws For a declaration that needs the build's record and has none.
@@ -312,6 +351,16 @@ export class SourceKeys {
 	 */
 	linkedPackages(): string[] {
 		return [...new Set([...this.linkedByDir.values()].filter((entry) => entry !== null))].sort();
+	}
+
+	/**
+	 * Gives {@link declaredScript} the resolver of the package specifiers a script declares.
+	 *
+	 * @remarks
+	 * The build and dev runtimes set it, so the resolver and its dependencies stay out of a start.
+	 */
+	useSpecifierResolver(resolver: ScriptSpecifierResolver): void {
+		this.specifierResolver = resolver;
 	}
 
 	/**

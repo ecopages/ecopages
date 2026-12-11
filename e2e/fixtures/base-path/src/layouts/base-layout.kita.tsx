@@ -3,7 +3,7 @@ import { eco, withBasePath } from '@ecopages/core';
 export const BaseLayout = eco.layout({
 	dependencies: {
 		stylesheets: ['./base-layout.css'],
-		scripts: ['./base-layout.script.ts'],
+		scripts: ['./base-layout.script.ts', '@ecopages/e2e-package-scripts/mark'],
 	},
 	render: ({ children }) => (
 		<main data-testid="base-layout">

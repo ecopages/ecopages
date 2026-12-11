@@ -85,7 +85,6 @@ export function inlineScriptError(componentFile: string, reason: string): Error 
 
 function declareScript(
 	script: string | EcoComponentScriptEntry,
-	componentDir: string,
 	componentFile: string,
 	keys: SourceKeys,
 	invalidEntry: string,
@@ -110,7 +109,7 @@ function declareScript(
 	}
 	if (!src) throw new Error(invalidEntry);
 
-	const sourceKey = keys.declared(componentDir, src);
+	const sourceKey = keys.declaredScript(componentFile, src);
 	return {
 		kind: 'script',
 		key: `script:file:${sourceKey}:${JSON.stringify(attributes ?? {})}`,
@@ -139,7 +138,6 @@ export function declareAssetEntries(options: DeclareAssetEntriesOptions): Declar
 			.map((script) =>
 				declareScript(
 					script,
-					componentDir,
 					options.componentFile,
 					keys,
 					errors.invalidScriptEntry,

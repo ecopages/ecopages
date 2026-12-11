@@ -104,6 +104,7 @@ export class ComponentDeclarationStore {
 			scriptEntries,
 			keys,
 			componentDir: dir,
+			componentFile: file,
 			resolveLazyScripts: this.options.resolveLazyScripts,
 			lazyScriptMissingSrcMessage: errors.lazyScriptMissingSrc,
 		});

@@ -1,6 +1,6 @@
 /**
  * Registers every element the kit's layouts and components render, for the site's SSR script
- * (`{ src: './docs-elements.script.ts', ssr: true }` in its Html), so the server renders them and the browser
+ * (`{ src: '@ecopages/docs-kit/elements', ssr: true }` in its Html), so the server renders them and the browser
  * upgrades them: the code tabs, the colour-scheme toggle, Copy for LLM, and radiant-ui's alert, breadcrumb, button,
  * command palette, sidebar and table of contents.
  *

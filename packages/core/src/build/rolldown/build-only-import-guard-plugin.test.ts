@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { rolldown } from 'rolldown';
+import { rolldown, type RolldownPlugin } from 'rolldown';
 import { afterEach, describe, expect, it } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
+import { createSsrScriptEntriesPlugin } from './ssr-script-entries-plugin.ts';
 
 const roots: string[] = [];
 
@@ -36,6 +37,7 @@ async function buildServerGraph(
 	root: string,
 	input: Record<string, string>,
 	startEntries: readonly string[] = Object.values(input),
+	extraPlugins: RolldownPlugin[] = [],
 ): Promise<void> {
 	const bundle = await rolldown({
 		input: Object.fromEntries(Object.entries(input).map(([name, file]) => [name, path.join(root, file)])),
@@ -43,6 +45,7 @@ async function buildServerGraph(
 		platform: 'node',
 		external: (id) => !/^[./\0]/u.test(id) && !path.isAbsolute(id),
 		plugins: [
+			...extraPlugins,
 			createBuildOnlyImportGuardPlugin({
 				appRoot: root,
 				configModule: path.join(root, 'eco.config.ts'),
@@ -148,6 +151,24 @@ describe('createBuildOnlyImportGuardPlugin', () => {
 				'src/pages/gallery.ts',
 			]),
 		).rejects.toThrow('src/pages/gallery.ts imports src/lib/images.ts, which imports @ecopages/image-processor');
+	});
+
+	it('fails when an ssr script declared by package specifier reaches a build-only package', async () => {
+		const root = createApp({
+			'src/pages/index.ts':
+				"export default { dependencies: { scripts: [{ src: '@ecopages/image-processor', ssr: true }] } };\n",
+		});
+
+		await expect(
+			buildServerGraph(
+				root,
+				{ index: 'src/pages/index.ts' },
+				['src/pages/index.ts', 'node_modules/@ecopages/image-processor/src/index.ts'],
+				[createSsrScriptEntriesPlugin(root)],
+			),
+		).rejects.toThrow(
+			/node_modules\/@ecopages\/image-processor\/src\/index\.ts imports @ecopages\/image-processor, which imports sharp/,
+		);
 	});
 
 	it('fails when a start entry is not in the graph, rather than check less', async () => {

@@ -78,6 +78,7 @@ const EXPECTED_SERVER_MODULE_KEYS = [
 	'src/views/jsx-view.eco.tsx',
 	'src/pages/hello.script.ts',
 	'src/pages/radiant-production-probe.script.tsx',
+	'package:@ecopages/e2e-package-scripts/src/package-probe.tsx',
 ] as const;
 
 const ENDPOINT_ROUTES = [
@@ -179,6 +180,11 @@ async function expectEveryRouteServes(
 	expect(jsxBody).toContain('<radiant-production-probe data-radiant-ssr>');
 	expect(jsxBody).toContain('data-radiant-production-probe="true"');
 	expect(jsxBody).toContain('radiant-production-probe</span>');
+	expect(jsxBody).toContain('<package-probe data-radiant-ssr>');
+	expect(jsxBody).toContain('data-package-probe="true"');
+	const dynamicBody = await (await request(`${origin}/jsx-dynamic/alpha`)).text();
+	expect(dynamicBody).toContain('<package-probe data-radiant-ssr>');
+	expect(dynamicBody).toContain('data-package-probe="true"');
 
 	const notFound = await request(`${origin}/missing-page`);
 	expect(await notFound.text()).toContain('html-404');

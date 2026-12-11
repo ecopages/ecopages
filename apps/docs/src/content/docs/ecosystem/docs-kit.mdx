@@ -96,25 +96,15 @@ export default eco.html<JsxRenderable>({
 		stylesheets: ['../styles/tailwind.css'],
 		scripts: [
 			{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT },
-			{ src: './docs-elements.script.ts', ssr: true },
-			'./docs.script.ts',
+			{ src: '@ecopages/docs-kit/elements', ssr: true },
+			'@ecopages/docs-kit/client',
 		],
 	},
 	render: (props) => <DocsHtml docs={docs} {...props} />,
 });
 ```
 
-```ts
-// src/includes/docs-elements.script.ts
-import '@ecopages/docs-kit/elements';
-```
-
-```ts
-// src/includes/docs.script.ts
-import '@ecopages/docs-kit/client';
-```
-
-`@ecopages/docs-kit/elements` registers every element the kit renders; `ssr: true` registers them on the server too, so they render before the script loads. `@ecopages/docs-kit/client` starts the client router, the code and heading copy buttons, and the search palette, in the browser only. Your stylesheet imports the kit's styles after radiant-ui's:
+Both scripts are package specifiers, resolved like an import from `html.tsx`, so the site holds no file that only imports them. `@ecopages/docs-kit/elements` registers every element the kit renders; `ssr: true` registers them on the server too, so they render before the script loads. `@ecopages/docs-kit/client` starts the client router, the code and heading copy buttons, and the search palette, in the browser only. Your stylesheet imports the kit's styles after radiant-ui's:
 
 ```css
 @import '@ecopages/radiant-ui/styles.css';

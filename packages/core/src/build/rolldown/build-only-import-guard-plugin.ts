@@ -3,9 +3,11 @@ import type { RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import { findPackageRoot, readPackageIdentity } from '../../utils/package-path.ts';
 import { isGeneratedFileModule } from '../../utils/file-roles.ts';
 import { ECOPAGES_PACKAGE_SCOPE, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 
 /**
  * Packages a production start must not load: bundlers, parsers, image and CSS tooling, the MDX compiler and
@@ -79,9 +81,14 @@ type ReachCache = Map<string, string[] | undefined>;
 function findBuildOnlyReach(specifier: string, importer: string, cache: ReachCache): string[] | undefined {
 	const entry = resolveFrom(specifier, importer);
 	if (!entry) return undefined;
-	if (!cache.has(entry)) cache.set(entry, walkBuildOnlyReach(entry));
-	const reach = cache.get(entry);
+	const reach = findBuildOnlyReachFrom(entry, cache);
 	return reach && [specifier, ...reach];
+}
+
+/** The packages after the installed module `entry`, up to the build-only one, or `undefined` when it reaches none. */
+function findBuildOnlyReachFrom(entry: string, cache: ReachCache): string[] | undefined {
+	if (!cache.has(entry)) cache.set(entry, walkBuildOnlyReach(entry));
+	return cache.get(entry);
 }
 
 function walkBuildOnlyReach(entry: string): string[] | undefined {
@@ -138,7 +145,10 @@ export function createBuildOnlyImportGuardPlugin(options: {
 			: undefined;
 	const display = (file: string) => path.relative(options.appRoot, file);
 	const describe = (modules: string[], packages: string[]) => {
-		const [first, ...rest] = [...modules.map((id) => display(fromRolldownModuleId(id))), ...packages];
+		const [first, ...rest] = [
+			...modules.map((id) => display(ssrScriptEntryFile(id) ?? fromRolldownModuleId(id))),
+			...packages,
+		];
 		return `${first} imports ${rest.join(', which imports ')}`;
 	};
 	return {
@@ -152,7 +162,10 @@ export function createBuildOnlyImportGuardPlugin(options: {
 				);
 			};
 			const idsByFile = new Map(
-				[...this.getModuleIds()].map((id) => [path.normalize(fromRolldownModuleId(id)), id]),
+				[...this.getModuleIds()].map((id) => [
+					path.normalize(ssrScriptEntryFile(id) ?? fromRolldownModuleId(id)),
+					id,
+				]),
 			);
 			const roots = options
 				.startEntries()
@@ -202,6 +215,14 @@ function findEcopagesBuildEntryImport(
 	reachCache: ReachCache,
 ): { importer: string; packages: string[] } | undefined {
 	for (const id of moduleIds) {
+		const ssrScript = ssrScriptEntryFile(id);
+		if (ssrScript !== undefined) {
+			const reach = findBuildOnlyReachFrom(ssrScript, reachCache);
+			const packageRoot = findPackageRoot(ssrScript);
+			const name = packageRoot && readPackageIdentity(path.join(packageRoot, 'package.json'))?.name;
+			if (reach && name) return { importer: id, packages: [name, ...reach] };
+			continue;
+		}
 		const file = fromRolldownModuleId(id);
 		if (file === configFile || !path.isAbsolute(file) || !SCRIPT_MODULE_PATTERN.test(file)) continue;
 		for (const specifier of valueImportsOf(file)) {

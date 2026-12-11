@@ -8,5 +8,17 @@ export default eco.page({
 	layout,
 	cache: 'dynamic',
 	metadata: () => ({ title: 'JSX dynamic' }),
-	render: ({ params }) => <h1>jsx-dynamic {String(params.slug)}</h1>,
+	dependencies: {
+		scripts: [
+			{ src: '@ecopages/e2e-package-scripts/probe', ssr: true },
+			{ src: '@ecopages/e2e-package-scripts/dynamic-probe', ssr: true },
+		],
+	},
+	render: ({ params }) => (
+		<>
+			<h1>jsx-dynamic {String(params.slug)}</h1>
+			<package-probe />
+			<dynamic-probe />
+		</>
+	),
 });

@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { LayoutProps } from '@ecopages/core';
 import type { JsxCustomElementAttributes, JsxRenderable } from '@ecopages/jsx';
 import {
@@ -14,13 +14,13 @@ import {
 	RuiSidebarSeparator,
 	RuiSidebarTrigger,
 } from '@ecopages/radiant-ui/sidebar';
+import { RuiCommandPalette } from '@ecopages/radiant-ui/command-palette';
 import './docs-layout.css';
 import { RuiToc } from '@ecopages/radiant-ui/toc';
 import { Logo } from '@/components/logo/logo';
 import { ThemeToggle } from '@/components/theme-toggle/theme-toggle';
 import { wikiNav, type WikiNav } from '@/content-nav';
 import { BaseLayout } from '@/layouts/base-layout';
-import { SearchBox } from '@/lib/search/search-box';
 import { wikiMarkdownAlternatePath } from '@/lib/wiki/markdown';
 import { CopyForLlm } from '@/components/copy-for-llm';
 import { DocsPagination } from './components/docs-pagination';
@@ -103,7 +103,7 @@ const DocsBreadcrumb = ({ crumbs }: { crumbs: BreadcrumbItem[] }) => (
 
 export const DocsLayout = eco.layout<JsxRenderable>({
 	dependencies: {
-		scripts: [{ src: './docs-layout.script.ts', ssr: true }],
+		scripts: [{ src: './docs-layout.script.ts', ssr: true }, './docs-search.script.ts'],
 	},
 	render: ({ children, section, slug, nav = wikiNav, rootLabel = 'Wiki', sources = [] }: DocsLayoutRenderProps) => {
 		const crumbs = breadcrumbForPage(nav, rootLabel, section, slug);
@@ -140,11 +140,17 @@ export const DocsLayout = eco.layout<JsxRenderable>({
 								</div>
 							</div>
 							<nav class="rui-sidebar-provider__site-header-nav" aria-label="Site">
-								<SearchBox
-									indexUrl="/search-index.json"
-									placeholder="Search the wiki…"
-									label="Search the wiki"
-								/>
+								<docs-search
+									attr:index-url={withBasePath('/search-index.json')}
+									attr:group-by="section"
+									data-eco-persist="wiki-search"
+								>
+									<RuiCommandPalette
+										label="Search the wiki"
+										placeholder="Search the wiki…"
+										recentStorageKey="llm-wiki:search"
+									/>
+								</docs-search>
 								<ThemeToggle id="toggle-dark-mode" label="Theme" data-eco-persist="theme-toggle" />
 							</nav>
 						</div>

@@ -1,0 +1,121 @@
+import type { ContentCollectionDefinition } from '@ecopages/content-processor';
+import type { ContentEntry } from '@ecopages/content-processor/types';
+import { buildDocsNav, type DocsNav } from '../components/docs-nav.ts';
+import type { ComponentRules } from '../extract/component-rules.ts';
+import { docsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
+import {
+	DOCS_SEARCH_DEFAULTS,
+	validateDocsOptions,
+	type DefineDocsOptions,
+	type DocsEntry,
+	type DocsHeaderLink,
+	type DocsSections,
+	type DocsSite,
+	type DocsSocialLink,
+	type ResolvedDocsFeatures,
+} from './options.ts';
+import { createDocsUrls, type DocsUrls } from './urls.ts';
+
+/**
+ * A docs site: the options it was defined with, with their defaults, and the values the app config, the route files
+ * and the Pages read.
+ *
+ * @remarks
+ * Loading it loads no build tooling, so Pages import the site's one docs config, and a production start stays free of
+ * the MDX parser. The build-only parts take it as an argument: `withDocs(docs)` from `@ecopages/docs-kit/app` for the
+ * app config, and `llmsTxtFile(docs, entries)`, `markdownTwinFile(docs, entries)` and `searchIndexFile(docs, entries)`
+ * from `@ecopages/docs-kit/files` for the route files.
+ */
+export type Docs = {
+	/** The site's identity, with `nav` and `social` empty when the options leave them out. */
+	readonly site: DocsSite & { readonly nav: readonly DocsHeaderLink[]; readonly social: readonly DocsSocialLink[] };
+	readonly features: ResolvedDocsFeatures;
+	readonly sections: DocsSections;
+	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
+	readonly components: ComponentRules;
+	/** The content collection's name, `ecopages:content/<name>`. */
+	readonly collectionName: string;
+	/** The content collection, which `withDocs()` registers with the content processor. */
+	readonly collections: Record<string, ContentCollectionDefinition>;
+	/** Sitemap URLs the features add, which `withDocs()` adds to `sitemap.extraUrls`. */
+	readonly sitemap: { extraUrls: string[] };
+	/** The one source of every docs URL, and of whether a page has a Markdown twin. */
+	readonly urls: DocsUrls;
+	/**
+	 * The docs sidebar of the collection's `entries`: the sections in order, each with its pages in entry order.
+	 *
+	 * @remarks
+	 * Built once per `entries` array, so the Pages and the layout of every render share it.
+	 */
+	nav(entries: readonly DocsEntry[]): DocsNav;
+};
+
+/** The default order of the docs collection: section order, then `order`, then title. */
+function compareBySection(sections: DocsSections) {
+	const declared = Object.keys(sections);
+	const rank = (entry: ContentEntry<DocsFrontmatter>) => {
+		const index = declared.indexOf(entry.segments[0] ?? '');
+		return index === -1 ? declared.length : index;
+	};
+	return (a: ContentEntry<DocsFrontmatter>, b: ContentEntry<DocsFrontmatter>): number =>
+		rank(a) - rank(b) ||
+		(rank(a) === declared.length ? (a.segments[0] ?? '').localeCompare(b.segments[0] ?? '') : 0) ||
+		(a.order ?? 0) - (b.order ?? 0) ||
+		a.title.localeCompare(b.title);
+}
+
+function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): ResolvedDocsFeatures {
+	const { site, features = {} } = options;
+	const llmsTxt = features.llmsTxt ?? true;
+	const search = features.search ?? true;
+	return {
+		mermaid: features.mermaid === true,
+		markdownTwin: features.markdownTwin !== false,
+		llmsTxt:
+			llmsTxt === false
+				? false
+				: { title: site.title, summary: site.description, ...(llmsTxt === true ? {} : llmsTxt) },
+		search: search === false ? false : { ...DOCS_SEARCH_DEFAULTS, ...(search === true ? {} : search) },
+		headingAnchors: features.headingAnchors !== false,
+	};
+}
+
+/**
+ * Describes a docs site once, for the app config, the route files and the Pages.
+ *
+ * Options are checked when the config loads; see {@link validateDocsOptions}.
+ */
+export function defineDocs<TExtra extends Record<string, unknown> = Record<string, unknown>>(
+	options: DefineDocsOptions<TExtra>,
+): Docs {
+	validateDocsOptions(options);
+	const { collection = {} } = options;
+	const collectionName = collection.name ?? 'docs';
+	const features = resolveFeatures(options as DefineDocsOptions<Record<string, unknown>>);
+	const urls = createDocsUrls(features.markdownTwin);
+	const navs = new WeakMap<readonly DocsEntry[], DocsNav>();
+	const definition: ContentCollectionDefinition = {
+		contentDir: collection.contentDir ?? 'content/docs',
+		schema: collection.schema ? withDocsFrontmatter(collection.schema) : docsFrontmatterSchema,
+		orderBy: collection.orderBy ?? compareBySection(options.sections),
+		entryType: collection.entryType ?? '@ecopages/docs-kit/config#DocsFrontmatter',
+	};
+	return {
+		site: { ...options.site, nav: options.site.nav ?? [], social: options.site.social ?? [] },
+		features,
+		sections: options.sections,
+		components: options.extract?.components ?? {},
+		collectionName,
+		collections: { [collectionName]: definition },
+		sitemap: { extraUrls: features.llmsTxt ? [urls.llmsTxt()] : [] },
+		urls,
+		nav(entries) {
+			let nav = navs.get(entries);
+			if (!nav) {
+				nav = buildDocsNav(entries, { sections: options.sections, href: (entry) => urls.page(entry) });
+				navs.set(entries, nav);
+			}
+			return nav;
+		},
+	};
+}

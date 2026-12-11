@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { createAppRuntime } from './app-runtime.ts';
 import { attachBuildRuntime } from './build-runtime.ts';
-import { setProcessBasePath } from '../../utils/base-path.ts';
+import { setProcessBasePath, setProcessBaseUrl } from '../../utils/base-path.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { collectConfigModuleFiles, toProjectPath } from '../config-module-files.ts';
 import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
@@ -64,7 +64,7 @@ async function resolveConfigModuleFiles(
  * {@link loadEcoPagesConfig} and `createApp()` end here. In order, it:
  *
  * 1. appends the HTML Pages Integration, then resolves the serve data (`resolveServeConfig`): defaults (`baseUrl`
- *    falls back to `ECOPAGES_BASE_URL`, then `http://localhost:3000`), and absolute paths, including the semantic `html.*` and
+ *    falls back to `ECOPAGES_BASE_URL`, then `http://localhost:3000`, which `ecopages dev` replaces with its listening origin), and absolute paths, including the semantic `html.*` and
  *    error-page templates,
  * 2. adds the Processors and loaders, and lists the modules a config loaded from source imports,
  * 3. assembles one app runtime on the config and attaches its build runtime: the build adapter, the sealed build
@@ -101,6 +101,7 @@ export async function finalizeEcoPagesConfig(
 		);
 
 		setProcessBasePath(config.basePath);
+		setProcessBaseUrl(config.baseUrl);
 		createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 		attachBuildRuntime(config);
 		return config;

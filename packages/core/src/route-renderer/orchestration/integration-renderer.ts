@@ -42,7 +42,7 @@ import type { HtmlDocumentContribution } from '../../html/html-transformer.servi
 import { hasServerTemplate, MissingProductionServerModuleError } from '../../build/server/server-modules-manifest.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { toRootRelativePath } from '../../utils/root-relative-path.ts';
-import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
@@ -936,7 +936,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 */
 	private resolveSsrScriptKey(componentFile: string, src: string): string {
 		const keys = requireAppRuntime(this.appConfig).sourceKeys;
-		return keys.declared(sourceKeyDir(keys.toKey(componentFile)), src);
+		return keys.declaredScript(keys.toKey(componentFile), src);
 	}
 
 	/**

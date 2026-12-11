@@ -5,13 +5,7 @@ import {
 	type EcoComponentConfig,
 } from '@ecopages/core';
 import { attachEcoFileMetadataToConfig } from '@ecopages/core/integration';
-import {
-	AssetFactory,
-	locateFileAssetSource,
-	sourceKeyDir,
-	type AssetDefinition,
-	type SourceKeys,
-} from '@ecopages/core/integration';
+import { AssetFactory, locateFileAssetSource, type AssetDefinition, type SourceKeys } from '@ecopages/core/integration';
 import { collectFromConfigForest, getComponentConfigs } from '../client-graph/component-config-traversal.ts';
 import type { PageModuleService } from '../page/page-module.ts';
 
@@ -89,7 +83,7 @@ export class MdxConfigDependencyService {
 			}
 
 			const { sourceKeys } = this.config;
-			const componentDir = sourceKeyDir(sourceKeys.toKey(componentFile));
+			const componentKey = sourceKeys.toKey(componentFile);
 			for (const script of config.dependencies?.scripts ?? []) {
 				if (typeof script === 'string' || !script.lazy || script.ssr !== true) {
 					continue;
@@ -100,7 +94,7 @@ export class MdxConfigDependencyService {
 				}
 
 				const attributes = normalizeAttributes(script.attributes);
-				const sourceKey = sourceKeys.declared(componentDir, script.src);
+				const sourceKey = sourceKeys.declaredScript(componentKey, script.src);
 				const key = `file:${sourceKey}:${JSON.stringify(attributes)}`;
 				if (seenKeys.has(key)) {
 					continue;

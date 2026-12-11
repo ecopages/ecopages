@@ -3,8 +3,11 @@ import type { RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import { findPackageRoot, readPackageIdentity } from '../../utils/package-path.ts';
+import { isGeneratedFileModule } from '../../utils/file-roles.ts';
 import { ECOPAGES_PACKAGE_SCOPE, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { moduleSourceFile, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 
 /**
  * Packages a production start must not load: bundlers, parsers, image and CSS tooling, the MDX compiler and
@@ -78,9 +81,14 @@ type ReachCache = Map<string, string[] | undefined>;
 function findBuildOnlyReach(specifier: string, importer: string, cache: ReachCache): string[] | undefined {
 	const entry = resolveFrom(specifier, importer);
 	if (!entry) return undefined;
-	if (!cache.has(entry)) cache.set(entry, walkBuildOnlyReach(entry));
-	const reach = cache.get(entry);
+	const reach = findBuildOnlyReachFrom(entry, cache);
 	return reach && [specifier, ...reach];
+}
+
+/** The packages after the installed module `entry`, up to the build-only one, or `undefined` when it reaches none. */
+function findBuildOnlyReachFrom(entry: string, cache: ReachCache): string[] | undefined {
+	if (!cache.has(entry)) cache.set(entry, walkBuildOnlyReach(entry));
+	return cache.get(entry);
 }
 
 function walkBuildOnlyReach(entry: string): string[] | undefined {
@@ -117,11 +125,19 @@ function walkBuildOnlyReach(entry: string): string[] | undefined {
  * since a start would load that tooling too; an Ecopages runtime export reaches none. A build-only package app code
  * imports itself is its own choice and passes, and so do the core exports the graph binds (`boundSpecifiers`). Imports
  * are read from the modules' sources: the graph may keep a package external before any plugin sees the import.
+ *
+ * A Generated File is not app code a start loads: the build runs it and a server serves the file it wrote, never the
+ * module. So both walks start from the start entries but Generated Files, and a module only a Generated File
+ * reaches, such as one that parses MDX for a Markdown twin, may reach build-only packages. The walk starts from the
+ * start entries rather than from every entry of the graph because the graph makes each module an entry of its own,
+ * and fails when one of them is not in the graph, rather than check less.
  */
 export function createBuildOnlyImportGuardPlugin(options: {
 	appRoot: string;
 	configModule?: string;
 	boundSpecifiers?: ReadonlyMap<string, unknown>;
+	/** The modules a start loads first: the server entry and every route, view and script entry. */
+	startEntries: () => readonly string[];
 }): RolldownPlugin {
 	const configFile =
 		options.configModule && fileSystem.exists(options.configModule)
@@ -129,7 +145,7 @@ export function createBuildOnlyImportGuardPlugin(options: {
 			: undefined;
 	const display = (file: string) => path.relative(options.appRoot, file);
 	const describe = (modules: string[], packages: string[]) => {
-		const [first, ...rest] = [...modules.map((id) => display(fromRolldownModuleId(id))), ...packages];
+		const [first, ...rest] = [...modules.map((id) => display(moduleSourceFile(id))), ...packages];
 		return `${first} imports ${rest.join(', which imports ')}`;
 	};
 	return {
@@ -142,9 +158,19 @@ export function createBuildOnlyImportGuardPlugin(options: {
 					(imported) => imported.startsWith('\0') || path.isAbsolute(fromRolldownModuleId(imported)),
 				);
 			};
-			const entries = [...this.getModuleIds()].filter(
-				(id) => this.getModuleInfo(id)?.isEntry && fromRolldownModuleId(id) !== configFile,
-			);
+			const idsByFile = new Map([...this.getModuleIds()].map((id) => [path.normalize(moduleSourceFile(id)), id]));
+			const roots = options
+				.startEntries()
+				.map((file) => {
+					const id =
+						idsByFile.get(path.normalize(file)) ??
+						(fileSystem.exists(file) ? idsByFile.get(fileSystem.realpath(file)) : undefined);
+					if (!id)
+						throw new Error(`The build-only import guard found no module for the start entry ${file}.`);
+					return id;
+				})
+				.filter((id) => !isGeneratedFileModule(fromRolldownModuleId(id)));
+			const entries = roots.filter((id) => fromRolldownModuleId(id) !== configFile);
 			const appChain = configFile
 				? findChainTo(entries, (id) => fromRolldownModuleId(id) === configFile, importsOf)
 				: undefined;
@@ -156,7 +182,7 @@ export function createBuildOnlyImportGuardPlugin(options: {
 				);
 			}
 			const direct = findEcopagesBuildEntryImport(
-				this.getModuleIds(),
+				reachableFrom(roots, importsOf),
 				configFile,
 				options.boundSpecifiers,
 				reachCache,
@@ -181,6 +207,14 @@ function findEcopagesBuildEntryImport(
 	reachCache: ReachCache,
 ): { importer: string; packages: string[] } | undefined {
 	for (const id of moduleIds) {
+		const ssrScript = ssrScriptEntryFile(id);
+		if (ssrScript !== undefined) {
+			const reach = findBuildOnlyReachFrom(ssrScript, reachCache);
+			const packageRoot = findPackageRoot(ssrScript);
+			const name = packageRoot && readPackageIdentity(path.join(packageRoot, 'package.json'))?.name;
+			if (reach) return { importer: id, packages: [name || ssrScript, ...reach] };
+			continue;
+		}
 		const file = fromRolldownModuleId(id);
 		if (file === configFile || !path.isAbsolute(file) || !SCRIPT_MODULE_PATTERN.test(file)) continue;
 		for (const specifier of valueImportsOf(file)) {
@@ -194,6 +228,15 @@ function findEcopagesBuildEntryImport(
 
 /** The modules the graph builds that a module imports; an external one has a bare or relative id. */
 type ImportsOf = (id: string) => string[];
+
+/** The entries and every module they import, directly or not. */
+function reachableFrom(entries: string[], importsOf: ImportsOf): Set<string> {
+	const reached = new Set(entries);
+	for (const id of reached) {
+		for (const imported of importsOf(id)) reached.add(imported);
+	}
+	return reached;
+}
 
 /** The module ids from an app entry to the first module `isTarget` accepts, that one last, or `undefined` for none. */
 function findChainTo(entries: string[], isTarget: (id: string) => boolean, importsOf: ImportsOf): string[] | undefined {

@@ -3,7 +3,19 @@
 }
 
 .home-hero {
-	@apply flex max-w-3xl flex-col gap-8 border-b border-border pb-10;
+	@apply grid items-center gap-10 lg:grid-cols-2 lg:gap-12;
+}
+
+.home-hero__text {
+	@apply flex min-w-0 flex-col gap-8;
+}
+
+.home-hero__code {
+	@apply min-w-0;
+}
+
+.home-path {
+	@apply border-t border-border pt-12;
 }
 
 .home-hero__heading .rui-heading__title {

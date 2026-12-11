@@ -76,7 +76,7 @@ export default defineConfig({
 
 Resolve the app root from the working directory (`process.cwd()`, which is also the default `rootDir`), not `import.meta.dirname`. The production build bundles the config into `dist/server/`, so `import.meta.dirname` there is the bundle directory, not the app folder.
 
-`baseUrl` in the config is the canonical origin. It wins when set; otherwise `--base-url` or `ECOPAGES_BASE_URL` (the flag exports the variable) supplies it, then the default `http://localhost:3000`. Set it to the production URL when canonical links or the Sitemap need it, and build absolute canonical URLs from that one origin (for example a small `site-origin` helper that the config and the Head metadata both import) instead of reading `process.env.ECOPAGES_BASE_URL` in each component.
+`baseUrl` in the config is the canonical origin. It wins when set; otherwise `--base-url` or `ECOPAGES_BASE_URL` (the flag exports the variable) supplies it, then the default: the origin `ecopages dev` listens on, after any port fallback, or `http://localhost:3000` for `ecopages build` and `ecopages start`. Set it to the production URL when canonical links or the Sitemap need it, and build absolute URLs with `toAbsoluteUrl(path)` from `@ecopages/core`, which adds `basePath` to the origin `getBaseUrl()` returns, or from `appConfig.baseUrl`, which a Page's `metadata` hook and a Generated File's `content` receive, instead of reading `process.env.ECOPAGES_BASE_URL` in each component. In the browser `getBaseUrl()` is `location.origin`, so use it in head metadata, not in markup a client hydrates.
 
 ## Required files
 

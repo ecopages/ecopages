@@ -22,7 +22,7 @@ import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { createServerBuildRequest } from '../runtime/build-request-policy.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
-import { fromRolldownModuleId } from '../rolldown/rolldown-module-id.ts';
+import { moduleSourceFile } from '../rolldown/ssr-script-entries-plugin.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { SERVE_CONFIG_MODULE_ID, type ServerGraphPackageImport } from '../rolldown/server-graph-plugins.ts';
 import { createServeConfigData, createServeConfigSource } from '../serve-config-projection.ts';
@@ -112,8 +112,10 @@ export type ServerGraphEntry = {
 function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<string, string> {
 	const chunks = new Map<string, string>();
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
-		if (!chunk.isEntry || !chunk.facadeModuleId || chunk.facadeModuleId.startsWith('\0')) continue;
-		chunks.set(realpathOf(fromRolldownModuleId(chunk.facadeModuleId)), toRootRelativePath(outdir, outputPath));
+		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
+		const source = moduleSourceFile(chunk.facadeModuleId);
+		if (source.startsWith('\0')) continue;
+		chunks.set(realpathOf(source), toRootRelativePath(outdir, outputPath));
 	}
 	return chunks;
 }
@@ -420,8 +422,9 @@ function collectEmittedServerModules(
 	const reported = options.reportedEntries ? new Set(options.reportedEntries.map(realpathOf)) : undefined;
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
-		if (reported && !reported.has(path.resolve(fromRolldownModuleId(chunk.facadeModuleId)))) continue;
-		modules[sourceKeys.key(fromRolldownModuleId(chunk.facadeModuleId))] ??= toRootRelativePath(outdir, outputPath);
+		const facade = moduleSourceFile(chunk.facadeModuleId);
+		if (reported && !reported.has(path.resolve(facade))) continue;
+		modules[sourceKeys.key(facade)] ??= toRootRelativePath(outdir, outputPath);
 	}
 	return modules;
 }

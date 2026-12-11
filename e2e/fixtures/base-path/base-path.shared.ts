@@ -26,6 +26,7 @@ export async function expectSiteServedUnderBasePath(page: Page): Promise<void> {
 	await page.goto('/sub/');
 	await expect(page.getByTestId('home-page')).toBeVisible();
 	await expect(page.locator('body')).toHaveAttribute('data-layout-script', 'ran');
+	await expect(page.locator('body')).toHaveAttribute('data-package-script', 'ran');
 	await expect(page.getByTestId('base-layout')).toHaveCSS('color', 'rgb(0, 128, 0)');
 	await expect(page.getByTestId('base-layout')).toHaveCSS('background-image', /\/sub\/assets\//u);
 	await expect.poll(() => page.getByTestId('logo').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2);

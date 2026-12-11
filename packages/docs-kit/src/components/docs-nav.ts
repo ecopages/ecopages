@@ -1,0 +1,143 @@
+import { toAbsoluteUrl } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
+import type { DocsSections } from '../config/options.ts';
+import { flattenDocsNav } from './adjacent-nav.ts';
+
+/** A page in the docs sidebar. `href` is its Site Path, as `docs.urls.page()` gives it. */
+export type DocsNavItem = {
+	title: string;
+	href: string;
+	description?: string;
+};
+
+/** A sidebar section, keyed by the first slug segment of its pages. */
+export type DocsNavSection<TItem extends DocsNavItem = DocsNavItem> = {
+	id: string;
+	title: string;
+	/** Rendered before the title in the sidebar group header. */
+	icon?: JsxRenderable;
+	items: TItem[];
+};
+
+/** The docs sidebar: sections in display order, each with its pages in order. */
+export type DocsNav<TItem extends DocsNavItem = DocsNavItem> = {
+	sections: DocsNavSection<TItem>[];
+};
+
+/** The sidebar title of a section, or its id when the site does not declare it. */
+export function sectionTitle(sections: DocsSections, section: string): string {
+	return Object.hasOwn(sections, section) ? sections[section]!.title : section;
+}
+
+/**
+ * Groups `items` by section: the declared sections in key order, then the others alphabetically. Items keep their
+ * order within a section, and a section with no items is left out.
+ *
+ * @remarks
+ * The one grouping of the sidebar and `llms.txt`, so both list the same sections in the same order.
+ */
+export function groupBySection<T>(
+	items: readonly T[],
+	sections: DocsSections,
+	sectionOf: (item: T) => string,
+): [section: string, items: T[]][] {
+	const bySection = new Map<string, T[]>();
+	for (const item of items) {
+		const section = sectionOf(item);
+		bySection.set(section, [...(bySection.get(section) ?? []), item]);
+	}
+	const undeclared = [...bySection.keys()].filter((section) => !Object.hasOwn(sections, section)).sort();
+	return [...Object.keys(sections), ...undeclared].flatMap((section) => {
+		const sectionItems = bySection.get(section);
+		return sectionItems ? [[section, sectionItems] as [string, T[]]] : [];
+	});
+}
+
+/** What {@link buildDocsNav} reads from the entries of a collection. */
+export type DocsNavEntry = { slug: string; segments: readonly string[]; title: string; description?: string };
+
+/**
+ * Builds a sidebar from the entries of a collection, in their order, grouped by {@link groupBySection}.
+ *
+ * @param options.sectionOf - The section of an entry, its first slug segment by default.
+ * @param options.href - The Site Path of an entry's page.
+ *
+ * @remarks
+ * `docs.nav(entries)` builds the docs sidebar with it; a second collection, such as a `/dev` area, builds its own
+ * with its sections and URLs.
+ */
+export function buildDocsNav<TEntry extends DocsNavEntry>(
+	entries: readonly TEntry[],
+	options: { sections: DocsSections; sectionOf?: (entry: TEntry) => string; href: (entry: TEntry) => string },
+): DocsNav {
+	const sectionOf = options.sectionOf ?? ((entry: TEntry) => entry.segments[0] ?? '');
+	return {
+		sections: groupBySection(entries, options.sections, sectionOf).map(([id, sectionEntries]) => ({
+			id,
+			title: sectionTitle(options.sections, id),
+			icon: Object.hasOwn(options.sections, id) ? options.sections[id]!.icon : undefined,
+			items: sectionEntries.map((entry) => ({
+				title: entry.title,
+				href: options.href(entry),
+				...(entry.description === undefined ? {} : { description: entry.description }),
+			})),
+		})),
+	};
+}
+
+/** One step of a breadcrumb trail. `href` is a Site Path. */
+export type DocsCrumb = {
+	label: string;
+	href: string;
+};
+
+/**
+ * Builds the breadcrumb trail of the docs page at `currentPath`: an optional home crumb, Docs, the section and the
+ * page.
+ *
+ * @remarks
+ * Docs and the section link to the first page of the docs and of the section, so they follow the nav instead of a
+ * fixed path. The last crumb is the page itself, which `DocsBreadcrumb` renders as the current page and the JSON-LD
+ * lists with its URL. A path that is not in the nav has no trail.
+ */
+export function buildDocsCrumbs(
+	nav: DocsNav,
+	currentPath: string | undefined,
+	options: { home?: DocsCrumb } = {},
+): DocsCrumb[] {
+	for (const section of nav.sections) {
+		const page = section.items.find((item) => item.href === currentPath);
+		if (!page) continue;
+		return [
+			...(options.home ? [options.home] : []),
+			{ label: 'Docs', href: flattenDocsNav(nav)[0]!.href },
+			{ label: section.title, href: section.items[0]!.href },
+			{ label: page.title, href: page.href },
+		];
+	}
+	return [];
+}
+
+/** A schema.org `BreadcrumbList`, the JSON-LD a search engine reads a breadcrumb trail from. */
+export type BreadcrumbListJsonLd = {
+	'@context': 'https://schema.org';
+	'@type': 'BreadcrumbList';
+	itemListElement: { '@type': 'ListItem'; position: number; name: string; item: string }[];
+};
+
+/**
+ * The JSON-LD of a breadcrumb trail, for a `<script type="application/ld+json">` in the page head. Each crumb's Site
+ * Path becomes an absolute URL on the app's `baseUrl`, under its `basePath`, as search engines want.
+ */
+export function breadcrumbListJsonLd(crumbs: readonly DocsCrumb[]): BreadcrumbListJsonLd {
+	return {
+		'@context': 'https://schema.org',
+		'@type': 'BreadcrumbList',
+		itemListElement: crumbs.map((crumb, index) => ({
+			'@type': 'ListItem',
+			position: index + 1,
+			name: crumb.label,
+			item: toAbsoluteUrl(crumb.href),
+		})),
+	};
+}

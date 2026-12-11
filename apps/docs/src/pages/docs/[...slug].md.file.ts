@@ -1,24 +1,6 @@
-import { ContentScanner } from '@ecopages/content-processor';
-import { eco } from '@ecopages/core';
-import { path } from '@ecopages/file-system/path';
+import { markdownTwinFile } from '@ecopages/docs-kit/files';
 import { entries } from 'ecopages:content/docs';
-import { compareDocsEntries, docsFrontmatterSchema } from '@/content/docs';
-import { parseDocsCatchAllSegments } from '@/lib/docs/resolve-from-catch-all';
-import { expandSnippetFences } from '@/lib/docs/snippet-include';
+import { docs } from '@/docs.config';
+import { docsContentRemarkPlugins } from '@/lib/docs/content-remark-plugins';
 
-const docsAppRoot = path.cwd();
-const scanner = new ContentScanner({
-	contentRoot: path.join(docsAppRoot, 'src/content/docs'),
-	schema: docsFrontmatterSchema,
-	orderBy: compareDocsEntries,
-});
-
-export default eco.file({
-	paths: async () =>
-		entries.filter((entry) => entry.llms !== false).map((entry) => ({ params: { slug: entry.segments } })),
-	content: async ({ params }) =>
-		expandSnippetFences(
-			await scanner.getRawContent(parseDocsCatchAllSegments(params.slug).join('/')),
-			path.resolve(docsAppRoot, '../..'),
-		),
-});
+export default markdownTwinFile(docs, entries, { remarkPlugins: docsContentRemarkPlugins });

@@ -94,16 +94,16 @@ const APPS = {
 		route: '/docs/getting-started/installation',
 		serverEdit: {
 			file: 'src/pages/docs/[...slug]/index.tsx',
-			find: '<section class="docs-page">',
-			replace: (m) => `<section class="docs-page" data-bench="${m}">`,
+			find: '`Docs | ${entry.title}`',
+			replace: (m) => `\`Docs ${m} | \${entry.title}\``,
 		},
-		stylesheet: 'src/layouts/docs-layout/docs-layout.css',
+		stylesheet: 'src/styles/tailwind.css',
 		sharedEdit: {
-			file: 'src/layouts/docs-layout/docs-layout.tsx',
-			find: 'aria-label="Documentation navigation"',
-			replace: (m) => `aria-label="Documentation navigation ${m}"`,
+			file: 'src/layouts/site-layout.tsx',
+			find: '{frameworkVersion}',
+			replace: (m) => `{frameworkVersion} ${m}`,
 		},
-		restartFile: 'src/lib/docs/site-meta.ts',
+		restartFile: 'src/docs.config.ts',
 	},
 };
 

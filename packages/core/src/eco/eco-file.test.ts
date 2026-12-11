@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { eco } from './eco.ts';
+import type { RegisteredProcessor } from '../types/contracts.ts';
 import type { GeneratedFileContext } from '../types/generated-file.ts';
 import { isGeneratedFile } from '../types/generated-file.ts';
 
@@ -21,6 +22,9 @@ describe('eco.file()', () => {
 
 	it('types content with build-time facts only, returning text, bytes or JSON', () => {
 		expectTypeOf<keyof GeneratedFileContext>().toEqualTypeOf<'params' | 'appConfig'>();
+		expectTypeOf<GeneratedFileContext['appConfig']['processors']>().toEqualTypeOf<
+			ReadonlyMap<string, RegisteredProcessor>
+		>();
 
 		eco.file({ content: () => 'text' });
 		eco.file({ content: async () => new Uint8Array([1]) });

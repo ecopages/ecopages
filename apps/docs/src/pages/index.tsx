@@ -9,8 +9,10 @@ import {
 	RuiFeedArticleHeader,
 } from '@ecopages/radiant-ui/feed';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
-import { BaseLayout } from '@/layouts/base-layout';
-import { CodeTabs } from '@/components/code-tabs';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+import { docsBaseLayout } from '@ecopages/docs-kit/layouts';
+import { docs, ECOPAGES_GITHUB } from '@/docs.config';
+import { siteLayout } from '@/layouts/site-layout';
 import { componentExampleCode, configExampleCode, pageExampleCode } from '@/homepage/examples';
 
 const HomeFeedArticle = ({
@@ -129,16 +131,31 @@ const HomeFooterColumn = ({ title, links }: HomeFooterColumnData) => (
 	</div>
 );
 
+const description =
+	'Pick an Integration, author Pages that render HTML, and add a server only when a Page needs more than static HTML.';
+
 export default eco.page<{}, JsxRenderable>({
-	layout: BaseLayout,
+	layout: docsBaseLayout(docs, { slots: siteLayout.slots }),
 	dependencies: {
 		stylesheets: ['./index.css'],
 	},
 	metadata: () => ({
 		title: 'Ecopages',
-		description:
-			'Pick an Integration, author Pages that render HTML, and add a server only when a Page needs more than static HTML.',
+		description,
 		url: '/',
+		jsonLd: [
+			{
+				'@context': 'https://schema.org',
+				'@type': 'SoftwareApplication',
+				name: docs.site.title,
+				description,
+				url: docs.urls.absolute('/'),
+				applicationCategory: 'DeveloperApplication',
+				operatingSystem: 'Any',
+				license: 'https://opensource.org/licenses/MIT',
+				sameAs: [ECOPAGES_GITHUB],
+			},
+		],
 	}),
 	render: () => (
 		<div class="home-layout not-prose">

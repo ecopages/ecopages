@@ -5,7 +5,7 @@ import './e2e/playwright/strip-inherited-pwdebug.mjs';
 configurePlaywrightColorEnv(process.env);
 
 export default defineConfig({
-	testDir: '.',
+	testDir: './e2e/fixtures/docs',
 	testMatch: '**/*.test.e2e.ts',
 	fullyParallel: true,
 	workers: '100%',
@@ -19,7 +19,6 @@ export default defineConfig({
 	projects: [
 		{
 			name: 'docs-e2e',
-			testMatch: 'e2e/fixtures/docs/**/*.test.e2e.ts',
 			use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:4009' },
 		},
 	],

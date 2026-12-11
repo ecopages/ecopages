@@ -1,0 +1,143 @@
+import type { HtmlTemplateProps, PageMetadataProps } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
+import { breadcrumbListJsonLd, type DocsCrumb } from '@ecopages/docs-kit/components';
+import type { Docs } from '@ecopages/docs-kit/config';
+
+/**
+ * The metadata a docs site's Pages return, which `DocsSeo` renders.
+ *
+ * @remarks
+ * `docsPage()` fills it for every docs page. A Page of the site's own, such as the homepage, returns it from its
+ * `metadata` hook, with `jsonLd` for any structured data of its own.
+ */
+export type DocsPageMetadata = PageMetadataProps & {
+	/** The Site Path of the page's Markdown twin, which the head advertises as its alternate. */
+	markdownTwin?: string | null;
+	/** The page's breadcrumb trail, which the head lists as a `BreadcrumbList`. */
+	breadcrumbs?: readonly DocsCrumb[];
+	/** `og:type`, `website` unless set. */
+	ogType?: 'website' | 'article';
+	/** Structured data blocks the head renders after the breadcrumb list, each as one JSON-LD script. */
+	jsonLd?: readonly object[];
+};
+
+function JsonLd({ data }: { data: object }): JsxRenderable {
+	return <script type="application/ld+json">{JSON.stringify(data)}</script>;
+}
+
+function iconType(href: string): string | undefined {
+	return /\.svg(?:[?#]|$)/u.test(href) ? 'image/svg+xml' : undefined;
+}
+
+function Favicons({ docs }: { docs: Docs }): JsxRenderable {
+	const { favicon } = docs.site;
+	if (!favicon) return null;
+	if (typeof favicon === 'string') {
+		return <link rel="icon" type={iconType(favicon)} href={docs.urls.href(favicon)} />;
+	}
+	return (
+		<>
+			<link
+				rel="icon"
+				type={iconType(favicon.light)}
+				href={docs.urls.href(favicon.light)}
+				media="(prefers-color-scheme: light)"
+			/>
+			<link
+				rel="icon"
+				type={iconType(favicon.dark)}
+				href={docs.urls.href(favicon.dark)}
+				media="(prefers-color-scheme: dark)"
+			/>
+		</>
+	);
+}
+
+export type DocsSeoProps = {
+	docs: Docs;
+	metadata: DocsPageMetadata;
+};
+
+/**
+ * The page's title, icons, description, canonical URL, Markdown alternate, Open Graph and Twitter tags, and JSON-LD.
+ *
+ * @remarks
+ * Absolute URLs are built with `docs.urls.absolute()`, on the app's `baseUrl`. The canonical URL needs the page's
+ * `url`, so a page without one, such as an error page, has none. The image is `metadata.image`, or `site.image`.
+ */
+export function DocsSeo({ docs, metadata }: DocsSeoProps): JsxRenderable {
+	const { title, description, url, keywords, markdownTwin, breadcrumbs, ogType = 'website', jsonLd } = metadata;
+	const image = metadata.image ?? docs.site.image;
+	const ogImage = image ? docs.urls.absolute(image) : null;
+	const { appleTouchIcon, manifest } = docs.site;
+
+	return (
+		<>
+			<title>{title}</title>
+			<Favicons docs={docs} />
+			{appleTouchIcon ? (
+				<link rel="apple-touch-icon" sizes="180x180" href={docs.urls.href(appleTouchIcon)} />
+			) : null}
+			{manifest ? <link rel="manifest" href={docs.urls.href(manifest)} /> : null}
+			<meta name="description" content={description} />
+			{keywords?.length ? <meta name="keywords" content={keywords.join(',')} /> : null}
+			{url ? <link rel="canonical" href={docs.urls.absolute(url)} /> : null}
+			{markdownTwin ? (
+				<link rel="alternate" type="text/markdown" href={docs.urls.absolute(markdownTwin)} />
+			) : null}
+			<meta property="og:title" content={title} />
+			<meta property="og:description" content={description} />
+			<meta property="og:type" content={ogType} />
+			{ogImage ? <meta property="og:image" content={ogImage} /> : null}
+			<meta name="twitter:card" content="summary_large_image" />
+			<meta name="twitter:title" content={title} />
+			<meta name="twitter:description" content={description} />
+			{ogImage ? <meta name="twitter:image" content={ogImage} /> : null}
+			{breadcrumbs?.length ? <JsonLd data={breadcrumbListJsonLd(breadcrumbs)} /> : null}
+			{(jsonLd ?? []).map((data) => (
+				<JsonLd data={data} />
+			))}
+		</>
+	);
+}
+
+export type DocsHeadProps = DocsSeoProps & { children?: JsxRenderable };
+
+/** The `<head>` of a docs page: the charset, the viewport, {@link DocsSeo}, then what core injects. */
+export function DocsHead({ docs, metadata, children }: DocsHeadProps): JsxRenderable {
+	return (
+		<head>
+			<meta charset="UTF-8" />
+			<meta name="viewport" content="width=device-width, initial-scale=1" />
+			<DocsSeo docs={docs} metadata={metadata} />
+			{children}
+		</head>
+	);
+}
+
+export type DocsHtmlProps = HtmlTemplateProps<JsxRenderable> & { docs: Docs };
+
+/**
+ * The document of a docs site, for the site's Html shell to render.
+ *
+ * @remarks
+ * The Html file stays in the site, at `src/includes/html.tsx`, since core looks for it there. Its `eco.html()`
+ * declares the colour-scheme boot script, the kit's elements and its Browser Script, and renders this:
+ *
+ * ```tsx
+ * export default eco.html<JsxRenderable>({
+ * 	dependencies: { scripts: [{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT }, { src: '@ecopages/docs-kit/elements', ssr: true }, '@ecopages/docs-kit/client'] },
+ * 	render: (props) => <DocsHtml docs={docs} {...props} />,
+ * });
+ * ```
+ */
+export function DocsHtml({ docs, metadata, headContent, language = 'en', children }: DocsHtmlProps): JsxRenderable {
+	return (
+		<html lang={language}>
+			<DocsHead docs={docs} metadata={metadata}>
+				{headContent}
+			</DocsHead>
+			{children}
+		</html>
+	);
+}

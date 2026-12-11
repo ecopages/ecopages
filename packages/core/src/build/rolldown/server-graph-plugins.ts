@@ -702,6 +702,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 					createBuildOnlyImportGuardPlugin({
 						appRoot: options.appRoot,
 						configModule: options.configModule,
+						startEntries: () => [options.entryPath, ...(options.routeEntries?.() ?? [])],
 						boundSpecifiers: serverGraphBoundSpecifiers(options.appRoot),
 					}),
 				]),

@@ -153,3 +153,20 @@ test('createDistManifest drops internal subpaths from the published exports', ()
 		false,
 	);
 });
+
+test('createDistManifest keeps a stylesheet export as a path, with no types', () => {
+	const distManifest = createDistManifest(
+		{
+			name: '@ecopages/example',
+			exports: { './config': './src/config.ts', './css/button.css': './src/css/button.css' },
+			type: 'module',
+		},
+		'1.2.3',
+	);
+
+	assert.deepEqual(distManifest.exports, {
+		'./config': { types: './src/config.d.ts', default: './src/config.js' },
+		'./css/button.css': './src/css/button.css',
+		'./config.ts': { types: './src/config.d.ts', default: './src/config.js' },
+	});
+});

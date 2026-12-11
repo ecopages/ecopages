@@ -37,6 +37,10 @@
 		"./core/loader": {
 			"default": "./src/core/mdx-loader-plugin.ts",
 			"types": "./src/core/mdx-loader-plugin.ts"
+		},
+		"./core/ast": {
+			"default": "./src/core/mdx-ast.ts",
+			"types": "./src/core/mdx-ast.ts"
 		}
 	},
 	"publishConfig": {
@@ -60,11 +64,17 @@
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/logger": "^0.2.3",
+		"mdast-util-to-hast": "^13.2.1",
+		"remark-mdx": "^3.1.1",
+		"remark-parse": "^11.0.0",
 		"source-map": "^0.8.0",
+		"unified": "^11.0.5",
 		"vfile": "^6.0.3"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@ecopages/testing": "workspace:*"
+		"@ecopages/testing": "workspace:*",
+		"@types/hast": "^3.0.5",
+		"@types/mdast": "^4.0.4"
 	}
 }

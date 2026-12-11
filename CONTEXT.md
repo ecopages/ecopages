@@ -162,6 +162,26 @@ _Avoid_: dev overlay, debug widget
 An optional `sitemap.xml` written during static export when enabled in app config. It lists absolute URLs for successfully exported, indexable pages plus configured `extraUrls`.
 _Avoid_: URL list, crawl map
 
+**Docs kit**:
+`@ecopages/docs-kit`: a documentation site described once through `defineDocs()`, its content collection, sections and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid), wired into the build by `docsMdx()` and the `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()` Generated Files. A feature left off contributes no plugin, URL or script.
+_Avoid_: Docs theme, docs framework
+
+**Markdown twin**:
+The Markdown version of a docs Page, served at the Page's path with `.md`, such as `/docs/<section>/<slug>.md`, and advertised as the Page's `rel="alternate"`. It is a **Generated File** written by **Extraction**; a Page with `llms: false` has none.
+_Avoid_: Markdown export, raw page
+
+**Extraction**:
+Reading an MDX page into Markdown and sections without rendering it: imports dropped, known Components turned into Markdown by import identity, other Components reduced to their text. Each section carries the id the rendered heading has.
+_Avoid_: Scraping, MDX to Markdown conversion
+
+**Search record**:
+One heading section of a page as a search index stores it: `{ id, url, anchor, page, heading, text, section }`, where `anchor` is the id of the rendered heading, or `''` for the top of the page. A **Docs kit** site builds its records through **Extraction**; a page with `search: false` has none, whatever its `llms` says. A site without Extraction or heading ids, such as the llm-wiki template, writes one record per page.
+_Avoid_: Search document, chunk
+
+**Search provider**:
+The engine a search index is written and searched with: `write(records)` returns the index file's content at build, and `load(content)` searches it in the browser or on a server, with the same options. MiniSearch is the **Docs kit** default; it needs no server.
+_Avoid_: Search engine (for the contract), search backend
+
 **Base Path**:
 The path a site is served under, such as `/repo` for `https://user.github.io/repo/`, set with `basePath` in app config. It is `''` for a site at the origin root. A **Site Path** is a pathname relative to it (`/about`); the public URL is the Base Path followed by the Site Path (`/repo/about`). `baseUrl` stays an origin.
 _Avoid_: base URL (the origin), mount path
@@ -191,6 +211,8 @@ _Avoid_: base URL (the origin), mount path
 - When enabled, a **Sitemap** is written after static export hooks complete; it lists eligible **Static Path Expansions** and other exported static routes whose page metadata allows indexing
 - **Page** metadata `robots.index: false` removes a route from the **Sitemap** when metadata resolves during export; metadata resolution failures omit the URL as well (fail-closed)
 - `sitemap.exclude` filters eligible pathnames; `extraUrls` append non-page URLs that bypass `exclude` and page-level robots checks
+- A **Docs kit** site's **Markdown twins** are **Generated Files** the build writes beside its **Static Pages**, from the same MDX source through **Extraction**
+- A **Docs kit** site has one search index per content collection, each one **Generated File** (`searchIndexFile()` for the docs, `collectionSearchIndexFile()` for another collection, which a layout loads through its `searchIndex`), written by a **Search provider** from the **Search records** **Extraction** gives that collection's pages
 
 ## Flagged ambiguities
 

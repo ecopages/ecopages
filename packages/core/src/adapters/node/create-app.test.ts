@@ -19,6 +19,7 @@ import type {
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { defineGet } from '../shared/http/define-api-handler.ts';
 import { defineWebSocket } from '../shared/ws/define-websocket.ts';
+import { BASE_URL_ENV, getBaseUrl } from '../../utils/base-path.ts';
 import { EcopagesApp } from './create-app.ts';
 import { anyHostPolicy } from './host-policy.fixture.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
@@ -516,6 +517,42 @@ describe('EcopagesApp startup', () => {
 			info.mockRestore();
 		}
 	});
+
+	it.each([
+		{ mode: 'dev', dev: true, baseUrlFromDefault: true, expected: 'http://localhost:47124' },
+		{ mode: 'dev', dev: true, baseUrlFromDefault: false, expected: 'http://localhost:3000' },
+		{ mode: 'start', dev: false, baseUrlFromDefault: true, expected: 'http://localhost:3000' },
+	])(
+		'sets baseUrl and getBaseUrl() to the origin it listens on only in $mode with the fallback baseUrl ($baseUrlFromDefault)',
+		async ({ dev, baseUrlFromDefault, expected }) => {
+			vi.stubEnv(BASE_URL_ENV, 'http://localhost:3000');
+			const { runtimeHost } = createRuntimeHost();
+			vi.mocked(runtimeHost.getOrigin).mockReturnValue('http://localhost:47124');
+			const appConfig = {
+				baseUrl: 'http://localhost:3000',
+				baseUrlFromDefault,
+				appRuntime: { origin: 'http://localhost:3000', hmr: null },
+			};
+			const app = new EcopagesApp(
+				{ appConfig: appConfig as never, cliArgs: { ...cliArgs, dev, start: !dev } },
+				{
+					runtimeHost,
+					createServerAdapter: async () =>
+						createServerAdapter({ getServerOptions: () => ({ port: 47123, hostname: 'localhost' }) }),
+				},
+			);
+			vi.spyOn(appLogger, 'info').mockReturnValue(appLogger);
+
+			try {
+				await app.start();
+
+				expect(appConfig.baseUrl).toBe(expected);
+				expect(getBaseUrl()).toBe(expected);
+			} finally {
+				vi.restoreAllMocks();
+			}
+		},
+	);
 
 	it('forwards keep-going to static build without starting the HTTP host', async () => {
 		const buildStatic = vi.fn().mockResolvedValue(undefined);

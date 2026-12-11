@@ -4,7 +4,7 @@ description: 'Scan MDX collections at build time and expose typed ecopages:conte
 order: 10
 ---
 
-import { CodeTabs } from '@/components/code-tabs';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Content Processor
 
@@ -21,7 +21,7 @@ This docs app uses it for every page under `src/content/docs/`.
 | `ContentScanner` for reading collection source in app code (this site uses it for its Markdown Endpoints) | `@ecopages/content-processor`                    |
 | Routes, layouts, sidebar, breadcrumbs, pagination                     | Your app — derive from `entries` and frontmatter |
 
-`ContentScanner` is the same scan and validation path the Processor uses at build time. The docs app and docs-starter use it to read raw source for their Markdown Endpoints. Their `llms.txt` routes use the collection entries to build the index.
+`ContentScanner` is the same scan and validation path the Processor uses at build time. The docs app uses it to read raw source for its Markdown twins; docs-starter reads it through `readContentEntrySource()`, by way of `@ecopages/docs-kit`. Their `llms.txt` routes use the collection entries to build the index.
 
 ## Installation
 
@@ -103,11 +103,13 @@ development: `'all'` schedules every collection route and can compete with the P
 
 ### Docs app wiring
 
-- **Frontmatter schema and section config** — `src/content/docs.ts`
-- **Sidebar navigation** — `src/lib/content-nav.ts` joins section config with processor `entries`
-- **Catch-all route** — `src/pages/docs/[...slug]/index.tsx` resolves entries and renders MDX
+This site registers its collections through [`withDocs()`](/docs/ecosystem/docs-kit), which owns the processor's options:
+
+- **Frontmatter schema and sections** — the kit's frontmatter schema, and `sections` in `src/docs.config.ts`
+- **Sidebar navigation** — `docs.nav(entries)` groups the processor's `entries` by section
+- **Catch-all route** — `src/pages/docs/[...slug]/index.tsx` passes the collection's modules to `docsPage()`, which resolves entries and renders MDX
 - **MDX component dependencies** — each document imports the components it renders
-- **Layout chrome** — `src/layouts/docs-layout/`
+- **A second collection** — the `dev` collection in `eco.config.ts`, with its own nav from `buildDocsNav()` in `src/lib/dev-nav.ts`
 
 Example frontmatter:
 

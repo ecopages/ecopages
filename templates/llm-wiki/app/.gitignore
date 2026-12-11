@@ -6,4 +6,5 @@ dist
 # generated from wiki/ on every dev/build
 src/content/wiki
 src/public/wiki
+# Written by the search index of an older template version; the index is now a Generated File.
 src/public/search-index.json

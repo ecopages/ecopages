@@ -7,7 +7,7 @@ import { HTML_PAGES_INTEGRATION_NAME } from '../../html-pages/html-page-module.t
 import { IntegrationPlugin, type AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { invariant } from '../../utils/invariant.ts';
-import { normalizeBasePath, setProcessBasePath } from '../../utils/base-path.ts';
+import { normalizeBasePath, setProcessBasePath, setProcessBaseUrl } from '../../utils/base-path.ts';
 import { FILE_ROLE_SUFFIXES, matchRoleSuffix } from '../../utils/file-roles.ts';
 import {
 	DEFAULT_ECOPAGES_DIST_DIR,
@@ -102,10 +102,15 @@ function resolveDirectories(userConfig: EcoPagesUserConfig) {
  * wherever it is deployed, so there the variable wins over the value the build recorded: one build can serve several
  * origins. What the build already wrote, pre-rendered pages, `sitemap.xml` and robots, keeps the recorded value.
  */
-function resolveBaseUrl(baseUrl: string | undefined, startsFromServerGraph: boolean): string {
+function resolveBaseUrl(
+	baseUrl: string | undefined,
+	startsFromServerGraph: boolean,
+): Pick<EcoPagesAppConfig, 'baseUrl' | 'baseUrlFromDefault'> {
 	const fromEnv = getEcopagesEnv('ECOPAGES_BASE_URL');
 	const resolved = startsFromServerGraph ? fromEnv || baseUrl : baseUrl || fromEnv;
-	return assertOriginBaseUrl(resolved || `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`);
+	return resolved
+		? { baseUrl: assertOriginBaseUrl(resolved), baseUrlFromDefault: false }
+		: { baseUrl: `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`, baseUrlFromDefault: true };
 }
 
 /**
@@ -365,7 +370,7 @@ export function resolveServeConfig(
 	assertRequestOptions(userConfig);
 	const integrations = userConfig.integrations ?? [];
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
-		baseUrl: resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
+		...resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
 		basePath: normalizeBasePath(userConfig.basePath ?? ''),
 		rootDir,
 		...directories,
@@ -473,6 +478,7 @@ export function finalizeServeConfig(
 	);
 	config.recordedStylesheetKinds = stylesheets;
 	setProcessBasePath(config.basePath);
+	setProcessBaseUrl(config.baseUrl);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 	return config;
 }

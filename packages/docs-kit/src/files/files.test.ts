@@ -1,0 +1,301 @@
+import type { EcoPagesAppConfig } from '@ecopages/core';
+import { CONTENT_PROCESSOR_NAME } from '@ecopages/content-processor';
+import { path } from '@ecopages/file-system/path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { defineDocs } from '../config/define-docs.ts';
+import type { DefineDocsOptions } from '../config/options.ts';
+import { miniSearchProvider } from '../search/minisearch.ts';
+import type { SearchProvider, SearchRecord } from '../search/types.ts';
+import { collectionSearchIndexFile, llmsTxtFile, markdownTwinFile, searchIndexFile } from './index.ts';
+
+const base = {
+	site: { title: 'Example', description: 'An example product.' },
+	collection: { contentDir: 'content/docs', schema: z.object({ title: z.string() }) },
+	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
+} satisfies DefineDocsOptions;
+
+const entries = [
+	{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI' },
+	{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+	{ slug: 'guides/hidden', segments: ['guides', 'hidden'], title: 'Hidden', llms: false },
+	{ slug: 'extras/faq', segments: ['extras', 'faq'], title: 'FAQ' },
+];
+
+const srcDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-'));
+writeFileSync(path.join(srcDir, 'llms-preamble.md'), '## When to use this\n\n- Always.\n');
+afterAll(() => rmSync(srcDir, { recursive: true, force: true }));
+
+/** A content processor whose source names the collection and slug it was read for, as `readContentEntrySource` reads it. */
+const contentProcessor = {
+	name: CONTENT_PROCESSOR_NAME,
+	[Symbol.for('ecopages.content-processor')]: true,
+	readEntrySource: async (collection: string, slug: string) => ({
+		filePath: `/content/${slug}.mdx`,
+		source: `---\ntitle: Intro\n---\n\nimport { Thing } from './thing';\n\n## From ${collection}/${slug}\n\n<Thing>Hello **there**.</Thing>\n`,
+	}),
+};
+
+beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/'));
+afterEach(() => vi.unstubAllEnvs());
+
+const appConfig = {
+	absolutePaths: { srcDir },
+	processors: new Map([[CONTENT_PROCESSOR_NAME, contentProcessor]]),
+} as unknown as EcoPagesAppConfig;
+
+describe('llmsTxtFile', () => {
+	it('writes llms.txt under the site title and description, in sidebar order, linking twins on the app baseUrl', async () => {
+		const docs = defineDocs({
+			...base,
+			features: {
+				llmsTxt: {
+					preambleFile: 'llms-preamble.md',
+					extraSections: [{ title: 'More', links: [{ title: 'Changelog', path: '/changelog' }] }],
+				},
+			},
+		});
+
+		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toBe(
+			[
+				'# Example',
+				'',
+				'> An example product.',
+				'',
+				'## When to use this',
+				'',
+				'- Always.',
+				'',
+				'## Guides',
+				'',
+				'- [Intro](https://docs.example.test/docs/guides/intro.md)',
+				'',
+				'## Reference',
+				'',
+				'- [CLI](https://docs.example.test/docs/reference/cli.md)',
+				'',
+				'## extras',
+				'',
+				'- [FAQ](https://docs.example.test/docs/extras/faq.md)',
+				'',
+				'## More',
+				'',
+				'- [Changelog](https://docs.example.test/changelog)',
+				'',
+			].join('\n'),
+		);
+	});
+
+	it('lists an undeclared section named like an Object property', async () => {
+		const docs = defineDocs(base);
+		const constructorEntry = { slug: 'constructor/intro', segments: ['constructor', 'intro'], title: 'Ctor' };
+
+		expect(await llmsTxtFile(docs, [constructorEntry]).content({ params: {}, appConfig })).toContain(
+			'## constructor\n\n- [Ctor](https://docs.example.test/docs/constructor/intro.md)\n',
+		);
+	});
+
+	it('links HTML pages when the site has no twins', async () => {
+		const docs = defineDocs({ ...base, features: { markdownTwin: false } });
+
+		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toContain(
+			'- [Intro](https://docs.example.test/docs/guides/intro)\n',
+		);
+	});
+
+	it('reads the preamble file each time llms.txt is generated, and names a missing one', async () => {
+		const file = path.join(srcDir, 'edited-preamble.md');
+		writeFileSync(file, 'First.\n');
+		const docs = defineDocs({ ...base, features: { llmsTxt: { preambleFile: 'edited-preamble.md' } } });
+		const llms = llmsTxtFile(docs, entries);
+
+		expect(await llms.content({ params: {}, appConfig })).toContain('\nFirst.\n');
+		writeFileSync(file, 'Second.\n');
+		expect(await llms.content({ params: {}, appConfig })).toContain('\nSecond.\n');
+		rmSync(file);
+		await expect(llms.content({ params: {}, appConfig })).rejects.toThrow(`${file} does not exist`);
+	});
+
+	it('fails naming the mismatch when the route file exists but llmsTxt is off', () => {
+		expect(() => llmsTxtFile(defineDocs({ ...base, features: { llmsTxt: false } }), entries)).toThrow(
+			'A route file exports llmsTxtFile(), but features.llmsTxt is off in defineDocs()',
+		);
+	});
+});
+
+describe('markdownTwinFile', () => {
+	it('lists a twin for each page without llms: false', async () => {
+		const docs = defineDocs(base);
+
+		expect(await markdownTwinFile(docs, entries).paths?.({ appConfig, runtimeOrigin: 'http://localhost' })).toEqual(
+			[
+				{ params: { slug: ['reference', 'cli'] } },
+				{ params: { slug: ['guides', 'intro'] } },
+				{ params: { slug: ['extras', 'faq'] } },
+			],
+		);
+	});
+
+	it('lists no path when markdownTwin is off', async () => {
+		expect(
+			await markdownTwinFile(defineDocs({ ...base, features: { markdownTwin: false } }), entries).paths?.({
+				appConfig,
+				runtimeOrigin: 'http://localhost',
+			}),
+		).toEqual([]);
+	});
+
+	it('serves the page read into Markdown through the content processor, and 404 for a page without a twin', async () => {
+		const docs = defineDocs({
+			...base,
+			collection: { ...base.collection, name: 'handbook' },
+		});
+		const twin = markdownTwinFile(docs, entries);
+
+		const markdown = await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig });
+		expect(markdown).toContain('## From handbook/guides/intro');
+		expect(markdown).toContain('Hello **there**.');
+		expect(markdown).not.toContain('import ');
+		await expect(twin.content({ params: { slug: ['guides', 'hidden'] }, appConfig })).rejects.toMatchObject({
+			status: 404,
+		});
+	});
+
+	it('runs the site content remark plugins, so the twin reads what the page shows', async () => {
+		const rewriteHeadings = () => (tree: { children: { type: string; children?: { value?: string }[] }[] }) => {
+			for (const node of tree.children) {
+				if (node.type === 'heading' && node.children?.[0]) node.children[0].value = 'Rewritten';
+			}
+		};
+		const twin = markdownTwinFile(defineDocs(base), entries, {
+			remarkPlugins: [rewriteHeadings],
+		});
+
+		expect(await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig })).toContain('## Rewritten');
+	});
+});
+
+describe('searchIndexFile', () => {
+	const docs = defineDocs({ ...base, collection: { ...base.collection, name: 'handbook' } });
+	const searchEntries = [
+		...entries,
+		{ slug: 'guides/unlisted', segments: ['guides', 'unlisted'], title: 'Unlisted', search: false },
+	];
+
+	async function search(query: string) {
+		const content = await searchIndexFile(docs, searchEntries).content({ params: {}, appConfig });
+		return miniSearchProvider.load(String(content)).search(query);
+	}
+
+	it('indexes each heading section of a page read through the content processor, linking to its heading id', async () => {
+		const hits = await search('From handbook/guides/intro');
+
+		expect(hits[0]).toMatchObject({
+			id: 'guides/intro#from-handbookguidesintro',
+			url: '/docs/guides/intro',
+			anchor: 'from-handbookguidesintro',
+			page: 'Intro',
+			heading: 'From handbook/guides/intro',
+			section: 'Guides',
+			snippet: expect.stringMatching(/^Hello there/u),
+		});
+	});
+
+	it('indexes a page with llms: false, and leaves out a page with search: false', async () => {
+		const pages = new Set((await search('hello')).map((hit) => hit.url));
+
+		expect(pages).toContain('/docs/guides/hidden');
+		expect(pages).toContain('/docs/extras/faq');
+		expect(pages).not.toContain('/docs/guides/unlisted');
+	});
+
+	it('fails naming the mismatch when the route file exists but search is off', () => {
+		expect(() => searchIndexFile(defineDocs({ ...base, features: { search: false } }), entries)).toThrow(
+			'A route file exports searchIndexFile(), but features.search is off in defineDocs()',
+		);
+	});
+
+	it('serves what the given Search provider writes from the records of the searchable pages', async () => {
+		const write = vi.fn((records: readonly SearchRecord[]) => `${records.length} records`);
+		const provider: SearchProvider = { name: 'counting', write, load: () => ({ search: () => [] }) };
+
+		const content = await searchIndexFile(docs, searchEntries, { provider }).content({ params: {}, appConfig });
+
+		const urls = new Set(write.mock.calls[0]![0].map((record) => record.url));
+		expect(content).toBe(`${write.mock.calls[0]![0].length} records`);
+		expect(urls).toContain('/docs/guides/intro');
+		expect(urls).not.toContain('/docs/guides/unlisted');
+	});
+});
+
+describe('collectionSearchIndexFile', () => {
+	const docs = defineDocs(base);
+	const collection = {
+		name: 'dev',
+		pages: [
+			{
+				entry: { slug: 'index', segments: ['index'], title: 'Overview' },
+				path: '/dev',
+				section: 'Developers',
+			},
+			{
+				entry: { slug: 'secret', segments: ['secret'], title: 'Secret', search: false },
+				path: '/dev/secret',
+				section: 'Developers',
+			},
+		],
+	};
+
+	it("indexes only the collection's pages, at the Site Paths and sections the site gives, read under its name", async () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+		const write = vi.fn((records: readonly SearchRecord[]) => JSON.stringify(records));
+		const provider: SearchProvider = { name: 'recording', write, load: () => ({ search: () => [] }) };
+
+		await collectionSearchIndexFile(docs, collection, { provider }).content({ params: {}, appConfig });
+
+		expect(
+			write.mock.calls[0]![0].map(({ id, url, anchor, heading, section }) => ({
+				id,
+				url,
+				anchor,
+				heading,
+				section,
+			})),
+		).toEqual([
+			{
+				id: 'index#from-devindex',
+				url: '/repo/dev',
+				anchor: 'from-devindex',
+				heading: 'From dev/index',
+				section: 'Developers',
+			},
+		]);
+	});
+
+	it("keeps an area's pages out of the docs index and the docs pages out of the area's index", async () => {
+		const urlsWritten = async (build: (provider: SearchProvider) => ReturnType<typeof searchIndexFile>) => {
+			const write = vi.fn((records: readonly SearchRecord[]) => JSON.stringify(records));
+			await build({ name: 'recording', write, load: () => ({ search: () => [] }) }).content({
+				params: {},
+				appConfig,
+			});
+			return write.mock.calls[0]![0].map((record) => record.url);
+		};
+
+		const docsUrls = await urlsWritten((provider) => searchIndexFile(docs, entries, { provider }));
+		const areaUrls = await urlsWritten((provider) => collectionSearchIndexFile(docs, collection, { provider }));
+
+		expect(docsUrls.length).toBeGreaterThan(0);
+		expect(areaUrls.length).toBeGreaterThan(0);
+		expect(docsUrls.every((url) => url.startsWith('/docs/'))).toBe(true);
+		expect(areaUrls.every((url) => url.startsWith('/dev'))).toBe(true);
+	});
+
+	it('fails naming the mismatch when search is off', () => {
+		expect(() =>
+			collectionSearchIndexFile(defineDocs({ ...base, features: { search: false } }), collection),
+		).toThrow('A route file exports collectionSearchIndexFile(), but features.search is off in defineDocs()');
+	});
+});

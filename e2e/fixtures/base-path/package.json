@@ -5,6 +5,7 @@
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",
 		"@ecopages/core": "workspace:*",
+		"@ecopages/e2e-package-scripts": "workspace:*",
 		"@ecopages/kitajs": "workspace:*",
 		"@kitajs/html": "^4.2.13"
 	}

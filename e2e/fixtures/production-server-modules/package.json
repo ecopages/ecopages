@@ -4,8 +4,9 @@
 	"type": "module",
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
+		"@ecopages/e2e-package-scripts": "workspace:*",
 		"@ecopages/ecopages-jsx": "workspace:*",
-		"@ecopages/jsx": "^0.15.0",
+		"@ecopages/jsx": "^0.15.2",
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/lit": "workspace:*",
 		"@ecopages/mdx": "workspace:*",

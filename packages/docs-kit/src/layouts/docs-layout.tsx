@@ -1,0 +1,198 @@
+import type { JsxRenderable } from '@ecopages/jsx';
+import {
+	RuiSidebar,
+	RuiSidebarContent,
+	RuiSidebarFooter,
+	RuiSidebarGroup,
+	RuiSidebarGroupHeader,
+	RuiSidebarInset,
+	RuiSidebarMenu,
+	RuiSidebarMenuButton,
+	RuiSidebarMenuItem,
+	RuiSidebarProvider,
+	RuiSidebarSeparator,
+	RuiSidebarTrigger,
+} from '@ecopages/radiant-ui/sidebar';
+import { RuiToc } from '@ecopages/radiant-ui/toc';
+import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
+import type { Docs } from '@ecopages/docs-kit/config';
+import type { DocsShellSlots } from './base-layout.tsx';
+import { DocsBody } from './docs-body.tsx';
+import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
+import { DocsPagination } from './docs-pagination.tsx';
+import { SiteActions, SiteHeader } from './site-header.tsx';
+
+const ECO_NAVIGATION_EVENTS = 'eco:page-load,eco:after-swap';
+
+export type DocsLayoutProps = DocsShellSlots & {
+	docs: Docs;
+	/** The sidebar, which also orders the crumbs and the previous and next links. */
+	nav: DocsNav;
+	/** The Site Path of the current page, as `docs.urls.page()` gives it; an error page has none. */
+	currentPath?: string;
+	/**
+	 * The breadcrumb trail above the article, `buildDocsCrumbs(nav, currentPath)` when left out.
+	 *
+	 * @remarks
+	 * A site passes its own to add a home crumb with `buildDocsCrumbs()`'s `home` option, or to give a second
+	 * collection a trail of its own; the head's JSON-LD should list the same trail.
+	 */
+	crumbs?: readonly DocsCrumb[];
+	/**
+	 * The id the sidebar persists by across client navigation.
+	 *
+	 * @remarks
+	 * A site with a second collection, such as a `/dev` section with its own sidebar, renders this layout with that
+	 * collection's `nav` and another id: a shared id would keep one area's sidebar on the other's pages.
+	 */
+	sidebarId?: string;
+	/** Below the sidebar's links. */
+	sidebarFooter?: JsxRenderable;
+	/** Beside the breadcrumb, such as a Copy for LLM button. */
+	pageActions?: JsxRenderable;
+	/** Between the article and the previous and next links. */
+	afterArticle?: JsxRenderable;
+	children: JsxRenderable;
+};
+
+/** The sidebar toggles the docs header shows on small screens. A custom `header` renders them to keep them. */
+export function DocsSidebarTriggers({ sidebarId }: { sidebarId: string }): JsxRenderable {
+	return (
+		<>
+			<RuiSidebarTrigger
+				class="docs-layout__trigger"
+				placement="header"
+				controls={sidebarId}
+				triggerLabel="Close documentation navigation"
+			/>
+			<RuiSidebarTrigger
+				class="docs-layout__trigger"
+				placement="inset"
+				controls={sidebarId}
+				triggerLabel="Open documentation navigation"
+			/>
+		</>
+	);
+}
+
+function DocsSidebarNav({ docs, nav }: { docs: Docs; nav: DocsNav }): JsxRenderable {
+	return (
+		<>
+			{nav.sections.map((section, index) => (
+				<>
+					{index > 0 ? <RuiSidebarSeparator aria-label="Section divider" /> : null}
+					<RuiSidebarGroup aria-label={section.title}>
+						<RuiSidebarGroupHeader
+							label={
+								<>
+									{section.icon ? <span class="rui-sidebar__group-icon">{section.icon}</span> : null}
+									<span>{section.title}</span>
+								</>
+							}
+						/>
+						<RuiSidebarMenu aria-label={`${section.title} links`}>
+							{section.items.map((page) => (
+								<RuiSidebarMenuItem>
+									<RuiSidebarMenuButton as="a" href={docs.urls.href(page.href)}>
+										{page.title}
+									</RuiSidebarMenuButton>
+								</RuiSidebarMenuItem>
+							))}
+						</RuiSidebarMenu>
+					</RuiSidebarGroup>
+				</>
+			))}
+		</>
+	);
+}
+
+/**
+ * The layout of a docs page: the site header with the sidebar toggle, the sidebar, the breadcrumb, the article, the
+ * previous and next links and the table of contents.
+ *
+ * @remarks
+ * `docsLayout()` renders it with the site's `docs`, nav and slots; a site that needs its own Layout renders it the
+ * same way. `@ecopages/docs-kit/elements` registers the elements it renders.
+ */
+export function DocsLayout({
+	docs,
+	nav,
+	currentPath,
+	crumbs = buildDocsCrumbs(nav, currentPath),
+	sidebarId = 'docs-sidebar',
+	header,
+	logo,
+	afterBrand,
+	search,
+	banner,
+	sidebarFooter,
+	pageActions,
+	afterArticle,
+	children,
+}: DocsLayoutProps): JsxRenderable {
+	return (
+		<DocsBody banner={banner}>
+			<RuiSidebarProvider
+				layout="docs"
+				class="docs-layout"
+				siteHeader={
+					header ?? (
+						<SiteHeader
+							docs={docs}
+							logo={logo}
+							afterBrand={afterBrand}
+							search={search}
+							start={<DocsSidebarTriggers sidebarId={sidebarId} />}
+						/>
+					)
+				}
+				sidebar={
+					<RuiSidebar
+						id={sidebarId}
+						data={{ ecoPersist: sidebarId }}
+						collapsible="off"
+						defaultWidth={250}
+						mobileBreakpoint={768}
+						mobileDefaultOpen={false}
+						label="Documentation navigation"
+						matchActive
+						scrollActiveOnMount
+						navigationEvents={ECO_NAVIGATION_EVENTS}
+					>
+						<RuiSidebarContent aria-label="Documentation navigation">
+							<DocsSidebarNav docs={docs} nav={nav} />
+						</RuiSidebarContent>
+						<RuiSidebarFooter class={sidebarFooter ? undefined : 'docs-layout__footer--drawer'}>
+							{sidebarFooter}
+							<div class="docs-layout__drawer-actions">
+								<SiteActions docs={docs} persistId={`${sidebarId}-theme-toggle`} />
+							</div>
+						</RuiSidebarFooter>
+					</RuiSidebar>
+				}
+			>
+				<RuiSidebarInset>
+					<div class="docs-layout__content">
+						{crumbs.length > 0 || pageActions ? (
+							<div class="docs-layout__bar">
+								<DocsBreadcrumb docs={docs} crumbs={crumbs} />
+								{pageActions}
+							</div>
+						) : null}
+						<article class="docs-layout__article prose">{children}</article>
+						{afterArticle}
+						<DocsPagination docs={docs} nav={nav} currentPath={currentPath} />
+					</div>
+				</RuiSidebarInset>
+				<RuiToc
+					class="docs-layout__toc"
+					target=".docs-layout__content"
+					headingSelector="h2,h3"
+					label="On this page"
+					scrollOffset={120}
+					navigationEvents={ECO_NAVIGATION_EVENTS}
+				/>
+			</RuiSidebarProvider>
+		</DocsBody>
+	);
+}

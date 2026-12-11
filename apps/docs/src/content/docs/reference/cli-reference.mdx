@@ -4,7 +4,7 @@ description: 'Command-line reference for ecopages init, dev, build, and related 
 order: 2
 ---
 
-import { CodeTabs } from '@/components/code-tabs';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # CLI Reference
 
@@ -53,7 +53,7 @@ Starts the development server.
 
 - Enables **Hot Module Replacement (HMR)**.
 - Enables file watching for automatic reloads.
-- Uses `http://localhost:3000` by default (unless overridden).
+- Listens on `localhost:3000` by default (unless overridden). Without a configured `baseUrl` or `ECOPAGES_BASE_URL`, the base URL is the origin it listens on, after any port fallback.
 - Builds `app.ts` and the modules it imports before it runs them, and each route on its first request, so `app.ts`, Pages and Endpoints share one instance of each server module, as in production.
 - Applies an edit to a module only routes import without a restart; an edit to `app.ts`, a module it imports, the config or a `.env` file restarts the server.
 
@@ -131,7 +131,7 @@ Used for generating absolute URLs in production builds (meta tags, [sitemap](/do
 3. **`ECOPAGES_BASE_URL`**: Environment variable, used when the config does not set `baseUrl`.
 
 At `ecopages start`, `ECOPAGES_BASE_URL` (or `--base-url`) wins over the `baseUrl` the build recorded, so one build can serve another origin. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
-4. **Default**: `http://localhost:3000`.
+4. **Default**: the origin `ecopages dev` listens on, after any port fallback; `http://localhost:3000` for `ecopages build` and `ecopages start`.
 
 ### Server Hostname & Port
 
@@ -145,7 +145,7 @@ When the preferred port is already in use, `ecopages dev` and `ecopages preview`
 
 | Variable                | Description                          | Default                 |
 | :---------------------- | :----------------------------------- | :---------------------- |
-| `ECOPAGES_BASE_URL`     | The canonical base URL of your site. | `http://localhost:3000` |
+| `ECOPAGES_BASE_URL`     | The canonical base URL of your site. | the dev origin, else `http://localhost:3000` |
 | `ECOPAGES_PORT`         | The port the server listens on.      | `3000`                  |
 | `ECOPAGES_HOSTNAME`     | The hostname the server binds to.    | `localhost`             |
 | `ECOPAGES_LOGGER_DEBUG` | Enables verbose debug logging.       | `false`                 |

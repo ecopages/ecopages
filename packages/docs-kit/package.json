@@ -1,0 +1,176 @@
+{
+	"name": "@ecopages/docs-kit",
+	"version": "0.11.1",
+	"description": "Build an Ecopages docs site from one defineDocs() config: the app config, the docs and error Pages, the layouts, Markdown twins, llms.txt and search",
+	"keywords": [
+		"ecopages",
+		"docs",
+		"mdx",
+		"llms.txt",
+		"search"
+	],
+	"license": "MIT",
+	"engines": {
+		"node": "^24.22.0 || >=26.0.0"
+	},
+	"type": "module",
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"lib",
+		"src/app",
+		"src/components",
+		"src/config",
+		"src/css",
+		"src/extract",
+		"src/files",
+		"src/fonts",
+		"src/mdx",
+		"src/search",
+		"README.md",
+		"LICENSE"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ecopages/ecopages.git",
+		"directory": "packages/docs-kit"
+	},
+	"scripts": {
+		"build": "node scripts/build.ts",
+		"prepare": "node scripts/build.ts",
+		"typecheck": "tsc --noEmit"
+	},
+	"exports": {
+		"./config": {
+			"default": "./src/config/index.ts",
+			"types": "./src/config/index.ts"
+		},
+		"./app": {
+			"default": "./src/app/index.ts",
+			"types": "./src/app/index.ts"
+		},
+		"./mdx": {
+			"default": "./src/mdx/index.ts",
+			"types": "./src/mdx/index.ts"
+		},
+		"./highlight": {
+			"default": "./src/mdx/highlight.ts",
+			"types": "./src/mdx/highlight.ts"
+		},
+		"./extract": {
+			"default": "./src/extract/index.ts",
+			"types": "./src/extract/index.ts"
+		},
+		"./files": {
+			"default": "./src/files/index.ts",
+			"types": "./src/files/index.ts"
+		},
+		"./search": {
+			"default": "./src/search/index.ts",
+			"types": "./src/search/index.ts"
+		},
+		"./search/minisearch": {
+			"default": "./src/search/minisearch.ts",
+			"types": "./src/search/minisearch.ts"
+		},
+		"./search/docs-search": {
+			"default": "./src/search/docs-search.ts",
+			"types": "./src/search/docs-search.ts"
+		},
+		"./components": {
+			"default": "./src/components/index.ts",
+			"types": "./src/components/index.ts"
+		},
+		"./layouts": {
+			"types": "./lib/layouts/index.d.ts",
+			"default": "./lib/layouts/index.js"
+		},
+		"./page": {
+			"types": "./lib/page/index.d.ts",
+			"default": "./lib/page/index.js"
+		},
+		"./code-tabs": {
+			"types": "./lib/code-tabs/index.d.ts",
+			"default": "./lib/code-tabs/index.js"
+		},
+		"./elements": {
+			"types": "./lib/elements/index.d.ts",
+			"default": "./lib/elements/index.js"
+		},
+		"./client": {
+			"types": "./lib/client/index.d.ts",
+			"default": "./lib/client/index.js"
+		},
+		"./fonts": {
+			"default": "./src/fonts/copy-font-assets.ts",
+			"types": "./src/fonts/copy-font-assets.ts"
+		},
+		"./css/base-layout.css": "./src/css/base-layout.css",
+		"./css/code-tabs.css": "./src/css/code-tabs.css",
+		"./css/copy-button.css": "./src/css/copy-button.css",
+		"./css/copy-for-llm.css": "./src/css/copy-for-llm.css",
+		"./css/diagram.css": "./src/css/diagram.css",
+		"./css/docs-layout.css": "./src/css/docs-layout.css",
+		"./css/error-pages.css": "./src/css/error-pages.css",
+		"./css/heading-anchor.css": "./src/css/heading-anchor.css",
+		"./css/index.css": "./src/css/index.css",
+		"./css/scrollbar.css": "./src/css/scrollbar.css",
+		"./css/shiki.css": "./src/css/shiki.css",
+		"./css/site-header.css": "./src/css/site-header.css",
+		"./css/theme-toggle.css": "./src/css/theme-toggle.css"
+	},
+	"peerDependencies": {
+		"@ecopages/browser-router": "workspace:*",
+		"@ecopages/content-processor": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
+		"@ecopages/jsx": "^0.15.2",
+		"@ecopages/mdx": "workspace:*",
+		"@ecopages/radiant": "^0.15.2",
+		"@ecopages/radiant-ui": "^0.8.5"
+	},
+	"peerDependenciesMeta": {
+		"@ecopages/browser-router": {
+			"optional": true
+		},
+		"@ecopages/radiant": {
+			"optional": true
+		},
+		"@ecopages/radiant-ui": {
+			"optional": true
+		}
+	},
+	"dependencies": {
+		"@ecopages/file-system": "workspace:*",
+		"@pierre/highlights": "^0.5.1",
+		"@types/estree": "^1.0.9",
+		"@types/hast": "^3.0.5",
+		"@types/mdast": "^4.0.4",
+		"mdast-util-gfm": "^3.1.0",
+		"mdast-util-mdx-jsx": "^3.2.0",
+		"mdast-util-mdxjs-esm": "^2.0.1",
+		"mdast-util-to-markdown": "^2.1.2",
+		"mdast-util-to-string": "^4.0.0",
+		"minisearch": "^7.2.0",
+		"pele": "1.13.0",
+		"remark-gfm": "^4.0.1",
+		"unified": "^11.0.5"
+	},
+	"devDependencies": {
+		"@ecopages/browser-router": "workspace:*",
+		"@ecopages/content-processor": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
+		"@ecopages/jsx": "^0.15.2",
+		"@ecopages/mdx": "workspace:*",
+		"@ecopages/radiant": "^0.15.2",
+		"@ecopages/radiant-ui": "^0.8.5",
+		"@mdx-js/mdx": "^3.1.1",
+		"mdast-util-from-markdown": "^2.0.3",
+		"remark-frontmatter": "^5.0.0",
+		"typescript": "^5.9.3",
+		"vitest": "^4.1.6",
+		"zod": "^4.4.3"
+	}
+}

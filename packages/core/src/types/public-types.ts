@@ -60,6 +60,7 @@ export type {
 	PageProps,
 	PagePropsFor,
 	PageRobotsMetadata,
+	RegisteredProcessor,
 	RenderContext,
 	RenderOptions,
 	RequestValidationIssue,

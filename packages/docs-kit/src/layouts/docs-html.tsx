@@ -126,7 +126,7 @@ export type DocsHtmlProps = HtmlTemplateProps<JsxRenderable> & { docs: Docs };
  *
  * ```tsx
  * export default eco.html<JsxRenderable>({
- * 	dependencies: { scripts: [{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT }, { src: '@ecopages/docs-kit/elements', ssr: true }, '@ecopages/docs-kit/client'] },
+ * 	dependencies: { scripts: [{ content: docsColorSchemeBootScript(docs) }, { src: '@ecopages/docs-kit/elements', ssr: true }, '@ecopages/docs-kit/client'] },
  * 	render: (props) => <DocsHtml docs={docs} {...props} />,
  * });
  * ```

@@ -50,14 +50,14 @@ The Html renders `DocsHtml` and names two Browser Scripts by package specifier, 
 // src/includes/html.tsx
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { DOCS_COLOR_SCHEME_BOOT_SCRIPT, DocsHtml } from '@ecopages/docs-kit/layouts';
+import { DocsHtml, docsColorSchemeBootScript } from '@ecopages/docs-kit/layouts';
 import { docs } from '@/docs.config';
 
 export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['../styles/tailwind.css'],
 		scripts: [
-			{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT },
+			{ content: docsColorSchemeBootScript(docs) },
 			{ src: '@ecopages/docs-kit/elements', ssr: true },
 			'@ecopages/docs-kit/client',
 		],
@@ -66,7 +66,7 @@ export default eco.html<JsxRenderable>({
 });
 ```
 
-The site's stylesheet imports `@ecopages/docs-kit/css/index.css` after radiant-ui's styles. The docs route and the error pages are one line each:
+`docsColorSchemeBootScript(docs)` and the theme toggle read the `colorScheme` option (`storageKey`, `classes`, `attribute`, `queryKey`), so they save and mark the scheme alike. The site's stylesheet imports `@ecopages/docs-kit/css/index.css` after radiant-ui's styles. The docs route and the error pages are one line each:
 
 ```tsx
 // src/pages/docs/[...slug]/index.tsx
@@ -106,7 +106,7 @@ Start-safe entries load no build tooling, so Pages and a production start may im
 | `@ecopages/docs-kit/config`             | Start-safe. `defineDocs()`, its option types, `docsFrontmatterSchema`, `createDocsFrontmatterSchema()`, `DocsFrontmatter`, `DEFAULT_DOCS_BADGES`, `DOCS_ROOT` and the component rules. |
 | `@ecopages/docs-kit/app`                | Build-only. `withDocs()`, for `eco.config.ts`.                                                                                                                                         |
 | `@ecopages/docs-kit/page`               | Compiled. `docsPage()` and `docsErrorPage()`.                                                                                                                                          |
-| `@ecopages/docs-kit/layouts`            | Compiled. `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, their components, `CopyForLlm`, `DocsErrorView` and `DOCS_COLOR_SCHEME_BOOT_SCRIPT`.                  |
+| `@ecopages/docs-kit/layouts`            | Compiled. `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, their components, `CopyForLlm`, `DocsErrorView` and `docsColorSchemeBootScript()`.                    |
 | `@ecopages/docs-kit/code-tabs`          | Compiled. `CodeTabs`, highlighted on the server.                                                                                                                                       |
 | `@ecopages/docs-kit/elements`           | Compiled. Registers every custom element the kit renders, for an SSR Browser Script.                                                                                                   |
 | `@ecopages/docs-kit/client`             | Compiled, browser only. The client router, the copy buttons and `<docs-search>`.                                                                                                       |

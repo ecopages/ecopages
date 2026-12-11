@@ -60,6 +60,7 @@ The second argument is the rest of your app config, such as `processors` and `de
 | `features`   | The features below. |
 | `extract`    | `components`: rules for the site's own components, merged over the kit's. |
 | `badges`     | Page badges, keyed by name: `{ label, icon?, tone? }`, or `false` to remove one. See [Page badges](#page-badges). |
+| `colorScheme` | How the theme toggle saves and marks the colour scheme: `storageKey`, `classes`, `attribute` and `queryKey`. See [Colour scheme](#colour-scheme). |
 
 The kit's frontmatter is `title`, and the optional `description`, `order`, `llms`, `search` and `badge`. A `collection.schema`, any [Standard Schema](https://standardschema.dev), adds fields of your own: it runs on the same frontmatter after the kit's, and the results are merged with the kit's fields winning. A strict schema, such as Zod's `.strict()`, rejects the kit's fields, so leave it loose. Pages sort by section, then `order` (`0` when unset), then title.
 
@@ -116,14 +117,14 @@ The Html shell renders `DocsHtml`, which writes the head from the Page's metadat
 // src/includes/html.tsx
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { DOCS_COLOR_SCHEME_BOOT_SCRIPT, DocsHtml } from '@ecopages/docs-kit/layouts';
+import { DocsHtml, docsColorSchemeBootScript } from '@ecopages/docs-kit/layouts';
 import { docs } from '@/docs.config';
 
 export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['../styles/tailwind.css'],
 		scripts: [
-			{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT },
+			{ content: docsColorSchemeBootScript(docs) },
 			{ src: '@ecopages/docs-kit/elements', ssr: true },
 			'@ecopages/docs-kit/client',
 		],
@@ -140,6 +141,19 @@ Both scripts are package specifiers, resolved like an import from `html.tsx`, so
 ```
 
 A Page's `metadata` may add `markdownTwin`, `breadcrumbs`, `ogType` and `jsonLd`, a list of JSON-LD objects, to core's fields; `DocsPageMetadata` types them.
+
+### Colour scheme
+
+`docsColorSchemeBootScript(docs)` applies the visitor's colour scheme before first paint, and the theme toggle saves the choice and follows the system while `system` is chosen. Both read `colorScheme`, so they agree. Left out, the choice is saved under `rui-color-scheme` and marked with the `.dark` and `.light` classes on `<html>`, radiant-ui's defaults:
+
+```ts
+defineDocs({
+	// ...
+	colorScheme: { storageKey: 'example-docs:theme', attribute: 'data-theme', classes: false, queryKey: 'theme' },
+});
+```
+
+`storageKey` is the `localStorage` key, `classes` names the dark and light classes (`false` sets none), `attribute` sets an attribute such as `data-theme` to `dark` or `light`, for a stylesheet that selects on it, and `queryKey` lets a link pick the scheme for the page it opens, such as `?theme=dark`, without changing the saved choice. `color-scheme` is always set.
 
 ## Pages
 
@@ -302,7 +316,7 @@ A production start loads every module app code imports, so the kit splits its en
 | `@ecopages/docs-kit/config`             | `defineDocs()`, its option types, `docsFrontmatterSchema`, `DocsFrontmatter` and the component rules such as `codeTabsToMarkdown`. Safe for Pages and the server. |
 | `@ecopages/docs-kit/app`                | `withDocs()`. `eco.config.ts` only. |
 | `@ecopages/docs-kit/page`               | `docsPage()` and `docsErrorPage()`. Safe for Pages and the server. |
-| `@ecopages/docs-kit/layouts`            | `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, the components they render, `CopyForLlm`, `DocsErrorView` and `DOCS_COLOR_SCHEME_BOOT_SCRIPT`. Safe for Pages and the server. |
+| `@ecopages/docs-kit/layouts`            | `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, the components they render, `CopyForLlm`, `DocsErrorView` and `docsColorSchemeBootScript()`. Safe for Pages and the server. |
 | `@ecopages/docs-kit/highlight`          | `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()` and `inferCodeLang()`, for components that highlight code at render. Safe for Pages and the server. |
 | `@ecopages/docs-kit/components`         | `buildDocsNav()`, `buildDocsCrumbs()` and `breadcrumbListJsonLd()`, `findAdjacentNavItems()` for previous and next links, and `registerCodeCopy()` and `registerHeadingAnchors()`. |
 | `@ecopages/docs-kit/code-tabs`          | `CodeTabs`. Safe for Pages and the server. |

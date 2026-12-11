@@ -180,6 +180,28 @@ export type DocsSocialLink = { label: string; href: string; icon: DocsSocialIcon
 /** A text link in the header; `href` is a Site Path or an absolute `http(s)` URL. */
 export type DocsHeaderLink = { label: string; href: string };
 
+/**
+ * How the visitor's colour scheme is saved and marked on `<html>`, which the boot script and the theme toggle share.
+ *
+ * @remarks
+ * radiant-ui's defaults apply to what is left out: the `rui-color-scheme` storage key and the `.dark` and `.light`
+ * classes. `color-scheme` is always set, which radiant-ui's colours read; a marker serves markup that selects on
+ * something else, such as a Tailwind `@custom-variant` that reads `data-theme`.
+ */
+export type DocsColorSchemeOptions = {
+	/** The `localStorage` key of the saved choice. */
+	storageKey?: string;
+	/** The classes set for the dark and the light scheme, `dark` and `light` by default; `false` sets none. */
+	classes?: { dark: string; light: string } | false;
+	/** An attribute set to `dark` or `light`, such as `data-theme`. */
+	attribute?: string;
+	/**
+	 * A query parameter that picks the scheme for the page it loads with, such as `?theme=dark` on a shared link,
+	 * without changing the saved choice.
+	 */
+	queryKey?: string;
+};
+
 /** The site's identity, which the kit's header and head render on every page. */
 export type DocsSite = {
 	title: string;
@@ -215,6 +237,8 @@ export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<st
 	 * under a kit key replaces the kit's, and `false` removes it. A page naming a key no badge has fails the build.
 	 */
 	badges?: Readonly<Record<string, DocsBadge | false>>;
+	/** How the colour scheme is saved and marked, for the boot script and the theme toggle alike. */
+	colorScheme?: DocsColorSchemeOptions;
 };
 
 /** The option names of `T`, listed once and checked against its type, so a new option cannot be left out. */
@@ -231,6 +255,7 @@ const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
 	features: true,
 	extract: true,
 	badges: true,
+	colorScheme: true,
 });
 const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	name: true,
@@ -271,6 +296,12 @@ const BADGE_TONES = keysOf<Record<DocsBadgeTone, true>>({
 	outline: true,
 	ghost: true,
 	destructive: true,
+});
+const COLOR_SCHEME_KEYS = keysOf<DocsColorSchemeOptions>({
+	storageKey: true,
+	classes: true,
+	attribute: true,
+	queryKey: true,
 });
 const EXTRACT_KEYS = keysOf<Defined<DefineDocsOptions['extract']>>({ components: true });
 
@@ -465,6 +496,18 @@ function checkBadges(value: unknown) {
 	}
 }
 
+function checkColorScheme(value: unknown) {
+	const colorScheme = checkObject(value, 'colorScheme', COLOR_SCHEME_KEYS);
+	for (const name of ['storageKey', 'attribute', 'queryKey'] as const) {
+		if (colorScheme[name] !== undefined) checkNonEmptyString(colorScheme[name], `colorScheme.${name}`);
+	}
+	if (colorScheme.classes !== undefined && colorScheme.classes !== false) {
+		const classes = checkObject(colorScheme.classes, 'colorScheme.classes', ['dark', 'light']);
+		checkNonEmptyString(classes.dark, 'colorScheme.classes.dark');
+		checkNonEmptyString(classes.light, 'colorScheme.classes.light');
+	}
+}
+
 /**
  * Checks `defineDocs()` options when the config loads, so a typo fails the build naming the key instead of turning
  * a feature off without a word.
@@ -479,4 +522,5 @@ export function validateDocsOptions(options: unknown): void {
 	if (root.features !== undefined) checkFeatures(root.features);
 	if (root.extract !== undefined) checkExtract(root.extract);
 	if (root.badges !== undefined) checkBadges(root.badges);
+	if (root.colorScheme !== undefined) checkColorScheme(root.colorScheme);
 }

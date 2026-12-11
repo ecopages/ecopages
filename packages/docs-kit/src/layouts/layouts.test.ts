@@ -3,7 +3,13 @@ import { renderToString } from '@ecopages/jsx/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '@ecopages/docs-kit/config';
-import { BaseLayout, DocsLayout, docsBaseLayout, docsLayout } from '@ecopages/docs-kit/layouts';
+import {
+	BaseLayout,
+	DocsLayout,
+	docsBaseLayout,
+	docsColorSchemeBootScript,
+	docsLayout,
+} from '@ecopages/docs-kit/layouts';
 
 const docs = defineDocs({
 	site: {
@@ -117,6 +123,28 @@ describe('page badges', () => {
 		expect(html).toContain('<span class="docs-badge__label">Beta</span>');
 		expect(html).toMatch(/aria-label="New"[^>]*>N!/u);
 		expect(html).not.toContain('docs-layout__badges');
+	});
+});
+
+describe('the colour-scheme options', () => {
+	const colorScheme = { storageKey: 'site-scheme', attribute: 'data-theme', queryKey: 'theme' };
+	const site = defineDocs({ site: { title: 'E', description: 'D' }, sections: {}, colorScheme });
+
+	it('reach the boot script and every theme toggle, so both save and mark the scheme alike', async () => {
+		const html = await renderToString(DocsLayout({ docs: site, nav, children: 'Body' }));
+		const attribute = `color-scheme="${JSON.stringify(colorScheme).replaceAll('"', '&quot;')}"`;
+
+		expect(html.split(attribute)).toHaveLength(3);
+		expect(docsColorSchemeBootScript(site)).toContain('"site-scheme"');
+		expect(docsColorSchemeBootScript(site)).toContain('"data-theme"');
+		expect(docsColorSchemeBootScript(site)).toContain('get("theme")');
+	});
+
+	it("leave the toggle without the attribute and the boot script on radiant-ui's defaults when the site gives none", async () => {
+		const html = await renderToString(BaseLayout({ docs, children: 'Body' }));
+
+		expect(html).not.toContain('color-scheme="');
+		expect(docsColorSchemeBootScript(docs)).toContain('"rui-color-scheme"');
 	});
 });
 

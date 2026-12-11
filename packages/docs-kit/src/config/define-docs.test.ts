@@ -161,6 +161,14 @@ describe('defineDocs', () => {
 	});
 });
 
+describe('colorScheme', () => {
+	it('is empty unless the site gives options, which it keeps', () => {
+		expect(defineDocs(base).colorScheme).toEqual({});
+		const colorScheme = { storageKey: 'k', classes: false as const, attribute: 'data-theme', queryKey: 'theme' };
+		expect(defineDocs({ ...base, colorScheme }).colorScheme).toEqual(colorScheme);
+	});
+});
+
 describe('badges', () => {
 	it('has the kit badges by default, which the site replaces, removes and adds to', () => {
 		expect(Object.keys(defineDocs(base).badges)).toEqual(['experimental', 'deprecated']);
@@ -250,6 +258,9 @@ describe('defineDocs options', () => {
 		],
 		[{ ...base, mdx: { remarkPlugins: [] } }, 'options.mdx is not an option'],
 		[{ ...base, badges: { beta: {} } }, 'badges.beta.label must be a non-empty string'],
+		[{ ...base, colorScheme: { storage: 'x' } }, 'colorScheme.storage is not an option'],
+		[{ ...base, colorScheme: { queryKey: '' } }, 'colorScheme.queryKey must be a non-empty string'],
+		[{ ...base, colorScheme: { classes: { dark: 'd' } } }, 'colorScheme.classes.light must be a non-empty string'],
 		[{ ...base, badges: { beta: { label: 'Beta', tone: 'red' } } }, 'badges.beta.tone must be one of: muted'],
 		[{ ...base, badges: { beta: { label: 'Beta', colour: 'red' } } }, 'badges.beta.colour is not an option'],
 		[

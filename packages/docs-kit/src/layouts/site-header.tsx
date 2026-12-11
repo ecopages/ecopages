@@ -45,7 +45,7 @@ export function SiteActions({ docs, persistId }: SiteActionsProps): JsxRenderabl
 					<SocialIcon icon={link.icon} />
 				</RuiButton>
 			))}
-			<ThemeToggle label="Theme" persistId={persistId} />
+			<ThemeToggle label="Theme" persistId={persistId} colorScheme={docs.colorScheme} />
 		</div>
 	);
 }

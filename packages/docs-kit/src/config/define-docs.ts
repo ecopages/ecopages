@@ -9,6 +9,7 @@ import {
 	validateDocsOptions,
 	type DefineDocsOptions,
 	type DocsBadge,
+	type DocsColorSchemeOptions,
 	type DocsEntry,
 	type DocsHeaderLink,
 	type DocsSections,
@@ -35,6 +36,8 @@ export type Docs = {
 	readonly sections: DocsSections;
 	/** The badges a page can name in frontmatter `badge`: the kit's, with the site's `badges` applied. */
 	readonly badges: Readonly<Record<string, DocsBadge>>;
+	/** The colour-scheme options, `{}` when the site gives none; see `docsColorSchemeBootScript()`. */
+	readonly colorScheme: Readonly<DocsColorSchemeOptions>;
 	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
 	readonly components: ComponentRules;
 	/** The content collection's name, `ecopages:content/<name>`. */
@@ -122,6 +125,7 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 		features,
 		sections: options.sections,
 		badges,
+		colorScheme: options.colorScheme ?? {},
 		components: options.extract?.components ?? {},
 		collectionName,
 		collections: { [collectionName]: definition },

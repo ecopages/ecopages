@@ -13,6 +13,7 @@ export {
 	type DocsBadge,
 	type DocsBadgeTone,
 	type DocsCollectionOptions,
+	type DocsColorSchemeOptions,
 	type DocsEntry,
 	type DocsFavicon,
 	type DocsFeatures,

@@ -28,11 +28,20 @@ export function resolveScriptPackageSpecifier(
 	specifier: string,
 	declaringFile: string,
 ): string {
+	const found = findScriptPackageSpecifier(rootDir, fromDir, specifier);
+	if (found === undefined) throw unresolvedSpecifierError(declaringFile, specifier, fromDir);
+	return found;
+}
+
+/**
+ * The real path of the file a package specifier names, as {@link resolveScriptPackageSpecifier} resolves it, or
+ * `undefined` when no installed package provides it.
+ */
+export function findScriptPackageSpecifier(rootDir: string, fromDir: string, specifier: string): string | undefined {
 	let found = resolveBarePackageBrowserEntry(rootDir, specifier, fromDir);
 	if (found === undefined) {
 		clearBarePackageResolverCaches();
 		found = resolveBarePackageBrowserEntry(rootDir, specifier, fromDir);
 	}
-	if (found === undefined) throw unresolvedSpecifierError(declaringFile, specifier, fromDir);
-	return found.path;
+	return found?.path;
 }

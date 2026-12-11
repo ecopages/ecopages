@@ -114,4 +114,22 @@ describe('createSsrScriptEntriesPlugin', () => {
 
 		expect(reported).toEqual([]);
 	});
+	it('leaves an unrelated { src, ssr: true } object outside a scripts array alone when its src resolves to nothing', async () => {
+		const { page } = appWithPackage('[]');
+		write(
+			'components/card.ts',
+			"export const video = { src: 'demo.mp4', ssr: true };\nexport const card = { dependencies: { scripts: [] } };\n",
+		);
+		const reported: string[] = [];
+
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			plugins: [createSsrScriptEntriesPlugin(root, (script) => reported.push(script))],
+		});
+		await bundle.generate({ format: 'esm' });
+		await bundle.close();
+
+		expect(reported).toEqual([]);
+	});
 });

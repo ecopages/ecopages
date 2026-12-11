@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isScriptPackageSpecifier } from '../../utils/script-specifier.ts';
-import { resolveScriptPackageSpecifier } from '../resolve-script-package-specifier.ts';
+import { findScriptPackageSpecifier, resolveScriptPackageSpecifier } from '../resolve-script-package-specifier.ts';
 
 const SSR_SCRIPT_PATTERN = /\bssr\s*:\s*(?:true|!0)/u;
 
@@ -26,15 +26,22 @@ function propertyValue(object: AstNode, name: string): unknown {
 }
 
 /** A script a declaration lists with a literal `src`. */
-export type DeclaredScript = { src: string; ssr: boolean };
+/**
+ * A script a module declares with a literal `src`.
+ *
+ * @remarks
+ * `listed` is true for an entry of a literal `scripts: [...]` array. A `{ src, ssr: true }` object found anywhere else,
+ * such as one bound to a variable the array names later, may also be an unrelated object with those two fields.
+ */
+export type DeclaredScript = { src: string; ssr: boolean; listed: boolean };
 
-function declaredScriptOf(value: unknown): DeclaredScript | undefined {
-	if (isNode(value) && typeof value.value === 'string') return { src: value.value, ssr: false };
+function declaredScriptOf(value: unknown, listed: boolean): DeclaredScript | undefined {
+	if (isNode(value) && typeof value.value === 'string') return { src: value.value, ssr: false, listed };
 	if (!isNode(value) || value.type !== 'ObjectExpression') return undefined;
 	const src = propertyValue(value, 'src');
 	const ssr = propertyValue(value, 'ssr');
 	if (!isNode(src) || typeof src.value !== 'string') return undefined;
-	return { src: src.value, ssr: isNode(ssr) && ssr.value === true };
+	return { src: src.value, ssr: isNode(ssr) && ssr.value === true, listed };
 }
 
 function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void {
@@ -47,11 +54,11 @@ function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void
 		const listed = propertyValue(value, 'scripts');
 		if (isNode(listed) && listed.type === 'ArrayExpression' && Array.isArray(listed.elements)) {
 			for (const element of listed.elements) {
-				const script = declaredScriptOf(element);
+				const script = declaredScriptOf(element, true);
 				if (script) scripts.push(script);
 			}
 		}
-		const own = declaredScriptOf(value);
+		const own = declaredScriptOf(value, false);
 		if (own?.ssr) scripts.push(own);
 	}
 	for (const [key, child] of Object.entries(value)) {
@@ -125,7 +132,9 @@ type SsrScriptSpecifier = { specifier: string; declaringFile: string };
  * load from the one installed copy, and an entry cannot be external. The entry is a module that re-exports the
  * specifier, imported as the declaring module would import it, so the build bundles or externalizes the package by the
  * rules of any other import, `onEntry` still reports the file the specifier resolves to, and the entry's facade maps
- * back to that file ({@link ssrScriptEntryFile}). A specifier no package provides fails the build.
+ * back to that file ({@link ssrScriptEntryFile}). A specifier no package provides fails the build when a `scripts` array
+ * lists it; a `{ src, ssr: true }` object outside one may be any object with those fields, so it counts only when its
+ * `src` resolves, as a relative path counts only when its file exists.
  */
 export function createSsrScriptEntriesPlugin(
 	rootDir: string,
@@ -155,13 +164,15 @@ export function createSsrScriptEntriesPlugin(
 			handler(code, id, meta) {
 				const file = fromRolldownModuleId(id);
 				const lang = PARSER_LANGUAGES.find((language) => language === (meta.moduleType as ModuleType)) ?? 'js';
-				for (const { src, ssr } of findDeclaredScripts(file, code, lang)) {
+				for (const { src, ssr, listed } of findDeclaredScripts(file, code, lang)) {
 					if (!ssr) continue;
 					const isSpecifier = isScriptPackageSpecifier(src);
-					const script = isSpecifier
-						? resolveScriptPackageSpecifier(rootDir, path.dirname(file), src, file)
-						: path.resolve(path.dirname(file), src);
-					if (!fileSystem.exists(script) || isEmitted?.(fileSystem.realpath(script))) continue;
+					const script = !isSpecifier
+						? path.resolve(path.dirname(file), src)
+						: listed
+							? resolveScriptPackageSpecifier(rootDir, path.dirname(file), src, file)
+							: findScriptPackageSpecifier(rootDir, path.dirname(file), src);
+					if (!script || !fileSystem.exists(script) || isEmitted?.(fileSystem.realpath(script))) continue;
 					if (isSpecifier) {
 						const entryId = `${SSR_SCRIPT_MODULE_PREFIX}${script}`;
 						if (!specifiers.has(entryId)) {

@@ -29,14 +29,15 @@ export type ServerGraphBuildOptions = {
 	 */
 	entryGraph?: ReadonlySet<string>;
 	/**
-	 * The modules of `entryGraph` a route reaches too, each with one route that reaches it. They import real views,
-	 * since one ESM module cannot import both a reference and the view.
+	 * The modules of `entryGraph` a route or a View Reference's view reaches too, each with one such entry that reaches
+	 * it. They import real views, since one ESM module cannot import both a reference and the view.
 	 */
 	sharedModules?: ReadonlyMap<string, string>;
 	/** Every entry but the server entry, read once the build has loaded its modules: routes, views, `ssr: true` scripts. */
 	routeEntries?: () => readonly string[];
 	/**
-	 * Called at the end of loading when a route reaches a module of `entryGraph` that `sharedModules` does not list.
+	 * Called at the end of loading when a route or a View Reference's view reaches a module of `entryGraph` that
+	 * `sharedModules` does not list.
 	 * The build then stops before it emits anything, with {@link SHARED_ENTRY_MODULES_MESSAGE}, and is run again
 	 * with those modules shared; the caller fails when that build finds more.
 	 */
@@ -296,8 +297,10 @@ function findRouteReachedModules(
  * A route may reach a module of `entryGraph` too, such as a barrel a Page and a handler both import. One ESM module
  * cannot import both a reference and the view, so such a module imports the real view, which `ctx.render` accepts.
  * Which modules those are is known only once every module is loaded: at `buildEnd` the plugin walks the module graph
- * from every route entry, reading a reference as an edge to its view, since that is the import a shared module will
- * have. It names each module of `entryGraph` that imports a view, is reached, and is not in `sharedModules` (a
+ * from every route entry and every view it emits for a reference, reading a reference as an edge to its view, since
+ * that is the import a shared module will have. A view a start loads from `ctx.render` is a start like a route: one
+ * that imports a module of `entryGraph`, such as a barrel `app.ts` imports too, must receive the real views that
+ * module exports, not their references. It names each module of `entryGraph` that imports a view, is reached, and is not in `sharedModules` (a
  * module that imports no view behaves the same either way), and stops the build before anything is emitted; the caller
  * builds once more with those modules shared, and that second walk must find nothing new. A view whose Integration compiles Pages itself (HTML Pages) has no module: a shared module or a route that
  * imports one fails the build, naming the files.
@@ -306,7 +309,8 @@ function findRouteReachedModules(
  * reference keeps that result, external or not, so no import it checks is resolved twice.
  *
  * Each view the plugin emits as a chunk of its own is added to `emittedViews`: a start loads it from
- * `ctx.render`, yet no module imports it, so the build-only import guard walks from it as a start entry.
+ * `ctx.render`, yet no module imports it, so the shared-module walk and the build-only import guard both start from
+ * it.
  */
 function createViewReferencePlugin(
 	options: ServerGraphBuildOptions,
@@ -394,7 +398,7 @@ function createViewReferencePlugin(
 				if (!compilesPageModules.has(owner.name)) return resolved;
 				this.error(
 					route
-						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and the route ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`
+						? `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, but both ${relative(entryPath)} and ${relative(route)} reach ${relative(importerPath)}, so it cannot be a View Reference. Import the view from a module only ${relative(entryPath)} reaches.`
 						: `${relative(importerPath)} imports ${relative(file)}, a view its Integration compiles itself, which only the server entry and the modules it imports can import. Import it from ${relative(entryPath)} or a module it imports, where it becomes a View Reference.`,
 				);
 			},
@@ -412,7 +416,12 @@ function createViewReferencePlugin(
 		},
 		buildEnd(error) {
 			if (scanning || error || !options.routeEntries) return;
-			const found = findRouteReachedModules(this, options.routeEntries(), importsView, referenceFile);
+			const found = findRouteReachedModules(
+				this,
+				[...options.routeEntries(), ...emittedViews],
+				importsView,
+				referenceFile,
+			);
 			found.delete(entryPath);
 			for (const module of shared.keys()) found.delete(module);
 			if (found.size === 0) return;

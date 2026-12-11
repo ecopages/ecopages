@@ -302,6 +302,55 @@ describe('createServerGraphPlugins', () => {
 		]);
 	});
 
+	/** A View Reference whose view imports a barrel of the server entry's graph and renders the view it exports. */
+	function viewImportsEntryBarrelApp(root: string): { app: string; barrel: string; featured: string } {
+		write(root, 'views/post.kita.tsx', 'export default eco.page({ render: () => "post" });\n');
+		write(root, 'views/registry.ts', "export { default as Post } from './post.kita.tsx';\n");
+		const featured = write(
+			root,
+			'views/featured.kita.tsx',
+			"import { Post } from './registry.ts';\nexport default eco.page({ render: () => Post });\n",
+		);
+		write(
+			root,
+			'app.ts',
+			"import Featured from './views/featured.kita.tsx';\nimport { Post } from './views/registry.ts';\nexport default [Featured, Post];\n",
+		);
+		return { app: path.join(root, 'app.ts'), barrel: path.join(root, 'views/registry.ts'), featured };
+	}
+
+	it('names, as shared, a module of the entry graph that a View Reference view imports', async () => {
+		const root = createRoot();
+		const { app, barrel, featured } = viewImportsEntryBarrelApp(root);
+		const shared: Array<ReadonlyMap<string, string>> = [];
+
+		await expect(
+			buildGraph(
+				root,
+				{ app },
+				graphOptions(root, {
+					entryGraph: new Set([app, barrel]),
+					onSharedModules: (modules) => shared.push(modules),
+				}),
+			),
+		).rejects.toThrow(SHARED_ENTRY_MODULES_MESSAGE);
+		expect(shared).toEqual([new Map([[barrel, featured]])]);
+	});
+
+	it('gives a View Reference view the real view that a shared module of the entry graph exports', async () => {
+		const root = createRoot();
+		const { app, barrel, featured } = viewImportsEntryBarrelApp(root);
+
+		const files = await buildGraph(
+			root,
+			{ app },
+			graphOptions(root, { entryGraph: new Set([app, barrel]), sharedModules: new Map([[barrel, featured]]) }),
+		);
+
+		expect(files.get(fileFor(files, 'views/registry'))).toMatch(/from "\.\/post\.kita-[^"]+\.mjs"/u);
+		expect(files.get(fileFor(files, 'views/featured.kita'))).not.toMatch(/view-ref/u);
+	});
+
 	it("collects the server entry's graph in scan mode, stopping at the views it imports", async () => {
 		const root = createRoot();
 		write(

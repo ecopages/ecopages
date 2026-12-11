@@ -68,7 +68,7 @@ An [agent skill](https://agentskills.io) is a `SKILL.md` file with the files it 
 features: { agentSkills: { skills: ['skills/using-example'] } },
 ```
 
-Each folder, relative to `srcDir`, holds a `SKILL.md` whose YAML frontmatter has a `name` (lowercase letters, digits and single hyphens, at most 64 characters) and a `description` (at most 1024 characters). The kit serves every `.md` file of the folder under `/.well-known/agent-skills/<name>/`, keeping its path, and writes the discovery index `/.well-known/agent-skills/index.json` in the [Agent Skills Discovery](https://github.com/cloudflare/agent-skills-discovery-rfc) format, v0.2.0: one `skill-md` entry per skill, with the SHA-256 digest of its `SKILL.md`. Files of other types are not served. It needs two route files:
+Each folder, relative to `srcDir`, is named after its skill and holds a `SKILL.md` whose YAML frontmatter has that `name` (lowercase letters, digits and single hyphens, at most 64 characters) and a `description` (at most 1024 characters). The kit serves every `.md` file of the folder under `/.well-known/agent-skills/<name>/`, keeping its path, and writes the discovery index `/.well-known/agent-skills/index.json` in the [Agent Skills Discovery](https://github.com/cloudflare/agent-skills-discovery-rfc) format, v0.2.0: one `skill-md` entry per skill, with the SHA-256 digest of its `SKILL.md`. Files of other types are not served. It needs two route files:
 
 ```ts
 // src/pages/.well-known/agent-skills/index.json.file.ts
@@ -86,7 +86,7 @@ import { docs } from '@/docs.config';
 export default agentSkillFiles(docs);
 ```
 
-The build fails, naming the file, on a folder without `SKILL.md`, an invalid `name` or `description`, or two skills with the same name. The skills a template ships in `.agents/skills` are for the agent that edits the project; publish only the skills meant for your users. A site under a `basePath` publishes the index under the prefix, where a client that looks at the origin root does not find it.
+The build fails, naming the file, on a folder without `SKILL.md`, an invalid `name` or `description`, a folder not named after its skill, as the Agent Skills specification requires, or two skills with the same name. The skills a template ships in `.agents/skills` are for the agent that edits the project; publish only the skills meant for your users. A site under a `basePath` publishes the index under the prefix, where a client that looks at the origin root does not find it.
 
 ## Markdown with `ecopages start`
 

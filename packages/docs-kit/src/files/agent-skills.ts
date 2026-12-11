@@ -53,8 +53,9 @@ function readFrontmatter(source: string, file: string): Record<string, unknown> 
 /**
  * Reads the skills of `features.agentSkills.skills`, each folder relative to `srcDir`.
  *
- * @throws When a folder has no `SKILL.md`, its frontmatter lacks a valid `name` or `description`, or two skills share
- * a name, so the build fails instead of publishing an index agents would reject.
+ * @throws When a folder has no `SKILL.md`, its frontmatter lacks a valid `name` or `description`, its name is not
+ * its folder's name, as the Agent Skills specification requires, or two skills share a name, so the build fails
+ * instead of publishing an index agents would reject.
  */
 export async function readAgentSkills(srcDir: string, dirs: readonly string[]): Promise<AgentSkill[]> {
 	const skills: AgentSkill[] = [];
@@ -75,6 +76,9 @@ export async function readAgentSkills(srcDir: string, dirs: readonly string[]): 
 		if (description.length > MAX_DESCRIPTION_LENGTH) {
 			fail(`${skillFile}: description must be at most ${MAX_DESCRIPTION_LENGTH} characters.`);
 		}
+		if (path.basename(dir) !== name) {
+			fail(`${dir}: the folder must be named after its skill, "${name}" in ${skillFile}.`);
+		}
 		if (skills.some((skill) => skill.name === name)) fail(`two skills are named "${name}".`);
 		const others = (await fileSystem.glob(['**/*.md'], { cwd: dir }))
 			.map((file) => path.fromNative(file))
@@ -89,26 +93,24 @@ export async function readAgentSkills(srcDir: string, dirs: readonly string[]): 
  * The file a skill serves at `<name>/<path>.md`, or `undefined` when no skill of `dirs` has that name or that file.
  *
  * @remarks
- * It reads only the `SKILL.md` frontmatter it needs to find the skill and checks the one file, so answering a file
- * neither lists every skill's files nor validates them again, which {@link readAgentSkills} does for the paths.
+ * A skill's folder is named after it, which {@link readAgentSkills} enforces for the paths, so the folder is found
+ * by its name and the one file checked, with no `SKILL.md` read, glob or validation per request.
  */
-export async function findAgentSkillFile(
+export function findAgentSkillFile(
 	srcDir: string,
 	dirs: readonly string[],
 	segments: readonly string[],
-): Promise<string | undefined> {
+): string | undefined {
 	const [name, ...rest] = segments;
-	if (!name || rest.length === 0 || rest.some((segment) => segment === '' || segment.startsWith('.')))
+	if (!name || rest.length === 0 || rest.some((segment) => segment === '' || segment.startsWith('.'))) {
 		return undefined;
-	for (const relativeDir of dirs) {
-		const dir = path.join(srcDir, relativeDir);
-		const skillFile = path.join(dir, 'SKILL.md');
-		if (!fileSystem.exists(skillFile)) continue;
-		if (readFrontmatter(await fileSystem.readFile(skillFile), skillFile).name !== name) continue;
-		const file = path.join(dir, `${rest.join('/')}.md`);
-		return fileSystem.exists(file) ? file : undefined;
 	}
-	return undefined;
+	const dir = dirs
+		.map((relativeDir) => path.join(srcDir, relativeDir))
+		.find((candidate) => path.basename(candidate) === name);
+	if (!dir) return undefined;
+	const file = path.join(dir, `${rest.join('/')}.md`);
+	return fileSystem.exists(file) ? file : undefined;
 }
 
 /**

@@ -31,7 +31,7 @@ function writeSkill(dir: string, frontmatter: string, files: Record<string, stri
 }
 
 writeSkill(
-	'skills/building',
+	'skills/building-with-example',
 	'name: building-with-example\ndescription: >-\n  Builds Example sites.\n  Use when scaffolding.',
 	{
 		'reference/core.md': '# Core\n',
@@ -118,11 +118,11 @@ describe('notFoundTwinFile', () => {
 });
 
 describe('agent skills', () => {
-	const docs = defineDocs({ ...base, features: { agentSkills: { skills: ['skills/building'] } } });
+	const docs = defineDocs({ ...base, features: { agentSkills: { skills: ['skills/building-with-example'] } } });
 
 	it('indexes each skill as a skill-md entry with the SHA-256 digest of its SKILL.md', async () => {
 		const digest = createHash('sha256')
-			.update(readFileSync(path.join(srcDir, 'skills/building/SKILL.md')))
+			.update(readFileSync(path.join(srcDir, 'skills/building-with-example/SKILL.md')))
 			.digest('hex');
 
 		expect(await agentSkillsIndexFile(docs).content({ params: {}, appConfig: appConfig() })).toEqual({
@@ -189,10 +189,18 @@ describe('agent skills', () => {
 		);
 	});
 
-	it('fails the build on two skills with the same name', async () => {
-		writeSkill('skills/twin', 'name: building-with-example\ndescription: Again.');
+	it('fails the build on a skill whose folder is not named after it', async () => {
+		writeSkill('skills/building', 'name: building-with-example\ndescription: Builds.');
 
-		await expect(indexOf(['skills/building', 'skills/twin'])).rejects.toThrow(
+		await expect(indexOf(['skills/building'])).rejects.toThrow(
+			`${path.join(srcDir, 'skills/building')}: the folder must be named after its skill, "building-with-example" in ${path.join(srcDir, 'skills/building/SKILL.md')}.`,
+		);
+	});
+
+	it('fails the build on two skills with the same name', async () => {
+		writeSkill('other/building-with-example', 'name: building-with-example\ndescription: Again.');
+
+		await expect(indexOf(['skills/building-with-example', 'other/building-with-example'])).rejects.toThrow(
 			'two skills are named "building-with-example"',
 		);
 	});

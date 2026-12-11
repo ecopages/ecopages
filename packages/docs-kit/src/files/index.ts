@@ -175,7 +175,7 @@ export function agentSkillFiles(docs: Docs): GeneratedFile {
 			),
 		content: async ({ params, appConfig }) => {
 			const segments = [params.path ?? []].flat();
-			const file = await findAgentSkillFile(appConfig.absolutePaths.srcDir, skills, segments);
+			const file = findAgentSkillFile(appConfig.absolutePaths.srcDir, skills, segments);
 			if (!file)
 				throw HttpError.NotFound(`No agent skill file at ${AGENT_SKILLS_ROOT}/${segments.join('/')}.md.`);
 			return fileSystem.readFile(file);

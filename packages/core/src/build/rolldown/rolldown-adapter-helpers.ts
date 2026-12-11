@@ -18,6 +18,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { recordBuildEntryOutput, resolveBuildEntryPath, resolveRequestedBuildEntries } from '../build-graph.ts';
 import type {
 	BundleError,
+	ChunkingContext,
 	InputOptions,
 	OutputChunk,
 	OutputOptions,
@@ -963,11 +964,50 @@ export function getEcopagesPackageChunkName(moduleId: string): string | null {
 }
 
 /**
+ * Whether a module is loaded together with an entry, that is, an entry reaches it through static imports alone.
+ *
+ * @remarks
+ * A module that only `import()` reaches, directly or through modules that only `import()` reaches, loads on demand.
+ * The search runs backwards over the static importers, so a module imported both ways counts as loaded with an
+ * entry. Rolldown reuses the module info it returns for the whole chunking pass, so nothing is cached here.
+ */
+function isLoadedWithEntry(moduleId: string, context: ChunkingContext): boolean {
+	const visited = new Set<string>();
+	const pending = [moduleId];
+	while (pending.length > 0) {
+		const id = pending.pop()!;
+		if (visited.has(id)) continue;
+		visited.add(id);
+		const info = context.getModuleInfo(id);
+		if (!info) continue;
+		if (info.isEntry) return true;
+		pending.push(...info.importers);
+	}
+	return false;
+}
+
+/**
+ * Names the chunk group of a module, or nothing when the module stays with default chunking.
+ *
  * @remarks
  * Ecopages groups capture only their own modules. Rolldown's recursive grouping could put core in the chunk of
  * a package that imports it before core gets a chunk of its own. Excluding entry modules keeps package scripts'
  * top-level work in the entry that the Page loads and navigation reruns.
+ *
+ * A module that only `import()` reaches is left out as well. In the group of the package that loads it, the
+ * package chunk would import its dependencies statically and every page would fetch them before the module is
+ * needed; left out, it gets a chunk that loads on demand and the package chunk keeps the `import()`.
  */
+function createGroupName(
+	chunkName: (moduleId: string) => string | null,
+): (id: string, context: ChunkingContext) => string | null {
+	return (id, context) => {
+		const name = chunkName(id);
+		if (!name || context.getModuleInfo(id)?.isEntry) return null;
+		return isLoadedWithEntry(id, context) ? name : null;
+	};
+}
+
 function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
 	const serverOutputRoot = getServerOutputRoot(options);
@@ -1001,14 +1041,12 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 					codeSplitting: {
 						groups: [
 							{
-								name: (id, context) =>
-									context.getModuleInfo(id)?.isEntry ? null : getEcopagesPackageChunkName(id),
+								name: createGroupName(getEcopagesPackageChunkName),
 								minSize: 0,
 								includeDependenciesRecursively: false,
 							},
 							{
-								name: (id, context) =>
-									context.getModuleInfo(id)?.isEntry ? null : getInstalledPackageChunkName(id),
+								name: createGroupName(getInstalledPackageChunkName),
 								minSize: options.packageChunks.minSize,
 							},
 						],

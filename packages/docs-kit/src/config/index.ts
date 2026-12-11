@@ -9,7 +9,9 @@ export {
 	DEFAULT_DOCS_BADGES,
 	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
+	type AgentSkillsOptions,
 	type DefineDocsOptions,
+	type DocsAgenticSiteType,
 	type DocsBadge,
 	type DocsBadgeTone,
 	type DocsBreakpoint,
@@ -21,17 +23,26 @@ export {
 	type DocsHeaderLink,
 	type DocsLinkTarget,
 	type DocsLogo,
+	type DocsOrganization,
 	type DocsSearchOptions,
 	type DocsSection,
 	type DocsSections,
 	type DocsSite,
 	type DocsSocialIcon,
 	type DocsSocialLink,
+	type DocsTrustLinks,
 	type LlmsTxtLink,
 	type LlmsTxtOptions,
 	type ResolvedDocsFeatures,
 } from './options.ts';
-export { DOCS_ROOT, docsEntryPath, isDocsLanding, type DocsUrlEntry, type DocsUrls } from './urls.ts';
+export {
+	AGENT_SKILLS_ROOT,
+	DOCS_ROOT,
+	docsEntryPath,
+	isDocsLanding,
+	type DocsUrlEntry,
+	type DocsUrls,
+} from './urls.ts';
 export {
 	alertToMarkdown,
 	codeTabsToMarkdown,

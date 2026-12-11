@@ -92,12 +92,13 @@ export const DOCS_SEARCH_DEFAULTS: Readonly<Required<DocsSearchOptions>> = {
 };
 
 /**
- * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`.
+ * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`, and
+ * `agentSkills`, which is off unless set.
  *
  * @remarks
- * `withDocs()` requires the route file of each feature that has one, and `llmsTxtFile()` and `searchIndexFile()` throw
- * when their feature is off, so the config and the route files cannot disagree; `markdownTwinFile()` lists no path
- * instead. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
+ * `withDocs()` requires the route file of each feature that has one, and every route file factory but
+ * `markdownTwinFile()` throws when its feature is off, so the config and the route files cannot disagree;
+ * `markdownTwinFile()` lists no path instead. The one interaction: with `markdownTwin` on, `llms.txt` links each page's twin instead of its HTML page.
  */
 export type DocsFeatures = {
 	/** Renders ```` ```mermaid ```` fences to SVG at build. Off unless `true`. */
@@ -116,6 +117,37 @@ export type DocsFeatures = {
 	 * the heading's URL.
 	 */
 	headingAnchors?: boolean;
+	/**
+	 * Writes `/404.md`, the not-found page's Markdown twin: a short body that points an agent to `/llms.txt`, the
+	 * sitemap and the docs index.
+	 *
+	 * @remarks
+	 * `ecopages dev` and `ecopages start` answer a missing path with it, at status 404, when the request prefers
+	 * `text/markdown`. A static host serves the file at `/404.md` but does not negotiate.
+	 *
+	 * It needs the route file `src/pages/404.md.file.ts`, `export default notFoundTwinFile(docs, entries)`: the build
+	 * and the dev server's start fail, naming it, while it is missing.
+	 */
+	notFoundTwin?: boolean;
+	/**
+	 * Publishes the site's agent skills at `/.well-known/agent-skills/`, with the discovery index
+	 * `/.well-known/agent-skills/index.json`. Off unless set: the skills are the site's own content.
+	 */
+	agentSkills?: AgentSkillsOptions;
+};
+
+/** The agent skills a site publishes, in the Agent Skills Discovery format (v0.2.0). */
+export type AgentSkillsOptions = {
+	/**
+	 * Skill folders, relative to the app `srcDir`, each holding a `SKILL.md` whose frontmatter gives the skill's
+	 * `name` and `description`, and the Markdown files it links.
+	 *
+	 * @remarks
+	 * Every `.md` file of a folder is served under `/.well-known/agent-skills/<name>/`, keeping its path, so the links
+	 * of `SKILL.md` resolve. The index lists each skill as a `skill-md` entry with the SHA-256 digest of its `SKILL.md`.
+	 * A file of another type is not served.
+	 */
+	skills: readonly string[];
 };
 
 /** The features with their defaults applied: an object for each that is on, `false` for each that is off. */
@@ -125,6 +157,8 @@ export type ResolvedDocsFeatures = {
 	readonly llmsTxt: Readonly<LlmsTxtOptions & { title: string }> | false;
 	readonly search: Readonly<Required<DocsSearchOptions>> | false;
 	readonly headingAnchors: boolean;
+	readonly notFoundTwin: boolean;
+	readonly agentSkills: Readonly<AgentSkillsOptions> | false;
 };
 
 export type DocsCollectionOptions<TExtra extends Record<string, unknown>> = {
@@ -221,6 +255,9 @@ export type DocsColorSchemeOptions = {
 	queryKey?: string;
 };
 
+/** The kinds of site an agent-readiness scanner tells apart, as the `is-agentic-site-type` meta tag declares them. */
+export type DocsAgenticSiteType = 'content' | 'business' | 'app' | 'store';
+
 /** The site's identity, which the kit's header and head render on every page. */
 export type DocsSite = {
 	title: string;
@@ -236,6 +273,43 @@ export type DocsSite = {
 	manifest?: string;
 	/** The default `og:image`: a Site Path or an absolute `http(s)` URL. */
 	image?: string;
+	/**
+	 * The `is-agentic-site-type` meta tag, which tells an agent-readiness scanner what kind of site this is. Defaults
+	 * to `content`; `false` leaves the tag out.
+	 */
+	agenticSiteType?: DocsAgenticSiteType | false;
+	/** The organization behind the site, which every page's head describes as an `Organization` JSON-LD block. */
+	organization?: DocsOrganization;
+	/**
+	 * Links to the pages that say who runs the site and on what terms, shown in the footer of both layouts. The head
+	 * also links `privacy` as `rel="privacy-policy"` and `terms` as `rel="terms-of-service"`. Each is a Site Path or an
+	 * absolute `http(s)` URL.
+	 */
+	trust?: DocsTrustLinks;
+};
+
+/**
+ * The organization behind a docs site, rendered as `Organization` JSON-LD.
+ *
+ * @remarks
+ * `url` and `logo` are Site Paths or absolute `http(s)` URLs, made absolute on the app's `baseUrl`. `sameAs` lists
+ * the organization's profiles elsewhere, such as its repository, as absolute URLs.
+ */
+export type DocsOrganization = {
+	name: string;
+	url: string;
+	logo?: string;
+	sameAs?: readonly string[];
+	/** An address agents and people can write to, rendered as the organization's `email`. */
+	email?: string;
+};
+
+/** The trust pages of a docs site; each is a Site Path or an absolute `http(s)` URL. */
+export type DocsTrustLinks = {
+	about?: string;
+	contact?: string;
+	privacy?: string;
+	terms?: string;
 };
 
 export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<string, unknown>> = {
@@ -289,6 +363,8 @@ const FEATURE_KEYS = keysOf<DocsFeatures>({
 	llmsTxt: true,
 	search: true,
 	headingAnchors: true,
+	notFoundTwin: true,
+	agentSkills: true,
 });
 const SEARCH_KEYS = keysOf<DocsSearchOptions>({ groupBy: true, recentStorageKey: true });
 const SEARCH_GROUP_BY: readonly DocsSearchGroupBy[] = ['page', 'section'];
@@ -303,7 +379,19 @@ const SITE_KEYS = keysOf<DocsSite>({
 	appleTouchIcon: true,
 	manifest: true,
 	image: true,
+	agenticSiteType: true,
+	organization: true,
+	trust: true,
 });
+const ORGANIZATION_KEYS = keysOf<DocsOrganization>({ name: true, url: true, logo: true, sameAs: true, email: true });
+const AGENTIC_SITE_TYPES = keysOf<Record<DocsAgenticSiteType, true>>({
+	content: true,
+	business: true,
+	app: true,
+	store: true,
+});
+const TRUST_KEYS = keysOf<DocsTrustLinks>({ about: true, contact: true, privacy: true, terms: true });
+const AGENT_SKILLS_KEYS = keysOf<AgentSkillsOptions>({ skills: true });
 const LOGO_KEYS = ['src', 'light', 'dark', 'alt', 'replacesTitle'] as const;
 const HEADER_LINK_KEYS = keysOf<DocsHeaderLink>({
 	label: true,
@@ -448,6 +536,7 @@ function checkSite(value: unknown) {
 		checkOptional(logo, 'site.logo', 'alt', 'string');
 		checkOptional(logo, 'site.logo', 'replacesTitle', 'boolean');
 	}
+	checkAgentMetadata(site);
 	if (site.nav !== undefined) {
 		checkLinks(site.nav, 'site.nav', HEADER_LINK_KEYS, (link, key) => {
 			checkLinkTarget(link.href, `${key}.href`);
@@ -469,6 +558,48 @@ function checkSite(value: unknown) {
 			}
 		});
 	}
+}
+
+/** Checks the site options agents read: `agenticSiteType`, `organization` and `trust`. */
+function checkAgentMetadata(site: Record<string, unknown>) {
+	const type = site.agenticSiteType;
+	if (type !== undefined && type !== false && (typeof type !== 'string' || !AGENTIC_SITE_TYPES.includes(type))) {
+		fail('site.agenticSiteType', `must be false or one of: ${AGENTIC_SITE_TYPES.join(', ')}.`);
+	}
+	if (site.organization !== undefined) checkOrganization(site.organization);
+	if (site.trust !== undefined) {
+		const trust = checkObject(site.trust, 'site.trust', TRUST_KEYS);
+		for (const name of TRUST_KEYS) {
+			if (trust[name] !== undefined) checkLinkTarget(trust[name], `site.trust.${name}`);
+		}
+	}
+}
+
+function checkOrganization(value: unknown) {
+	const organization = checkObject(value, 'site.organization', ORGANIZATION_KEYS);
+	checkNonEmptyString(organization.name, 'site.organization.name');
+	checkLinkTarget(organization.url, 'site.organization.url');
+	if (organization.logo !== undefined) checkLinkTarget(organization.logo, 'site.organization.logo');
+	checkOptional(organization, 'site.organization', 'email', 'string');
+	const { sameAs } = organization;
+	if (sameAs === undefined) return;
+	if (!Array.isArray(sameAs)) fail('site.organization.sameAs', 'must be an array.');
+	sameAs.forEach((url: unknown, index) => {
+		if (typeof url !== 'string' || !isHttpUrl(url)) {
+			fail(`site.organization.sameAs[${index}]`, 'must be an absolute http(s) URL.');
+		}
+	});
+}
+
+function checkAgentSkills(value: unknown) {
+	const { skills } = checkObject(value, 'features.agentSkills', AGENT_SKILLS_KEYS);
+	if (!Array.isArray(skills) || skills.length === 0)
+		fail('features.agentSkills.skills', 'must be a non-empty array.');
+	skills.forEach((dir: unknown, index) => {
+		if (typeof dir !== 'string' || dir === '' || path.isAbsolute(dir)) {
+			fail(`features.agentSkills.skills[${index}]`, 'must be a folder relative to the app srcDir.');
+		}
+	});
 }
 
 function checkCollection(value: unknown) {
@@ -495,6 +626,8 @@ function checkFeatures(value: unknown) {
 	checkOptional(features, 'features', 'mermaid', 'boolean');
 	checkOptional(features, 'features', 'markdownTwin', 'boolean');
 	checkOptional(features, 'features', 'headingAnchors', 'boolean');
+	checkOptional(features, 'features', 'notFoundTwin', 'boolean');
+	if (features.agentSkills !== undefined) checkAgentSkills(features.agentSkills);
 	if (features.llmsTxt !== undefined) checkLlmsTxt(features.llmsTxt);
 	if (features.search !== undefined && typeof features.search !== 'boolean') {
 		const search = checkObject(features.search, 'features.search', SEARCH_KEYS);

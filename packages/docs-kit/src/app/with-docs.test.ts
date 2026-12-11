@@ -26,7 +26,7 @@ function addRouteFile(file: string) {
 
 beforeEach(() => {
 	rootDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-app-'));
-	for (const file of ['llms.txt.file.ts', 'search-index.json.file.ts', 'docs/[...slug].md.file.ts'])
+	for (const file of ['llms.txt.file.ts', 'search-index.json.file.ts', 'docs/[...slug].md.file.ts', '404.md.file.ts'])
 		addRouteFile(file);
 });
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
@@ -49,7 +49,7 @@ describe('withDocs', () => {
 			defineDocs(base),
 			{
 				rootDir,
-				sitemap: { extraUrls: ['/skill.txt'], exclude: ['/drafts/**'] },
+				sitemap: { extraUrls: ['/changelog.txt'], exclude: ['/drafts/**'] },
 				defaultMetadata: { title: 'Example | Docs', description: 'An example product.', keywords: ['x'] },
 				additionalWatchPaths: ['src/data'],
 			},
@@ -58,7 +58,7 @@ describe('withDocs', () => {
 
 		expect(config.sitemap).toEqual({
 			enabled: true,
-			extraUrls: ['/llms.txt', '/skill.txt'],
+			extraUrls: ['/llms.txt', '/changelog.txt'],
 			exclude: ['/404', '/500', '/drafts/**'],
 		});
 		expect(config.defaultMetadata).toEqual({
@@ -100,6 +100,7 @@ describe('withDocs', () => {
 			{ file: 'llms.txt.file', feature: 'llmsTxt' },
 			{ file: 'search-index.json.file', feature: 'search' },
 			{ file: 'docs/[...slug].md.file', feature: 'markdownTwin' },
+			{ file: '404.md.file', feature: 'notFoundTwin' },
 		])(
 			'fails setup naming $file.ts when $feature is on and needs none when it is off',
 			async ({ file, feature }) => {
@@ -113,6 +114,23 @@ describe('withDocs', () => {
 				).resolves.toBeUndefined();
 			},
 		);
+
+		it.each([
+			{ features: { agentSkills: { skills: ['skills/a'] } }, file: '.well-known/agent-skills/index.json.file' },
+			{ features: { agentSkills: { skills: ['skills/a'] } }, file: '.well-known/agent-skills/[...path].md.file' },
+		] as const)('requires $file.ts only when its feature is set', async ({ features, file }) => {
+			const docs = defineDocs({ ...base, features });
+			for (const route of [
+				'.well-known/agent-skills/index.json.file.ts',
+				'.well-known/agent-skills/[...path].md.file.ts',
+			])
+				if (route !== `${file}.ts`) addRouteFile(route);
+
+			await expect(setUp(withDocs(docs, { rootDir }))).rejects.toThrow(
+				`${path.join(rootDir, `src/pages/${file}.ts`)} is missing`,
+			);
+			await expect(setUp(withDocs(defineDocs(base), { rootDir }))).resolves.toBeUndefined();
+		});
 
 		it('accepts a route file with a .js extension', async () => {
 			renameSync(

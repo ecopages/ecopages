@@ -66,7 +66,7 @@ import { defineApiHandler, defineGroupHandler } from '@ecopages/core';
 
 ### Agent-facing documentation
 
-The public docs site publishes a discovery index at [ecopages.app/llms.txt](https://ecopages.app/llms.txt). That file is an index: follow its links to `/docs/<section>/<slug>.md` for page bodies, or start at [ecopages.app/skill.txt](https://ecopages.app/skill.txt) for a progressive build guide.
+The public docs site publishes a discovery index at [ecopages.app/llms.txt](https://ecopages.app/llms.txt). That file is an index: follow its links to `/docs/<section>/<slug>.md` for page bodies, or start at the [Building with Ecopages skill](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md) for a progressive build guide, listed in the [Agent Skills Discovery index](https://ecopages.app/.well-known/agent-skills/index.json).
 
 New apps do not get this automatically. [`@ecopages/docs-kit`](packages/docs-kit) adds `llms.txt`, a Markdown twin of every page and a search index to a docs site, as Generated Files, and the `docs-starter` template is built on it.
 

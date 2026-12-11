@@ -1,6 +1,6 @@
 # @ecopages/docs-kit
 
-The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, search that needs no server, and the docs shell (the Html head, the header, the sidebar layout, the colour-scheme toggle, code tabs, Copy for LLM, the search palette, the docs Page and the error pages). The `docs-starter` template and the Ecopages docs site are built on it.
+The shared parts of an Ecopages documentation site: the MDX preset, the docs content collection, a Markdown twin of every page, `llms.txt`, a Markdown not-found page, search that needs no server, and the docs shell (the Html head, the header, the sidebar layout, the colour-scheme toggle, code tabs, Copy for LLM, the search palette, the docs Page and the error pages). The `docs-starter` template and the Ecopages docs site are built on it.
 
 ## Installation
 
@@ -31,7 +31,7 @@ export const docs = defineDocs({
 });
 ```
 
-The collection defaults to `docs` in `content/docs`, with the kit's frontmatter (`title`, and the optional `description`, `order`, `llms`, `search` and `badge`); a `collection.schema` adds fields of your own. `badge: experimental` shows a page badge in the sidebar, above the article, in search results and in `llms.txt`; `badges` adds badges to the kit's `experimental` and `deprecated`, replaces them or removes them. The Markdown twin, `llms.txt`, search and heading anchors are on unless set to `false`; Mermaid is off unless `true`.
+The collection defaults to `docs` in `content/docs`, with the kit's frontmatter (`title`, and the optional `description`, `order`, `llms`, `search` and `badge`); a `collection.schema` adds fields of your own. `badge: experimental` shows a page badge in the sidebar, above the article, in search results and in `llms.txt`; `badges` adds badges to the kit's `experimental` and `deprecated`, replaces them or removes them. The Markdown twin, `llms.txt`, the not-found twin `/404.md`, search and heading anchors are on unless set to `false`; Mermaid is off unless `true`. A site is agent-ready by default: twins, `llms.txt`, a Markdown 404, canonical and Open Graph metadata, JSON-LD and the `is-agentic-site-type` meta tag. Organization JSON-LD and trust links (`site.organization`, `site.trust`) and agent skills (`features.agentSkills`) are opt-in.
 
 Wrap the app config in `withDocs()`, from the build-only `@ecopages/docs-kit/app`. It registers the Ecopages JSX Integration with the kit's MDX preset and the content processor, turns on the sitemap and takes `defaultMetadata` from `site`:
 
@@ -93,7 +93,11 @@ export default llmsTxtFile(docs, entries);
 export default markdownTwinFile(docs, entries);
 // src/pages/search-index.json.file.ts
 export default searchIndexFile(docs, entries);
+// src/pages/404.md.file.ts
+export default notFoundTwinFile(docs, entries);
 ```
+
+`ecopages start` answers a request that prefers `text/markdown` with the page's twin, or with `/404.md` at status 404. A static host serves the same files but does not negotiate: agents reach the twins through each page's `<link rel="alternate" type="text/markdown">`, `llms.txt` and the `.md` URLs. `404.md.file.ts` is required while `features.notFoundTwin` is on, as it is by default.
 
 A Page outside the docs uses `docsBaseLayout(docs)`, and `docs.nav(entries)` gives it the sidebar's links. `docsLayout(docs, { nav, sidebarId, crumbs, searchIndex })` builds the docs layout for a second collection, with a nav from `buildDocsNav()` and, through `searchIndex`, the index `collectionSearchIndexFile()` writes for it.
 
@@ -116,12 +120,12 @@ Start-safe entries load no build tooling, so Pages and a production start may im
 | `@ecopages/docs-kit/search/minisearch`  | Start-safe. `miniSearchProvider`, which writes and loads the index.                                                                                                                                                          |
 | `@ecopages/docs-kit/search/docs-search` | Browser only. `<docs-search>`, defined on import.                                                                                                                                                                            |
 | `@ecopages/docs-kit/mdx`                | Build-only. `docsMdx()` and the remark and rehype plugins of the preset.                                                                                                                                                     |
-| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()` and `collectionSearchIndexFile()`, for Generated Files.                                                                                               |
+| `@ecopages/docs-kit/files`              | Build-only. `llmsTxtFile()`, `markdownTwinFile()`, `notFoundTwinFile()`, `searchIndexFile()`, `collectionSearchIndexFile()`, `agentSkillsIndexFile()` and `agentSkillFiles()`, for Generated Files.                          |
 | `@ecopages/docs-kit/extract`            | Build-only. `extractDoc()`.                                                                                                                                                                                                  |
 | `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`.                                                                                                                                                      |
 | `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for the site's stylesheet.                                                                                                                                                                |
 
-The [Docs kit guide](https://ecopages.app/docs/ecosystem/docs-kit) covers the options, the features, search, Extraction and the layouts' slots.
+The [Docs kit guide](https://ecopages.app/docs/ecosystem/docs-kit) covers the options, the features, search, Extraction and the layouts' slots; [Agent readiness](https://ecopages.app/docs/ecosystem/agent-readiness) covers what agents get and the config of each static host.
 
 ## License
 

@@ -167,6 +167,15 @@ function realPathOf(filePath: string): string {
  */
 const PRIVATE_PATH_GLOBS = ['**/_*', '**/_*/**'];
 
+/**
+ * The one dot folder of the pages directory the route scan enters, so Endpoints and Generated Files can answer
+ * Well-Known URIs (RFC 8615), such as `/.well-known/agent-skills/index.json`.
+ *
+ * @remarks
+ * Any other dot folder, and a Page anywhere under this one, is not a route: the scan skips dot files as `fs.glob` does.
+ */
+const WELL_KNOWN_DIR = '.well-known';
+
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
 	readonly appConfig: EcoPagesAppConfig;
@@ -528,7 +537,14 @@ export class RouteRegistry {
 		const realPagesDir = realPathOf(this.pagesDir);
 		const linkedFolders = new Map<string, string>();
 		const scannedFiles = await fileSystem.glob(
-			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map((ext) => `**/*${ext}`),
+			[
+				...[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map(
+					(ext) => `**/*${ext}`,
+				),
+				...[...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map(
+					(ext) => `${WELL_KNOWN_DIR}/**/*${ext}`,
+				),
+			],
 			{
 				cwd: this.pagesDir,
 				ignore: PRIVATE_PATH_GLOBS,

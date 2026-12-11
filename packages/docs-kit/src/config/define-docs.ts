@@ -8,6 +8,7 @@ import {
 	DOCS_SEARCH_DEFAULTS,
 	validateDocsOptions,
 	type DefineDocsOptions,
+	type DocsAgenticSiteType,
 	type DocsBadge,
 	type DocsColorSchemeOptions,
 	type DocsEntry,
@@ -30,8 +31,15 @@ import { createDocsUrls, isDocsLanding, type DocsUrls } from './urls.ts';
  * from `@ecopages/docs-kit/files` for the route files.
  */
 export type Docs = {
-	/** The site's identity, with `nav` and `social` empty when the options leave them out. */
-	readonly site: DocsSite & { readonly nav: readonly DocsHeaderLink[]; readonly social: readonly DocsSocialLink[] };
+	/**
+	 * The site's identity, with `nav` and `social` empty when the options leave them out, and `agenticSiteType`
+	 * `content` unless set.
+	 */
+	readonly site: DocsSite & {
+		readonly nav: readonly DocsHeaderLink[];
+		readonly social: readonly DocsSocialLink[];
+		readonly agenticSiteType: DocsAgenticSiteType | false;
+	};
 	readonly features: ResolvedDocsFeatures;
 	readonly sections: DocsSections;
 	/** The badges a page can name in frontmatter `badge`: the kit's, with the site's `badges` applied. */
@@ -85,6 +93,8 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 				: { title: site.title, summary: site.description, ...(llmsTxt === true ? {} : llmsTxt) },
 		search: search === false ? false : { ...DOCS_SEARCH_DEFAULTS, ...(search === true ? {} : search) },
 		headingAnchors: features.headingAnchors !== false,
+		notFoundTwin: features.notFoundTwin !== false,
+		agentSkills: features.agentSkills ?? false,
 	};
 }
 
@@ -133,7 +143,12 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 		entryType: collection.entryType ?? '@ecopages/docs-kit/config#DocsFrontmatter',
 	};
 	return {
-		site: { ...options.site, nav: options.site.nav ?? [], social: options.site.social ?? [] },
+		site: {
+			...options.site,
+			nav: options.site.nav ?? [],
+			social: options.site.social ?? [],
+			agenticSiteType: options.site.agenticSiteType ?? 'content',
+		},
 		features,
 		sections: options.sections,
 		badges,

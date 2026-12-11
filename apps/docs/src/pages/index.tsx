@@ -352,11 +352,21 @@ export default eco.page<{}, JsxRenderable>({
 				<div class="home-sidebar__section">
 					<p class="home-sidebar__label">For agents</p>
 					<div class="home-sidebar__tags">
-						<RuiButton href="/skill.txt" variant="outline" size="sm" class="font-mono">
-							skill.txt
-						</RuiButton>
-						<RuiButton href="/skill/SKILL.md" variant="outline" size="sm" class="font-mono">
+						<RuiButton
+							href="/.well-known/agent-skills/building-with-ecopages/SKILL.md"
+							variant="outline"
+							size="sm"
+							class="font-mono"
+						>
 							SKILL.md
+						</RuiButton>
+						<RuiButton
+							href="/.well-known/agent-skills/index.json"
+							variant="outline"
+							size="sm"
+							class="font-mono"
+						>
+							agent-skills
 						</RuiButton>
 						<RuiButton href="/llms.txt" variant="outline" size="sm" class="font-mono">
 							llms.txt

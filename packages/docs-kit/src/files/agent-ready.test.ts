@@ -1,0 +1,160 @@
+import type { EcoPagesAppConfig } from '@ecopages/core';
+import { path } from '@ecopages/file-system/path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineDocs } from '../config/define-docs.ts';
+import type { DefineDocsOptions } from '../config/options.ts';
+import { agentSkillFiles, agentSkillsIndexFile, notFoundTwinFile } from './index.ts';
+
+const base = {
+	site: { title: 'Example', description: 'An example product.' },
+	sections: { guides: { title: 'Guides' } },
+} satisfies DefineDocsOptions;
+
+const entries = [
+	{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro' },
+	{ slug: 'guides/more', segments: ['guides', 'more'], title: 'More' },
+];
+
+const srcDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-agent-ready-'));
+afterAll(() => rmSync(srcDir, { recursive: true, force: true }));
+
+function writeSkill(dir: string, frontmatter: string, files: Record<string, string> = {}) {
+	mkdirSync(path.join(srcDir, dir, 'reference'), { recursive: true });
+	writeFileSync(
+		path.join(srcDir, dir, 'SKILL.md'),
+		`---\n${frontmatter}\n---\n\n# Skill\n\nRead [core](reference/core.md).\n`,
+	);
+	for (const [file, text] of Object.entries(files)) writeFileSync(path.join(srcDir, dir, file), text);
+}
+
+writeSkill(
+	'skills/building',
+	'name: building-with-example\ndescription: >-\n  Builds Example sites.\n  Use when scaffolding.',
+	{
+		'reference/core.md': '# Core\n',
+		'notes.txt': 'not served',
+	},
+);
+
+beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/'));
+afterEach(() => vi.unstubAllEnvs());
+
+const appConfig = (overrides: { sitemap?: boolean; basePath?: string } = {}) =>
+	({
+		absolutePaths: { srcDir },
+		basePath: overrides.basePath ?? '',
+		sitemap: { enabled: overrides.sitemap ?? true },
+	}) as unknown as EcoPagesAppConfig;
+
+describe('notFoundTwinFile', () => {
+	it('points to the first page twin, llms.txt, the sitemap and home, each absolute', async () => {
+		const docs = defineDocs(base);
+
+		expect(await notFoundTwinFile(docs, entries).content({ params: {}, appConfig: appConfig() })).toBe(
+			[
+				'# Page not found',
+				'',
+				'This page does not exist on Example. It may have moved or been deleted.',
+				'',
+				'## Where to go next',
+				'',
+				'- [Documentation index](https://docs.example.test/docs/guides/intro.md): start at Intro',
+				'- [llms.txt](https://docs.example.test/llms.txt): every page of the docs, listed for agents',
+				'- [Sitemap](https://docs.example.test/sitemap.xml): every public URL',
+				'- [Home](https://docs.example.test/)',
+				'',
+			].join('\n'),
+		);
+	});
+
+	it('links the HTML page and leaves out llms.txt and the sitemap when they are off', async () => {
+		const docs = defineDocs({ ...base, features: { markdownTwin: false, llmsTxt: false } });
+
+		const body = await notFoundTwinFile(docs, entries).content({
+			params: {},
+			appConfig: appConfig({ sitemap: false }),
+		});
+
+		expect(body).toContain('- [Documentation index](https://docs.example.test/docs/guides/intro): start at Intro');
+		expect(body).not.toContain('llms.txt');
+		expect(body).not.toContain('sitemap.xml');
+	});
+
+	it("starts at the first section's landing page, at its section's URL, when the section has one", async () => {
+		const withLanding = [...entries, { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides' }];
+
+		const body = await notFoundTwinFile(defineDocs(base), withLanding).content({
+			params: {},
+			appConfig: appConfig(),
+		});
+
+		expect(body).toContain('- [Documentation index](https://docs.example.test/docs/guides.md): start at Guides');
+	});
+
+	it('fails naming the mismatch when the route file exists but notFoundTwin is off', () => {
+		expect(() => notFoundTwinFile(defineDocs({ ...base, features: { notFoundTwin: false } }), entries)).toThrow(
+			'features.notFoundTwin is off',
+		);
+	});
+});
+
+describe('agent skills', () => {
+	const docs = defineDocs({ ...base, features: { agentSkills: { skills: ['skills/building'] } } });
+
+	it('indexes each skill as a skill-md entry with the SHA-256 digest of its SKILL.md', async () => {
+		const digest = createHash('sha256')
+			.update(readFileSync(path.join(srcDir, 'skills/building/SKILL.md')))
+			.digest('hex');
+
+		expect(await agentSkillsIndexFile(docs).content({ params: {}, appConfig: appConfig() })).toEqual({
+			$schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json',
+			skills: [
+				{
+					name: 'building-with-example',
+					type: 'skill-md',
+					description: 'Builds Example sites. Use when scaffolding.',
+					url: 'building-with-example/SKILL.md',
+					digest: `sha256:${digest}`,
+				},
+			],
+		});
+	});
+
+	it('serves every Markdown file of a skill under its name, keeping its path, and no other file', async () => {
+		const file = agentSkillFiles(docs);
+
+		expect(await file.paths!({ appConfig: appConfig(), runtimeOrigin: '' })).toEqual([
+			{ params: { path: ['building-with-example', 'SKILL'] } },
+			{ params: { path: ['building-with-example', 'reference', 'core'] } },
+		]);
+		expect(
+			await file.content({
+				params: { path: ['building-with-example', 'reference', 'core'] },
+				appConfig: appConfig(),
+			}),
+		).toBe('# Core\n');
+		await expect(
+			file.content({ params: { path: ['building-with-example', 'notes'] }, appConfig: appConfig() }),
+		).rejects.toThrow('No agent skill file');
+	});
+
+	it.each([
+		['name: Building\ndescription: Something.', 'name must be'],
+		['name: ok-name', 'description must be a non-empty string'],
+	])('fails the build on a skill whose frontmatter is %j', async (frontmatter, problem) => {
+		writeSkill('skills/broken', frontmatter);
+		const broken = defineDocs({ ...base, features: { agentSkills: { skills: ['skills/broken'] } } });
+
+		await expect(agentSkillsIndexFile(broken).content({ params: {}, appConfig: appConfig() })).rejects.toThrow(
+			problem,
+		);
+	});
+
+	it('fails naming the mismatch when the route file exists but agentSkills is not set', () => {
+		expect(() => agentSkillsIndexFile(defineDocs(base))).toThrow('features.agentSkills is not set');
+		expect(() => agentSkillFiles(defineDocs(base))).toThrow('features.agentSkills is not set');
+	});
+});

@@ -6,4 +6,4 @@ Ecopages React app.
 
 `src/lib/theme.ts` toggles light/dark when `d` is pressed.
 
-Hosted copy: [Building with Ecopages](https://ecopages.app/skill/SKILL.md).
+Hosted copy: [Building with Ecopages](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md).

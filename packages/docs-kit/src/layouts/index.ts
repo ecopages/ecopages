@@ -7,6 +7,7 @@ export {
 	type DocsTocOptions,
 } from './docs-layout.tsx';
 export { DocsBody, type DocsBodyProps } from './docs-body.tsx';
+export { SiteFooter, type SiteFooterProps } from './site-footer.tsx';
 export { SiteActions, SiteHeader, type SiteActionsProps, type SiteHeaderProps } from './site-header.tsx';
 export { DocsBadge, type DocsBadgeProps } from './docs-badge.tsx';
 export { DocsBreadcrumb, type DocsBreadcrumbProps } from './docs-breadcrumb.tsx';

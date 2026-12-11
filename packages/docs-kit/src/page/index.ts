@@ -167,6 +167,16 @@ export function docsPage(
 	};
 }
 
+/**
+ * The props of a docs error page: whether the app writes a sitemap, which its `props` hook reads, and core's error
+ * props.
+ *
+ * @remarks
+ * Core passes the error props with the render, over what the hook returns, so the hook cannot return them and they
+ * are typed optional.
+ */
+export type DocsErrorPageProps = Partial<ErrorPageTemplateProps> & { sitemap: boolean };
+
 export type DocsErrorPageOptions = {
 	/**
 	 * The docs layout's options, for a site that passes `content`; only `slots` apply without it. `component` replaces
@@ -184,19 +194,23 @@ export type DocsErrorPageOptions = {
  * @remarks
  * With the collection's `content` it renders in `docsLayout()` with the sidebar, and links to the first docs page;
  * without it, in `docsBaseLayout()`. `layout.component` replaces either. Its metadata is the app's `defaultMetadata`.
+ * Its `props` hook reads whether the app writes a sitemap, so the not-found view links `/sitemap.xml` only then; core
+ * runs it for an error page, which has no request.
  */
 export function docsErrorPage(
 	docs: Docs,
 	content?: DocsContentModule,
 	options: DocsErrorPageOptions = {},
-): StaticPageOptions<ErrorPageTemplateProps, JsxRenderable> {
+): StaticPageOptions<DocsErrorPageProps, JsxRenderable> {
 	const { component, ...layout } = options.layout ?? {};
 	const nav = content ? docs.nav(content.entries) : undefined;
 	const docsHref = nav ? flattenDocsNav(nav)[0]?.href : undefined;
 	return {
 		layout:
 			component ?? (nav ? docsLayout(docs, { ...layout, nav }) : docsBaseLayout(docs, { slots: layout.slots })),
+		props: async ({ appConfig }) => ({ sitemap: appConfig.sitemap.enabled === true }),
 		metadata: ({ appConfig }) => appConfig.defaultMetadata,
-		render: ({ status, message, stack }) => DocsErrorView({ docs, status, message, stack, docsHref }),
+		render: ({ status = 500, message, stack, sitemap }) =>
+			DocsErrorView({ docs, status, message, stack, docsHref, sitemap }),
 	};
 }

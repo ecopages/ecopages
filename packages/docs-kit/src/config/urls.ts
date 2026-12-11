@@ -3,6 +3,8 @@ import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
 /** Site Path prefix of every docs page and Markdown twin. */
 export const DOCS_ROOT = '/docs';
 
+/** Site Path prefix of the agent skills a site publishes, the Well-Known URI of Agent Skills Discovery. */
+export const AGENT_SKILLS_ROOT = '/.well-known/agent-skills';
 /** The file name of a section's landing page, `content/docs/<section>/index.mdx`. */
 const LANDING_SEGMENT = 'index';
 
@@ -46,6 +48,10 @@ export type DocsUrls = {
 	markdownTwin(entry: DocsUrlEntry): string | null;
 	/** The Site Path of the `llms.txt` index. */
 	llmsTxt(): string;
+	/** The Site Path of the not-found page's Markdown twin, `/404.md`. */
+	notFoundTwin(): string;
+	/** The Site Path of the agent skills discovery index, `/.well-known/agent-skills/index.json`. */
+	agentSkillsIndex(): string;
 	/**
 	 * The URL the browser loads the search index from, which `searchIndexFile()` writes and `DocsSearch` fetches: the
 	 * index's Site Path, `/search-index.json`, under the app's `basePath`.
@@ -73,6 +79,8 @@ export function createDocsUrls(markdownTwin: boolean): DocsUrls {
 		markdownTwin: ({ slug, llms }) =>
 			markdownTwin && llms !== false ? `${DOCS_ROOT}/${docsEntryPath(slug)}.md` : null,
 		llmsTxt: () => '/llms.txt',
+		notFoundTwin: () => '/404.md',
+		agentSkillsIndex: () => `${AGENT_SKILLS_ROOT}/index.json`,
 		searchIndex: () => withBasePath('/search-index.json'),
 		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),
 		absolute: (path) => (/^https?:\/\//u.test(path) ? path : toAbsoluteUrl(path)),

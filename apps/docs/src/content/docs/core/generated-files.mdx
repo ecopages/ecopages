@@ -71,7 +71,13 @@ export default eco.file({
 
 ## Markdown twins
 
-In dev and server deployments, a request for `/docs/routing` whose `Accept` prefers `text/markdown` gets `/docs/routing.md` when that file exists. With a Generated File twin, that means when `paths` lists it: a Page left out of the list keeps answering with its HTML. Every response for a path a `.md` route matches carries `Vary: Accept`. A static host serves the `.md` URLs directly.
+In dev and server deployments, a request for `/docs/routing` whose `Accept` prefers `text/markdown` gets `/docs/routing.md` when that file exists. With a Generated File twin, that means when `paths` lists it: a Page left out of the list keeps answering with its HTML. Every response for a path a `.md` route matches carries `Vary: Accept`. A static host serves the `.md` URLs directly; to negotiate there too, see [Agent readiness](/docs/ecosystem/agent-readiness).
+
+The not-found page has a twin too: when a Generated File writes `/404.md` (`src/pages/404.md.file.ts`), a request that prefers `text/markdown` and would get the not-found page gets that file instead, still with status 404. Every not-found response of such an app carries `Vary: Accept`. An endpoint's own 404 is never replaced.
+
+## Well-Known URIs
+
+The route scan skips folders whose name starts with a dot, except `src/pages/.well-known/`, so a Generated File or an endpoint can answer a [Well-Known URI](https://www.rfc-editor.org/rfc/rfc8615) such as `/.well-known/agent-skills/index.json` or `/.well-known/security.txt`. A Page there is not a route. A site served under a `basePath` writes these under the prefix, where clients that look at the origin root do not find them.
 
 ## From an endpoint with paths
 

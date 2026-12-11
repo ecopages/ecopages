@@ -21,6 +21,7 @@ import { DocsBadge } from './docs-badge.tsx';
 import { DocsBody } from './docs-body.tsx';
 import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
 import { DocsPagination } from './docs-pagination.tsx';
+import { SiteFooter } from './site-footer.tsx';
 import { SiteActions, SiteHeader } from './site-header.tsx';
 
 const ECO_NAVIGATION_EVENTS = 'eco:page-load,eco:after-swap';
@@ -160,7 +161,7 @@ function DocsSidebarNav({
 
 /**
  * The layout of a docs page: the site header with the sidebar toggle, the sidebar, the breadcrumb, the article, the
- * previous and next links and the table of contents.
+ * previous and next links, the footer of trust links when the site has any, and the table of contents.
  *
  * @remarks
  * `docsLayout()` renders it with the site's `docs`, nav and slots; a site that needs its own Layout renders it the
@@ -241,6 +242,7 @@ export function DocsLayout({
 						<article class="docs-layout__article prose">{children}</article>
 						{afterArticle}
 						<DocsPagination docs={docs} nav={nav} currentPath={currentPath} />
+						<SiteFooter docs={docs} />
 					</div>
 				</RuiSidebarInset>
 				<RuiToc

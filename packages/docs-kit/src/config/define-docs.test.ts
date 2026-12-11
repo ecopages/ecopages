@@ -9,7 +9,13 @@ const base = {
 	sections: { guides: { title: 'Guides' }, reference: { title: 'Reference' } },
 } satisfies DefineDocsOptions;
 
-const allOff = { markdownTwin: false, llmsTxt: false, search: false, headingAnchors: false } as const;
+const allOff = {
+	markdownTwin: false,
+	llmsTxt: false,
+	search: false,
+	headingAnchors: false,
+	notFoundTwin: false,
+} as const;
 
 function entry(slug: string, title: string, order?: number) {
 	return { slug, segments: slug.split('/'), title, order };
@@ -27,6 +33,8 @@ describe('defineDocs', () => {
 			llmsTxt: { title: 'Example', summary: 'An example product.' },
 			search: { groupBy: 'page', recentStorageKey: 'docs-search' },
 			headingAnchors: true,
+			notFoundTwin: true,
+			agentSkills: false,
 		});
 		expect(docs.sitemap.extraUrls).toEqual(['/llms.txt']);
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
@@ -36,7 +44,7 @@ describe('defineDocs', () => {
 	it('with every feature off, adds no sitemap URL and gives pages no Markdown twin', () => {
 		const docs = defineDocs({ ...base, features: allOff });
 
-		expect(docs.features).toEqual({ ...allOff, mermaid: false });
+		expect(docs.features).toEqual({ ...allOff, mermaid: false, agentSkills: false });
 		expect(docs.sitemap.extraUrls).toEqual([]);
 		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBeNull();
@@ -162,7 +170,7 @@ describe('defineDocs', () => {
 	});
 
 	it('gives the site identity, with no header or social links when the options leave them out', () => {
-		expect(defineDocs(base).site).toEqual({ ...base.site, nav: [], social: [] });
+		expect(defineDocs(base).site).toEqual({ ...base.site, nav: [], social: [], agenticSiteType: 'content' });
 		const site = {
 			title: 'Example',
 			description: 'An example product.',
@@ -173,6 +181,9 @@ describe('defineDocs', () => {
 			appleTouchIcon: '/apple-touch-icon.png',
 			manifest: '/site.webmanifest',
 			image: '/og.png',
+			agenticSiteType: false as const,
+			organization: { name: 'Example Inc.', url: '/', sameAs: ['https://github.com/ecopages'] },
+			trust: { about: '/about', privacy: 'https://example.test/privacy' },
 		};
 		expect(defineDocs({ ...base, site }).site).toEqual(site);
 	});
@@ -306,6 +317,26 @@ describe('defineDocs options', () => {
 			'features.llmsTxt.preambleFile must be a path relative to the app srcDir',
 		],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
+		[{ ...base, features: { notFoundTwin: 'yes' } }, 'features.notFoundTwin must be a boolean'],
+		[
+			{ ...base, features: { agentSkills: { skills: [] } } },
+			'features.agentSkills.skills must be a non-empty array',
+		],
+		[
+			{ ...base, features: { agentSkills: { skills: ['/abs/skill'] } } },
+			'features.agentSkills.skills[0] must be a folder relative to the app srcDir',
+		],
+		[
+			{ ...base, site: { ...base.site, agenticSiteType: 'blog' } },
+			'site.agenticSiteType must be false or one of: content, business, app, store',
+		],
+		[{ ...base, site: { ...base.site, organization: { url: '/' } } }, 'site.organization.name must be a non-empty'],
+		[
+			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', sameAs: ['/gh'] } } },
+			'site.organization.sameAs[0] must be an absolute http(s) URL',
+		],
+		[{ ...base, site: { ...base.site, trust: { privacy: 'privacy' } } }, 'site.trust.privacy must be a Site Path'],
+		[{ ...base, site: { ...base.site, trust: { imprint: '/imprint' } } }, 'site.trust.imprint is not an option'],
 		[{ ...base, collection: { schema: {} } }, 'collection.schema must be a Standard Schema'],
 		[
 			{ ...base, extract: { components: { x: { Y: 'rule' } } } },

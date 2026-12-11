@@ -151,7 +151,7 @@ describe('docsPage', () => {
 describe('docsErrorPage', () => {
 	it('renders the not-found view, linking to the first docs page and llms.txt', async () => {
 		const page = docsErrorPage(docs, { entries });
-		const html = await renderToString(await page.render!({ status: 404 } as never));
+		const html = await renderToString(await page.render!({ status: 404, sitemap: false }));
 
 		expect(html).toContain('Page Not Found');
 		expect(html).toContain('href="/docs/guides/intro"');
@@ -166,9 +166,22 @@ describe('docsErrorPage', () => {
 		expect(docsErrorPage(docs, { entries }, { layout: { component } }).layout).toBe(component);
 	});
 
+	it.each([
+		[true, true],
+		[false, false],
+		[undefined, false],
+	])('links /sitemap.xml from the not-found view when sitemap.enabled is %s: %s', async (enabled, linked) => {
+		const page = docsErrorPage(docs, { entries });
+		const props = await page.props!({ params: {}, appConfig: { sitemap: { enabled } } } as never);
+		const html = await renderToString(await page.render!({ status: 404, ...props }));
+
+		expect(props).toEqual({ sitemap: linked });
+		expect(html.includes('href="/sitemap.xml"')).toBe(linked);
+	});
+
 	it('renders the error view with the message and stack', async () => {
 		const html = await renderToString(
-			await docsErrorPage(docs).render!({ status: 500, message: 'Boom', stack: 'at x' } as never),
+			await docsErrorPage(docs).render!({ status: 500, message: 'Boom', stack: 'at x', sitemap: false }),
 		);
 
 		expect(html).toContain('Something went wrong');

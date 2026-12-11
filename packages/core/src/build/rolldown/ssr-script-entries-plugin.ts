@@ -3,6 +3,8 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
+import { isScriptPackageSpecifier } from '../../utils/script-specifier.ts';
+import { resolveScriptPackageSpecifier } from '../resolve-script-package-specifier.ts';
 
 const SSR_SCRIPT_PATTERN = /\bssr\s*:\s*(?:true|!0)/u;
 
@@ -58,7 +60,8 @@ function collectDeclaredScripts(value: unknown, scripts: DeclaredScript[]): void
 }
 
 /**
- * Lists the scripts a module's declarations name with a literal `src`, relative to that module.
+ * Lists the scripts a module's declarations name with a literal `src`, a path relative to that module or a package
+ * specifier.
  *
  * @remarks
  * Finds each string or `{ src }` entry of a literal `scripts: [...]` array, and any `{ src, ssr: true }` object.
@@ -77,6 +80,25 @@ function scriptModuleLanguage(file: string): (typeof PARSER_LANGUAGES)[number] |
 	return PARSER_LANGUAGES.find((language) => file.endsWith(`.${language}`));
 }
 
+/** The start of the id of the module that stands for an `ssr: true` script declared as a package specifier. */
+const SSR_SCRIPT_MODULE_PREFIX = '\0ecopages:ssr-script:';
+
+/**
+ * The file an `ssr: true` script entry stands for, when `facadeModuleId` is the entry an `ssr: true` package
+ * specifier emitted, and `undefined` for any other module.
+ *
+ * @remarks
+ * Rolldown reports an entry's facade as a path under the build root, so a virtual id comes back with that root in
+ * front of its `\0` prefix, and the file is what follows the prefix.
+ */
+export function ssrScriptEntryFile(facadeModuleId: string): string | undefined {
+	const start = facadeModuleId.indexOf(SSR_SCRIPT_MODULE_PREFIX);
+	return start === -1 ? undefined : facadeModuleId.slice(start + SSR_SCRIPT_MODULE_PREFIX.length);
+}
+
+/** Where a package specifier an `ssr: true` script declares is imported from. */
+type SsrScriptSpecifier = { specifier: string; declaringFile: string };
+
 /**
  * Emits each `ssr: true` script a declaration lists as an entry of the server build that bundles the declaration.
  *
@@ -87,13 +109,37 @@ function scriptModuleLanguage(file: string): (typeof PARSER_LANGUAGES)[number] |
  * entry, so no second build is needed to add it. Only a literal `src` beside a literal `ssr: true` is found; a
  * script path computed at runtime is not. A script `isEmitted` reports, one a graph already emitted for a build that
  * adds entries to it, is left to that graph, so the process keeps one instance of it.
+ *
+ * A `src` that is a package specifier, such as `@acme/ui/elements`, is not emitted as the file it resolves to
+ * (`resolveScriptPackageSpecifier`): a package the build leaves external, as it does a published Ecopages package, must
+ * load from the one installed copy, and an entry cannot be external. The entry is a module that re-exports the
+ * specifier, imported as the declaring module would import it, so the build bundles or externalizes the package by the
+ * rules of any other import, `onEntry` still reports the file the specifier resolves to, and the entry's facade maps
+ * back to that file ({@link ssrScriptEntryFile}). A specifier no package provides fails the build.
  */
 export function createSsrScriptEntriesPlugin(
+	rootDir: string,
 	onEntry?: (script: string) => void,
 	isEmitted?: (script: string) => boolean,
 ): RolldownPlugin {
+	const specifiers = new Map<string, SsrScriptSpecifier>();
 	return {
 		name: 'ecopages:ssr-script-entries',
+		resolveId: {
+			filter: { id: /^(?:\0ecopages:ssr-script:|[^./\\\0])/u },
+			handler(source, importer) {
+				if (specifiers.has(source)) return source;
+				const declared = importer === undefined ? undefined : specifiers.get(importer);
+				return declared ? this.resolve(source, declared.declaringFile, { skipSelf: true }) : null;
+			},
+		},
+		load: {
+			filter: { id: /^\0ecopages:ssr-script:/u },
+			handler(id) {
+				const declared = specifiers.get(id);
+				return declared ? { code: `export * from ${JSON.stringify(declared.specifier)};\n` } : null;
+			},
+		},
 		transform: {
 			filter: { code: SSR_SCRIPT_PATTERN },
 			handler(code, id, meta) {
@@ -101,9 +147,20 @@ export function createSsrScriptEntriesPlugin(
 				const lang = PARSER_LANGUAGES.find((language) => language === (meta.moduleType as ModuleType)) ?? 'js';
 				for (const { src, ssr } of findDeclaredScripts(file, code, lang)) {
 					if (!ssr) continue;
-					const script = path.resolve(path.dirname(file), src);
+					const isSpecifier = isScriptPackageSpecifier(src);
+					const script = isSpecifier
+						? resolveScriptPackageSpecifier(rootDir, path.dirname(file), src, file)
+						: path.resolve(path.dirname(file), src);
 					if (!fileSystem.exists(script) || isEmitted?.(fileSystem.realpath(script))) continue;
-					this.emitFile({ type: 'chunk', id: script });
+					if (isSpecifier) {
+						const entryId = `${SSR_SCRIPT_MODULE_PREFIX}${script}`;
+						if (!specifiers.has(entryId)) {
+							specifiers.set(entryId, { specifier: src, declaringFile: file });
+							this.emitFile({ type: 'chunk', id: entryId });
+						}
+					} else {
+						this.emitFile({ type: 'chunk', id: script });
+					}
 					onEntry?.(script);
 				}
 				return null;

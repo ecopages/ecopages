@@ -19,7 +19,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/content/section-icons.tsx` — the sidebar's section icons
 - `src/content/llms-preamble.md` — the text under the `llms.txt` summary
 - `eco.config.ts` — `withDocs(docs, { processors })`: the kit registers the Ecopages JSX Integration with its MDX preset, the content processor, the sitemap and the default metadata; the site adds its Tailwind processor
-- `src/includes/html.tsx` — the Html shell: the kit's `DocsHtml` and colour-scheme boot script, and two one-line scripts, `docs-elements.script.ts` (`ssr: true`, the kit's elements) and `docs.script.ts` (the router, the copy buttons and search)
+- `src/includes/html.tsx` — the Html shell: the kit's `DocsHtml` and colour-scheme boot script, and two scripts named by package, `@ecopages/docs-kit/elements` (`ssr: true`, the kit's elements) and `@ecopages/docs-kit/client` (the router, the copy buttons and search)
 - `src/pages/index.tsx` — homepage: a hero with code tabs showing how the site is built, then links into the docs set, in the kit's `docsBaseLayout(docs)`
 - `src/pages/docs/[...slug]/index.tsx` — the catch-all docs route, `eco.page(docsPage(docs, content, server))`
 - `src/pages/404.tsx` and `500.tsx` — `eco.page(docsErrorPage(docs, content))`
@@ -46,7 +46,7 @@ The kit's layouts render the header from `docs.site` in `src/docs.config.ts`: th
 - `RuiToc` — `h2` / `h3` on the current page
 - `RuiBreadcrumb` — resolved server-side from the sidebar
 - Colour-scheme toggle — system / light / dark, persisted in `localStorage` by radiant-ui's `ColorSchemeController`
-- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, started by `@ecopages/docs-kit/client` in `src/includes/docs.script.ts`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that the kit's layouts render at the end of `<body>`, so it is present on every page after browser-router navigation
+- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, started by the `@ecopages/docs-kit/client` script in `src/includes/html.tsx`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that the kit's layouts render at the end of `<body>`, so it is present on every page after browser-router navigation
 - Search — the kit's `DocsSearchPalette` in the header: `<docs-search>` around a `RuiCommandPalette`; Cmd or Ctrl plus K opens it. `src/pages/search-index.json.file.ts` writes the index with `searchIndexFile(docs, entries)`, one result per heading section; the palette fetches it from `docs.urls.searchIndex()` on the first search, so a static host serves search with no server, under the app's `basePath` too. Set `search: false` in a page's frontmatter to leave it out
 - Copy for LLM — fetches the current page's Markdown twin, from `docs.urls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server

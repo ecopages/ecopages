@@ -58,8 +58,8 @@ export default eco.html<JsxRenderable>({
 		stylesheets: ['../styles/tailwind.css'],
 		scripts: [
 			{ content: DOCS_COLOR_SCHEME_BOOT_SCRIPT },
-			{ src: './docs-elements.script.ts', ssr: true },
-			'./docs.script.ts',
+			{ src: '@ecopages/docs-kit/elements', ssr: true },
+			'@ecopages/docs-kit/client',
 		],
 	},
 	render: (props) => <DocsHtml docs={docs} {...props} />,

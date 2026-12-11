@@ -37,7 +37,7 @@ import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';
 import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-builtin.ts';
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
-import { createSsrScriptEntriesPlugin } from './ssr-script-entries-plugin.ts';
+import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -764,7 +764,7 @@ async function buildRolldownInputPlugins(
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
 			? [
-					createSsrScriptEntriesPlugin(options.serverGraph?.onSsrScriptEntry, (script) =>
+					createSsrScriptEntriesPlugin(contextRoot, options.serverGraph?.onSsrScriptEntry, (script) =>
 						Boolean(options.serverGraph?.reuseModules?.has(script)),
 					),
 				]
@@ -886,17 +886,26 @@ function findPackageModuleName(root: string, file: string): string | undefined {
  * next to the others, so a module's `import.meta` points at the folder that holds its `serverFiles`, and installed-package
  * externals relative to the output directory resolve from every module. Deep package-manager store paths are shortened
  * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix. With a
- * `serverOutputRoot` ({@link getServerOutputRoot}), a module outside it is named after its package source key.
+ * `serverOutputRoot` ({@link getServerOutputRoot}), a module outside it is named after its package source key, and the
+ * entry of an `ssr: true` package specifier after the source key of the file it resolved to, behind `ssr-script-`.
  */
 function flattenPreservedModuleFileNames(
 	pattern: string,
 	fixedEntryFiles: Readonly<Record<string, string>> = {},
 	serverOutputRoot?: string,
 ): (chunk: PreRenderedChunk) => string {
-	const sourceName = (chunk: PreRenderedChunk): string =>
-		(serverOutputRoot && chunk.facadeModuleId
-			? findPackageModuleName(serverOutputRoot, fromRolldownModuleId(chunk.facadeModuleId))
-			: undefined) ?? chunk.name;
+	const sourceName = (chunk: PreRenderedChunk): string => {
+		const ssrScript = chunk.facadeModuleId ? ssrScriptEntryFile(chunk.facadeModuleId) : undefined;
+		if (serverOutputRoot && ssrScript !== undefined) {
+			const key = findSourceKey(serverOutputRoot, ssrScript);
+			return `ssr-script-${key?.replace(/\.[^./]+$/u, '') ?? path.basename(ssrScript)}`;
+		}
+		return (
+			(serverOutputRoot && chunk.facadeModuleId
+				? findPackageModuleName(serverOutputRoot, fromRolldownModuleId(chunk.facadeModuleId))
+				: undefined) ?? chunk.name
+		);
+	};
 	return (chunk) =>
 		(chunk.isEntry ? fixedEntryFiles[chunk.name] : undefined) ??
 		pattern.replaceAll('[name]', () => flattenPreservedModuleName(sourceName(chunk)));

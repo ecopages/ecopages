@@ -158,6 +158,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/e2e-package-scripts':
+        specifier: workspace:*
+        version: link:../package-scripts
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
@@ -335,6 +338,15 @@ importers:
 
   e2e/fixtures/package-css-lib: {}
 
+  e2e/fixtures/package-scripts:
+    devDependencies:
+      '@ecopages/jsx':
+        specifier: ^0.15.2
+        version: 0.15.2(@ecopages/signals@0.15.2)
+      '@ecopages/radiant':
+        specifier: ^0.15.0
+        version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+
   e2e/fixtures/page-script-splitting:
     devDependencies:
       '@ecopages/core':
@@ -358,6 +370,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/e2e-package-scripts':
+        specifier: workspace:*
+        version: link:../package-scripts
       '@ecopages/ecopages-jsx':
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx

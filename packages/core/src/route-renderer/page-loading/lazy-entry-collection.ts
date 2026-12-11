@@ -3,6 +3,7 @@ import type { AssetDefinition } from '../../assets/asset-processing-service/inde
 import { APP_BROWSER_CLIENT_BUNDLE_ID, AssetFactory } from '../../assets/asset-processing-service/index.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import type { SourceKeys } from '../../utils/source-key.ts';
+import { isScriptPackageSpecifier } from '../../utils/script-specifier.ts';
 import { getLazyTriggerKey } from './lazy-trigger-planning.ts';
 import { createModuleScriptAttributes } from './declared-asset-collection.ts';
 
@@ -37,6 +38,8 @@ type DeclareLazyScriptEntriesOptions = {
 	keys: SourceKeys;
 	/** The key of the declaring component's folder. */
 	componentDir: string;
+	/** The declaring file's key, which a script `src` is resolved from and an error names. */
+	componentFile: string;
 	resolveLazyScripts: (componentDir: string, scripts: string[]) => string;
 	lazyScriptMissingSrcMessage: string;
 };
@@ -48,13 +51,15 @@ function declareFileLazyScript(
 	const { lazy, attributes } = entry;
 	if (!entry.src || entry.content !== undefined) throw new Error(options.lazyScriptMissingSrcMessage);
 
-	const sourceKey = options.keys.declared(options.componentDir, entry.src);
+	const sourceKey = options.keys.declaredScript(options.componentFile, entry.src);
 	const triggerKey = getLazyTriggerKey(lazy);
 	const lazyKey = `lazy:${contentHash(`${sourceKey}:${triggerKey}`, 16)}`;
 	return {
 		lazy,
 		lazyKey,
-		fallbackUrl: options.resolveLazyScripts(options.componentDir, [entry.src]).split(',')[0] ?? '',
+		fallbackUrl: isScriptPackageSpecifier(entry.src)
+			? undefined
+			: (options.resolveLazyScripts(options.componentDir, [entry.src]).split(',')[0] ?? ''),
 		key: `lazy:entry:file:${triggerKey}:${sourceKey}:${JSON.stringify(attributes ?? {})}`,
 		entryHash: contentHash(`${sourceKey}:${triggerKey}`, 16),
 		createAsset: (entryName) =>

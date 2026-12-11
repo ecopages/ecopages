@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { rolldown } from 'rolldown';
 import { afterEach, describe, expect, it } from 'vitest';
 import { path } from '@ecopages/file-system/path';
-import { createSsrScriptEntriesPlugin } from './ssr-script-entries-plugin.ts';
+import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 
 describe('createSsrScriptEntriesPlugin', () => {
 	let root: string;
@@ -34,6 +34,7 @@ describe('createSsrScriptEntriesPlugin', () => {
 			cwd: root,
 			plugins: [
 				createSsrScriptEntriesPlugin(
+					root,
 					(script) => entries.push(script),
 					(script) => script === emitted,
 				),
@@ -48,5 +49,69 @@ describe('createSsrScriptEntriesPlugin', () => {
 		);
 		expect(facades.map((id) => path.fromNative(id))).toContain(fresh);
 		expect(facades.map((id) => path.fromNative(id))).not.toContain(emitted);
+	});
+
+	/** An app whose `components/card.ts` declares `scripts` and whose installed package `@acme/ui` exports `./elements`. */
+	function appWithPackage(scripts: string): { page: string; elements: string } {
+		root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'ssr-script-entries-'))));
+		write(
+			'node_modules/@acme/ui/package.json',
+			JSON.stringify({ name: '@acme/ui', version: '1.0.0', exports: { './elements': './lib/elements.js' } }),
+		);
+		const elements = write('node_modules/@acme/ui/lib/elements.js', 'export const elements = 1;\n');
+		const page = write('components/card.ts', `export const card = { dependencies: { scripts: ${scripts} } };\n`);
+		return { page, elements: path.fromNative(realpathSync(elements)) };
+	}
+
+	it('emits an entry that imports an ssr: true package specifier, reporting the file it resolves to', async () => {
+		const { page, elements } = appWithPackage("[{ src: '@acme/ui/elements', ssr: true }]");
+		const entries: string[] = [];
+
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			external: [/^@acme\//u],
+			plugins: [createSsrScriptEntriesPlugin(root, (script) => entries.push(script))],
+		});
+		const { output } = await bundle.generate({ format: 'esm', preserveModules: true });
+		await bundle.close();
+
+		expect(new Set(entries)).toEqual(new Set([elements]));
+		const ssrEntries = output.filter(
+			(chunk) => chunk.type === 'chunk' && ssrScriptEntryFile(chunk.facadeModuleId ?? '') !== undefined,
+		);
+		expect(ssrEntries).toHaveLength(1);
+		const [entry] = ssrEntries;
+		expect(entry?.type === 'chunk' && ssrScriptEntryFile(entry.facadeModuleId ?? '')).toBe(elements);
+		expect(entry?.type === 'chunk' && entry.code).toContain('@acme/ui/elements');
+		expect(output.some((chunk) => chunk.type === 'chunk' && chunk.code.includes('const elements = 1'))).toBe(false);
+	});
+
+	it('fails the build for an ssr: true specifier no package provides, naming it and the declaring file', async () => {
+		const { page } = appWithPackage("[{ src: '@acme/ui/missing', ssr: true }]");
+
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			plugins: [createSsrScriptEntriesPlugin(root)],
+		});
+
+		await expect(bundle.generate({ format: 'esm' })).rejects.toThrow(/components\/card\.ts.*@acme\/ui\/missing/s);
+		await bundle.close();
+	});
+
+	it('leaves a package specifier without ssr: true alone', async () => {
+		const { page } = appWithPackage("['@acme/ui/missing']");
+		const reported: string[] = [];
+
+		const bundle = await rolldown({
+			input: { card: page },
+			cwd: root,
+			plugins: [createSsrScriptEntriesPlugin(root, (script) => reported.push(script))],
+		});
+		await bundle.generate({ format: 'esm' });
+		await bundle.close();
+
+		expect(reported).toEqual([]);
 	});
 });

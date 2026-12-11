@@ -68,6 +68,18 @@ scripts: [{
 
 For Lit and Ecopages JSX (Radiant hosts), `ssr: true` imports the script on the server before rendering so `customElements.define` runs without a separate value import in the component file. Only those integrations run SSR preload today; other renderers ignore `ssr: true` until they adopt the same preloader. `lazy` controls browser delivery only; it does not suppress server import. Lazy entries with `ssr: true` do not emit a duplicate eager browser script—browser delivery follows `lazy`, or loads eagerly when `lazy` is omitted. String-form `scripts: ['./file.ts']` stays browser-only unless you opt in with `{ src, ssr: true }`.
 
+A script `src` that starts with `./` or `../` is a file relative to the declaring file. Anything else is a package specifier, resolved like an import from that file through the package's `exports`, so an app loads a package's browser entry without a file of its own that only imports it:
+
+```tsx
+scripts: [
+	{ src: '@ecopages/docs-kit/elements', ssr: true },
+	'@ecopages/docs-kit/client',
+	{ src: '@acme/ui/menu', lazy: { 'on:idle': true } },
+]
+```
+
+A specifier takes the same options as a path: `ssr: true`, `lazy` and `attributes`. One no installed package provides fails `ecopages build`, and shows in `ecopages dev` until fixed, naming the specifier and the declaring file. A script file beside the declaring file must start with `./`: `'x.script.ts'` is the package `x.script.ts`. Stylesheets in `dependencies.stylesheets` stay paths.
+
 Named barrel re-exports (`export { Counter } from './counter'`) are followed for the imported binding only. Discovery does not follow `export * from './components'`, dynamic imports, namespace imports (`import * as`), package Components, or custom import attributes. A side-effect import of a package stylesheet (`import 'some-lib/style.css'`) is discovered like local CSS: Ecopages links it once, emits the files its relative `url()` references, and does not run your CSS Processor on it. `export *` would pull an entire kit into the page asset graph; keep that explicit with `dependencies.components`. Plain function modules are walked as well: their side-effect CSS reaches the nearest declaration importing them, the Eco Components they import become Components of that declaration, and the walk stops at Eco modules, packages and `.server` modules. A plain module's side-effect CSS import inside the app that no declaration reaches fails the build with the file and the import named. A CSS Module import (`import styles from './card.module.css'`) is delivered like side-effect CSS and keeps its binding; it fails the build when no stylesheet Processor scopes CSS Modules. A plain component rendered by another Integration fails the build when the two Integrations compile JSX with different runtimes (a plain React component in a Kita or Ecopages JSX Page); Lit pages and MDX are not checked; wrap it in `eco.component()` to hand it over as a Foreign Child. Ordinary utility imports do not become browser script entries. Missing supported imports report the owner file and import specifier.
 
 ## Component Patterns

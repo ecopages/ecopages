@@ -222,6 +222,12 @@ export type EcoComponentStylesheetEntry = {
  * before first paint, such as applying a stored theme, and keep every other script a file named by `src`.
  * It runs again only when a navigation brings a head that does not already hold the same script, so it must be
  * idempotent.
+ *
+ * `src` is a path relative to the declaring file (`./x.script.ts`, `../x.script.ts`), or a package specifier such as
+ * `@acme/ui/elements`, resolved from the declaring file's folder like an import there, through the package `exports`.
+ * Anything that does not start with `./`, `../` or `/` is a package specifier, so `'x.script.ts'` names the package
+ * `x.script.ts`, not a sibling file. A specifier no installed package provides fails the build, naming it and the
+ * declaring file.
  */
 export type EcoComponentScriptEntry =
 	| {

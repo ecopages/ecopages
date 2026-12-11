@@ -1,25 +1,16 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { Head } from '@/includes/head';
+import { DocsHtml, docsColorSchemeBootScript } from '@ecopages/docs-kit/layouts';
+import { docs } from '@/docs.config';
+import '../styles/tailwind.css';
 
-const themeScript = `(function(){const s=localStorage.getItem('theme');const p=s==='light'||s==='dark'||s==='system'?s:'system';const t=p==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.toggle('dark',t==='dark');document.documentElement.classList.toggle('light',t!=='dark');})();`;
-
-const HtmlTemplate = eco.html<JsxRenderable>({
+export default eco.html<JsxRenderable>({
 	dependencies: {
 		scripts: [
-			{
-				content: themeScript,
-			},
+			{ content: docsColorSchemeBootScript(docs) },
+			{ src: '@ecopages/docs-kit/elements', ssr: true },
+			'@ecopages/docs-kit/client',
 		],
 	},
-	render: ({ children, metadata, headContent, language = 'en' }) => {
-		return (
-			<html lang={language}>
-				<Head metadata={metadata}>{headContent}</Head>
-				{children as 'safe'}
-			</html>
-		);
-	},
+	render: (props) => <DocsHtml docs={docs} {...props} />,
 });
-
-export default HtmlTemplate;

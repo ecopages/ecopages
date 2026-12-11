@@ -2458,12 +2458,6 @@ importers:
       mdast-util-to-string:
         specifier: ^4.0.0
         version: 4.0.0
-      pele:
-        specifier: 1.13.0
-        version: 1.13.0
-      remark-gfm:
-        specifier: ^4.0.1
-        version: 4.0.1(supports-color@7.2.0)
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3

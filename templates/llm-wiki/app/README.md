@@ -1,6 +1,6 @@
 # LLM Wiki site (`app/`)
 
-Self-contained Ecopages app that renders the parent [`../wiki`](../wiki) vault as browsable docs at `/wiki`. Run package commands from this directory; the CLI manifest marks it as the runnable package directory.
+Self-contained Ecopages app that renders the parent [`../wiki`](../wiki) vault as browsable docs at `/wiki`, built on [`@ecopages/docs-kit`](https://ecopages.app/docs/ecosystem/docs-kit). Run package commands from this directory; the CLI manifest marks it as the runnable package directory.
 
 Framework skill packs live in the vault root at [`../.agents`](../.agents). See [`../AGENTS.md`](../AGENTS.md).
 
@@ -9,22 +9,37 @@ Framework skill packs live in the vault root at [`../.agents`](../.agents). See 
 - Source of truth: `../wiki/`. The default auto mode accepts either category
   directories (`wiki/<category>/<page>.md`) or flat files with `category` in
   frontmatter; mixed layouts fail fast.
-- Generated: `src/content/wiki` and `src/public/wiki` are written from the vault on every `pnpm dev` / `pnpm build`. Ingest replaces a file that already exists and does not delete directories. A page you remove from the vault stays in the generated folders until you delete that file.
+- Generated: `src/content/wiki` is written from the vault on every `pnpm dev` / `pnpm build`. Ingest replaces a file that already exists and does not delete directories. A page you remove from the vault stays in the generated folders until you delete that file.
 - Ingest: `src/lib/wiki/ingest.ts` validates frontmatter, normalizes both layouts to
   category/page slugs, and regenerates `../index.md`. Link rewrite lives in `src/lib/wiki/links.ts`.
-- Diagrams: `src/lib/remark-mermaid.ts` renders `mermaid` code blocks to inline SVG while the page compiles, so no diagram JavaScript reaches the browser. An invalid diagram fails `dev` and `build` with the file and line:column. Diagram colours follow the light and dark theme through `--pele-*` variables, with no re-render.
+- Diagrams: the docs kit's `mermaid` feature renders `mermaid` code blocks to inline SVG with Pele while the page compiles, so no diagram JavaScript reaches the browser. An invalid diagram fails `dev` and `build` with the file and line:column. Diagram colours follow the light and dark theme, with no re-render.
 - Nav / sort: the root `../wiki/sortspec.md` orders categories; each category's `sortspec.md` orders pages. Ingest writes the result to `src/content/wiki-sort-order.json` only when the order changed, so an unchanged vault does not restart `ecopages dev`.
+
+## Site shell (`@ecopages/docs-kit`)
+
+`src/docs.config.ts` describes the site once with `defineDocs()`: its title, logo and icons, the wiki collection, the sidebar sections (the categories, in sortspec order) and the kit features. `eco.config.ts` passes it to `withDocs()`, which adds the Ecopages JSX Integration with the kit's MDX preset, the content processor and the sitemap, and registers the ingest processor first so the collection is filled before the content processor scans it.
+
+| File                                  | Role                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `src/includes/html.tsx`               | The kit's `DocsHtml`: head, SEO, JSON-LD, the Markdown alternate link and the colour-scheme boot |
+| `src/content-nav.ts`                  | The wiki sidebar (`buildDocsNav()`), page URLs under `/wiki` and the breadcrumb trail            |
+| `src/layouts/wiki-layout.ts`          | The kit's `docsLayout()` with the wiki sidebar: header, search, theme toggle, Copy for LLM, TOC  |
+| `src/pages/wiki/[...slug]/index.tsx`  | Every wiki page, with its cited sources                                                          |
+| `src/pages/wiki/[...slug].md.file.ts` | Each page's Markdown twin, `/wiki/<category>/<page>.md`                                          |
+| `src/pages/404.tsx`, `500.tsx`        | The kit's `docsErrorPage()` in the wiki layout                                                   |
+| `src/pages/404.md.file.ts`            | `/404.md`, the not-found page for agents                                                         |
+| `src/pages/search-index.json.file.ts` | The browser search index                                                                         |
+
+Wiki pages live under `/wiki`, not the kit's `/docs`, so the wiki keeps its own catch-all route, Markdown twin route and search index, and `llms.txt` is off; `../index.md` is the catalog agents read.
 
 ## Systems (`src/lib`)
 
-| System             | Role                                                                                                                            |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| **obsidian**       | Build-plugin watch/rebuild, and `pnpm sync:obsidian` which asks before copying into the vault                                   |
-| **wiki**           | Vault load, ingest, catalog, graph lint, link rewrite, catch-all slugs ([README](./src/lib/wiki/README.md))                     |
-| **md-response**    | Markdown negotiation (`Accept`, `.md` suffix, `/api/wiki/[...slug]`)                                                            |
-| **search**         | Wiki pages as Search records for the docs kit's MiniSearch index, `/api/search` for agents; `search-index.json` for the palette |
-| **remark-mermaid** | Build-time ` ```mermaid ` blocks to inline SVG with Pele; colours from `--pele-*` in `src/styles/components/diagram.css`        |
-| **cx**             | `cx(...classes)` — join class names, skip falsy values                                                                          |
+| System          | Role                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **obsidian**    | Build-plugin watch/rebuild, and `pnpm sync:obsidian` which asks before copying into the vault                                   |
+| **wiki**        | Vault load, ingest, catalog, graph lint, link rewrite, catch-all slugs ([README](./src/lib/wiki/README.md))                     |
+| **md-response** | The `/api/wiki/[...slug]` Markdown route                                                                                        |
+| **search**      | Wiki pages as Search records for the docs kit's MiniSearch index, `/api/search` for agents; `search-index.json` for the palette |
 
 ## Commands
 
@@ -46,16 +61,13 @@ pnpm typecheck
 ```bash
 curl -sH 'Accept: text/markdown' http://localhost:3333/wiki/app/demo
 curl -s http://localhost:3333/wiki/app/demo.md
-curl -s 'http://localhost:3333/wiki/app/demo?format=md'
 curl -s http://localhost:3333/api/wiki/app/demo
 curl -s 'http://localhost:3333/api/search?q=demo'
 ```
 
-HTML pages advertise `<link rel="alternate" type="text/markdown">`. `/api/search`, `/api/wiki/...`, and Accept negotiation require `dev` or `start`; static `preview` serves the generated `.md` files and `search-index.json` only.
+HTML pages advertise `<link rel="alternate" type="text/markdown">`. Core answers a page URL with its `.md` twin when the request prefers `text/markdown`, with `Vary: Accept`, and a missing path with `/404.md`. `/api/search`, `/api/wiki/...`, and Accept negotiation require `dev` or `start`; static `preview` serves the `.md` twins and `search-index.json` only.
 
-## Layout data
-
-The wiki Page uses the existing `layout.props` factory to resolve DocsLayout data from route params. Its `props` hook and layout factory share the same entry lookup. Core and integrations retain their existing explicit layout-props contract.
+## Notes
 
 Catalog generation preserves pages with duplicate titles. Wiki graph lint resolves inline and reference links while ignoring code examples and images. The Obsidian mirror uses explicit TypeScript import extensions so Node can run it directly.
 

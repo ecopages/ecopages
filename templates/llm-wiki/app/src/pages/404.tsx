@@ -1,31 +1,6 @@
 import { eco } from '@ecopages/core';
-import { RuiButton } from '@ecopages/radiant-ui/button';
-import type { ErrorPageTemplateProps } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
-import { DocsLayout } from '@/layouts/docs-layout';
-import './404.css';
+import { docsErrorPage } from '@ecopages/docs-kit/page';
+import { docs } from '@/docs.config';
+import { WikiLayout } from '@/layouts/wiki-layout';
 
-export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
-	layout: DocsLayout,
-
-	render: () => {
-		return (
-			<div class="error404">
-				<div class="error404__content">
-					<div class="error404__code" aria-hidden="true">
-						404
-					</div>
-					<h1 class="error404__title">Page Not Found</h1>
-					<p class="error404__message">
-						We couldn't find the page you're looking for. It might have been moved or deleted.
-					</p>
-					<div class="error404__actions">
-						<RuiButton href="/" variant="outline">
-							Return Home
-						</RuiButton>
-					</div>
-				</div>
-			</div>
-		);
-	},
-});
+export default eco.page(docsErrorPage(docs, undefined, { layout: { component: WikiLayout } }));

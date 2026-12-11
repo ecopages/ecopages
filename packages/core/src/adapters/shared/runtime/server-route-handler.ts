@@ -9,7 +9,11 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
-import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
+import { withVaryAccept } from '../http/markdown-negotiation.ts';
+import { prefersMarkdown } from '../http/prefers-markdown.ts';
+
+/** The Site Path of the not-found page's Markdown twin. */
+const NOT_FOUND_TWIN_PATH = '/404.md';
 
 /**
  * Configuration parameters for ServerRouteHandler.
@@ -105,21 +109,55 @@ export class ServerRouteHandler {
 				return await this.endpointRouteHandler.handleMatch(fsMatch, request, requestContext);
 			}
 			if (fsMatch && fsMatch.templateRoute.role === 'file') {
-				return await this.answerGeneratedFile(fsMatch, () =>
-					this.generatedFileRouteHandler.handleMatch(fsMatch, request, requestPath),
+				return await this.negotiateNotFound(
+					request,
+					await this.answerGeneratedFile(fsMatch, () =>
+						this.generatedFileRouteHandler.handleMatch(fsMatch, request, requestPath),
+					),
 				);
 			}
 
 			const refusal = this.refuseCrossSite(request);
 			if (refusal) return refusal;
-			if (!fsMatch) return await this.handleNoMatch(request, requestPath);
-			return await this.handleFilesystemMatch(fsMatch, request, requestContext);
+			if (!fsMatch) return await this.negotiateNotFound(request, await this.handleNoMatch(request, requestPath));
+			return await this.negotiateNotFound(
+				request,
+				await this.handleFilesystemMatch(fsMatch, request, requestContext),
+			);
 		} catch (error) {
 			if (error instanceof HttpError) {
 				return error.toResponse();
 			}
 			throw error;
 		}
+	}
+
+	/**
+	 * Answers a not-found response with the not-found page's Markdown twin, `/404.md`, when the request prefers
+	 * Markdown and a Generated File writes that file.
+	 *
+	 * @remarks
+	 * The twin keeps the 404 status, so an agent learns the page is missing and reads where to go next. Every
+	 * not-found response of an app with the twin carries `Vary: Accept`. An endpoint's own 404 is its answer and is
+	 * never replaced. The twin drops its `ETag` and `Cache-Control`, which describe the file and not the 404.
+	 */
+	private async negotiateNotFound(request: Request, response: Response): Promise<Response> {
+		if (response.status !== 404) return response;
+		const path = createRequestPath(NOT_FOUND_TWIN_PATH);
+		const url = new URL(request.url);
+		url.pathname = joinBasePath(this.router.appConfig.basePath, path.pathname);
+		const match = this.router.matchPath(path, url.searchParams);
+		if (match?.templateRoute.role !== 'file') return response;
+		if (!prefersMarkdown(request.headers.get('Accept'))) return withVaryAccept(response);
+		const twinRequest = new Request(url, { method: request.method, headers: { Accept: 'text/markdown' } });
+		const twin = await this.answerGeneratedFile(match, () =>
+			this.generatedFileRouteHandler.answerFile(match, twinRequest, path),
+		);
+		if (twin?.status !== 200) return withVaryAccept(response);
+		const headers = new Headers(twin.headers);
+		headers.delete('ETag');
+		headers.set('Cache-Control', 'no-cache');
+		return withVaryAccept(new Response(twin.body, { status: 404, headers }));
 	}
 
 	/**

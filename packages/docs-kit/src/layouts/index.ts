@@ -1,5 +1,11 @@
 export { BaseLayout, type BaseLayoutProps, type DocsShellSlots } from './base-layout.tsx';
-export { DocsLayout, DocsSidebarTriggers, type DocsLayoutProps } from './docs-layout.tsx';
+export {
+	DocsLayout,
+	DocsSidebarTriggers,
+	docsTocHeadingSelector,
+	type DocsLayoutProps,
+	type DocsTocOptions,
+} from './docs-layout.tsx';
 export { DocsBody, type DocsBodyProps } from './docs-body.tsx';
 export { SiteActions, SiteHeader, type SiteActionsProps, type SiteHeaderProps } from './site-header.tsx';
 export { DocsBadge, type DocsBadgeProps } from './docs-badge.tsx';

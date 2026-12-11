@@ -25,6 +25,26 @@ import { SiteActions, SiteHeader } from './site-header.tsx';
 
 const ECO_NAVIGATION_EVENTS = 'eco:page-load,eco:after-swap';
 
+/** Which headings of the article the table of contents lists. */
+export type DocsTocOptions = {
+	/** The headings listed, as a selector: `h2,h3` by default. */
+	headings?: string;
+	/**
+	 * Headings left out, and the headings inside them, as a selector: `[data-toc-exclude]` by default, so a demo that
+	 * renders headings of its own is wrapped in an element with `data-toc-exclude`.
+	 */
+	exclude?: string;
+};
+
+/**
+ * The selector the table of contents finds its headings with: `toc.headings`, less those that match `toc.exclude`
+ * or sit inside an element that does.
+ */
+export function docsTocHeadingSelector(toc: DocsTocOptions = {}): string {
+	const { headings = 'h2,h3', exclude = '[data-toc-exclude]' } = toc;
+	return `:is(${headings}):not(${exclude}, ${exclude} *)`;
+}
+
 export type DocsLayoutProps = DocsShellSlots & {
 	docs: Docs;
 	/** The sidebar, which also orders the crumbs and the previous and next links. */
@@ -53,6 +73,8 @@ export type DocsLayoutProps = DocsShellSlots & {
 	pageActions?: JsxRenderable;
 	/** Between the article and the previous and next links. */
 	afterArticle?: JsxRenderable;
+	/** Which headings the table of contents lists. */
+	toc?: DocsTocOptions;
 	children: JsxRenderable;
 };
 
@@ -136,6 +158,7 @@ export function DocsLayout({
 	sidebarFooter,
 	pageActions,
 	afterArticle,
+	toc,
 	children,
 }: DocsLayoutProps): JsxRenderable {
 	const badge = nav.sections.flatMap((section) => section.items).find((item) => item.href === currentPath)?.badge;
@@ -201,7 +224,7 @@ export function DocsLayout({
 				<RuiToc
 					class="docs-layout__toc"
 					target=".docs-layout__content"
-					headingSelector="h2,h3"
+					headingSelector={docsTocHeadingSelector(toc)}
 					label="On this page"
 					scrollOffset={120}
 					navigationEvents={ECO_NAVIGATION_EVENTS}

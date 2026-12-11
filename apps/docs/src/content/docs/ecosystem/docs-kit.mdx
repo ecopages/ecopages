@@ -173,7 +173,15 @@ export default eco.page<{}, JsxRenderable>({
 });
 ```
 
-`docsLayout(docs, { nav, sidebarId, home, crumbs, searchIndex, slots })` is the docs layout, which `docsPage()` builds for you: header, sidebar, breadcrumb with Copy for LLM, article, previous and next links, table of contents. `home` is a crumb every trail starts with, such as `{ label: 'Home', href: '/' }`, and `crumbs(currentPath)` replaces the trail. A second collection with its own sidebar builds its own: its `nav` from `buildDocsNav(entries, { sections, sectionOf, href })`, a different `sidebarId`, its own `crumbs` when its pages have no sections, and its own `searchIndex` when it has a [search index](#search) of its own.
+`docsLayout(docs, { nav, sidebarId, home, crumbs, searchIndex, toc, slots })` is the docs layout, which `docsPage()` builds for you: header, sidebar, breadcrumb with Copy for LLM, article, previous and next links, table of contents. `home` is a crumb every trail starts with, such as `{ label: 'Home', href: '/' }`, and `crumbs(currentPath)` replaces the trail. A second collection with its own sidebar builds its own: its `nav` from `buildDocsNav(entries, { sections, sectionOf, href })`, a different `sidebarId`, its own `crumbs` when its pages have no sections, and its own `searchIndex` when it has a [search index](#search) of its own.
+
+The table of contents lists the article's `h2` and `h3` headings. `toc: { headings, exclude }` changes which: `headings` is the selector of the headings listed, and `exclude` (`[data-toc-exclude]` by default) leaves out a heading that matches it or sits inside an element that does. A live demo that renders headings of its own, such as a form, goes inside an element with `data-toc-exclude`, so its headings stay out of the list:
+
+```mdx
+<div data-toc-exclude>
+	<FormDemo />
+</div>
+```
 
 Both factories take `slots`, functions that return JSX: `header` replaces the header, `logo` the brand, `afterBrand` follows the brand, such as a version badge, `search` replaces the search palette, and `banner` is a strip above the header. The docs layout also takes `sidebarFooter` and `afterArticle`.
 

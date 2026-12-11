@@ -108,7 +108,7 @@ describe('page badges', () => {
 		],
 	};
 
-	it('shows the kit flask in the sidebar and breadcrumb, named by its label, and the label above the article', async () => {
+	it('shows the kit flask in the sidebar, named by its label, and the label above the article, not in the breadcrumb', async () => {
 		const html = await renderToString(
 			DocsLayout({ docs, nav: badgedNav, currentPath: '/docs/guides/intro', children: 'Body' }),
 		);
@@ -116,7 +116,9 @@ describe('page badges', () => {
 		const header = html.slice(html.indexOf('docs-layout__badges'), html.indexOf('docs-layout__article'));
 
 		expect(sidebar).toMatch(/data-badge="experimental"[^>]*aria-label="Experimental"[^>]*>\s*<svg/u);
-		expect(breadcrumb(html)).toContain('data-badge="experimental"');
+		expect(html.slice(html.indexOf('docs-breadcrumb'), html.indexOf('</rui-breadcrumb>'))).not.toContain(
+			'data-badge',
+		);
 		expect(header).toContain('<span class="docs-badge__label">Experimental</span>');
 		expect(sidebar).toContain('<span class="docs-badge__label">Deprecated</span>');
 	});

@@ -50,7 +50,7 @@ export type DocsBadgeProps = {
 	badge: string | undefined;
 	/**
 	 * Shows only the icon, with the label as its accessible name and tooltip, when the badge has one, as the sidebar
-	 * and the breadcrumb do.
+	 * does.
 	 */
 	compact?: boolean;
 };
@@ -59,7 +59,7 @@ export type DocsBadgeProps = {
  * A page's badge, from frontmatter `badge` and the site's `docs.badges`.
  *
  * @remarks
- * The kit renders it beside a page's sidebar link and its breadcrumb, compact, and above its article, with its label.
+ * The kit renders it beside a page's sidebar link, compact, and above its article, with its label.
  */
 export function DocsBadge({ docs, badge, compact = false }: DocsBadgeProps): JsxRenderable {
 	if (badge === undefined || !Object.hasOwn(docs.badges, badge)) return null;

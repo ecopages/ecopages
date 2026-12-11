@@ -31,7 +31,7 @@ export const docs = defineDocs({
 });
 ```
 
-The collection defaults to `docs` in `content/docs`, with the kit's frontmatter (`title`, and the optional `description`, `order`, `llms`, `search` and `badge`); a `collection.schema` adds fields of your own. `badge: experimental` shows a page badge in the sidebar, the breadcrumb, above the article, in search results and in `llms.txt`; `badges` adds badges to the kit's `experimental` and `deprecated`, replaces them or removes them. The Markdown twin, `llms.txt`, search and heading anchors are on unless set to `false`; Mermaid is off unless `true`.
+The collection defaults to `docs` in `content/docs`, with the kit's frontmatter (`title`, and the optional `description`, `order`, `llms`, `search` and `badge`); a `collection.schema` adds fields of your own. `badge: experimental` shows a page badge in the sidebar, above the article, in search results and in `llms.txt`; `badges` adds badges to the kit's `experimental` and `deprecated`, replaces them or removes them. The Markdown twin, `llms.txt`, search and heading anchors are on unless set to `false`; Mermaid is off unless `true`.
 
 Wrap the app config in `withDocs()`, from the build-only `@ecopages/docs-kit/app`. It registers the Ecopages JSX Integration with the kit's MDX preset and the content processor, turns on the sitemap and takes `defaultMetadata` from `site`:
 

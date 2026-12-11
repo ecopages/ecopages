@@ -55,7 +55,7 @@ describe('section landing pages', () => {
 		]);
 		expect(buildDocsCrumbs(landingNav, '/docs/guides')).toEqual([
 			{ label: 'Docs', href: '/docs/start/a' },
-			{ label: 'Guides overview', href: '/docs/guides', badge: 'experimental' },
+			{ label: 'Guides overview', href: '/docs/guides' },
 		]);
 	});
 
@@ -74,7 +74,7 @@ describe('section landing pages', () => {
 });
 
 describe('buildDocsNav', () => {
-	it("carries each entry's badge to its item, and the page's badge to its crumb", () => {
+	it("carries each entry's badge to its item", () => {
 		const built = buildDocsNav(
 			[
 				{ slug: 'guides/a', segments: ['guides', 'a'], title: 'A', badge: 'experimental' },
@@ -87,11 +87,6 @@ describe('buildDocsNav', () => {
 			{ title: 'A', href: '/docs/guides/a', badge: 'experimental' },
 			{ title: 'B', href: '/docs/guides/b' },
 		]);
-		expect(buildDocsCrumbs(built, '/docs/guides/a').at(-1)).toEqual({
-			label: 'A',
-			href: '/docs/guides/a',
-			badge: 'experimental',
-		});
 	});
 
 	it('groups by the section an entry names, in declared order, with each section icon and the hrefs given', () => {

@@ -119,8 +119,6 @@ export function buildDocsNav<TEntry extends DocsNavEntry>(
 export type DocsCrumb = {
 	label: string;
 	href: string;
-	/** The key of the page's badge in `docs.badges`, on the crumb of a page that has one. */
-	badge?: string;
 };
 
 /**
@@ -138,11 +136,7 @@ export function buildDocsCrumbs(
 	currentPath: string | undefined,
 	options: { home?: DocsCrumb } = {},
 ): DocsCrumb[] {
-	const crumbOf = (item: DocsNavItem): DocsCrumb => ({
-		label: item.title,
-		href: item.href,
-		...(item.badge === undefined ? {} : { badge: item.badge }),
-	});
+	const crumbOf = (item: DocsNavItem): DocsCrumb => ({ label: item.title, href: item.href });
 	for (const section of nav.sections) {
 		const trail = [...(options.home ? [options.home] : []), { label: 'Docs', href: flattenDocsNav(nav)[0]!.href }];
 		if (section.landing && section.landing.href === currentPath) return [...trail, crumbOf(section.landing)];

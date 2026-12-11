@@ -166,10 +166,6 @@
 	gap: 0.25rem;
 }
 
-.docs-breadcrumb .docs-badge {
-	margin-left: 0.5rem;
-}
-
 .docs-layout__badges {
 	display: flex;
 	flex-wrap: wrap;

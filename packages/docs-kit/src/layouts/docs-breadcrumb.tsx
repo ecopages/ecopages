@@ -9,7 +9,6 @@ import {
 } from '@ecopages/radiant-ui/breadcrumb';
 import type { DocsCrumb } from '@ecopages/docs-kit/components';
 import type { Docs } from '@ecopages/docs-kit/config';
-import { DocsBadge } from './docs-badge.tsx';
 
 export type DocsBreadcrumbProps = {
 	docs: Docs;
@@ -37,10 +36,7 @@ export function DocsBreadcrumb({ docs, crumbs }: DocsBreadcrumbProps): JsxRender
 										{crumb.label}
 									</RuiBreadcrumbLink>
 								) : (
-									<>
-										<RuiBreadcrumbPage>{crumb.label}</RuiBreadcrumbPage>
-										<DocsBadge docs={docs} badge={crumb.badge} compact />
-									</>
+									<RuiBreadcrumbPage>{crumb.label}</RuiBreadcrumbPage>
 								)}
 							</RuiBreadcrumbItem>
 						</>

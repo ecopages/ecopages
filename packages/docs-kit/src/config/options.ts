@@ -37,8 +37,8 @@ export type DocsSection = {
 export type DocsBadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
 /**
- * A badge a page shows by setting frontmatter `badge: <key>`: beside its sidebar link and its breadcrumb, above its
- * article, in its search results and in its `llms.txt` link.
+ * A badge a page shows by setting frontmatter `badge: <key>`: beside its sidebar link, above its article, in its
+ * search results and in its `llms.txt` link.
  *
  * @remarks
  * `label` is the badge's text, and its accessible name where the badge shows only its icon. A badge without `icon`

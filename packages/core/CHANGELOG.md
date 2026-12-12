@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.12.0
+
+### Minor Changes
+
+- [#1413](https://github.com/ecopages/ecopages/pull/1413) [`7e99314`](https://github.com/ecopages/ecopages/commit/7e99314726ceef0f5f8441b88f9013e6cae670a4) Thanks [@andeeplus](https://github.com/andeeplus)! - Add the `basePath` config option for a site served under a path, such as `https://user.github.io/repo/`, and the `withBasePath()` and `toAbsoluteUrl()` helpers that build its URLs, exported from `@ecopages/core` and, with `isWithinBasePath()`, from `@ecopages/core/client`. The build records `basePath` for `ecopages start`, and no environment variable overrides it. A `basePath` cannot start with `/assets` or `/_hmr`, where the dev server answers its own endpoints.
+
+    The effective `baseUrl`, including one from `ECOPAGES_BASE_URL`, must now be an `http(s)` origin: a value with another scheme or none, such as `'/'` or `'example.com'`, or with credentials, a path, a query or a hash, fails config loading. Drop a `'/'` fallback such as `baseUrl: process.env.ECOPAGES_BASE_URL ?? '/'`, which the default `http://localhost:3000` replaces. A `baseUrl` such as `https://example.com/docs` used to put `/docs` in sitemap locations; set `baseUrl: 'https://example.com'` and `basePath: '/docs'` instead.
+
+- [#1415](https://github.com/ecopages/ecopages/pull/1415) [`e530bb8`](https://github.com/ecopages/ecopages/commit/e530bb87e2b9c0e341c71c0b34451b14971ee80e) Thanks [@andeeplus](https://github.com/andeeplus)! - Keep client navigation inside the app's `basePath`. The link and GET form policies decline a URL outside it with the new reason `'outside-base-path'`, and `fetchNavigationPage()` returns `null` for a page that redirects outside it. Browser-router's `navigate()` and react-router's navigation load such a URL as a full document instead of swapping it in, since another app on the origin may own it, and browser-router's prefetch skips it.
+
+- [#1414](https://github.com/ecopages/ecopages/pull/1414) [`9151f61`](https://github.com/ecopages/ecopages/commit/9151f61da8acefd709055da0d3588f0d310ef33c) Thanks [@andeeplus](https://github.com/andeeplus)! - Serve and emit a site under its `basePath`. Every URL core emits (asset, script and stylesheet URLs, root-relative `url()` in inline CSS, sitemap locations and `robots.txt` rules) carries the Base Path, and `ecopages dev`, `start` and `preview` serve the app under it: `/sub` redirects to `/sub/` with 308, and a path outside the prefix answers a plain 404. Routes, `headers` sources, WebSocket routes and `sitemap.exclude` match the Site Path, the path below the Base Path, while handlers, middleware and `app.onError` see the public URL. `dist/client` keeps the export without the prefix, for a host that maps it to the folder. The dev-internal endpoints `/assets/__eco_dev__`, `/assets/vendors` and `/_hmr` stay at the origin root.
+
+- [#1437](https://github.com/ecopages/ecopages/pull/1437) [`80a3792`](https://github.com/ecopages/ecopages/commit/80a37921691f70cfee4f1600b66e662f47d3c5be) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `getBaseUrl()`, exported from `@ecopages/core` and `@ecopages/core/client`: the app's effective `baseUrl` on the server, after `ECOPAGES_BASE_URL` and the origin `ecopages dev` binds, and `location.origin` in the browser. `toAbsoluteUrl(path)` now builds on it, so a Page no longer passes `appConfig.baseUrl`; a second argument still names another origin. On the server, `getBaseUrl()` throws when it is called before `createApp()` finalized the config, such as at the top level of a module.
+
+- [#1448](https://github.com/ecopages/ecopages/pull/1448) [`801a6ee`](https://github.com/ecopages/ecopages/commit/801a6eeec61c2030cfc61467b9c6ed06b023bf81) Thanks [@andeeplus](https://github.com/andeeplus)! - A `GET` or `HEAD` that prefers `text/markdown` and would get the not-found page gets `/404.md` instead, still with status 404, when a Generated File writes it; every not-found response of such an app carries `Vary: Accept`, and an endpoint's own 404, a Page's Markdown twin endpoint included, is never replaced. The route scan now enters `src/pages/.well-known/`, so a Generated File or an endpoint can answer a Well-Known URI such as `/.well-known/agent-skills/index.json`.
+
+- [#1419](https://github.com/ecopages/ecopages/pull/1419) [`7069844`](https://github.com/ecopages/ecopages/commit/7069844ece2696cc851d6bc72724251e11154ab9) Thanks [@andeeplus](https://github.com/andeeplus)! - `appConfig.processors` is now part of the public `EcoPagesAppConfig` type, as a read-only map of `RegisteredProcessor` by name, so build-time code such as a Generated File can find a registered Processor without a cast. It is empty at a production start.
+
+- [#1439](https://github.com/ecopages/ecopages/pull/1439) [`7589e6b`](https://github.com/ecopages/ecopages/commit/7589e6b3ca746bc35cb41935f2245f2b3a84f491) Thanks [@andeeplus](https://github.com/andeeplus)! - `dependencies.scripts` accepts a package specifier as `src`: `{ src: '@acme/ui/elements', ssr: true }`, `'@acme/ui/client'` or a lazy entry. A `src` that does not start with `./`, `../` or `/` names a package, resolved from the declaring file as an import there is, through the package `exports`, so an app no longer needs a one-line script file that only imports a package entry. `ssr: true` and `lazy` work as for a path. A specifier no installed package provides fails `ecopages build` and shows in `ecopages dev` until fixed, naming the specifier and the declaring file.
+
+    A script file beside its declaration must now start with `./`: `'x.script.ts'` is the package `x.script.ts`, not a sibling file.
+
+- [#1449](https://github.com/ecopages/ecopages/pull/1449) [`4ec0ffd`](https://github.com/ecopages/ecopages/commit/4ec0ffd1e3c75e87cd117cba9bb786f3aebfa841) Thanks [@andeeplus](https://github.com/andeeplus)! - `appConfig.sitemapPath` is the Site Path of the sitemap the build writes, such as `/sitemap.xml`, with each segment of `sitemap.fileName` percent-encoded, or `null` when it writes none. `eco.serve.mjs` records it, so a Page rendered at request time under `ecopages start`, which has no `sitemap` config, can still link the sitemap.
+
+- [#1412](https://github.com/ecopages/ecopages/pull/1412) [`4735982`](https://github.com/ecopages/ecopages/commit/4735982a288c241712431b6138ccbcb2710df423) Thanks [@andeeplus](https://github.com/andeeplus)! - Add Generated Files: `src/pages/<name>.<ext>.file.ts` exporting `eco.file({ paths?, content })` writes `<name>.<ext>` at build, and never makes the build bundle a server. Endpoints no longer export `paths`: an endpoint that does fails with a message pointing to `.file.ts`, so move its `GET` body into `content`.
+
+    Also:
+
+    - `build.output: 'static'` fails a build that needs a server, listing the routes that do.
+    - A Dynamic, revalidating or middleware `app.static()` view now makes the build bundle a server, as such a Page does.
+    - The warning about packages outside the app folder now appears only for a `build.standalone: false` server bundle, never for a static-only build, a standalone bundle or `ecopages preview`.
+    - A Markdown twin answers content negotiation only for a path it wrote, so an unlisted Page keeps its HTML.
+    - Static serving decodes a request path one segment at a time, so `/a%2Fb.html` no longer serves `a/b.html`.
+
+### Patch Changes
+
+- [#1419](https://github.com/ecopages/ecopages/pull/1419) [`ad54287`](https://github.com/ecopages/ecopages/commit/ad5428735f5629744252922762c2cedcd501e981) Thanks [@andeeplus](https://github.com/andeeplus)! - A module that only Generated Files import may now import a build-only package, such as an MDX parser: the build runs Generated Files and a production start never loads them. The build-only import guard now walks from the modules a start loads instead of from every module of the server graph.
+
+- [#1451](https://github.com/ecopages/ecopages/pull/1451) [`42a958c`](https://github.com/ecopages/ecopages/commit/42a958c4bcf3612d1b4e71a745ec12cabee48624) Thanks [@andeeplus](https://github.com/andeeplus)! - The build now rejects a build-only package that a View Reference reaches, such as a view outside the Pages directory that `app.ts` passes to `ctx.render()`, as it rejects one a Filesystem Page reaches, naming the view.
+
+- [#1449](https://github.com/ecopages/ecopages/pull/1449) [`1389029`](https://github.com/ecopages/ecopages/commit/13890292fe364bb2f3529fdaa5fa3752ffa9d40f) Thanks [@andeeplus](https://github.com/andeeplus)! - The build fails, naming both files, when a dynamic or catch-all Page's `paths` lists a path another route ranks above it for, such as `/about` listed by `[...slug]/index.tsx` beside `about.tsx`. Before, a static Page rendered that path too and the build wrote whichever finished last to its output; a Dynamic Page (`cache: 'dynamic'`) planned scripts for a path no request would ever bring to it. A `paths` entry with a `.` or `..` segment, or a segment holding a slash or a backslash, which would resolve to another path, fails the build too.
+
+- [#1419](https://github.com/ecopages/ecopages/pull/1419) [`bedd43e`](https://github.com/ecopages/ecopages/commit/bedd43eb5efcd54a26abf6c138a6f0f296286e63) Thanks [@andeeplus](https://github.com/andeeplus)! - When neither `baseUrl` nor `ECOPAGES_BASE_URL` is set, `ecopages dev` now uses the origin it listens on, after any port fallback, instead of `http://localhost:3000`, so absolute URLs a page or Generated File builds in development point at the running server. `ecopages build` and `ecopages start` are unchanged.
+
+- [#1449](https://github.com/ecopages/ecopages/pull/1449) [`4b329c6`](https://github.com/ecopages/ecopages/commit/4b329c664f19ba724d73f50bb45b69cbf851413a) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix `ecopages dev` answering 404 for a browser module whose path holds an underscore-wrapped segment, such as a pnpm store folder `@ecopages+docs-kit@0.12.0_@ecopages+browser-router@0.12.0_<hash>`. Dev transform URLs now percent-encode each path segment and nothing else, so a dynamic route segment `[slug]` appears as `%5Bslug%5D` instead of `_slug_`, and every path decodes back to itself.
+
+- [#1443](https://github.com/ecopages/ecopages/pull/1443) [`c66b786`](https://github.com/ecopages/ecopages/commit/c66b7861634ddbc581491afddf61c0df9a8c7730) Thanks [@andeeplus](https://github.com/andeeplus)! - Keep a module that only `import()` reaches out of its package's `vendor-*` chunk in the production browser build. The package chunk used to hold it, so every page fetched the dependencies it imports before anyone loaded it; it now gets a chunk that loads on demand, and the package chunk keeps the `import()`. A module imported both statically and dynamically stays in the package chunk.
+
+- [#1451](https://github.com/ecopages/ecopages/pull/1451) [`1e4fae0`](https://github.com/ecopages/ecopages/commit/1e4fae0280cb5a991276226d4264ebeb1126afbf) Thanks [@andeeplus](https://github.com/andeeplus)! - A view that `app.ts` renders through `ctx.render()` and that imports a module `app.ts` imports too, such as a registry of views, now receives the real views that module exports. Before, the production build gave it View References, and the view rendered `[object Object]` where it used one.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.12.0
+    - @ecopages/file-system@0.12.0
+
 ## 0.11.3
 
 ### Patch Changes

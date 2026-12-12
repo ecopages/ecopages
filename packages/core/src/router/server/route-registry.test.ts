@@ -558,7 +558,7 @@ describe('RouteRegistry', () => {
 		}
 	});
 
-	test('fails a Page whose paths list a "." or ".." segment that would resolve to another path', async () => {
+	test('fails a Page whose paths list a dot segment or a separator inside a segment, which would resolve to another path', async () => {
 		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
 		onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
 		for (const file of ['about.tsx', '[...slug]/index.tsx']) {
@@ -570,6 +570,9 @@ describe('RouteRegistry', () => {
 			['.', 'about'],
 			['guides', '..', 'about'],
 			['%2E%2E', 'about'],
+			['guides\\..\\about'],
+			['guides%5C..%5Cabout'],
+			['guides%2F..%2Fabout'],
 		]) {
 			const registry = createRegistry({
 				pagesDir,
@@ -585,7 +588,7 @@ describe('RouteRegistry', () => {
 			});
 			await registry.init();
 			await expect(registry.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).rejects.toThrow(
-				`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/${slug.join('/')}", which has a "." or ".." segment.`,
+				`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/${slug.join('/')}", which has a "." or ".." segment or a segment with a slash or a backslash.`,
 			);
 		}
 	});

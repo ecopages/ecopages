@@ -4,6 +4,7 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import { isProductionRuntime } from '../../../env.ts';
 import type { RouteMatch, RouteParams, RouteRegistry, TemplateRoute } from '../../../router/server/route-registry.ts';
 import {
+	areFileSegments,
 	buildSegmentPath,
 	compileSegmentPattern,
 	readLiteralRouteExtension,
@@ -38,18 +39,6 @@ type GeneratedFileRoute = Pick<TemplateRoute, 'pathname' | 'filePath' | 'kind'>;
  * expand a listed path the same way: a catch-all listed as one string such as `'guides/intro'` names two segments.
  */
 type ListedFile = { url: URL; segments: ParsedSegmentPath; params: RouteParams };
-
-/**
- * Whether decoded path segments name a file under the output directory: none holds a slash or a backslash, which an
- * encoded `%2F` or `%5C` would put there, and none is `.` or `..`.
- *
- * @remarks
- * The build writes only such paths, and a request is a listed path only when its segments are such a path, so a
- * catch-all can never receive Params the build did not write the file from.
- */
-function areFileSegments(segments: readonly string[]): boolean {
-	return segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..');
-}
 
 /**
  * The `eco.file()` declaration a Generated File module exports as its default.

@@ -26,6 +26,7 @@ import { DEFAULT_PAGES_DIR } from '../../router/server/pages-dir.ts';
 import { serverGraphBundleDir, type ServerGraph } from '../../deployment/server-graph.ts';
 import { SERVE_CONFIG_FILENAME, type ServeConfig } from '../../deployment/serve-config.ts';
 import type { GlobalScriptResolution } from './app-runtime.ts';
+import { resolveSitemapFile, sitemapSitePath } from '../../utils/sitemap-file.ts';
 
 const finalizedPluginInstances = new WeakSet<object>();
 
@@ -145,7 +146,7 @@ function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConf
 
 /** The Site Path of the file {@link resolveSitemap}'s config writes, or `null` when it is off. */
 function resolveSitemapPath(sitemap: EcoPagesAppConfig['sitemap']): string | null {
-	return sitemap.enabled ? `/${(sitemap.fileName ?? 'sitemap.xml').replace(/^\/+/u, '')}` : null;
+	return sitemap.enabled ? sitemapSitePath(resolveSitemapFile(sitemap)) : null;
 }
 
 function findDuplicate(values: string[]): string | undefined {

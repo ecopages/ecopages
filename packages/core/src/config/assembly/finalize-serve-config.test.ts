@@ -131,6 +131,7 @@ describe('resolveServeConfig', () => {
 		{ sitemap: { enabled: false, fileName: 'map.xml' }, expected: null },
 		{ sitemap: { enabled: true }, expected: '/sitemap.xml' },
 		{ sitemap: { enabled: true, fileName: 'map.xml' }, expected: '/map.xml' },
+		{ sitemap: { enabled: true, fileName: '/maps/map#1.xml' }, expected: '/maps/map%231.xml' },
 	])('derives the sitemap Site Path from $sitemap', ({ sitemap, expected }) => {
 		expect(resolveServeConfig({ rootDir: '/project', sitemap }).sitemapPath).toBe(expected);
 	});

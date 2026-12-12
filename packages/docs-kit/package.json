@@ -120,7 +120,8 @@
 		"./css/shiki.css": "./src/css/shiki.css",
 		"./css/site-footer.css": "./src/css/site-footer.css",
 		"./css/site-header.css": "./src/css/site-header.css",
-		"./css/theme-toggle.css": "./src/css/theme-toggle.css"
+		"./css/theme-toggle.css": "./src/css/theme-toggle.css",
+		"./css/versions.css": "./src/css/versions.css"
 	},
 	"peerDependencies": {
 		"@ecopages/browser-router": "workspace:*",

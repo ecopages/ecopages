@@ -36,6 +36,7 @@ describe('defineDocs', () => {
 			headingAnchors: true,
 			notFoundTwin: true,
 			agentSkills: false,
+			versions: false,
 		});
 		expect(docs.sitemap.extraUrls).toEqual(['/llms.txt']);
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
@@ -45,7 +46,7 @@ describe('defineDocs', () => {
 	it('with every feature off, adds no sitemap URL and gives pages no Markdown twin', () => {
 		const docs = defineDocs({ ...base, features: allOff });
 
-		expect(docs.features).toEqual({ ...allOff, mermaid: false, agentSkills: false });
+		expect(docs.features).toEqual({ ...allOff, mermaid: false, agentSkills: false, versions: false });
 		expect(docs.sitemap.extraUrls).toEqual([]);
 		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBeNull();
@@ -236,6 +237,49 @@ describe('defineDocs', () => {
 		expect(urls.searchIndex()).toBe('/repo/search-index.json');
 	});
 
+	it('resolves the versions feature per minor unless it says per major', () => {
+		expect(defineDocs({ ...base, features: { versions: true } }).features.versions).toEqual({ per: 'minor' });
+		expect(defineDocs({ ...base, features: { versions: { per: 'major' } } }).features.versions).toEqual({
+			per: 'major',
+		});
+	});
+
+	describe('with the versions feature on', () => {
+		const versioned = { ...base, features: { versions: true } } satisfies DefineDocsOptions;
+
+		it('on a snapshot, points the canonical URL and the current link to the page at the site basePath', () => {
+			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo/0.10');
+			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
+			const { urls } = defineDocs(versioned);
+
+			expect(urls.buildVersion()).toEqual({ kind: 'snapshot', id: '0.10', siteBasePath: '/repo' });
+			expect(urls.canonical('/docs/core/routing')).toBe('https://x.test/repo/docs/core/routing');
+			expect(urls.current('/docs/core/routing')).toBe('/repo/docs/core/routing');
+			expect(urls.versionsManifest()).toBe('/repo/versions.json');
+			expect(urls.href('/docs/core/routing')).toBe('/repo/0.10/docs/core/routing');
+			expect(urls.searchIndex()).toBe('/repo/0.10/search-index.json');
+		});
+
+		it('on the current docs, keeps the canonical URL on the page itself', () => {
+			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
+			const { urls } = defineDocs(versioned);
+
+			expect(urls.buildVersion()).toEqual({ kind: 'current', siteBasePath: '/repo' });
+			expect(urls.canonical('/docs/core/routing')).toBe('https://x.test/repo/docs/core/routing');
+			expect(urls.versionsManifest()).toBe('/repo/versions.json');
+		});
+	});
+
+	it('with the versions feature off, reads a basePath ending in a version as the current docs', () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/0.10');
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
+		const { urls } = defineDocs(base);
+
+		expect(urls.buildVersion().kind).toBe('current');
+		expect(urls.canonical('/docs/a')).toBe('https://x.test/0.10/docs/a');
+	});
+
 	it('rejects a link that is neither a Site Path nor an absolute URL', () => {
 		const { urls } = defineDocs(base);
 		expect(() => urls.href('docs/a')).toThrow(TypeError);
@@ -421,6 +465,8 @@ describe('defineDocs options', () => {
 		],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
 		[{ ...base, features: { notFoundTwin: 'yes' } }, 'features.notFoundTwin must be a boolean'],
+		[{ ...base, features: { versions: { per: 'patch' } } }, 'features.versions.per must be one of: minor, major'],
+		[{ ...base, features: { versions: { current: '0.12' } } }, 'features.versions.current is not an option'],
 		[
 			{ ...base, features: { agentSkills: { skills: [] } } },
 			'features.agentSkills.skills must be a non-empty array',

@@ -5,7 +5,7 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { path } from '@ecopages/file-system/path';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineDocs } from '../config/define-docs.ts';
 import { docsFrontmatterSchema } from '../config/frontmatter.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
@@ -165,5 +165,63 @@ describe('withDocs', () => {
 				{ collections: { docs: { contentDir: 'content/other', schema: docsFrontmatterSchema } } },
 			),
 		).toThrow('options.collections has a collection named "docs"');
+	});
+
+	describe('with the versions feature on', () => {
+		const versioned = { ...base, features: { versions: true } } satisfies DefineDocsOptions;
+		const writePackage = (version: string) =>
+			writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'site', version }));
+		afterEach(() => vi.unstubAllEnvs());
+
+		it('builds the current docs at the site basePath, indexable, with the sitemap, without ECOPAGES_DOCS_VERSION', () => {
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', '');
+			const config = withDocs(defineDocs(versioned), { rootDir, basePath: '/repo' });
+
+			expect(config.basePath).toBe('/repo');
+			expect(config.sitemap?.enabled).toBe(true);
+			expect(config.defaultMetadata?.robots).toBeUndefined();
+		});
+
+		it('builds a snapshot under the site basePath, noindex and without a sitemap, for ECOPAGES_DOCS_VERSION', () => {
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', '0.10');
+			const config = withDocs(defineDocs(versioned), { rootDir, basePath: '/repo/', sitemap: { enabled: true } });
+
+			expect(config.basePath).toBe('/repo/0.10');
+			expect(config.sitemap?.enabled).toBe(false);
+			expect(config.defaultMetadata?.robots).toEqual({ index: false });
+		});
+
+		it.each([
+			['minor', '1.4.2', '/1.4'],
+			['major', '1.4.2', '/1'],
+		] as const)(
+			'derives the snapshot id per %s from package.json %s for ECOPAGES_DOCS_VERSION=package',
+			(per, version, basePath) => {
+				vi.stubEnv('ECOPAGES_DOCS_VERSION', 'package');
+				writePackage(version);
+				const config = withDocs(defineDocs({ ...base, features: { versions: { per } } }), { rootDir });
+
+				expect(config.basePath).toBe(basePath);
+			},
+		);
+
+		it('fails on an ECOPAGES_DOCS_VERSION that is not a version id, or a package.json without a version', () => {
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', '0.10.2');
+			expect(() => withDocs(defineDocs(versioned), { rootDir })).toThrow(
+				'ECOPAGES_DOCS_VERSION must be a version id such as "0.12" or "1", or "package". Got "0.10.2"',
+			);
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', 'package');
+			writePackage('next');
+			expect(() => withDocs(defineDocs(versioned), { rootDir })).toThrow('has no version such as "0.12.3"');
+		});
+
+		it('fails on ECOPAGES_DOCS_VERSION while the feature is off, and on a site basePath that ends in a version', () => {
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', '0.10');
+			expect(() => withDocs(defineDocs(base), { rootDir })).toThrow('features.versions is off');
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', '');
+			expect(() => withDocs(defineDocs(versioned), { rootDir, basePath: '/v/2' })).toThrow(
+				'basePath "/v/2" ends in a version',
+			);
+		});
 	});
 });

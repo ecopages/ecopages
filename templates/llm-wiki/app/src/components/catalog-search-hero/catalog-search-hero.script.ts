@@ -1,5 +1,6 @@
 import { RadiantElement, customElement, onEvent } from '@ecopages/radiant';
 import type { JsxCustomElementAttributes } from '@ecopages/jsx';
+import type { DocsSearch } from '@ecopages/docs-kit/search/docs-search';
 
 const CATALOG_SEARCH_HERO_TAG = 'catalog-search-hero';
 
@@ -8,7 +9,7 @@ export class CatalogSearchHeroElement extends RadiantElement {
 	/** Opens the header's palette, so the page keeps one search and one shortcut listener. */
 	@onEvent({ selector: 'button', type: 'click' })
 	onSearchClick(): void {
-		document.querySelector('docs-search')?.open();
+		document.querySelector<DocsSearch>('docs-search')?.open();
 	}
 }
 

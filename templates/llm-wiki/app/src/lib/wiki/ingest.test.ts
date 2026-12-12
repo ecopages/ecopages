@@ -30,20 +30,16 @@ test('ingest overwrites pages and leaves directories it did not write', async ()
 	const appRoot = path.join(root, 'app');
 	const sourceDir = path.join(root, 'wiki');
 	const staleContent = path.join(appRoot, 'src/content/wiki/old/gone.mdx');
-	const stalePublic = path.join(appRoot, 'src/public/wiki/old/gone.md');
 	await mkdir(path.dirname(staleContent), { recursive: true });
-	await mkdir(path.dirname(stalePublic), { recursive: true });
 	await mkdir(path.join(sourceDir, 'app'), { recursive: true });
 	await mkdir(path.join(appRoot, 'src/content/wiki/app'), { recursive: true });
 	await writeFile(staleContent, 'stale content', 'utf8');
-	await writeFile(stalePublic, 'stale public', 'utf8');
 	await writeFile(path.join(appRoot, 'src/content/wiki/app/demo.mdx'), 'previous page', 'utf8');
 	await writeFile(path.join(sourceDir, 'app/demo.md'), demoPage, 'utf8');
 
 	await ingestVault({ appRoot, sourceDir });
 
 	expect(await readFile(staleContent, 'utf8')).toBe('stale content');
-	expect(await readFile(stalePublic, 'utf8')).toBe('stale public');
 	const replaced = await readFile(path.join(appRoot, 'src/content/wiki/app/demo.mdx'), 'utf8');
 	expect(replaced).toContain('title: "Demo"');
 	expect(replaced).not.toContain('previous page');

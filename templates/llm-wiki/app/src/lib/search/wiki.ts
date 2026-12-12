@@ -1,10 +1,10 @@
-import { withBasePath } from '@ecopages/core';
 import { miniSearchProvider } from '@ecopages/docs-kit/search/minisearch';
 import type { SearchIndex, SearchRecord } from '@ecopages/docs-kit/search';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { toString } from 'mdast-util-to-string';
 import { SKIP, visit } from 'unist-util-visit';
-import { categoryFromSlug, formatCategoryTitle, WIKI_ROOT } from '@/content/wiki';
+import { categoryFromSlug, formatCategoryTitle } from '@/content/wiki';
+import { docs } from '@/docs.config';
 import { getWikiScanner, invalidateWikiCollectionCache, resolveWikiContentRoot } from '@/lib/wiki/collection';
 
 export type WikiSearchOptions = {
@@ -73,7 +73,7 @@ async function wikiSearchRecords(contentRoot = resolveWikiContentRoot()): Promis
 			const body = markdownText(stripFrontmatter(await scanner.getRawContent(entry.slug)));
 			return {
 				id: entry.slug,
-				url: withBasePath(`${WIKI_ROOT}/${entry.slug}`),
+				url: docs.urls.href(docs.urls.page(entry)),
 				anchor: '',
 				page: entry.title,
 				heading: entry.title,

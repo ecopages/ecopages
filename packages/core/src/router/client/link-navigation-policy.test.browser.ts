@@ -166,16 +166,16 @@ describe('getLinkNavigationDecision', () => {
 
 describe('getLinkNavigationDecision under a Base Path', () => {
 	it.each([
-		{ href: '/sub/about', expected: intercepted('/sub/about') },
-		{ href: '/sub', expected: intercepted('/sub') },
-		{ href: '/about', expected: ignored('outside-base-path') },
-		{ href: '/subway', expected: ignored('outside-base-path') },
-	])('answers $href', ({ href, expected }) => {
+		{ href: '/sub/about', expected: intercepted('/sub/about'), prefetch: true },
+		{ href: '/sub', expected: intercepted('/sub'), prefetch: false },
+		{ href: '/about', expected: ignored('outside-base-path'), prefetch: false },
+		{ href: '/subway', expected: ignored('outside-base-path'), prefetch: false },
+	])('answers $href', ({ href, expected, prefetch }) => {
 		stubBasePath('/sub');
 		history.replaceState({}, '', '/sub/');
 
 		expect(getLinkNavigationDecision(createMouseEvent(), createLink(href), policy)).toEqual(expected);
-		expect(shouldPrefetchLink(createLink(href), policy)).toBe(expected.shouldIntercept);
+		expect(shouldPrefetchLink(createLink(href), policy)).toBe(prefetch);
 	});
 });
 

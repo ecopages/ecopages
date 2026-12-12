@@ -47,7 +47,7 @@ describe('defineDocs', () => {
 
 		expect(docs.features).toEqual({ ...allOff, mermaid: false, agentSkills: false });
 		expect(docs.sitemap.extraUrls).toEqual([]);
-		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
+		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro/');
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBeNull();
 	});
 
@@ -111,31 +111,31 @@ describe('defineDocs', () => {
 	it('serves only a section index at its folder, so a deeper index keeps its slug', () => {
 		const { urls } = defineDocs(base);
 
-		expect(urls.page({ slug: 'guides/index' })).toBe('/docs/guides');
+		expect(urls.page({ slug: 'guides/index' })).toBe('/docs/guides/');
 		expect(urls.markdownTwin({ slug: 'guides/index' })).toBe('/docs/guides.md');
-		expect(urls.page({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced/index');
+		expect(urls.page({ slug: 'guides/advanced/index' })).toBe('/docs/guides/advanced/index/');
 	});
 
 	it("makes <section>/index its section's landing page, at /docs/<section>", () => {
 		const nav = defineDocs(base).nav([entry('guides/intro', 'Intro'), entry('guides/index', 'Guides overview')]);
 
 		expect(nav.sections[0]).toMatchObject({
-			landing: { title: 'Guides overview', href: '/docs/guides' },
-			items: [{ title: 'Intro', href: '/docs/guides/intro' }],
+			landing: { title: 'Guides overview', href: '/docs/guides/' },
+			items: [{ title: 'Intro', href: '/docs/guides/intro/' }],
 		});
 	});
 
 	it.each([
-		['/docs', '/docs/guides/intro', '/docs/guides/intro.md', '/docs/guides', '/docs/guides.md'],
-		['/wiki', '/wiki/guides/intro', '/wiki/guides/intro.md', '/wiki/guides', '/wiki/guides.md'],
+		['/docs', '/docs/guides/intro/', '/docs/guides/intro.md', '/docs/guides/', '/docs/guides.md'],
+		['/wiki', '/wiki/guides/intro/', '/wiki/guides/intro.md', '/wiki/guides/', '/wiki/guides.md'],
 		[
 			'/team/wiki',
-			'/team/wiki/guides/intro',
+			'/team/wiki/guides/intro/',
 			'/team/wiki/guides/intro.md',
-			'/team/wiki/guides',
+			'/team/wiki/guides/',
 			'/team/wiki/guides.md',
 		],
-		['/', '/guides/intro', '/guides/intro.md', '/guides', '/guides.md'],
+		['/', '/guides/intro/', '/guides/intro.md', '/guides/', '/guides.md'],
 	])('serves pages, landing pages and their twins under the root %s', (root, page, twin, landing, landingTwin) => {
 		const docs = defineDocs({ ...base, root });
 
@@ -147,6 +147,19 @@ describe('defineDocs', () => {
 		expect(docs.nav([entry('guides/index', 'Guides'), entry('guides/intro', 'Intro')]).sections[0]).toMatchObject({
 			landing: { href: landing },
 			items: [{ href: page }],
+		});
+	});
+
+	it("spells every page URL in the app's page format, and keeps a twin at <path>.md", () => {
+		vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', 'file');
+		const docs = defineDocs(base);
+
+		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
+		expect(docs.urls.page({ slug: 'guides/index' })).toBe('/docs/guides');
+		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
+		expect(docs.nav([entry('guides/index', 'Guides'), entry('guides/intro', 'Intro')]).sections[0]).toMatchObject({
+			landing: { href: '/docs/guides' },
+			items: [{ href: '/docs/guides/intro' }],
 		});
 	});
 
@@ -166,7 +179,7 @@ describe('defineDocs', () => {
 		const docs = defineDocs({ ...base, root });
 
 		expect(docs.root).toBe(normalized);
-		expect(docs.urls.page({ slug: 'guides/intro' })).toBe(`${normalized === '/' ? '' : normalized}/guides/intro`);
+		expect(docs.urls.page({ slug: 'guides/intro' })).toBe(`${normalized === '/' ? '' : normalized}/guides/intro/`);
 	});
 
 	it('keeps llms.txt, the search index, the not-found twin and the sitemap at the site root whatever the root', () => {
@@ -187,7 +200,7 @@ describe('defineDocs', () => {
 		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 		const { urls } = defineDocs({ ...base, root: '/' });
 
-		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/guides/intro');
+		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/guides/intro/');
 		expect(urls.absolute(urls.markdownTwin({ slug: 'guides/intro' })!)).toBe('https://x.test/repo/guides/intro.md');
 	});
 
@@ -206,9 +219,9 @@ describe('defineDocs', () => {
 
 		expect(docs.nav(entries).sections.map(({ id, title, items }) => [id, title, items.map((i) => i.href)])).toEqual(
 			[
-				['reference', 'Reference', ['/docs/reference/cli']],
-				['guides', 'Guides', ['/docs/guides/intro']],
-				['extras', 'extras', ['/docs/extras/faq']],
+				['reference', 'Reference', ['/docs/reference/cli/']],
+				['guides', 'Guides', ['/docs/guides/intro/']],
+				['extras', 'extras', ['/docs/extras/faq/']],
 			],
 		);
 		expect(docs.nav(entries)).toBe(docs.nav(entries));
@@ -227,9 +240,9 @@ describe('defineDocs', () => {
 		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 		const { urls, sitemap } = defineDocs(base);
 
-		expect(urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
+		expect(urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro/');
 		expect(sitemap.extraUrls).toEqual(['/llms.txt']);
-		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/docs/guides/intro');
+		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/docs/guides/intro/');
 		expect(urls.href('/')).toBe('/repo/');
 		expect(urls.href('https://github.com/ecopages')).toBe('https://github.com/ecopages');
 		expect(urls.absolute('/llms.txt')).toBe('https://x.test/repo/llms.txt');

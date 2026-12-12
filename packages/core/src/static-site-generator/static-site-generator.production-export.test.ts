@@ -64,6 +64,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		loaders: new Map(),
 		integrations: [],
 		processors: new Map(),
+		build: { standalone: false, output: 'auto', pageFormat: 'directory' },
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config, { globalScriptResolution: 'browser-build' });
 	attachBuildRuntime(config);
@@ -197,19 +198,21 @@ describe('StaticSiteGenerator production export', () => {
 		expect(propsMock.mock.calls.map(([context]) => context.params.slug)).toEqual(['first', 'second']);
 		expect(writes).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ filePath: '/test/project/dist/client/blog/first.html' }),
-				expect.objectContaining({ filePath: '/test/project/dist/client/blog/second.html' }),
+				expect.objectContaining({ filePath: '/test/project/dist/client/blog/first/index.html' }),
+				expect.objectContaining({ filePath: '/test/project/dist/client/blog/second/index.html' }),
 			]),
 		);
 		for (const slug of ['first', 'second']) {
-			const output = writes.find(({ filePath }) => filePath === `/test/project/dist/client/blog/${slug}.html`);
+			const output = writes.find(
+				({ filePath }) => filePath === `/test/project/dist/client/blog/${slug}/index.html`,
+			);
 			expect(String(output?.contents).match(/<meta name="eco-browser-build"[^>]*>/g)).toEqual([
 				`<meta name="eco-browser-build" content="${contentHash('')}">`,
 			]);
 		}
 		const sitemap = writes.find(({ filePath }) => filePath === '/test/project/dist/client/sitemap.xml');
-		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/first</loc>');
-		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/second</loc>');
+		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/first/</loc>');
+		expect(sitemap?.contents).toContain('<loc>https://example.com/blog/second/</loc>');
 	});
 
 	test('fails the build once for a Page that cannot be planned, without rendering it, unless keepGoing is set', async () => {
@@ -271,8 +274,12 @@ describe('StaticSiteGenerator production export', () => {
 
 			writes.length = 0;
 			await expect(run(true)).resolves.toBeUndefined();
-			expect(writes.map(({ filePath }) => filePath)).toContain('/test/project/dist/client/blog/healthy.html');
-			expect(writes.map(({ filePath }) => filePath)).not.toContain('/test/project/dist/client/blog/broken.html');
+			expect(writes.map(({ filePath }) => filePath)).toContain(
+				'/test/project/dist/client/blog/healthy/index.html',
+			);
+			expect(writes.map(({ filePath }) => filePath)).not.toContain(
+				'/test/project/dist/client/blog/broken/index.html',
+			);
 		} finally {
 			vi.unstubAllEnvs();
 		}
@@ -743,7 +750,7 @@ describe('StaticSiteGenerator production export', () => {
 		expect(planProductionRoutes.mock.calls[0]?.[0]).toEqual([{ routeFile, params: { slug: 'spring' } }]);
 		expect(writes).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ filePath: '/test/project/dist/client/archive/spring.html' }),
+				expect.objectContaining({ filePath: '/test/project/dist/client/archive/spring/index.html' }),
 			]),
 		);
 	});

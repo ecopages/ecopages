@@ -24,7 +24,7 @@ describe('a docs page', () => {
 		]);
 		const html = await renderToString(
 			docsLayout(docs, { nav })({
-				currentPath: '/docs/guides/setup',
+				currentPath: '/docs/guides/setup/',
 				markdownTwin: '/docs/guides/setup.md',
 				children: CodeTabs({
 					name: 'install',

@@ -15,7 +15,7 @@ test.describe('Developer area', () => {
 		await expect(page.locator('.docs-layout__content .diagram svg').first()).toBeVisible();
 		await expect(page.locator('rui-sidebar#dev-sidebar')).toBeVisible();
 		await expect(page.locator(`rui-sidebar#dev-sidebar a[href="${PAGE}"]`)).toBeVisible();
-		await expect(page.locator('rui-sidebar#dev-sidebar a[href="/dev/hmr-strategies"]')).toBeVisible();
+		await expect(page.locator('rui-sidebar#dev-sidebar a[href="/dev/hmr-strategies/"]')).toBeVisible();
 		await expect(page.locator('rui-sidebar#docs-sidebar')).toHaveCount(0);
 	});
 

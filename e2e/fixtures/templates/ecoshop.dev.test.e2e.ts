@@ -137,7 +137,7 @@ test.describe('ecoshop WebMCP tools', () => {
 		await expect(page.getByText('Your assistant added this to your cart', { exact: true })).toBeVisible();
 
 		await page.locator('.cart-link').click();
-		await expect(page).toHaveURL(/\/cart$/u);
+		await expect(page).toHaveURL(/\/cart\/?$/u);
 		await expect(page.locator('.cart-line')).toHaveCount(1);
 		await expect(page.locator('.cart-line [data-number-field-input]')).toHaveValue('2');
 		expect(await page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage)).toBe(true);
@@ -151,7 +151,7 @@ test.describe('ecoshop WebMCP tools', () => {
 		const result = await execute(page, 'browse_store', { collection: 'apparel', navigate: true });
 
 		expect(result.isError).toBeFalsy();
-		await expect(page).toHaveURL(/\/collections\/apparel$/u);
+		await expect(page).toHaveURL(/\/collections\/apparel\/?$/u);
 		await expect.poll(() => toolNames(page)).not.toContain('add_to_cart');
 		expect(await toolNames(page)).toContain('search_catalog');
 		expect(await page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage)).toBe(true);
@@ -178,7 +178,7 @@ test.describe('ecoshop WebMCP tools', () => {
 		await page.evaluate(() => Object.assign(window, { __samePage: true }));
 
 		await page.locator('.cart-link').click();
-		await expect(page).toHaveURL(/\/cart$/u);
+		await expect(page).toHaveURL(/\/cart\/?$/u);
 
 		await expect.poll(() => toolNames(page)).not.toContain('add_to_cart');
 		expect(await toolNames(page)).toEqual(expect.arrayContaining(['get_cart', 'update_cart', 'cancel_cart']));
@@ -366,7 +366,7 @@ test.describe('ecoshop WebMCP tools', () => {
 
 		expect(result.isError).toBeFalsy();
 		expect(checked).toBe('gid://ecoshop/ProductVariant/field-shirt-l');
-		expect(new URL(page.url()).pathname).toBe('/products/field-shirt');
+		expect(new URL(page.url()).pathname).toMatch(/^\/products\/field-shirt\/?$/u);
 		expect(await page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage)).toBe(true);
 	});
 
@@ -535,7 +535,7 @@ test('the header search form is a plain GET form that the router submits as a cl
 	await page.locator('.store-header__search input[name="q"]').fill('shirt');
 	await page.locator('.store-header__search input[name="q"]').press('Enter');
 
-	await expect(page).toHaveURL(/\/search\?q=shirt$/u);
+	await expect(page).toHaveURL(/\/search\/?\?q=shirt$/u);
 	expect(await page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker)).toBe(true);
 });
 
@@ -547,7 +547,7 @@ test('the cart works without JavaScript', async ({ browser, baseURL }) => {
 	await page.getByText('750 ml').click();
 	await page.getByRole('button', { name: 'Add to cart' }).click();
 
-	await expect(page).toHaveURL(/\/cart$/u);
+	await expect(page).toHaveURL(/\/cart\/?$/u);
 	await expect(page.locator('.cart-line')).toHaveCount(1);
 	await expect(page.locator('.cart-line__variant')).toHaveText('750 ml');
 	await context.close();
@@ -565,7 +565,7 @@ test('a form without JavaScript posts the variant and the quantity the shopper c
 	await page.locator('cart-form rui-number-field input[name="quantity"]').fill('3');
 	await page.getByRole('button', { name: 'Add to cart' }).click();
 
-	await expect(page).toHaveURL(/\/cart$/u);
+	await expect(page).toHaveURL(/\/cart\/?$/u);
 	await expect(page.locator('.cart-line__variant')).toHaveText('L');
 	await expect(page.locator('.cart-line [data-number-field-input]')).toHaveValue('3');
 	await context.close();
@@ -577,11 +577,11 @@ test('a cart line changes its quantity through a form without JavaScript', async
 
 	await page.goto('/products/steel-bottle');
 	await page.getByRole('button', { name: 'Add to cart' }).click();
-	await expect(page).toHaveURL(/\/cart$/u);
+	await expect(page).toHaveURL(/\/cart\/?$/u);
 	await page.locator('.cart-line [data-number-field-input]').fill('4');
 	await page.getByRole('button', { name: 'Update' }).click();
 
-	await expect(page).toHaveURL(/\/cart$/u);
+	await expect(page).toHaveURL(/\/cart\/?$/u);
 	await expect(page.locator('.cart-line [data-number-field-input]')).toHaveValue('4');
 	await context.close();
 });
@@ -594,7 +594,7 @@ test('a product with one variant posts it without a picker', async ({ browser, b
 	await expect(page.locator('cart-form input[type="radio"]')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Add to cart' }).click();
 
-	await expect(page).toHaveURL(/\/cart$/u);
+	await expect(page).toHaveURL(/\/cart\/?$/u);
 	await expect(page.locator('.cart-line')).toHaveCount(1);
 	await context.close();
 });
@@ -607,7 +607,7 @@ test('the cart page says a line is short of what a form without JavaScript asked
 	await page.locator('cart-form input[name="quantity"]').fill('5');
 	await page.getByRole('button', { name: 'Add to cart' }).click();
 
-	await expect(page).toHaveURL(/\/cart\?notice=short/u);
+	await expect(page).toHaveURL(/\/cart\/?\?notice=short/u);
 	await expect(page.getByText('Canvas Tote: only 3 in stock, so the cart holds 3 instead of 5.')).toBeVisible();
 	await expect(page.locator('.cart-line [data-number-field-input]')).toHaveValue('3');
 	await context.close();
@@ -624,7 +624,7 @@ test('the cart page says a form without JavaScript posted something it cannot ad
 	});
 	await page.getByRole('button', { name: 'Add to cart' }).click();
 
-	await expect(page).toHaveURL(/\/cart\?notice=invalid/u);
+	await expect(page).toHaveURL(/\/cart\/?\?notice=invalid/u);
 	await expect(page.getByText('That cart change was not valid.')).toBeVisible();
 	await context.close();
 });

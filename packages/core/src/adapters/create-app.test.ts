@@ -267,7 +267,7 @@ describe('createApp', () => {
 			expect(fsResponse.status).toBe(200);
 			expect(await fsResponse.text()).toContain('<p id="first-origin">http://localhost:3001</p>');
 
-			const explicitResponse = await app.fetch(new Request('http://localhost:3001/explicit'));
+			const explicitResponse = await app.fetch(new Request('http://localhost:3001/explicit/'));
 			expect(explicitResponse.status).toBe(200);
 			expect(await explicitResponse.text()).toContain('<p id="second-origin">http://localhost:3001</p>');
 		} finally {

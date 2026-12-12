@@ -8,6 +8,7 @@ import type { ExplicitViewRendererResolver } from '../../../route-renderer/route
 import { prepareExplicitStaticRender } from '../../../route-renderer/explicit-view-render-preparation.ts';
 import {
 	compileSegmentPattern,
+	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
 	type ParsedSegmentPath,
 	type SegmentPattern,
@@ -28,6 +29,8 @@ export interface ExplicitStaticRouteMatcherOptions {
 export interface ExplicitRouteMatch {
 	route: StaticRoute;
 	params: Record<string, string>;
+	/** Whether the route claims a literal extension (`/feeds/:name.xml`), so its path is a file name, not a Page's. */
+	claimsFileExtension: boolean;
 }
 
 /**
@@ -36,15 +39,19 @@ export interface ExplicitRouteMatch {
 export class ExplicitStaticRouteMatcher {
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly routeRendererFactory: ExplicitViewRendererResolver;
-	private readonly staticRoutes: ReadonlyArray<{ route: StaticRoute; pattern: SegmentPattern<'explicit'> }>;
+	private readonly staticRoutes: ReadonlyArray<{
+		route: StaticRoute;
+		pattern: SegmentPattern<'explicit'>;
+		claimsFileExtension: boolean;
+	}>;
 
 	constructor({ appConfig, routeRendererFactory, staticRoutes }: ExplicitStaticRouteMatcherOptions) {
 		this.appConfig = appConfig;
 		this.routeRendererFactory = routeRendererFactory;
-		this.staticRoutes = staticRoutes.map((route) => ({
-			route,
-			pattern: compileSegmentPattern(route.path, 'explicit'),
-		}));
+		this.staticRoutes = staticRoutes.map((route) => {
+			const pattern = compileSegmentPattern(route.path, 'explicit');
+			return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, 'page') };
+		});
 	}
 
 	/**
@@ -52,10 +59,10 @@ export class ExplicitStaticRouteMatcher {
 	 * Returns the matched route and extracted params, or null if no match.
 	 */
 	match(pathSegments: ParsedSegmentPath): ExplicitRouteMatch | null {
-		for (const { route, pattern } of this.staticRoutes) {
+		for (const { route, pattern, claimsFileExtension } of this.staticRoutes) {
 			const params = matchParsedSegmentPath(pattern, pathSegments);
 			if (params !== null) {
-				return { route, params };
+				return { route, params, claimsFileExtension };
 			}
 		}
 

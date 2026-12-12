@@ -14,7 +14,7 @@ export async function expectGatedLayout(request: APIRequestContext): Promise<voi
 	expect(signedInHtml).toContain('<h1>Dashboard</h1>');
 	expect(signedInHtml).not.toContain('Sign in to continue');
 
-	const redirected = await request.get('/account', { maxRedirects: 0 });
+	const redirected = await request.get('/account/', { maxRedirects: 0 });
 	expect(redirected.status()).toBe(302);
 	expect(new URL(redirected.headers()['location'] as string, 'http://localhost').pathname).toBe('/sign-in');
 

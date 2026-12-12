@@ -20,10 +20,10 @@ const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
 const fixtureDir = import.meta.dirname;
 
 const VIEW_ROUTES = [
-	{ path: '/latest', marker: 'Version 1', status: 200 },
-	{ path: '/partial', marker: 'Partial 1', status: 200 },
-	{ path: '/static-view', marker: 'Static 1', status: 200 },
-	{ path: '/missing-imported-view', marker: 'Missing 1', status: 404 },
+	{ path: '/latest/', marker: 'Version 1', status: 200 },
+	{ path: '/partial/', marker: 'Partial 1', status: 200 },
+	{ path: '/static-view/', marker: 'Static 1', status: 200 },
+	{ path: '/missing-imported-view/', marker: 'Missing 1', status: 404 },
 ] as const;
 
 const VIEW_MODULE_KEYS = [

@@ -22,7 +22,7 @@ function copyAtRoot(root: string, prefix: string): string {
 	const configPath = path.join(appDir, 'src', 'docs.config.ts');
 	const config = readFileSync(configPath, 'utf8')
 		.replace('defineDocs({', `defineDocs({\n\troot: '${root}',`)
-		.replace("href: '/docs/getting-started/introduction'", `href: '${prefix}/getting-started/introduction'`);
+		.replace("href: '/docs/getting-started/introduction/'", `href: '${prefix}/getting-started/introduction/'`);
 	writeFileSync(configPath, config);
 	const pages = path.join(appDir, 'src', 'pages');
 	mkdirSync(path.join(pages, prefix), { recursive: true });
@@ -47,9 +47,9 @@ function build(appDir: string, origin: string): void {
 /** The docs starter's Site Paths under a root, keyed by what each is. */
 function pathsUnder(prefix: string) {
 	return {
-		page: `${prefix}/getting-started/introduction`,
+		page: `${prefix}/getting-started/introduction/`,
 		twin: `${prefix}/getting-started/introduction.md`,
-		landing: `${prefix}/guides`,
+		landing: `${prefix}/guides/`,
 		landingTwin: `${prefix}/guides.md`,
 	};
 }
@@ -76,7 +76,7 @@ describe.each([
 	});
 
 	it('writes each page, landing page and twin under the root, and nothing under /docs', () => {
-		for (const file of [`${paths.page}/index.html`, `${paths.landing}/index.html`, paths.twin, paths.landingTwin]) {
+		for (const file of [`${paths.page}index.html`, `${paths.landing}index.html`, paths.twin, paths.landingTwin]) {
 			expect(existsSync(path.join(clientDir, file)), file).toBe(true);
 		}
 		expect(existsSync(path.join(clientDir, 'docs'))).toBe(false);
@@ -84,7 +84,7 @@ describe.each([
 	});
 
 	it('links the twin, the breadcrumb and the sidebar under the root from a page', () => {
-		const html = read(`${paths.page}/index.html`);
+		const html = read(`${paths.page}index.html`);
 
 		expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${origin}${paths.twin}"`);
 		expect(html).toContain(`<link rel="canonical" href="${origin}${paths.page}"`);
@@ -151,7 +151,7 @@ describe('the docs starter with the docs root / under ecopages dev', () => {
 		expect(await notFoundTwin.text()).toContain('# Page not found');
 		expect(await llms.text()).toContain(`(${base}/getting-started/introduction.md)`);
 		expect(miniSearchProvider.load(await index.text()).search('Start a project')[0]!.url).toBe(
-			'/getting-started/introduction',
+			'/getting-started/introduction/',
 		);
 	});
 

@@ -22,17 +22,17 @@ export default eco.page({
 			<nav>
 				<ul>
 					<li>
-						<a href="/about" data-testid="link-about">
+						<a href="/about/" data-testid="link-about">
 							About
 						</a>
 					</li>
 					<li>
-						<a href="/posts/test-post" data-testid="link-post">
+						<a href="/posts/test-post/" data-testid="link-post">
 							Test Post
 						</a>
 					</li>
 					<li>
-						<a href="/mdx-page" data-testid="link-mdx">
+						<a href="/mdx-page/" data-testid="link-mdx">
 							MDX Page
 						</a>
 					</li>

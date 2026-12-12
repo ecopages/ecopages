@@ -545,6 +545,14 @@ describe('PageCacheService', () => {
 			const result = await service.getOrCreate('/blog/1', renderFn);
 			expect(result.status).toBe('miss');
 		});
+
+		test('invalidates a Page by the directory spelling of its path', async () => {
+			const renderFn = vi.fn().mockResolvedValue({ html: '<html>hello</html>', strategy: 'static' as const });
+			await service.getOrCreate('/blog/1', renderFn);
+
+			expect(await service.invalidateByPaths(['/blog/1/'])).toBe(1);
+			expect((await service.getOrCreate('/blog/1', renderFn)).status).toBe('miss');
+		});
 	});
 
 	describe('disabled cache', () => {

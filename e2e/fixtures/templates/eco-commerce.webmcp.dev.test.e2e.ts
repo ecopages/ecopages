@@ -165,7 +165,7 @@ test.describe('WebMCP tools', () => {
 
 		const result = await callTool(page, 'filter_products', { sort: 'price-desc' });
 
-		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&sort=price-desc$/);
+		await expect(page).toHaveURL(/\/search\/?\?in=lounge-chairs&sort=price-desc$/);
 		expect(result).toMatchObject({ url: '/search?in=lounge-chairs&sort=price-desc' });
 	});
 

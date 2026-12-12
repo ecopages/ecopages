@@ -1,8 +1,8 @@
 import { test, expect } from '../../app-fixture';
 import { waitForReactHydration } from '../../utils/react-hydration';
 
-const providerPath = '/identity/provider';
-const counterPath = '/identity';
+const providerPath = '/identity/provider/';
+const counterPath = '/identity/';
 const browserBuildMeta = 'meta[name="eco-browser-build"]';
 
 /** @remarks The starting document models a tab opened before the running build was deployed. */

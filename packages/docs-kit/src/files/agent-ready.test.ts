@@ -77,7 +77,7 @@ describe('notFoundTwinFile', () => {
 			appConfig: appConfig({ sitemapPath: null }),
 		});
 
-		expect(body).toContain('- [Documentation index](https://docs.example.test/docs/guides/intro): start at Intro');
+		expect(body).toContain('- [Documentation index](https://docs.example.test/docs/guides/intro/): start at Intro');
 		expect(body).not.toContain('llms.txt');
 		expect(body).not.toContain('sitemap.xml');
 	});

@@ -43,6 +43,17 @@ describe('resolveSitemapLocations', () => {
 		).toEqual(['https://example.com/sub/', 'https://example.com/sub/feed.xml', 'https://cdn.example.com/a.xml']);
 	});
 
+	test('lists each Page as spelled, matches exclude without the slash, and strips the slash of extraUrls', () => {
+		expect(
+			resolveSitemapLocations({
+				baseUrl: 'https://example.com',
+				basePath: '',
+				eligiblePathnames: ['/', '/docs/intro/', '/admin/'],
+				sitemap: { enabled: true, exclude: ['/admin'], extraUrls: ['/llms.txt/'] },
+			}),
+		).toEqual(['https://example.com/', 'https://example.com/docs/intro/', 'https://example.com/llms.txt']);
+	});
+
 	test('deduplicates overlapping eligible paths and extraUrls', () => {
 		const locations = resolveSitemapLocations({
 			baseUrl: 'https://example.com',

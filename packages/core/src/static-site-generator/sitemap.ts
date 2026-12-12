@@ -1,22 +1,22 @@
 import { escapeXmlText } from '../utils/html-escaping.ts';
-import { normalizePathname } from '../utils/path-pattern.ts';
 import { joinBasePath } from '../utils/base-path.ts';
 
 /**
  * Joins a base origin, the Base Path and a Site Path, or takes an absolute URL, into a sitemap `<loc>` value.
  *
  * @remarks
- * Trailing slashes are stripped except for the site root, which is `${origin}${basePath}/`. Absolute `http(s)`
- * URLs in `extraUrls` are returned as-is (still slash-normalized).
+ * A Site Path is used as given, so a Page's path keeps the trailing slash of its page format; pass `extraUrls` through
+ * `normalizePathname` first. An absolute `http(s)` URL has its trailing slashes stripped, except at the origin root,
+ * which is `${origin}/`.
  */
 export function buildSitemapLocation(baseUrl: string, basePath: string, pathnameOrUrl: string): string {
 	const trimmed = pathnameOrUrl.trim();
 	if (/^https?:\/\//i.test(trimmed)) {
-		return normalizeLocation(trimmed);
+		return normalizeAbsoluteLocation(trimmed);
 	}
 
 	const origin = baseUrl.replace(/\/+$/, '');
-	return `${origin}${joinBasePath(basePath, normalizePathname(trimmed))}`;
+	return `${origin}${joinBasePath(basePath, trimmed.startsWith('/') ? trimmed : `/${trimmed}`)}`;
 }
 
 /**
@@ -26,9 +26,7 @@ export function buildSitemapLocation(baseUrl: string, basePath: string, pathname
  * Callers are responsible for deduplication; this serializer preserves input order.
  */
 export function renderSitemap(locations: readonly string[]): string {
-	const urls = locations
-		.map((loc) => `  <url>\n    <loc>${escapeXmlText(normalizeLocation(loc))}</loc>\n  </url>`)
-		.join('\n');
+	const urls = locations.map((loc) => `  <url>\n    <loc>${escapeXmlText(loc)}</loc>\n  </url>`).join('\n');
 
 	return [
 		'<?xml version="1.0" encoding="UTF-8"?>',
@@ -39,7 +37,7 @@ export function renderSitemap(locations: readonly string[]): string {
 	].join('\n');
 }
 
-function normalizeLocation(location: string): string {
+function normalizeAbsoluteLocation(location: string): string {
 	if (/^https?:\/\/[^/]+\/?$/i.test(location)) {
 		return `${location.replace(/\/+$/, '')}/`;
 	}

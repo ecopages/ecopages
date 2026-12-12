@@ -68,9 +68,9 @@ test.describe('Docs sidebar navigation', () => {
 			};
 		});
 
-		await page.click('a[href="/docs/getting-started/introduction"]');
-		await page.waitForURL('**/docs/getting-started/introduction');
-		await waitForPageReady(page, '/docs/getting-started/introduction');
+		await page.click('a[href="/docs/getting-started/introduction/"]');
+		await page.waitForURL('**/docs/getting-started/introduction/');
+		await waitForPageReady(page, '/docs/getting-started/introduction/');
 		await expect(page.getByRole('heading', { name: 'Welcome to Ecopages', exact: true })).toBeVisible();
 		await page.evaluate(
 			() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
@@ -112,11 +112,11 @@ test.describe('Docs sidebar navigation', () => {
 		await page.addInitScript(() => {
 			localStorage.setItem('rui-color-scheme', 'dark');
 		});
-		await gotoAndWait(page, '/docs/getting-started/introduction');
+		await gotoAndWait(page, '/docs/getting-started/introduction/');
 
 		const sidebar = page.locator(SIDEBAR);
 		await expect(sidebar).toBeVisible();
-		await expect(page.locator(navLink('/docs/getting-started/introduction'))).toHaveClass(ACTIVE_NAV_LINK);
+		await expect(page.locator(navLink('/docs/getting-started/introduction/'))).toHaveClass(ACTIVE_NAV_LINK);
 		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
 		await sidebar.evaluate((el) => {
 			(el as HTMLElement & { docsMarker?: string }).docsMarker = 'kept';
@@ -127,12 +127,12 @@ test.describe('Docs sidebar navigation', () => {
 			if (request.resourceType() === 'document') documentRequests.push(request.url());
 		});
 
-		await page.click(navLink('/docs/getting-started/configuration'));
-		await page.waitForURL('**/docs/getting-started/configuration');
-		await waitForPageReady(page, '/docs/getting-started/configuration');
+		await page.click(navLink('/docs/getting-started/configuration/'));
+		await page.waitForURL('**/docs/getting-started/configuration/');
+		await waitForPageReady(page, '/docs/getting-started/configuration/');
 
-		await expect(page.locator(navLink('/docs/getting-started/configuration'))).toHaveClass(ACTIVE_NAV_LINK);
-		await expect(page.locator(navLink('/docs/getting-started/introduction'))).not.toHaveClass(ACTIVE_NAV_LINK);
+		await expect(page.locator(navLink('/docs/getting-started/configuration/'))).toHaveClass(ACTIVE_NAV_LINK);
+		await expect(page.locator(navLink('/docs/getting-started/introduction/'))).not.toHaveClass(ACTIVE_NAV_LINK);
 		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
 		expect(documentRequests).toEqual([]);
 		const markerAfter = await sidebar.evaluate((el) => (el as HTMLElement & { docsMarker?: string }).docsMarker);
@@ -145,11 +145,11 @@ test.describe('Docs sidebar navigation', () => {
 			analyticsLoads++;
 			return route.fulfill({ contentType: 'text/javascript', body: '' });
 		});
-		await gotoAndWait(page, '/docs/getting-started/introduction');
+		await gotoAndWait(page, '/docs/getting-started/introduction/');
 		await expect(page.locator(ANALYTICS)).toHaveCount(1);
 		await expect(page.locator(ANALYTICS)).toHaveAttribute('data-domains', 'ecopages.app');
 
-		for (const href of ['/docs/getting-started/configuration', '/docs/getting-started/introduction']) {
+		for (const href of ['/docs/getting-started/configuration/', '/docs/getting-started/introduction/']) {
 			await page.click(navLink(href));
 			await page.waitForURL(`**${href}`);
 			await waitForPageReady(page, href);

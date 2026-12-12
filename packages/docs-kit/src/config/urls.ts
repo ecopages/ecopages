@@ -1,4 +1,4 @@
-import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
+import { toAbsoluteUrl, toPagePath, withBasePath } from '@ecopages/core';
 
 /** The default `root` of `defineDocs()`, the Site Path every docs page and Markdown twin is served under. */
 export const DEFAULT_DOCS_ROOT = '/docs';
@@ -18,7 +18,7 @@ export function isDocsLanding(entry: { segments: readonly string[] }): boolean {
 
 /**
  * The path of an entry under the docs root: its slug, or the section alone for a section's landing page, so with the
- * default root `guides/index` is served at `/docs/guides` and its Markdown twin at `/docs/guides.md`.
+ * default root `guides/index` is served at `/docs/guides/` and its Markdown twin at `/docs/guides.md`.
  */
 export function docsEntryPath(slug: string): string {
 	const segments = slug.split('/');
@@ -45,16 +45,20 @@ export type DocsUrlEntry = {
  * Every URL the kit emits, built in one place.
  *
  * @remarks
- * `page`, `markdownTwin` and `llmsTxt` return Site Paths (`/docs/guides/intro` under the default root), the paths a route, a sitemap entry
- * and a nav lookup compare, which do not depend on where the site is served. A link turns one into the URL the
- * browser requests with `href()`, which adds the app's `basePath`, and an absolute URL with `absolute()`, which adds
- * the app's `baseUrl` and the `basePath`. Both read them when they are called, so call them while a Page renders or
- * a Generated File's `content` runs, not at the top level of a module.
+ * `page`, `markdownTwin` and `llmsTxt` return Site Paths (`/docs/guides/intro/` under the default root), the paths a
+ * route, a sitemap entry and a nav lookup compare, which do not depend on where the site is served. `page` spells a
+ * page's path in the app's `build.pageFormat` (`toPagePath()`), so every link, nav item, breadcrumb, search record and
+ * canonical URL the kit writes is the URL the build serves; a Markdown twin stays `<path>.md` in both formats. A link
+ * turns a Site Path into the URL the browser requests with `href()`, which adds the app's `basePath`, and an absolute
+ * URL with `absolute()`, which adds the app's `baseUrl` and the `basePath`. All of them read the app's settings when
+ * they are called, so call them while a Page renders or a Generated File's `content` runs, not at the top level of a
+ * module.
  */
 export type DocsUrls = {
 	/**
-	 * The Site Path of a docs page, `<root>/<section>/<slug>`, or `<root>/<section>` for a section's landing page:
-	 * `/docs/guides/intro` under the default root, `/guides/intro` under `/`.
+	 * The Site Path of a docs page, `<root>/<section>/<slug>`, or `<root>/<section>` for a section's landing page, in
+	 * the app's `build.pageFormat`: `/docs/guides/intro/` under the default root and format, `/guides/intro/` under
+	 * `/`, and `/docs/guides/intro` with `pageFormat: 'file'`.
 	 */
 	page(entry: Pick<DocsUrlEntry, 'slug'>): string;
 	/**
@@ -91,7 +95,7 @@ export type DocsUrls = {
 /** Builds the docs URLs of a site whose docs live under `root`, a normalized Site Path, with Markdown twins on or off. */
 export function createDocsUrls(root: string, markdownTwin: boolean): DocsUrls {
 	return {
-		page: ({ slug }) => underDocsRoot(root, docsEntryPath(slug)),
+		page: ({ slug }) => toPagePath(underDocsRoot(root, docsEntryPath(slug))),
 		markdownTwin: ({ slug, llms }) =>
 			markdownTwin && llms !== false ? underDocsRoot(root, `${docsEntryPath(slug)}.md`) : null,
 		llmsTxt: () => '/llms.txt',

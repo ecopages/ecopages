@@ -88,7 +88,7 @@ describe('the server graph build process', () => {
 
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 
@@ -110,7 +110,7 @@ describe('the server graph build process', () => {
 
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 
@@ -198,7 +198,7 @@ describe('the server graph build process', () => {
 			]);
 
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 
@@ -265,7 +265,7 @@ describe('the server graph build process', () => {
 			]);
 
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 
@@ -299,7 +299,7 @@ describe('the server graph build process', () => {
 			expect(readFileSync(path.join(appDir, 'child-exit.txt'), 'utf8')).toBe('0');
 			expect(`${result.stdout}\n${result.stderr}`).not.toContain('app.start() never ran');
 			expect(existsSync(path.join(appDir, 'dist/server/manifest.json'))).toBe(true);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 
@@ -315,7 +315,7 @@ describe('the server graph build process', () => {
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(readFileSync(path.join(appDir, 'report.txt'), 'utf8')).toBe('written after the build');
 			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 
@@ -348,7 +348,7 @@ describe('the server graph build process', () => {
 			await stopProcessTree(server.child);
 
 			expect(existsSync(path.join(appDir, 'dist/server')), server.output()).toBe(false);
-			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+			expect(existsSync(path.join(appDir, 'dist/client/other/index.html'))).toBe(true);
 		},
 	);
 

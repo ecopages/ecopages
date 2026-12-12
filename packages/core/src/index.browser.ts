@@ -10,3 +10,4 @@ export { attachDiscoveredDependencies } from './eco/discovered-dependencies.ts';
 export { mergePageDependencies } from './eco/page-dependency-contributions.ts';
 export { isDevelopmentRuntime, isProductionRuntime } from './browser-env.ts';
 export { getBaseUrl, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
+export { toPagePath, type PageFormat } from './utils/page-format.ts';

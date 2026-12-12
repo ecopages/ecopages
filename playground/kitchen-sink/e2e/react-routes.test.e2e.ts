@@ -115,7 +115,7 @@ test.describe('React routes interactivity @content', () => {
 		await page.getByTestId('primary-link-images').click();
 		await expect(page.getByTestId(getPageTestId('/images'))).toBeVisible();
 		await page.goBack();
-		await expect(page).toHaveURL(/\/integration-matrix\/ecopages-jsx-entry$/);
+		await expect(page).toHaveURL(/\/integration-matrix\/ecopages-jsx-entry\/?$/);
 
 		await assertRadiantCounterInteractivity(counter, '0');
 		runtime.assertClean();

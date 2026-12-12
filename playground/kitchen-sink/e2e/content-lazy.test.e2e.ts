@@ -165,7 +165,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		let chunkRequests = 0;
 		let documentRequests = 0;
 		page.on('request', (request) => {
-			if (request.resourceType() === 'document' && request.url().endsWith('/posts/second-post')) {
+			if (request.resourceType() === 'document' && /\/posts\/second-post\/?$/u.test(request.url())) {
 				documentRequests += 1;
 			}
 		});
@@ -182,7 +182,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		await waitForHydratedPost(page, firstPost);
 		await page.getByTestId('next-post-link').click();
 
-		await expect(page).toHaveURL(/\/posts\/second-post$/);
+		await expect(page).toHaveURL(/\/posts\/second-post\/?$/);
 		await expect(page.getByTestId(secondPost)).toBeVisible();
 		await expect(page.getByTestId('post-title')).toHaveText('Second Post');
 		await waitForHydratedPost(page, secondPost);
@@ -198,7 +198,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 			await route.abort();
 		});
 		page.on('request', (request) => {
-			if (request.resourceType() === 'document' && request.url().endsWith('/posts/second-post')) {
+			if (request.resourceType() === 'document' && /\/posts\/second-post\/?$/u.test(request.url())) {
 				documentRequests += 1;
 			}
 		});
@@ -208,7 +208,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		await page.getByTestId('next-post-link').click();
 
 		await expect.poll(() => chunkRequests).toBeGreaterThanOrEqual(2);
-		await expect(page).toHaveURL(/\/posts\/second-post$/);
+		await expect(page).toHaveURL(/\/posts\/second-post\/?$/);
 		await page.waitForLoadState('networkidle');
 		expect(documentRequests).toBe(1);
 	});

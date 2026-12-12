@@ -96,9 +96,12 @@ const DEV_EXPECTED: Scores = {
 	natural: { top1: 4, top5: 5 },
 };
 
-/** The rank, from 0, of the first expected page among the distinct pages of the hits, or -1 past the fifth. */
+/**
+ * The rank, from 0, of the first expected page among the distinct pages of the hits, or -1 past the fifth. A hit's URL
+ * is compared without the trailing slash its page format gives it.
+ */
 function pageRank(index: SearchIndex, query: string, expected: readonly string[]): number {
-	const pages = [...new Set(index.search(query).map((hit) => hit.url))].slice(0, 5);
+	const pages = [...new Set(index.search(query).map((hit) => hit.url.replace(/\/$/u, '')))].slice(0, 5);
 	return pages.findIndex((page) => expected.includes(page));
 }
 

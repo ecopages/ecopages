@@ -152,10 +152,10 @@ describe('Kita static export', () => {
 		});
 
 		expect(maxPagesAtBarrier).toBe(2);
-		expect(readFileSync(path.join(appConfig.absolutePaths.distDir, 'first.html'), 'utf8')).toContain(
+		expect(readFileSync(path.join(appConfig.absolutePaths.distDir, 'first/index.html'), 'utf8')).toContain(
 			'<main data-page="first">First page</main>',
 		);
-		expect(readFileSync(path.join(appConfig.absolutePaths.distDir, 'second.html'), 'utf8')).toContain(
+		expect(readFileSync(path.join(appConfig.absolutePaths.distDir, 'second/index.html'), 'utf8')).toContain(
 			'<main data-page="second">Second page</main>',
 		);
 	});

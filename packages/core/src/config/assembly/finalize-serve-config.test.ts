@@ -33,6 +33,7 @@ const serveConfigOf = (fields: Partial<ServeConfigData> = {}): ServeConfig => ({
 		integrations: [serve],
 		stylesheets: describeStylesheetKinds(),
 		sitemapPath: null,
+		pageFormat: 'directory',
 		...fields,
 	},
 	integrations: [serveIntegration],

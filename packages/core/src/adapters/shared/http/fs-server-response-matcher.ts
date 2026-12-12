@@ -312,11 +312,17 @@ export class FileSystemResponseMatcher {
 			pathname: match.requestedPathname,
 			query: match.query,
 		});
+		const queryStart = cacheKey.indexOf('?');
+		const search = queryStart === -1 ? '' : cacheKey.slice(queryStart);
 		const resolvedRequest =
 			request ??
-			new Request(new URL(joinBasePath(this.appConfig.basePath, cacheKey), this.router.origin).toString(), {
-				method: 'GET',
-			});
+			new Request(
+				new URL(
+					`${joinBasePath(this.appConfig.basePath, match.requestedPathname)}${search}`,
+					this.router.origin,
+				).toString(),
+				{ method: 'GET' },
+			);
 		const localsStore: Record<string, unknown> = {};
 		const pageFilePath = match.templateRoute.filePath;
 		const pageModule = await this.importPageModule(pageFilePath);

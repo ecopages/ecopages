@@ -82,39 +82,39 @@ describe('cache fixture app', () => {
 
 	describe('Cache-Control per strategy', () => {
 		it('revalidates a static page on every request and answers 304 to a matching ETag', async () => {
-			const first = await site.get('/static-page');
+			const first = await site.get('/static-page/');
 
 			expect(first.status).toBe(200);
 			expect(first.headers.get('cache-control')).toBe('public, max-age=0, must-revalidate');
 			const etag = first.headers.get('etag');
 			expect(etag).toMatch(/^"[a-f0-9]{16}"$/);
 
-			const second = await site.get('/static-page', { 'If-None-Match': etag! });
+			const second = await site.get('/static-page/', { 'If-None-Match': etag! });
 			expect(second.status).toBe(304);
 		});
 
 		it('never stores a dynamic page', async () => {
-			const response = await site.get('/dynamic-nocache');
+			const response = await site.get('/dynamic-nocache/');
 
 			expect(response.headers.get('cache-control')).toBe('no-store, must-revalidate');
 		});
 
 		it('allows a revalidate page to be served stale while it renews', async () => {
-			const response = await site.get('/revalidate');
+			const response = await site.get('/revalidate/');
 
 			expect(response.headers.get('cache-control')).toContain('max-age=2');
 			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
 		});
 
 		it('uses the page revalidate interval for a tagged page', async () => {
-			const response = await site.get('/tagged-page');
+			const response = await site.get('/tagged-page/');
 
 			expect(response.headers.get('cache-control')).toContain('max-age=60');
 			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
 		});
 
 		it('uses the page revalidate interval for a dynamic route', async () => {
-			const response = await site.get('/dynamic/blog-post');
+			const response = await site.get('/dynamic/blog-post/');
 
 			expect(response.status).toBe(200);
 			expect(response.headers.get('cache-control')).toContain('max-age=10');
@@ -124,8 +124,8 @@ describe('cache fixture app', () => {
 
 	describe('serving from the cache', () => {
 		it('serves a static page from the cache on repeated requests', async () => {
-			const first = await site.get('/static-page');
-			const second = await site.get('/static-page');
+			const first = await site.get('/static-page/');
+			const second = await site.get('/static-page/');
 
 			expect(first.headers.get('x-cache')).toBe('MISS');
 			expect(second.headers.get('x-cache')).toBe('HIT');
@@ -133,8 +133,8 @@ describe('cache fixture app', () => {
 		});
 
 		it('renders a dynamic page again on every request', async () => {
-			const first = await site.get('/dynamic-nocache');
-			const second = await site.get('/dynamic-nocache');
+			const first = await site.get('/dynamic-nocache/');
+			const second = await site.get('/dynamic-nocache/');
 
 			expect(first.headers.get('x-cache')).toBe('DISABLED');
 			expect(second.headers.get('x-cache')).toBe('DISABLED');
@@ -142,9 +142,9 @@ describe('cache fixture app', () => {
 		});
 
 		it('caches each slug of a dynamic route independently', async () => {
-			const first = await site.get('/dynamic/blog-post');
-			const other = await site.get('/dynamic/another-blog-post');
-			const firstAgain = await site.get('/dynamic/blog-post');
+			const first = await site.get('/dynamic/blog-post/');
+			const other = await site.get('/dynamic/another-blog-post/');
+			const firstAgain = await site.get('/dynamic/blog-post/');
 
 			expect(other.headers.get('x-cache')).toBe('MISS');
 			expect(other.timestamp).toBeGreaterThan(first.timestamp);
@@ -153,7 +153,7 @@ describe('cache fixture app', () => {
 		});
 
 		it('counts the cached pages in the cache stats', async () => {
-			await site.get('/static-page');
+			await site.get('/static-page/');
 
 			expect(await site.entryCount()).toBe(1);
 		});
@@ -161,18 +161,18 @@ describe('cache fixture app', () => {
 
 	describe('time-based revalidation', () => {
 		it('serves the stale copy once the interval has passed, then the renewed page', async () => {
-			const first = await site.get('/revalidate');
+			const first = await site.get('/revalidate/');
 			expect(first.timestamp).toBeGreaterThan(0);
-			expect((await site.get('/revalidate')).headers.get('x-cache')).toBe('HIT');
+			expect((await site.get('/revalidate/')).headers.get('x-cache')).toBe('HIT');
 
 			vi.advanceTimersByTime(2500);
 
-			const stale = await site.get('/revalidate');
+			const stale = await site.get('/revalidate/');
 			expect(stale.headers.get('x-cache')).toBe('STALE');
 			expect(stale.timestamp).toBe(first.timestamp);
 
 			await vi.waitFor(async () => {
-				const renewed = await site.get('/revalidate');
+				const renewed = await site.get('/revalidate/');
 				expect(renewed.headers.get('x-cache')).toBe('HIT');
 				expect(renewed.timestamp).toBeGreaterThan(first.timestamp);
 			});
@@ -181,67 +181,67 @@ describe('cache fixture app', () => {
 
 	describe('tag-based invalidation', () => {
 		it('renders a page again after one of its tags is invalidated', async () => {
-			const first = await site.get('/tagged-page');
+			const first = await site.get('/tagged-page/');
 			expect(first.timestamp).toBeGreaterThan(0);
-			expect((await site.get('/tagged-page')).headers.get('x-cache')).toBe('HIT');
+			expect((await site.get('/tagged-page/')).headers.get('x-cache')).toBe('HIT');
 
 			const result = await site.revalidate({ tags: ['tagged'] });
 
 			expect(result.invalidated.tags).toBe(1);
-			const renewed = await site.get('/tagged-page');
+			const renewed = await site.get('/tagged-page/');
 			expect(renewed.headers.get('x-cache')).toBe('MISS');
 			expect(renewed.timestamp).toBeGreaterThan(first.timestamp);
 		});
 
 		it('invalidates every page that carries the tag', async () => {
-			await site.get('/dynamic/blog-post');
-			await site.get('/dynamic/another-blog-post');
+			await site.get('/dynamic/blog-post/');
+			await site.get('/dynamic/another-blog-post/');
 			expect(await site.entryCount()).toBe(2);
 
 			const result = await site.revalidate({ tags: ['blog'] });
 
 			expect(result.invalidated.tags).toBe(2);
-			expect((await site.get('/dynamic/blog-post')).headers.get('x-cache')).toBe('MISS');
-			expect((await site.get('/dynamic/another-blog-post')).headers.get('x-cache')).toBe('MISS');
+			expect((await site.get('/dynamic/blog-post/')).headers.get('x-cache')).toBe('MISS');
+			expect((await site.get('/dynamic/another-blog-post/')).headers.get('x-cache')).toBe('MISS');
 		});
 	});
 
 	describe('path-based invalidation', () => {
 		it('renders a page again after its path is invalidated', async () => {
-			const first = await site.get('/static-page');
-			expect((await site.get('/static-page')).headers.get('x-cache')).toBe('HIT');
+			const first = await site.get('/static-page/');
+			expect((await site.get('/static-page/')).headers.get('x-cache')).toBe('HIT');
 
 			const result = await site.revalidate({ paths: ['/static-page'] });
 
 			expect(result.invalidated.paths).toBe(1);
-			const renewed = await site.get('/static-page');
+			const renewed = await site.get('/static-page/');
 			expect(renewed.headers.get('x-cache')).toBe('MISS');
 			expect(renewed.timestamp).toBeGreaterThan(first.timestamp);
 		});
 
 		it('leaves the other cached paths alone', async () => {
-			await site.get('/static-page');
-			await site.get('/tagged-page');
+			await site.get('/static-page/');
+			await site.get('/tagged-page/');
 
 			await site.revalidate({ paths: ['/static-page'] });
 
-			expect((await site.get('/static-page')).headers.get('x-cache')).toBe('MISS');
-			expect((await site.get('/tagged-page')).headers.get('x-cache')).toBe('HIT');
+			expect((await site.get('/static-page/')).headers.get('x-cache')).toBe('MISS');
+			expect((await site.get('/tagged-page/')).headers.get('x-cache')).toBe('HIT');
 		});
 	});
 
 	describe('combined invalidation', () => {
 		it('invalidates by tags and paths in one request', async () => {
-			await site.get('/static-page');
-			await site.get('/tagged-page');
-			await site.get('/revalidate');
+			await site.get('/static-page/');
+			await site.get('/tagged-page/');
+			await site.get('/revalidate/');
 
 			const result = await site.revalidate({ tags: ['tagged'], paths: ['/static-page'] });
 
 			expect(result.invalidated).toEqual({ tags: 1, paths: 1 });
-			expect((await site.get('/static-page')).headers.get('x-cache')).toBe('MISS');
-			expect((await site.get('/tagged-page')).headers.get('x-cache')).toBe('MISS');
-			expect((await site.get('/revalidate')).headers.get('x-cache')).toBe('HIT');
+			expect((await site.get('/static-page/')).headers.get('x-cache')).toBe('MISS');
+			expect((await site.get('/tagged-page/')).headers.get('x-cache')).toBe('MISS');
+			expect((await site.get('/revalidate/')).headers.get('x-cache')).toBe('HIT');
 		});
 	});
 });

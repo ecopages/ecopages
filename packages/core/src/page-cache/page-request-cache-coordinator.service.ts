@@ -8,6 +8,7 @@ import {
 import { contentHash } from '../utils/content-hash.ts';
 import type { RequestPipelineMetricsState } from '../diagnostics/request-pipeline-metrics.ts';
 import type { PageQuery } from '../types/contracts.ts';
+import { normalizePathname } from '../utils/path-pattern.ts';
 
 type CacheStatus = 'hit' | 'miss' | 'stale' | 'expired' | 'disabled';
 
@@ -38,12 +39,15 @@ export class PageRequestCacheCoordinator {
 	 *
 	 * Query parameters are part of the key so two requests that hit the same
 	 * pathname but differ by search params do not share the same rendered entry.
+	 * The pathname loses its trailing slash, so a Page has one key whichever
+	 * `build.pageFormat` spells its URL, and `invalidateByPaths()` finds it from
+	 * either spelling.
 	 *
 	 * @param input Pathname plus optional query record.
 	 * @returns Stable cache key for the request.
 	 */
 	buildCacheKey(input: { pathname: string; query?: PageQuery }): string {
-		let key = input.pathname;
+		let key = normalizePathname(input.pathname);
 		if (input.query && Object.keys(input.query).length > 0) {
 			const searchParams = new URLSearchParams();
 			for (const [name, value] of Object.entries(input.query)) {

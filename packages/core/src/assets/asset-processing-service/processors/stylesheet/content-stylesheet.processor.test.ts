@@ -25,7 +25,7 @@ function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAp
 		sitemap: { enabled: false, fileName: 'sitemap.xml', extraUrls: [], exclude: [] },
 		sitemapPath: null,
 		additionalWatchPaths: [],
-		build: { standalone: false, output: 'auto' },
+		build: { standalone: false, output: 'auto', pageFormat: 'directory' },
 		defaultMetadata: { title: 'Test', description: 'Test' },
 		integrations: [],
 		absolutePaths: {

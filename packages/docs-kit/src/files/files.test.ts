@@ -123,7 +123,7 @@ describe('llmsTxtFile', () => {
 		const docs = defineDocs({ ...base, features: { markdownTwin: false } });
 
 		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toContain(
-			'- [Intro](https://docs.example.test/docs/guides/intro)\n',
+			'- [Intro](https://docs.example.test/docs/guides/intro/)\n',
 		);
 	});
 
@@ -223,7 +223,7 @@ describe('searchIndexFile', () => {
 
 		expect(hits[0]).toMatchObject({
 			id: 'guides/intro#from-handbookguidesintro',
-			url: '/docs/guides/intro',
+			url: '/docs/guides/intro/',
 			anchor: 'from-handbookguidesintro',
 			page: 'Intro',
 			heading: 'From handbook/guides/intro',
@@ -235,9 +235,9 @@ describe('searchIndexFile', () => {
 	it('indexes a page with llms: false, and leaves out a page with search: false', async () => {
 		const pages = new Set((await search('hello')).map((hit) => hit.url));
 
-		expect(pages).toContain('/docs/guides/hidden');
-		expect(pages).toContain('/docs/extras/faq');
-		expect(pages).not.toContain('/docs/guides/unlisted');
+		expect(pages).toContain('/docs/guides/hidden/');
+		expect(pages).toContain('/docs/extras/faq/');
+		expect(pages).not.toContain('/docs/guides/unlisted/');
 	});
 
 	it('fails naming the mismatch when the route file exists but search is off', () => {
@@ -254,8 +254,8 @@ describe('searchIndexFile', () => {
 
 		const urls = new Set(write.mock.calls[0]![0].map((record) => record.url));
 		expect(content).toBe(`${write.mock.calls[0]![0].length} records`);
-		expect(urls).toContain('/docs/guides/intro');
-		expect(urls).not.toContain('/docs/guides/unlisted');
+		expect(urls).toContain('/docs/guides/intro/');
+		expect(urls).not.toContain('/docs/guides/unlisted/');
 	});
 });
 

@@ -118,6 +118,8 @@ Dev projects that edit sources use the worker app fixture (`e2e/app-fixture.ts`)
 
 Specs that edit sources after HMR connects start `waitForHmrConnected(page)` from `e2e/utils/hmr.ts` before navigation. The helper resolves when the client logs from its WebSocket open handler.
 
+A test that starts a server process of its own (`ecopages dev`, `preview`, `start`, or `dist/server/app.mjs`) takes its port from `reservePort()` and starts it with `spawnServer()`, both from `e2e/utils/server-process.ts`, and waits with `waitForResponse()`, which requests a URL until a response passes its `ready` check, or `waitUntil()` for another condition. Both fail at once with the server's output when the process exits, and at their deadline (60 seconds by default) otherwise. `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it.
+
 ## Smoke scripts
 
 | Script | What it does |

@@ -1,12 +1,12 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { createServer, type AddressInfo } from 'node:net';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
+import { reservePort, spawnServer, waitUntil, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 
@@ -30,14 +30,6 @@ function edit(appDir: string, file: string, replace: (source: string) => string)
 	writeFileSync(filePath, replace(readFileSync(filePath, 'utf8')));
 }
 
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}
-
 /** A GET to the server on `port` that names `host`, as a request for that site through a proxy does. */
 function get(port: number, pathname: string, host: string): Promise<{ status: number; body: string }> {
 	return new Promise((resolve, reject) => {
@@ -53,10 +45,10 @@ function get(port: number, pathname: string, host: string): Promise<{ status: nu
 
 describe('the serve projection eco.serve.mjs', () => {
 	const appDirs: string[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -150,32 +142,22 @@ describe('the serve projection eco.serve.mjs', () => {
 			edit(appDir, 'eco.config.ts', () => "throw new Error('a start imported the config');\n");
 
 			const port = await reservePort();
-			const server = spawn(process.execPath, ['dist/server/app.mjs'], {
+			const server = spawnServer(process.execPath, ['dist/server/app.mjs'], {
 				cwd: appDir,
 				env: productionEnv({
 					ECOPAGES_HOSTNAME: '127.0.0.1',
 					ECOPAGES_PORT: String(port),
 					ECOPAGES_BASE_URL: 'https://shop.example',
 				}),
-				stdio: ['ignore', 'pipe', 'pipe'],
 			});
 			servers.push(server);
-			let output = '';
-			server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-			server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
 
-			const deadline = Date.now() + 60_000;
-			let answer: { status: number; body: string } | undefined;
-			while (!answer && Date.now() < deadline) {
-				if (server.exitCode !== null) throw new Error(`The start exited before listening.\n${output}`);
-				answer = await get(port, '/serve-config', 'shop.example').catch(async () => {
-					await new Promise((resolve) => setTimeout(resolve, 200));
-					return undefined;
-				});
-			}
+			const answer = await waitUntil(server, '/serve-config to answer', () =>
+				get(port, '/serve-config', 'shop.example').catch(() => undefined),
+			);
 
-			expect(answer?.status, output).toBe(200);
-			expect(JSON.parse(answer!.body)).toEqual({
+			expect(answer.status, server.output()).toBe(200);
+			expect(JSON.parse(answer.body)).toEqual({
 				baseUrl: 'https://shop.example',
 				integrations: [
 					['kitajs', '@ecopages/kitajs/serve'],

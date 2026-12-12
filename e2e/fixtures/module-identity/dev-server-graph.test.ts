@@ -1,11 +1,18 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createServer, type AddressInfo } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
+import {
+	isOk,
+	reservePort,
+	spawnServer,
+	waitForResponse,
+	waitUntil,
+	type ServerProcess,
+} from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -32,20 +39,12 @@ function prependTo(file: string, code: string): void {
 	writeFileSync(file, `${code}\n${readFileSync(file, 'utf8')}`);
 }
 
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}
-
 describe('ecopages dev runs the app from a server graph', () => {
 	const appDirs: string[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -63,7 +62,7 @@ describe('ecopages dev runs the app from a server graph', () => {
 		options: { args?: string[]; env?: Record<string, string>; command?: 'dev' | 'dev:watch' } = {},
 	) {
 		const port = await reservePort();
-		const server = spawn(
+		const server = spawnServer(
 			process.execPath,
 			[cliPath, options.command ?? 'dev', '--runtime', runtime, '--port', String(port), ...(options.args ?? [])],
 			{
@@ -77,42 +76,26 @@ describe('ecopages dev runs the app from a server graph', () => {
 					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
 					...options.env,
 				},
-				stdio: ['ignore', 'pipe', 'pipe'],
 			},
 		);
 		servers.push(server);
-		let output = '';
-		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
 		const origin = `http://127.0.0.1:${port}`;
 		const dev = {
-			server,
+			server: server.child,
 			origin,
-			output: () => output,
+			output: server.output,
 			get: (pathname: string) => fetch(`${origin}${pathname}`),
 			/** The report of the dev child that answers now, once one does. */
 			report: async (): Promise<ProcessReport> => {
-				const deadline = Date.now() + 60_000;
-				while (Date.now() < deadline) {
-					if (server.exitCode !== null) throw new Error(`ecopages dev exited.\n${output}`);
-					try {
-						const response = await fetch(`${origin}/process`);
-						if (response.status === 200) return (await response.json()) as ProcessReport;
-					} catch {}
-					await new Promise((resolve) => setTimeout(resolve, 200));
-				}
-				throw new Error(`ecopages dev did not answer /process.\n${output}`);
+				const response = await waitForResponse(server, `${origin}/process`, { ready: isOk });
+				return (await response.json()) as ProcessReport;
 			},
 			/** Waits for a dev child other than `pid` to answer, and returns its report. */
-			restartedFrom: async (pid: number): Promise<ProcessReport> => {
-				const deadline = Date.now() + 60_000;
-				while (Date.now() < deadline) {
+			restartedFrom: (pid: number): Promise<ProcessReport> =>
+				waitUntil(server, `a dev child other than ${pid} to answer /process`, async () => {
 					const report = await dev.report();
-					if (report.pid !== pid) return report;
-					await new Promise((resolve) => setTimeout(resolve, 200));
-				}
-				throw new Error(`ecopages dev did not restart.\n${output}`);
-			},
+					return report.pid === pid ? undefined : report;
+				}),
 		};
 		await dev.report();
 		return dev;

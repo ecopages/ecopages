@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
+import { reservePort, spawnServer, waitUntil, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -51,11 +52,11 @@ function makeStaticOnly(appDir: string): void {
 describe('the server graph build process', () => {
 	const appDirs: string[] = [];
 	const blockers: Server[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
 		for (const blocker of blockers.splice(0)) await new Promise<void>((resolve) => blocker.close(() => resolve()));
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -142,7 +143,7 @@ describe('the server graph build process', () => {
 			expect(readModuleFiles()).toHaveLength(1);
 
 			const port = await reservePort();
-			const server = spawn(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
+			const server = spawnServer(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
 				cwd: appDir,
 				env: {
 					...process.env,
@@ -153,13 +154,11 @@ describe('the server graph build process', () => {
 					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
 					ECOPAGES_PORT: String(port),
 				},
-				stdio: 'ignore',
 			});
 			servers.push(server);
-			const deadline = Date.now() + 60_000;
-			while (readModuleFiles().length < 2 && server.exitCode === null && Date.now() < deadline) {
-				await new Promise((resolve) => setTimeout(resolve, 100));
-			}
+			await waitUntil(server, 'the start to record its module file', () =>
+				readModuleFiles().length >= 2 ? true : undefined,
+			);
 
 			const serverDir = path.join(appDir, 'dist/server');
 			const moduleFiles = readModuleFiles();
@@ -401,11 +400,3 @@ describe('the server graph build process', () => {
 		},
 	);
 });
-
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}

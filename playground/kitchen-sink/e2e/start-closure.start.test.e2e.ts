@@ -1,10 +1,12 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base, expect, type APIRequestContext } from '@playwright/test';
-import { pickFreePort, type AppOptions } from '../../../e2e/app-fixture.ts';
+import type { AppOptions } from '../../../e2e/app-fixture.ts';
 import { listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
+import { stopProcessTree } from '../../../e2e/utils/process-tree.ts';
+import { reservePort, spawnServer, waitForResponse } from '../../../e2e/utils/server-process.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { kitchenSinkExplicitRoutes } from './test-support.ts';
 
@@ -30,8 +32,8 @@ const runtimes = {
 		forbidDevModules: path.join(repoRoot, 'e2e/utils/forbid-dev-modules.bun.mjs'),
 	},
 };
+
 const OUTPUT_TAIL_CHARS = 8_000;
-const READY_TIMEOUT_MS = 60_000;
 
 /**
  * @remarks
@@ -43,24 +45,6 @@ function productionEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 	return { ...inherited, NODE_ENV: 'production', ...extra };
 }
 
-async function waitForServer(origin: string, child: ChildProcess, readTail: () => string): Promise<void> {
-	const deadline = Date.now() + READY_TIMEOUT_MS;
-	while (Date.now() < deadline) {
-		if (child.exitCode !== null || child.signalCode !== null) {
-			throw new Error(
-				`The start exited (${child.signalCode ?? child.exitCode}) before it served.\n${readTail()}`,
-			);
-		}
-		try {
-			await fetch(origin);
-			return;
-		} catch {
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-	}
-	throw new Error(`The start did not answer within ${READY_TIMEOUT_MS} ms.\n${readTail()}`);
-}
-
 /** Starts `dist/server/app.mjs` with `command` and `args` and expects every page route and explicit view to answer 200. */
 async function expectEveryRouteServed(
 	request: APIRequestContext,
@@ -68,38 +52,27 @@ async function expectEveryRouteServed(
 	command: string,
 	args: string[],
 ): Promise<void> {
-	const port = await pickFreePort();
+	const port = await reservePort();
 	const origin = `http://127.0.0.1:${port}`;
-	const child = spawn(command, [...args, 'dist/server/app.mjs'], {
+	const server = spawnServer(command, [...args, 'dist/server/app.mjs'], {
 		cwd: appDir,
 		env: productionEnv({
 			ECOPAGES_HOSTNAME: '127.0.0.1',
 			ECOPAGES_PORT: String(port),
 			ECOPAGES_BASE_URL: origin,
 		}),
-		stdio: ['ignore', 'pipe', 'pipe'],
 	});
-	let tail = '';
-	const collect = (chunk: Buffer) => {
-		tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
-	};
-	child.stdout.on('data', collect);
-	child.stderr.on('data', collect);
 
 	try {
-		await waitForServer(origin, child, () => tail);
+		await waitForResponse(server, origin);
 		const failures: string[] = [];
 		for (const pathname of [...listServedPagePathnames(appDir), ...kitchenSinkExplicitRoutes]) {
 			const response = await request.get(`${origin}${pathname}`);
 			if (response.status() !== 200) failures.push(`${pathname} ${response.status()}`);
 		}
-		expect(failures, tail).toEqual([]);
+		expect(failures, server.output().slice(-OUTPUT_TAIL_CHARS)).toEqual([]);
 	} finally {
-		if (child.exitCode === null && child.signalCode === null) {
-			const exited = new Promise((resolve) => child.once('exit', resolve));
-			child.kill('SIGTERM');
-			await exited;
-		}
+		await stopProcessTree(server.child);
 	}
 }
 

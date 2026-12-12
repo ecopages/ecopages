@@ -28,12 +28,12 @@ export function registerLayoutPersistenceTests<T extends { page: Page }, W exten
 		await expect(counter).toHaveText('1');
 
 		await page.getByTestId('link-getting-started').click();
-		await page.waitForURL('**/docs/getting-started');
+		await page.waitForURL('**/docs/getting-started/');
 		await expect(page.getByTestId('docs-getting-started')).toBeVisible();
 		await expect(counter).toHaveText('1');
 
 		await page.getByTestId('docs-nav-link').filter({ hasText: 'MDX Docs 1' }).click();
-		await page.waitForURL('**/docs/mdx-docs-1');
+		await page.waitForURL('**/docs/mdx-docs-1/');
 		await expect(page.getByTestId('mdx-docs-1')).toBeVisible();
 		await expect(counter).toHaveText('1');
 		expect(await readDocsLayoutEvaluations(page)).toBe(1);
@@ -49,7 +49,7 @@ export function registerLayoutPersistenceTests<T extends { page: Page }, W exten
 		await expect(counter).toHaveText('1');
 
 		await page.getByTestId('link-about').click();
-		await page.waitForURL('**/about');
+		await page.waitForURL('**/about/');
 		await expect(page.getByTestId('about-page')).toBeVisible();
 		await expect(counter).toHaveText('1');
 	});

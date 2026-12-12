@@ -143,7 +143,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		expect(initLogs).toHaveLength(1);
 
 		await page.click('[data-testid="link-about"]');
-		await page.waitForURL('**/about');
+		await page.waitForURL('**/about/');
 		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
 
 		const nextState = await getSharedLayoutClientProbeState(page);
@@ -243,7 +243,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		await waitForNavigationOwner(page, 'react-router');
 
 		await page.goBack();
-		await page.waitForURL('**/docs');
+		await page.waitForURL('**/docs/');
 		await expect(page.getByRole('link', { name: 'MDX Docs 1 (edited away)', exact: true })).toBeVisible({
 			timeout: 10000,
 		});

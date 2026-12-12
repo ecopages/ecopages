@@ -12,10 +12,10 @@ export default eco.page({
 	render: () => (
 		<div data-testid="static-page">
 			<h1>Static page</h1>
-			<a href="/cache-control/dynamic" data-testid="link-dynamic" data-eco-no-prefetch>
+			<a href="/cache-control/dynamic/" data-testid="link-dynamic" data-eco-no-prefetch>
 				Dynamic page
 			</a>
-			<a href="/cache-control/dynamic" data-testid="link-dynamic-hover">
+			<a href="/cache-control/dynamic/" data-testid="link-dynamic-hover">
 				Dynamic page, prefetched on hover
 			</a>
 		</div>

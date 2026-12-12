@@ -8,7 +8,7 @@ async function signIn(page: Page) {
 	await page.getByLabel('Email').fill('admin@test.com');
 	await page.getByLabel('Password').fill('password');
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page).toHaveURL(/\/admin$/);
+	await expect(page).toHaveURL(/\/admin\/?$/);
 }
 
 async function findPostId(page: Page, postSlug: string) {
@@ -17,7 +17,7 @@ async function findPostId(page: Page, postSlug: string) {
 		.locator('tr', { hasText: postSlug })
 		.getByRole('link', { name: /^Edit/ })
 		.getAttribute('href');
-	return Number(href?.split('/').pop());
+	return Number(href?.match(/\/admin\/posts\/(\d+)/u)?.[1]);
 }
 
 test.describe('Public blog', () => {
@@ -28,7 +28,7 @@ test.describe('Public blog', () => {
 
 		await firstPost.click();
 
-		await expect(page).toHaveURL(/\/posts\/[a-z0-9-]+$/);
+		await expect(page).toHaveURL(/\/posts\/[a-z0-9-]+\/?$/);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
 	});
 
@@ -38,7 +38,7 @@ test.describe('Public blog', () => {
 
 	test('sends a signed-out visitor from the admin to the login page', async ({ page }) => {
 		await page.goto('/admin');
-		await expect(page).toHaveURL(/\/login$/);
+		await expect(page).toHaveURL(/\/login\/?$/);
 	});
 
 	test('rejects an admin write without a session', async ({ request }) => {
@@ -48,7 +48,7 @@ test.describe('Public blog', () => {
 			maxRedirects: 0,
 		});
 		expect(response.status()).toBe(303);
-		expect(response.headers().location).toMatch(/\/login$/);
+		expect(response.headers().location).toMatch(/\/login\/$/);
 	});
 });
 
@@ -58,7 +58,7 @@ test.describe('Archive and feed', () => {
 		await expect(page.locator('.post-card')).toHaveCount(9);
 		await page.getByRole('link', { name: 'Older posts' }).click();
 
-		await expect(page).toHaveURL(/\/page\/2$/);
+		await expect(page).toHaveURL(/\/page\/2\/?$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Older posts' })).toBeVisible();
 		await expect(page.locator('.post-card').first()).toBeVisible();
 		expect((await request.get('/page/99')).status()).toBe(404);
@@ -104,7 +104,7 @@ test.describe.serial('Admin', () => {
 		await page.keyboard.type('Hello from the e2e suite.');
 		await page.getByRole('button', { name: 'Publish post' }).click();
 
-		await expect(page).toHaveURL(/\/admin$/);
+		await expect(page).toHaveURL(/\/admin\/?$/);
 		await page.goto('/');
 		await expect(page.getByRole('link', { name: `Written in e2e ${slug}` })).toBeVisible();
 		await page.goto(`/posts/${slug}`);
@@ -117,7 +117,7 @@ test.describe.serial('Admin', () => {
 		await page.getByLabel('Title').fill(`Edited in e2e ${slug}`);
 		await page.getByRole('button', { name: 'Update post' }).click();
 
-		await expect(page).toHaveURL(/\/admin$/);
+		await expect(page).toHaveURL(/\/admin\/?$/);
 		await page.goto(`/posts/${slug}`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Edited in e2e ${slug}`);
 	});
@@ -157,14 +157,14 @@ test.describe.serial('Admin', () => {
 		await page.getByLabel('Slug').fill(draftSlug);
 		await page.getByRole('button', { name: 'Save draft' }).click();
 
-		await expect(page).toHaveURL(/\/admin$/);
+		await expect(page).toHaveURL(/\/admin\/?$/);
 		await expect(page.locator('tr', { hasText: draftSlug }).getByText('Draft', { exact: true })).toBeVisible();
 		expect((await page.request.get(`/posts/${draftSlug}`)).status()).toBe(404);
 		expect(await (await page.request.get('/feed.xml')).text()).not.toContain(draftSlug);
 
 		await page.locator('tr', { hasText: draftSlug }).getByRole('link', { name: /^Edit/ }).click();
 		await page.getByRole('button', { name: 'Publish post' }).click();
-		await expect(page).toHaveURL(/\/admin$/);
+		await expect(page).toHaveURL(/\/admin\/?$/);
 		expect((await page.request.get(`/posts/${draftSlug}`)).status()).toBe(200);
 
 		await page.request.post(`/api/posts/${await findPostId(page, draftSlug)}/delete`, {
@@ -190,7 +190,7 @@ test.describe.serial('Admin', () => {
 			.getByRole('button', { name: /^Delete/ })
 			.click();
 
-		await expect(page).toHaveURL(/\/admin$/);
+		await expect(page).toHaveURL(/\/admin\/?$/);
 		await expect(page.locator('tr', { hasText: slug })).toHaveCount(0);
 		expect((await page.request.get(`/posts/${slug}`)).status()).toBe(404);
 		await page.goto('/');

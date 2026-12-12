@@ -42,7 +42,7 @@ describe('CSS Modules in a production build', () => {
 		const built = build(appDir);
 		expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
 		html = readClient(appDir, 'index.html');
-		litHtml = readClient(appDir, 'lit.html');
+		litHtml = readClient(appDir, 'lit/index.html');
 	}, 300_000);
 
 	afterAll(() => {
@@ -53,7 +53,7 @@ describe('CSS Modules in a production build', () => {
 		const hrefs = [...html.matchAll(/<link rel="stylesheet" href="([^"]+\.css)"/g)].map((match) => match[1]!);
 		const css = hrefs.map((href) => readClient(appDir, href)).join('\n');
 
-		const lit = readClient(appDir, 'lit.html');
+		const lit = readClient(appDir, 'lit/index.html');
 		const litCss = [...lit.matchAll(/<link rel="stylesheet" href="([^"]+\.css)"/g)]
 			.map((match) => readClient(appDir, match[1]!))
 			.join('\n');
@@ -97,7 +97,7 @@ describe('CSS Modules in a production build', () => {
 		for (const testId of TEST_IDS) {
 			expect(classOf(readClient(other, 'index.html'), testId)).toBe(classOf(html, testId));
 		}
-		expect(classOf(readClient(other, 'lit.html'), 'lit-card-host')).toBe(classOf(litHtml, 'lit-card-host'));
+		expect(classOf(readClient(other, 'lit/index.html'), 'lit-card-host')).toBe(classOf(litHtml, 'lit-card-host'));
 	}, 300_000);
 
 	it('fails the build, naming the component, the import and the package to install, with no Processor', () => {

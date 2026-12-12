@@ -1,6 +1,6 @@
 import { refuseCrossSiteRequest } from '../http/request-origin.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
-import type { ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
+import type { ExplicitRouteMatch, ExplicitStaticRouteMatcher } from '../http/explicit-static-route-matcher.ts';
 import type { RouteMatch } from '../../../router/server/route-registry.ts';
 import type { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import type { EndpointRequestContext, EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
@@ -9,6 +9,8 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
+import { formatPagePath } from '../../../utils/page-format.ts';
+import { normalizePathname } from '../../../utils/path-pattern.ts';
 import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
 /** The Site Path of the not-found page's Markdown twin. */
@@ -89,17 +91,7 @@ export class ServerRouteHandler {
 			const explicitMatch = this.explicitStaticRouteMatcher?.match(requestPath.segments);
 
 			if (explicitMatch) {
-				try {
-					return (
-						this.refuseCrossSite(request) ??
-						(await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch))
-					);
-				} catch (error) {
-					if (error instanceof Response) {
-						return error;
-					}
-					return await this.fileSystemResponseMatcher.renderServerError(pathname, error);
-				}
+				return await this.handleExplicitMatch(explicitMatch, request, requestPath);
 			}
 
 			const fsMatch = this.router.matchPath(requestPath, new URL(request.url).searchParams);
@@ -119,7 +111,13 @@ export class ServerRouteHandler {
 			const refusal = this.refuseCrossSite(request);
 			if (refusal) return refusal;
 			if (!fsMatch) return await this.negotiateNotFound(request, await this.handleNoMatch(request, requestPath));
-			return await this.handleFilesystemMatch(fsMatch, request, requestContext);
+			return (
+				this.redirectToPagePath(
+					request,
+					requestPath,
+					this.router.pagePathOf(fsMatch.templateRoute, pathname),
+				) ?? (await this.handleFilesystemMatch(fsMatch, request, requestContext))
+			);
 		} catch (error) {
 			if (error instanceof HttpError) {
 				return error.toResponse();
@@ -238,6 +236,51 @@ export class ServerRouteHandler {
 		url.pathname = joinBasePath(this.router.appConfig.basePath, path.pathname);
 		const match = this.router.matchPath(path, url.searchParams);
 		return match && { url, path, match };
+	}
+
+	/**
+	 * Answers an explicit static route, which addresses a Page in the app's `build.pageFormat` unless its pattern ends in
+	 * a file extension.
+	 */
+	private async handleExplicitMatch(
+		explicitMatch: ExplicitRouteMatch,
+		request: Request,
+		requestPath: RequestPath,
+	): Promise<Response> {
+		const { pathname } = requestPath;
+		const pagePath = explicitMatch.claimsFileExtension
+			? undefined
+			: formatPagePath(this.router.appConfig.build.pageFormat, normalizePathname(pathname));
+		try {
+			return (
+				this.refuseCrossSite(request) ??
+				this.redirectToPagePath(request, requestPath, pagePath) ??
+				(await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch))
+			);
+		} catch (error) {
+			if (error instanceof Response) {
+				return error;
+			}
+			return await this.fileSystemResponseMatcher.renderServerError(pathname, error);
+		}
+	}
+
+	/**
+	 * Redirects a request for a Page to the path the Page is addressed at in the app's `build.pageFormat`, such as
+	 * `/docs/intro` to `/docs/intro/` under `'directory'`, as a static host serving the build does.
+	 *
+	 * @remarks
+	 * A 308 keeps the method and body, and the query is kept. `pagePath` is `undefined` for a route that is no
+	 * extensionless Page, which is never redirected.
+	 */
+	private redirectToPagePath(
+		request: Request,
+		requestPath: RequestPath,
+		pagePath: string | undefined,
+	): Response | undefined {
+		if (pagePath === undefined || pagePath === requestPath.pathname) return undefined;
+		const location = `${joinBasePath(this.router.appConfig.basePath, pagePath)}${new URL(request.url).search}`;
+		return new Response(null, { status: 308, headers: { Location: location } });
 	}
 
 	private refuseCrossSite(request: Request): Response | undefined {

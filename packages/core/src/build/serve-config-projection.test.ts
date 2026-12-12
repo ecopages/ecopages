@@ -23,6 +23,7 @@ function appConfigWith(options: unknown, fields: Partial<EcoPagesAppConfig> = {}
 		rootDir: '/app',
 		integrations: [{ name: 'probe', serve: { module: '@ecopages/probe/serve', options } }],
 		processors: new Map(),
+		build: { standalone: {}, output: 'auto', pageFormat: 'directory' },
 		...fields,
 	} as unknown as EcoPagesAppConfig;
 }
@@ -52,7 +53,7 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		expect(JSON.parse(JSON.stringify(data))).toEqual(data);
 		expect(
 			Object.keys(data).filter(
-				(key) => !['rootFromGraph', 'integrations', 'stylesheets', 'sitemapPath'].includes(key),
+				(key) => !['rootFromGraph', 'integrations', 'stylesheets', 'sitemapPath', 'pageFormat'].includes(key),
 			),
 		).toEqual(SERVE_CONFIG_FIELDS.filter((field) => appConfig[field] !== undefined));
 		for (const buildField of [
@@ -86,6 +87,15 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		);
 
 		expect(source).toContain('"sitemapPath": "/map.xml",');
+	});
+
+	it("records the build's page format, which a start redirects and spells page paths by", () => {
+		const appConfig = appConfigWith({});
+		appConfig.build = { ...appConfig.build, pageFormat: 'file' };
+
+		expect(createServeConfigSource(createServeConfigData(appConfig, '/app/dist/server'))).toContain(
+			'"pageFormat": "file"',
+		);
 	});
 
 	it('records maxRequestBodySize Infinity as the number it is', () => {

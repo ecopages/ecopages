@@ -56,7 +56,7 @@ describe('page script splitting in production builds', () => {
 
 	it.each([
 		['two scripts', 'index.html'],
-		['one script', 'single.html'],
+		['one script', 'single/index.html'],
 	])('keeps the dynamic import out of the Page script with %s', (_label, htmlFile) => {
 		const pageScripts = readPageScripts(htmlFile);
 		const [bigChunk] = listChunksWithMarker();
@@ -72,7 +72,7 @@ describe('page script splitting in production builds', () => {
 
 	it('serves each script of a Page as its own file, which two Pages share', () => {
 		const two = readPageScripts('index.html').map((script) => script.name);
-		const one = readPageScripts('single.html').map((script) => script.name);
+		const one = readPageScripts('single/index.html').map((script) => script.name);
 
 		expect(new Set(two).size).toBe(2);
 		expect(one).toHaveLength(1);

@@ -124,12 +124,12 @@ test.describe('First hydration of a React Page without the router', () => {
 
 test.describe('First hydration with a Page-level error boundary around the lazy entry', () => {
 	test('a chunk that always fails is caught by the Page error boundary', async ({ page }) => {
-		const documentRequests = countDocumentRequests(page, '/bounded');
+		const documentRequests = countDocumentRequests(page, '/bounded/');
 		const heavy = await holdHeavyChunk(page, async (route) => {
 			await route.abort();
 		});
 
-		await gotoAndWait(page, '/bounded');
+		await gotoAndWait(page, '/bounded/');
 		await expectServerHtmlVisible(page);
 		await expect.poll(() => heavy.requestCount).toBe(1);
 		heavy.release();
@@ -139,7 +139,7 @@ test.describe('First hydration with a Page-level error boundary around the lazy 
 		await expect(page.getByTestId('entry-error')).toBeVisible();
 		await expect(page.getByTestId('heavy')).toHaveCount(0);
 		await expect(page.getByTestId('loading')).toHaveCount(0);
-		await expectNoFurtherDocument(page, '/bounded');
+		await expectNoFurtherDocument(page, '/bounded/');
 		expect(documentRequests()).toBe(1);
 	});
 
@@ -152,7 +152,7 @@ test.describe('First hydration with a Page-level error boundary around the lazy 
 			await route.continue();
 		});
 
-		await gotoAndWait(page, '/bounded');
+		await gotoAndWait(page, '/bounded/');
 		await expectServerHtmlVisible(page);
 		await expect.poll(() => heavy.requestCount).toBe(1);
 		heavy.release();

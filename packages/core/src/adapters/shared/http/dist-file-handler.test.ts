@@ -56,7 +56,7 @@ describe('serveDistFile', () => {
 			watchMode: false,
 			resolveExportedPages: true,
 		});
-		const notes = await serveAtRoot(new Request('http://localhost/release.notes'), {
+		const notes = await serveAtRoot(new Request('http://localhost/release.notes/'), {
 			distDir,
 			watchMode: false,
 			resolveExportedPages: true,
@@ -65,6 +65,29 @@ describe('serveDistFile', () => {
 		expect([privacy.status, await privacy.text()]).toEqual([200, '<h1>Privacy</h1>']);
 		expect([notes.status, await notes.text()]).toEqual([200, '<h1>Notes</h1>']);
 	});
+
+	it.each([
+		{ request: '/docs/intro?x=1', location: '/docs/intro/?x=1', layout: 'directory' },
+		{ request: '/blog/', location: '/blog', layout: 'file' },
+	])(
+		'redirects $request to the spelling its exported $layout file answers, as a static host does',
+		async ({ request, location }) => {
+			const distDir = createDist();
+			fs.mkdirSync(path.join(distDir, 'docs', 'intro'), { recursive: true });
+			fs.writeFileSync(path.join(distDir, 'docs', 'intro', 'index.html'), '<h1>Intro</h1>');
+			fs.writeFileSync(path.join(distDir, 'blog.html'), '<h1>Blog</h1>');
+			fs.writeFileSync(path.join(distDir, 'index.html'), '<h1>Home</h1>');
+			fs.writeFileSync(path.join(distDir, 'llms.txt'), 'llms');
+			const options = { distDir, watchMode: false, resolveExportedPages: true };
+
+			const response = await serveAtRoot(new Request(`http://localhost${request}`), options);
+
+			expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
+			for (const served of ['/', '/index', '/docs/intro/', '/blog', '/llms.txt']) {
+				expect((await serveAtRoot(new Request(`http://localhost${served}`), options)).status, served).toBe(200);
+			}
+		},
+	);
 
 	it('negotiates gzip and conditional responses with the shared file cache policy', async () => {
 		const distDir = createDist();

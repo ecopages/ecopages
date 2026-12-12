@@ -53,13 +53,13 @@ describe('HTML Pages static export', () => {
 		expect(await notFound.text()).toContain('Page not found');
 
 		const sitemap = await (await fetch(`${site.origin}/sitemap.xml`)).text();
-		expect(sitemap).toContain('/about</loc>');
-		expect(sitemap).not.toContain('/landing</loc>');
+		expect(sitemap).toContain('/about/</loc>');
+		expect(sitemap).not.toContain('/landing/</loc>');
 	});
 
 	it('serves a Page whose route has a dot in its last segment, exported and rendered on request', async () => {
-		const exported = await fetch(`${site.origin}/v1.2`);
-		const rendered = await site.app.fetch(new Request('http://localhost:3000/v1.2'));
+		const exported = await fetch(`${site.origin}/v1.2/`);
+		const rendered = await site.app.fetch(new Request('http://localhost:3000/v1.2/'));
 
 		for (const response of [exported, rendered]) {
 			expect(response.status).toBe(200);

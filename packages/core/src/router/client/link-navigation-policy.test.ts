@@ -24,11 +24,17 @@ describe('isSamePageHref', () => {
 		{ href: '/docs/page?tab=a', expected: true },
 		{ href: '/docs/page?tab=a#section', expected: true },
 		{ href: 'page?tab=a', expected: true },
+		{ href: '/docs/page/?tab=a', expected: true },
+		{ href: '/docs/?tab=a', expected: false },
 		{ href: '/docs/page?tab=b', expected: false },
 		{ href: '/docs/other?tab=a', expected: false },
 		{ href: 'http://example.com/docs/page?tab=a', expected: false },
 		{ href: '', expected: false },
 	])('answers $expected for $href', ({ href, expected }) => {
 		expect(isSamePageHref(href, current)).toBe(expected);
+	});
+
+	it('takes the directory spelling of the current Page for the same Page', () => {
+		expect(isSamePageHref('/docs/page', 'http://localhost:3000/docs/page/')).toBe(true);
 	});
 });

@@ -106,11 +106,11 @@ describe('A build with an endpoint and a Generated File', () => {
 			await app.adapter.buildStatic();
 			vi.stubEnv('ECO_GENERATED_FIXTURE', 'during request');
 
-			const markdown = await app.request('/docs/guide/install', { Accept: 'text/markdown' });
+			const markdown = await app.request('/docs/guide/install/', { Accept: 'text/markdown' });
 			expect(markdown.headers.get('Vary')).toBe('Accept');
 			expect(await markdown.text()).toBe('# guide/install during build');
 
-			const withoutTwin = await app.request('/docs/internal/notes', { Accept: 'text/markdown' });
+			const withoutTwin = await app.request('/docs/internal/notes/', { Accept: 'text/markdown' });
 			expect(withoutTwin.status).toBe(200);
 			expect(withoutTwin.headers.get('Vary')).toBe('Accept');
 			expect(await withoutTwin.text()).toContain('<h1>Notes</h1>');

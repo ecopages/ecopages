@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 import { getPageTestId } from '@/data/primary-links';
 
@@ -12,7 +12,7 @@ interface MatrixCardProps {
 
 function MatrixCard({ label, title, description, href, testId }: MatrixCardProps) {
 	return (
-		<a class="card space-y-3 block" href={href} data-testid={testId}>
+		<a class="card space-y-3 block" href={toPagePath(href)} data-testid={testId}>
 			<p class="text-xs uppercase tracking-[0.24em] text-sky-600">{label}</p>
 			<h2 class="font-display text-2xl font-semibold tracking-tight">{title}</h2>
 			<p class="text-sm leading-7 text-muted">{description}</p>

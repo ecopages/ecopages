@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
-const SUBCATEGORY = '/collections/living/seating/lounge-chairs';
+const SUBCATEGORY = '/collections/living/seating/lounge-chairs/';
 
 /**
  * A stand-in for the browser's `document.modelContext`, after the WebMCP draft: `registerTool(tool, { signal })`
@@ -165,8 +165,8 @@ test.describe('WebMCP tools', () => {
 
 		const result = await callTool(page, 'filter_products', { sort: 'price-desc' });
 
-		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&sort=price-desc$/);
-		expect(result).toMatchObject({ url: '/search?in=lounge-chairs&sort=price-desc' });
+		await expect(page).toHaveURL(/\/search\/?\?in=lounge-chairs&sort=price-desc$/);
+		expect(result).toMatchObject({ url: '/search/?in=lounge-chairs&sort=price-desc' });
 	});
 
 	test('open_cart shows the cart drawer', async ({ page }) => {

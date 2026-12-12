@@ -50,6 +50,11 @@ export async function serveDistFile(
 	const { pathname, requestedPath } = target;
 	const candidate =
 		requestedPath === undefined ? undefined : findDistFile({ pathname, requestedPath }, options, distDir);
+	const redirect =
+		candidate && requestedPath
+			? redirectToExportedPage(request, sitePathname, requestedPath, candidate)
+			: undefined;
+	if (redirect) return redirect;
 	const response = candidate
 		? await createDistFileResponse(
 				candidate,
@@ -91,6 +96,30 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
 	const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
 	const requestedPath = path.resolve(distDir, relativePath);
 	return path.isWithin(distDir, requestedPath) ? { pathname, requestedPath } : undefined;
+}
+
+/**
+ * Redirects a request for an exported Page to the spelling its file answers, as a static host does: `/x` to `/x/`
+ * when it found `x/index.html`, and `/x/` to `/x` when it found `x.html`.
+ *
+ * @remarks
+ * The file a Page writes follows `build.pageFormat`, so the redirect leads to the URL that format gives the Page, and
+ * a site root has no other spelling. A 308 keeps the method, and the query is kept. A file the request names as it
+ * is, such as `/llms.txt`, is never redirected.
+ */
+function redirectToExportedPage(
+	request: Request,
+	sitePathname: string,
+	requestedPath: string,
+	candidate: string,
+): Response | undefined {
+	if (candidate === requestedPath || sitePathname === '/') return undefined;
+	const trailingSlash = sitePathname.endsWith('/');
+	const directoryIndex = path.basename(candidate) === 'index.html' && candidate !== `${requestedPath}.html`;
+	if (directoryIndex === trailingSlash) return undefined;
+	const { pathname, search } = new URL(request.url);
+	const location = directoryIndex ? `${pathname}/` : pathname.replace(/\/+$/u, '');
+	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
 }
 
 /**

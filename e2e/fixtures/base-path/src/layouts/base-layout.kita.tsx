@@ -1,4 +1,4 @@
-import { eco, withBasePath } from '@ecopages/core';
+import { eco, toPagePath, withBasePath } from '@ecopages/core';
 
 export const BaseLayout = eco.layout({
 	dependencies: {
@@ -11,7 +11,7 @@ export const BaseLayout = eco.layout({
 				<a href={withBasePath('/')} data-testid="link-home">
 					Home
 				</a>
-				<a href={withBasePath('/about')} data-testid="link-about">
+				<a href={withBasePath(toPagePath('/about'))} data-testid="link-about">
 					About
 				</a>
 				<a href="/" data-testid="link-outside">

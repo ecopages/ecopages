@@ -97,7 +97,7 @@ describe('demo provider cart', () => {
 	it('creates a cart that a later lookup returns', async () => {
 		const cart = await provider.setCartQuantities(undefined, [{ variantId: fieldShirtM, quantity: 2 }]);
 
-		expect(cart.checkoutUrl).toBe('/demo-checkout');
+		expect(cart.checkoutUrl).toBe('/demo-checkout/');
 		expect(cart.totalQuantity).toBe(2);
 		expect(cart.subtotal).toEqual({ amount: '136.00', currencyCode: 'USD' });
 

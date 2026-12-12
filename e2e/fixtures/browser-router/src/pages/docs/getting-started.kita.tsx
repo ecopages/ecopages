@@ -9,7 +9,7 @@ export default eco.page({
 			<h1>Getting Started</h1>
 			<p>Learn how to get started with Ecopages.</p>
 			<p>
-				<a href="/docs" data-testid="link-docs-home">
+				<a href="/docs/" data-testid="link-docs-home">
 					← Back to Documentation
 				</a>
 			</p>

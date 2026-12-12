@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiInput } from '@ecopages/radiant-ui/input';
@@ -29,7 +29,13 @@ export const AuthForm = eco.component<AuthFormProps, JsxRenderable>({
 				<h1 id="auth-title">{title}</h1>
 				<p>{intro}</p>
 			</header>
-			<form class="auth-card__form" action={action} method="post" data-auth-form data-redirect="/admin">
+			<form
+				class="auth-card__form"
+				action={action}
+				method="post"
+				data-auth-form
+				data-redirect={toPagePath('/admin')}
+			>
 				{fields.map((field) => (
 					<div class="auth-card__field">
 						<label class="rui-label" for={`auth-${field.name}`}>

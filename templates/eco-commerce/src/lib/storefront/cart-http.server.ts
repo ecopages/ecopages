@@ -4,10 +4,9 @@ import type { CartToken, CartUpdate } from '../commerce/types.ts';
 import { LIMITS } from '../limits.ts';
 import type { CartJson } from './json.ts';
 import { cartJson } from './to-json.ts';
+import { orderUrl } from './urls.ts';
 
 export const CART_COOKIE = 'store_cart';
-
-const ORDER_PATH = '/order';
 
 export type CartHttpDeps = {
 	cart: CartBackend;
@@ -67,7 +66,7 @@ function respond(request: Request, update: CartUpdate): Response {
 		headers.set('cache-control', 'no-store');
 		return Response.json(cartJson(update.cart) satisfies CartJson, { headers });
 	}
-	headers.set('location', ORDER_PATH);
+	headers.set('location', orderUrl());
 	return new Response(null, { status: 303, headers });
 }
 

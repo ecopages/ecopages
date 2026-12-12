@@ -1,6 +1,7 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiBadge } from '@ecopages/radiant-ui/badge';
+import { orderUrl } from '@/lib/storefront/urls';
 import './cart-link.css';
 
 /**
@@ -17,7 +18,7 @@ export const CartLink = eco.component<{}, JsxRenderable>({
 	},
 	render: () => (
 		<cart-link data-eco-persist="cart-link">
-			<a href="/order" class="cart-link" data-ref="link" aria-label="Cart" data-eco-reload>
+			<a href={orderUrl()} class="cart-link" data-ref="link" aria-label="Cart" data-eco-reload>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 					<path
 						d="M6 7h12l-1 13H7L6 7Zm3 0a3 3 0 0 1 6 0"

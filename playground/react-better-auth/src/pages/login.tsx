@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 import { LoginForm } from '@/components/login-form';
 import { isGithubAuthEnabled } from '@/lib/auth.server';
@@ -29,7 +29,7 @@ export default eco.page<LoginPageProps>({
 			<LoginForm githubEnabled={githubEnabled} oauthError={messageForOAuthError(query)} />
 			<p className="mt-6 text-center text-sm text-muted">
 				Don&apos;t have an account?{' '}
-				<a href="/signup" className="font-medium text-link hover:underline">
+				<a href={toPagePath('/signup')} className="font-medium text-link hover:underline">
 					Sign up
 				</a>
 			</p>

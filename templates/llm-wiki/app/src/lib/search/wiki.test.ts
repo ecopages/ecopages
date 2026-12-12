@@ -52,12 +52,12 @@ test('ranks a typo the same in the served index and through /api/search', async 
 	const [first] = toPaletteItems(index.search('serch config'), 'section');
 	const api = await searchWiki('serch config');
 
-	expect(index.search('serch')[0]?.url).toBe('/wiki/concept/search-configuration');
+	expect(index.search('serch')[0]?.url).toBe('/wiki/concept/search-configuration/');
 
 	expect(api.results[0]).toMatchObject({
 		title: 'Search configuration',
 		category: 'Concept',
-		url: '/wiki/concept/search-configuration',
+		url: '/wiki/concept/search-configuration/',
 	});
 	expect(first).toMatchObject({ group: 'Concept', label: 'Search configuration', href: api.results[0]!.url });
 });
@@ -77,7 +77,7 @@ test('answers from the edited wiki once the search cache is invalidated', async 
 	await writePage('concept/glossary', 'Glossary', 'terms of the wiki', '# Glossary\n\nEvery term in one place.');
 	invalidateWikiSearchCache();
 
-	expect((await searchWiki('glossary', { contentRoot })).results[0]?.url).toBe('/wiki/concept/glossary');
+	expect((await searchWiki('glossary', { contentRoot })).results[0]?.url).toBe('/wiki/concept/glossary/');
 });
 
 test('reads the wiki again after a failed load, without an invalidation', async () => {

@@ -14,7 +14,7 @@ export const docs = defineDocs({
 		title: 'Docs starter',
 		description: 'An Ecopages docs template with MDX pages, sidebar navigation, and a theme toggle.',
 		logo: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg', alt: '' },
-		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction' }],
+		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction/' }],
 		social: [{ label: 'GitHub repository', href: 'https://github.com/ecopages/ecopages', icon: 'github' }],
 		favicon: { light: '/favicon/favicon-dark.svg', dark: '/favicon/favicon-light.svg' },
 		appleTouchIcon: '/favicon/apple-touch-icon.png',

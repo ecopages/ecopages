@@ -12,7 +12,7 @@ test('shared runtime module state survives navigation between layout pages', asy
 	await expect(page.getByTestId('query-client-count')).toHaveText('1');
 
 	await page.getByTestId('link-getting-started').click();
-	await page.waitForURL('**/docs/getting-started');
+	await page.waitForURL('**/docs/getting-started/');
 	await expect(page.getByTestId('query-client-count')).toHaveText('1');
 });
 
@@ -31,7 +31,7 @@ test('restores the docs sidebar scroll position when navigating back to its layo
 	await expect(page.getByTestId('index-page')).toBeVisible();
 
 	await page.goBack();
-	await page.waitForURL('**/docs');
+	await page.waitForURL('**/docs/');
 	await expect(page.getByTestId('docs-page')).toBeVisible();
 	await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBe(scrollPosition);
 });
@@ -49,14 +49,14 @@ test('back navigation restores the sidebar scroll of the page it returns to, not
 	const firstPagePosition = await sidebar.evaluate((element) => element.scrollTop);
 
 	await page.getByTestId('link-getting-started').click();
-	await page.waitForURL('**/docs/getting-started');
+	await page.waitForURL('**/docs/getting-started/');
 	await expect(sidebar).toBeVisible();
 	await sidebar.hover();
 	await page.mouse.wheel(0, 75);
 	await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBeGreaterThan(firstPagePosition);
 
 	await page.goBack();
-	await page.waitForURL('**/docs');
+	await page.waitForURL('**/docs/');
 	await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBe(firstPagePosition);
 });
 
@@ -75,11 +75,11 @@ test('keeps the CSS of a plain component inside a persisted Layout across naviga
 	expect(await bannerStylesheets()).toBe(1);
 
 	await page.getByTestId('link-getting-started').click();
-	await page.waitForURL('**/docs/getting-started');
+	await page.waitForURL('**/docs/getting-started/');
 	await expect(banner).toHaveCSS('border-top-width', '5px');
 
 	await page.getByTestId('docs-nav-link').filter({ hasText: 'MDX Docs 1' }).click();
-	await page.waitForURL('**/docs/mdx-docs-1');
+	await page.waitForURL('**/docs/mdx-docs-1/');
 	await expect(page.getByTestId('mdx-docs-1')).toBeVisible();
 	await expect(banner).toHaveCSS('border-top-width', '5px');
 	expect(await bannerStylesheets()).toBe(1);

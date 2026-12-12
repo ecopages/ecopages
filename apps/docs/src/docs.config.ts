@@ -27,7 +27,7 @@ export const docs = defineDocs({
 		title: 'Ecopages',
 		description: 'Ecopages is a static site generator written in TypeScript.',
 		logo: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg', alt: '' },
-		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction' }],
+		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction/' }],
 		social: [{ label: 'GitHub repository', href: ECOPAGES_GITHUB, icon: 'github' }],
 		favicon: { light: '/favicon/favicon-dark.svg', dark: '/favicon/favicon-light.svg' },
 		appleTouchIcon: '/favicon/apple-touch-icon.png',

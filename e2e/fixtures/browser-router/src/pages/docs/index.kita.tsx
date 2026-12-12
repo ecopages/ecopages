@@ -9,7 +9,7 @@ export default eco.page({
 			<h1>Documentation</h1>
 			<p>Welcome to the documentation. Select a topic from the sidebar.</p>
 			<p>
-				<a href="/docs/getting-started" data-testid="link-getting-started">
+				<a href="/docs/getting-started/" data-testid="link-getting-started">
 					Go to Getting Started →
 				</a>
 			</p>

@@ -31,7 +31,7 @@ test.describe('Browser Router Navigation', () => {
 
 	test('navigates to about page', async ({ page }) => {
 		await page.click(SELECTORS.LINK_ABOUT);
-		await page.waitForURL('**/about');
+		await page.waitForURL('**/about/');
 
 		await expect(page.locator(SELECTORS.ABOUT_PAGE)).toBeVisible();
 		await expect(page.locator('h1')).toHaveText('About');
@@ -58,11 +58,11 @@ test.describe('Browser Router Navigation', () => {
 		expect(await getSharedChunkProbeResourceCount(observedPage, scriptPath)).toBe(1);
 
 		await observedPage.click(SELECTORS.LINK_ABOUT);
-		await observedPage.waitForURL('**/about');
+		await observedPage.waitForURL('**/about/');
 		await expect(observedPage.locator(SELECTORS.ABOUT_PAGE)).toBeVisible();
 		await expect(html).toHaveAttribute('data-shared-chunk-rerun', '1');
 		await expect(html).toHaveAttribute('data-shared-chunk-init', '1');
-		await expect(html).toHaveAttribute('data-shared-chunk-pathname', '/about');
+		await expect(html).toHaveAttribute('data-shared-chunk-pathname', '/about/');
 		expect(initLogs).toHaveLength(1);
 		expect(await getSharedChunkProbeResourceCount(observedPage, scriptPath)).toBe(1);
 
@@ -70,7 +70,7 @@ test.describe('Browser Router Navigation', () => {
 	});
 
 	test('about page has correct background color (CSS attached)', async ({ page }) => {
-		await gotoAndWait(page, '/about');
+		await gotoAndWait(page, '/about/');
 
 		const bgColor = await page.evaluate(() => {
 			return getComputedStyle(document.body).backgroundColor;
@@ -79,7 +79,7 @@ test.describe('Browser Router Navigation', () => {
 	});
 
 	test("removes the previous page's stylesheet after navigation", async ({ page }) => {
-		await gotoAndWait(page, '/about');
+		await gotoAndWait(page, '/about/');
 		const aboutStylesheets = await page
 			.locator('link[rel="stylesheet"]')
 			.evaluateAll((links) => links.map((link) => (link as HTMLLinkElement).href));
@@ -108,14 +108,14 @@ test.describe('Browser Router Navigation', () => {
 
 	test('navigates to dynamic post page', async ({ page }) => {
 		await page.click(SELECTORS.LINK_POST);
-		await page.waitForURL('**/posts/test-post');
+		await page.waitForURL('**/posts/test-post/');
 
 		await expect(page.locator(SELECTORS.POST_PAGE)).toBeVisible();
 		await expect(page.locator(SELECTORS.POST_TITLE)).toContainText('test-post');
 	});
 
 	test('post page has correct background color (CSS attached)', async ({ page }) => {
-		await gotoAndWait(page, '/posts/test-post');
+		await gotoAndWait(page, '/posts/test-post/');
 
 		const bgColor = await page.evaluate(() => {
 			return getComputedStyle(document.body).backgroundColor;
@@ -126,15 +126,15 @@ test.describe('Browser Router Navigation', () => {
 	test('layout is present on all pages', async ({ page }) => {
 		await expect(page.locator(SELECTORS.BASE_LAYOUT)).toBeVisible();
 
-		await page.goto('/about');
+		await page.goto('/about/');
 		await expect(page.locator(SELECTORS.BASE_LAYOUT)).toBeVisible();
 
-		await page.goto('/posts/test-post');
+		await page.goto('/posts/test-post/');
 		await expect(page.locator(SELECTORS.BASE_LAYOUT)).toBeVisible();
 	});
 
 	test('navigation from post back to home works', async ({ page }) => {
-		await gotoAndWait(page, '/posts/test-post');
+		await gotoAndWait(page, '/posts/test-post/');
 		await page.click(SELECTORS.LINK_HOME);
 		await page.waitForURL(/.*\/$/);
 
@@ -142,7 +142,7 @@ test.describe('Browser Router Navigation', () => {
 	});
 
 	test('navigates to mdx page', async ({ page }) => {
-		await gotoAndWait(page, '/mdx-page');
+		await gotoAndWait(page, '/mdx-page/');
 		await expect(page.locator(SELECTORS.MDX_CONTENT)).toBeVisible();
 	});
 });

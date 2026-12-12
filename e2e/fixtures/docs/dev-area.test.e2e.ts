@@ -6,7 +6,7 @@ import { gotoAndWait, waitForPageReady } from '../../utils/test-helpers';
  * homepage footer or the docs sidebar, and stays out of `llms.txt`, `sitemap.xml` and search engine indexes; it has a search index of its own, which the area's layout loads.
  */
 test.describe('Developer area', () => {
-	const PAGE = '/dev/plugin-pipeline';
+	const PAGE = '/dev/plugin-pipeline/';
 
 	test('the overview renders with its own sidebar and a lifecycle diagram', async ({ page }) => {
 		await gotoAndWait(page, '/dev');
@@ -15,7 +15,7 @@ test.describe('Developer area', () => {
 		await expect(page.locator('.docs-layout__content .diagram svg').first()).toBeVisible();
 		await expect(page.locator('rui-sidebar#dev-sidebar')).toBeVisible();
 		await expect(page.locator(`rui-sidebar#dev-sidebar a[href="${PAGE}"]`)).toBeVisible();
-		await expect(page.locator('rui-sidebar#dev-sidebar a[href="/dev/hmr-strategies"]')).toBeVisible();
+		await expect(page.locator('rui-sidebar#dev-sidebar a[href="/dev/hmr-strategies/"]')).toBeVisible();
 		await expect(page.locator('rui-sidebar#docs-sidebar')).toHaveCount(0);
 	});
 

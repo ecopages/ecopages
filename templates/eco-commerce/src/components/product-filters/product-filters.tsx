@@ -5,6 +5,7 @@ import { RuiCheckbox } from '@ecopages/radiant-ui/checkbox';
 import { RuiCheckboxGroup, RuiCheckboxGroupControl } from '@ecopages/radiant-ui/checkbox-group';
 import { RuiChip } from '@ecopages/radiant-ui/chip';
 import { listingUrl, SORTS, type ListingFilters } from '@/lib/storefront/listing-query';
+import { searchUrl } from '@/lib/storefront/urls';
 import './product-filters.css';
 
 export type ProductFiltersProps = {
@@ -146,7 +147,7 @@ export const ProductFilters = eco.component<ProductFiltersProps, JsxRenderable>(
 	},
 	render: ({ filters, facets, total }) => (
 		<product-filters class="product-filters">
-			<form action="/search" method="get" data-ref="form" aria-label="Filter products">
+			<form action={searchUrl()} method="get" data-ref="form" aria-label="Filter products">
 				{filters.q ? <input type="hidden" name="q" value={filters.q} /> : null}
 				{filters.in ? <input type="hidden" name="in" value={filters.in} /> : null}
 				<div class="product-filters__bar">

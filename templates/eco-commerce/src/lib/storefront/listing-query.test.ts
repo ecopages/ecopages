@@ -51,11 +51,11 @@ describe('listing query', () => {
 
 	test('writes filters back as a search page URL, leaving defaults out', () => {
 		expect(listingUrl({ q: 'lamp', material: ['oak'], finish: [], sort: 'featured', page: 1 })).toBe(
-			'/search?q=lamp&material=oak',
+			'/search/?q=lamp&material=oak',
 		);
 		expect(
 			listingUrl({ q: '', in: 'sofas', material: [], finish: ['sand'], max: 400, sort: 'name', page: 2 }),
-		).toBe('/search?in=sofas&finish=sand&max=400&sort=name&page=2');
+		).toBe('/search/?in=sofas&finish=sand&max=400&sort=name&page=2');
 	});
 
 	test('a URL it writes reads back as the same filters', () => {

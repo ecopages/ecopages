@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { parseVendorSharePayload } from '@/data/vendor-share';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
 import type { ReactNode } from 'react';
@@ -20,7 +20,7 @@ export default eco.page<{}, ReactNode>({
 			<h1>Vendor Share B</h1>
 			<p data-testid="vendor-share-label">{payload.label}</p>
 			<p data-testid="vendor-share-value">{payload.value}</p>
-			<a href="/vendor-share/a" data-testid="vendor-share-link-a">
+			<a href={toPagePath('/vendor-share/a')} data-testid="vendor-share-link-a">
 				Open vendor share A
 			</a>
 		</div>

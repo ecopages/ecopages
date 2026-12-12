@@ -41,11 +41,30 @@ export const PAGE_COLORS = {
 	POST: 'rgb(255, 243, 224)', // #fff3e0
 } as const;
 
+/**
+ * The pathname of a Page URL without its trailing slash, so `/about` and `/about/` compare equal.
+ *
+ * @remarks
+ * The server redirects a Page URL to the spelling of the app's `build.pageFormat`, so a test that loads `/about` lands
+ * on `/about/` by default.
+ */
+export function withoutTrailingSlash(pathname: string): string {
+	return pathname.length > 1 ? pathname.replace(/\/+$/u, '') : pathname;
+}
+
+/**
+ * Waits until the page has loaded a document, at `href` when one is given, in either page format.
+ */
 export async function waitForPageReady(page: Page, href?: string) {
 	const targetUrl = href ? new URL(href, page.url()) : undefined;
 
 	if (targetUrl) {
-		await expect(page).toHaveURL(`${targetUrl.pathname}${targetUrl.search}`, { timeout: 10000 });
+		await expect(page).toHaveURL(
+			(url) =>
+				withoutTrailingSlash(url.pathname) === withoutTrailingSlash(targetUrl.pathname) &&
+				url.search === targetUrl.search,
+			{ timeout: 10000 },
+		);
 	}
 
 	await page.waitForLoadState('domcontentloaded', { timeout: 10000 });

@@ -69,7 +69,7 @@ describe('the docs starter with the versions feature', () => {
 		it('points its canonical link to the same page on the current docs and carries noindex', () => {
 			const html = read(snapshotDir, `${pagePath}/index.html`);
 
-			expect(html).toContain(`<link rel="canonical" href="${origin}${pagePath}"`);
+			expect(html).toContain(`<link rel="canonical" href="${origin}${pagePath}/"`);
 			expect(html).toMatch(/<meta name="robots" content="noindex/u);
 			expect(read(snapshotDir, 'index.html')).toMatch(/<meta name="robots" content="noindex/u);
 		});
@@ -81,7 +81,7 @@ describe('the docs starter with the versions feature', () => {
 			expect(banner).toContain('manifest-url="/versions.json"');
 			expect(banner).toContain('snapshot="0.10"');
 			expect(banner).toContain('base-path="/0.10"');
-			expect(html).toContain(`href="/0.10${pagePath}"`);
+			expect(html).toContain(`href="/0.10${pagePath}/"`);
 		});
 
 		it('writes no sitemap', () => {
@@ -104,9 +104,9 @@ describe('the docs starter with the versions feature', () => {
 		it('keep the canonical link on the page itself, are indexable and write the sitemap', () => {
 			const html = read(currentDir, `${pagePath}/index.html`);
 
-			expect(html).toContain(`<link rel="canonical" href="${origin}${pagePath}"`);
+			expect(html).toContain(`<link rel="canonical" href="${origin}${pagePath}/"`);
 			expect(html).not.toContain('name="robots"');
-			expect(read(currentDir, 'sitemap.xml')).toContain(`<loc>${origin}${pagePath}</loc>`);
+			expect(read(currentDir, 'sitemap.xml')).toContain(`<loc>${origin}${pagePath}/</loc>`);
 		});
 
 		it('render the version picker but no banner', () => {

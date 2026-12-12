@@ -1,4 +1,5 @@
 import { isWithinBasePath } from '../../utils/base-path.ts';
+import { normalizePathname } from '../../utils/path-pattern.ts';
 import { isStaticAssetHref } from './link-intent.ts';
 
 /**
@@ -86,7 +87,8 @@ function getLinkNavigationHref(link: HTMLAnchorElement): string {
  *
  * @remarks
  * Fragments are ignored because they scroll within the current page and do not
- * require fetching another document.
+ * require fetching another document. Trailing slashes are ignored too: `/x` and `/x/` are two spellings of one Page,
+ * one of which the server redirects to the other, whichever `build.pageFormat` the app has.
  */
 export function isSamePageHref(href: string, currentHref: string = window.location.href): boolean {
 	if (!href) {
@@ -98,7 +100,7 @@ export function isSamePageHref(href: string, currentHref: string = window.locati
 
 	return (
 		targetUrl.origin === currentUrl.origin &&
-		targetUrl.pathname === currentUrl.pathname &&
+		normalizePathname(targetUrl.pathname) === normalizePathname(currentUrl.pathname) &&
 		targetUrl.search === currentUrl.search
 	);
 }

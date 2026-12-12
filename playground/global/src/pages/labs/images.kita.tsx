@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import {
 	ezi76Gu53NklsuUnsplashJpg,
 	theodorePoncetQzephogqd7WUnsplashJpg,
@@ -199,7 +199,7 @@ export default eco.page({
 				</section>
 
 				<section>
-					<a href="/labs/client-images" class="text-blue-700 underline">
+					<a href={toPagePath('/labs/client-images')} class="text-blue-700 underline">
 						Go to client images
 					</a>
 				</section>

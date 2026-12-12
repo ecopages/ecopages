@@ -5,6 +5,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { resolveStaticFilePath } from '../utils/server-utils.module.ts';
 import { StaticSiteGenerator } from './static-site-generator';
+import type { PageFormat } from '../utils/page-format.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types';
 import { appLogger } from '../global/app-logger.ts';
 import { createMockConfig } from './static-site-generator.test-utils.ts';
@@ -141,9 +142,12 @@ describe('StaticSiteGenerator', () => {
 
 			async function exportedFiles(
 				pages: Array<{ pathname: string; file: string; template?: string }>,
+				pageFormat: PageFormat = 'directory',
 			): Promise<string[]> {
 				writeMock.mockClear();
-				const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
+				const ssg = new StaticSiteGenerator({
+					appConfig: createMockConfig({ build: { standalone: false, output: 'auto', pageFormat } }),
+				});
 				const Router = createMockRouter(
 					Object.fromEntries(
 						pages.map(({ pathname, file, template }) => [
@@ -169,23 +173,42 @@ describe('StaticSiteGenerator', () => {
 			}
 
 			test.each([
-				{ name: 'index.tsx', file: 'blog/index.tsx', expected: `${exportDir}/blog/index.html` },
-				{ name: 'index.mdx', file: 'blog/index.mdx', expected: `${exportDir}/blog/index.html` },
-				{ name: 'blog.tsx', file: 'blog.tsx', expected: `${exportDir}/blog.html` },
-			])(
-				'writes /blog from $name to the same file with and without a sibling Page',
-				async ({ file, expected }) => {
-					const alone = await exportedFiles([{ pathname: '/blog', file }]);
-					const withSibling = await exportedFiles([
-						{ pathname: '/blog', file },
-						{ pathname: '/blog/about', file: 'blog/about.tsx' },
-					]);
-
-					expect(alone).toEqual([expected]);
-					expect(withSibling).toContain(expected);
-					expect(withSibling).toContain(`${exportDir}/blog/about.html`);
+				{ pageFormat: 'directory', expected: `${exportDir}/blog/index.html` },
+				{ pageFormat: 'file', expected: `${exportDir}/blog.html` },
+			] as const)(
+				'writes /blog to one $pageFormat file whatever its source file is named',
+				async ({ pageFormat, expected }) => {
+					for (const file of ['blog.tsx', 'blog/index.tsx', 'blog/index.mdx']) {
+						expect(await exportedFiles([{ pathname: '/blog', file }], pageFormat)).toEqual([expected]);
+					}
 				},
 			);
+
+			test('writes a dynamic route the same from [slug].tsx and [slug]/index.tsx', async () => {
+				const files = await exportedFiles([
+					{ pathname: '/a/one', file: 'a/[slug].tsx' },
+					{ pathname: '/b/one', file: 'b/[slug]/index.tsx' },
+				]);
+
+				expect(files.sort()).toEqual([`${exportDir}/a/one/index.html`, `${exportDir}/b/one/index.html`]);
+			});
+
+			test("writes flat <route>.html files under pageFormat 'file'", async () => {
+				const files = await exportedFiles(
+					[
+						{ pathname: '/', file: 'index.tsx' },
+						{ pathname: '/docs/intro', file: 'docs/[slug]/index.tsx' },
+						{ pathname: '/news/today', file: 'news/[slug].tsx' },
+					],
+					'file',
+				);
+
+				expect(files.sort()).toEqual([
+					`${exportDir}/docs/intro.html`,
+					`${exportDir}/index.html`,
+					`${exportDir}/news/today.html`,
+				]);
+			});
 
 			test('writes a Filesystem Page whose Param carries an extension to that filename', async () => {
 				expect(
@@ -204,26 +227,20 @@ describe('StaticSiteGenerator', () => {
 				{ file: 'node.js.tsx', pathname: '/node.js' },
 				{ file: 'a.b.tsx', pathname: '/a.b' },
 			])(
-				'writes a Page with a dot in its file name, $file, to its route plus .html',
+				'writes a Page with a dot in its file name, $file, as an extensionless Page',
 				async ({ file, pathname }) => {
-					expect(await exportedFiles([{ pathname, file }])).toEqual([`${exportDir}${pathname}.html`]);
+					expect(await exportedFiles([{ pathname, file }])).toEqual([`${exportDir}${pathname}/index.html`]);
+					expect(await exportedFiles([{ pathname, file }], 'file')).toEqual([`${exportDir}${pathname}.html`]);
 				},
 			);
 
-			test('keeps the root and a dynamic index Page deterministic', async () => {
-				const files = await exportedFiles([
-					{ pathname: '/', file: 'index.tsx' },
-					{ pathname: '/docs/intro', file: 'docs/[slug]/index.tsx' },
-					{ pathname: '/news/today', file: 'news/[slug].tsx' },
+			test('keeps the root at index.html in both formats', async () => {
+				expect(await exportedFiles([{ pathname: '/', file: 'index.tsx' }])).toEqual([
+					`${exportDir}/index.html`,
 				]);
-
-				expect(files).toEqual(
-					expect.arrayContaining([
-						`${exportDir}/index.html`,
-						`${exportDir}/docs/intro/index.html`,
-						`${exportDir}/news/today.html`,
-					]),
-				);
+				expect(await exportedFiles([{ pathname: '/', file: 'index.tsx' }], 'file')).toEqual([
+					`${exportDir}/index.html`,
+				]);
 			});
 
 			test('static serving resolves both layouts', () => {
@@ -728,9 +745,15 @@ describe('StaticSiteGenerator', () => {
 				]),
 			});
 
-			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/works.html', '<html>Works</html>');
-			expect(writeMock).not.toHaveBeenCalledWith('/test/project/dist/client/broken.html', expect.anything());
-			expect(writeMock).not.toHaveBeenCalledWith('/test/project/dist/client/manual.html', expect.anything());
+			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/works/index.html', '<html>Works</html>');
+			expect(writeMock).not.toHaveBeenCalledWith(
+				'/test/project/dist/client/broken/index.html',
+				expect.anything(),
+			);
+			expect(writeMock).not.toHaveBeenCalledWith(
+				'/test/project/dist/client/manual/index.html',
+				expect.anything(),
+			);
 			const sitemapWrite = writeMock.mock.calls.find((call: unknown[]) =>
 				String(call[0]).endsWith('sitemap.xml'),
 			);
@@ -798,8 +821,11 @@ describe('StaticSiteGenerator', () => {
 				keepGoing: true,
 			});
 
-			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/works.html', '<html>Works</html>');
-			expect(writeMock).not.toHaveBeenCalledWith('/test/project/dist/client/broken.html', expect.anything());
+			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/works/index.html', '<html>Works</html>');
+			expect(writeMock).not.toHaveBeenCalledWith(
+				'/test/project/dist/client/broken/index.html',
+				expect.anything(),
+			);
 			expect(errorSpy).toHaveBeenCalledWith(
 				'Error generating static page for http://localhost:3000/broken:',
 				expect.objectContaining({ message: 'filesystem page failed' }),
@@ -957,6 +983,66 @@ describe('StaticSiteGenerator', () => {
 				expect(pageWriteOrder).toBeLessThan(writeMock.mock.invocationCallOrder[sitemapWriteIndex]!);
 			}
 		});
+
+		test.each([
+			{ pageFormat: 'directory', docs: 'https://example.com/docs/intro/' },
+			{ pageFormat: 'file', docs: 'https://example.com/docs/intro' },
+		] as const)(
+			'lists each Page in the sitemap at its $pageFormat URL, and a literal-extension Page at its file name',
+			async ({ pageFormat, docs }) => {
+				const appConfig = createMockConfig({
+					baseUrl: 'https://example.com',
+					sitemap: { enabled: true, fileName: 'sitemap.xml', extraUrls: [], exclude: [] },
+					build: { standalone: false, output: 'auto', pageFormat },
+				});
+				const ssg = new StaticSiteGenerator({ appConfig });
+				const route = (pathname: string, template: string) => ({
+					requestUrl: `https://example.com${pathname}`,
+					pathname,
+					templateRoute: {
+						pathname: template,
+						kind: 'exact' as const,
+						role: 'page' as const,
+						filePath: `/src/pages${template}.tsx`,
+						paramNames: [],
+					},
+					params: {},
+				});
+
+				await ssg.run({
+					router: {
+						listStaticGenerationRoutes: vi.fn(async () => [
+							route('/', '/'),
+							route('/docs/intro', '/docs/[slug]'),
+							route('/feeds/main.xml', '/feeds/[name].xml'),
+						]),
+					} satisfies StaticGenerationRunnerInput['router'],
+					baseUrl: 'https://example.com',
+					routeRendererFactory: {
+						getPageRenderer: vi.fn(() => ({
+							loadPageModule: vi.fn(async () => ({
+								default: Object.assign(() => null, { cache: 'static' }),
+							})),
+							execute: vi.fn(async () => ({
+								body: '<html>Page</html>',
+								metadata: appConfig.defaultMetadata,
+							})),
+						})),
+						getExplicitViewRenderer: vi.fn(),
+					} satisfies StaticGenerationRendererFactory,
+					keepGoing: true,
+				});
+
+				const sitemap = String(
+					writeMock.mock.calls.find((call: unknown[]) => String(call[0]).endsWith('sitemap.xml'))?.[1],
+				);
+				expect([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/gu)].map((match) => match[1])).toEqual([
+					'https://example.com/',
+					docs,
+					'https://example.com/feeds/main.xml',
+				]);
+			},
+		);
 
 		test('writes sitemap locations from the configured baseUrl, not the serve origin', async () => {
 			const appConfig = createMockConfig({
@@ -1283,7 +1369,7 @@ describe('StaticSiteGenerator', () => {
 				},
 			);
 			expect(writeMock).toHaveBeenCalledWith(
-				'/test/project/dist/client/blog/hello-world.html',
+				'/test/project/dist/client/blog/hello-world/index.html',
 				'<html>Post</html>',
 			);
 		});
@@ -1293,25 +1379,28 @@ describe('StaticSiteGenerator', () => {
 				name: 'a colon catch-all',
 				path: '/docs/:...path',
 				params: [{ path: ['guide', 'intro'] }, { path: ['api'] }],
-				files: ['/test/project/dist/client/docs/guide/intro.html', '/test/project/dist/client/docs/api.html'],
+				files: [
+					'/test/project/dist/client/docs/guide/intro/index.html',
+					'/test/project/dist/client/docs/api/index.html',
+				],
 			},
 			{
 				name: 'a bracket catch-all',
 				path: '/docs/[...path]',
 				params: [{ path: ['guide', 'intro'] }],
-				files: ['/test/project/dist/client/docs/guide/intro.html'],
+				files: ['/test/project/dist/client/docs/guide/intro/index.html'],
 			},
 			{
 				name: 'params where one name prefixes another',
 				path: '/:idx/:id',
 				params: [{ id: '2', idx: '1x' }],
-				files: ['/test/project/dist/client/1x/2.html'],
+				files: ['/test/project/dist/client/1x/2/index.html'],
 			},
 			{
 				name: 'bracket and colon params together',
 				path: '/blog/[slug]/:lang',
 				params: [{ slug: 'hello', lang: 'en' }],
-				files: ['/test/project/dist/client/blog/hello/en.html'],
+				files: ['/test/project/dist/client/blog/hello/en/index.html'],
 			},
 		])('should write one file per paths entry for $name', async ({ path, params, files }) => {
 			const ssg = new StaticSiteGenerator({
@@ -1394,7 +1483,7 @@ describe('StaticSiteGenerator', () => {
 
 				expect(executeExplicitView).toHaveBeenCalledTimes(2);
 				expect(writeMock).toHaveBeenCalledWith(
-					'/test/project/dist/client/blog/works.html',
+					'/test/project/dist/client/blog/works/index.html',
 					'<html>Second post</html>',
 				);
 				expect(errorSpy).toHaveBeenCalledWith(
@@ -1434,7 +1523,7 @@ describe('StaticSiteGenerator', () => {
 				}),
 			).resolves.toBeUndefined();
 
-			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/works.html', '<html>Works</html>');
+			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/works/index.html', '<html>Works</html>');
 			expect(errorSpy).toHaveBeenCalledWith(
 				'Error generating explicit static page for /broken:',
 				expect.objectContaining({ message: expect.stringContaining('No renderer found for integration') }),
@@ -1480,7 +1569,7 @@ describe('StaticSiteGenerator', () => {
 				}),
 			);
 			expect(writeMock).not.toHaveBeenCalledWith(
-				'/test/project/dist/client/blog/hello-world.html',
+				'/test/project/dist/client/blog/hello-world/index.html',
 				expect.anything(),
 			);
 		});

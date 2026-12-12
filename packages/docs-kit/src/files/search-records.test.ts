@@ -27,7 +27,7 @@ describe('toSearchRecords', () => {
 			extracted({ sections: [{ id: 'setup', depth: 2, heading: 'Setup', text: 'Install it.' }] }),
 		);
 
-		expect(records.map(({ url, anchor }) => [url, anchor])).toEqual([['/repo/docs/guides/intro', 'setup']]);
+		expect(records.map(({ url, anchor }) => [url, anchor])).toEqual([['/repo/docs/guides/intro/', 'setup']]);
 	});
 
 	it('links the records of a section landing page to /docs/<section>, under its section', () => {
@@ -37,7 +37,7 @@ describe('toSearchRecords', () => {
 			extracted({ slug: 'guides/index', title: 'Guides overview', description: 'Every guide.' }),
 		);
 
-		expect(records).toMatchObject([{ id: 'guides/index', url: '/docs/guides', section: 'Guides' }]);
+		expect(records).toMatchObject([{ id: 'guides/index', url: '/docs/guides/', section: 'Guides' }]);
 	});
 
 	it("carries the label of the page's badge on every record of the page", () => {
@@ -69,7 +69,7 @@ describe('toSearchRecords', () => {
 		expect(records).toEqual([
 			{
 				id: 'guides/intro',
-				url: '/docs/guides/intro',
+				url: '/docs/guides/intro/',
 				anchor: '',
 				page: 'Intro',
 				heading: 'Intro',
@@ -78,7 +78,7 @@ describe('toSearchRecords', () => {
 			},
 			{
 				id: 'guides/intro#setup',
-				url: '/docs/guides/intro',
+				url: '/docs/guides/intro/',
 				anchor: 'setup',
 				page: 'Intro',
 				heading: 'Setup',
@@ -125,7 +125,7 @@ describe('toSearchRecords', () => {
 		expect(records).toEqual([
 			{
 				id: 'guides/api',
-				url: '/docs/guides/api',
+				url: '/docs/guides/api/',
 				anchor: '',
 				page: 'API',
 				heading: 'API',

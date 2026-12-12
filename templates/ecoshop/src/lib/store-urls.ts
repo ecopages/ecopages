@@ -1,17 +1,23 @@
+import { toPagePath } from '@ecopages/core';
+
 /**
  * The storefront's public URLs, shared by pages, `/llms.txt`, Markdown views, JSON-LD and MCP tools so every
  * surface links to the same place.
+ *
+ * @remarks
+ * Page paths go through `toPagePath()`, so they match the app's `build.pageFormat` and a link never costs a redirect.
+ * They are functions because the page format is known only once the app's config is finalized.
  */
 export const storePaths = {
-	product: (handle: string) => `/products/${encodeURIComponent(handle)}`,
+	product: (handle: string) => toPagePath(`/products/${encodeURIComponent(handle)}`),
 	productMarkdown: (handle: string) => `/products/${encodeURIComponent(handle)}.md`,
-	collection: (handle: string) => `/collections/${encodeURIComponent(handle)}`,
-	search: (query = '') => (query ? `/search?q=${encodeURIComponent(query)}` : '/search'),
-	policy: (handle: string) => `/policies/${encodeURIComponent(handle)}`,
-	cart: '/cart',
+	collection: (handle: string) => toPagePath(`/collections/${encodeURIComponent(handle)}`),
+	search: (query = '') => toPagePath(query ? `/search?q=${encodeURIComponent(query)}` : '/search'),
+	policy: (handle: string) => toPagePath(`/policies/${encodeURIComponent(handle)}`),
+	cart: () => toPagePath('/cart'),
 	cartApi: '/api/cart',
 	agentTool: (name: string) => `/api/agent-tools/${encodeURIComponent(name)}`,
-	demoCheckout: '/demo-checkout',
+	demoCheckout: () => toPagePath('/demo-checkout'),
 	mcp: '/mcp',
 	ucpProfile: '/.well-known/ucp',
 	ucpMcp: '/api/ucp/mcp',

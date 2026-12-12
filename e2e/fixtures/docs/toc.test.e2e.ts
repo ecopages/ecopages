@@ -127,9 +127,9 @@ test.describe('Docs TOC', () => {
 	});
 
 	test('TOC re-renders correctly after SPA navigation to another page', async ({ page }) => {
-		await page.click('rui-sidebar#docs-sidebar a[href="/docs/getting-started/introduction"]');
-		await page.waitForURL('**/docs/getting-started/introduction');
-		await waitForPageReady(page, '/docs/getting-started/introduction');
+		await page.click('rui-sidebar#docs-sidebar a[href="/docs/getting-started/introduction/"]');
+		await page.waitForURL('**/docs/getting-started/introduction/');
+		await waitForPageReady(page, '/docs/getting-started/introduction/');
 
 		const toc = page.locator(TOC);
 

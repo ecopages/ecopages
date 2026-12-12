@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import * as images from 'ecopages:images';
 import { LitCounter } from '@/components/lit-counter';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -16,21 +16,21 @@ const CARDS = [
 	[
 		'MDX as components',
 		'Import Markdown content directly into a page and compose it alongside other components.',
-		'/about',
+		toPagePath('/about'),
 		'Open the content page',
 		'mdx',
 	],
 	[
 		'Optimized images',
 		'Images are processed at build time into responsive variants and modern formats.',
-		'/image',
+		toPagePath('/image'),
 		'See image optimization',
 		'image',
 	],
 	[
 		'Enhanced navigation',
 		'Page loads become smooth SPA navigations with shared-element view transitions.',
-		'/image-detail',
+		toPagePath('/image-detail'),
 		'Try the image transition',
 		null,
 	],

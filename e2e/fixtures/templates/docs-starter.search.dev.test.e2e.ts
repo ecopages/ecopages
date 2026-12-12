@@ -27,7 +27,7 @@ test.describe('docs starter search', () => {
 		await expect(page.getByRole('group', { name: 'Writing content' })).toContainText('A nested heading');
 		await option.click();
 
-		await expect(page).toHaveURL(/\/docs\/guides\/writing#a-nested-heading$/);
+		await expect(page).toHaveURL(/\/docs\/guides\/writing\/?#a-nested-heading$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Writing content' })).toBeVisible();
 		expect(await page.evaluate(() => 'searchMarker' in window)).toBe(true);
 
@@ -44,7 +44,7 @@ test.describe('docs starter search', () => {
 		await expect(page.getByRole('option', { name: /^Tables/ })).toBeVisible();
 		await page.keyboard.press('Enter');
 
-		await expect(page).toHaveURL(/\/docs\/guides\/writing#tables$/);
+		await expect(page).toHaveURL(/\/docs\/guides\/writing\/?#tables$/);
 		await expect(page.locator('#tables')).toBeInViewport();
 		expect(await page.evaluate(() => 'searchMarker' in window)).toBe(true);
 	});

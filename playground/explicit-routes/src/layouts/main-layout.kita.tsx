@@ -1,4 +1,5 @@
 import type { EcoPagesElement, LayoutProps } from '@ecopages/core';
+import { toPagePath } from '@ecopages/core';
 import '../styles/tailwind.css';
 
 export type MainLayoutProps = LayoutProps<EcoPagesElement>;
@@ -12,7 +13,7 @@ export function MainLayout({ children }: MainLayoutProps) {
 						Explicit Routes Playground
 					</a>
 					<nav class="flex gap-4">
-						<a href="/posts" class="hover:text-accent">
+						<a href={toPagePath('/posts')} class="hover:text-accent">
 							Posts
 						</a>
 						<a href="/api/v1/posts" class="hover:text-accent">

@@ -1,4 +1,4 @@
-import type { ApiHandlerContext } from '@ecopages/core';
+import { toPagePath, type ApiHandlerContext } from '@ecopages/core';
 import { Option, Schema } from 'effect';
 import { authRuntime } from './auth.server';
 import { authenticate, Credentials, endSession } from './credentials.server';
@@ -17,7 +17,7 @@ export async function submitCredentials({ request }: ApiHandlerContext) {
 	});
 	if (Option.isNone(credentials)) return redirect(failure);
 	const response = await authRuntime.runPromise(authenticate(credentials.value));
-	return response.ok ? redirect('/dashboard', response) : redirect(failure);
+	return response.ok ? redirect(toPagePath('/dashboard'), response) : redirect(failure);
 }
 
 export async function signOut({ request }: ApiHandlerContext) {

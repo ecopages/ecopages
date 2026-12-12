@@ -1,15 +1,16 @@
+import { path } from '@ecopages/file-system/path';
 import type { SitemapConfig } from '../types/contracts.ts';
 
 /**
  * The file the build writes the sitemap to, relative to the export directory: `sitemap.fileName` (`sitemap.xml` by
- * default) without leading slashes.
+ * default) with forward slashes and without leading slashes.
  *
  * @remarks
  * The one place the name is resolved, shared by build and serve code: the static generator writes this file, and {@link sitemapSitePath} turns it
  * into the `appConfig.sitemapPath` links use.
  */
 export function resolveSitemapFile(sitemap: Pick<SitemapConfig, 'fileName'>): string {
-	return (sitemap.fileName ?? 'sitemap.xml').replace(/^\/+/u, '');
+	return path.fromNative(sitemap.fileName ?? 'sitemap.xml').replace(/^\/+/u, '');
 }
 
 /**

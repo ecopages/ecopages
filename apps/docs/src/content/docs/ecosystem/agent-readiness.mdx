@@ -12,11 +12,11 @@ A site built on the [docs kit](/docs/ecosystem/docs-kit) is readable by AI agent
 
 | Output | Why | Turn it off |
 | :----- | :-- | :---------- |
-| A Markdown twin of each page, `/docs/<section>/<slug>.md`, or `/docs/<section>.md` for a section's landing page (under the site's [docs root](/docs/ecosystem/docs-kit#docs-root)), advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
+| A Markdown twin of each page, `<root>/<section>/<slug>.md`, or `<root>/<section>.md` for a section's landing page, where `<root>` is the site's [docs root](/docs/ecosystem/docs-kit#docs-root) (`/docs/<section>/<slug>.md` by default), advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
 | Markdown content negotiation, with `ecopages start`: a page requested with `Accept: text/markdown` answers with its twin, and every response for a page that has a twin carries `Vary: Accept`, as does every 404 when `/404.md` exists | An agent that asks for Markdown at the page's own URL gets it, and a cache never mixes the two. | Turn off `markdownTwin` |
 | `/llms.txt`, listing every page in sidebar order, a section's landing page first and a page's badge label after its title | One index an agent can read first. | `features.llmsTxt: false` |
 | `/404.md`, the not-found page's twin, served with status 404 to a request that prefers Markdown | A missing page still points to the docs index, `/llms.txt` and the sitemap, instead of returning an HTML page an agent cannot use. | `features.notFoundTwin: false`, and delete `src/pages/404.md.file.ts` |
-| Links from the HTML not-found page to the docs index, `/llms.txt` and, when the app writes one, `/sitemap.xml` | An agent that reads the HTML can recover the same way. | Always on |
+| Links from the HTML not-found page to the docs index, `/llms.txt` and, when the app writes one, the sitemap (`/sitemap.xml` unless `sitemap.fileName` names another file) | An agent that reads the HTML can recover the same way. | Always on |
 | A sitemap with every docs page and `/llms.txt` | Crawlers find every URL. | `sitemap: { enabled: false }` in `withDocs()`'s config |
 | Canonical URL, description, Open Graph and Twitter tags, and `BreadcrumbList` JSON-LD on every docs page | Agents and crawlers identify the page, its title and its place in the docs. | Always on |
 | `<meta name="is-agentic-site-type" content="content">` | Tells an agent-readiness scanner such as [is-agentic.com](https://is-agentic.com) what kind of site this is, so it applies the checks of a content site. | `site.agenticSiteType: false`, or another type: `'business'`, `'app'` or `'store'` |
@@ -111,9 +111,9 @@ vary: Accept
 
 Deployed as the files of `dist/client/`, on Cloudflare Pages, Netlify, Vercel, GitHub Pages or behind nginx, the site is served by something that does not read `Accept`, so the page URL always answers HTML. The kit adds no host config or edge code for that. Agents get the same Markdown through links instead:
 
-- every docs page head carries `<link rel="alternate" type="text/markdown" href="/docs/<section>/<slug>.md">`, or `/docs/<section>.md` on a section's landing page;
+- every docs page head carries `<link rel="alternate" type="text/markdown" href="<root>/<section>/<slug>.md">`, or `<root>/<section>.md` on a section's landing page, under the [docs root](/docs/ecosystem/docs-kit#docs-root) (`/docs` by default);
 - `/llms.txt` lists every page, linking its twin;
-- each twin is a file at its `.md` URL, and `/404.md` is a file too.
+- each twin is a file at its `.md` URL under the docs root, and `/404.md` is a file too, at the site root whatever the docs root.
 
 ```bash
 curl -s https://docs.example.com/docs/getting-started/introduction | grep 'rel="alternate"'

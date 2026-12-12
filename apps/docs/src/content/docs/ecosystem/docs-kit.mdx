@@ -62,7 +62,7 @@ The second argument is the rest of your app config, such as `processors` and `de
 | `extract`    | `components`: rules for the site's own components, merged over the kit's. |
 | `badges`     | Page badges, keyed by name: `{ label, icon?, tone? }`, or `false` to remove one. See [Page badges](#page-badges). |
 | `colorScheme` | How the theme toggle saves and marks the colour scheme: `storageKey`, `classes`, `attribute` and `queryKey`. See [Colour scheme](#colour-scheme). |
-| `labels`     | The kit's fixed wording, for a site whose content is not called docs. Each key is optional: `docs` (`Docs`, the first breadcrumb and the not-found page's button), `docsIndex` (`Documentation index`, the not-found page's link to the first page, in its HTML and `/404.md`), `llmsTxtNote` (the note beside `llms.txt` in `/404.md`), `searchLabel` (`Search docs`) and `searchPlaceholder` (`Search the docs`), and the sidebar's names: `navigation` (`Documentation navigation`), `openNavigation` and `closeNavigation`. `DEFAULT_DOCS_LABELS` holds the defaults. |
+| `labels`     | The kit's fixed wording, for a site whose content is not called docs. Each key is optional: `docs` (`Docs`, the Docs breadcrumb, which links the first page, and the not-found page's button), `docsIndex` (`Documentation index`, the not-found page's link to the first page, in its HTML and `/404.md`), `llmsTxtNote` (`every page of the docs, listed for agents`, the note beside `llms.txt` in `/404.md`), `searchLabel` (`Search docs`) and `searchPlaceholder` (`Search the docs`), and the sidebar's names: `navigation` (`Documentation navigation`), `openNavigation` and `closeNavigation`. `DEFAULT_DOCS_LABELS` holds the defaults. |
 
 The kit's frontmatter is `title`, and the optional `description`, `order`, `llms`, `search` and `badge`. A `collection.schema`, any [Standard Schema](https://standardschema.dev), adds fields of your own: it runs on the same frontmatter after the kit's, and the results are merged with the kit's fields winning. A strict schema, such as Zod's `.strict()`, rejects the kit's fields, so leave it loose. Pages sort by section, then `order` (`0` when unset), then title.
 
@@ -70,7 +70,7 @@ The kit's frontmatter is `title`, and the optional `description`, `order`, `llms
 
 ### Page badges
 
-A page sets `badge: <key>` in its frontmatter to show a badge beside its sidebar link (the icon, with the label as its accessible name and tooltip, or the label when the badge has no icon), above its article (the icon and the label), after its title in search results and in its `llms.txt` link, as in `[Forms (Experimental)](...)`. The kit has two badges, `experimental`, a warning with a flask, and `deprecated`, a danger. `badges` adds yours, replaces a kit badge, or removes one with `false`:
+A page sets `badge: <key>` in its frontmatter to show a badge beside its sidebar link, or beside its section's title when it is the section's landing page (the icon, with the label as its accessible name and tooltip, or the label when the badge has no icon), above its article (the icon and the label), after its title in search results and in its `llms.txt` link, as in `[Forms (Experimental)](...)`. The kit has two badges, `experimental`, a warning with a flask, and `deprecated`, a danger. `badges` adds yours, replaces a kit badge, or removes one with `false`:
 
 ```ts
 defineDocs({
@@ -176,6 +176,16 @@ export default eco.page(docsPage(docs, content, server));
 
 Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build fails on a page with one segment, such as `content/docs/intro.mdx`, naming the file and where to move it. The section's `index.mdx`, `content/docs/<section>/index.mdx`, is its landing page, served at `<root>/<section>` (`/docs/<section>` by default) from the same route: the section's title in the sidebar links to it, the section crumb of the section's pages points to it, the previous and next links reach it before the section's first page, `llms.txt` lists it first in its section, and it has a Markdown twin, `<root>/<section>.md`, and search records like any page. `docsPage()` takes `{ layout, title, dependencies }`: `layout` is the docs layout's options below, `title(entry)` replaces the page title, and `dependencies` adds to what each page loads in the browser. A page's own dependencies are only its compiled MDX, so an island its MDX embeds, or a Browser Script its demos need, goes in `dependencies`, one set for every page or a function of the entry; relative paths resolve against the route file:
 
+```tsx
+export default eco.page(
+	docsPage(docs, content, server, {
+		dependencies: (entry) => (entry.slug.startsWith('react/') ? { components: [ReactDemo] } : undefined),
+	}),
+);
+```
+
+`layout.component` renders a Layout of your own instead of the kit's docs layout. It gets the same props, `currentPath` and `markdownTwin`, and the rest of `layout` still gives the breadcrumb trail of the page's metadata. The 404 and 500 Pages are `eco.page(docsErrorPage(docs, content))`, in the docs layout with the sidebar; without `content`, in the base layout; `docsErrorPage(docs, content, { layout: { component } })` renders them in a Layout of yours, such as your homepage's. The not-found view links the first docs page, `/llms.txt` when that feature is on, and the sitemap when the app writes one, under `sitemap.fileName`: the page's `props` hook reads `appConfig.sitemapPath`, which `ecopages start` keeps too.
+
 ### Docs root
 
 `root` moves every docs page and twin, and the two route files with it: the docs route sits at `src/pages/<root>/[...slug]/index.tsx` and the twin route at `src/pages/<root>/[...slug].md.file.ts`. `llms.txt`, the search index and `/404.md` stay at the site root, and `collection.contentDir` does not move. `root` accepts the forms people write and keeps one: `''`, `'.'`, `'./'` and `'/'` mean `/`; `'docs'`, `'docs/'`, `'./docs/'` and `'/docs'` mean `/docs`; repeated slashes collapse. `docs.root` gives that Site Path. A `..` segment, a query or hash, or a URL with a scheme fails when the config loads.
@@ -187,16 +197,6 @@ Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build
 | `/`               | `src/pages/[...slug]/index.tsx`      | `/guides/intro`      | `/guides/intro.md`      |
 
 With `root: '/'`, the docs route matches every path, but core tries it last: the home page `src/pages/index.tsx`, the error pages, `llms.txt`, `/404.md`, the search index, any other page, endpoint or Generated File, and any more specific route each win over it, and the twin route only matches paths that end in `.md`. A section's landing page is at `/<section>`, so the home page at `/` stays yours. The build fails, naming both files, when a section or page lands on a path another route serves, such as a section `about` beside `src/pages/about.tsx`. A file in `public/` ending in `.md` fails the build too, since the twin route claims every `.md` path.
-
-```tsx
-export default eco.page(
-	docsPage(docs, content, server, {
-		dependencies: (entry) => (entry.slug.startsWith('react/') ? { components: [ReactDemo] } : undefined),
-	}),
-);
-```
-
-`layout.component` renders a Layout of your own instead of the kit's docs layout. It gets the same props, `currentPath` and `markdownTwin`, and the rest of `layout` still gives the breadcrumb trail of the page's metadata. The 404 and 500 Pages are `eco.page(docsErrorPage(docs, content))`, in the docs layout with the sidebar; without `content`, in the base layout; `docsErrorPage(docs, content, { layout: { component } })` renders them in a Layout of yours, such as your homepage's. The not-found view links the first docs page, `/llms.txt` when that feature is on, and `/sitemap.xml` when the app writes a sitemap: the page's `props` hook reads `appConfig.sitemap.enabled`.
 
 ## Layouts
 
@@ -256,6 +256,8 @@ import { docs } from '@/docs.config';
 
 export default markdownTwinFile(docs, entries);
 ```
+
+That path is the twin route under the default root; under another [docs root](#docs-root) it sits at `src/pages/<root>/[...slug].md.file.ts`.
 
 ```ts
 // src/pages/404.md.file.ts

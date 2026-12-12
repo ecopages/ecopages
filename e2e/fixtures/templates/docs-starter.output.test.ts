@@ -1,5 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createServer, type AddressInfo } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +13,7 @@ import { contentRemarkPlugins } from '../../../packages/docs-kit/src/mdx/content
 import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
 import { searchHitHref } from '../../../packages/docs-kit/src/search/types.ts';
 import { stopProcessTree } from '../../utils/process-tree.ts';
+import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
@@ -32,14 +32,6 @@ function articleHeadingIds(html: string): string[] {
 	return [...article.matchAll(/<h[23]\b[^>]*\sid="([^"]+)"/gu)].map((match) => match[1]!);
 }
 
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}
-
 /**
  * Starts an `ecopages` command that serves the app on `port` and waits until `llms.txt` answers under `basePath`.
  *
@@ -51,26 +43,21 @@ async function serve(
 	args: string[],
 	port: number,
 	basePath = '',
-): Promise<{ server: ChildProcess; llms: string }> {
-	const server = spawn(process.execPath, [cliPath, ...args, '--runtime', 'node', '--port', String(port)], {
+): Promise<{ server: ServerProcess; llms: string }> {
+	const server = spawnServer(process.execPath, [cliPath, ...args, '--runtime', 'node', '--port', String(port)], {
 		cwd: appDir,
 		env: { ...process.env, VITEST: '', ECOPAGES_BASE_URL: '', ECOPAGES_HOSTNAME: '127.0.0.1' },
-		stdio: ['ignore', 'pipe', 'pipe'],
 	});
-	let output = '';
-	server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	const deadline = Date.now() + 120_000;
-	while (Date.now() < deadline) {
-		if (server.exitCode !== null) throw new Error(`ecopages ${args.join(' ')} exited.\n${output}`);
-		try {
-			const response = await fetch(`http://127.0.0.1:${port}${basePath}/llms.txt`);
-			if (response.status === 200) return { server, llms: await response.text() };
-		} catch {}
-		await new Promise((resolve) => setTimeout(resolve, 200));
+	try {
+		const response = await waitForResponse(server, `http://127.0.0.1:${port}${basePath}/llms.txt`, {
+			ready: isOk,
+			timeoutMs: 120_000,
+		});
+		return { server, llms: await response.text() };
+	} catch (error) {
+		await stopProcessTree(server.child);
+		throw error;
 	}
-	await stopProcessTree(server);
-	throw new Error(`ecopages ${args.join(' ')} did not answer ${basePath}/llms.txt.\n${output}`);
 }
 
 /** The target of every Markdown link in an `llms.txt`. */
@@ -124,7 +111,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	let appConfig: EcoPagesAppConfig;
 	/** The origin the build's `baseUrl` names, where `ecopages preview --serve-only` serves `dist/`. */
 	let origin: string;
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	beforeAll(async () => {
 		appDir = copyFixtureApp(templateDir);
@@ -148,7 +135,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 	}, 300_000);
 
 	afterAll(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		if (appDir) rmSync(appDir, { recursive: true, force: true });
 	});
 
@@ -252,13 +239,33 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain('<html');
 	});
+
+	/** Windows has no SIGTERM: `stopProcessTree()` ends the preview with `taskkill /F`, which no process can handle. */
+	it.skipIf(process.platform === 'win32')(
+		'leaves no server bundle once the dev server, the serve-only preview and a building preview stop',
+		{ timeout: 240_000 },
+		async () => {
+			for (const server of servers.splice(0)) await stopProcessTree(server.child);
+			expect(existsSync(path.join(appDir, 'dist', 'server'))).toBe(false);
+
+			const preview = await serve(appDir, ['preview'], await reservePort());
+			servers.push(preview.server);
+			expect(existsSync(path.join(appDir, 'dist', 'server', 'app.mjs')), 'the graph serves the preview').toBe(
+				true,
+			);
+			await stopProcessTree(preview.server.child);
+
+			expect(existsSync(path.join(appDir, 'dist', 'server')), preview.server.output()).toBe(false);
+			expect(existsSync(path.join(clientDir, 'llms.txt'))).toBe(true);
+		},
+	);
 });
 
 describe('the docs starter served under a basePath', () => {
 	const basePath = '/handbook';
 	let appDir: string;
 	let origin: string;
-	let server: ChildProcess | undefined;
+	let server: ServerProcess | undefined;
 
 	beforeAll(async () => {
 		({ appDir, origin } = await buildUnderBasePath(basePath));
@@ -266,7 +273,7 @@ describe('the docs starter served under a basePath', () => {
 	}, 360_000);
 
 	afterAll(async () => {
-		if (server) await stopProcessTree(server);
+		if (server) await stopProcessTree(server.child);
 		if (appDir) rmSync(appDir, { recursive: true, force: true });
 	});
 

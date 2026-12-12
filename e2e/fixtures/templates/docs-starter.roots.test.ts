@@ -1,23 +1,15 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
 import { stopProcessTree } from '../../utils/process-tree.ts';
+import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
-
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}
 
 /**
  * A copy of the docs starter with `root` set in its docs config, its two docs route files moved under the root, and
@@ -129,34 +121,22 @@ describe.each([
 describe('the docs starter with the docs root / under ecopages dev', () => {
 	let appDir: string;
 	let base: string;
-	let server: ChildProcess | undefined;
+	let server: ServerProcess | undefined;
 	const markdown = { Accept: 'text/markdown' };
 
 	beforeAll(async () => {
 		appDir = copyAtRoot('/', '');
 		const port = await reservePort();
 		base = `http://127.0.0.1:${port}`;
-		server = spawn(process.execPath, [cliPath, 'dev', '--runtime', 'node', '--port', String(port)], {
+		server = spawnServer(process.execPath, [cliPath, 'dev', '--runtime', 'node', '--port', String(port)], {
 			cwd: appDir,
 			env: { ...process.env, VITEST: '', ECOPAGES_BASE_URL: '', ECOPAGES_HOSTNAME: '127.0.0.1' },
-			stdio: ['ignore', 'pipe', 'pipe'],
 		});
-		let output = '';
-		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		const deadline = Date.now() + 120_000;
-		while (Date.now() < deadline) {
-			if (server.exitCode !== null) throw new Error(`ecopages dev exited.\n${output}`);
-			try {
-				if ((await fetch(`${base}/llms.txt`)).status === 200) return;
-			} catch {}
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-		throw new Error(`ecopages dev did not answer /llms.txt.\n${output}`);
+		await waitForResponse(server, `${base}/llms.txt`, { ready: isOk, timeoutMs: 120_000 });
 	}, 180_000);
 
 	afterAll(async () => {
-		if (server) await stopProcessTree(server);
+		if (server) await stopProcessTree(server.child);
 		if (appDir) rmSync(appDir, { recursive: true, force: true });
 	});
 

@@ -1,5 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createServer, type AddressInfo } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -7,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
+import { reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const tsxLoaderUrl = pathToFileURL(createRequire(cliPath).resolve('tsx/esm')).href;
@@ -42,10 +42,10 @@ function build(appDir: string, runtime: 'node' | 'bun', extraArgs: string[] = []
 
 describe('ecopages build with a config other than eco.config.ts', () => {
 	const appDirs: string[] = [];
-	const devServers: ChildProcess[] = [];
+	const devServers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of devServers.splice(0)) await stopProcessTree(server);
+		for (const server of devServers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -165,7 +165,7 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 	 */
 	async function devStartError(appDir: string, runtime: 'node' | 'bun') {
 		const port = await reservePort();
-		const server = spawn(process.execPath, [cliPath, 'dev', '--runtime', runtime, '--port', String(port)], {
+		const server = spawnServer(process.execPath, [cliPath, 'dev', '--runtime', runtime, '--port', String(port)], {
 			cwd: appDir,
 			env: {
 				...process.env,
@@ -174,20 +174,16 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 				ECOPAGES_CONFIG_FILE: '',
 				ECOPAGES_HOSTNAME: '127.0.0.1',
 			},
-			stdio: ['ignore', 'pipe', 'pipe'],
 		});
 		devServers.push(server);
-		let output = '';
-		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
 
-		const response = await waitFor(`http://127.0.0.1:${port}/`, server, () => output);
+		const response = await waitForResponse(server, `http://127.0.0.1:${port}/`);
 		return {
 			status: response.status,
 			isErrorPage: response.headers.get('x-ecopages-dev-start-error') === '1',
 			page: await response.text(),
-			output,
-			running: server.exitCode === null,
+			output: server.output(),
+			running: !server.hasEnded(),
 		};
 	}
 
@@ -251,10 +247,10 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 
 describe('ecopages start with an explicit config', () => {
 	const appDirs: string[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -265,7 +261,7 @@ describe('ecopages start with an explicit config', () => {
 		args: string[],
 		env: Record<string, string> = {},
 	) {
-		const server = spawn(process.execPath, [cliPath, 'start', '--runtime', runtime, ...args], {
+		const server = spawnServer(process.execPath, [cliPath, 'start', '--runtime', runtime, ...args], {
 			cwd: appDir,
 			env: {
 				...process.env,
@@ -277,13 +273,9 @@ describe('ecopages start with an explicit config', () => {
 				ECOPAGES_PORT: String(port),
 				...env,
 			},
-			stdio: ['ignore', 'pipe', 'pipe'],
 		});
 		servers.push(server);
-		let output = '';
-		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		return { server, output: () => output };
+		return server;
 	}
 
 	it.each(runtimes)(
@@ -296,13 +288,11 @@ describe('ecopages start with an explicit config', () => {
 			expect(build(appDir, runtime, ['--config', 'site.config.ts']).status).toBe(0);
 
 			const port = await reservePort();
-			const { server, output } = start(appDir, runtime, port, [], {
-				ECOPAGES_CONFIG_FILE: 'other.config.ts',
-			});
-			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, output);
+			const server = start(appDir, runtime, port, [], { ECOPAGES_CONFIG_FILE: 'other.config.ts' });
+			const response = await waitForResponse(server, `http://127.0.0.1:${port}/explicit`);
 
-			expect(response.status, `${output()}\n${await response.text()}`).toBe(200);
-			expect(output()).not.toContain('other.config.ts was loaded');
+			expect(response.status, `${server.output()}\n${await response.text()}`).toBe(200);
+			expect(server.output()).not.toContain('other.config.ts was loaded');
 		},
 	);
 
@@ -325,20 +315,20 @@ describe('ecopages start with an explicit config', () => {
 				rmSync(path.join(appDir, source), { recursive: true });
 
 			const port = await reservePort();
-			const { server, output } = start(appDir, runtime, port, [], { ECOPAGES_CONFIG_FILE: 'site.config.ts' });
-			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, output);
+			const server = start(appDir, runtime, port, [], { ECOPAGES_CONFIG_FILE: 'site.config.ts' });
+			const response = await waitForResponse(server, `http://127.0.0.1:${port}/explicit`);
 
-			expect(response.status, `${output()}\n${await response.text()}`).toBe(200);
+			expect(response.status, `${server.output()}\n${await response.text()}`).toBe(200);
 		},
 	);
 });
 
 describe('the config and the files it imports in a server graph', () => {
 	const appDirs: string[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -396,7 +386,7 @@ describe('the config and the files it imports in a server graph', () => {
 			for (const source of ['src', 'app.ts', 'eco.config.ts'])
 				rmSync(path.join(appDir, source), { recursive: true });
 			const port = await reservePort();
-			const server = spawn(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
+			const server = spawnServer(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
 				cwd: appDir,
 				env: {
 					...process.env,
@@ -407,46 +397,21 @@ describe('the config and the files it imports in a server graph', () => {
 					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
 					ECOPAGES_PORT: String(port),
 				},
-				stdio: ['ignore', 'pipe', 'pipe'],
 			});
 			servers.push(server);
-			let output = '';
-			server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-			server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
 
-			const response = await waitFor(`http://127.0.0.1:${port}/explicit`, server, () => output);
-			expect(response.status, output).toBe(200);
+			const response = await waitForResponse(server, `http://127.0.0.1:${port}/explicit`);
+			expect(response.status, server.output()).toBe(200);
 		},
 	);
 });
 
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}
-
-async function waitFor(url: string, server: ChildProcess, output: () => string): Promise<Response> {
-	const deadline = Date.now() + 60_000;
-	while (Date.now() < deadline) {
-		if (server.exitCode !== null) throw new Error(`The server exited before listening.\n${output()}`);
-		try {
-			return await fetch(url);
-		} catch {
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-	}
-	throw new Error(`The server did not answer ${url}.\n${output()}`);
-}
-
 describe('a programmatic host outside the ecopages CLI', () => {
 	const appDirs: string[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
@@ -474,7 +439,7 @@ describe('a programmatic host outside the ecopages CLI', () => {
 			);
 			const command =
 				runtime === 'bun' ? ['bun', ['host.ts']] : [process.execPath, ['--import', tsxLoaderUrl, 'host.ts']];
-			const server = spawn(command[0] as string, command[1] as string[], {
+			const server = spawnServer(command[0] as string, command[1] as string[], {
 				cwd: appDir,
 				env: {
 					...process.env,
@@ -484,15 +449,11 @@ describe('a programmatic host outside the ecopages CLI', () => {
 					ECOPAGES_HOSTNAME: '127.0.0.1',
 					ECOPAGES_PORT: String(port),
 				},
-				stdio: ['ignore', 'pipe', 'pipe'],
 			});
 			servers.push(server);
-			let output = '';
-			server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-			server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
 
-			const response = await waitFor(`http://127.0.0.1:${port}/host`, server, () => output);
-			expect(response.status, output).toBe(200);
+			const response = await waitForResponse(server, `http://127.0.0.1:${port}/host`);
+			expect(response.status, server.output()).toBe(200);
 			expect(await response.json()).toEqual({ host: true });
 		},
 	);

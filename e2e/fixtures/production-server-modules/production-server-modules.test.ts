@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import {
 	cpSync,
 	existsSync,
@@ -28,6 +28,7 @@ import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/bui
 import { requireAppRuntime, requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
+import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
 import { clearEvaluations } from './src/lib/evaluation-log.ts';
 
 const ORIGIN = 'http://localhost:3000';
@@ -236,23 +237,13 @@ async function closeListeningServer(server: ReturnType<typeof createServer>): Pr
 	});
 }
 
-async function reservePort(): Promise<number> {
-	const reservation = await listenOnPort();
-	await closeListeningServer(reservation.server);
-	return reservation.port;
-}
-
 function spawnProductionServer(
 	appDir: string,
 	port: number,
 	entryFile = path.join(appDir, 'dist/server/app.mjs'),
 	runtime = process.execPath,
-): {
-	child: ChildProcess;
-	output(): string;
-	closed: Promise<void>;
-} {
-	const child = spawn(runtime, [entryFile], {
+): ServerProcess {
+	return spawnServer(runtime, [entryFile], {
 		cwd: appDir,
 		env: {
 			...process.env,
@@ -262,32 +253,7 @@ function spawnProductionServer(
 			ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
 			ECOPAGES_PORT: String(port),
 		},
-		stdio: ['ignore', 'pipe', 'pipe'],
 	});
-	const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
-	let capturedOutput = '';
-	child.stdout?.on('data', (chunk: Buffer) => {
-		capturedOutput += chunk.toString();
-	});
-	child.stderr?.on('data', (chunk: Buffer) => {
-		capturedOutput += chunk.toString();
-	});
-	return { child, output: () => capturedOutput, closed };
-}
-
-async function waitForProductionServer(url: string, server: { child: ChildProcess; output(): string }): Promise<void> {
-	const deadline = Date.now() + 60_000;
-	while (Date.now() < deadline) {
-		if (server.child.exitCode !== null) {
-			throw new Error(`Production server exited before listening.\n${server.output()}`);
-		}
-		try {
-			const response = await fetch(url, { signal: AbortSignal.timeout(500) });
-			if (response.status === 200) return;
-		} catch {}
-		await new Promise((resolve) => setTimeout(resolve, 100));
-	}
-	throw new Error(`Production server did not become ready.\n${server.output()}`);
 }
 
 async function startProductionServer(
@@ -301,10 +267,9 @@ async function startProductionServer(
 		const server = spawnProductionServer(appDir, port, entryFile, runtime);
 		const origin = `http://127.0.0.1:${port}`;
 		try {
-			await waitForProductionServer(origin, server);
+			await waitForResponse(server, origin, { ready: isOk });
 			return { child: server.child, origin, output: server.output };
 		} catch (error) {
-			if (server.child.exitCode !== null || server.child.signalCode !== null) await server.closed;
 			const portIsInUse = /EADDRINUSE/u.test(server.output());
 			await stopProductionServer(server.child);
 			if (!portIsInUse || attempt + 1 === MAX_PRODUCTION_SERVER_START_ATTEMPTS) throw error;

@@ -1,4 +1,4 @@
-import { definePost } from '@ecopages/core';
+import { definePost, toPagePath } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { postIdParams, publishDateFor, readPostForm } from '@/lib/post-form.server';
 import { postsService } from '@/lib/posts.server';
@@ -17,6 +17,6 @@ export const POST = definePost({
 			published_at: publishDateFor(intent, existing.published_at),
 		});
 		await services.cache?.invalidateByTags(['posts']);
-		return Response.redirect(new URL('/admin', request.url), 303);
+		return Response.redirect(new URL(toPagePath('/admin'), request.url), 303);
 	},
 });

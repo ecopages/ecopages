@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeadline } from '@ecopages/radiant-ui/headline';
 import { RuiLabel } from '@ecopages/radiant-ui/label';
@@ -13,7 +13,7 @@ export default eco.page({
 		(ctx, next) =>
 			withSession(
 				ctx,
-				() => Response.redirect(new URL('/dashboard', origin)),
+				() => Response.redirect(new URL(toPagePath('/dashboard'), origin)),
 				() => next(),
 			),
 	],

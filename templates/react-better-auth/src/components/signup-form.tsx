@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { authClient } from '@/lib/auth-client';
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { SocialSignIn } from './social-sign-in';
 import { clearOAuthErrorParams, messageForOAuthError } from '@/lib/oauth-error';
 import './signup-form.css';
@@ -48,7 +48,7 @@ export const SignupForm = eco.component<SignupFormProps, ReactNode>({
 				return;
 			}
 
-			window.location.assign('/dashboard');
+			window.location.assign(toPagePath('/dashboard'));
 		}
 
 		return (
@@ -115,7 +115,7 @@ export const SignupForm = eco.component<SignupFormProps, ReactNode>({
 				<button type="submit" disabled={isLoading} className="btn btn-primary w-full">
 					{isLoading ? 'Creating account…' : 'Create account'}
 				</button>
-				<SocialSignIn disabled={isLoading} enabled={githubEnabled} errorCallbackURL="/signup" />
+				<SocialSignIn disabled={isLoading} enabled={githubEnabled} errorCallbackURL={toPagePath('/signup')} />
 			</form>
 		);
 	},

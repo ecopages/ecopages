@@ -1,3 +1,4 @@
+import { toPagePath } from '@ecopages/core';
 import { Effect } from 'effect';
 
 const signInWithGithub = Effect.gen(function* () {
@@ -30,7 +31,7 @@ if (button && statusMessage) {
 		statusMessage.textContent = 'Complete sign-in in your browser.';
 
 		void Effect.runPromise(signInWithGithub).then(
-			() => location.assign('/dashboard'),
+			() => location.assign(toPagePath('/dashboard')),
 			() => {
 				statusMessage.textContent = 'GitHub sign-in did not finish. Try again.';
 				button.disabled = false;

@@ -17,7 +17,7 @@ async function findPostId(page: Page, postSlug: string) {
 		.locator('tr', { hasText: postSlug })
 		.getByRole('link', { name: /^Edit/ })
 		.getAttribute('href');
-	return Number(href?.split('/').pop());
+	return Number(href?.match(/\/admin\/posts\/(\d+)/u)?.[1]);
 }
 
 test.describe('Public blog', () => {
@@ -48,7 +48,7 @@ test.describe('Public blog', () => {
 			maxRedirects: 0,
 		});
 		expect(response.status()).toBe(303);
-		expect(response.headers().location).toMatch(/\/login$/);
+		expect(response.headers().location).toMatch(/\/login\/$/);
 	});
 });
 

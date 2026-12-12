@@ -1,3 +1,4 @@
+import { toPagePath } from '@ecopages/core';
 import { integrationMatrixEntryRoutes } from './integration-matrix';
 
 export type PrimaryLink = {
@@ -7,7 +8,7 @@ export type PrimaryLink = {
 
 export function getPrimaryLinkTestId(href: string): string {
 	const normalized = href
-		.replace(/^\//, '')
+		.replace(/^\/|\/+$/g, '')
 		.replace(/\//g, '-')
 		.replace(/[^a-zA-Z0-9-]/g, '-');
 	return `primary-link-${normalized || 'home'}`;
@@ -15,7 +16,7 @@ export function getPrimaryLinkTestId(href: string): string {
 
 export function getRouteLinkTestId(href: string): string {
 	const normalized = href
-		.replace(/^\//, '')
+		.replace(/^\/|\/+$/g, '')
 		.replace(/\//g, '-')
 		.replace(/[^a-zA-Z0-9-]/g, '-');
 	return `route-link-${normalized || 'home'}`;
@@ -23,7 +24,7 @@ export function getRouteLinkTestId(href: string): string {
 
 export function getPageTestId(href: string): string {
 	const normalized = href
-		.replace(/^\//, '')
+		.replace(/^\/|\/+$/g, '')
 		.replace(/\//g, '-')
 		.replace(/[^a-zA-Z0-9-]/g, '-');
 	return `page-${normalized || 'home'}`;
@@ -40,22 +41,22 @@ export const kitchenSinkShell = {
 
 export const primaryLinks: PrimaryLink[] = [
 	{ href: '/', label: 'Overview' },
-	{ href: '/integration-matrix', label: 'Matrix' },
-	...integrationMatrixEntryRoutes.map((route) => ({ href: route.href, label: route.label })),
-	{ href: '/images', label: 'Images' },
-	{ href: '/transitions', label: 'Transitions' },
-	{ href: '/patterns/middleware', label: 'Middleware' },
-	{ href: '/catalog/semantic-html', label: 'Catalog route' },
+	{ href: toPagePath('/integration-matrix'), label: 'Matrix' },
+	...integrationMatrixEntryRoutes.map((route) => ({ href: toPagePath(route.href), label: route.label })),
+	{ href: toPagePath('/images'), label: 'Images' },
+	{ href: toPagePath('/transitions'), label: 'Transitions' },
+	{ href: toPagePath('/patterns/middleware'), label: 'Middleware' },
+	{ href: toPagePath('/catalog/semantic-html'), label: 'Catalog route' },
 	{ href: '/explicit/team', label: 'Explicit route' },
 	{ href: '/latest', label: 'ctx.render()' },
-	{ href: '/api-lab', label: 'API lab' },
-	{ href: '/docs', label: 'MDX' },
-	{ href: '/react-content', label: 'React MDX' },
-	{ href: '/posts/first-post', label: 'Content Post' },
-	{ href: '/react-lab', label: 'React page' },
-	{ href: '/react-script-app', label: 'React script' },
-	{ href: '/react-server-files', label: 'Server tree' },
-	{ href: '/react-server-metadata', label: 'Server metadata' },
-	{ href: '/postcss', label: 'PostCSS test' },
-	{ href: '/ws-chat', label: 'WS Chat' },
+	{ href: toPagePath('/api-lab'), label: 'API lab' },
+	{ href: toPagePath('/docs'), label: 'MDX' },
+	{ href: toPagePath('/react-content'), label: 'React MDX' },
+	{ href: toPagePath('/posts/first-post'), label: 'Content Post' },
+	{ href: toPagePath('/react-lab'), label: 'React page' },
+	{ href: toPagePath('/react-script-app'), label: 'React script' },
+	{ href: toPagePath('/react-server-files'), label: 'Server tree' },
+	{ href: toPagePath('/react-server-metadata'), label: 'Server metadata' },
+	{ href: toPagePath('/postcss'), label: 'PostCSS test' },
+	{ href: toPagePath('/ws-chat'), label: 'WS Chat' },
 ];

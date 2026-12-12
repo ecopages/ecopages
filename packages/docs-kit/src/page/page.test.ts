@@ -169,7 +169,7 @@ describe('docsPage', () => {
 describe('docsErrorPage', () => {
 	it('renders the not-found view, linking to the first docs page and llms.txt', async () => {
 		const page = docsErrorPage(docs, { entries });
-		const html = await renderToString(await page.render!({ status: 404, sitemap: false }));
+		const html = await renderToString(await page.render!({ status: 404, sitemapPath: null }));
 
 		expect(html).toContain('Page Not Found');
 		expect(html).toContain('href="/docs/guides/intro"');
@@ -180,7 +180,7 @@ describe('docsErrorPage', () => {
 	it("links the first page under the docs root, in the site's labels", async () => {
 		const wiki = defineDocs({ ...docsOptions, root: '/wiki', labels: { docs: 'Wiki', docsIndex: 'Wiki index' } });
 		const html = await renderToString(
-			await docsErrorPage(wiki, { entries }).render!({ status: 404, sitemap: false }),
+			await docsErrorPage(wiki, { entries }).render!({ status: 404, sitemapPath: null }),
 		);
 
 		expect(html).toContain('href="/wiki/guides/intro"');
@@ -197,21 +197,30 @@ describe('docsErrorPage', () => {
 	});
 
 	it.each([
-		[true, true],
-		[false, false],
-		[undefined, false],
-	])('links /sitemap.xml from the not-found view when sitemap.enabled is %s: %s', async (enabled, linked) => {
+		{
+			when: 'the build writes the default sitemap',
+			appConfig: { sitemapPath: '/sitemap.xml' },
+			href: '/sitemap.xml',
+		},
+		{ when: 'it writes one under a custom file name', appConfig: { sitemapPath: '/map.xml' }, href: '/map.xml' },
+		{
+			when: 'ecopages start, which has no sitemap config, recorded one',
+			appConfig: { sitemap: { enabled: false }, sitemapPath: '/map.xml' },
+			href: '/map.xml',
+		},
+		{ when: 'the app writes none', appConfig: { sitemap: { enabled: false }, sitemapPath: null }, href: null },
+	])('links the sitemap from the not-found view when $when', async ({ appConfig, href }) => {
 		const page = docsErrorPage(docs, { entries });
-		const props = await page.props!({ params: {}, appConfig: { sitemap: { enabled } } } as never);
+		const props = await page.props!({ params: {}, appConfig } as never);
 		const html = await renderToString(await page.render!({ status: 404, ...props }));
 
-		expect(props).toEqual({ sitemap: linked });
-		expect(html.includes('href="/sitemap.xml"')).toBe(linked);
+		expect(props).toEqual({ sitemapPath: href });
+		expect(html.match(/<a href="([^"]+)">sitemap<\/a>/u)?.[1] ?? null).toBe(href);
 	});
 
 	it('renders the error view with the message and stack', async () => {
 		const html = await renderToString(
-			await docsErrorPage(docs).render!({ status: 500, message: 'Boom', stack: 'at x', sitemap: false }),
+			await docsErrorPage(docs).render!({ status: 500, message: 'Boom', stack: 'at x', sitemapPath: null }),
 		);
 
 		expect(html).toContain('Something went wrong');

@@ -42,10 +42,10 @@ writeSkill(
 beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://docs.example.test/'));
 afterEach(() => vi.unstubAllEnvs());
 
-const appConfig = (overrides: { sitemap?: boolean } = {}) =>
+const appConfig = (overrides: { sitemapPath?: string | null } = {}) =>
 	({
 		absolutePaths: { srcDir },
-		sitemap: { enabled: overrides.sitemap ?? true },
+		sitemapPath: overrides.sitemapPath === undefined ? '/sitemap.xml' : overrides.sitemapPath,
 	}) as unknown as EcoPagesAppConfig;
 
 describe('notFoundTwinFile', () => {
@@ -74,12 +74,21 @@ describe('notFoundTwinFile', () => {
 
 		const body = await notFoundTwinFile(docs, entries).content({
 			params: {},
-			appConfig: appConfig({ sitemap: false }),
+			appConfig: appConfig({ sitemapPath: null }),
 		});
 
 		expect(body).toContain('- [Documentation index](https://docs.example.test/docs/guides/intro): start at Intro');
 		expect(body).not.toContain('llms.txt');
 		expect(body).not.toContain('sitemap.xml');
+	});
+
+	it('links the sitemap under the file name the app writes it to', async () => {
+		const body = await notFoundTwinFile(defineDocs(base), entries).content({
+			params: {},
+			appConfig: appConfig({ sitemapPath: '/map.xml' }),
+		});
+
+		expect(body).toContain('- [Sitemap](https://docs.example.test/map.xml): every public URL');
 	});
 
 	it("starts at the first section's landing page, at its section's URL, when the section has one", async () => {

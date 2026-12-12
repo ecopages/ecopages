@@ -20,10 +20,9 @@ function renderSidebar(): { landing: HTMLAnchorElement; page: HTMLAnchorElement 
 	};
 }
 
-async function navigate(path: string) {
+function navigate(path: string) {
 	history.pushState(null, '', path);
 	document.dispatchEvent(new Event('eco:page-load'));
-	await new Promise((resolve) => requestAnimationFrame(resolve));
 }
 
 describe('the section landing link', () => {
@@ -34,17 +33,17 @@ describe('the section landing link', () => {
 	});
 
 	it('loses aria-current on a client navigation from the landing page to a child page, and regains it back', async () => {
-		await navigate('/docs/guides');
+		navigate('/docs/guides');
 		const { landing, page } = renderSidebar();
-		await new Promise((resolve) => requestAnimationFrame(resolve));
-		expect(landing.getAttribute('aria-current')).toBe('page');
+		const current = (link: HTMLAnchorElement) => expect.poll(() => link.getAttribute('aria-current'));
+		await current(landing).toBe('page');
 
-		await navigate('/docs/guides/intro');
-		expect(landing.hasAttribute('aria-current')).toBe(false);
-		expect(page.getAttribute('aria-current')).toBe('page');
+		navigate('/docs/guides/intro');
+		await current(landing).toBeNull();
+		await current(page).toBe('page');
 
-		await navigate('/docs/guides');
-		expect(landing.getAttribute('aria-current')).toBe('page');
-		expect(page.hasAttribute('aria-current')).toBe(false);
+		navigate('/docs/guides');
+		await current(landing).toBe('page');
+		await current(page).toBeNull();
 	});
 });

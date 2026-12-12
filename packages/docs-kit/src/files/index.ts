@@ -117,8 +117,8 @@ export function notFoundTwinFile(docs: Docs, entries: readonly DocsEntry[]): Gen
 					note: docs.labels.llmsTxtNote,
 				});
 			}
-			if (appConfig.sitemap.enabled) {
-				links.push({ title: 'Sitemap', url: urls.absolute('/sitemap.xml'), note: 'every public URL' });
+			if (appConfig.sitemapPath) {
+				links.push({ title: 'Sitemap', url: urls.absolute(appConfig.sitemapPath), note: 'every public URL' });
 			}
 			links.push({ title: 'Home', url: urls.absolute('/') });
 			return renderNotFoundMarkdown(docs.site.title, links);

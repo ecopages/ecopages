@@ -14,7 +14,13 @@ import {
 	RuiSidebarTrigger,
 } from '@ecopages/radiant-ui/sidebar';
 import { RuiToc } from '@ecopages/radiant-ui/toc';
-import { buildDocsCrumbs, flattenDocsNav, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/components';
+import {
+	buildDocsCrumbs,
+	flattenDocsNav,
+	type DocsCrumb,
+	type DocsNav,
+	type DocsNavItem,
+} from '@ecopages/docs-kit/components';
 import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsShellSlots } from './base-layout.tsx';
 import { DocsBadge } from './docs-badge.tsx';
@@ -101,6 +107,41 @@ export function DocsSidebarTriggers({ docs, sidebarId }: { docs: Docs; sidebarId
 }
 
 /**
+ * The sidebar title of a section with a landing page, linking there, with the landing page's compact badge beside it
+ * as a page link has its own.
+ */
+function DocsSectionLink({
+	docs,
+	landing,
+	title,
+	currentPath,
+}: {
+	docs: Docs;
+	landing: DocsNavItem;
+	title: string;
+	currentPath: string | undefined;
+}): JsxRenderable {
+	const link = (
+		<a
+			class="docs-layout__section-link"
+			data-ref="menu-button"
+			href={docs.urls.href(landing.href)}
+			aria-current={landing.href === currentPath ? 'page' : undefined}
+		>
+			{title}
+		</a>
+	);
+	return landing.badge ? (
+		<span class="docs-nav-label">
+			{link}
+			<DocsBadge docs={docs} badge={landing.badge} compact />
+		</span>
+	) : (
+		link
+	);
+}
+
+/**
  * @remarks
  * A section with a landing page links its title there, marked as the current page on the landing page itself. The
  * link is a `menu-button` of the sidebar, so `matchActive` keeps that mark in step with the URL after a client
@@ -126,14 +167,12 @@ function DocsSidebarNav({
 								<>
 									{section.icon ? <span class="rui-sidebar__group-icon">{section.icon}</span> : null}
 									{section.landing ? (
-										<a
-											class="docs-layout__section-link"
-											data-ref="menu-button"
-											href={docs.urls.href(section.landing.href)}
-											aria-current={section.landing.href === currentPath ? 'page' : undefined}
-										>
-											{section.title}
-										</a>
+										<DocsSectionLink
+											docs={docs}
+											landing={section.landing}
+											title={section.title}
+											currentPath={currentPath}
+										/>
 									) : (
 										<span>{section.title}</span>
 									)}

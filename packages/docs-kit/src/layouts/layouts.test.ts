@@ -147,6 +147,22 @@ describe('a section with a landing page', () => {
 		);
 		expect(onLanding).toContain('data-direction="next"');
 	});
+
+	it("shows the landing page's compact badge beside the section link, as a page link has its own", async () => {
+		const badged = {
+			sections: [
+				{ ...landingNav.sections[0]!, landing: { ...landingNav.sections[0]!.landing, badge: 'experimental' } },
+			],
+		};
+		const html = await renderToString(
+			DocsLayout({ docs, nav: badged, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+		const sidebar = html.slice(0, html.indexOf('docs-breadcrumb'));
+
+		expect(sidebar).toMatch(
+			/<span class="docs-nav-label"><a class="docs-layout__section-link"[^>]*>Guides<\/a>\s*<[^>]*data-badge="experimental"/u,
+		);
+	});
 });
 
 describe('page badges', () => {

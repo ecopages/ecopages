@@ -171,8 +171,8 @@ export function docsPage(
 }
 
 /**
- * The props of a docs error page: whether the app writes a sitemap, which its `props` hook reads, and core's error
- * props.
+ * The props of a docs error page: the Site Path of the app's sitemap, or `null` when it writes none, which its `props`
+ * hook reads, and core's error props.
  *
  * @remarks
  * Core's `StaticPageOptions<T>` types the `props` hook's return and `render`'s props with the one `T`, but core
@@ -180,7 +180,7 @@ export function docsPage(
  * typed optional. `render` defaults `status` to 500 for that reason only: core always passes it to an error page.
  * Splitting the two types is a change to core, not to the kit.
  */
-export type DocsErrorPageProps = Partial<ErrorPageTemplateProps> & { sitemap: boolean };
+export type DocsErrorPageProps = Partial<ErrorPageTemplateProps> & { sitemapPath: string | null };
 
 export type DocsErrorPageOptions = {
 	/**
@@ -199,8 +199,9 @@ export type DocsErrorPageOptions = {
  * @remarks
  * With the collection's `content` it renders in `docsLayout()` with the sidebar, and links to the first docs page;
  * without it, in `docsBaseLayout()`. `layout.component` replaces either. Its metadata is the app's `defaultMetadata`.
- * Its `props` hook reads whether the app writes a sitemap, so the not-found view links `/sitemap.xml` only then; core
- * runs it for an error page, which has no request.
+ * Its `props` hook reads core's `appConfig.sitemapPath`, so the not-found view links the sitemap only when the app
+ * writes one, under its configured file name, at build and under `ecopages start` alike; core runs it for an error
+ * page, which has no request.
  */
 export function docsErrorPage(
 	docs: Docs,
@@ -213,9 +214,9 @@ export function docsErrorPage(
 	return {
 		layout:
 			component ?? (nav ? docsLayout(docs, { ...layout, nav }) : docsBaseLayout(docs, { slots: layout.slots })),
-		props: async ({ appConfig }) => ({ sitemap: appConfig.sitemap.enabled === true }),
+		props: async ({ appConfig }) => ({ sitemapPath: appConfig.sitemapPath }),
 		metadata: ({ appConfig }) => appConfig.defaultMetadata,
-		render: ({ status = 500, message, stack, sitemap }) =>
-			DocsErrorView({ docs, status, message, stack, docsHref, sitemap }),
+		render: ({ status = 500, message, stack, sitemapPath }) =>
+			DocsErrorView({ docs, status, message, stack, docsHref, sitemapPath }),
 	};
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.1
+
+### Patch Changes
+
+- [#1456](https://github.com/ecopages/ecopages/pull/1456) [`e5c095a`](https://github.com/ecopages/ecopages/commit/e5c095a7bf49526806c256b7892ada92e20ba6df) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix `ecopages dev` answering HTTP 400 at its own address when it binds a hostname other than `localhost` or an IP address, such as `ECOPAGES_HOSTNAME=docs.test`, with no `baseUrl` configured. The dev server now allows the hostname it listens on and announces, as it already did for a configured `baseUrl`. `allowedHosts` and the production host check are unchanged.
+
+- [#1454](https://github.com/ecopages/ecopages/pull/1454) [`7223b97`](https://github.com/ecopages/ecopages/commit/7223b979351b3138e116171b7922e51ed1cf696e) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix `ecopages preview` leaving `dist/server/` behind for a static-only site when SIGTERM, SIGINT or SIGHUP stops it, as a test runner or a terminal does. The server graph the preview serves from is now removed when a signal ends the process, as it already was when the process exited, so only `dist/client/` remains. A process killed with SIGKILL still leaves it until the next build.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.12.1
+    - @ecopages/file-system@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes

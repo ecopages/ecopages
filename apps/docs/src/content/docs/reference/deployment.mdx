@@ -193,7 +193,7 @@ export default defineConfig({
 });
 ```
 
-One value changes at start: `ECOPAGES_BASE_URL` overrides the recorded `baseUrl`, so one build can serve another origin. It sets the canonical links of Pages rendered at request time, the request origin and the host the server answers. Pages rendered at build, `sitemap.xml` and `robots.txt` keep the build's `baseUrl`.
+One value changes at start: `ECOPAGES_BASE_URL` overrides the recorded `baseUrl`, so one build can serve another origin. It sets the request origin, the host the server answers, and every absolute link the server sends.
 
 Read every other per-deploy value from the environment in `app.ts`, or in a module it imports, which runs when the server starts. A runtime object, such as a page cache store, is created there too and passed to `createApp()`:
 
@@ -205,6 +205,19 @@ const app = await createApp({ cache: { store: new RedisCacheStore(process.env.RE
 ```
 
 App code that needs a value the config also uses, such as the site title, imports it from a plain module that both import. Importing `eco.config.ts` from app code fails the build when the config reaches build tooling, such as an image or CSS Processor, since the server would load that tooling.
+
+### One image, many environments
+
+Build once, without a deploy origin or with any one, and start the same image in each environment with its own origin:
+
+```sh
+ECOPAGES_BASE_URL=https://stage.example.com ecopages start
+ECOPAGES_BASE_URL=https://example.com ecopages start
+```
+
+Pages render with that origin: canonical links, Markdown alternates and `og:image`. The files the build wrote with its `baseUrl`, `sitemap.xml` and Generated Files such as `llms.txt`, are rendered again for that origin once, when the server starts, and served from memory, so `dist/` stays read-only and every replica serves the same answer. A Generated File whose output does not hold the build's origin is served as written, as is one whose `content` can run only at build, such as one that reads its source through a Processor. `robots.txt` holds no origin.
+
+A static host and `ecopages preview` serve `dist/client` as written, so their only origin is the build's: set `baseUrl` or `ECOPAGES_BASE_URL` to the public origin before `ecopages build`.
 
 ---
 

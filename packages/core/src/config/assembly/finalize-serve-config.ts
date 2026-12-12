@@ -101,7 +101,8 @@ function resolveDirectories(userConfig: EcoPagesUserConfig) {
  * @remarks
  * The config sets `baseUrl` at build, where `ECOPAGES_BASE_URL` only fills it in. A start from a server graph serves
  * wherever it is deployed, so there the variable wins over the value the build recorded: one build can serve several
- * origins. What the build already wrote, pre-rendered pages, `sitemap.xml` and robots, keeps the recorded value.
+ * origins. The start serves the build files that embed the recorded value, the sitemap and Generated Files, rendered
+ * again for the variable's origin (`renderRuntimeBaseUrlFiles`).
  */
 function resolveBaseUrl(
 	baseUrl: string | undefined,
@@ -486,6 +487,7 @@ export function finalizeServeConfig(
 	);
 	config.recordedStylesheetKinds = stylesheets;
 	config.sitemapPath = sitemapPath;
+	config.recordedBaseUrl = fields.baseUrl;
 	setProcessBasePath(config.basePath);
 	setProcessBaseUrl(config.baseUrl);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });

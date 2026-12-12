@@ -286,7 +286,7 @@ To turn `llms.txt` off, set the feature to `false` and delete its route file: `l
 
 `llmsTxt.preambleFile` names a Markdown file the site owns, relative to `srcDir` like `collection.contentDir`, such as `content/llms-preamble.md`. Its text goes between the summary and the page list, and `llms.txt` reads it each time it is generated, so an edit shows on the next request in `ecopages dev`.
 
-Links in `llms.txt` are absolute, on the app's `baseUrl`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds, but `ecopages build` writes `llms.txt` with `http://localhost:3000` links.
+Links in `llms.txt` are absolute, on the app's `baseUrl`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds, but `ecopages build` writes `llms.txt` with `http://localhost:3000` links. `ecopages start` with `ECOPAGES_BASE_URL` serves `llms.txt` with that origin's links whatever the build wrote ([One image, many environments](/docs/reference/deployment#one-image-many-environments)); a static host serves the built file.
 
 ## Search
 

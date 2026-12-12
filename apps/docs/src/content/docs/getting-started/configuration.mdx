@@ -67,7 +67,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="basePath" defaultValue="''" type="string">
-	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Ecopages prefixes the URLs it emits and serves the site under the prefix in dev, start and preview: the bare prefix redirects to it with a trailing slash, and a path outside it answers 404. Routes, `headers` sources and `sitemap.exclude` stay site paths, written without the prefix; see [Deployment](/docs/reference/deployment#under-a-sub-path). Links your app writes go through `withBasePath()`:
+	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Ecopages prefixes the URLs it emits and serves the site under the prefix in dev, start and preview: the bare prefix redirects to it with a trailing slash, and a path outside it answers 404. Routes, `headers` sources and `sitemap.exclude` stay site paths, written without the prefix; see [Deployment](/docs/reference/deployment#under-a-sub-path). Links your app writes go through `withBasePath()`, and a link to a Page through `withBasePath(toPagePath(path))` (see `build.pageFormat`):
 
 	```ts
 	import { getBaseUrl, toAbsoluteUrl, withBasePath } from '@ecopages/core';
@@ -147,6 +147,26 @@ Ecopages now discovers the document shell and error pages semantically:
 	dependencies, that no import names literally, such as a package another loads by a computed name or one generated
 	into `node_modules` at install. `false` keeps the server loading packages from the app's `node_modules`, which must
 	then be deployed with `dist/`. See [Deployment](/docs/reference/deployment#2-what-to-deploy).
+</ApiField>
+
+<ApiField name="build.pageFormat" type="'directory' | 'file'" defaultValue="'directory'">
+	How every Page whose route has no file extension is written and addressed. `'directory'` writes
+	`dist/client/about/index.html` and gives the Page the URL `/about/`; `'file'` writes `dist/client/about.html` and
+	gives it the URL `/about`. The source file name does not matter: `about.tsx` and `about/index.tsx` are the same Page.
+	The sitemap, canonical URLs, docs-kit links and the browser router use the same URL, and `ecopages dev`, `preview`
+	and `start` redirect the other spelling to it with a 308. Routes that end in an extension, such as `llms.txt`,
+	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`. Links your app writes go
+	through `toPagePath()`, which returns a Site Path you can pass to `withBasePath()`:
+
+	```ts
+	import { toPagePath, withBasePath } from '@ecopages/core';
+
+	toPagePath('/docs/intro'); // '/docs/intro/', or '/docs/intro' with pageFormat: 'file'
+	withBasePath(toPagePath('/docs/intro')); // '/repo/docs/intro/' with basePath: '/repo'
+	```
+
+	Pass `toPagePath()` only a Page's path: a file path such as `/llms.txt` would get a slash under `'directory'`. Like
+	`withBasePath()`, call it while a Page renders or in the browser, not at the top level of a module the config imports.
 </ApiField>
 
 <ApiField name="build.output" type="'auto' | 'static'" defaultValue="'auto'">

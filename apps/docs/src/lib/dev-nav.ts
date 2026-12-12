@@ -3,7 +3,7 @@ import { buildDocsNav, type DocsCrumb, type DocsNav } from '@ecopages/docs-kit/c
 import type { DocsSection } from '@ecopages/docs-kit/config';
 import {
 	compareDevEntries,
-	DEV_ROOT,
+	DEV_INDEX_SLUG,
 	DEV_SECTION_ORDER,
 	DEV_SECTION_TITLES,
 	devEntryHref,
@@ -45,6 +45,6 @@ export const devNav: DocsNav = buildDocsNav(devEntries, {
 export function devCrumbs(currentPath: string | undefined): DocsCrumb[] {
 	const page = devNav.sections.flatMap((section) => section.items).find((item) => item.href === currentPath);
 	if (!page) return [];
-	const area = { label: 'Developers', href: DEV_ROOT };
-	return page.href === DEV_ROOT ? [HOME_CRUMB, area] : [HOME_CRUMB, area, { label: page.title, href: page.href }];
+	const area = { label: 'Developers', href: devEntryHref(DEV_INDEX_SLUG) };
+	return page.href === area.href ? [HOME_CRUMB, area] : [HOME_CRUMB, area, { label: page.title, href: page.href }];
 }

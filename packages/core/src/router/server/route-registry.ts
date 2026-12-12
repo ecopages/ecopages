@@ -30,7 +30,6 @@ import {
 	compileSegmentPattern,
 	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
-	parseSegmentPath,
 	readLiteralRouteExtension,
 	segmentPathLooseness,
 	segmentPathPatternKey,

@@ -10,7 +10,7 @@ import {
 } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { flattenDocsNav } from '@ecopages/docs-kit/components';
+import { buildDocsCrumbs, flattenDocsNav, type DocsCrumb } from '@ecopages/docs-kit/components';
 import { docsEntryPath, type Docs, type DocsEntry } from '@ecopages/docs-kit/config';
 import {
 	docsBaseLayout,
@@ -21,6 +21,7 @@ import {
 	type DocsPageLayoutProps,
 	type DocsPageMetadata,
 } from '@ecopages/docs-kit/layouts';
+import { DocsSectionIndexView, sectionIndexesOf, type DocsPageSectionIndex } from './section-index.tsx';
 
 /** The metadata module of the docs collection, `import * as content from 'ecopages:content/docs'`. */
 export type DocsContentModule = { readonly entries: readonly DocsEntry[] };
@@ -99,8 +100,10 @@ function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] 
  * its title, description, URL, Markdown twin and breadcrumb trail as {@link DocsPageMetadata}. The route file keeps
  * the literal `eco.page()` call core reads a Page from. A URL with no entry answers 404. A docs page lives at
  * `<root>/<section>/<page>`, and `content/docs/<section>/index.mdx` is its section's landing page, at
- * `<root>/<section>`. Under the root `/` the route matches every path no other route claims, but core ranks it
- * last: an exact route such as `/` or `/404`, a dynamic route and a more specific catch-all each win over it.
+ * `<root>/<section>`. A section without one gets a generated landing page there instead, which lists the section's
+ * pages with their badges and descriptions, so the section's URL never answers 404; the sidebar still links the
+ * section's first page, as before. Under the root `/` the route matches every path no other route claims, but core
+ * ranks it last: an exact route such as `/` or `/404`, a dynamic route and a more specific catch-all each win over it.
  *
  * @throws When an entry's slug has one segment, `content/docs/<page>.mdx`: a page belongs to a section.
  */
@@ -113,7 +116,18 @@ export function docsPage(
 	const { entries } = content;
 	const { contentDir } = docs.collections[docs.collectionName]!;
 	const { component, ...layout } = options.layout ?? {};
-	const layoutOptions: DocsLayoutOptions = { ...layout, nav: docs.nav(entries) };
+	const nav = docs.nav(entries);
+	const sectionIndexes = sectionIndexesOf(nav);
+	const pageEntries = [...entries, ...sectionIndexes.map((index) => index.entry)];
+	const findSectionIndex = (slug: string) => sectionIndexes.find((index) => index.entry.slug === slug);
+	const navCrumbs = (path: string | undefined) =>
+		buildDocsCrumbs(nav, path, { label: docs.labels.docs, ...(layout.home ? { home: layout.home } : {}) });
+	const layoutOptions: DocsLayoutOptions = {
+		...layout,
+		nav,
+		crumbs:
+			layout.crumbs ?? ((path) => sectionIndexCrumbs(path, sectionIndexes, docs, navCrumbs) ?? navCrumbs(path)),
+	};
 	const title = options.title ?? ((entry: DocsEntry) => `${entry.title} | ${docs.site.title}`);
 	const extraDependencies = options.dependencies;
 
@@ -121,12 +135,12 @@ export function docsPage(
 		layout: {
 			component: component ?? docsLayout(docs, layoutOptions),
 			props: ({ params }) => {
-				const entry = findEntry(entries, params?.slug);
+				const entry = findEntry(pageEntries, params?.slug);
 				return entry ? { currentPath: docs.urls.page(entry), markdownTwin: docs.urls.markdownTwin(entry) } : {};
 			},
 		},
 		paths: async () =>
-			entries.map((entry) => {
+			pageEntries.map((entry) => {
 				if (entry.segments.length < 2) {
 					throw new Error(
 						`[@ecopages/docs-kit] The docs entry "${entry.slug}" is not in a section: move it to ${contentDir}/<section>/${entry.slug}.mdx, or to ${contentDir}/${entry.slug}/index.mdx to make it the landing page of a section "${entry.slug}".`,
@@ -135,7 +149,7 @@ export function docsPage(
 				return { params: { slug: docsEntryPath(entry.slug).split('/') } };
 			}),
 		props: async ({ params }) => {
-			const entry = findEntry(entries, params.slug);
+			const entry = findEntry(pageEntries, params.slug);
 			if (!entry) throw HttpError.NotFound(`Unknown docs entry: ${[params.slug].flat().join('/')}`);
 			return {
 				slug: entry.slug,
@@ -156,6 +170,7 @@ export function docsPage(
 			};
 		},
 		dependencies: async ({ props }) => {
+			if (findSectionIndex(props.slug)) return {};
 			const own = await server.getEntryDependencies(props.slug);
 			if (!extraDependencies) return own;
 			const entry = entries.find((candidate) => candidate.slug === props.slug);
@@ -164,10 +179,27 @@ export function docsPage(
 			return mergePageDependencies(own, extra);
 		},
 		render: async ({ slug }) => {
+			const sectionIndex = findSectionIndex(slug);
+			if (sectionIndex) return DocsSectionIndexView({ docs, index: sectionIndex });
 			const Content = await server.getComponent(slug);
 			return (await Content({})) as JsxRenderable;
 		},
 	};
+}
+
+/**
+ * The breadcrumb trail of the generated section index at `path`, or `undefined` when no index is there: the trail of
+ * the section's pages without the page, ending at the section, whose crumb is the index itself.
+ */
+function sectionIndexCrumbs(
+	path: string | undefined,
+	sectionIndexes: readonly DocsPageSectionIndex[],
+	docs: Docs,
+	trailOf: (path: string) => DocsCrumb[],
+): DocsCrumb[] | undefined {
+	const index = sectionIndexes.find((candidate) => docs.urls.page(candidate.entry) === path);
+	if (!index || path === undefined) return undefined;
+	return [...trailOf(index.items[0]!.href).slice(0, -2), { label: index.entry.title, href: path }];
 }
 
 /**

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.12.0
+
+### Minor Changes
+
+- [#1448](https://github.com/ecopages/ecopages/pull/1448) [`bbbccdc`](https://github.com/ecopages/ecopages/commit/bbbccdc8afafe3e51d5ebeea30548f8096018a30) Thanks [@andeeplus](https://github.com/andeeplus)! - The `docs-starter` template writes `/404.md`, the Markdown not-found page agents get at a missing URL, and shows the opt-in agent readiness options (organization, trust links and agent skills) in `src/docs.config.ts`.
+
+- [#1447](https://github.com/ecopages/ecopages/pull/1447) [`4e65299`](https://github.com/ecopages/ecopages/commit/4e6529945dd73be9863002a5a0ebd92c9fd2d563) Thanks [@andeeplus](https://github.com/andeeplus)! - The `docs-starter` template is rebuilt on `@ecopages/docs-kit`: its config, Html, docs route and error pages are a few lines each, and it ships `llms.txt`, Markdown twins and search. The `llm-wiki` template searches with MiniSearch in a `RuiCommandPalette` from `@ecopages/radiant-ui`.
+
+- [#1449](https://github.com/ecopages/ecopages/pull/1449) [`e6d5f1c`](https://github.com/ecopages/ecopages/commit/e6d5f1cd9949b818c6e9f48ceb1bb9d095420154) Thanks [@andeeplus](https://github.com/andeeplus)! - The `docs-starter` template shows the new docs-kit page features: the Guides section has a landing page, `src/content/docs/guides/index.mdx`, at `/docs/guides`; the Writing content page wears the `experimental` badge; and its code example shows a file title with `title="..."`.
+
+- [#1450](https://github.com/ecopages/ecopages/pull/1450) [`28d1965`](https://github.com/ecopages/ecopages/commit/28d196531e1b52f5149eacb66c8bc10c103ce1fa) Thanks [@andeeplus](https://github.com/andeeplus)! - The `llm-wiki` template is built on `@ecopages/docs-kit`: its Html, layout, theme toggle, Copy for LLM, pagination, error pages and Mermaid diagrams come from the kit, and wiki pages keep their `/wiki/<category>/<page>` URLs through the kit's `root` option, with the kit's wording set to the wiki's through `labels`. The page route, its Markdown twin, `/404.md` and a new `/llms.txt` are the kit's; the twin is now the page's extracted Markdown, without the frontmatter, which `/api/wiki/<category>/<page>` still returns. Each page's Markdown twin is a Generated File, so a clean build writes it and `Accept: text/markdown` on the page URL answers it with `Vary: Accept`; a missing page asked for as Markdown answers with `/404.md`. The `?format=md` query no longer selects Markdown: use the `.md` twin or the `Accept` header. `/api/wiki/<category>/<page>` now answers, and ingest writes a generated file only when its contents change, so an unchanged vault raises no watch event in `ecopages dev`. A category's `index.md` is its section landing page at `/wiki/<category>`: wiki links to it, `WIKI_HOME_SLUG` and the home catalog use that URL. The first build after a `sortspec.md` change orders pages by the new sort order.
+
+### Patch Changes
+
+- [#1448](https://github.com/ecopages/ecopages/pull/1448) [`bbbccdc`](https://github.com/ecopages/ecopages/commit/bbbccdc8afafe3e51d5ebeea30548f8096018a30) Thanks [@andeeplus](https://github.com/andeeplus)! - Official templates link the hosted Building with Ecopages skill at its new URL, `https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md`. The old `/skill/SKILL.md` and `/skill.txt` URLs are gone.
+- Updated dependencies [[`7e99314`](https://github.com/ecopages/ecopages/commit/7e99314726ceef0f5f8441b88f9013e6cae670a4), [`e530bb8`](https://github.com/ecopages/ecopages/commit/e530bb87e2b9c0e341c71c0b34451b14971ee80e), [`9151f61`](https://github.com/ecopages/ecopages/commit/9151f61da8acefd709055da0d3588f0d310ef33c), [`ad54287`](https://github.com/ecopages/ecopages/commit/ad5428735f5629744252922762c2cedcd501e981), [`42a958c`](https://github.com/ecopages/ecopages/commit/42a958c4bcf3612d1b4e71a745ec12cabee48624), [`80a3792`](https://github.com/ecopages/ecopages/commit/80a37921691f70cfee4f1600b66e662f47d3c5be), [`801a6ee`](https://github.com/ecopages/ecopages/commit/801a6eeec61c2030cfc61467b9c6ed06b023bf81), [`1389029`](https://github.com/ecopages/ecopages/commit/13890292fe364bb2f3529fdaa5fa3752ffa9d40f), [`7069844`](https://github.com/ecopages/ecopages/commit/7069844ece2696cc851d6bc72724251e11154ab9), [`7589e6b`](https://github.com/ecopages/ecopages/commit/7589e6b3ca746bc35cb41935f2245f2b3a84f491), [`4ec0ffd`](https://github.com/ecopages/ecopages/commit/4ec0ffd1e3c75e87cd117cba9bb786f3aebfa841), [`bedd43e`](https://github.com/ecopages/ecopages/commit/bedd43eb5efcd54a26abf6c138a6f0f296286e63), [`4b329c6`](https://github.com/ecopages/ecopages/commit/4b329c664f19ba724d73f50bb45b69cbf851413a), [`4735982`](https://github.com/ecopages/ecopages/commit/4735982a288c241712431b6138ccbcb2710df423), [`c66b786`](https://github.com/ecopages/ecopages/commit/c66b7861634ddbc581491afddf61c0df9a8c7730), [`1e4fae0`](https://github.com/ecopages/ecopages/commit/1e4fae0280cb5a991276226d4264ebeb1126afbf)]:
+    - @ecopages/core@0.12.0
+    - @ecopages/file-system@0.12.0
+
+## 0.11.3
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @ecopages/core@0.11.3
+    - @ecopages/file-system@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes

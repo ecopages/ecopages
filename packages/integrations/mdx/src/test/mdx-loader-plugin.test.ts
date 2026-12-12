@@ -119,6 +119,35 @@ describe('createMdxLoaderPlugin', () => {
 		expect(result?.contents).toContain('Hello');
 	});
 
+	it('puts root-relative links under basePath, after the app remark plugins, and keys its cache on it', async () => {
+		const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-mdx-loader-')));
+		tempDirs.push(tempDir);
+		const filePath = path.join(tempDir, 'intro.mdx');
+		writeFileSync(
+			filePath,
+			'[llms.txt](/llms.txt) [site](https://example.com/x) [top](#top) <a href="/about">About</a>',
+		);
+		const remarkAddedLink = () => (tree: { children: unknown[] }) => {
+			tree.children.push({ type: 'paragraph', children: [{ type: 'link', url: '/added', children: [] }] });
+		};
+
+		const { builder, getOnLoadCallback } = createBuilderHarness();
+		const options = {
+			projectRoot: tempDir,
+			compilerOptions: { jsxImportSource: '@kitajs/html', remarkPlugins: [remarkAddedLink] },
+		};
+		const plugin = createMdxLoaderPlugin({ ...options, basePath: '/handbook' });
+		plugin.setup(builder);
+		const contents = String((await getOnLoadCallback()({ path: filePath }))?.contents);
+
+		expect(contents).toContain('href: "/handbook/llms.txt"');
+		expect(contents).toContain('href: "/handbook/added"');
+		expect(contents).toContain('href: "/handbook/about"');
+		expect(contents).toContain('href: "https://example.com/x"');
+		expect(contents).toContain('href: "#top"');
+		expect(plugin.cacheKey).not.toBe(createMdxLoaderPlugin(options).cacheKey);
+	});
+
 	it('does not register .mdx in the standalone loader filter when only .md is configured', () => {
 		const { builder, getOnLoadFilter } = createBuilderHarness();
 		const plugin = createMdxLoaderPlugin({

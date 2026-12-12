@@ -1,11 +1,11 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createServer, type AddressInfo } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
+import { reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -122,48 +122,20 @@ const childEnv = (port: number) => ({
 	ECOPAGES_PORT: String(port),
 });
 
-async function reservePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const { port } = server.address() as AddressInfo;
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	return port;
-}
-
-async function waitFor(url: string, server: ChildProcess, output: () => string): Promise<Response> {
-	const deadline = Date.now() + 60_000;
-	while (Date.now() < deadline) {
-		if (server.exitCode !== null) throw new Error(`The server exited before listening.\n${output()}`);
-		try {
-			return await fetch(url);
-		} catch {
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
-	}
-	throw new Error(`The server did not answer ${url}.\n${output()}`);
-}
-
 describe('one core instance per process', () => {
 	const appDirs: string[] = [];
-	const servers: ChildProcess[] = [];
+	const servers: ServerProcess[] = [];
 
 	afterEach(async () => {
-		for (const server of servers.splice(0)) await stopProcessTree(server);
+		for (const server of servers.splice(0)) await stopProcessTree(server.child);
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
-	async function serve(appDir: string, command: string[], port: number): Promise<ChildProcess> {
-		const server = spawn(process.execPath, [cliPath, ...command], {
-			cwd: appDir,
-			env: childEnv(port),
-			stdio: ['ignore', 'pipe', 'pipe'],
-		});
+	async function serve(appDir: string, command: string[], port: number): Promise<ServerProcess> {
+		const server = spawnServer(process.execPath, [cliPath, ...command], { cwd: appDir, env: childEnv(port) });
 		servers.push(server);
-		let output = '';
-		server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-		const response = await waitFor(`http://127.0.0.1:${port}/`, server, () => output);
-		expect(response.status, output).toBeLessThan(500);
+		const response = await waitForResponse(server, `http://127.0.0.1:${port}/`);
+		expect(response.status, server.output()).toBeLessThan(500);
 		return server;
 	}
 

@@ -11,12 +11,12 @@ import {
 	symlinkSync,
 	unlinkSync,
 } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test as base } from '@playwright/test';
 import { copyFixtureApp } from '../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { ECOPAGES_CONFIG_FILE_ENV } from '../packages/core/src/config/resolve-eco-config-path.ts';
+import { reservePort } from './utils/server-process.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const ecopagesCli = path.join(repoRoot, 'packages', 'ecopages', 'bin', 'cli.js');
@@ -66,22 +66,6 @@ export type App = {
 	/** The folder of each package of {@link AppOptions.linkOutside}, by name. */
 	linkedPackages: Readonly<Record<string, string>>;
 };
-
-/**
- * @remarks
- * The port is picked by the OS and released before the server binds it, so another process could take it in
- * between; the server then fails to start and the fixture reports that failure with the server output.
- */
-export async function pickFreePort(): Promise<number> {
-	const probe = createServer();
-	await new Promise<void>((resolve, reject) => {
-		probe.once('error', reject);
-		probe.listen(0, '127.0.0.1', resolve);
-	});
-	const { port } = probe.address() as AddressInfo;
-	await new Promise<void>((resolve) => probe.close(() => resolve()));
-	return port;
-}
 
 function waitForReadyLine(child: ChildProcess, readTail: () => string, timeoutMs: number): Promise<void> {
 	return new Promise((resolve, reject) => {
@@ -270,7 +254,7 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 					);
 				}
 				if (builtDir) buildAndMove(builtDir, dir, runtime, envFor(builtDir));
-				const port = await pickFreePort();
+				const port = await reservePort();
 				const command = serve === 'dev' ? 'dev' : 'start';
 				child = spawn(process.execPath, [ecopagesCli, command, '--runtime', runtime, '--port', String(port)], {
 					cwd: dir,

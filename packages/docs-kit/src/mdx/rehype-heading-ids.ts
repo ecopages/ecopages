@@ -12,13 +12,17 @@ function textContent(node: Root | RootContent | ElementContent): string {
 }
 
 /**
- * Slugifies heading text the way `RuiToc` does for headings without an id.
+ * Slugifies heading text the way `RuiToc` does for headings without an id: trimmed,
+ * lowercased, whitespace runs to `-`, and every character but word characters and `-` dropped.
  *
  * @remarks
- * Matching the TOC keeps every fragment it generated before build-time ids
- * existed, including links readers already shared.
+ * This is the base of the id `rehypeHeadingIds` gives a heading. The plugin also falls back to
+ * `section` when the slug is empty and adds `-2`, `-3`, … to a repeated slug, which depend on
+ * the rest of the page, so a site that predicts a fragment from heading text alone gets the
+ * first occurrence's id. Matching the TOC keeps every fragment it generated before build-time
+ * ids existed, including links readers already shared.
  */
-function slugifyHeadingText(text: string): string {
+export function slugifyHeadingText(text: string): string {
 	return text
 		.trim()
 		.toLowerCase()

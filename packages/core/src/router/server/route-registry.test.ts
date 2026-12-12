@@ -519,6 +519,45 @@ describe('RouteRegistry', () => {
 		expect(listener).toHaveBeenCalledTimes(1);
 	});
 
+	test('fails the build when a Page lists a path another route ranks above it for, naming both files', async () => {
+		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
+		onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
+		for (const file of ['about.tsx', 'blog/[slug].tsx', '[...slug]/index.tsx']) {
+			await fs.mkdir(path.dirname(path.join(pagesDir, file)), { recursive: true });
+			await fs.writeFile(path.join(pagesDir, file), '');
+		}
+		const listed = (slugs: string[][]) =>
+			createRegistry({
+				pagesDir,
+				templatesExt: ['.tsx'],
+				buildMode: true,
+				pageModuleAdapter: {
+					loadPageModule: vi.fn(async (filePath: string) =>
+						filePath.endsWith(path.join('[...slug]', 'index.tsx'))
+							? { paths: async () => slugs.map((slug) => ({ params: { slug } })) }
+							: { paths: async () => [{ params: { slug: 'hello' } }] },
+					),
+				},
+			});
+
+		const owned = listed([['guides', 'intro'], ['blog']]);
+		await owned.init();
+		expect(
+			(await owned.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).map((e) => e.pathname),
+		).toEqual(['/blog/hello', '/guides/intro', '/blog']);
+
+		for (const [slug, owner] of [
+			[['about'], 'about.tsx'],
+			[['blog', 'hello'], path.join('blog', '[slug].tsx')],
+		] as const) {
+			const registry = listed([['guides', 'intro'], [...slug]]);
+			await registry.init();
+			await expect(registry.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).rejects.toThrow(
+				`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/${slug.join('/')}", which ${path.join(pagesDir, owner)} serves.`,
+			);
+		}
+	});
+
 	test('lists static path expansions lazily through the page module adapter', async () => {
 		const pageModuleAdapter: RouteRegistryPageModuleAdapter = {
 			loadPageModule: vi.fn(async () => ({
@@ -853,6 +892,51 @@ describe('RouteRegistry', () => {
 				templateRoute: { role: 'file' },
 			});
 			expect(match('/docs/core/routing')?.templateRoute.role).toBe('page');
+		});
+
+		test('ranks a catch-all Page and twin at the site root below every other route', async () => {
+			await writePages([
+				'index.tsx',
+				'404.tsx',
+				'about.tsx',
+				'blog/[slug].tsx',
+				'[...slug]/index.tsx',
+				'[...slug].md.file.ts',
+				'404.md.file.ts',
+				'llms.txt.file.ts',
+				'search-index.json.file.ts',
+				'api/users.api.ts',
+				'api/[...rest].api.ts',
+				'.well-known/agent-skills/[...path].md.file.ts',
+			]);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+			const routeOf = (pathname: string) =>
+				matchUrl(registry, `http://localhost:3000${pathname}`)?.templateRoute.pathname;
+
+			expect(['/', '/404', '/about', '/blog/hello', '/api/users', '/api/v1/items'].map(routeOf)).toEqual([
+				'/',
+				'/404',
+				'/about',
+				'/blog/[slug]',
+				'/api/users',
+				'/api/[...rest]',
+			]);
+			expect(
+				['/404.md', '/llms.txt', '/search-index.json', '/.well-known/agent-skills/s/SKILL.md'].map(routeOf),
+			).toEqual(['/404.md', '/llms.txt', '/search-index.json', '/.well-known/agent-skills/[...path].md']);
+			expect(['/guides', '/guides/intro', '/index', '/blog/a/b'].map(routeOf)).toEqual([
+				'/[...slug]',
+				'/[...slug]',
+				'/[...slug]',
+				'/[...slug]',
+			]);
+			expect(['/guides.md', '/guides/intro.md', '/about.md'].map(routeOf)).toEqual([
+				'/[...slug].md',
+				'/[...slug].md',
+				'/[...slug].md',
+			]);
+			expect(['/.md', '/favicon.ico', '/assets/app.css'].map(routeOf)).toEqual([undefined, undefined, undefined]);
 		});
 
 		test.each([

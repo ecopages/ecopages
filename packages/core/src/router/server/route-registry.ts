@@ -22,7 +22,7 @@ import {
 import { findContentType } from '../../utils/server-utils.module.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
-import type { RequestPath } from './request-path.ts';
+import { createRequestPath, type RequestPath } from './request-path.ts';
 import { joinBasePath } from '../../utils/base-path.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
@@ -382,6 +382,16 @@ export class RouteRegistry {
 		return lengthDifference !== 0 ? lengthDifference : left.pathname.localeCompare(right.pathname);
 	}
 
+	/**
+	 * The pathnames a dynamic or catch-all Page's `paths` lists, each with its Params.
+	 *
+	 * @remarks
+	 * A request goes to the route that ranks first for its path, so a path another route ranks above this one for,
+	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's: rendering it too would write a
+	 * second file to the other route's output. A Generated File's paths are checked the same way.
+	 *
+	 * @throws When `paths` lists a pathname another route serves, naming both route files.
+	 */
 	private async expandStaticPaths(
 		route: TemplateRoute,
 		listParams: NonNullable<RouteRegistryPageModule['paths']>,
@@ -391,11 +401,15 @@ export class RouteRegistry {
 			appConfig: this.appConfig,
 			runtimeOrigin,
 		});
-		return result.map(({ params }) => ({
-			pathname: buildSegmentPath(route.pathname, params, 'filesystem'),
-			templateRoute: route,
-			params,
-		}));
+		return result.map(({ params }) => {
+			const pathname = buildSegmentPath(route.pathname, params, 'filesystem');
+			const owner = this.matchPath(createRequestPath(pathname), new URLSearchParams())?.templateRoute;
+			invariant(
+				!owner || owner.filePath === route.filePath,
+				`${route.filePath}: "paths" lists "${pathname}", which ${owner?.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+			);
+			return { pathname, templateRoute: route, params };
+		});
 	}
 
 	private async listPathExpansions(

@@ -22,22 +22,22 @@ Framework skill packs live in the vault root at [`../.agents`](../.agents). See 
 | File                                  | Role                                                                                             |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `src/includes/html.tsx`               | The kit's `DocsHtml`: head, SEO, JSON-LD, the Markdown alternate link and the colour-scheme boot |
-| `src/content-nav.ts`                  | The wiki sidebar (`buildDocsNav()`), page URLs under `/wiki` and the breadcrumb trail            |
-| `src/layouts/wiki-layout.ts`          | The kit's `docsLayout()` with the wiki sidebar: header, search, theme toggle, Copy for LLM, TOC  |
-| `src/pages/wiki/[...slug]/index.tsx`  | Every wiki page, with its cited sources                                                          |
-| `src/pages/wiki/[...slug].md.file.ts` | Each page's Markdown twin, `/wiki/<category>/<page>.md`                                          |
-| `src/pages/404.tsx`, `500.tsx`        | The kit's `docsErrorPage()` in the wiki layout                                                   |
-| `src/pages/404.md.file.ts`            | `/404.md`, the not-found page for agents                                                         |
-| `src/pages/search-index.json.file.ts` | The browser search index                                                                         |
+| `src/layouts/wiki-layout.ts`          | The kit's `docsLayout()` with the wiki sidebar, for the catalog: header, search, theme toggle    |
+| `src/pages/wiki/[...slug]/index.tsx`  | The kit's `docsPage()` for every wiki page, with its cited sources below the body                |
+| `src/pages/wiki/[...slug].md.file.ts` | The kit's Markdown twin of each page, `/wiki/<category>/<page>.md`                               |
+| `src/pages/404.tsx`, `500.tsx`        | The kit's `docsErrorPage()` with the wiki sidebar                                                |
+| `src/pages/404.md.file.ts`            | The kit's `/404.md`, the not-found page for agents                                               |
+| `src/pages/llms.txt.file.ts`          | The kit's `/llms.txt`, every page's twin by category                                             |
+| `src/pages/search-index.json.file.ts` | The browser search index, which `/api/search` also ranks with                                    |
 
-Wiki pages live under `/wiki`, not the kit's `/docs`, so the wiki keeps its own catch-all route, Markdown twin route and search index, and `llms.txt` is off; `../index.md` is the catalog agents read.
+`defineDocs({ root: '/wiki' })` serves the pages under `/wiki` and `labels` names the kit's text after the wiki (the Wiki crumb, the search placeholder, the sidebar). A page's `summary` is its kit `description`. The search index stays the wiki's own: `/api/search` builds the same index at run time, where the kit's build-only `searchIndexFile()` cannot load. `../index.md` remains the vault catalog an agent working in the repository reads; `/llms.txt` is the site's.
 
 ## Systems (`src/lib`)
 
 | System          | Role                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | **obsidian**    | Build-plugin watch/rebuild, and `pnpm sync:obsidian` which asks before copying into the vault                                   |
-| **wiki**        | Vault load, ingest, catalog, graph lint, link rewrite, catch-all slugs ([README](./src/lib/wiki/README.md))                     |
+| **wiki**        | Vault load, ingest, catalog, graph lint, link rewrite ([README](./src/lib/wiki/README.md))                                      |
 | **md-response** | The `/api/wiki/[...slug]` Markdown route                                                                                        |
 | **search**      | Wiki pages as Search records for the docs kit's MiniSearch index, `/api/search` for agents; `search-index.json` for the palette |
 

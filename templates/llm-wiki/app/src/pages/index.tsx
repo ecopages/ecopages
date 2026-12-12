@@ -2,7 +2,7 @@ import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { CatalogSearchHero } from '@/components/catalog-search-hero';
 import { docs } from '@/docs.config';
-import { wikiNav } from '@/content-nav';
+import { entries } from 'ecopages:content/wiki';
 import { WikiLayout } from '@/layouts/wiki-layout';
 import './index.css';
 
@@ -20,7 +20,7 @@ export default eco.page<{}, JsxRenderable>({
 				<p>Catalog of wiki pages, grouped by category.</p>
 				<CatalogSearchHero />
 			</header>
-			{wikiNav.sections.map((section) => (
+			{docs.nav(entries).sections.map((section) => (
 				<>
 					<h2>{section.title}</h2>
 					<ul>

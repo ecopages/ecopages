@@ -1,5 +1,11 @@
 import { defineDocs } from '@ecopages/docs-kit/config';
-import { compareWikiEntries, formatCategoryTitle, getCategoryOrder, wikiFrontmatterSchema } from './content/wiki';
+import {
+	compareWikiEntries,
+	formatCategoryTitle,
+	getCategoryOrder,
+	WIKI_ROOT,
+	wikiFrontmatterSchema,
+} from './content/wiki';
 
 /**
  * The wiki site: its identity, sidebar sections and features, on `@ecopages/docs-kit`.
@@ -10,12 +16,22 @@ import { compareWikiEntries, formatCategoryTitle, getCategoryOrder, wikiFrontmat
  * `sortspec.md` files. Sections are the categories in the order ingest wrote to `wiki-sort-order.json`, which lists
  * every category the vault has.
  *
- * Wiki pages live at `/wiki/<category>/<page>`, not under the kit's `/docs`, so the route files build their own URLs:
- * the catch-all page, its Markdown twin and the search index. `markdownTwin` is off for the same reason (the kit's
- * twin route serves `/docs`), and `llmsTxt` is off because the kit's index links `/docs` pages; `index.md` at the
- * vault root is the catalog agents read.
+ * Wiki pages live under `root`, `/wiki/<category>/<page>`, with their Markdown twins beside them, and `labels` gives
+ * the kit's wording the wiki's name. A page's `summary` is its kit `description`, so the sidebar, the head, the
+ * catalog and `llms.txt` all show it.
  */
 export const docs = defineDocs({
+	root: WIKI_ROOT,
+	labels: {
+		docs: 'Wiki',
+		docsIndex: 'Wiki index',
+		llmsTxtNote: 'every page of the wiki, listed for agents',
+		searchLabel: 'Search the wiki',
+		searchPlaceholder: 'Search the wiki',
+		navigation: 'Wiki navigation',
+		openNavigation: 'Open wiki navigation',
+		closeNavigation: 'Close wiki navigation',
+	},
 	site: {
 		title: 'LLM Wiki',
 		description: 'A persistent, LLM-maintained knowledge base',
@@ -28,7 +44,10 @@ export const docs = defineDocs({
 	collection: {
 		name: 'wiki',
 		contentDir: 'content/wiki',
-		schema: wikiFrontmatterSchema,
+		schema: wikiFrontmatterSchema.transform((frontmatter) => ({
+			...frontmatter,
+			description: frontmatter.summary,
+		})),
 		orderBy: compareWikiEntries,
 		entryType: './src/content/wiki#WikiFrontmatter',
 	},
@@ -37,8 +56,6 @@ export const docs = defineDocs({
 	),
 	features: {
 		mermaid: true,
-		markdownTwin: false,
-		llmsTxt: false,
 		search: { groupBy: 'section', recentStorageKey: 'llm-wiki:search' },
 	},
 });

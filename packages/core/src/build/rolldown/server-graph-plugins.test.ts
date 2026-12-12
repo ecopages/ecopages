@@ -469,7 +469,7 @@ describe('createServerGraphPlugins', () => {
 			graphOptions(root, { routeEntries: () => [input.index], serveConfigSource: 'export default {};\n' }),
 		);
 
-		expect(fileFor(files, 'src/views/gallery.kita')).toBeDefined();
+		expect(files.get(fileFor(files, 'src/views/gallery.kita'))).toContain('@ecopages/image-processor/runtime');
 	});
 
 	it('turns an HTML view a handler of the server entry imports into a View Reference', async () => {

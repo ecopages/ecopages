@@ -558,6 +558,66 @@ describe('RouteRegistry', () => {
 		}
 	});
 
+	test('fails a Page whose paths list a "." or ".." segment that would resolve to another path', async () => {
+		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
+		onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
+		for (const file of ['about.tsx', '[...slug]/index.tsx']) {
+			await fs.mkdir(path.dirname(path.join(pagesDir, file)), { recursive: true });
+			await fs.writeFile(path.join(pagesDir, file), '');
+		}
+
+		for (const slug of [
+			['.', 'about'],
+			['guides', '..', 'about'],
+			['%2E%2E', 'about'],
+		]) {
+			const registry = createRegistry({
+				pagesDir,
+				templatesExt: ['.tsx'],
+				buildMode: true,
+				pageModuleAdapter: {
+					loadPageModule: vi.fn(async (filePath: string) =>
+						filePath.endsWith(path.join('[...slug]', 'index.tsx'))
+							? { paths: async () => [{ params: { slug } }] }
+							: {},
+					),
+				},
+			});
+			await registry.init();
+			await expect(registry.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).rejects.toThrow(
+				`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/${slug.join('/')}", which has a "." or ".." segment.`,
+			);
+		}
+	});
+
+	test('fails a Dynamic Page whose paths list a path another route ranks above it for', async () => {
+		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
+		onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
+		for (const file of ['about.tsx', '[...slug]/index.tsx']) {
+			await fs.mkdir(path.dirname(path.join(pagesDir, file)), { recursive: true });
+			await fs.writeFile(path.join(pagesDir, file), '');
+		}
+		const registry = createRegistry({
+			pagesDir,
+			templatesExt: ['.tsx'],
+			buildMode: true,
+			pageModuleAdapter: {
+				loadPageModule: vi.fn(async (filePath: string) =>
+					filePath.endsWith(path.join('[...slug]', 'index.tsx'))
+						? { cache: 'dynamic' as const, paths: async () => [{ params: { slug: ['about'] } }] }
+						: {},
+				),
+			},
+		});
+		await registry.init();
+
+		await expect(
+			registry.listDynamicPagePathExpansions({ runtimeOrigin: 'http://localhost:3000' }),
+		).rejects.toThrow(
+			`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/about", which ${path.join(pagesDir, 'about.tsx')} serves.`,
+		);
+	});
+
 	test('lists static path expansions lazily through the page module adapter', async () => {
 		const pageModuleAdapter: RouteRegistryPageModuleAdapter = {
 			loadPageModule: vi.fn(async () => ({

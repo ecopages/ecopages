@@ -386,10 +386,14 @@ export class RouteRegistry {
 	 *
 	 * @remarks
 	 * A request goes to the route that ranks first for its path, so a path another route ranks above this one for,
-	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's: rendering it too would write a
-	 * second file to the other route's output. A Generated File's paths are checked the same way.
+	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's. For a static Page, rendering it
+	 * too would write a second file to the other route's output; for a Dynamic Page (`cache: 'dynamic'`), whose listed
+	 * paths only plan Page Browser Graphs, no request for it would ever reach this Page. A Generated File's paths are
+	 * checked the same way. A `.` or `..` segment is rejected rather than resolved: the request URL and the output file
+	 * would resolve it to another path than the one the ownership check matched.
 	 *
-	 * @throws When `paths` lists a pathname another route serves, naming both route files.
+	 * @throws When `paths` lists a pathname another route serves, naming both route files, or one with a `.` or `..`
+	 * segment.
 	 */
 	private async expandStaticPaths(
 		route: TemplateRoute,
@@ -402,7 +406,12 @@ export class RouteRegistry {
 		});
 		return result.map(({ params }) => {
 			const pathname = buildSegmentPath(route.pathname, params, 'filesystem');
-			const owner = this.matchPath(createRequestPath(pathname), new URLSearchParams())?.templateRoute;
+			const requestPath = createRequestPath(pathname);
+			invariant(
+				!requestPath.segments.some((segment) => segment === '.' || segment === '..'),
+				`${route.filePath}: "paths" lists "${pathname}", which has a "." or ".." segment. List the path without it.`,
+			);
+			const owner = this.matchPath(requestPath, new URLSearchParams())?.templateRoute;
 			invariant(
 				!owner || owner.filePath === route.filePath,
 				`${route.filePath}: "paths" lists "${pathname}", which ${owner?.filePath} serves. Remove it from paths, or rename one of the two routes.`,

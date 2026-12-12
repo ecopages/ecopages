@@ -42,7 +42,12 @@ describe('HtmlPageRenderer at a sealed start', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		appConfig = finalizeServeConfig(
 			{
-				data: { rootFromGraph: '../..', integrations: [], stylesheets: describeStylesheetKinds() },
+				data: {
+					rootFromGraph: '../..',
+					integrations: [],
+					stylesheets: describeStylesheetKinds(),
+					sitemapPath: null,
+				},
 				integrations: [],
 			},
 			{ serverGraph: { dir: at('dist/server'), cwd: rootDir } },

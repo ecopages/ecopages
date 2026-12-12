@@ -51,7 +51,9 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		]);
 		expect(JSON.parse(JSON.stringify(data))).toEqual(data);
 		expect(
-			Object.keys(data).filter((key) => !['rootFromGraph', 'integrations', 'stylesheets'].includes(key)),
+			Object.keys(data).filter(
+				(key) => !['rootFromGraph', 'integrations', 'stylesheets', 'sitemapPath'].includes(key),
+			),
 		).toEqual(SERVE_CONFIG_FIELDS.filter((field) => appConfig[field] !== undefined));
 		for (const buildField of [
 			'processors',
@@ -76,6 +78,14 @@ describe('createServeConfigData and createServeConfigSource', () => {
 				.map((module, index) => `import { createServeIntegration as i${index} } from "${module}";`),
 		);
 		expect(source).not.toMatch(/import\(|require\(/u);
+	});
+
+	it('records the sitemap Site Path, which a start reads in place of the build-only sitemap config', () => {
+		const source = createServeConfigSource(
+			createServeConfigData(appConfigWith({}, { sitemapPath: '/map.xml' }), '/app/dist/server'),
+		);
+
+		expect(source).toContain('"sitemapPath": "/map.xml",');
 	});
 
 	it('records maxRequestBodySize Infinity as the number it is', () => {

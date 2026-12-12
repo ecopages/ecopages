@@ -38,6 +38,8 @@ export type ServeConfigData = Pick<EcoPagesUserConfig, (typeof SERVE_CONFIG_FIEL
 	integrations: ServeIntegrationDescriptor[];
 	/** The stylesheet kinds the build's Processors declare, which a start, with no Processor, classifies by. */
 	stylesheets: StylesheetKindsData;
+	/** The build's `sitemapPath`: a start has no `sitemap` config to derive it from. */
+	sitemapPath: string | null;
 };
 
 /**

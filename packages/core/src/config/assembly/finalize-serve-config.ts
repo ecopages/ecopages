@@ -143,6 +143,11 @@ function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConf
 	};
 }
 
+/** The Site Path of the file {@link resolveSitemap}'s config writes, or `null` when it is off. */
+function resolveSitemapPath(sitemap: EcoPagesAppConfig['sitemap']): string | null {
+	return sitemap.enabled ? `/${(sitemap.fileName ?? 'sitemap.xml').replace(/^\/+/u, '')}` : null;
+}
+
 function findDuplicate(values: string[]): string | undefined {
 	const seen = new Set<string>();
 	for (const value of values) {
@@ -369,13 +374,15 @@ export function resolveServeConfig(
 	const { rootDir, directories, configFilePath } = resolveAppLayout(userConfig, options);
 	assertRequestOptions(userConfig);
 	const integrations = userConfig.integrations ?? [];
+	const sitemap = resolveSitemap(userConfig.sitemap);
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
 		...resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
 		basePath: normalizeBasePath(userConfig.basePath ?? ''),
 		rootDir,
 		...directories,
 		robotsTxt: userConfig.robotsTxt ?? { preferences: { '*': [] } },
-		sitemap: resolveSitemap(userConfig.sitemap),
+		sitemap,
+		sitemapPath: resolveSitemapPath(sitemap),
 		defaultMetadata: {
 			title: 'Ecopages',
 			description: 'This is a static site generated with Ecopages',
@@ -454,7 +461,7 @@ class ServeOnlyIntegration extends IntegrationPlugin<unknown> {}
  * @remarks
  * It reads no config module and creates no build adapter, Processor or loader, so build code that needs a build runtime
  * fails (`requireBuildRuntime`). Each Integration is its serve half alone, and the stylesheet kinds are the ones the
- * build recorded (`recordedStylesheetKinds`). The app root resolves from the graph's
+ * build recorded (`recordedStylesheetKinds`), and so is the sitemap's Site Path (`sitemapPath`). The app root resolves from the graph's
  * folder, so the app is laid out from the bundle wherever it runs, and `ECOPAGES_BASE_URL` overrides the recorded
  * `baseUrl`.
  *
@@ -465,7 +472,7 @@ export function finalizeServeConfig(
 	options: { serverGraph: ServerGraph; globalScriptResolution?: GlobalScriptResolution },
 ): EcoPagesAppConfig {
 	const { serverGraph } = options;
-	const { rootFromGraph, integrations: descriptors, stylesheets, ...fields } = serveConfig.data;
+	const { rootFromGraph, integrations: descriptors, stylesheets, sitemapPath, ...fields } = serveConfig.data;
 	const config = resolveServeConfig(
 		{
 			...fields,
@@ -477,6 +484,7 @@ export function finalizeServeConfig(
 		{ serverGraph, configFilePath: path.join(serverGraph.dir, SERVE_CONFIG_FILENAME) },
 	);
 	config.recordedStylesheetKinds = stylesheets;
+	config.sitemapPath = sitemapPath;
 	setProcessBasePath(config.basePath);
 	setProcessBaseUrl(config.baseUrl);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });

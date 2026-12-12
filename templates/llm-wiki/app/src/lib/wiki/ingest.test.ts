@@ -2,8 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import type { ContentEntry } from '@ecopages/content-processor/types';
-import { compareWikiEntries } from '../../content/wiki';
+import { compareWikiEntries, type WikiContentEntry } from '../../content/wiki';
 import { copySources, ingestVault } from './ingest.ts';
 
 const roots: string[] = [];
@@ -92,9 +91,14 @@ test('ingest sorts the collection by the sortspec it just read, not the one this
 	await mkdir(path.join(sourceDir, 'app'), { recursive: true });
 	await writeFile(path.join(sourceDir, 'app/alpha.md'), page('Alpha'), 'utf8');
 	await writeFile(path.join(sourceDir, 'app/beta.md'), page('Beta'), 'utf8');
-	const entries = ['Alpha', 'Beta'].map(
-		(title) => ({ title, category: 'app' }) as unknown as ContentEntry<Record<string, unknown>>,
-	);
+	const entries = ['Alpha', 'Beta'].map((title): WikiContentEntry => ({
+		title,
+		category: 'app',
+		summary: `${title} page`,
+		updated: '2026-09-13',
+		slug: `app/${title.toLowerCase()}`,
+		segments: ['app', title.toLowerCase()],
+	}));
 	const sorted = () => [...entries].sort(compareWikiEntries).map((entry) => entry.title);
 
 	for (const order of [

@@ -58,4 +58,7 @@ test("links a category's index page to its section landing URL, and keeps its co
 	expect(rewriteWikiLinkUrl('/wiki/app/index.md')).toBe('/wiki/app');
 	expect(rewriteWikiMarkdownLinks('See [app](../app/index.md).', 'concept')).toBe('See [app](/wiki/app).');
 	expect(resolveWikiLinkTarget('./index.md', 'app')).toBe('app/index');
+	expect(resolveWikiLinkTarget('/wiki/app#intro')).toBe('app/index');
+	expect(resolveWikiLinkTarget('/wiki/app.md')).toBe('app/index');
+	expect(rewriteWikiLinkUrl('/wiki/app#intro')).toBe('/wiki/app#intro');
 });

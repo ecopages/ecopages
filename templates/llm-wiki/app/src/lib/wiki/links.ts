@@ -5,11 +5,18 @@ import { isOpaqueWikiLinkUrl, splitWikiLinkUrl } from './link-url-parts';
 
 const WIKI_MARKDOWN_LINK_PATTERN = /\]\(((?:\.\/|\.\.\/)*[^)\s#]+?\.md(?:[?#][^)]*)?)\)/g;
 
-/** The collection slug (`category/page`) a wiki link pathname names, or `null` when it names no wiki page. */
+/**
+ * The collection slug (`category/page`) a wiki link pathname names, or `null` when it names no wiki page.
+ *
+ * @remarks
+ * A wiki path with one segment, `/wiki/<category>`, is the URL of the category's section landing page, so it names
+ * the collection slug `<category>/index`.
+ */
 function resolveWikiSlug(pathname: string, currentCategory?: string): string | null {
 	const absWikiMatch = pathname.match(/^(?:\.\/|\.\.\/)*(?:\/)?wiki\/(.+)$/);
 	if (absWikiMatch) {
-		return absWikiMatch[1].replace(/\.md$/, '');
+		const slug = absWikiMatch[1].replace(/\.md$/, '');
+		return slug.includes('/') ? slug : `${slug}/index`;
 	}
 
 	const relativeMatch = pathname.match(/^((?:\.\/|\.\.\/)*)([^/]+(?:\/[^/]+)*)\.md$/);

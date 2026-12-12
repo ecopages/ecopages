@@ -12,6 +12,12 @@ import { z } from 'zod';
 export const DEV_ROOT = '/dev';
 
 /**
+ * Site Path of the developer pages' search index, written by `pages/dev/search-index.json.file.ts` and loaded by the
+ * developer layout's palette, so a search from `/dev` neither downloads nor finds the docs.
+ */
+export const DEV_SEARCH_INDEX = `${DEV_ROOT}/search-index.json`;
+
+/**
  * Robots directives for every developer page.
  *
  * @remarks

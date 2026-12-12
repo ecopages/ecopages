@@ -21,7 +21,7 @@ describe('NodeClientBridge', () => {
 
 	beforeEach(() => {
 		vi.useFakeTimers();
-		bridge = new NodeClientBridge({ srcDir: '/app/src', distDir: '/app/dist/client' });
+		bridge = new NodeClientBridge({ srcDir: '/app/src', distDir: '/app/dist/client', basePath: '' });
 	});
 
 	afterEach(() => {

@@ -21,6 +21,7 @@ import type { EcoPagesUserConfig } from '../user-config-types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import { BASE_PATH_ENV, BASE_URL_ENV, getBasePath, getBaseUrl } from '../../utils/base-path.ts';
 
 const createMockIntegration = (
 	name: string,
@@ -36,7 +37,7 @@ const createMockIntegration = (
 
 /** The serve config `eco.serve.mjs` records for `integration`, for a graph two folders below the app root. */
 const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeConfig => ({
-	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds() },
+	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds(), sitemapPath: null },
 	integrations: [serveIntegration],
 });
 
@@ -230,6 +231,30 @@ describe('finalizeEcoPagesConfig', () => {
 		vi.stubEnv('ECOPAGES_BASE_URL', 'https://env.example.com');
 		const config = await finalize();
 		expect(config.baseUrl).toBe('https://env.example.com');
+	});
+
+	test('sets the base path on the process, so the last finalized app overwrites it', async () => {
+		vi.stubEnv(BASE_PATH_ENV, '/stale');
+		const config = await finalize({ basePath: '/docs/' });
+		expect(config.basePath).toBe('/docs');
+		expect(getBasePath()).toBe('/docs');
+
+		await finalize();
+		expect(getBasePath()).toBe('');
+	});
+
+	test('sets the baseUrl on the process: the config, ECOPAGES_BASE_URL, then the default', async () => {
+		vi.stubEnv(BASE_URL_ENV, 'https://stale.example');
+		vi.stubEnv('ECOPAGES_BASE_URL', 'https://env.example.com');
+		await finalize({ baseUrl: 'https://config.example.com' });
+		expect(getBaseUrl()).toBe('https://config.example.com');
+
+		await finalize();
+		expect(getBaseUrl()).toBe('https://env.example.com');
+
+		vi.stubEnv('ECOPAGES_BASE_URL', '');
+		await finalize();
+		expect(getBaseUrl()).toBe('http://localhost:3000');
 	});
 
 	test('should default absolutePaths.config to eco.config.ts in rootDir', async () => {
@@ -533,14 +558,21 @@ describe('finalizeEcoPagesConfig', () => {
 		);
 	});
 
-	test.each([['.api.ts'], ['.api.tsx'], ['.server.tsx'], ['.script.ts']])(
+	test.each([['.api.ts'], ['.api.tsx'], ['.file.ts'], ['.server.tsx'], ['.script.ts']])(
 		'rejects an Integration that registers the role suffix %p',
 		async (extension) => {
 			await expect(finalize({ integrations: [createMockIntegration('mine', [extension])] })).rejects.toThrow(
-				`Integration "mine" registers "${extension}", which is reserved for role files: .api.ts, .api.tsx, .api.js, .api.jsx, .server.ts, .server.tsx, .server.js, .server.jsx, .script.ts, .script.tsx, .script.js, .script.jsx.`,
+				`Integration "mine" registers "${extension}", which is reserved for role files: .api.ts, .api.tsx, .api.js, .api.jsx, .file.ts, .file.tsx, .file.js, .file.jsx, .server.ts, .server.tsx, .server.js, .server.jsx, .script.ts, .script.tsx, .script.js, .script.jsx.`,
 			);
 		},
 	);
+
+	test("defaults build.output to 'auto' and rejects any value but 'auto' or 'static'", async () => {
+		expect((await finalize({})).build.output).toBe('auto');
+		await expect(finalize({ build: { output: 'server' as never } })).rejects.toThrow(
+			`build.output must be 'auto' or 'static', got "server".`,
+		);
+	});
 
 	test('accepts an Integration that registers .tsx, the ending of .api.tsx', async () => {
 		const config = await finalize({ integrations: [createMockIntegration('mine', ['.tsx'])] });

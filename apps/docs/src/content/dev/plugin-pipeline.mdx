@@ -4,6 +4,7 @@ description: "How Integrations, Processors and config loaders contribute EcoBuil
 section: build
 order: 6
 sources:
+  - packages/core/src/types/contracts.ts
   - packages/core/src/types/build-types.ts
   - packages/core/src/plugins/integration-plugin.ts
   - packages/core/src/plugins/processor.ts
@@ -89,6 +90,8 @@ The contract is the boundary between Integrations and bundler backends, so plugi
 Core calls `plugins(app)` exactly once per app, from `sealAppBuildManifest()` during config finalization (`finalizeEcoPagesConfig()` attaches the build runtime, which seals the manifest). It is the only plugin method finalization calls, so it must be a pure read: no I/O, no generation. State a plugin needs is created in `setup()` or lazily in the plugin's own callbacks. The content and image Processors do the latter: their plugins close over an `ensure...()` callback that prepares state on first use, because a build can run before `setup()` has.
 
 The manifest is sealed before any Processor `setup()` runs, a build worker (the Lit static-render worker) calls `restoreBuildOutputs()` instead of `setup()`, and a server started from a complete `dist/` sets no Processor up, so declaring plugins cannot depend on lifecycle state.
+
+Build-time app code reads the registered Processors as `appConfig.processors`, a read-only map by name whose public type, `RegisteredProcessor`, has only `name`: a package recognises its own Processor there by a brand registered with `Symbol.for` and reads the members it declares, as `readContentEntrySource()` does ([Content processor](/dev/content-processor#reading-an-entrys-source)). The map is empty at a production start.
 
 Real contributors:
 

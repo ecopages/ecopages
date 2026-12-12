@@ -1,9 +1,0 @@
-.navigation {
-	ul {
-		@apply flex items-center gap-1;
-
-		li {
-			@apply flex items-center;
-		}
-	}
-}

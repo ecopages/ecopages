@@ -64,15 +64,19 @@ A Page authored as a plain `.html` file under `src/pages/`, rendered inside the 
 _Avoid_: Static HTML file, HTML template
 
 **Filesystem Route**:
-A route automatically discovered by scanning the pages directory. Files follow conventions (e.g., `pages/about.tsx` becomes `/about`, `pages/blog/[slug].tsx` becomes `/blog/[slug]`). Its role is `page` for a Page file and `endpoint` for an Endpoint. A **Role Suffix** (`.server`, `.script`) or a **Private File** is not a Filesystem Route.
+A route automatically discovered by scanning the pages directory. Files follow conventions (e.g., `pages/about.tsx` becomes `/about`, `pages/blog/[slug].tsx` becomes `/blog/[slug]`). Its role is `page` for a Page file, `endpoint` for an Endpoint and `file` for a Generated File. A **Role Suffix** (`.server`, `.script`) or a **Private File** is not a Filesystem Route.
 _Avoid_: Automatic route, file-based route
 
 **Endpoint**:
-A Filesystem Route declared by a file under the pages directory ending in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`, whose method handler exports (`GET`, `POST`, ...) answer its requests. It follows the Page pathname rules with the whole `.api.*` ending as the dropped marker (`pages/api/users.api.ts` becomes `/api/users`) and is never a Page: no Layout, no Cache Strategy, no Build-Time Rendering. An `app.get()` handler is an Explicit Route, not an Endpoint.
+A Filesystem Route declared by a file under the pages directory ending in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`, whose method handler exports (`GET`, `POST`, ...) answer its requests. It follows the Page pathname rules with the whole `.api.*` ending as the dropped marker (`pages/api/users.api.ts` becomes `/api/users`) and is never a Page: no Layout, no Cache Strategy, no Build-Time Rendering. It always answers at request time, so it needs a server. An `app.get()` handler is an Explicit Route, not an Endpoint.
 _Avoid_: API route, API page, handler file
 
+**Generated File**:
+A Filesystem Route declared by a file under the pages directory named `<name>.<ext>.file.ts` or `.file.js`, whose default export `eco.file({ paths?, content })` the build turns into the file `<name>.<ext>` (`pages/llms.txt.file.ts` becomes `/llms.txt`, `pages/docs/[...slug].md.file.ts` becomes `/docs/<slug>.md`). `content` returns a string, bytes, or a JSON value on a `.json` route. It never needs a server: a production server and a static host serve the written file, and only development runs it per request.
+_Avoid_: static endpoint, exported endpoint, generated route
+
 **Role Suffix**:
-The part of a file name that declares what the file is before the build reads it: `.api.<ext>` (Endpoint), `.server.<ext>` (server-only module), `.script.<ext>` (Browser Script), where `<ext>` is `.ts`, `.tsx`, `.js` or `.jsx`. It is matched before template extensions, never registered by an Integration, and a role segment anywhere else in a file name under the pages directory fails the build.
+The part of a file name that declares what the file is before the build reads it: `.api.<ext>` (Endpoint), `.file.<ext>` (Generated File, `.ts` or `.js` only), `.server.<ext>` (server-only module), `.script.<ext>` (Browser Script), where `<ext>` is `.ts`, `.tsx`, `.js` or `.jsx`. It is matched before template extensions, never registered by an Integration, and a role segment anywhere else in a file name under the pages directory fails the build.
 _Avoid_: File marker, naming convention
 
 **Private File**:
@@ -100,7 +104,7 @@ A router module that owns the canonical record of all Filesystem Routes in one a
 _Avoid_: Router service, route map
 
 **Template Route**:
-The canonical route pattern declared by a Page or Endpoint file, before any dynamic params are resolved. For example, `/blog/[slug]` is a Template Route.
+The canonical route pattern declared by a Page, Endpoint or Generated File, before any dynamic params are resolved. For example, `/blog/[slug]` is a Template Route.
 _Avoid_: Route path, abstract route
 
 **Static Path Expansion**:
@@ -158,6 +162,30 @@ _Avoid_: dev overlay, debug widget
 An optional `sitemap.xml` written during static export when enabled in app config. It lists absolute URLs for successfully exported, indexable pages plus configured `extraUrls`.
 _Avoid_: URL list, crawl map
 
+**Docs kit**:
+`@ecopages/docs-kit`: a documentation site described once through `defineDocs()`, its content collection, sections and the features it turns on (a **Markdown twin**, `llms.txt`, Mermaid, the not-found twin `/404.md`, agent skills), wired into the build by `docsMdx()` and the `llmsTxtFile()`, `markdownTwinFile()`, `searchIndexFile()`, `collectionSearchIndexFile()`, `notFoundTwinFile()`, `agentSkillsIndexFile()` and `agentSkillFiles()` Generated Files. A section's `index.mdx` is its landing page, at `/docs/<section>`. A feature left off contributes no plugin, URL or script.
+_Avoid_: Docs theme, docs framework
+
+**Markdown twin**:
+The Markdown version of a docs Page, served at the Page's path with `.md`, such as `/docs/<section>/<slug>.md`, and advertised as the Page's `rel="alternate"`. It is a **Generated File** written by **Extraction**; a Page with `llms: false` has none.
+_Avoid_: Markdown export, raw page
+
+**Extraction**:
+Reading an MDX page into Markdown and sections without rendering it: imports dropped, known Components turned into Markdown by import identity, other Components reduced to their text. Each section carries the id the rendered heading has.
+_Avoid_: Scraping, MDX to Markdown conversion
+
+**Search record**:
+One heading section of a page as a search index stores it: `{ id, url, anchor, page, heading, text, section }`, where `anchor` is the id of the rendered heading, or `''` for the top of the page. A **Docs kit** site builds its records through **Extraction**; a page with `search: false` has none, whatever its `llms` says. A site without Extraction or heading ids, such as the llm-wiki template, writes one record per page.
+_Avoid_: Search document, chunk
+
+**Search provider**:
+The engine a search index is written and searched with: `write(records)` returns the index file's content at build, and `load(content)` searches it in the browser or on a server, with the same options. MiniSearch is the **Docs kit** default; it needs no server.
+_Avoid_: Search engine (for the contract), search backend
+
+**Base Path**:
+The path a site is served under, such as `/repo` for `https://user.github.io/repo/`, set with `basePath` in app config. It is `''` for a site at the origin root. A **Site Path** is a pathname relative to it (`/about`); the public URL is the Base Path followed by the Site Path (`/repo/about`). `baseUrl` stays an origin.
+_Avoid_: base URL (the origin), mount path
+
 ## Relationships
 
 - A **Page** is composed from a **Component** tree, optionally wrapped by a **Layout**, all rendered within an **Html** shell
@@ -166,7 +194,7 @@ _Avoid_: URL list, crawl map
 - Pages are discovered as **Filesystem Routes** or registered as page-owned **Explicit Routes**
 - **Explicit Routes** may also register non-page handlers such as `app.get()` handlers
 - An imported view becomes a **View Reference**: `ctx.render`, `ctx.renderPartial`, `app.static`, and error pages resolve it at render time
-- **Filesystem Routes** are classified as exact, dynamic, or catch-all based on file naming conventions, and carry the role `page` or `endpoint`; one route belongs to one file, whatever the roles and parameter names
+- **Filesystem Routes** are classified as exact, dynamic, or catch-all based on file naming conventions, and carry the role `page`, `endpoint` or `file`; one route belongs to one file, whatever the roles and parameter names
 - Only `page` **Filesystem Routes** are rendered at **Build-Time Rendering**, produce **Static Path Expansions**, or appear in the **Sitemap**
 - A **Route Registry** owns the canonical set of **Filesystem Routes** for one application and supports reload during development
 - Each **Filesystem Route** is stored as one **Template Route**; dynamic routes may also produce **Static Path Expansions** for build-time rendering
@@ -183,6 +211,8 @@ _Avoid_: URL list, crawl map
 - When enabled, a **Sitemap** is written after static export hooks complete; it lists eligible **Static Path Expansions** and other exported static routes whose page metadata allows indexing
 - **Page** metadata `robots.index: false` removes a route from the **Sitemap** when metadata resolves during export; metadata resolution failures omit the URL as well (fail-closed)
 - `sitemap.exclude` filters eligible pathnames; `extraUrls` append non-page URLs that bypass `exclude` and page-level robots checks
+- A **Docs kit** site's **Markdown twins** are **Generated Files** the build writes beside its **Static Pages**, from the same MDX source through **Extraction**
+- A **Docs kit** site has one search index per content collection, each one **Generated File** (`searchIndexFile()` for the docs, `collectionSearchIndexFile()` for another collection, which a layout loads through its `searchIndex`), written by a **Search provider** from the **Search records** **Extraction** gives that collection's pages
 
 ## Flagged ambiguities
 

@@ -93,7 +93,7 @@ dependencies: {
 }
 ```
 
-`lazy` controls browser delivery only; `ssr: true` still evaluates the script on the server so `customElements.define` runs before SSR. String-form `scripts: ['./browser-only.ts']` stays browser-only. Write `src` and `ssr: true` as literals in the declaration: `ecopages build` reads them from the source to add the script to the server build, so a `src` computed at runtime fails the build.
+`lazy` controls browser delivery only; `ssr: true` still evaluates the script on the server so `customElements.define` runs before SSR. String-form `scripts: ['./browser-only.ts']` stays browser-only. Write `src` and `ssr: true` as literals in the declaration: `ecopages build` reads them from the source to add the script to the server build, so a `src` computed at runtime fails the build. A `src` can also name a package entry, such as `{ src: '@acme/ui/elements', ssr: true }`: it is resolved like an import from the declaring file, so no one-line file that only imports the package is needed.
 
 ### Bare imports in browser modules
 

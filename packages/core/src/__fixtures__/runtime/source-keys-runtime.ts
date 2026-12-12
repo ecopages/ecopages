@@ -40,5 +40,10 @@ export function createPartialAppConfig(
 	config: Record<string, unknown> = {},
 	runtime: Partial<AppRuntime> = {},
 ): EcoPagesAppConfig {
-	return { rootDir, appRuntime: createPartialAppRuntime(rootDir, runtime), ...config } as EcoPagesAppConfig;
+	return {
+		rootDir,
+		basePath: '',
+		appRuntime: createPartialAppRuntime(rootDir, runtime),
+		...config,
+	} as EcoPagesAppConfig;
 }

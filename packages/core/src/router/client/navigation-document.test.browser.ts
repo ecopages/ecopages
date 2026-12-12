@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubBasePath } from '../../utils/base-path.test-utils.ts';
 import {
 	cacheNavigationHtml,
 	clearNavigationHtmlCache,
@@ -30,6 +31,21 @@ describe('shared navigation document loading', () => {
 		);
 		expect(page?.finalUrl.href).toBe('https://example.test/docs/current/#install');
 		expect(page?.document.querySelector('base')?.href).toBe('https://example.test/docs/assets/');
+	});
+
+	it('returns null, without caching, for a page that redirects outside the Base Path', async () => {
+		stubBasePath('/sub');
+		const response = new Response('<html><body>other app</body></html>', {
+			headers: { 'Content-Type': 'text/html; charset=utf-8' },
+		});
+		Object.defineProperty(response, 'url', { value: 'https://example.test/login' });
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => response),
+		);
+
+		expect(await fetchNavigationPage('https://example.test/sub/account')).toBeNull();
+		expect(getCachedNavigationHtml('https://example.test/sub/account')).toBeNull();
 	});
 
 	it('shares cached HTML and the redirect target across router loads', async () => {

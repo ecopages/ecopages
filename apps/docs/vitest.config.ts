@@ -13,6 +13,6 @@ export default defineConfig({
 	test: {
 		name: 'docs',
 		environment: 'node',
-		include: ['src/lib/**/*.test.ts', 'src/includes/**/*.test.tsx'],
+		include: ['src/lib/**/*.test.ts'],
 	},
 });

@@ -26,6 +26,7 @@ import type {
 } from './contracts.ts';
 import type { ListLocals, PageMiddlewareEntry } from './middleware-types.ts';
 import type { ComponentIdentity } from './component-identity.ts';
+import type { GeneratedFile, GeneratedFileOptions } from './generated-file.ts';
 
 export type {
 	EcoPageComponent,
@@ -316,4 +317,10 @@ export interface Eco {
 		<T = {}, E = EcoPagesElement>(options: StaticPageOptions<T, E>): EcoPageComponent<T>;
 		<T = {}, E = EcoPagesElement>(options: DynamicPageOptions<T, E>): EcoPageComponent<T>;
 	};
+
+	/**
+	 * Declare a Generated File: the default export of a `<name>.<ext>.file.ts` route file, whose `content` the build
+	 * writes as a file for each path `paths` lists.
+	 */
+	file: (options: GeneratedFileOptions) => GeneratedFile;
 }

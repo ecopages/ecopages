@@ -9,6 +9,7 @@ import { BuildInputDependencyIndex, seedProcessorWatchPaths } from '../../build/
 import { createAppBuildManifest, type AppBuildManifest } from '../../build/contracts/build-manifest.ts';
 import { BuildQueue } from '../../build/runtime/build-queue.ts';
 import { createHtmlPageBuild, type HtmlPageBuild } from '../../html-pages/html-page-build.ts';
+import { resolveScriptPackageSpecifier } from '../../build/resolve-script-package-specifier.ts';
 import { assertClassicInlineScript } from '../../route-renderer/page-loading/inline-script-check.ts';
 import type { EcoPagesAppConfig } from '../internal-types.ts';
 import type { DevelopmentInvalidationService } from '../../dev/invalidation/development-invalidation.service.ts';
@@ -99,6 +100,7 @@ export function attachBuildRuntime(appConfig: EcoPagesAppConfig): BuildRuntime {
 		acceptedConfigSpellings: new Set(),
 	};
 	runtime.build = build;
+	runtime.sourceKeys.useSpecifierResolver(resolveScriptPackageSpecifier);
 	runtime.pageBrowserGraphSession = new SessionPageBrowserGraphCache(buildInputIndex);
 	try {
 		build.buildManifest = sealAppBuildManifest(appConfig);

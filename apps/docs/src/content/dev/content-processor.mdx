@@ -11,6 +11,9 @@ sources:
   - packages/processors/content-processor/src/codegen.ts
   - packages/processors/content-processor/src/ownership.ts
   - packages/processors/content-processor/src/types.ts
+  - packages/processors/content-processor/src/collection-types.ts
+  - packages/processors/content-processor/src/entry-source.ts
+  - packages/processors/content-processor/src/constants.ts
   - packages/core/src/plugins/processor.ts
   - packages/core/src/route-renderer/page-loading/file-scoped-dependency-components.ts
 ---
@@ -39,6 +42,8 @@ Per collection, `regenerateCollectionModule` writes three files under the Proces
 | `ecopages:content/<c>/server` | `<c>.server.ts` | Per-slug lazy `import()` of each MDX file, `getComponent(slug)`, `getEntryDependencies(slug)`. |
 | `ecopages:content/<c>/component` | `<c>.server.ts` or `<c>.browser.ts` | `loadComponent(slug)` with a `collection` property. |
 
+The `.d.ts` files type each entry with the collection's `entryType`, `<module>#<Type>`. A relative module under `src` is imported through the app's `@/` alias, any other relative module by a path from the `.d.ts` file, and a package specifier, such as `@ecopages/docs-kit/config#DocsFrontmatter`, as written.
+
 `/component` is one specifier with two resolutions. The server graph backs it with the same module as `/server`, so a Page importing both shares one component cache per slug. The Page Browser Graph backs it with the browser module, which loads a browser-compiled entry and returns the module's own default export.
 
 ## Server and client boundary
@@ -63,3 +68,7 @@ Each entry component is wrapped by `invokeContentEntry`, which compares the entr
 - `setup()` generates every collection and types, then adds `routePrefix/<slug>` pathnames to `devPrewarmPaths` for collections with `devPrewarm` and `routePrefix`. They are read from the manifest at startup.
 - Watch paths are the collections' content roots. A body-only edit leaves the manifest unchanged (`no-op`), so generated files are not rewritten; the edited entry is a file of the Page's closure in the dev server graph, which rebuilds it ([Module loading](/dev/module-loading#development-the-dev-server-graph)). A created or deleted entry, or a changed slug, regenerates the collection; a frontmatter change rewrites only the entries module. Any other file under a content root, such as a co-located helper, is left to the graph the same way. A collection whose regeneration failed stays stale and regenerates on the next change.
 - `ecopages build` emits the entries and server modules; `listProductionServerModuleEntries()` names them for `server-modules.json`. `restoreBuildOutputs()` points the module maps at the emitted files and throws if one is missing; the Lit static-render worker calls it instead of `setup()`. Production `start` sets no Processor up: the Pages import the compiled collection modules from the server graph, and only the build plugins read the module maps.
+
+## Reading an entry's source
+
+`readContentEntrySource(appConfig, collection, slug)` returns an entry's file path and raw source, frontmatter included, read through the app's content processor (`readEntrySource()`, the collection's scanner), so it reads the file as it is now and fails for an unknown collection or slug. It finds the processor in `appConfig.processors` by name and recognises it by its `Symbol.for('ecopages.content-processor')` brand, not by class, since a Generated File may load another copy of the package; it fails, naming `contentProcessorPlugin()`, when the app has none, as at a production start. A Generated File calls it from `content()`, which the build runs after `setup()`; the Docs kit's Markdown twin is one.

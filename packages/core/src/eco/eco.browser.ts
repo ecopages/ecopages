@@ -92,10 +92,22 @@ function page<T, E>(options: PageOptions<T, E>): EcoPageComponent<T> {
 	return attachPageOptions(pageComponent, options);
 }
 
+/**
+ * @remarks
+ * A Generated File runs only in the build, so a browser module never declares one; failing names the mistake instead
+ * of shipping the brand to every page.
+ */
+function fileNotInBrowser(): never {
+	throw new Error(
+		'[ecopages] eco.file() declares a Generated File, which runs at build time and never in the browser.',
+	);
+}
+
 export const eco: Eco = {
 	component,
 	embed,
 	html,
 	layout,
 	page,
+	file: fileNotInBrowser,
 };

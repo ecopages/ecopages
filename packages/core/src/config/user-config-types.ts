@@ -67,9 +67,27 @@ export type EcoPagesUserConfig = {
 	 * origin. When it names another host, the config's own host drops out of the allowed hosts: list it in
 	 * `allowedHosts` to keep answering it.
 	 *
+	 * It must be an origin, with no path: a site served under a path, such as `https://user.github.io/repo/`, sets the
+	 * path in `basePath`.
+	 *
 	 * @default 'http://localhost:3000'
 	 */
 	baseUrl?: string;
+
+	/**
+	 * The path the site is served under, such as `/repo` for `https://user.github.io/repo/`.
+	 *
+	 * @remarks
+	 * Core prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries) and serves the app
+	 * under it in dev, start and preview: `/repo` redirects to `/repo/`, and a path outside it answers a plain 404. The
+	 * static export in `dist/client` stays unprefixed, for a host that maps the path to it. Links an app writes go
+	 * through `withBasePath()`. The build records it and no environment variable overrides it. `''` and `'/'` mean the
+	 * origin root; segments may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`,
+	 * where the dev server answers its own endpoints.
+	 *
+	 * @default ''
+	 */
+	basePath?: string;
 
 	/**
 	 * Directory containing application source code, relative to `rootDir`.
@@ -261,6 +279,15 @@ export type EcoPagesUserConfig = {
 		 * @default {}
 		 */
 		standalone?: false | { include?: readonly string[] };
+		/**
+		 * What the build may produce. `'auto'` writes `<distDir>/server/` only when a route needs a server: an
+		 * endpoint, an app handler or group, a WebSocket, or a Page or `app.static()` view that is dynamic,
+		 * revalidating or uses middleware. `'static'` declares that none does, and fails the build naming each one that
+		 * does, so a site meant for a static host can never need a server unnoticed. Generated Files never need one.
+		 *
+		 * @default 'auto'
+		 */
+		output?: 'auto' | 'static';
 	};
 };
 

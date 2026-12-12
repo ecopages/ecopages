@@ -20,6 +20,9 @@ export const STATUS_MESSAGE = {
  */
 export const RESOLVED_ASSETS_DIR = 'assets';
 
+/** WebSocket path, at the origin root, of the dev server's HMR events. */
+export const HMR_WEBSOCKET_PATH = '/_hmr';
+
 /**
  * Directory used for storing vendor assets.
  * This is a subdirectory of the assets directory.

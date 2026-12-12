@@ -35,6 +35,18 @@ export type EcoPagesAppConfig = {
 	 */
 	baseUrl: string;
 	/**
+	 * Whether `baseUrl` is core's fallback because neither the config nor `ECOPAGES_BASE_URL` set it.
+	 *
+	 * @remarks
+	 * `ecopages dev` then sets `baseUrl` to the origin it listens on, after any port fallback, so absolute URLs the
+	 * app builds in development point at the running server. A build and a start keep the fallback.
+	 */
+	baseUrlFromDefault: boolean;
+	/**
+	 * The Base Path the site is served under, normalized to `''` or `/seg[/seg]` with no trailing slash.
+	 */
+	basePath: string;
+	/**
 	 * The root directory of the project
 	 * @default "."
 	 */
@@ -95,6 +107,14 @@ export type EcoPagesAppConfig = {
 	 * @default { enabled: false, fileName: 'sitemap.xml', extraUrls: [], exclude: [] }
 	 */
 	sitemap: SitemapConfig;
+	/**
+	 * The Site Path of the sitemap the build writes, such as `/sitemap.xml`, or `null` when it writes none.
+	 *
+	 * @remarks
+	 * A production start has no `sitemap` config, which is build-only, so `eco.serve.mjs` records this value and a
+	 * Page rendered at request time, such as a not-found page, can still link the sitemap.
+	 */
+	sitemapPath: string | null;
 	/** Additional paths to watch. Use this to monitor extra files. It is relative to the rootDir */
 	additionalWatchPaths: string[];
 	/**
@@ -185,7 +205,7 @@ export type EcoPagesAppConfig = {
 	 */
 	appRuntime?: AppRuntime;
 	/** How `ecopages build` packages the server, with the defaults applied. */
-	build: { standalone: false | { include: readonly string[] } };
+	build: { standalone: false | { include: readonly string[] }; output: 'auto' | 'static' };
 	/**
 	 * Development-only in-browser toolbar configuration.
 	 */

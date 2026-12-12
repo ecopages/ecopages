@@ -44,14 +44,20 @@ const ContentTypeMap = new Map<string, string>([
 ]);
 
 /**
- * Get the content type of a file based on its extension.
- * @param file - The file name.
- * @returns The content type.
+ * The content type of a file's extension, matched without regard to case, or `undefined` for an extension with none.
+ *
+ * @remarks
+ * A Generated File needs a known extension, since a static host serves it by that extension alone; serving any other
+ * file falls back to `text/plain` ({@link getContentType}).
  */
-export const getContentType = (file: string): string => {
-	const extension = file.split('.').pop() || 'txt';
-	return ContentTypeMap.get(extension) || 'text/plain';
-};
+export function findContentType(file: string): string | undefined {
+	const name = file.slice(file.lastIndexOf('/') + 1);
+	const dot = name.lastIndexOf('.');
+	return dot === -1 ? undefined : ContentTypeMap.get(name.slice(dot + 1).toLowerCase());
+}
+
+/** The content type of a file's extension ({@link findContentType}), or `text/plain` for an unknown one. */
+export const getContentType = (file: string): string => findContentType(file) ?? 'text/plain';
 
 /**
  * Check if a file path has a known static file extension.

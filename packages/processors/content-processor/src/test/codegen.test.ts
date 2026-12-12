@@ -101,6 +101,18 @@ describe('codegen', () => {
 		expect(output).toContain('export type Entry = ContentEntry<DocsFrontmatter>');
 	});
 
+	test('renderVirtualModuleTypes keeps a package entry type as written', () => {
+		const output = renderVirtualModuleTypes(
+			{ docs: { entryType: '@ecopages/docs-kit/config#DocsFrontmatter' } },
+			{
+				rootDir: '/app',
+				typesOutputFile: '/app/node_modules/@types/ecopages-content-processor/virtual-module.d.ts',
+			},
+		);
+
+		expect(output).toContain("import type { DocsFrontmatter } from '@ecopages/docs-kit/config'");
+	});
+
 	test('renderVirtualModuleTypes declares entries and server modules per collection', () => {
 		const output = renderVirtualModuleTypes({
 			docs: {},

@@ -28,7 +28,7 @@ The shell holds the site's Open Graph and Twitter defaults. A Page that sets its
 
 [AGENTS.md](./AGENTS.md). Packs in this template:
 
-- [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/skill/SKILL.md))
+- [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md))
 
 Index: [`.agents/README.md`](.agents/README.md). Docs index: [ecopages.app/llms.txt](https://ecopages.app/llms.txt).
 

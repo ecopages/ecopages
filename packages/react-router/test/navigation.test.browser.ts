@@ -1,6 +1,7 @@
 import { setPageState } from '@ecopages/react/page-runtime';
 import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { stubBasePath } from '../../core/src/utils/base-path.test-utils.ts';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { extractProps, extractComponentUrl, loadPageModuleFromDocument } from '../src/navigation';
 import { resolveReactNavigation } from '../src/navigation-orchestrator.ts';
@@ -320,6 +321,26 @@ describe('resolveReactNavigation', () => {
 		});
 
 		expect(outcome).toEqual({ kind: 'hard-navigation', href: '/removed', mode: 'location' });
+	});
+
+	it('loads a URL outside the Base Path as a full document, with no fetch', async () => {
+		stubBasePath('/sub');
+		const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+		const outcome = await resolveReactNavigation({
+			url: '/other-app/page',
+			signal: new AbortController().signal,
+			isStale: () => false,
+			isPopState: false,
+			pushHistory: true,
+		});
+
+		expect(outcome).toEqual({
+			kind: 'hard-navigation',
+			href: `${window.location.origin}/other-app/page`,
+			mode: 'assign',
+		});
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
 	describe('when the page module fails', () => {

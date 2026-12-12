@@ -10,6 +10,7 @@
 			"@ecopages/content-processor",
 			"@ecopages/core",
 			"@ecopages/dev-toolbar",
+			"@ecopages/docs-kit",
 			"@ecopages/ecopages-jsx",
 			"@ecopages/file-system",
 			"@ecopages/image-processor",

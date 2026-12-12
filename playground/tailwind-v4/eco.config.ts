@@ -5,7 +5,7 @@ import { tailwindV4Preset } from '@ecopages/postcss-processor/presets/tailwind-v
 import { reactPlugin } from '@ecopages/react';
 
 export default defineConfig({
-	baseUrl: process.env.ECOPAGES_BASE_URL ?? '/',
+	baseUrl: process.env.ECOPAGES_BASE_URL,
 	integrations: [reactPlugin()],
 	processors: [
 		postcssProcessorPlugin(

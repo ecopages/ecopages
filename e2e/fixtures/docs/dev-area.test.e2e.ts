@@ -3,7 +3,7 @@ import { gotoAndWait, waitForPageReady } from '../../utils/test-helpers';
 
 /**
  * The developer area at `/dev` builds with the site and has its own sidebar. It is not linked from the
- * homepage footer or the docs sidebar, and stays out of `llms.txt`, `sitemap.xml` and search indexes.
+ * homepage footer or the docs sidebar, and stays out of `llms.txt`, `sitemap.xml` and search engine indexes; it has a search index of its own, which the area's layout loads.
  */
 test.describe('Developer area', () => {
 	const PAGE = '/dev/plugin-pipeline';

@@ -6,7 +6,7 @@ Ecopages JSX storefront with Radiant UI, on the Shopify Storefront API or the bu
 - [Radiant UI](.agents/skills/radiant-ui/SKILL.md) — `Rui*` components, themes, semantic tokens
 - [Radiant reactive hosts](.agents/skills/radiant/SKILL.md) — `RadiantElement`, `@prop`, `@state`, `@bindTo`, `@onEvent`, agent tools (`createAgentTool`, `@agentTool`)
 
-Hosted copies: [Ecopages](https://ecopages.app/skill/SKILL.md), [Radiant UI](https://radiant-ui.ecopages.app/skill/SKILL.md), [Radiant](https://radiant.ecopages.app/skill/SKILL.md).
+Hosted copies: [Ecopages](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md), [Radiant UI](https://radiant-ui.ecopages.app/skill/SKILL.md), [Radiant](https://radiant.ecopages.app/skill/SKILL.md).
 
 ## Store rules
 

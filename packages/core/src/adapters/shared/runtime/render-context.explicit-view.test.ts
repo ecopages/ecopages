@@ -115,7 +115,7 @@ describe('explicit views rendered through real renderers', () => {
 			staticRoutes: [{ path: '/blog/[slug]', loader: async () => ({ default: view }) }],
 		});
 
-		const match = matcher.match('http://localhost:3000/blog/intro');
+		const match = matcher.match(['blog', 'intro']);
 		const html = await (await matcher.handleMatch(match!)).text();
 
 		expect(html).toContain('<p>intro</p>');

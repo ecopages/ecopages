@@ -5,7 +5,7 @@ order: 6
 ---
 
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
-import { CodeTabs } from '@/components/code-tabs';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # React Router
 
@@ -223,6 +223,7 @@ Links are automatically skipped when:
 
 - Modifier keys are held (Ctrl, Cmd, Shift, Alt)
 - Link has `download` attribute
+- Link leads outside the app's [`basePath`](/docs/getting-started/configuration), which loads the full page, as does a page that redirects there
 - Link points to a different origin
 - Link starts with `#` or `javascript:`
 

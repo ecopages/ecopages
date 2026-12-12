@@ -1,0 +1,27 @@
+{
+	"name": "@ecopages/e2e-package-scripts",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./mark": {
+			"types": "./src/mark.ts",
+			"default": "./src/mark.ts"
+		},
+		"./probe": {
+			"types": "./src/package-probe.tsx",
+			"default": "./src/package-probe.tsx"
+		},
+		"./dynamic-probe": {
+			"types": "./src/dynamic-probe.tsx",
+			"default": "./src/dynamic-probe.tsx"
+		}
+	},
+	"peerDependencies": {
+		"@ecopages/jsx": "^0.15.2",
+		"@ecopages/radiant": "^0.15.0"
+	},
+	"devDependencies": {
+		"@ecopages/jsx": "^0.15.2",
+		"@ecopages/radiant": "^0.15.0"
+	}
+}

@@ -8,7 +8,9 @@ function serializeEntry(entry: ContentEntry): string {
 function parseEntryTypeImport(entryType: string): { module: string; name: string } {
 	const [module, name = 'Entry'] = entryType.split('#');
 	if (!module) {
-		throw new Error(`Invalid entryType "${entryType}". Expected format: "./path/to/file#TypeName"`);
+		throw new Error(
+			`Invalid entryType "${entryType}". Expected format: "./path/to/file#TypeName" or "package/specifier#TypeName"`,
+		);
 	}
 	return { module, name };
 }
@@ -290,7 +292,9 @@ export const loadComponent = Object.assign(loadEntry, { collection: ${JSON.strin
  * @remarks
  * Types inside `src` use the app's `@/` alias. Types outside it use a relative
  * path from the generated declaration file so TypeScript can resolve both
- * forms without depending on the processor's own location.
+ * forms without depending on the processor's own location. A bare package
+ * specifier, such as `@scope/pkg/config#Type`, is kept as written, so a package
+ * can supply the type.
  */
 function resolveEntryTypeImport(
 	entryType: string,
@@ -298,6 +302,9 @@ function resolveEntryTypeImport(
 	typesOutputFile: string,
 ): { module: string; name: string } {
 	const { module, name } = parseEntryTypeImport(entryType);
+	if (!module.startsWith('.') && !path.isAbsolute(module)) {
+		return { module, name };
+	}
 	const absoluteModule = path.resolve(rootDir, module);
 	const srcDir = path.join(rootDir, 'src');
 	const relativeToSrc = path.relative(srcDir, absoluteModule);

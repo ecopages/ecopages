@@ -47,7 +47,9 @@ export default defineConfig({
 | `exclude` | `[]` | Pathname patterns to omit after eligibility checks |
 | `extraUrls` | `[]` | Additional URLs to append (feeds, manifests, integration artifacts) |
 
-Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. Every page URL in the sitemap is resolved against that base.
+Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. Every page URL in the sitemap is resolved against that origin and the [`basePath`](/docs/getting-started/configuration), so with `basePath: '/docs'` the page `/intro` is listed as `https://example.com/docs/intro`. `exclude` patterns match the page pathname without the `basePath`; a relative `extraUrls` entry gets the `basePath` too, and an absolute URL is listed as written.
+
+To link the sitemap from a page, read `appConfig.sitemapPath` in its `props` hook: the sitemap's Site Path, such as `/sitemap.xml`, with each segment of `fileName` percent-encoded, or `null` when no sitemap is written. Use it rather than `sitemap`, which `ecopages start` does not have, and pass it through `withBasePath()` or `toAbsoluteUrl()` like any Site Path.
 
 See [Configuration](/docs/getting-started/configuration) and [Canonical Base URL](/docs/reference/cli-reference#canonical-base-url) for precedence rules.
 
@@ -124,7 +126,7 @@ This is not a full glob engine. Patterns outside these forms are treated as exac
 - Web app manifests
 - Files an integration writes during static export
 
-Relative paths resolve against `baseUrl`. Absolute `http(s)` URLs pass through unchanged.
+Relative paths resolve against `baseUrl` followed by `basePath`. Absolute `http(s)` URLs pass through unchanged.
 
 <RuiAlert variant="warning" layout="banner" class="unstyled">
 	<RuiAlertTitle>extraUrls bypass exclude and page robots</RuiAlertTitle>
@@ -143,6 +145,7 @@ Static export runs in this order:
 2. `robots.txt` generation
 3. Static page rendering
 4. **Sitemap write** (when `enabled: true`)
+5. [Generated Files](/docs/core/generated-files), written last; one that would overwrite a file already written fails the build
 
 The sitemap is written **after** every page, so files generated during export can be listed in `extraUrls`.
 

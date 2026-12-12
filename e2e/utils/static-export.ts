@@ -9,6 +9,8 @@ export type StaticExport = {
 	origin: string;
 	/** The fixture app, still able to render a Page on request with `app.fetch()`. */
 	app: EcopagesApp;
+	/** The static output folder of the export, `dist/client` in the private copy. */
+	clientDir: string;
 	/** Stops the servers and removes the private copy of the fixture. */
 	stop: () => Promise<void>;
 };
@@ -36,6 +38,7 @@ export async function startStaticExport(fixtureDir: string): Promise<StaticExpor
 	return {
 		origin,
 		app,
+		clientDir: appConfig.absolutePaths.distDir,
 		stop: async () => {
 			await app.stop();
 			rmSync(appDir, { recursive: true, force: true });

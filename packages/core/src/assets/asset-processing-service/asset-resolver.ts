@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import { distPublicUrl } from '../dist-public-url.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { escapeInlineScript, escapeScriptEnd } from '../../utils/html-escaping.ts';
@@ -82,7 +83,7 @@ function distFileUrl(config: EcoPagesAppConfig, filepath: string): string | unde
 	const distDir = config.absolutePaths.distDir;
 	if (!path.isAbsolute(filepath) || !isPathInside(filepath, distDir)) return undefined;
 
-	return `/${path.relative(distDir, filepath)}`;
+	return distPublicUrl(config.basePath, distDir, filepath);
 }
 
 /** Whether `value` is a filesystem path rather than an already-public URL. */

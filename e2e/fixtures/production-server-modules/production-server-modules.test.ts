@@ -78,6 +78,8 @@ const EXPECTED_SERVER_MODULE_KEYS = [
 	'src/views/jsx-view.eco.tsx',
 	'src/pages/hello.script.ts',
 	'src/pages/radiant-production-probe.script.tsx',
+	'package:@ecopages/e2e-package-scripts/src/package-probe.tsx',
+	'package:@ecopages/e2e-package-scripts/src/dynamic-probe.tsx',
 ] as const;
 
 const ENDPOINT_ROUTES = [
@@ -179,6 +181,13 @@ async function expectEveryRouteServes(
 	expect(jsxBody).toContain('<radiant-production-probe data-radiant-ssr>');
 	expect(jsxBody).toContain('data-radiant-production-probe="true"');
 	expect(jsxBody).toContain('radiant-production-probe</span>');
+	expect(jsxBody).toContain('<package-probe data-radiant-ssr>');
+	expect(jsxBody).toContain('data-package-probe="true"');
+	const dynamicBody = await (await request(`${origin}/jsx-dynamic/alpha`)).text();
+	expect(dynamicBody).toContain('<package-probe data-radiant-ssr>');
+	expect(dynamicBody).toContain('data-package-probe="true"');
+	expect(dynamicBody).toContain('<dynamic-probe data-radiant-ssr>');
+	expect(dynamicBody).toContain('data-dynamic-probe="true"');
 
 	const notFound = await request(`${origin}/missing-page`);
 	expect(await notFound.text()).toContain('html-404');
@@ -374,10 +383,6 @@ describe('production server modules', () => {
 		expect(existsSync(path.join(appDir, 'dist/client/index.html'))).toBe(true);
 		expect(existsSync(path.join(appDir, 'dist/server/app.mjs'))).toBe(true);
 		expect(existsSync(path.join(appDir, 'dist/client/server'))).toBe(false);
-		expect(checkClientAssetReachability(path.join(appDir, 'dist', 'client'))).toEqual({
-			unreachable: [],
-			missing: [],
-		});
 
 		const manifest = JSON.parse(
 			readFileSync(path.join(appDir, 'dist/server', SERVER_MODULES_MANIFEST_FILENAME), 'utf8'),
@@ -431,6 +436,11 @@ describe('production server modules', () => {
 			expect(portAllocations).toBe(2);
 			try {
 				await expectEveryRouteServes((url) => fetch(url), server.origin, server.output);
+				const dynamicHtml = await (await fetch(`${server.origin}/jsx-dynamic/alpha`)).text();
+				expect(checkClientAssetReachability(path.join(appDir, 'dist', 'client'), [dynamicHtml])).toEqual({
+					unreachable: [],
+					missing: [],
+				});
 				for (const pathname of ['/server/app.mjs', '/server/server-modules.json']) {
 					const response = await fetch(`${server.origin}${pathname}`);
 					expect(response.status, pathname).toBe(404);

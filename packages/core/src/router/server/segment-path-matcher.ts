@@ -1,3 +1,4 @@
+import type { RouteRole } from './route-registry.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import type { PageParams } from '../../types/contracts.ts';
@@ -207,14 +208,27 @@ export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: stri
  *
  * @remarks
  * A suffix on a Param or catch-all, such as `[slug].html` or `[...path].md`, claims one for every route. A dot in a
- * literal final segment claims one only for an endpoint (`feed.xml.api.ts`): for a Page it is part of the name, so
- * `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as `docs/api.reference.html`.
+ * literal final segment claims one only for an endpoint or a Generated File (`feed.xml.api.ts`, `llms.txt.file.ts`):
+ * for a Page it is part of the name, so `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as
+ * `docs/api.reference.html`.
  */
-export function hasLiteralRouteExtension(pattern: SegmentPattern, role: 'page' | 'endpoint'): boolean {
+export function hasLiteralRouteExtension(pattern: SegmentPattern, role: RouteRole): boolean {
 	const last = pattern.segments.at(-1);
 	if (!last || last.kind === 'wildcard') return false;
 	if (last.kind !== 'literal') return last.suffix !== '';
-	return role === 'endpoint' && /\.[a-z][\w+-]*$/iu.test(last.value);
+	return role !== 'page' && LITERAL_EXTENSION.test(last.value);
+}
+
+const LITERAL_EXTENSION = /\.([a-z][\w+-]*)$/iu;
+
+/**
+ * The file extension the final segment of `pattern` ends with, without the dot, as every path the route matches ends
+ * with it: `md` for `/docs/[...slug].md`, `txt` for `/llms.txt`, or `undefined` when the segment has none.
+ */
+export function readLiteralRouteExtension(pattern: SegmentPattern): string | undefined {
+	const last = pattern.segments.at(-1);
+	if (!last || last.kind === 'wildcard') return undefined;
+	return LITERAL_EXTENSION.exec(last.kind === 'literal' ? last.value : last.suffix)?.[1];
 }
 
 /**
@@ -324,6 +338,19 @@ export function matchSegmentPath(
 	syntax: SegmentPathSyntax,
 ): SegmentPathParams | null {
 	return matchParsedSegmentPath(compileSegmentPattern(pattern, syntax), parseSegmentPath(pathname));
+}
+
+/**
+ * Whether decoded path segments name a file under the output directory: none holds a slash or a backslash, which an
+ * encoded `%2F` or `%5C` would put there, and none is `.` or `..`.
+ *
+ * @remarks
+ * The build writes only such paths: a Generated File's listed paths and a Page's `paths` must be such paths, and a
+ * request is a listed Generated File path only when its segments are one, so a catch-all can never receive Params
+ * the build did not write the file from. A segment with a backslash would be a separator in a Windows output path.
+ */
+export function areFileSegments(segments: readonly string[]): boolean {
+	return segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..');
 }
 
 /**

@@ -10,6 +10,8 @@ export type TemplateSkillPackId = 'ecopages' | 'radiant' | 'radiant-ui';
 type SkillPackSource = {
 	id: TemplateSkillPackId;
 	origin: string;
+	/** The hosted copy of the pack's `SKILL.md`, which the template's `.agents/README.md` links. */
+	hostedSkill: string;
 	sourceDir: (repoRoot: string) => string;
 };
 
@@ -17,16 +19,19 @@ const SKILL_PACKS: Record<TemplateSkillPackId, SkillPackSource> = {
 	ecopages: {
 		id: 'ecopages',
 		origin: 'https://ecopages.app',
-		sourceDir: (repoRoot) => path.join(repoRoot, 'apps/docs/src/public/skill'),
+		hostedSkill: 'https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md',
+		sourceDir: (repoRoot) => path.join(repoRoot, 'apps/docs/src/agent-skills/building-with-ecopages'),
 	},
 	radiant: {
 		id: 'radiant',
 		origin: 'https://radiant.ecopages.app',
+		hostedSkill: 'https://radiant.ecopages.app/skill/SKILL.md',
 		sourceDir: (repoRoot) => path.join(repoRoot, 'scripts/agent-skills/radiant'),
 	},
 	'radiant-ui': {
 		id: 'radiant-ui',
 		origin: 'https://radiant-ui.ecopages.app',
+		hostedSkill: 'https://radiant-ui.ecopages.app/skill/SKILL.md',
 		sourceDir: (repoRoot) => path.join(repoRoot, 'scripts/agent-skills/radiant-ui'),
 	},
 };
@@ -59,16 +64,12 @@ export const TEMPLATE_SKILL_PACKS: Record<string, TemplateSkillPackId[]> = {
 };
 
 /**
- * Rewrites site-root markdown links so a copied skill pack still points at the hosted docs.
+ * Rewrites site-root `llms.txt` links so a copied skill pack still points at the hosted docs.
  */
 export function rewriteHostedMarkdownLinks(markdown: string, origin: string): string {
 	return markdown
 		.replaceAll('[/llms.txt](/llms.txt)', `[llms.txt](${origin}/llms.txt)`)
-		.replaceAll('[/skill.txt](/skill.txt)', `[skill.txt](${origin}/skill.txt)`)
-		.replaceAll('[/skill/SKILL.md](/skill/SKILL.md)', `[SKILL.md](${origin}/skill/SKILL.md)`)
-		.replaceAll('](/llms.txt)', `](${origin}/llms.txt)`)
-		.replaceAll('](/skill.txt)', `](${origin}/skill.txt)`)
-		.replaceAll('](/skill/SKILL.md)', `](${origin}/skill/SKILL.md)`);
+		.replaceAll('](/llms.txt)', `](${origin}/llms.txt)`);
 }
 
 function listMarkdownFiles(root: string): string[] {
@@ -106,7 +107,7 @@ function writeAgentsIndex(templateRoot: string, packs: TemplateSkillPackId[]): v
 		.map((packId) => {
 			const pack = SKILL_PACKS[packId];
 			const meta = PACK_README_ROWS[packId];
-			return `| ${meta.title} | [\`skills/${packId}/SKILL.md\`](./skills/${packId}/SKILL.md) | ${meta.when} | [${pack.origin}/skill/SKILL.md](${pack.origin}/skill/SKILL.md) |`;
+			return `| ${meta.title} | [\`skills/${packId}/SKILL.md\`](./skills/${packId}/SKILL.md) | ${meta.when} | [${pack.hostedSkill}](${pack.hostedSkill}) |`;
 		})
 		.join('\n');
 

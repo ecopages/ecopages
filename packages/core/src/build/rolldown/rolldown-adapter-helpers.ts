@@ -18,6 +18,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { recordBuildEntryOutput, resolveBuildEntryPath, resolveRequestedBuildEntries } from '../build-graph.ts';
 import type {
 	BundleError,
+	ChunkingContext,
 	InputOptions,
 	OutputChunk,
 	OutputOptions,
@@ -37,7 +38,7 @@ import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';
 import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-builtin.ts';
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
-import { createSsrScriptEntriesPlugin } from './ssr-script-entries-plugin.ts';
+import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -271,27 +272,24 @@ const DEPLOY_LAYOUT_DOCS_URL = 'https://ecopages.app/docs/reference/deployment';
 const MAX_WARNED_PACKAGE_NAMES = 5;
 
 /**
- * Logs one line for a deployed server output file whose imports resolve
- * outside the app folder.
+ * The warning for a deployed server output file whose imports resolve outside the app folder, or `undefined` when
+ * none does.
  *
  * @remarks
  * Such a package (in a workspace root `node_modules`, a global package store,
  * behind a symlinked root) is not copied with the app folder, so a moved
  * server build cannot load it. Only builds with
  * {@link BuildOptions.reportPackagesOutsideRoot} report it: the server graph
- * that `ecopages build` writes, in one line for the whole graph. Module builds that the running server makes on the deploy
- * target stay silent. The line names the first
+ * that `ecopages build` writes, in one line for the whole graph. The line names the first
  * {@link MAX_WARNED_PACKAGE_NAMES} packages and counts the rest.
  */
-function warnPackagesOutsideAppRoot(outputLabel: string, packageNames: Iterable<string>): void {
+function describePackagesOutsideAppRoot(outputLabel: string, packageNames: Iterable<string>): string | undefined {
 	const sorted = [...packageNames].sort();
-	if (sorted.length === 0) return;
+	if (sorted.length === 0) return undefined;
 	const hidden = sorted.length - MAX_WARNED_PACKAGE_NAMES;
 	const names = sorted.slice(0, MAX_WARNED_PACKAGE_NAMES).join(', ');
 	const count = sorted.length === 1 ? '1 package' : `${sorted.length} packages`;
-	appLogger.warn(
-		`${outputLabel} imports ${count} from outside the app folder (${hidden > 0 ? `${names} and ${hidden} more` : names}); copy them with the app or build from a standalone install: ${DEPLOY_LAYOUT_DOCS_URL}`,
-	);
+	return `${outputLabel} imports ${count} from outside the app folder (${hidden > 0 ? `${names} and ${hidden} more` : names}); copy them with the app or build from a standalone install: ${DEPLOY_LAYOUT_DOCS_URL}`;
 }
 
 function isUndeclaredPackageImport(id: string, contextRoot: string): boolean {
@@ -358,7 +356,7 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * The path is computed here rather than with `external: 'relative'`, because
  * Rolldown 1.2 computes that path from `cwd` instead of the output directory.
  * It is relative to `outdir`, so `generateBundle` rejects a chunk written in a
- * subdirectory that imports one of these paths. With `reportDir` (the
+ * subdirectory that imports one of these paths. With `report` (`dir`, the
  * directory the output runs from) it also reports the packages that resolve
  * outside the app folder, naming the entry files by their path in that
  * directory.
@@ -373,9 +371,10 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
 export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
-	reportDir?: string,
+	report?: { dir: string; onReport: NonNullable<BuildOptions['reportPackagesOutsideRoot']> },
 	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
+	const reportDir = report?.dir;
 	const coreNames = getCorePackageNames();
 	const externalIds = new Set<string>();
 	const outsideRootPackages = new Set<string>();
@@ -431,7 +430,8 @@ export function createInstalledPackageExternalPlugin(
 					entryFileNames.length === 1
 						? path.relative(contextRoot, path.join(reportDir, entryFileNames[0]!))
 						: `The server graph in ${path.relative(contextRoot, reportDir) || '.'}/`;
-				warnPackagesOutsideAppRoot(outputLabel, outsideRootPackages);
+				const warning = describePackagesOutsideAppRoot(outputLabel, outsideRootPackages);
+				if (warning) report?.onReport({ output: outputLabel, warning });
 			}
 		},
 	};
@@ -721,7 +721,9 @@ function createPackageImportPlugins(options: BuildOptions, contextRoot: string, 
 					createInstalledPackageExternalPlugin(
 						contextRoot,
 						outdir,
-						options.reportPackagesOutsideRoot === true ? (options.runtimeOutdir ?? outdir) : undefined,
+						options.reportPackagesOutsideRoot
+							? { dir: options.runtimeOutdir ?? outdir, onReport: options.reportPackagesOutsideRoot }
+							: undefined,
 						onPackageImport,
 					),
 				]
@@ -763,7 +765,7 @@ async function buildRolldownInputPlugins(
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
 			? [
-					createSsrScriptEntriesPlugin(options.serverGraph?.onSsrScriptEntry, (script) =>
+					createSsrScriptEntriesPlugin(contextRoot, options.serverGraph?.onSsrScriptEntry, (script) =>
 						Boolean(options.serverGraph?.reuseModules?.has(script)),
 					),
 				]
@@ -885,17 +887,26 @@ function findPackageModuleName(root: string, file: string): string | undefined {
  * next to the others, so a module's `import.meta` points at the folder that holds its `serverFiles`, and installed-package
  * externals relative to the output directory resolve from every module. Deep package-manager store paths are shortened
  * with a stable digest to stay within common filesystem filename limits without colliding on a shared prefix. With a
- * `serverOutputRoot` ({@link getServerOutputRoot}), a module outside it is named after its package source key.
+ * `serverOutputRoot` ({@link getServerOutputRoot}), a module outside it is named after its package source key, and the
+ * entry of an `ssr: true` package specifier after the source key of the file it resolved to, behind `ssr-script-`.
  */
 function flattenPreservedModuleFileNames(
 	pattern: string,
 	fixedEntryFiles: Readonly<Record<string, string>> = {},
 	serverOutputRoot?: string,
 ): (chunk: PreRenderedChunk) => string {
-	const sourceName = (chunk: PreRenderedChunk): string =>
-		(serverOutputRoot && chunk.facadeModuleId
-			? findPackageModuleName(serverOutputRoot, fromRolldownModuleId(chunk.facadeModuleId))
-			: undefined) ?? chunk.name;
+	const sourceName = (chunk: PreRenderedChunk): string => {
+		const ssrScript = chunk.facadeModuleId ? ssrScriptEntryFile(chunk.facadeModuleId) : undefined;
+		if (serverOutputRoot && ssrScript !== undefined) {
+			const key = findSourceKey(serverOutputRoot, ssrScript);
+			return `ssr-script-${key?.replace(/\.[^./]+$/u, '') ?? path.basename(ssrScript)}`;
+		}
+		return (
+			(serverOutputRoot && chunk.facadeModuleId
+				? findPackageModuleName(serverOutputRoot, fromRolldownModuleId(chunk.facadeModuleId))
+				: undefined) ?? chunk.name
+		);
+	};
 	return (chunk) =>
 		(chunk.isEntry ? fixedEntryFiles[chunk.name] : undefined) ??
 		pattern.replaceAll('[name]', () => flattenPreservedModuleName(sourceName(chunk)));
@@ -952,12 +963,93 @@ export function getEcopagesPackageChunkName(moduleId: string): string | null {
 	return packageName ? `vendor-ecopages-${packageName.slice(ECOPAGES_PACKAGE_SCOPE.length)}` : null;
 }
 
+/** The modules of one chunking pass an entry reaches through static imports, and the ones it does not. */
+type EntryReach = { loaded: Set<string>; unloaded: Set<string> };
+
 /**
+ * One {@link EntryReach} per chunking context.
+ *
+ * @remarks
+ * Rolldown's `ChunkingContext` exposes a module's info but not the list of entries, so the reach cannot be computed
+ * up front. It grows with the questions asked instead. A context lives for one chunking pass, one per build, and
+ * the module graph does not change within it, so what is learned stays true until the context is collected.
+ */
+const entryReachByContext = new WeakMap<ChunkingContext, EntryReach>();
+
+/**
+ * Marks every module an entry reaches through static imports as loaded with an entry.
+ */
+function markReachedFrom(entryId: string, reach: EntryReach, context: ChunkingContext): void {
+	const pending = [entryId];
+	while (pending.length > 0) {
+		const id = pending.pop()!;
+		if (reach.loaded.has(id)) continue;
+		reach.loaded.add(id);
+		const info = context.getModuleInfo(id);
+		if (info) pending.push(...info.importedIds);
+	}
+}
+
+/**
+ * Whether a module is loaded together with an entry, that is, an entry reaches it through static imports alone.
+ *
+ * @remarks
+ * A module that only `import()` reaches, directly or through modules that only `import()` reaches, loads on demand.
+ * The search runs backwards over the static importers, so a module imported both ways counts as loaded with an
+ * entry. Reaching an entry marks everything it imports statically, and a search that finds none marks every module
+ * it visited as not loaded, so each module is walked once per pass however many modules ask. Rolldown reuses the
+ * module info it returns for the whole chunking pass, so the module graph is read as is.
+ */
+function isLoadedWithEntry(moduleId: string, context: ChunkingContext): boolean {
+	let reach = entryReachByContext.get(context);
+	if (!reach) {
+		reach = { loaded: new Set(), unloaded: new Set() };
+		entryReachByContext.set(context, reach);
+	}
+	if (reach.loaded.has(moduleId)) return true;
+	if (reach.unloaded.has(moduleId)) return false;
+	const visited = new Set<string>();
+	const pending = [moduleId];
+	while (pending.length > 0) {
+		const id = pending.pop()!;
+		if (visited.has(id)) continue;
+		if (reach.loaded.has(id)) return true;
+		if (reach.unloaded.has(id)) continue;
+		visited.add(id);
+		const info = context.getModuleInfo(id);
+		if (!info) continue;
+		if (info.isEntry) {
+			markReachedFrom(id, reach, context);
+			return true;
+		}
+		pending.push(...info.importers);
+	}
+	for (const id of visited) reach.unloaded.add(id);
+	return false;
+}
+
+/**
+ * Names the chunk group of a module, or nothing when the module stays with default chunking.
+ *
  * @remarks
  * Ecopages groups capture only their own modules. Rolldown's recursive grouping could put core in the chunk of
  * a package that imports it before core gets a chunk of its own. Excluding entry modules keeps package scripts'
  * top-level work in the entry that the Page loads and navigation reruns.
+ *
+ * A module that only `import()` reaches is left out as well. In the group of the package that loads it, the
+ * package chunk would import its dependencies statically and every page would fetch them before the module is
+ * needed; left out, it gets a chunk that loads on demand and the package chunk keeps the `import()`.
  */
+function createGroupName(
+	chunkName: (moduleId: string) => string | null,
+): (id: string, context: ChunkingContext) => string | null {
+	return (id, context) => {
+		const name = chunkName(id);
+		if (!name || context.getModuleInfo(id)?.isEntry) return null;
+		return isLoadedWithEntry(id, context) ? name : null;
+	};
+}
+
 function buildRolldownOutputOptions(options: BuildOptions, outdir: string): OutputOptions {
 	const entryFileNames = resolveRolldownEntryFileNames(options);
 	const serverOutputRoot = getServerOutputRoot(options);
@@ -991,14 +1083,12 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 					codeSplitting: {
 						groups: [
 							{
-								name: (id, context) =>
-									context.getModuleInfo(id)?.isEntry ? null : getEcopagesPackageChunkName(id),
+								name: createGroupName(getEcopagesPackageChunkName),
 								minSize: 0,
 								includeDependenciesRecursively: false,
 							},
 							{
-								name: (id, context) =>
-									context.getModuleInfo(id)?.isEntry ? null : getInstalledPackageChunkName(id),
+								name: createGroupName(getInstalledPackageChunkName),
 								minSize: options.packageChunks.minSize,
 							},
 						],

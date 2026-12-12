@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, beforeEach, describe, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { serveDevDocument } from '../hmr/hmr-html-response.ts';
 import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
@@ -18,6 +18,7 @@ import { testIntegration } from '../../../__fixtures__/test-integration.ts';
 import { StringMarkupRenderer } from '../../../route-renderer/orchestration/string-markup-renderer.ts';
 import { RouteRegistry } from '../../../router/server/route-registry.ts';
 import { ServerRequestPipeline } from './server-request-pipeline.ts';
+import type { RequestPath } from '../../../router/server/request-path.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { prebuildProductionPageBrowserGraphs } from '../../../static-site-generator/production-page-browser-graph-prebuild.ts';
 import { restoreProductionBrowserBuild } from './restore-production-browser-build.ts';
@@ -101,7 +102,9 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 		});
 	}
 
-	public setRouteHandlerForTest(handleResponse: (request: Request) => Promise<Response>): void {
+	public setRouteHandlerForTest(
+		handleResponse: (request: Request, context: unknown, requestPath: RequestPath) => Promise<Response>,
+	): void {
 		this.routeHandler = {
 			handleResponse,
 		} as any;
@@ -126,13 +129,14 @@ class TestServerRequestPipeline extends ServerRequestPipeline {
 		return this['createSharedPageCacheServiceFromConfig']();
 	}
 
-	constructor(rootDir: string, appConfig?: EcoPagesAppConfig, options: { watch?: boolean } = {}) {
+	constructor(rootDir: string, appConfig?: EcoPagesAppConfig, options: { watch?: boolean; basePath?: string } = {}) {
 		const config =
 			appConfig ??
 			({
 				rootDir,
 				distDir: 'dist',
 				baseUrl: 'http://localhost:3000',
+				basePath: options.basePath ?? '',
 				loaders: new Map(),
 				processors: new Map(),
 				integrations: [],
@@ -182,6 +186,84 @@ test('ServerRequestPipeline dispatches matching API handlers before filesystem r
 
 	assert.equal(response.status, 200);
 	assert.equal(await response.text(), 'api:123');
+});
+
+test('ServerRequestPipeline answers a malformed path escape with HTTP 400 before any route', async () => {
+	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-malformed'));
+	const routeHandler = vi.fn(async () => new Response('filesystem'));
+	adapter.setRouteHandlerForTest(routeHandler);
+
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/api/posts/%E0%A4%A'), [
+		{ path: '/api/posts/[slug]', method: 'GET', handler: () => new Response('unreachable') },
+	]);
+
+	assert.equal(response.status, 400);
+	expect(routeHandler).not.toHaveBeenCalled();
+});
+
+describe('ServerRequestPipeline under a Base Path', () => {
+	const createAdapter = () =>
+		new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-base-path'), undefined, {
+			basePath: '/sub',
+		});
+
+	test('matches the Site Path while the handler sees the public URL', async () => {
+		const adapter = createAdapter();
+		adapter.setRouteHandlerForTest(async () => new Response('filesystem'));
+
+		const response = await adapter.handleSharedRequestForTest(new Request('http://host/sub/whoami/7?x=1'), [
+			{
+				path: '/whoami/[id]',
+				method: 'GET',
+				handler: ({ request, params }) => Response.json({ url: request.url, params }),
+			},
+		]);
+
+		expect(await response.json()).toEqual({ url: 'http://host/sub/whoami/7?x=1', params: { id: '7' } });
+	});
+
+	test('hands the route handler the original request and its Site Path', async () => {
+		const adapter = createAdapter();
+		const routeHandler = vi.fn(async () => new Response('filesystem'));
+		adapter.setRouteHandlerForTest(routeHandler);
+		const request = new Request('http://host/sub/docs/a%20b');
+
+		await adapter.handleSharedRequestForTest(request, []);
+
+		expect(routeHandler).toHaveBeenCalledWith(request, expect.anything(), {
+			pathname: '/docs/a%20b',
+			segments: ['docs', 'a b'],
+		});
+	});
+
+	test('redirects the bare prefix with 308, keeping the query, for any method', async () => {
+		const adapter = createAdapter();
+
+		const response = await adapter.handleSharedRequestForTest(
+			new Request('http://host/sub?x=1', { method: 'POST', body: 'payload' }),
+			[],
+		);
+
+		expect(response.status).toBe(308);
+		expect(response.headers.get('Location')).toBe('/sub/?x=1');
+	});
+
+	test.each(['/', '/about', '/subway', '/Sub/about'])(
+		'answers %s, outside the prefix, with a plain 404 and no route',
+		async (pathname) => {
+			const adapter = createAdapter();
+			const routeHandler = vi.fn(async () => new Response('filesystem'));
+			adapter.setRouteHandlerForTest(routeHandler);
+
+			const response = await adapter.handleSharedRequestForTest(new Request(`http://host${pathname}`), [
+				{ path: '/about', method: 'GET', handler: () => new Response('api') },
+			]);
+
+			expect(response.status).toBe(404);
+			expect(await response.text()).toBe('Not Found');
+			expect(routeHandler).not.toHaveBeenCalled();
+		},
+	);
 });
 
 test('ServerRequestPipeline falls back to the route handler when no API handler matches', async () => {
@@ -585,11 +667,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.deepEqual(await (await app.fetch('/docs/a/b')).json(), { slug: ['a', 'b'] });
 	});
 
-	test("answers an endpoint path that paths does not list with the app's 404, never a file a previous build wrote", async () => {
+	test("answers a path a Generated File does not list with the app's 404, never a file a previous build wrote", async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'listed' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'listed' } }],
+					content: ({ params }) => 'note ' + params.name,
+				});`,
 		});
 		const stale = path.join(app.appConfig.absolutePaths.distDir, 'notes', 'old.txt');
 		fs.mkdirSync(path.dirname(stale), { recursive: true });
@@ -602,11 +686,13 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await (await app.fetch('/notes/listed.txt')).text(), 'note listed');
 	});
 
-	test('answers a catch-all endpoint path that paths lists as one string, as the build expands it', async () => {
+	test('answers a catch-all Generated File path that paths lists as one string, as the build expands it', async () => {
 		const app = await createEndpointApp({
-			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { slug: 'guides/intro' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text([params.slug].flat().join('/')) });`,
+			'docs/[...slug].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { slug: 'guides/intro' } }],
+					content: ({ params }) => [params.slug].flat().join('/'),
+				});`,
 		});
 
 		const response = await app.fetch('/docs/guides/intro.txt');
@@ -615,28 +701,33 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(await response.text(), 'guides/intro');
 	});
 
-	test('answers GET and HEAD on a listed path with the exported file, its headers derived from the file as start serves it', async () => {
+	test('answers GET and HEAD on a listed path with the file, its headers derived from the file as start serves it', async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'listed' } }];
-				export const GET = defineGet({
-					handler: ({ params }) => new Response('note ' + params.name, { headers: { 'X-Example': 'test', 'Content-Type': 'application/json' } }),
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'listed' } }],
+					content: ({ params }) => 'note ' + params.name,
 				});`,
 		});
 
 		const get = await app.fetch('/notes/listed.txt');
 		const head = await app.fetch('/notes/listed.txt', { method: 'HEAD' });
+		const post = await app.fetch('/notes/listed.txt', {
+			method: 'POST',
+			headers: { 'Sec-Fetch-Site': 'same-origin' },
+		});
 
 		assert.equal(get.status, 200);
 		assert.equal(await get.text(), 'note listed');
 		assert.equal(head.status, 200);
 		assert.equal(await head.text(), '');
 		for (const response of [get, head]) {
-			assert.equal(response.headers.get('X-Example'), null);
 			assert.match(response.headers.get('Content-Type') ?? '', /text\/plain/u);
 		}
 		assert.ok(get.headers.get('ETag'));
 		assert.equal(head.headers.get('ETag'), get.headers.get('ETag'));
+		assert.equal(post.status, 405);
+		assert.equal(post.headers.get('Allow'), 'GET, HEAD');
 	});
 
 	describe('an HTML response whose vendor script an install retired', () => {
@@ -702,12 +793,14 @@ describe('ServerRequestPipeline endpoint files', () => {
 		});
 	});
 
-	test('answers a listed .html path with the exported bytes and their ETag, and its conditional GET with 304', async () => {
+	test('answers a listed .html path with the written bytes and their ETag, and its conditional GET with 304', async () => {
 		const page = '<html><head><title>Intro</title></head><body>intro</body></html>';
 		const app = await createEndpointApp({
-			'notes/[name].html.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'intro' } }];
-				export const GET = defineGet({ handler: () => new Response(${JSON.stringify(page)}, { headers: { 'Content-Type': 'text/html' } }) });`,
+			'notes/[name].html.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'intro' } }],
+					content: () => ${JSON.stringify(page)},
+				});`,
 		});
 		app.appConfig.appRuntime!.build!.hmr = {
 			isEnabled: () => true,
@@ -779,31 +872,33 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal((await app.fetch('/docs/site.css')).status, 404);
 	});
 
-	test('fails an endpoint that exports paths without a literal file extension in its route, naming its file', async () => {
+	test('fails an endpoint that still exports paths with the migration error, naming its file', async () => {
 		const error = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		onTestFinished(() => error.mockRestore());
 		const app = await createEndpointApp({
-			'notes/[name].api.ts': `import { defineGet } from ${helpersPath};
+			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
 				export const paths = () => [{ params: { name: 'intro' } }];
 				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
 		});
 
-		const response = await app.fetch('/notes/intro');
+		const response = await app.fetch('/notes/intro.txt');
 
 		assert.equal(response.status, 500);
 		assert.match(
 			error.mock.calls.flat().map(String).join(' '),
-			/notes\/\[name\]\.api\.ts: an endpoint that exports paths needs a literal file extension/u,
+			/notes\/\[name\]\.txt\.api\.ts: endpoints no longer export paths\. Move the GET response to a Generated File/u,
 		);
 	});
 
 	test('reads paths on every request in development, so a change to the listed data shows without a restart', async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import fs from 'node:fs';
-				import { defineGet } from ${helpersPath};
+			'notes/[name].txt.file.ts': `import fs from 'node:fs';
+				import { eco } from ${helpersPath};
 				const listFile = new URL('./notes.json', import.meta.url);
-				export const paths = () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } }));
-				export const GET = defineGet({ handler: ({ params, response }) => response.text('note ' + params.name) });`,
+				export default eco.file({
+					paths: async () => JSON.parse(fs.readFileSync(listFile, 'utf8')).map((name) => ({ params: { name } })),
+					content: ({ params }) => 'note ' + params.name,
+				});`,
 		});
 		const listFile = path.join(app.rootDir, 'src', 'pages', 'notes', 'notes.json');
 		fs.writeFileSync(listFile, JSON.stringify(['intro']));
@@ -817,35 +912,46 @@ describe('ServerRequestPipeline endpoint files', () => {
 	});
 
 	test('rejects a list that names one file twice, as the build rejects it', async () => {
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }];
-				export const GET = defineGet({ handler: ({ response }) => response.text('intro') });`,
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }],
+					content: () => 'intro',
+				});`,
 		});
 
 		assert.equal((await app.fetch('/notes/intro.txt')).status, 500);
 	});
 
-	test('renders a listed path at the app origin the build renders it at, whatever origin the request came to', async () => {
+	test('expands paths at the app origin the build uses, whatever origin the request came to', async () => {
 		const app = await createEndpointApp({
-			'notes/[name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'origin' } }];
-				export const GET = defineGet({ handler: ({ request, response }) => response.text(new URL(request.url).origin) });`,
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async ({ runtimeOrigin }) => [{ params: { name: new URL(runtimeOrigin).hostname } }],
+					content: ({ params }) => params.name,
+				});`,
 		});
 		app.appConfig.appRuntime!.origin = 'http://localhost:4100';
 
-		const response = await app.pipeline.handleSharedRequest(new Request('http://127.0.0.1:4100/notes/origin.txt'), {
-			apiRoutes: compileApiRoutes([]),
-		});
+		const response = await app.pipeline.handleSharedRequest(
+			new Request('http://127.0.0.1:4100/notes/localhost.txt'),
+			{
+				apiRoutes: compileApiRoutes([]),
+			},
+		);
 
-		assert.equal(await response.text(), 'http://localhost:4100');
+		assert.equal(await response.text(), 'localhost');
 	});
 
 	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		const app = await createEndpointApp({
-			'notes/[...name].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { name: 'guides%2Fintro' } }];
-				export const GET = defineGet({ handler: ({ response }) => response.text('guide') });`,
+			'notes/[...name].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { name: 'guides%2Fintro' } }],
+					content: () => 'guide',
+				});`,
 		});
 
 		const response = await app.fetch('/notes/guides/intro.txt');
@@ -855,9 +961,11 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 	test('answers 404 for a listed catch-all path spelled with an encoded slash, whose Params the build never wrote', async () => {
 		const app = await createEndpointApp({
-			'docs/[...slug].txt.api.ts': `import { defineGet } from ${helpersPath};
-				export const paths = () => [{ params: { slug: 'guides/intro' } }];
-				export const GET = defineGet({ handler: ({ params, response }) => response.text(JSON.stringify(params.slug)) });`,
+			'docs/[...slug].txt.file.ts': `import { eco } from ${helpersPath};
+				export default eco.file({
+					paths: async () => [{ params: { slug: 'guides/intro' } }],
+					content: ({ params }) => JSON.stringify(params.slug),
+				});`,
 		});
 
 		assert.equal((await app.fetch('/docs/guides%2Fintro.txt')).status, 404);

@@ -1,3 +1,4 @@
+import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isStaticAssetHref } from './link-intent.ts';
 
 /**
@@ -24,6 +25,7 @@ export type LinkNavigationDecision =
 				| 'no-prefetch'
 				| 'invalid-href'
 				| 'cross-origin'
+				| 'outside-base-path'
 				| 'static-asset'
 				| 'same-page-hash';
 	  };
@@ -55,6 +57,9 @@ function getLinkIneligibilityReason(
 	const url = new URL(link.href);
 	if (url.origin !== window.location.origin) {
 		return 'cross-origin';
+	}
+	if (!isWithinBasePath(url.pathname)) {
+		return 'outside-base-path';
 	}
 	if (isStaticAssetHref(link.href)) {
 		return 'static-asset';
@@ -162,6 +167,7 @@ export type FormNavigationDecision =
 				| 'external-target'
 				| 'explicit-reload'
 				| 'cross-origin'
+				| 'outside-base-path'
 				| 'static-asset'
 				| 'ambiguous-path';
 	  };
@@ -201,6 +207,9 @@ export function getFormNavigationDecision(
 	const url = new URL(action || window.location.href, document.baseURI);
 	if (url.origin !== window.location.origin) {
 		return { shouldIntercept: false, reason: 'cross-origin' };
+	}
+	if (!isWithinBasePath(url.pathname)) {
+		return { shouldIntercept: false, reason: 'outside-base-path' };
 	}
 	if (isStaticAssetHref(url.href)) {
 		return { shouldIntercept: false, reason: 'static-asset' };

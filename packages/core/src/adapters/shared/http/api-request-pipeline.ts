@@ -6,7 +6,6 @@ import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
 import { runMiddlewareChain } from './run-middleware-chain.ts';
 import {
 	matchParsedSegmentPath,
-	parseSegmentPath,
 	compileSegmentPattern,
 	type SegmentPattern,
 	type ParsedSegmentPath,
@@ -85,13 +84,12 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		this.getMaxRequestBodySize = options.getMaxRequestBodySize ?? (() => DEFAULT_MAX_REQUEST_BODY_SIZE);
 	}
 
+	/** Matches a request's method and the decoded segments of its Site Path against the `app.ts` routes. */
 	match(
 		request: TRequest,
 		apiRoutes: ApiRoutes<TRequest, TServer>,
-		parsedPathSegments?: ParsedSegmentPath,
+		pathSegments: ParsedSegmentPath,
 	): { routeConfig: ApiHandler<string, TRequest, TServer>; params: PageParams } | null {
-		const pathname = new URL(request.url).pathname;
-		const pathSegments = parsedPathSegments ?? parseSegmentPath(pathname);
 		const method = request.method.toUpperCase();
 
 		for (const { handler, method: routeMethod, pattern } of apiRoutes) {
@@ -112,15 +110,15 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		request: TRequest,
 		apiRoutes: ApiRoutes<TRequest, TServer>,
 		serverInstance: TServer | undefined,
-		errorHandler?: ErrorHandler<TRequest, TServer>,
-		parsedPathSegments?: ParsedSegmentPath,
+		errorHandler: ErrorHandler<TRequest, TServer> | undefined,
+		pathSegments: ParsedSegmentPath,
 	): Promise<Response | null> {
 		let apiMatch: {
 			routeConfig: ApiHandler<string, TRequest, TServer>;
 			params: PageParams;
 		} | null;
 		try {
-			apiMatch = this.match(request, apiRoutes, parsedPathSegments);
+			apiMatch = this.match(request, apiRoutes, pathSegments);
 		} catch (error) {
 			return await this.handleError(error, { request, serverInstance, errorHandler });
 		}

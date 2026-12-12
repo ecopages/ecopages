@@ -45,6 +45,18 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/browser-router' } },
 	},
 	{
+		name: 'base-path-dev-e2e',
+		testMatch: 'e2e/fixtures/base-path/*.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/base-path' } },
+	},
+	{
+		name: 'base-path-start-e2e',
+		testMatch: 'e2e/fixtures/base-path/*.start.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/base-path', serve: 'moved-start' } },
+	},
+	{
 		name: 'core-hmr-dev-e2e',
 		testMatch: 'e2e/fixtures/core-hmr/hmr.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -305,6 +317,12 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'templates/eco-commerce' } },
 	},
 	{
+		name: 'template-docs-starter-dev-e2e',
+		testMatch: 'e2e/fixtures/templates/docs-starter*.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'templates/docs-starter' } },
+	},
+	{
 		name: 'react-router-preview-e2e',
 		testMatch: 'e2e/fixtures/react-router/persist-layouts.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4004' },
@@ -533,7 +551,7 @@ const projectWebServers: ProjectWebServer[] = [
 	{
 		projects: ['endpoints-only-e2e'],
 		command:
-			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4621 --dist-dir dist-endpoints-only-e2e',
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && ECOPAGES_E2E_FORBID_GENERATED_FILES=1 node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4621 --dist-dir dist-endpoints-only-e2e',
 		cwd: 'e2e/fixtures/endpoints-only',
 		url: 'http://localhost:4621/health',
 		timeout: 180_000,

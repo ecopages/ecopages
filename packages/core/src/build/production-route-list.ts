@@ -55,7 +55,7 @@ export function writeProductionRouteList(appConfig: EcoPagesAppConfig, routes: r
 }
 
 const ROUTE_KINDS: readonly unknown[] = ['exact', 'catch-all', 'dynamic'] satisfies RouteKind[];
-const ROUTE_ROLES: readonly unknown[] = ['page', 'endpoint'] satisfies RouteRole[];
+const ROUTE_ROLES: readonly unknown[] = ['page', 'endpoint', 'file'] satisfies RouteRole[];
 
 function isSerializedTemplateRoute(value: unknown): value is SerializedTemplateRoute {
 	if (typeof value !== 'object' || value === null) return false;

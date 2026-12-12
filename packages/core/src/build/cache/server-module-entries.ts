@@ -12,8 +12,9 @@ export type ServerModuleEntryRouteSource = {
  * True when the file is bundled through Rolldown rather than `compilePageModule`.
  *
  * @remarks
- * Endpoints and `ssr: true` scripts have no Integration owner and still go through
- * Rolldown. HTML Pages and `html.html` compile in process.
+ * Endpoints and `ssr: true` scripts have no Integration owner and still go through Rolldown, and so do
+ * Generated Files, which no Integration owns even when it registers their script extension. HTML Pages and
+ * `html.html` compile in process.
  */
 export function isRolldownServerModuleEntry(filePath: string, appConfig: EcoPagesAppConfig): boolean {
 	const owner = findIntegrationForFile(appConfig.integrations, path.normalize(filePath));

@@ -14,6 +14,9 @@ export type ContentEntry<T extends Record<string, unknown> = Record<string, unkn
 	segments: string[];
 };
 
+/** A content entry's file and its source, frontmatter included. */
+export type ContentEntrySource = { filePath: string; source: string };
+
 /** @deprecated Use {@link EntryComparator} instead. */
 export type OrderBy<T extends Record<string, unknown> = Record<string, unknown>> = EntryComparator<T>;
 

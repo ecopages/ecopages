@@ -36,6 +36,7 @@ const localPackageTargets: Record<string, string> = {
 	ecopages: 'packages/ecopages/dist',
 	'@ecopages/browser-router': 'packages/browser-router/dist',
 	'@ecopages/core': 'packages/core/dist',
+	'@ecopages/docs-kit': 'packages/docs-kit/dist',
 	'@ecopages/file-system': 'packages/file-system/dist',
 	'@ecopages/ecopages-jsx': 'packages/integrations/ecopages-jsx/dist',
 	'@ecopages/content-processor': 'packages/processors/content-processor/dist',

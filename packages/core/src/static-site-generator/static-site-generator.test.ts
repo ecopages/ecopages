@@ -86,6 +86,19 @@ describe('StaticSiteGenerator', () => {
 			expect(writtenContent).toContain('disallow: /no-google');
 		});
 
+		test('puts the Base Path before each disallowed Site Path and keeps any other value as written', () => {
+			const config = createMockConfig({
+				basePath: '/sub',
+				robotsTxt: { preferences: { '*': ['/private', '', '*.pdf'] } },
+			});
+
+			new StaticSiteGenerator({ appConfig: config }).generateRobotsTxt();
+
+			expect(writeMock.mock.calls[0][1]).toBe(
+				'user-agent: *\ndisallow: /sub/private\ndisallow: \ndisallow: *.pdf\n\n',
+			);
+		});
+
 		test('should handle empty preferences', () => {
 			const config = createMockConfig({
 				robotsTxt: { preferences: {} },

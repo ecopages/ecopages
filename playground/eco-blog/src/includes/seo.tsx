@@ -1,6 +1,6 @@
-import type { PageMetadataProps } from '@ecopages/core';
+import { toAbsoluteUrl, type PageMetadataProps } from '@ecopages/core';
 
-const absolute = (path: string) => new URL(path, process.env.ECOPAGES_BASE_URL ?? 'http://localhost:3000').href;
+const absolute = (path: string) => (URL.canParse(path) ? path : toAbsoluteUrl(path));
 
 export function Seo({
 	title,

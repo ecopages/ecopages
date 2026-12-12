@@ -149,7 +149,9 @@ function makeNodeServerAdapter(
 		options?.appConfig ??
 		({
 			rootDir: '/tmp/app',
+			basePath: '',
 			distDir: '.ecopages',
+			absolutePaths: { srcDir: '/tmp/app/src', distDir: '/tmp/app/.ecopages/client' },
 			integrations: [],
 		} as unknown as EcoPagesAppConfig);
 	const runtime =

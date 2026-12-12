@@ -21,6 +21,7 @@ import {
 	subscribeWithFakeFileSystemWatch,
 	type FakeFileSystemWatchOptions,
 } from './project-watcher.test-helpers.ts';
+import { matchUrl } from '../router/server/request-path.test-utils.ts';
 
 /** A module loader member for tests that import no view by its source key. */
 const rejectSourceImport = async (): Promise<never> => {
@@ -220,7 +221,7 @@ describe('ProjectWatcher', () => {
 			const { emit } = await subscribe({ config, refreshRouterRoutesCallback: () => router.reload() });
 			writeFileSync(realFile, '<main>added</main>');
 			await emit('add', realFile);
-			expect(router.matchRequest('http://localhost:3000/guide/added')).not.toBeNull();
+			expect(matchUrl(router, 'http://localhost:3000/guide/added')).not.toBeNull();
 			const graphKey = {
 				integrationName: 'ecopages-html',
 				routeFile: linkFile,
@@ -245,7 +246,7 @@ describe('ProjectWatcher', () => {
 					[],
 				);
 			}
-			expect(router.matchRequest('http://localhost:3000/guide/added')).toBeNull();
+			expect(matchUrl(router, 'http://localhost:3000/guide/added')).toBeNull();
 		});
 
 		/**

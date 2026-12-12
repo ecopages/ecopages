@@ -5,6 +5,7 @@ describe('resolveSitemapLocations', () => {
 	test('keeps eligible pathnames and appends extraUrls', () => {
 		const locations = resolveSitemapLocations({
 			baseUrl: 'https://example.com',
+			basePath: '',
 			eligiblePathnames: ['/', '/blog'],
 			sitemap: { enabled: true, extraUrls: ['/rss.xml'] },
 		});
@@ -15,6 +16,7 @@ describe('resolveSitemapLocations', () => {
 	test('drops exclude matches and always includes extraUrls', () => {
 		const locations = resolveSitemapLocations({
 			baseUrl: 'https://example.com',
+			basePath: '',
 			eligiblePathnames: ['/', '/admin', '/admin/users', '/about'],
 			sitemap: { enabled: true, exclude: ['/admin/**'], extraUrls: ['/admin/manifest.json'] },
 		});
@@ -26,9 +28,25 @@ describe('resolveSitemapLocations', () => {
 		]);
 	});
 
+	test('puts the Base Path in page locations and in relative extraUrls', () => {
+		expect(
+			resolveSitemapLocations({
+				baseUrl: 'https://example.com',
+				basePath: '/sub',
+				eligiblePathnames: ['/', '/blog/'],
+				sitemap: {
+					enabled: true,
+					exclude: ['/blog'],
+					extraUrls: ['/feed.xml', 'https://cdn.example.com/a.xml'],
+				},
+			}),
+		).toEqual(['https://example.com/sub/', 'https://example.com/sub/feed.xml', 'https://cdn.example.com/a.xml']);
+	});
+
 	test('deduplicates overlapping eligible paths and extraUrls', () => {
 		const locations = resolveSitemapLocations({
 			baseUrl: 'https://example.com',
+			basePath: '',
 			eligiblePathnames: ['/feed'],
 			sitemap: { enabled: true, extraUrls: ['/feed', '/rss.xml'] },
 		});

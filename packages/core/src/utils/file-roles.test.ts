@@ -13,6 +13,9 @@ test.each([
 	'./db.server.tsx?v=1',
 	'./x.server/db.server.ts',
 	'/a/b/c/db.server.jsx',
+	'./search.json.file.ts',
+	'./llms.txt.file.js',
+	'./llms.txt.file?raw',
 ])('classifies %s as server-only', (specifier) => {
 	expect(isServerOnlyModuleSpecifier(specifier)).toBe(true);
 });
@@ -30,12 +33,16 @@ test.each([
 	'./x.server/db.ts',
 	'./x.server/',
 	'./db.client?x=y/db.server',
+	'./notes.file.tsx',
+	'./file.ts',
 ])('allows browser module %s', (specifier) => {
 	expect(isServerOnlyModuleSpecifier(specifier)).toBe(false);
 });
 
 test.each([
 	['users.api.ts', 'api'],
+	['llms.txt.file.ts', 'file'],
+	['feed.xml.file.tsx', 'file'],
 	['card.server.tsx', 'server'],
 	['counter.script.js', 'script'],
 	['widget.script.jsx', 'script'],
@@ -50,6 +57,7 @@ test.each([
 	['card.server.kita.tsx', 'server'],
 	['nav.script.lit.tsx', 'script'],
 	['users.api.html', 'api'],
+	['notes.file.kita.tsx', 'file'],
 	['db.server.test.ts', 'server'],
 	['blog/card.server.kita.tsx', 'server'],
 ])('finds the misplaced role segment in %s', (file, role) => {
@@ -60,6 +68,8 @@ test.each([
 	'db.server.ts',
 	'counter.script.tsx',
 	'users.api.js',
+	'llms.txt.file.ts',
+	'file.ts',
 	'server.tsx',
 	'api.ts',
 	'v1.2.html',

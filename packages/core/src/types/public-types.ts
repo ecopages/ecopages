@@ -60,6 +60,7 @@ export type {
 	PageProps,
 	PagePropsFor,
 	PageRobotsMetadata,
+	RegisteredProcessor,
 	RenderContext,
 	RenderOptions,
 	RequestValidationIssue,
@@ -105,6 +106,14 @@ export type {
 	PropsOf,
 	ResultOf,
 } from './eco-api-types.ts';
+
+export type {
+	GeneratedFile,
+	GeneratedFileContent,
+	GeneratedFileContext,
+	GeneratedFileOptions,
+	JsonValue,
+} from './generated-file.ts';
 
 export type {
 	AnyEcoMiddleware,

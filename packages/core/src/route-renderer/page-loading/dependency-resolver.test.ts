@@ -42,6 +42,21 @@ describe('DependencyResolverService', () => {
 		);
 	});
 
+	it('puts the Base Path before each lazy script URL', () => {
+		const assetResolver: AssetResolver = {
+			processDependencies: async () => [],
+			processDependenciesInDeclarationOrder: async () => [],
+		};
+		const service = new DependencyResolverService(
+			createPartialAppConfig(path.resolve('/app'), { srcDir: path.resolve('/app'), basePath: '/sub' }),
+			assetResolver,
+		);
+
+		expect(service.resolveLazyScripts(path.resolve('/app/components/card'), ['./client.ts'])).toBe(
+			'/sub/assets/components/card/client.js',
+		);
+	});
+
 	it('finds a script of its own in a component or a same-Integration child, never in a Foreign Child', () => {
 		const service = new DependencyResolverService(appConfig, {} as AssetResolver);
 		const component = (id: string, integration: string, dependencies: EcoComponentDependencies): EcoComponent => {

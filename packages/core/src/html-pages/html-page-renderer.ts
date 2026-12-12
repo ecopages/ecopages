@@ -20,6 +20,7 @@ import { invariant } from '../utils/invariant.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { listCssReferences } from '../assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
 import { getPrebuiltHtmlPageModuleScriptUrls } from './html-page-module-script-state.ts';
+import { joinBasePath } from '../utils/base-path.ts';
 import { reconcileHtmlPageDocument, type RenderedHtmlPageHead } from './html-page-document.ts';
 import {
 	getBuiltInHtmlShell,
@@ -380,7 +381,7 @@ export class HtmlPageRenderer extends StringMarkupRenderer {
 					? await getPrebuiltHtmlPageModuleScriptUrls(this.appConfig)
 					: await requireBuildRuntime(this.appConfig).htmlPages.moduleScriptUrls();
 				const url = urls.get(asset.key);
-				if (url !== undefined) return url;
+				if (url !== undefined) return joinBasePath(this.appConfig.basePath, url);
 			}
 			invariant(!sealed, `${file}: "${asset.reference}" has no output in the HTML Page module script build.`);
 			requireBuildRuntime(this.appConfig).htmlPages.assertNoStylesheetImport(

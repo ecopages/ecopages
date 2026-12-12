@@ -208,9 +208,11 @@ describe('production server-module graph', () => {
 	 * Builds the server graph of an app whose handler imports `src/views/card.ts`, a view of the fixture's `.ts`
 	 * Integration, and counts the graph builds. With `shared`, the handler and a Page reach it through a barrel.
 	 */
-	async function buildCardGraph(shared: boolean) {
+	async function buildCardGraph(shared: boolean, staleWarning?: string) {
 		vi.stubEnv('NODE_ENV', 'production');
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		if (staleWarning)
+			requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.set('dist/server/app.mjs', staleWarning);
 		mkdirSync(path.join(appDir, 'src/views'), { recursive: true });
 		mkdirSync(path.join(appDir, 'src/components'), { recursive: true });
 		writeFileSync(
@@ -246,8 +248,19 @@ describe('production server-module graph', () => {
 
 		const graphBuilds = build.mock.calls.filter(([options]) => options.serverGraph !== undefined).length;
 		const barrel = readdirSync(manifest.outdir).find((name) => name.startsWith('src-components-barrel-'));
-		return { graphBuilds, manifest, barrel };
+		return {
+			graphBuilds,
+			manifest,
+			barrel,
+			outsideRoot: requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot,
+		};
 	}
+
+	it('drops the outside-root warning an earlier graph build recorded, so a build logs only its own', async () => {
+		const { outsideRoot } = await buildCardGraph(false, 'an earlier build imported a package from outside the app');
+
+		assert.deepEqual([...outsideRoot.values()], []);
+	});
 
 	it('runs exactly one graph build when no route reaches a module of the server entry graph', async () => {
 		const { graphBuilds, manifest } = await buildCardGraph(false);

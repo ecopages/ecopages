@@ -164,6 +164,8 @@ describe('default request origin policy', () => {
 				}),
 				routes,
 				undefined,
+				undefined,
+				['api', 'cart'],
 			);
 
 		expect((await send({ 'sec-fetch-site': 'cross-site' }))?.status).toBe(403);

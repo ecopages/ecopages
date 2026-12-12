@@ -90,7 +90,7 @@ describe('explicit views', () => {
 			staticRoutes: [{ path: '/about', loader: resolveStaticView(appConfig, viewIdentifiedBy(viewFile, false)) }],
 		});
 
-		const response = await matcher.handleMatch(matcher.match('http://localhost:3000/about')!);
+		const response = await matcher.handleMatch(matcher.match(['about'])!);
 
 		expect(await response.text()).toBe('about');
 	});

@@ -35,9 +35,9 @@ There are two different identifiers, and they do different jobs.
 | Key | Built from | Used for |
 | --- | --- | --- |
 | File name | A hash of the encoded bytes (`writeHashedBrowserAsset`) | The output file and its public URL |
-| `cacheKey` | Source basename, source file hash, quality, format, and the `width:label` list | The Processor cache entry holding the finished specification |
+| `cacheKey` | Source basename, source file hash, quality, format, the `width:label` list, and `publicPath` | The Processor cache entry holding the finished specification |
 
-The file name comes from the encoded bytes, not from the cache key. The cache key includes the encoding options so a quality or format change cannot reuse a previous variant. Identical encoded bytes share one file across source images.
+The file name comes from the encoded bytes, not from the cache key. The cache key includes the encoding options so a quality or format change cannot reuse a previous variant, and `publicPath`, which the cached `src` and `srcset` carry, so a `basePath` change cannot reuse URLs under the old prefix. With no options, `publicPath` is `/assets/optimized` under the app's `basePath`. Identical encoded bytes share one file across source images.
 
 The core Processor cache stores each entry as `<digest of key>.json`, so a key containing `:` or `/` (as this one does) is safe on every platform.
 

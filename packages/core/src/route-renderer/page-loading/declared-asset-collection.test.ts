@@ -113,6 +113,7 @@ describe('declareLazyScriptEntries', () => {
 				scriptEntries: [entry],
 				keys: new SourceKeys('/app'),
 				componentDir: 'src/components',
+				componentFile: 'src/components/menu.ts',
 				resolveLazyScripts: () => '',
 				lazyScriptMissingSrcMessage: 'a lazy script needs src',
 			}),
@@ -129,6 +130,7 @@ describe('declareLazyScriptEntries', () => {
 				scriptEntries: [{ src: './menu.script.ts', lazy: { 'on:idle': true } }],
 				keys: new SourceKeys(rootDir),
 				componentDir: 'package:@acme/ui/src',
+				componentFile: 'package:@acme/ui/src/menu.ts',
 				resolveLazyScripts: () => '',
 				lazyScriptMissingSrcMessage: 'a lazy script needs src',
 			})[0]?.entryHash;

@@ -6,7 +6,7 @@ Repo-root utilities for packaging, release, and **debugging consumer apps** agai
 
 Public packages are versioned with Changesets. `pnpm changeset` records a change; [`.changeset/README.md`](../.changeset/README.md) is the pipeline contract. `build-npm-packages.ts` compiles public packages into `dist` at publish time and rewrites `workspace:*` to the package version.
 
-Official templates ship agent skill packs under `.agents/skills`. After changing `apps/docs/src/public/skill` or `scripts/agent-skills`, run `pnpm sync:template-skills`. `pnpm check:templates` fails if those copies drift.
+Official templates ship agent skill packs under `.agents/skills`. After changing `apps/docs/src/agent-skills/building-with-ecopages` or `scripts/agent-skills`, run `pnpm sync:template-skills`. `pnpm check:templates` fails if those copies drift.
 
 `check-ignored-files.ts` (`pnpm check:ignored`) lists tracked files that an ignore rule matches, with the rule, since those are missing from the tarballs. `build-npm-packages.ts` also fails when a packed file imports a file the tarball does not contain. `pnpm smoke:templates` builds every template under `templates/` from the workspace with its own `build` script. These three run on every pull request.
 

@@ -15,6 +15,7 @@ import { createOutdatedGraphResponse, createOutdatedModuleResponse } from './dev
 import { DevTransformInstallStamp } from './dev-transform-install-stamp.ts';
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { RESOLVED_ASSETS_DIR } from '../../constants.ts';
+import { joinBasePath } from '../../utils/base-path.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import {
 	createDevRecoveryScript,
@@ -488,6 +489,17 @@ export class DevTransformServer {
 	}
 
 	/**
+	 * Whether `pathname` asks for an asset: a dev module or vendor at the origin root, or a built asset under the
+	 * Base Path.
+	 */
+	private isAssetRequestPath(pathname: string): boolean {
+		return (
+			pathname.startsWith(`/${RESOLVED_ASSETS_DIR}/`) ||
+			pathname.startsWith(joinBasePath(this.appConfig.basePath, `/${RESOLVED_ASSETS_DIR}/`))
+		);
+	}
+
+	/**
 	 * @remarks
 	 * An asset request first checks whether packages were installed since the last one; see {@link invalidateOnInstall}.
 	 */
@@ -499,7 +511,7 @@ export class DevTransformServer {
 		if (url.pathname === DEV_BUILD_VERSION_URL) {
 			return this.createNoStoreResponse(this.vendorRegistry.graphVersion, 'text/plain');
 		}
-		if (url.pathname.startsWith(`/${RESOLVED_ASSETS_DIR}/`)) this.invalidateOnInstall();
+		if (this.isAssetRequestPath(url.pathname)) this.invalidateOnInstall();
 
 		const requestedVersion = url.searchParams.get(GRAPH_VERSION_PARAM);
 		if (this.vendorRegistry.isVendorRequestPath(url.pathname)) {

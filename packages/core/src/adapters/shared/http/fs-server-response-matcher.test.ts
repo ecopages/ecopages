@@ -220,7 +220,7 @@ describe('FileSystemResponseMatcher', () => {
 		});
 
 		it('should return custom 404 page for unmatched request URL', async () => {
-			const requestUrl = APP_TEST_ROUTES.nonExistentFile;
+			const requestUrl = `/${APP_TEST_ROUTES.nonExistentFile}`;
 			const response = await matcherWithoutCache.handleNoMatch(requestUrl);
 			const body = await response.text();
 			expect(body).toContain('<h1>404 - Page Not Found</h1>');

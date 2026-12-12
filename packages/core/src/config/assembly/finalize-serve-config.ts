@@ -7,6 +7,7 @@ import { HTML_PAGES_INTEGRATION_NAME } from '../../html-pages/html-page-module.t
 import { IntegrationPlugin, type AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { invariant } from '../../utils/invariant.ts';
+import { normalizeBasePath, setProcessBasePath, setProcessBaseUrl } from '../../utils/base-path.ts';
 import { FILE_ROLE_SUFFIXES, matchRoleSuffix } from '../../utils/file-roles.ts';
 import {
 	DEFAULT_ECOPAGES_DIST_DIR,
@@ -25,6 +26,7 @@ import { DEFAULT_PAGES_DIR } from '../../router/server/pages-dir.ts';
 import { serverGraphBundleDir, type ServerGraph } from '../../deployment/server-graph.ts';
 import { SERVE_CONFIG_FILENAME, type ServeConfig } from '../../deployment/serve-config.ts';
 import type { GlobalScriptResolution } from './app-runtime.ts';
+import { resolveSitemapFile, sitemapSitePath } from '../../utils/sitemap-file.ts';
 
 const finalizedPluginInstances = new WeakSet<object>();
 
@@ -101,10 +103,35 @@ function resolveDirectories(userConfig: EcoPagesUserConfig) {
  * wherever it is deployed, so there the variable wins over the value the build recorded: one build can serve several
  * origins. What the build already wrote, pre-rendered pages, `sitemap.xml` and robots, keeps the recorded value.
  */
-function resolveBaseUrl(baseUrl: string | undefined, startsFromServerGraph: boolean): string {
+function resolveBaseUrl(
+	baseUrl: string | undefined,
+	startsFromServerGraph: boolean,
+): Pick<EcoPagesAppConfig, 'baseUrl' | 'baseUrlFromDefault'> {
 	const fromEnv = getEcopagesEnv('ECOPAGES_BASE_URL');
 	const resolved = startsFromServerGraph ? fromEnv || baseUrl : baseUrl || fromEnv;
-	return resolved || `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`;
+	return resolved
+		? { baseUrl: assertOriginBaseUrl(resolved), baseUrlFromDefault: false }
+		: { baseUrl: `http://${DEFAULT_ECOPAGES_HOSTNAME}:${DEFAULT_ECOPAGES_PORT}`, baseUrlFromDefault: true };
+}
+
+/**
+ * @remarks
+ * Checks the effective value, after `ECOPAGES_BASE_URL`, so the variable cannot carry a path either. A path belongs in
+ * `basePath`, which the build records and no variable overrides.
+ *
+ * @throws When `baseUrl` is not an `http(s)` origin: it has credentials, a path other than `/`, a query or a hash.
+ */
+function assertOriginBaseUrl(baseUrl: string): string {
+	const url = URL.parse(baseUrl);
+	if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+		throw new Error(`baseUrl must be an http(s) origin, received ${JSON.stringify(baseUrl)}.`);
+	}
+	if (url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+		const suggestion =
+			url.pathname === '/' ? '' : `; put ${JSON.stringify(url.pathname.replace(/\/$/u, ''))} in basePath`;
+		throw new Error(`baseUrl must be an origin, received ${JSON.stringify(baseUrl)}${suggestion}.`);
+	}
+	return baseUrl;
 }
 
 function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConfig['sitemap'] {
@@ -115,6 +142,11 @@ function resolveSitemap(sitemap: EcoPagesUserConfig['sitemap']): EcoPagesAppConf
 		extraUrls: sitemap?.extraUrls ?? [],
 		exclude: sitemap?.exclude ?? [],
 	};
+}
+
+/** The Site Path of the file {@link resolveSitemap}'s config writes, or `null` when it is off. */
+function resolveSitemapPath(sitemap: EcoPagesAppConfig['sitemap']): string | null {
+	return sitemap.enabled ? sitemapSitePath(resolveSitemapFile(sitemap)) : null;
 }
 
 function findDuplicate(values: string[]): string | undefined {
@@ -278,6 +310,17 @@ function resolveStandalone(
 	return { include: [...include] };
 }
 
+/** @throws When `output` is neither `'auto'` nor `'static'`. */
+function resolveBuildOutput(
+	output: NonNullable<EcoPagesUserConfig['build']>['output'],
+): EcoPagesAppConfig['build']['output'] {
+	if (output === undefined) return 'auto';
+	if (output !== 'auto' && output !== 'static') {
+		throw new Error(`build.output must be 'auto' or 'static', got ${JSON.stringify(output)}.`);
+	}
+	return output;
+}
+
 /** The options of {@link resolveServeConfig}. */
 type ResolveServeConfigOptions = FinalizeEcoPagesConfigOptions & {
 	/**
@@ -332,12 +375,15 @@ export function resolveServeConfig(
 	const { rootDir, directories, configFilePath } = resolveAppLayout(userConfig, options);
 	assertRequestOptions(userConfig);
 	const integrations = userConfig.integrations ?? [];
+	const sitemap = resolveSitemap(userConfig.sitemap);
 	const partialConfig: Omit<EcoPagesAppConfig, 'absolutePaths'> = {
-		baseUrl: resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
+		...resolveBaseUrl(userConfig.baseUrl, serverGraph !== undefined),
+		basePath: normalizeBasePath(userConfig.basePath ?? ''),
 		rootDir,
 		...directories,
 		robotsTxt: userConfig.robotsTxt ?? { preferences: { '*': [] } },
-		sitemap: resolveSitemap(userConfig.sitemap),
+		sitemap,
+		sitemapPath: resolveSitemapPath(sitemap),
 		defaultMetadata: {
 			title: 'Ecopages',
 			description: 'This is a static site generated with Ecopages',
@@ -357,7 +403,10 @@ export function resolveServeConfig(
 		maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
 		cache: userConfig.cache,
 		devToolbar: userConfig.devToolbar,
-		build: { standalone: resolveStandalone(userConfig.build?.standalone) },
+		build: {
+			standalone: resolveStandalone(userConfig.build?.standalone),
+			output: resolveBuildOutput(userConfig.build?.output),
+		},
 	};
 	return {
 		...partialConfig,
@@ -413,7 +462,7 @@ class ServeOnlyIntegration extends IntegrationPlugin<unknown> {}
  * @remarks
  * It reads no config module and creates no build adapter, Processor or loader, so build code that needs a build runtime
  * fails (`requireBuildRuntime`). Each Integration is its serve half alone, and the stylesheet kinds are the ones the
- * build recorded (`recordedStylesheetKinds`). The app root resolves from the graph's
+ * build recorded (`recordedStylesheetKinds`), and so is the sitemap's Site Path (`sitemapPath`). The app root resolves from the graph's
  * folder, so the app is laid out from the bundle wherever it runs, and `ECOPAGES_BASE_URL` overrides the recorded
  * `baseUrl`.
  *
@@ -424,7 +473,7 @@ export function finalizeServeConfig(
 	options: { serverGraph: ServerGraph; globalScriptResolution?: GlobalScriptResolution },
 ): EcoPagesAppConfig {
 	const { serverGraph } = options;
-	const { rootFromGraph, integrations: descriptors, stylesheets, ...fields } = serveConfig.data;
+	const { rootFromGraph, integrations: descriptors, stylesheets, sitemapPath, ...fields } = serveConfig.data;
 	const config = resolveServeConfig(
 		{
 			...fields,
@@ -436,6 +485,9 @@ export function finalizeServeConfig(
 		{ serverGraph, configFilePath: path.join(serverGraph.dir, SERVE_CONFIG_FILENAME) },
 	);
 	config.recordedStylesheetKinds = stylesheets;
+	config.sitemapPath = sitemapPath;
+	setProcessBasePath(config.basePath);
+	setProcessBaseUrl(config.baseUrl);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 	return config;
 }

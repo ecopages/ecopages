@@ -12,7 +12,7 @@ import {
 	type EcoPendingNavigationIntent,
 } from '@ecopages/core/client';
 import { getNavigableHrefFromClick, getNavigableHrefFromSubmit } from '@ecopages/core/client';
-import { decideQueuedNavigationReplay } from '@ecopages/core/client';
+import { decideQueuedNavigationReplay, isWithinBasePath } from '@ecopages/core/client';
 import { clearActiveRouter, getActiveRouter, setActiveRouter } from './active-router.ts';
 import { DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC, DEFAULT_OPTIONS, type EcoRouterOptions } from './types.ts';
 import { PrefetchManager } from './services/prefetch-manager.ts';
@@ -188,7 +188,7 @@ export class EcoRouter {
 
 	/**
 	 * Programmatic navigation.
-	 * Falls back to full page reload for cross-origin URLs.
+	 * Falls back to full page reload for cross-origin URLs and for URLs outside the app's `basePath`.
 	 * @param href - The URL to navigate to
 	 * @param options - Navigation options
 	 * @param options.replace - If true, replaces the current history entry instead of pushing
@@ -201,7 +201,7 @@ export class EcoRouter {
 			return;
 		}
 
-		if (isStaticAssetHref(href)) {
+		if (!isWithinBasePath(url.pathname) || isStaticAssetHref(href)) {
 			this.options.reloadDocument(url.href);
 			return;
 		}

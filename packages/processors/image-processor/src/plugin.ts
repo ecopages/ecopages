@@ -84,6 +84,13 @@ type ImageSize = {
 export interface ImageProcessorConfig {
 	sourceDir: string;
 	outputDir: string;
+	/**
+	 * The URL path the optimized images are served at.
+	 *
+	 * @remarks
+	 * Used as written, so a site under a Base Path includes it. A plugin created with no options serves at
+	 * `/assets/optimized` under the app's `basePath`.
+	 */
 	publicPath: string;
 	/**
 	 * @default []
@@ -192,7 +199,7 @@ export class ImageProcessorPlugin extends Processor<ImageProcessorConfig> {
 		const defaultConfig = {
 			sourceDir: `${this.context.srcDir}/public/assets/images`,
 			outputDir: `${this.context.distDir}/assets/optimized`,
-			publicPath: '/assets/optimized',
+			publicPath: `${this.context.config.basePath}/assets/optimized`,
 			sizes: [],
 			quality: 80,
 			format: 'webp' as const,

@@ -1,27 +1,45 @@
 import { eco } from '@ecopages/core';
-import { Head } from '@/includes/head';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { DocsHtml, docsColorSchemeBootScript } from '@ecopages/docs-kit/layouts';
+import { docs } from '@/docs.config';
 
-const themeScript = `(function(){const s=localStorage.getItem('theme');const p=s==='light'||s==='dark'||s==='system'?s:'system';const t=p==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.setAttribute('data-theme',t);document.documentElement.classList.toggle('dark',t==='dark');document.documentElement.classList.toggle('light',t!=='dark');})();`;
+/**
+ * The Umami analytics tag of ecopages.app.
+ *
+ * @remarks
+ * A plain external script in the head, outside the Html's `dependencies`, so the build neither bundles nor rewrites
+ * it. The browser router keeps a head script whose `src` is already in the document, so it loads once per visit.
+ * `data-domains` limits counting to the production domain, so local runs and preview deployments send nothing.
+ */
+const ANALYTICS = (
+	<script
+		defer
+		src="https://analytics.andeeplus.com/script.js"
+		data-website-id="3ba45ea2-4821-4572-a091-93bc0db091c3"
+		data-domains="ecopages.app"
+	></script>
+);
 
-const HtmlTemplate = eco.html<JsxRenderable>({
+export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['../styles/tailwind.css'],
 		scripts: [
-			{
-				content: themeScript,
-			},
+			{ content: docsColorSchemeBootScript(docs) },
+			{ src: '@ecopages/docs-kit/elements', ssr: true },
+			{ src: '@ecopages/radiant-ui/chip', ssr: true },
+			'@ecopages/docs-kit/client',
 		],
 	},
-
-	render: ({ children, metadata, headContent, language = 'en' }) => {
-		return (
-			<html lang={language}>
-				<Head metadata={metadata}>{headContent}</Head>
-				{children as 'safe'}
-			</html>
-		);
-	},
+	render: (props) => (
+		<DocsHtml
+			docs={docs}
+			{...props}
+			headContent={
+				<>
+					{ANALYTICS}
+					{props.headContent}
+				</>
+			}
+		/>
+	),
 });
-
-export default HtmlTemplate;

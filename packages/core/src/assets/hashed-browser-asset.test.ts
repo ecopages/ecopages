@@ -72,10 +72,14 @@ test('reloads the output index in a fresh server module before applying immutabl
 
 	vi.resetModules();
 	const { serveDistFile } = await import('../adapters/shared/http/dist-file-handler.ts');
-	const response = await serveDistFile(new Request(`http://localhost/${path.basename(filepath)}`), {
-		distDir: directory,
-		watchMode: false,
-	});
+	const response = await serveDistFile(
+		new Request(`http://localhost/${path.basename(filepath)}`),
+		`/${path.basename(filepath)}`,
+		{
+			distDir: directory,
+			watchMode: false,
+		},
+	);
 
 	expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
 });

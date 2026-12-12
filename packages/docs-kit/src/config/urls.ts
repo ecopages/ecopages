@@ -1,0 +1,104 @@
+import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
+
+/** The default `root` of `defineDocs()`, the Site Path every docs page and Markdown twin is served under. */
+export const DEFAULT_DOCS_ROOT = '/docs';
+
+/** Site Path prefix of the agent skills a site publishes, the Well-Known URI of Agent Skills Discovery. */
+export const AGENT_SKILLS_ROOT = '/.well-known/agent-skills';
+/** The Site Path of the docs collection's search index, which `searchIndexFile()` writes. */
+export const SEARCH_INDEX_PATH = '/search-index.json';
+
+/** The file name of a section's landing page, `content/docs/<section>/index.mdx`. */
+const LANDING_SEGMENT = 'index';
+
+/** Whether an entry is its section's landing page, `content/docs/<section>/index.mdx`. */
+export function isDocsLanding(entry: { segments: readonly string[] }): boolean {
+	return entry.segments.length === 2 && entry.segments[1] === LANDING_SEGMENT;
+}
+
+/**
+ * The path of an entry under the docs root: its slug, or the section alone for a section's landing page, so with the
+ * default root `guides/index` is served at `/docs/guides` and its Markdown twin at `/docs/guides.md`.
+ */
+export function docsEntryPath(slug: string): string {
+	const segments = slug.split('/');
+	return isDocsLanding({ segments }) ? segments[0]! : slug;
+}
+
+/**
+ * The Site Path of `path` under the docs `root`: `/docs/guides/intro` under `/docs`, `/guides/intro` under `/`.
+ *
+ * @remarks
+ * `path` is relative, without a leading slash, such as an entry path or a route pattern like `[...slug].md`.
+ */
+export function underDocsRoot(root: string, path: string): string {
+	return root === '/' ? `/${path}` : `${root}/${path}`;
+}
+
+/** The entry fields a URL depends on. */
+export type DocsUrlEntry = {
+	slug: string;
+	llms?: boolean;
+};
+
+/**
+ * Every URL the kit emits, built in one place.
+ *
+ * @remarks
+ * `page`, `markdownTwin` and `llmsTxt` return Site Paths (`/docs/guides/intro` under the default root), the paths a route, a sitemap entry
+ * and a nav lookup compare, which do not depend on where the site is served. A link turns one into the URL the
+ * browser requests with `href()`, which adds the app's `basePath`, and an absolute URL with `absolute()`, which adds
+ * the app's `baseUrl` and the `basePath`. Both read them when they are called, so call them while a Page renders or
+ * a Generated File's `content` runs, not at the top level of a module.
+ */
+export type DocsUrls = {
+	/**
+	 * The Site Path of a docs page, `<root>/<section>/<slug>`, or `<root>/<section>` for a section's landing page:
+	 * `/docs/guides/intro` under the default root, `/guides/intro` under `/`.
+	 */
+	page(entry: Pick<DocsUrlEntry, 'slug'>): string;
+	/**
+	 * The Site Path of a page's Markdown twin, `<root>/<section>/<slug>.md` or `<root>/<section>.md` for a section's
+	 * landing page, or `null` when it has none: the `markdownTwin` feature is off, or the entry sets `llms: false`.
+	 */
+	markdownTwin(entry: DocsUrlEntry): string | null;
+	/** The Site Path of the `llms.txt` index. */
+	llmsTxt(): string;
+	/** The Site Path of the not-found page's Markdown twin, `/404.md`. */
+	notFoundTwin(): string;
+	/** The Site Path of the agent skills discovery index, `/.well-known/agent-skills/index.json`. */
+	agentSkillsIndex(): string;
+	/**
+	 * The URL the browser loads the search index from, which `searchIndexFile()` writes and `DocsSearch` fetches: the
+	 * index's Site Path, `/search-index.json`, under the app's `basePath`.
+	 */
+	searchIndex(): string;
+	/**
+	 * The `href` a link writes: a Site Path under the app's `basePath`, or an absolute `http(s)` URL unchanged.
+	 *
+	 * @throws {TypeError} When `target` is neither: a relative path or a protocol-relative `//host` URL.
+	 */
+	href(target: string): string;
+	/**
+	 * The absolute URL of a Site Path: the app's `baseUrl`, its `basePath`, then `path`. An absolute `http(s)` URL is
+	 * returned unchanged.
+	 *
+	 * @throws {TypeError} When `path` is neither a Site Path nor an absolute `http(s)` URL.
+	 */
+	absolute(path: string): string;
+};
+
+/** Builds the docs URLs of a site whose docs live under `root`, a normalized Site Path, with Markdown twins on or off. */
+export function createDocsUrls(root: string, markdownTwin: boolean): DocsUrls {
+	return {
+		page: ({ slug }) => underDocsRoot(root, docsEntryPath(slug)),
+		markdownTwin: ({ slug, llms }) =>
+			markdownTwin && llms !== false ? underDocsRoot(root, `${docsEntryPath(slug)}.md`) : null,
+		llmsTxt: () => '/llms.txt',
+		notFoundTwin: () => '/404.md',
+		agentSkillsIndex: () => `${AGENT_SKILLS_ROOT}/index.json`,
+		searchIndex: () => withBasePath(SEARCH_INDEX_PATH),
+		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),
+		absolute: (path) => (/^https?:\/\//u.test(path) ? path : toAbsoluteUrl(path)),
+	};
+}

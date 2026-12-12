@@ -45,6 +45,7 @@ export default defineConfig({
 						'packages/integrations/**/*.test.ts',
 						'packages/integrations/**/*.test.tsx',
 						'packages/file-system/**/*.test.ts',
+						'packages/docs-kit/**/*.test.ts',
 						'packages/react-router/**/*.test.ts',
 						'packages/react-router/**/*.test.tsx',
 						'packages/dev-toolbar/**/*.test.ts',

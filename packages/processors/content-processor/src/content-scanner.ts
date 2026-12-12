@@ -3,7 +3,7 @@ import { validateStandardSchema, type StandardSchema } from '@ecopages/core';
 import { parse as parseYaml } from 'yaml';
 import { fileSystem } from '@ecopages/file-system';
 import { compareEntriesBySlug, type EntryComparator } from './sort.ts';
-import type { ContentEntry } from './types.ts';
+import type { ContentEntry, ContentEntrySource } from './types.ts';
 
 /** A YAML frontmatter block at the start of a file, between `---` lines. */
 const FRONTMATTER_PATTERN = /^---(?:\r?\n|\r)(?:([\s\S]*?)(?:\r?\n|\r))?---(?:\r?\n|\r|$)/u;
@@ -132,12 +132,17 @@ export class ContentScanner<T extends Record<string, unknown> = Record<string, u
 	}
 
 	async getRawContent(slug: string): Promise<string> {
+		return (await this.getEntrySource(slug)).source;
+	}
+
+	/** One entry's file and its source as the file is now, frontmatter included. */
+	async getEntrySource(slug: string): Promise<ContentEntrySource> {
 		const cache = await this.getCache();
 		const filePath = cache.filePathsBySlug.get(slug);
 		if (!filePath) {
 			throw new Error(`Unknown content entry: ${slug}`);
 		}
-		return fileSystem.readFile(filePath);
+		return { filePath, source: await fileSystem.readFile(filePath) };
 	}
 
 	async getEntrySources(): Promise<Array<{ entry: ContentEntry<T>; filePath: string }>> {

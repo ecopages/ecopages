@@ -9,6 +9,8 @@ import { createPartialAppRuntime } from '../../../../__fixtures__/runtime/source
 function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAppConfig {
 	return {
 		baseUrl: 'http://localhost:3000',
+		baseUrlFromDefault: false,
+		basePath: '',
 		maxRequestBodySize: 1024,
 		rootDir: '/test/project',
 		appRuntime: createPartialAppRuntime('/test/project'),
@@ -21,8 +23,9 @@ function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAp
 		templatesExt: [],
 		robotsTxt: { preferences: { '*': [] } },
 		sitemap: { enabled: false, fileName: 'sitemap.xml', extraUrls: [], exclude: [] },
+		sitemapPath: null,
 		additionalWatchPaths: [],
-		build: { standalone: false },
+		build: { standalone: false, output: 'auto' },
 		defaultMetadata: { title: 'Test', description: 'Test' },
 		integrations: [],
 		absolutePaths: {

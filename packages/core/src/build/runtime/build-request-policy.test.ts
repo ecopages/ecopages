@@ -35,6 +35,7 @@ function createAppConfig(): EcoPagesAppConfig {
 			projectDir: '/app',
 		},
 		integrations: [],
+		basePath: '',
 	} as unknown as EcoPagesAppConfig;
 }
 
@@ -135,10 +136,11 @@ test('createServerBuildRequest keeps import.meta at the source for the directory
 
 test('a server request reports packages outside the app root only when asked to', () => {
 	const appConfig = createAppConfig();
-	const request = (extra: { reportPackagesOutsideRoot?: boolean }) =>
+	const report = () => {};
+	const request = (extra: { reportPackagesOutsideRoot?: typeof report }) =>
 		createServerBuildRequest(appConfig, { ...extra, entrypoints: ['/app/app.ts'], outdir: '/out' });
 
-	assert.equal(request({ reportPackagesOutsideRoot: true }).reportPackagesOutsideRoot, true);
+	assert.equal(request({ reportPackagesOutsideRoot: report }).reportPackagesOutsideRoot, report);
 	assert.equal(request({}).reportPackagesOutsideRoot, undefined);
 });
 
@@ -232,6 +234,7 @@ function createOrderedAppConfig(): EcoPagesAppConfig {
 		},
 		absolutePaths: { projectDir: '/app' },
 		integrations: [{ name: 'react', extensions: ['.tsx'], jsxImportSource: 'react' }],
+		basePath: '',
 	} as unknown as EcoPagesAppConfig;
 }
 

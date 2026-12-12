@@ -1,0 +1,45 @@
+/**
+ * The link `rehypeHeadingAnchors` appends to a section heading. It carries `data-copy-button`, so `copy-button.css`
+ * draws its icons and its copied and error states.
+ *
+ * Hidden until the heading is hovered or the link has keyboard focus, and kept up while a copy result shows. On a
+ * device without hover it stays visible in a muted colour, as the code copy button does, since there is no hover to
+ * reveal it.
+ */
+.docs-heading-anchor {
+	position: relative;
+	margin-inline-start: 0.375rem;
+	border-radius: 0.375rem;
+	vertical-align: middle;
+	color: color-mix(in oklab, var(--color-on-background) 45%, transparent);
+	text-decoration: none;
+	opacity: 0;
+	transition:
+		opacity var(--duration-fast) ease,
+		color var(--duration-fast) ease;
+
+	&:hover {
+		color: var(--color-on-background);
+	}
+
+	&:focus-visible,
+	&[data-copy-state] {
+		opacity: 1;
+	}
+
+	:is(h2, h3, h4, h5, h6):hover > & {
+		opacity: 1;
+	}
+
+	@media (hover: none) {
+		opacity: 1;
+	}
+}
+
+/**
+ * Keeps a heading reached by its link clear of the sticky site header. `:where` leaves the site's own heading styles
+ * in charge when they set a margin; 7.5rem matches the table of contents' default scroll offset.
+ */
+:where(h2, h3, h4, h5, h6):where(:has(> .docs-heading-anchor)) {
+	scroll-margin-top: 7.5rem;
+}

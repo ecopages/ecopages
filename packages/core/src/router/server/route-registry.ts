@@ -14,18 +14,24 @@ import {
 	describeRoleForms,
 	ENDPOINT_FILE_EXTENSIONS,
 	findMisplacedRole,
+	GENERATED_FILE_SCRIPT_EXTENSIONS,
+	GENERATED_FILE_SUFFIXES,
 	matchRoleSuffix,
 	isPrivatePath,
 } from '../../utils/file-roles.ts';
+import { findContentType } from '../../utils/server-utils.module.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
+import { createRequestPath, type RequestPath } from './request-path.ts';
+import { joinBasePath } from '../../utils/base-path.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
+	areFileSegments,
 	buildSegmentPath,
 	compileSegmentPattern,
 	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
-	parseSegmentPath,
+	readLiteralRouteExtension,
 	segmentPathLooseness,
 	segmentPathPatternKey,
 	type ParsedSegmentPath,
@@ -34,10 +40,11 @@ import {
 
 export type RouteKind = 'exact' | 'catch-all' | 'dynamic';
 /**
- * What a Template Route file declares: a Page rendered to HTML, or an endpoint file whose method
- * handler exports answer its requests. Only `page` routes take part in static generation.
+ * What a Template Route file declares: a Page rendered to HTML, an endpoint file whose method handler exports
+ * answer its requests, or a Generated File whose `content` the build writes as a file. Only `page` routes take part
+ * in static generation.
  */
-export type RouteRole = 'page' | 'endpoint';
+export type RouteRole = 'page' | 'endpoint' | 'file';
 export type RouteParams = PageParams;
 export type RouteQuery = PageQuery;
 
@@ -159,6 +166,15 @@ function realPathOf(filePath: string): string {
  * into them or checks where one leads: a private folder holds no route, wherever it links.
  */
 const PRIVATE_PATH_GLOBS = ['**/_*', '**/_*/**'];
+
+/**
+ * The one dot folder of the pages directory the route scan enters, so Endpoints and Generated Files can answer
+ * Well-Known URIs (RFC 8615), such as `/.well-known/agent-skills/index.json`.
+ *
+ * @remarks
+ * Any other dot folder, and a Page anywhere under this one, is not a route: the scan skips dot files as `fs.glob` does.
+ */
+const WELL_KNOWN_DIR = '.well-known';
 
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
@@ -321,10 +337,10 @@ export class RouteRegistry {
 		return segment.includes('.') && hasKnownStaticExtension(segment);
 	}
 
-	matchRequest(requestUrl: string, parsedPathSegments?: ParsedSegmentPath): RouteMatch | null {
-		const url = new URL(requestUrl);
-		const requestedPathname = normalizePathname(url.pathname);
-		const pathSegments = parsedPathSegments ?? parseSegmentPath(requestedPathname);
+	/** Matches a Site Path, with the query of its request, against the Filesystem Routes. */
+	matchPath(path: RequestPath, searchParams: URLSearchParams): RouteMatch | null {
+		const requestedPathname = normalizePathname(path.pathname);
+		const pathSegments = path.segments;
 		const finalSegment = pathSegments.at(-1) ?? '';
 		const fileMatch = finalSegment.includes('.') ? findRouteMatch(this.fileRouteMatchers, pathSegments) : null;
 		const match =
@@ -335,7 +351,7 @@ export class RouteRegistry {
 				requestedPathname,
 				templateRoute: match.route,
 				params: match.params,
-				query: this.getSearchParams(url),
+				query: parseSearchParams(searchParams),
 			}
 		);
 	}
@@ -366,6 +382,21 @@ export class RouteRegistry {
 		return lengthDifference !== 0 ? lengthDifference : left.pathname.localeCompare(right.pathname);
 	}
 
+	/**
+	 * The pathnames a dynamic or catch-all Page's `paths` lists, each with its Params.
+	 *
+	 * @remarks
+	 * A request goes to the route that ranks first for its path, so a path another route ranks above this one for,
+	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's. For a static Page, rendering it
+	 * too would write a second file to the other route's output; for a Dynamic Page (`cache: 'dynamic'`), whose listed
+	 * paths only plan Page Browser Graphs, no request for it would ever reach this Page. A Generated File's paths are
+	 * checked the same way. A `.` or `..` segment, or one that holds a slash or a backslash (`%2F`, `%5C`, or `\` as
+	 * written), is rejected rather than resolved: the request URL or the output file would resolve it to another path
+	 * than the one the ownership check matched.
+	 *
+	 * @throws When `paths` lists a pathname another route serves, naming both route files, or one with a segment that
+	 * is not a plain name (see `areFileSegments()`).
+	 */
 	private async expandStaticPaths(
 		route: TemplateRoute,
 		listParams: NonNullable<RouteRegistryPageModule['paths']>,
@@ -375,11 +406,20 @@ export class RouteRegistry {
 			appConfig: this.appConfig,
 			runtimeOrigin,
 		});
-		return result.map(({ params }) => ({
-			pathname: buildSegmentPath(route.pathname, params, 'filesystem'),
-			templateRoute: route,
-			params,
-		}));
+		return result.map(({ params }) => {
+			const pathname = buildSegmentPath(route.pathname, params, 'filesystem');
+			const requestPath = createRequestPath(pathname);
+			invariant(
+				areFileSegments(requestPath.segments),
+				`${route.filePath}: "paths" lists "${pathname}", which has a "." or ".." segment or a segment with a slash or a backslash. List each segment as a plain name.`,
+			);
+			const owner = this.matchPath(requestPath, new URLSearchParams())?.templateRoute;
+			invariant(
+				!owner || owner.filePath === route.filePath,
+				`${route.filePath}: "paths" lists "${pathname}", which ${owner?.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+			);
+			return { pathname, templateRoute: route, params };
+		});
 	}
 
 	private async listPathExpansions(
@@ -446,13 +486,13 @@ export class RouteRegistry {
 			...this.pageRoutes
 				.filter((route) => route.kind === 'exact')
 				.map((route) => ({
-					requestUrl: `${input.runtimeOrigin}${route.pathname}`,
+					requestUrl: `${input.runtimeOrigin}${joinBasePath(this.appConfig.basePath, route.pathname)}`,
 					pathname: route.pathname,
 					templateRoute: route,
 					params: {},
 				})),
 			...staticPathExpansions.map((route) => ({
-				requestUrl: `${input.runtimeOrigin}${route.pathname}`,
+				requestUrl: `${input.runtimeOrigin}${joinBasePath(this.appConfig.basePath, route.pathname)}`,
 				pathname: route.pathname,
 				templateRoute: route.templateRoute,
 				params: route.params,
@@ -461,13 +501,15 @@ export class RouteRegistry {
 	}
 
 	/**
-	 * Classifies `file`, relative to the pages directory, as a Page or an endpoint file, or `undefined` when it is no route.
+	 * Classifies `file`, relative to the pages directory, as a Page, an endpoint file or a Generated File, or
+	 * `undefined` when it is no route.
 	 *
 	 * @remarks
 	 * Private files and `.server.*` and `.script.*` modules are not routes. Any other file with a role
-	 * segment out of place fails the build, naming the file and the expected form.
+	 * segment out of place fails the build, naming the file and the expected form. `roleSuffix` is the whole marker
+	 * the route path drops.
 	 */
-	private classifyRouteFile(file: string): { role: RouteRole; endpointExtension?: string } | undefined {
+	private classifyRouteFile(file: string): { role: RouteRole; roleSuffix?: string } | undefined {
 		const match = matchRoleSuffix(file);
 		if (isPrivatePath(file) || match?.role === 'server' || match?.role === 'script') {
 			return undefined;
@@ -478,7 +520,37 @@ export class RouteRegistry {
 			misplacedRole === undefined,
 			`${path.join(this.pagesDir, file)}: the "${misplacedRole}" role segment must come directly before a script extension, as in ${describeRoleForms()}. Rename the file, or prefix it with "_" to keep it out of routing.`,
 		);
-		return match ? { role: 'endpoint', endpointExtension: match.suffix } : { role: 'page' };
+		if (!match) return { role: 'page' };
+		if (match.role === 'api') return { role: 'endpoint', roleSuffix: match.suffix };
+		this.assertGeneratedFileName(file, match.suffix);
+		return { role: 'file', roleSuffix: match.suffix };
+	}
+
+	/**
+	 * Fails a Generated File whose name the build cannot write: a `.file.tsx` or `.file.jsx` module, or a name with no
+	 * literal file extension of a known content type before `.file.<ts|js>`.
+	 *
+	 * @remarks
+	 * The extension is read before the route path drops a trailing `index`, so `docs/index.file.ts` fails instead of
+	 * becoming `/docs`. A static host serves the written file by its extension alone, so an extension with no content
+	 * type fails here instead of being served as `text/plain`.
+	 */
+	private assertGeneratedFileName(file: string, roleSuffix: string): void {
+		const filePath = path.join(this.pagesDir, file);
+		invariant(
+			GENERATED_FILE_SCRIPT_EXTENSIONS.some((extension) => roleSuffix.endsWith(extension)),
+			`${filePath}: a Generated File is a .file.ts or .file.js module; "${roleSuffix}" is reserved. Rename it to end in .file.ts or .file.js.`,
+		);
+		const pattern = compileSegmentPattern(normalizePathname(`/${file.slice(0, -roleSuffix.length)}`), 'filesystem');
+		const extension = readLiteralRouteExtension(pattern);
+		invariant(
+			extension !== undefined,
+			`${filePath}: a Generated File names the extension of the file it writes before "${roleSuffix}", as in llms.txt${roleSuffix} or [slug].md${roleSuffix}.`,
+		);
+		invariant(
+			findContentType(`x.${extension}`) !== undefined,
+			`${filePath}: ".${extension}" has no known content type, so a static host could not serve the file it writes. Use an extension such as .txt, .md, .json or .xml.`,
+		);
 	}
 
 	private async scanTemplateRoutes(): Promise<TemplateRoute[]> {
@@ -489,7 +561,14 @@ export class RouteRegistry {
 		const realPagesDir = realPathOf(this.pagesDir);
 		const linkedFolders = new Map<string, string>();
 		const scannedFiles = await fileSystem.glob(
-			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS].map((ext) => `**/*${ext}`),
+			[
+				...[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map(
+					(ext) => `**/*${ext}`,
+				),
+				...[...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map(
+					(ext) => `${WELL_KNOWN_DIR}/**/*${ext}`,
+				),
+			],
 			{
 				cwd: this.pagesDir,
 				ignore: PRIVATE_PATH_GLOBS,
@@ -512,8 +591,8 @@ export class RouteRegistry {
 				continue;
 			}
 
-			const { role, endpointExtension } = classified;
-			const routePathname = this.getRoutePath(file, endpointExtension);
+			const { role, roleSuffix } = classified;
+			const routePathname = this.getRoutePath(file, roleSuffix);
 			const filePath = path.join(this.pagesDir, file);
 			const kind = this.classifyRouteKind(file);
 
@@ -623,12 +702,12 @@ export class RouteRegistry {
 	 * @remarks
 	 * Strips the longest template extension the file ends with, so `about.kita.tsx` keeps no
 	 * `.kita` part when `.tsx` is also registered, and `my.html-tips.html` keeps its name. An
-	 * endpoint strips its whole marker, so `users.api.tsx` is `/users` even when `.tsx` is a
-	 * template extension. `file` is relative to the pages directory and uses `/`, as `fileSystem.glob`
-	 * returns it.
+	 * endpoint or a Generated File strips its whole marker, so `users.api.tsx` is `/users` even when `.tsx` is a
+	 * template extension, and `llms.txt.file.ts` is `/llms.txt`. `file` is relative to the pages directory and uses
+	 * `/`, as `fileSystem.glob` returns it.
 	 */
-	private getRoutePath(file: string, endpointExtension: string | undefined): string {
-		const extension = endpointExtension ?? findLongestExtension(this.templatesExt, file) ?? '';
+	private getRoutePath(file: string, roleSuffix: string | undefined): string {
+		const extension = roleSuffix ?? findLongestExtension(this.templatesExt, file) ?? '';
 		const cleanedRoute = file.slice(0, file.length - extension.length).replace(/\/?index$/, '');
 
 		return normalizePathname(`/${cleanedRoute}`);
@@ -653,9 +732,5 @@ export class RouteRegistry {
 	private getParamNames(routePathname: string): string[] {
 		const matches = routePathname.match(/\[(?:\.\.\.)?([^\]]+)\]/g);
 		return matches ? matches.map((match) => match.replace(/^\[(?:\.\.\.)?/, '').replace(/\]$/, '')) : [];
-	}
-
-	private getSearchParams(url: URL): RouteQuery {
-		return parseSearchParams(url.searchParams);
 	}
 }

@@ -5,6 +5,7 @@ import { collectBuildEntryInputPaths, collectBuildOutputImports, getBuildEntryOu
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import { assertBuildSucceeded } from '../build/build-log.ts';
 import { RESOLVED_ASSETS_DIR } from '../constants.ts';
+import { distPublicUrl } from './dist-public-url.ts';
 import type { GroupedGraphBuildPlan } from '../route-renderer/orchestration/page-browser-graph/grouped-graph-build-plan.ts';
 import {
 	collectHtmlPageModuleScriptBuildInputs,
@@ -44,7 +45,7 @@ function hash(value: string): string {
 }
 
 function toPublicUrl(appConfig: EcoPagesAppConfig, filepath: string): string {
-	return `/${path.relative(appConfig.absolutePaths.distDir, filepath)}`;
+	return distPublicUrl(appConfig.basePath, appConfig.absolutePaths.distDir, filepath);
 }
 
 /**
@@ -213,6 +214,13 @@ function recordBuiltEntries(appConfig: EcoPagesAppConfig, result: BuildSuccess, 
 	}
 }
 
+/**
+ * The Site Path of each HTML Page module script's output, by source key.
+ *
+ * @remarks
+ * Site Paths, not public URLs: the asset ledger records them and a start resolves each one to its file under
+ * `dist/client`, which is laid out from the site root. The HTML Page renderer adds the Base Path as it emits one.
+ */
 function collectHtmlScriptUrls(
 	appConfig: EcoPagesAppConfig,
 	result: BuildSuccess,
@@ -223,7 +231,7 @@ function collectHtmlScriptUrls(
 	for (const [script, entryName] of htmlEntryNames) {
 		const output = getBuildEntryOutput(result, entryName, appConfig.rootDir);
 		if (output) {
-			urls.set(sourceKeys.key(script), toPublicUrl(appConfig, output));
+			urls.set(sourceKeys.key(script), distPublicUrl('', appConfig.absolutePaths.distDir, output));
 		}
 	}
 	return urls;

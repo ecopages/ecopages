@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 const outputDir = path.join(import.meta.dirname, 'dist-endpoints-only-e2e');
 const clientDir = path.join(outputDir, 'client');
 
-test.describe('An app whose only handlers are endpoint files', () => {
+test.describe('An app whose only handlers are endpoint files, beside a Generated File', () => {
 	test('builds the server bundle for `ecopages start`', () => {
 		expect(existsSync(path.join(outputDir, 'server/manifest.json'))).toBe(true);
 	});
@@ -24,7 +24,7 @@ test.describe('An app whose only handlers are endpoint files', () => {
 		expect(await response.json()).toEqual({ status: 'ok' });
 	});
 
-	test('serves a path an endpoint lists with paths from the build, and answers 404 for one it does not list', async ({
+	test('serves a Generated File from the build without importing it, and answers 404 for a path it does not list', async ({
 		request,
 	}) => {
 		const listed = await request.get('/notes/listed.txt');

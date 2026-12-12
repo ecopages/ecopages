@@ -24,7 +24,7 @@ import { StaticSiteGenerator } from '../../../static-site-generator/static-site-
 import type { AppHost } from '../../app-host.ts';
 import { createClackDefaultPrompt } from './port-manager-default-prompt.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
-import { pageNeedsServer } from '../../../eco/page-data-hooks.ts';
+import { assertStaticOutput, listServerRequirements } from '../../../build/server-requirements.ts';
 import { copyRuntimePublicDirIfChanged } from './copy-runtime-public-dir.ts';
 import { readEndpointHandlers, type EndpointRouteHandlerOptions } from '../http/endpoint-route-handler.ts';
 import {
@@ -86,6 +86,8 @@ type StaticBuildDependencies = {
 	staticRoutes?: StaticRoute[];
 	errorPageLoaders?: ErrorPageLoaders;
 	importServerModule: EndpointRouteHandlerOptions['importServerModule'];
+	/** Writes every Generated File into the client output, at the given runtime origin. */
+	writeGeneratedFiles: (runtimeOrigin: string) => Promise<void>;
 };
 
 export interface StaticBuildOptions {
@@ -111,16 +113,14 @@ export interface ServerStaticBuilderParams {
 	staticSiteGenerator: StaticSiteGenerator;
 	serveOptions: ServeOptions;
 	/**
-	 * Whether the app requires a server entry bundle for production use.
-	 * When `true`, the build step bundles the server entry file for `ecopages start`.
-	 * Defaults to `false` (static-only build, no server needed).
+	 * The handlers, groups and WebSockets the app registers, as `GET /api/users` or `WebSocket /ws`: each needs the
+	 * server bundle `ecopages start` runs. Defaults to none.
 	 *
 	 * @remarks
-	 * Covers what the app registers: Explicit Routes and WebSocket handlers. An endpoint file or a Page that needs a
-	 * server (Dynamic, revalidating or with middleware) under the pages directory is known only once the Route
-	 * Registry has scanned it, so {@link ServerStaticBuilder.build} adds them to this decision.
+	 * Routes under the pages directory are known only once the Route Registry has scanned them, so
+	 * {@link ServerStaticBuilder.build} adds them to the decision (`listServerRequirements`).
 	 */
-	needsServerBundle?: boolean;
+	serverRoutes?: readonly string[];
 	logger?: ServerStaticBuilderLogger;
 	entryFile?: string;
 }
@@ -157,7 +157,7 @@ export class ServerStaticBuilder {
 	private readonly runtime: AppRuntime;
 	private readonly staticSiteGenerator: StaticSiteGenerator;
 	private readonly serveOptions: ServeOptions;
-	private readonly needsServerBundle: boolean;
+	private readonly serverRoutes: readonly string[];
 	private readonly logger: ServerStaticBuilderLogger;
 	private readonly entryFile: string;
 	private exportPrepared = false;
@@ -168,7 +168,7 @@ export class ServerStaticBuilder {
 		runtime,
 		staticSiteGenerator,
 		serveOptions,
-		needsServerBundle,
+		serverRoutes,
 		logger,
 		entryFile,
 	}: ServerStaticBuilderParams) {
@@ -176,7 +176,7 @@ export class ServerStaticBuilder {
 		this.runtime = runtime;
 		this.staticSiteGenerator = staticSiteGenerator;
 		this.serveOptions = serveOptions;
-		this.needsServerBundle = needsServerBundle ?? false;
+		this.serverRoutes = serverRoutes ?? [];
 		this.logger = logger ?? appLogger;
 		this.entryFile = resolveEntryFile({ entryFile });
 	}
@@ -265,6 +265,11 @@ export class ServerStaticBuilder {
 	 * build, so a build that failed or was killed is never taken for a finished one. Before it, a build that is not
 	 * served from this process copies the packages the graph imports beside it (`writeStandaloneServer`).
 	 *
+	 * @remarks
+	 * A deploy that opts out of that copy (`build.standalone: false`) gets the warning the graph recorded for each
+	 * output that imports packages from outside the app folder: they are not deployed with the app folder. A preview
+	 * runs the graph where it was built, and a static-only build never gets here, so neither warns.
+	 *
 	 * @throws When the server entry file does not exist.
 	 */
 	private async writeServerGraphDeployManifest(preview: boolean): Promise<void> {
@@ -275,6 +280,9 @@ export class ServerStaticBuilder {
 			);
 		}
 		const standalone = preview ? undefined : await writeStandaloneServer(this.appConfig, serverOutdir);
+		if (!preview && standalone === undefined) {
+			for (const warning of this.runtime.serverGraphPackagesOutsideRoot.values()) this.logger.warn(warning);
+		}
 		writeServerBundleDeployManifest(this.appConfig, path.join(serverOutdir, SERVER_BUNDLE_FILENAME), {
 			outputDir: serverOutdir,
 			standalone,
@@ -301,12 +309,15 @@ export class ServerStaticBuilder {
 	 * @param dependencies.routeRendererFactory - The route renderer factory
 	 * @param dependencies.staticRoutes - Explicit static routes registered via app.static()
 	 * @param dependencies.importServerModule - The server-module loader endpoint requests use
+	 * @param dependencies.writeGeneratedFiles - Writes every Generated File
 	 *
 	 * @remarks
 	 * Every server entry is emitted into `dist/server/` before endpoints are checked, so a broken
 	 * module fails the build with the error its first request would log. `ecopages start` loads those
 	 * emitted modules and never compiles. Static generation resolves each Integration's global scripts after the
-	 * app-wide browser build, so none is bundled on its own into `dist/`.
+	 * app-wide browser build, so none is bundled on its own into `dist/`. Generated Files are written after the
+	 * Pages, while the server graph they load from still exists, and before the deploy manifest, so a Generated File
+	 * that fails leaves no build `ecopages start` would take for finished.
 	 */
 	async build(options: StaticBuildOptions | undefined, dependencies: StaticBuildDependencies): Promise<void> {
 		const { baseUrl: explicitBaseUrl, force = false } = options ?? {};
@@ -325,24 +336,28 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Whether a Page under the pages directory can only be served by a running server, so the build must emit the
-	 * server bundle `ecopages start` runs.
+	 * Whether the build must emit the server bundle `ecopages start` runs, failing when `build.output: 'static'`
+	 * refuses one.
 	 *
 	 * @remarks
-	 * Pages load from their final paths alongside any declared server files. Visit every Page so a load
-	 * failure stops the build even after a Page already established that a server is required.
+	 * Pages and `app.static()` views load from their final paths alongside any declared server files, after the
+	 * Integrations are set up.
 	 */
-	private async hasRequestTimePage(dependencies: StaticBuildDependencies): Promise<boolean> {
-		const pageRoutes = dependencies.router.templateRoutes.filter((route) => route.role === 'page');
-		if (pageRoutes.length === 0) return false;
-		await setupAppRuntimeIntegrations({ appConfig: this.appConfig });
-		let needsServer = false;
-		for (const route of pageRoutes) {
-			const renderer = dependencies.routeRendererFactory.getPageRenderer(route.filePath);
-			const page = (await renderer.loadPageModule(route.filePath)).default;
-			if (pageNeedsServer(page, this.appConfig.cache?.defaultStrategy)) needsServer = true;
+	private async needsServer(dependencies: StaticBuildDependencies): Promise<boolean> {
+		const { templateRoutes } = dependencies.router;
+		if (templateRoutes.some((route) => route.role === 'page') || (dependencies.staticRoutes?.length ?? 0) > 0) {
+			await setupAppRuntimeIntegrations({ appConfig: this.appConfig });
 		}
-		return needsServer;
+		const requirements = await listServerRequirements({
+			templateRoutes,
+			serverRoutes: this.serverRoutes,
+			staticRoutes: dependencies.staticRoutes ?? [],
+			loadPage: async (filePath) =>
+				(await dependencies.routeRendererFactory.getPageRenderer(filePath).loadPageModule(filePath)).default,
+			defaultCacheStrategy: this.appConfig.cache?.defaultStrategy,
+		});
+		assertStaticOutput(this.appConfig.build.output, requirements);
+		return requirements.length > 0;
 	}
 
 	private async buildPreparedExport(
@@ -374,8 +389,7 @@ export class ServerStaticBuilder {
 			await copyDeclaredServerFiles(this.appConfig);
 		}
 
-		const hasRequestTimePage = await this.hasRequestTimePage(dependencies);
-		const buildsServerBundle = this.needsServerBundle || endpointRoutes.length > 0 || hasRequestTimePage;
+		const buildsServerBundle = await this.needsServer(dependencies);
 
 		for (const route of endpointRoutes) {
 			readEndpointHandlers(await dependencies.importServerModule(route.filePath), route);
@@ -392,6 +406,7 @@ export class ServerStaticBuilder {
 			force,
 			keepGoing,
 		});
+		await dependencies.writeGeneratedFiles(baseUrl);
 
 		await this.writeAssetLedger(buildsServerBundle);
 		if (buildsServerBundle) await this.writeServerGraphDeployManifest(preview);

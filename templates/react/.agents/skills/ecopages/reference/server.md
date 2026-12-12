@@ -145,12 +145,34 @@ export const GET = defineGet({
 - A method the file does not export answers `405` with an `Allow` header. `HEAD` is not answered from `GET`, and `OPTIONS` is not added; export `OPTIONS` for a CORS preflight.
 - A missing method export, a non-handler export, a handler built for another method, or a set `path` fails `ecopages build`; in dev, the file's first request answers `500`. The build imports each file, so its top-level code runs at build time.
 - Two files on the same route fail at startup, whatever the parameter names.
-- A route can carry a literal file extension: a static name (`feed.xml.api.ts` serves `/feed.xml`), a suffix after a param (`[handle].md.api.ts` serves `/products/<handle>.md`), or a suffixed catch-all (`[...slug].md.api.ts` serves nested paths like `/docs/core/routing.md`). An endpoint that lists `paths` (same shape as a Page's) writes each listed path at build; in production every GET and HEAD it matches is served from the written files, and dev runs the handler for a listed path; an unlisted path answers 404 in both; its GET must be plain (no middleware or schema). The route must not collide with a `public/` asset: both the build and dev fail naming the file and the asset.
-- In server deployments and dev, a request whose `Accept` prefers `text/markdown` over `text/html` (respecting q-values) gets the response of the matching `.md` route when one exists, and every response for a path that has a twin carries `Vary: Accept`.
+- A route can carry a literal file extension: a static name (`feed.xml.api.ts` serves `/feed.xml`), a suffix after a param (`[handle].md.api.ts` serves `/products/<handle>.md`), or a suffixed catch-all (`[...slug].md.api.ts` serves nested paths like `/docs/core/routing.md`). The route must not collide with a `public/` asset: both the build and dev fail naming the file and the asset.
+- An endpoint always answers at request time, so every endpoint makes the build emit the server bundle. An endpoint that exports `paths` fails with a migration error: a response the build can write as a file is a Generated File (below).
+- In server deployments and dev, a request whose `Accept` prefers `text/markdown` over `text/html` (respecting q-values) gets the response of the matching `.md` route when one exists (for a Generated File, when it writes that path), and every response for a path a `.md` route matches carries `Vary: Accept`.
 - An Explicit Route on the same URL answers its methods first, and startup warns.
 - Dev reloads the file on save. The build emits the server bundle (`dist/server/`) for `ecopages start`; `ecopages preview` does not serve endpoints.
 
 Full rules: [/docs/server/endpoint-files.md](/docs/server/endpoint-files.md).
+
+## Generated Files
+
+A file under `src/pages` named `<name>.<ext>.file.ts` (or `.file.js`) is a Generated File: the build writes what its `content` returns as the file `<name>.<ext>`, and any static host serves it. It never needs a server. `<ext>` must have a known content type (`txt`, `md`, `json`, `xml`, ...); `.file.tsx` and `.file.jsx` are reserved.
+
+```typescript
+// src/pages/docs/[...slug].md.file.ts -> /docs/core/routing.md, ...
+import { eco } from '@ecopages/core';
+
+export default eco.file({
+	paths: async () => entries.map((entry) => ({ params: { slug: entry.segments } })),
+	content: ({ params }) => markdownFor(params.slug),
+});
+```
+
+- `content` receives `{ params, appConfig }`, no request, and returns a string (UTF-8), a `Uint8Array`, or, on a `.json` route, a JSON value. Never a `Response`.
+- `paths` has the contract of a Page's `paths`; an exact route (`llms.txt.file.ts`) omits it. An unlisted path answers 404.
+- Dev calls `content` per request; `ecopages start`, `preview` and static hosts serve the written file and never import the module, so a query string never reaches it.
+- A path a Page, a `public/` file or another Generated File already wrote fails the build naming both.
+
+Full rules: [/docs/core/generated-files.md](/docs/core/generated-files.md).
 
 ## Pages vs views
 

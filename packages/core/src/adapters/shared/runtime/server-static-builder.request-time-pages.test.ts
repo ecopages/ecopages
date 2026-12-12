@@ -32,17 +32,18 @@ type BuildStep = {
 	buildPreparedExport(
 		baseUrl: string,
 		force: boolean,
-		dependencies: {
-			router: RouteRegistry;
-			routeRendererFactory: StaticGenerationRendererResolver;
-			importServerModule: () => Promise<unknown>;
-		},
+		dependencies: Parameters<ServerStaticBuilder['build']>[1],
 		keepGoing: boolean | undefined,
 	): Promise<void>;
 };
 
-function createBuilder(needsServerBundle = false): ServerStaticBuilder {
-	const appConfig = { rootDir: '/app', distDir: 'dist', integrations: [] } as unknown as EcoPagesAppConfig;
+function createBuilder(serverRoutes: string[] = [], output: 'auto' | 'static' = 'auto'): ServerStaticBuilder {
+	const appConfig = {
+		rootDir: '/app',
+		distDir: 'dist',
+		integrations: [],
+		build: { standalone: false, output },
+	} as unknown as EcoPagesAppConfig;
 	const staticSiteGenerator = {
 		run: vi.fn(async () => {
 			events.push('generate');
@@ -53,7 +54,7 @@ function createBuilder(needsServerBundle = false): ServerStaticBuilder {
 		runtime: {} as never,
 		staticSiteGenerator,
 		serveOptions: {},
-		needsServerBundle,
+		serverRoutes,
 		logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
 	});
 	vi.spyOn(builder as unknown as ManifestStep, 'writeServerGraphDeployManifest').mockImplementation(() => {
@@ -63,6 +64,20 @@ function createBuilder(needsServerBundle = false): ServerStaticBuilder {
 }
 
 async function build(builder: ServerStaticBuilder, ...pages: Array<() => unknown>): Promise<void> {
+	await buildWith(
+		builder,
+		async () => {
+			events.push('generated files');
+		},
+		...pages,
+	);
+}
+
+async function buildWith(
+	builder: ServerStaticBuilder,
+	writeGeneratedFiles: () => Promise<void>,
+	...pages: Array<() => unknown>
+): Promise<void> {
 	const router = {
 		templateRoutes: pages.map((_, index) => ({
 			pathname: `/page-${index}`,
@@ -83,7 +98,7 @@ async function build(builder: ServerStaticBuilder, ...pages: Array<() => unknown
 	await (builder as unknown as BuildStep).buildPreparedExport(
 		'http://localhost:3000',
 		false,
-		{ router, routeRendererFactory, importServerModule: vi.fn() },
+		{ router, routeRendererFactory, importServerModule: vi.fn(), writeGeneratedFiles },
 		true,
 	);
 }
@@ -96,26 +111,73 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 	it('emits the server graph and files once, and writes its deploy manifest last when a Page needs a server', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'dynamic' }));
 
-		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'manifest']);
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files', 'manifest']);
 	});
 
 	it('leaves a static build alone: no deploy manifest and no second emit', async () => {
 		await build(createBuilder(), () => Object.assign(() => '', { cache: 'static' }));
 
+		expect(events).toEqual(['emit', 'files', 'load', 'generate', 'generated files']);
+	});
+
+	it('writes no deploy manifest when a Generated File fails', async () => {
+		const failure = new Error('src/pages/llms.txt.file.ts: content failed');
+
+		await expect(
+			buildWith(
+				createBuilder(['GET /api/health']),
+				async () => {
+					throw failure;
+				},
+				() => Object.assign(() => '', { cache: 'static' }),
+			),
+		).rejects.toBe(failure);
 		expect(events).toEqual(['emit', 'files', 'load', 'generate']);
 	});
 
-	it.each([false, true])('fails on a later Page even when the server graph is already needed (%s)', async (known) => {
-		const brokenPage = new Error('Page module failed to load');
+	it("fails a build.output: 'static' app with a Page that needs a server, naming the file", async () => {
 		await expect(
-			build(
-				createBuilder(known),
-				() => Object.assign(() => '', { cache: 'dynamic' }),
-				() => {
-					throw brokenPage;
-				},
-			),
-		).rejects.toBe(brokenPage);
-		expect(events).toEqual(['emit', 'files', 'load', 'load']);
+			build(createBuilder([], 'static'), () => Object.assign(() => '', { cache: 'dynamic' })),
+		).rejects.toThrow(
+			/build\.output is 'static'[\s\S]*src\/pages\/page-0\.tsx is a Page that renders at request time/u,
+		);
+		expect(events).not.toContain('generate');
 	});
+
+	it('writes the deploy manifest for an app whose only request-time route is a dynamic app.static() view', async () => {
+		const liveView = Object.assign(() => '', { cache: 'dynamic' as const });
+		await (createBuilder() as unknown as BuildStep).buildPreparedExport(
+			'http://localhost:3000',
+			false,
+			{
+				router: { templateRoutes: [] } as unknown as RouteRegistry,
+				routeRendererFactory: {} as StaticGenerationRendererResolver,
+				importServerModule: vi.fn(),
+				staticRoutes: [{ path: '/live', loader: async () => ({ default: liveView }) }],
+				writeGeneratedFiles: async () => {
+					events.push('generated files');
+				},
+			},
+			true,
+		);
+
+		expect(events).toEqual(['emit', 'files', 'generate', 'generated files', 'manifest']);
+	});
+
+	it.each([[[]], [['GET /api/health']]])(
+		'fails on a later Page even when the server graph is already needed (%j)',
+		async (serverRoutes) => {
+			const brokenPage = new Error('Page module failed to load');
+			await expect(
+				build(
+					createBuilder(serverRoutes),
+					() => Object.assign(() => '', { cache: 'dynamic' }),
+					() => {
+						throw brokenPage;
+					},
+				),
+			).rejects.toBe(brokenPage);
+			expect(events).toEqual(['emit', 'files', 'load', 'load']);
+		},
+	);
 });

@@ -14,13 +14,13 @@ test.describe('Docs sidebar navigation', () => {
 
 	test('preserves the selected theme when navigating from the home shell to the docs shell', async ({ page }) => {
 		await page.addInitScript(() => {
-			localStorage.setItem('theme', 'dark');
+			localStorage.setItem('rui-color-scheme', 'dark');
 		});
 		await gotoAndWait(page, '/');
 
-		const toggle = page.locator('#toggle-dark-mode');
+		const toggle = page.locator('.docs-site-header docs-theme-toggle');
 		await expect(toggle).toBeVisible();
-		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
 		const backgroundBeforeNavigation = await page.evaluate(
 			() => getComputedStyle(document.documentElement).backgroundColor,
 		);
@@ -42,13 +42,16 @@ test.describe('Docs sidebar navigation', () => {
 					}),
 				);
 				samples.push({
-					theme: document.documentElement.getAttribute('data-theme'),
+					theme: document.documentElement.getAttribute('data-color-scheme'),
 					darkClass: document.documentElement.classList.contains('dark'),
 					backgrounds,
 				});
 			};
 			const observer = new MutationObserver(sample);
-			observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+			observer.observe(document.documentElement, {
+				attributes: true,
+				attributeFilter: ['class', 'data-color-scheme'],
+			});
 			let animationFrame = 0;
 			const sampleFrame = () => {
 				sample();
@@ -75,11 +78,11 @@ test.describe('Docs sidebar navigation', () => {
 
 		const sameToggle = await page.evaluate(() => {
 			const initialToggle = (window as Window & { initialThemeToggle?: Element }).initialThemeToggle;
-			return initialToggle === document.querySelector('#toggle-dark-mode');
+			return initialToggle === document.querySelector('.docs-site-header docs-theme-toggle');
 		});
 		expect(sameToggle).toBe(true);
-		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-		await expect(page.locator('#toggle-dark-mode')).toHaveAttribute('value', 'dark');
+		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
+		await expect(page.locator('.docs-site-header docs-theme-toggle')).toHaveAttribute('value', 'dark');
 		const backgroundAfterNavigation = await page.evaluate(
 			() => getComputedStyle(document.documentElement).backgroundColor,
 		);
@@ -107,14 +110,14 @@ test.describe('Docs sidebar navigation', () => {
 
 	test('navigates without a document request and keeps the sidebar and theme', async ({ page }) => {
 		await page.addInitScript(() => {
-			localStorage.setItem('theme', 'dark');
+			localStorage.setItem('rui-color-scheme', 'dark');
 		});
 		await gotoAndWait(page, '/docs/getting-started/introduction');
 
 		const sidebar = page.locator(SIDEBAR);
 		await expect(sidebar).toBeVisible();
 		await expect(page.locator(navLink('/docs/getting-started/introduction'))).toHaveClass(ACTIVE_NAV_LINK);
-		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
 		await sidebar.evaluate((el) => {
 			(el as HTMLElement & { docsMarker?: string }).docsMarker = 'kept';
 		});
@@ -130,9 +133,28 @@ test.describe('Docs sidebar navigation', () => {
 
 		await expect(page.locator(navLink('/docs/getting-started/configuration'))).toHaveClass(ACTIVE_NAV_LINK);
 		await expect(page.locator(navLink('/docs/getting-started/introduction'))).not.toHaveClass(ACTIVE_NAV_LINK);
-		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark');
 		expect(documentRequests).toEqual([]);
 		const markerAfter = await sidebar.evaluate((el) => (el as HTMLElement & { docsMarker?: string }).docsMarker);
 		expect(markerAfter).toBe('kept');
+	});
+	test('keeps one analytics script, loaded once, across client-side navigation', async ({ page }) => {
+		const ANALYTICS = 'script[src="https://analytics.andeeplus.com/script.js"]';
+		let analyticsLoads = 0;
+		await page.route('https://analytics.andeeplus.com/**', (route) => {
+			analyticsLoads++;
+			return route.fulfill({ contentType: 'text/javascript', body: '' });
+		});
+		await gotoAndWait(page, '/docs/getting-started/introduction');
+		await expect(page.locator(ANALYTICS)).toHaveCount(1);
+		await expect(page.locator(ANALYTICS)).toHaveAttribute('data-domains', 'ecopages.app');
+
+		for (const href of ['/docs/getting-started/configuration', '/docs/getting-started/introduction']) {
+			await page.click(navLink(href));
+			await page.waitForURL(`**${href}`);
+			await waitForPageReady(page, href);
+			await expect(page.locator(ANALYTICS)).toHaveCount(1);
+		}
+		expect(analyticsLoads).toBe(1);
 	});
 });

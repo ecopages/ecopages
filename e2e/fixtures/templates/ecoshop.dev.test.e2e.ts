@@ -130,7 +130,7 @@ test.describe('ecoshop WebMCP tools', () => {
 		await expect(page.locator('.cart-line')).toHaveCount(0);
 		await page.evaluate(() => Object.assign(window, { __samePage: true }));
 		await page.locator('a[href="/"]').first().click();
-		await page.locator('.product-card__link[href="/products/field-shirt"]').click();
+		await page.locator('.product-card__link[href="/products/field-shirt/"]').click();
 		await expect.poll(() => toolNames(page)).toContain('add_to_cart');
 
 		await execute(page, 'add_to_cart', { item: { id: fieldShirtM }, quantity: 2 });

@@ -2,8 +2,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
-const SUBCATEGORY = '/collections/living/seating/lounge-chairs';
-const SUBCATEGORY_PAGE_2 = new RegExp(`${SUBCATEGORY}/page/2/?$`);
+const SUBCATEGORY = '/collections/living/seating/lounge-chairs/';
+const SUBCATEGORY_PAGE_2 = new RegExp(`${SUBCATEGORY}page/2/$`);
 
 /** Opens the first product of the listing as a full page load, and returns its title. */
 async function openFirstProduct(page: Page): Promise<string> {
@@ -197,7 +197,7 @@ test.describe('eco-commerce template', () => {
 		await material.check({ force: true });
 
 		await expect(page).toHaveURL(
-			new RegExp(`/search\\?in=lounge-chairs&min=&max=&material=${value}&sort=featured$`),
+			new RegExp(`/search/\\?in=lounge-chairs&min=&max=&material=${value}&sort=featured$`),
 		);
 		await expect(menu).toHaveAttribute('open', '');
 		await expect(page.locator('product-filters [role="status"]')).toHaveText(/^\d+ products?$/);

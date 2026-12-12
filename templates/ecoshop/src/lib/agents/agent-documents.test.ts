@@ -20,8 +20,8 @@ describe('llms.txt', () => {
 
 		expect(text).toMatch(/^# Ecoshop\n\n> Everyday goods made to last\./u);
 		expect(text).toContain(`[MCP server](${ORIGIN}/mcp)`);
-		expect(text).toContain(`- [Apparel](${ORIGIN}/collections/apparel): Shirts and tees`);
-		expect(text).toContain(`- [Home](${ORIGIN}/collections/home)`);
+		expect(text).toContain(`- [Apparel](${ORIGIN}/collections/apparel/): Shirts and tees`);
+		expect(text).toContain(`- [Home](${ORIGIN}/collections/home/)`);
 		expect(text).toContain(`- [Field Shirt](${ORIGIN}/products/field-shirt.md): $68.00`);
 	});
 });
@@ -33,7 +33,7 @@ describe('product Markdown', () => {
 		expect(markdown).toMatch(/^# Linen Overshirt\n/u);
 		expect(markdown).toContain('Price: $92.00');
 		expect(markdown).toContain('| L | $92.00 | Sold out | `gid://ecoshop/ProductVariant/linen-overshirt-l` |');
-		expect(markdown).toContain(`Product page: ${ORIGIN}/products/linen-overshirt`);
+		expect(markdown).toContain(`Product page: ${ORIGIN}/products/linen-overshirt/`);
 	});
 });
 
@@ -54,7 +54,7 @@ describe('product JSON-LD', () => {
 			'@context': 'https://schema.org',
 			'@type': 'Product',
 			name: 'Steel Bottle',
-			url: `${ORIGIN}/products/steel-bottle`,
+			url: `${ORIGIN}/products/steel-bottle/`,
 			image: [`${ORIGIN}/demo/steel-bottle.svg`],
 			brand: { '@type': 'Brand', name: 'Ecoshop Supply' },
 			offers: {

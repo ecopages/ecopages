@@ -2,6 +2,7 @@ import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiCombobox, RuiComboboxControl, RuiComboboxInput, RuiComboboxListbox } from '@ecopages/radiant-ui/combobox';
 import { RuiListbox } from '@ecopages/radiant-ui/listbox';
+import { searchUrl } from '@/lib/storefront/urls';
 import './search-box.css';
 
 export type SearchBoxProps = {
@@ -25,7 +26,7 @@ export const SearchBox = eco.component<SearchBoxProps, JsxRenderable>({
 	},
 	render: ({ query = '' }) => (
 		<search-box class="search-box">
-			<form role="search" action="/search" method="get">
+			<form role="search" action={searchUrl()} method="get">
 				<RuiCombobox label="Search products" class="search-box__combobox" data-ref="combobox">
 					<RuiComboboxControl>
 						<RuiComboboxInput name="q" value={query} placeholder="Search products" />

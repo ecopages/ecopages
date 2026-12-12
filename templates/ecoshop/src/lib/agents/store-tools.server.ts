@@ -502,7 +502,7 @@ export const storeTools: StoreTool[] = [
 		if (!cart || cart.totalQuantity === 0) return fail('The cart is empty. Add items with create_cart first.');
 		const total_price = toAgentPrice(cart.subtotal);
 		if (context.surface === 'page') {
-			const url = resolveUrl(context.origin, storePaths.cart);
+			const url = resolveUrl(context.origin, storePaths.cart());
 			return {
 				result: ok(
 					{ item_count: cart.totalQuantity, total_price },

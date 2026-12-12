@@ -1,5 +1,6 @@
 import type { ProductQuery, ProductSort } from '../commerce/types.ts';
 import { LIMITS } from '../limits.ts';
+import { searchUrl } from './urls.ts';
 
 /** A URL Query value as the request carries it: missing, once, or repeated. */
 export type QueryValue = string | string[] | undefined;
@@ -97,7 +98,7 @@ function listingParams(filters: ListingFilters): URLSearchParams {
 
 export function listingUrl(filters: ListingFilters): string {
 	const search = listingParams(filters).toString();
-	return search ? `/search?${search}` : '/search';
+	return search ? `${searchUrl()}?${search}` : searchUrl();
 }
 
 /** The `GET /api/products` URL that returns the same listing as `listingUrl(filters)`, as JSON. */

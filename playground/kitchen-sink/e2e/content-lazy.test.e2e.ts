@@ -112,7 +112,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		});
 		await recordPostTimeline(page);
 
-		await gotoPath(page, '/posts/first-post');
+		await gotoPath(page, '/posts/first-post/');
 		await expect(page.getByTestId(firstPost)).toBeVisible();
 		await waitForHydratedPost(page, firstPost);
 
@@ -141,7 +141,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		});
 		await recordPostTimeline(page);
 
-		await gotoPath(page, '/posts/first-post');
+		await gotoPath(page, '/posts/first-post/');
 		await waitForHydratedPost(page, firstPost);
 		await page.getByTestId('next-post-link').click();
 		await secondPostRequest;
@@ -178,7 +178,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 			await route.continue();
 		});
 
-		await gotoPath(page, '/posts/first-post');
+		await gotoPath(page, '/posts/first-post/');
 		await waitForHydratedPost(page, firstPost);
 		await page.getByTestId('next-post-link').click();
 
@@ -203,7 +203,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 			}
 		});
 
-		await gotoPath(page, '/posts/first-post');
+		await gotoPath(page, '/posts/first-post/');
 		await waitForHydratedPost(page, firstPost);
 		await page.getByTestId('next-post-link').click();
 
@@ -227,7 +227,7 @@ test.describe('First hydration of a collection Page @content', () => {
 		const uncaughtErrorHandled = watchUncaughtPageErrors(page);
 		const chunk = await holdFirstPostChunk(page, { failOnce: true });
 
-		await gotoPath(page, '/posts/first-post');
+		await gotoPath(page, '/posts/first-post/');
 		await expectServerPostVisible(page);
 		await expect.poll(() => chunk.chunkRequests).toBeGreaterThanOrEqual(1);
 		chunk.release();
@@ -249,7 +249,7 @@ test.describe('First hydration of a collection Page @content', () => {
 		const uncaughtErrorHandled = watchUncaughtPageErrors(page);
 		const chunk = await holdFirstPostChunk(page);
 
-		await gotoPath(page, '/posts/first-post');
+		await gotoPath(page, '/posts/first-post/');
 		await expectServerPostVisible(page);
 		await expect.poll(() => chunk.chunkRequests).toBeGreaterThanOrEqual(1);
 		chunk.release();
@@ -272,7 +272,7 @@ test.describe('First hydration with a Page-level error boundary around the lazy 
 		});
 		const chunk = await holdFirstPostChunk(page);
 
-		await gotoPath(page, '/bounded-post');
+		await gotoPath(page, '/bounded-post/');
 		await expect(page.getByTestId('page-post-bounded')).toBeVisible();
 		await expect(page.getByTestId('bounded-rest')).toBeVisible();
 		await expect(page.getByTestId(firstPost)).toBeVisible();
@@ -291,7 +291,7 @@ test.describe('First hydration with a Page-level error boundary around the lazy 
 	test('a chunk that fails once is still caught by the Page error boundary', async ({ page }) => {
 		const chunk = await holdFirstPostChunk(page, { failOnce: true });
 
-		await gotoPath(page, '/bounded-post');
+		await gotoPath(page, '/bounded-post/');
 		await expect(page.getByTestId('bounded-rest')).toBeVisible();
 		await expect(page.getByTestId(firstPost)).toBeVisible();
 		await expect.poll(() => chunk.chunkRequests).toBeGreaterThanOrEqual(1);

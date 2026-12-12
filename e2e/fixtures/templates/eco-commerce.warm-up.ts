@@ -3,11 +3,11 @@ import type { Browser } from '@playwright/test';
 /** One page of each kind, so every route and every browser script the tests reach has loaded once. */
 const WARM_UP_PATHS = [
 	'/',
-	'/collections/living',
-	'/collections/living/seating/lounge-chairs',
-	'/collections/living/seating/lounge-chairs/page/2',
-	'/search?q=chair',
-	'/order',
+	'/collections/living/',
+	'/collections/living/seating/lounge-chairs/',
+	'/collections/living/seating/lounge-chairs/page/2/',
+	'/search/?q=chair',
+	'/order/',
 ];
 
 /**
@@ -24,7 +24,7 @@ export async function warmUpStorefront(browser: Browser, baseURL: string): Promi
 	try {
 		const product = await page.request.get('/api/products?in=lounge-chairs&pageSize=1');
 		const [first] = (await product.json()).items as Array<{ handle: string }>;
-		const paths = [...WARM_UP_PATHS, `/products/${first!.handle}`];
+		const paths = [...WARM_UP_PATHS, `/products/${first!.handle}/`];
 		for (let pass = 0; pass < 2; pass++) {
 			for (const path of paths) {
 				await page.goto(path, { waitUntil: 'load' });

@@ -96,7 +96,7 @@ describe('store MCP server', () => {
 				handle: 'field-shirt',
 				title: 'Field Shirt',
 				price_range: { amount: 6800, currency: 'USD', display: '$68.00' },
-				url: `${ORIGIN}/products/field-shirt`,
+				url: `${ORIGIN}/products/field-shirt/`,
 			}),
 			expect.objectContaining({ handle: 'linen-overshirt' }),
 			expect.objectContaining({ handle: 'trail-tee' }),
@@ -114,7 +114,7 @@ describe('store MCP server', () => {
 		expect(id).toEqual(expect.any(String));
 
 		const checkout = await callTool('proceed_to_checkout', { id });
-		expect(checkout.structuredContent).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout`, item_count: 2 });
+		expect(checkout.structuredContent).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout/`, item_count: 2 });
 
 		const read = await callTool('get_cart', { id });
 		expect(read.structuredContent).toMatchObject({
@@ -190,7 +190,7 @@ describe('store MCP server', () => {
 		const result = await callTool('browse_store', {});
 
 		expect(result.structuredContent?.collections).toContainEqual(
-			expect.objectContaining({ handle: 'home', url: `${ORIGIN}/collections/home` }),
+			expect.objectContaining({ handle: 'home', url: `${ORIGIN}/collections/home/` }),
 		);
 	});
 });

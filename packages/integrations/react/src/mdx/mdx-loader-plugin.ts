@@ -8,6 +8,7 @@ export interface CreateReactMdxLoaderPluginOptions {
 	projectRoot: string;
 	requestPipelineMetrics: RequestPipelineMetricsState;
 	stylesheets?: StylesheetKinds;
+	basePath?: string;
 }
 
 export function createReactMdxLoaderPlugin(options: CreateReactMdxLoaderPluginOptions) {
@@ -19,5 +20,6 @@ export function createReactMdxLoaderPlugin(options: CreateReactMdxLoaderPluginOp
 		projectRoot: options.projectRoot,
 		requestPipelineMetrics: options.requestPipelineMetrics,
 		stylesheets: options.stylesheets,
+		basePath: options.basePath,
 	});
 }

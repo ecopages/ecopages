@@ -36,6 +36,19 @@ export {
 	type ResolvedDocsFeatures,
 } from './options.ts';
 export { DEFAULT_DOCS_LABELS, type DocsLabels } from './labels.ts';
+export {
+	DOCS_VERSION_ENV,
+	docsBuildVersion,
+	isDocsVersionId,
+	parseVersionsManifest,
+	toDocsVersionId,
+	VERSIONS_MANIFEST_FILE,
+	type DocsBuildVersion,
+	type DocsVersion,
+	type DocsVersionsOptions,
+	type DocsVersionsPer,
+	type DocsVersionStatus,
+} from './versions.ts';
 export { AGENT_SKILLS_ROOT, docsEntryPath, isDocsLanding, type DocsUrlEntry, type DocsUrls } from './urls.ts';
 export {
 	alertToMarkdown,

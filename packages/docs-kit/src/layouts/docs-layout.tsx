@@ -25,6 +25,7 @@ import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsShellSlots } from './base-layout.tsx';
 import { DocsBadge } from './docs-badge.tsx';
 import { DocsBody } from './docs-body.tsx';
+import { DocsVersionBanner } from './versions.tsx';
 import { DocsBreadcrumb } from './docs-breadcrumb.tsx';
 import { DocsPagination } from './docs-pagination.tsx';
 import { SiteFooter } from './site-footer.tsx';
@@ -229,7 +230,7 @@ export function DocsLayout({
 }: DocsLayoutProps): JsxRenderable {
 	const badge = flattenDocsNav(nav).find((item) => item.href === currentPath)?.badge;
 	return (
-		<DocsBody banner={banner}>
+		<DocsBody notice={<DocsVersionBanner docs={docs} />} banner={banner}>
 			<RuiSidebarProvider
 				layout="docs"
 				class="docs-layout"

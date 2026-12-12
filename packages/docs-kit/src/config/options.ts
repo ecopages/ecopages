@@ -6,6 +6,7 @@ import type { ComponentRules } from '../extract/component-rules.ts';
 import type { DocsSearchGroupBy } from '../search/palette-items.ts';
 import type { DocsFrontmatter } from './frontmatter.ts';
 import type { DocsLabels } from './labels.ts';
+import type { DocsVersionsOptions, DocsVersionsPer } from './versions.ts';
 
 /** A collection entry as the kit reads it. */
 export type DocsEntry = {
@@ -94,7 +95,7 @@ export const DOCS_SEARCH_DEFAULTS: Readonly<Required<DocsSearchOptions>> = {
 
 /**
  * The features of a docs site. Each is on unless set to `false`, except `mermaid`, which is off unless `true`, and
- * `agentSkills`, which is off unless set.
+ * `agentSkills` and `versions`, which are off unless set.
  *
  * @remarks
  * `withDocs()` requires the route file of each feature that has one, and every route file factory but
@@ -135,6 +136,18 @@ export type DocsFeatures = {
 	 * `/.well-known/agent-skills/index.json`. Off unless set: the skills are the site's own content.
 	 */
 	agentSkills?: AgentSkillsOptions;
+	/**
+	 * Keeps snapshots of earlier releases beside the current docs. A build run with `ECOPAGES_DOCS_VERSION` set is a
+	 * snapshot, served under `<basePath>/<id>`, one per minor (`0.12`) or, with `per: 'major'`, per major (`1`); a
+	 * plain build is the current docs. The header shows a
+	 * version picker fed by `<basePath>/versions.json`, and a snapshot older than the current version shows a banner
+	 * linking the same page on the current docs. Off unless set.
+	 *
+	 * @remarks
+	 * A snapshot carries `noindex`, points its canonical links to the same page on the current docs and writes no
+	 * sitemap, so it stays right when later releases follow it and it is never rebuilt.
+	 */
+	versions?: boolean | DocsVersionsOptions;
 };
 
 /** The agent skills a site publishes, in the Agent Skills Discovery format (v0.2.0). */
@@ -160,6 +173,7 @@ export type ResolvedDocsFeatures = {
 	readonly headingAnchors: boolean;
 	readonly notFoundTwin: boolean;
 	readonly agentSkills: Readonly<AgentSkillsOptions> | false;
+	readonly versions: Readonly<Required<DocsVersionsOptions>> | false;
 };
 
 export type DocsCollectionOptions<TExtra extends Record<string, unknown>> = {
@@ -377,6 +391,10 @@ const LABEL_KEYS = keysOf<DocsLabels>({
 	navigation: true,
 	openNavigation: true,
 	closeNavigation: true,
+	versionPicker: true,
+	outdatedVersion: true,
+	unreleasedVersion: true,
+	currentVersion: true,
 });
 const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	name: true,
@@ -393,7 +411,10 @@ const FEATURE_KEYS = keysOf<DocsFeatures>({
 	headingAnchors: true,
 	notFoundTwin: true,
 	agentSkills: true,
+	versions: true,
 });
+const VERSIONS_KEYS = keysOf<DocsVersionsOptions>({ per: true });
+const VERSIONS_PER: readonly DocsVersionsPer[] = ['minor', 'major'];
 const SEARCH_KEYS = keysOf<DocsSearchOptions>({ groupBy: true, recentStorageKey: true });
 const SEARCH_GROUP_BY: readonly DocsSearchGroupBy[] = ['page', 'section'];
 const LLMS_TXT_KEYS = keysOf<LlmsTxtOptions>({ title: true, summary: true, preambleFile: true, extraSections: true });
@@ -676,6 +697,12 @@ function checkFeatures(value: unknown) {
 	checkOptional(features, 'features', 'markdownTwin', 'boolean');
 	checkOptional(features, 'features', 'headingAnchors', 'boolean');
 	checkOptional(features, 'features', 'notFoundTwin', 'boolean');
+	if (features.versions !== undefined && typeof features.versions !== 'boolean') {
+		const { per } = checkObject(features.versions, 'features.versions', VERSIONS_KEYS);
+		if (per !== undefined && !VERSIONS_PER.includes(per as DocsVersionsPer)) {
+			fail('features.versions.per', `must be one of: ${VERSIONS_PER.join(', ')}.`);
+		}
+	}
 	if (features.agentSkills !== undefined) checkAgentSkills(features.agentSkills);
 	if (features.llmsTxt !== undefined) checkLlmsTxt(features.llmsTxt);
 	if (features.search !== undefined && typeof features.search !== 'boolean') {

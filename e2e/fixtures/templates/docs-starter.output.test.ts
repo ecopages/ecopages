@@ -86,16 +86,9 @@ async function buildUnderBasePath(basePath: string): Promise<{ appDir: string; o
 	return { appDir, origin };
 }
 
-/**
- * Every site-relative URL a page's markup requests or links to outside its article: `href` and `src` values that
- * start with one `/`.
- *
- * @remarks
- * The article is the page's MDX, whose links are written by its author; core and the kit do not rewrite them.
- */
+/** Every site-relative URL a page's markup requests or links to: `href` and `src` values that start with one `/`. */
 function siteRelativeUrls(html: string): string[] {
-	const shell = html.replace(/<article class="docs-layout__article prose">[\s\S]*?<\/article>/u, '');
-	return [...shell.matchAll(/\s(?:href|src)="(\/(?!\/)[^"]*)"/gu)].map((match) => match[1]!);
+	return [...html.matchAll(/\s(?:href|src)="(\/(?!\/)[^"]*)"/gu)].map((match) => match[1]!);
 }
 
 /** Markdown without its fenced code blocks, whose content may show MDX on purpose. */
@@ -286,9 +279,11 @@ describe('the docs starter served under a basePath', () => {
 		expect((await fetch(`${origin}/docs/getting-started/introduction`)).status).toBe(404);
 	});
 
-	it('links and loads every asset and shell link of a docs page under the prefix', async () => {
+	it('links and loads every asset and link of a docs page under the prefix, its article included', async () => {
 		const html = await (await fetch(`${origin}${basePath}/docs/getting-started/introduction`)).text();
 		const urls = siteRelativeUrls(html);
+
+		expect(urls).toContain(`${basePath}/llms.txt`);
 		const assets = urls.filter((url) => url.startsWith(`${basePath}/assets/`));
 
 		expect(urls.filter((url) => url !== basePath && !url.startsWith(`${basePath}/`))).toEqual([]);
@@ -311,6 +306,15 @@ describe('the docs starter served under a basePath', () => {
 			expect(hit.url.startsWith(`${basePath}/docs/`), hit.url).toBe(true);
 			expect((await fetch(`${origin}${hit.url}`)).status, hit.url).toBe(200);
 		}
+	});
+
+	it('links the Markdown twin where its page links', async () => {
+		const response = await fetch(`${origin}${basePath}/docs/getting-started/introduction.md`);
+		const markdown = await response.text();
+
+		expect(response.status).toBe(200);
+		expect(markdown).toContain(`](${basePath}/llms.txt)`);
+		expect(markdown).not.toContain('](/llms.txt)');
 	});
 
 	it('writes absolute llms.txt links under the prefix', async () => {

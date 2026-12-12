@@ -44,13 +44,18 @@ const upgrade = (port: number, host: string, origin?: string) =>
 		`GET /ws HTTP/1.1\r\nHost: ${host}\r\n${origin ? `Origin: ${origin}\r\n` : ''}Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`,
 	);
 
-async function createAdapter(watch: boolean, allowedHosts?: string[], trustProxy?: { host: true }) {
+async function createAdapter(
+	watch: boolean,
+	allowedHosts?: string[],
+	trustProxy?: { host: true },
+	{ hostname = '127.0.0.1', withoutBaseUrl = false }: { hostname?: string; withoutBaseUrl?: boolean } = {},
+) {
 	const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-host-policy-')));
 	onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 	const appConfig = await finalizeEcoPagesConfig({
 		rootDir,
 		integrations: [],
-		baseUrl: BASE_URL,
+		baseUrl: withoutBaseUrl ? undefined : BASE_URL,
 		allowedHosts,
 		trustProxy,
 	});
@@ -61,7 +66,7 @@ async function createAdapter(watch: boolean, allowedHosts?: string[], trustProxy
 		appConfig,
 		runtime: requireAppRuntime(appConfig),
 		runtimeHost,
-		serveOptions: { hostname: '127.0.0.1', port: 0 },
+		serveOptions: { hostname, port: 0 },
 		options: { watch },
 		websocketHandlers: new Map([['/ws', {}]]),
 		runtimeAssetSetup: 'none',
@@ -103,6 +108,24 @@ describe('NodeServerAdapter host policy', () => {
 		expect(hostPolicy.allows('127.0.0.1')).toBe(true);
 		expect(hostPolicy.allows('shop.example')).toBe(true);
 		expect(hostPolicy.allows('evil.example')).toBe(false);
+	});
+
+	it('serves the hostname it binds under development when no baseUrl is configured', async () => {
+		const { adapter, runtimeHost } = await createAdapter(true, undefined, undefined, {
+			hostname: 'docs.test',
+			withoutBaseUrl: true,
+		});
+		const server = await runtimeHost.start({
+			...adapter.getServerOptions(),
+			hostname: '127.0.0.1',
+			port: 0,
+			handleRequest: async () => new Response('ok'),
+		});
+		onTestFinished(() => runtimeHost.stop(server));
+		const { port } = server.address() as AddressInfo;
+
+		expect(await get(port, `docs.test:${port}`)).toMatch(/ 200 /u);
+		expect(await get(port, 'evil.example')).toMatch(/ 400 /u);
 	});
 
 	it('answers a foreign host with 400 under ecopages preview, which also allows the local defaults', async () => {

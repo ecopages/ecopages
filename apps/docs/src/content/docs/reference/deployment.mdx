@@ -62,7 +62,7 @@ export default defineConfig({
 });
 ```
 
-Ecopages prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries) and serves the site under the prefix in `ecopages dev`, `start` and `preview`: `/repo` redirects to `/repo/`, and a path outside it answers 404. `dist/client/` holds the export without the prefix, which is what a host that maps `/repo/` to the folder expects, so deploy the folder as is. Links your own code writes go through `withBasePath()`, Page links through `withBasePath(toPagePath(path))`, and absolute URLs through `toAbsoluteUrl()`, all from `@ecopages/core`.
+Ecopages prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries, root-relative links and images in MDX content) and serves the site under the prefix in `ecopages dev`, `start` and `preview`: `/repo` redirects to `/repo/`, and a path outside it answers 404. `dist/client/` holds the export without the prefix, which is what a host that maps `/repo/` to the folder expects, so deploy the folder as is. Links your own code writes go through `withBasePath()`, Page links through `withBasePath(toPagePath(path))`, and absolute URLs through `toAbsoluteUrl()`, all from `@ecopages/core`.
 
 Some things stay at the origin or are yours to scope:
 

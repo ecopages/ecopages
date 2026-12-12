@@ -183,6 +183,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			projectRoot: appConfig.rootDir,
 			requestPipelineMetrics,
 			stylesheets: getStylesheetKinds(appConfig),
+			basePath: appConfig.basePath,
 		});
 	}
 

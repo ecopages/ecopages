@@ -13,6 +13,7 @@ export type MdxLoaderPluginOptions = {
 	includeSourceMap?: boolean;
 	loader?: 'js' | 'jsx';
 	stylesheets?: StylesheetKinds;
+	basePath?: string;
 };
 
 export function createMdxLoaderPlugin(options: MdxLoaderPluginOptions): EcoBuildPlugin {
@@ -27,5 +28,6 @@ export function createMdxLoaderPlugin(options: MdxLoaderPluginOptions): EcoBuild
 		includeSourceMap: options.includeSourceMap,
 		loader: options.loader,
 		stylesheets: options.stylesheets,
+		basePath: options.basePath,
 	});
 }

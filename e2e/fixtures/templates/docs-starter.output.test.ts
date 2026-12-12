@@ -239,6 +239,26 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		expect(page.status).toBe(200);
 		expect(await page.text()).toContain('<html');
 	});
+
+	/** Windows has no SIGTERM: `stopProcessTree()` ends the preview with `taskkill /F`, which no process can handle. */
+	it.skipIf(process.platform === 'win32')(
+		'leaves no server bundle once the dev server, the serve-only preview and a building preview stop',
+		{ timeout: 240_000 },
+		async () => {
+			for (const server of servers.splice(0)) await stopProcessTree(server.child);
+			expect(existsSync(path.join(appDir, 'dist', 'server'))).toBe(false);
+
+			const preview = await serve(appDir, ['preview'], await reservePort());
+			servers.push(preview.server);
+			expect(existsSync(path.join(appDir, 'dist', 'server', 'app.mjs')), 'the graph serves the preview').toBe(
+				true,
+			);
+			await stopProcessTree(preview.server.child);
+
+			expect(existsSync(path.join(appDir, 'dist', 'server')), preview.server.output()).toBe(false);
+			expect(existsSync(path.join(clientDir, 'llms.txt'))).toBe(true);
+		},
+	);
 });
 
 describe('the docs starter served under a basePath', () => {

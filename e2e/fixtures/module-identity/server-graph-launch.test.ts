@@ -7,7 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
-import { reservePort, spawnServer, waitUntil, type ServerProcess } from '../../utils/server-process.ts';
+import {
+	isOk,
+	reservePort,
+	spawnServer,
+	waitForResponse,
+	waitUntil,
+	type ServerProcess,
+} from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -308,6 +315,39 @@ describe('the server graph build process', () => {
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(readFileSync(path.join(appDir, 'report.txt'), 'utf8')).toBe('written after the build');
 			expect(existsSync(path.join(appDir, 'dist/server'))).toBe(false);
+			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
+		},
+	);
+
+	/** Windows has no SIGTERM: `stopProcessTree()` ends the preview with `taskkill /F`, which no process can handle. */
+	it.skipIf(process.platform === 'win32').each(runtimes)(
+		'removes the graph of a static-only preview that SIGTERM stops, as a test runner stops it, on %s',
+		{ timeout: 200_000 },
+		async (runtime) => {
+			const appDir = createApp();
+			makeStaticOnly(appDir);
+			const port = await reservePort();
+			const server = spawnServer(
+				process.execPath,
+				[cliPath, 'preview', '--runtime', runtime, '--port', String(port)],
+				{
+					cwd: appDir,
+					env: {
+						...process.env,
+						VITEST: '',
+						NODE_ENV: 'production',
+						ECOPAGES_CONFIG_FILE: '',
+						ECOPAGES_HOSTNAME: '127.0.0.1',
+					},
+				},
+			);
+			servers.push(server);
+			await waitForResponse(server, `http://127.0.0.1:${port}/other`, { ready: isOk, timeoutMs: 180_000 });
+			expect(existsSync(path.join(appDir, 'dist/server/app.mjs')), 'the graph serves the preview').toBe(true);
+
+			await stopProcessTree(server.child);
+
+			expect(existsSync(path.join(appDir, 'dist/server')), server.output()).toBe(false);
 			expect(existsSync(path.join(appDir, 'dist/client/other.html'))).toBe(true);
 		},
 	);

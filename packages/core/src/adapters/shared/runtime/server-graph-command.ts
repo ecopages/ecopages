@@ -184,9 +184,12 @@ export type ServerGraphLease = { configGraphDir: string; serverDir?: string; bui
  * no deploy manifest, so a failed or static-only build leaves no `<distDir>/server/`.
  *
  * @remarks
- * Runs when the process exits, after `app.mjs` and whatever it imported later have finished, since a module may
- * still load a chunk of the graph after `app.start()` returned. A graph with a deploy manifest is a finished build,
- * even when the preview that served it then failed. A graph another build wrote since (`server-modules.json` names
+ * Runs when the process ends, after `app.mjs` and whatever it imported later have finished, since a module may
+ * still load a chunk of the graph after `app.start()` returned: when it exits, or when SIGINT, SIGTERM or SIGHUP
+ * ends it, as a test runner or a terminal stops `ecopages preview`, which serves from the graph until then. A process
+ * ended by SIGKILL, or forcibly on Windows, leaves the graph, which the next build or preview empties with the rest
+ * of `<distDir>`; with no deploy manifest, `ecopages start` does not take it. A graph with a deploy manifest is a
+ * finished build, even when the preview that served it then failed. A graph another build wrote since (`server-modules.json` names
  * another build id) is that build's to keep.
  */
 export function releaseServerGraph(lease: ServerGraphLease): void {
@@ -260,7 +263,7 @@ function assertServerGraphStarted(serverDir: string): void {
  * A module that both the config and the app import is loaded once from each graph in this process: the config's
  * build keeps source `import.meta`, the server graph the emitted one, as `ecopages start` runs it. The graph builds
  * in place, and the build writes its deploy manifest last, so `start` never takes a graph whose build failed. What
- * the build made for itself goes when the process exits ({@link releaseServerGraph}).
+ * the build made for itself goes when the process ends ({@link releaseServerGraph}).
  */
 export async function prepareServerGraphEntry(entryPath: string): Promise<void> {
 	const sourceConfig = resolveCliConfig();
@@ -272,8 +275,8 @@ export async function prepareServerGraphEntry(entryPath: string): Promise<void> 
 	};
 	process.once('exit', () => {
 		if (lease.serverDir) assertServerGraphStarted(lease.serverDir);
-		releaseServerGraph(lease);
 	});
+	onProcessEnd(() => releaseServerGraph(lease));
 	const appConfig = await loadConfigGraph(sourceConfig, lease.configGraphDir, 'browser-build');
 	const serverDir = getServerBundleOutputPaths(appConfig).serverOutdir;
 	const entry = path.resolve(path.cwd(), resolveEntryFile());

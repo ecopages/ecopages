@@ -145,9 +145,10 @@ export class NodeServerAdapter {
 		this.appConfig = options.appConfig;
 		this.runtime = options.runtime;
 		this.options = options.options ?? {};
+		this.serveOptions = options.serveOptions ?? {};
 		this.hostPolicy = createHostPolicy({
 			allowedHosts: this.appConfig.allowedHosts,
-			baseUrl: this.appConfig.baseUrl,
+			baseUrl: this.resolveServedBaseUrl(),
 			development: this.options.watch === true,
 		});
 		this.previewHostPolicy = createHostPolicy({
@@ -160,7 +161,6 @@ export class NodeServerAdapter {
 			this.rejectRequestReadiness = reject;
 		});
 		void this.requestReadiness.catch(() => {});
-		this.serveOptions = options.serveOptions ?? {};
 		this.requestPipeline = new ServerRequestPipeline({
 			appConfig: this.appConfig,
 			runtime: this.runtime,
@@ -281,6 +281,19 @@ export class NodeServerAdapter {
 			],
 		});
 		return this.staticBuilder;
+	}
+
+	/**
+	 * The origin the server answers as: `baseUrl`, or under development with no configured `baseUrl` the origin it
+	 * binds, which `EcopagesApp` adopts as `baseUrl` once the server listens.
+	 *
+	 * @remarks
+	 * The host policy is built before the server binds, so it cannot wait for the adopted origin. The bound hostname is
+	 * already known here; only the port may still change on fallback, and the policy does not compare ports.
+	 */
+	private resolveServedBaseUrl(): string {
+		if (this.options.watch !== true || !this.appConfig.baseUrlFromDefault) return this.appConfig.baseUrl;
+		return resolveServeRuntimeOrigin({ hostname: this.serveOptions.hostname, port: this.serveOptions.port });
 	}
 
 	public getServerOptions(): NodeServeAdapterServerOptions & { hostPolicy: HostPolicy } {

@@ -252,7 +252,7 @@ export default defineConfig({
 
 This is the defence against DNS rebinding: an attacker's domain resolves to your server, so the browser sends the attacker's name as `Host` and `Origin`, and a check that compares the two would pass. Once a host is allowed, `request.url` is the address the visitor used, so the [default origin check](/docs/server/api-handlers#same-origin-requests) uses the address the visitor reached.
 
-- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
+- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`. When neither sets it, `ecopages dev` lists the hostname it listens on (`--hostname` or `ECOPAGES_HOSTNAME`) instead. `allowedHosts` adds to the `baseUrl` host and never replaces it.
 - In development (`ecopages dev`), `localhost`, its subdomains and IP addresses are allowed on top of the list.
 - In production (`ecopages start`, `node dist/server/app.mjs`), only the list is allowed, so loopback and every other name are refused. Add `localhost` to `allowedHosts` when a health check calls the server by that name.
 - `ecopages preview` applies the same list and the development defaults, since a preview is a local look at an export whose `baseUrl` names the production site.

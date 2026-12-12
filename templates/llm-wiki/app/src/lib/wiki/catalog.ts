@@ -66,14 +66,15 @@ export function renderCatalogMarkdown(input: CatalogRenderInput): string {
 }
 
 /**
- * Writes `contents` only when the file is missing or different.
+ * Writes `contents` only when the file is missing or different; a missing file is written even when `contents` is
+ * empty.
  *
  * @remarks
  * Ingest must not churn mtime on unchanged generated files. `eco.config.ts`
  * imports `wiki-sort-order.json`, so a no-op rewrite would restart `ecopages dev`.
  */
 export async function writeFileIfChanged(filePath: string, contents: string): Promise<boolean> {
-	let existing = '';
+	let existing: string | undefined;
 	try {
 		existing = await readFile(filePath, 'utf8');
 	} catch (error) {

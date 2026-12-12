@@ -24,7 +24,7 @@ export default eco.page<{}, JsxRenderable>({
 				<>
 					<h2>{section.title}</h2>
 					<ul>
-						{section.items.map((page) => (
+						{[...(section.landing ? [section.landing] : []), ...section.items].map((page) => (
 							<li>
 								<a href={docs.urls.href(page.href)}>{page.title}</a>
 								{` — ${page.description}`}

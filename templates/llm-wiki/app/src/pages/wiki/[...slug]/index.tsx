@@ -4,7 +4,6 @@ import type { JsxRenderable } from '@ecopages/jsx';
 import * as content from 'ecopages:content/wiki';
 import * as server from 'ecopages:content/wiki/server';
 import { WikiSources } from '@/components/wiki-sources';
-import type { WikiContentEntry } from '@/content/wiki';
 import { docs } from '@/docs.config';
 import { WIKI_LAYOUT_OPTIONS } from '@/layouts/wiki-layout-options';
 
@@ -12,8 +11,7 @@ const wikiPage = docsPage(docs, content, server, { layout: WIKI_LAYOUT_OPTIONS }
 
 /** The sources a wiki page cites, from its frontmatter. */
 function sourcesOf(slug: string): string[] {
-	const entry = content.entries.find((candidate) => candidate.slug === slug) as WikiContentEntry | undefined;
-	return entry?.sources ?? [];
+	return content.entries.find((candidate) => candidate.slug === slug)?.sources ?? [];
 }
 
 /**

@@ -1,7 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
+import type { ContentEntry } from '@ecopages/content-processor/types';
+import { compareWikiEntries } from '../../content/wiki';
 import { copySources, ingestVault } from './ingest.ts';
 
 const roots: string[] = [];
@@ -66,4 +68,67 @@ test('ingest refuses a dot directory instead of using it', async () => {
 	await expect(ingestVault({ appRoot: root, sourceDir: path.join(root, 'wiki'), outputDir: '.' })).rejects.toThrow(
 		/Refusing directory target/,
 	);
+});
+
+const page = (title: string) => `---
+title: ${title}
+summary: ${title} page
+updated: 2026-09-13
+---
+
+# ${title}
+`;
+
+const sortspec = (lines: string[]) => `---
+sorting-spec: |
+${lines.map((line) => `    ${line}`).join('\n')}
+---
+`;
+
+test('ingest sorts the collection by the sortspec it just read, not the one this module was loaded with', async () => {
+	const root = await tempRoot();
+	const appRoot = path.join(root, 'app');
+	const sourceDir = path.join(root, 'wiki');
+	await mkdir(path.join(sourceDir, 'app'), { recursive: true });
+	await writeFile(path.join(sourceDir, 'app/alpha.md'), page('Alpha'), 'utf8');
+	await writeFile(path.join(sourceDir, 'app/beta.md'), page('Beta'), 'utf8');
+	const entries = ['Alpha', 'Beta'].map(
+		(title) => ({ title, category: 'app' }) as unknown as ContentEntry<Record<string, unknown>>,
+	);
+	const sorted = () => [...entries].sort(compareWikiEntries).map((entry) => entry.title);
+
+	for (const order of [
+		['Beta', 'Alpha'],
+		['Alpha', 'Beta'],
+	]) {
+		await writeFile(path.join(sourceDir, 'app/sortspec.md'), sortspec(order), 'utf8');
+		await ingestVault({ appRoot, sourceDir });
+		expect(sorted()).toEqual(order);
+	}
+});
+
+test('a second ingest and copy of the same input leave the generated page and the source copy untouched', async () => {
+	const root = await tempRoot();
+	const appRoot = path.join(root, 'app');
+	const sourceDir = path.join(root, 'wiki');
+	const sourcesDir = path.join(root, 'sources');
+	const sourcesOutputDir = path.join(root, 'public-sources');
+	await mkdir(path.join(sourceDir, 'app'), { recursive: true });
+	await mkdir(sourcesDir, { recursive: true });
+	await writeFile(path.join(sourceDir, 'app/demo.md'), demoPage, 'utf8');
+	await writeFile(path.join(sourcesDir, 'cited.md'), 'cited', 'utf8');
+	const generated = path.join(appRoot, 'src/content/wiki/app/demo.mdx');
+	const copied = path.join(sourcesOutputDir, 'cited.md');
+	const run = async () => {
+		await ingestVault({ appRoot, sourceDir });
+		await copySources({ sourcesDir, outputDir: sourcesOutputDir });
+	};
+
+	await run();
+	const past = new Date('2020-01-01T00:00:00Z');
+	await Promise.all([utimes(generated, past, past), utimes(copied, past, past)]);
+	await run();
+
+	expect((await stat(generated)).mtimeMs).toBe(past.getTime());
+	expect((await stat(copied)).mtimeMs).toBe(past.getTime());
 });

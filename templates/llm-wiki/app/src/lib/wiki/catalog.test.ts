@@ -81,3 +81,13 @@ test('writeFileIfChanged writes when the file is missing or different', async ()
 	expect(await writeFileIfChanged(filePath, 'two\n')).toBe(true);
 	expect(await readFile(filePath, 'utf8')).toBe('two\n');
 });
+
+test('writeFileIfChanged writes a missing file even when its contents are empty', async () => {
+	const root = await mkdtemp(path.join(tmpdir(), 'llm-wiki-write-if-changed-empty-'));
+	roots.push(root);
+	const filePath = path.join(root, 'empty.md');
+
+	expect(await writeFileIfChanged(filePath, '')).toBe(true);
+	expect(await readFile(filePath, 'utf8')).toBe('');
+	expect(await writeFileIfChanged(filePath, '')).toBe(false);
+});

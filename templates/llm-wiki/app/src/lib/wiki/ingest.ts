@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { env } from '@/lib/env';
 import { logger } from '@/lib/logger';
+import { setWikiSortOrder } from '../../content/wiki';
 import { assertDirectoryTarget } from '../safe-directory.ts';
 import { renderCatalogMarkdown, writeCatalogIndex, writeFileIfChanged } from './catalog';
 import { isEnoent } from './is-enoent';
@@ -65,7 +66,8 @@ async function writeGeneratedPage(page: VaultPage, outputDir: string): Promise<v
  * route `src/pages/wiki/[...slug].md.file.ts` serves each page's Markdown twin.
  * Generated pages, copied sources, `wiki-sort-order.json` and the catalog are written
  * only when their contents change, so an ingest that changes nothing raises no watch
- * event and `ecopages dev` does not run it again. Directories are not deleted,
+ * event and `ecopages dev` does not run it again. The new sort order also goes to `compareWikiEntries` in this process
+ * (`setWikiSortOrder()`), so the collection the content processor sorts next follows it. Directories are not deleted,
  * so a page removed from the vault stays on disk until that file is removed by hand.
  */
 export async function ingestVault(options: IngestVaultOptions = {}): Promise<void> {
@@ -83,6 +85,7 @@ export async function ingestVault(options: IngestVaultOptions = {}): Promise<voi
 		join(outputDir, '..', 'wiki-sort-order.json'),
 		`${JSON.stringify(sortOrder, null, '\t')}\n`,
 	);
+	setWikiSortOrder(sortOrder);
 
 	const catalogMarkdown = renderCatalogMarkdown({
 		categories: sortOrder.categories,

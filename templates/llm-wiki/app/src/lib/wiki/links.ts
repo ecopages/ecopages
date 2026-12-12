@@ -1,15 +1,15 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { visit } from 'unist-util-visit';
-import { WIKI_ROOT } from '../../content/wiki';
+import { docs } from '../../docs.config';
 import { isOpaqueWikiLinkUrl, splitWikiLinkUrl } from './link-url-parts';
 
 const WIKI_MARKDOWN_LINK_PATTERN = /\]\(((?:\.\/|\.\.\/)*[^)\s#]+?\.md(?:[?#][^)]*)?)\)/g;
 
-function rewriteWikiPathname(pathname: string, currentCategory?: string): string | null {
+/** The collection slug (`category/page`) a wiki link pathname names, or `null` when it names no wiki page. */
+function resolveWikiSlug(pathname: string, currentCategory?: string): string | null {
 	const absWikiMatch = pathname.match(/^(?:\.\/|\.\.\/)*(?:\/)?wiki\/(.+)$/);
 	if (absWikiMatch) {
-		const slug = absWikiMatch[1].replace(/\.md$/, '');
-		return `${WIKI_ROOT}/${slug}`;
+		return absWikiMatch[1].replace(/\.md$/, '');
 	}
 
 	const relativeMatch = pathname.match(/^((?:\.\/|\.\.\/)*)([^/]+(?:\/[^/]+)*)\.md$/);
@@ -19,20 +19,16 @@ function rewriteWikiPathname(pathname: string, currentCategory?: string): string
 
 	const [, prefixes, relativePath] = relativeMatch;
 	const upCount = (prefixes.match(/\.\.\//g) || []).length;
-
-	if (upCount === 0) {
-		return `${WIKI_ROOT}/${currentCategory}/${relativePath}`;
-	}
-
-	return `${WIKI_ROOT}/${relativePath}`;
+	return upCount === 0 ? `${currentCategory}/${relativePath}` : relativePath;
 }
 
 /**
- * Resolves a wiki link target relative to the current category directory.
+ * Resolves a wiki link target relative to the current category directory, to the page's URL.
  *
  * @remarks
  * Ingest rewrites vault source with `currentCategory` so `./sibling.md` becomes
- * `/wiki/<category>/sibling`. Remark only sees those absolute URLs afterward.
+ * `/wiki/<category>/sibling`. Remark only sees those absolute URLs afterward. The URL is the kit's
+ * (`docs.urls.page()`), so a category's `index.md` links to its section landing page, `/wiki/<category>`.
  */
 export function rewriteWikiLinkUrl(url: string, currentCategory?: string): string {
 	if (isOpaqueWikiLinkUrl(url)) {
@@ -40,22 +36,20 @@ export function rewriteWikiLinkUrl(url: string, currentCategory?: string): strin
 	}
 
 	const { pathname, query, hash } = splitWikiLinkUrl(url);
-	const rewrittenPath = rewriteWikiPathname(pathname, currentCategory);
-	if (!rewrittenPath) {
+	const slug = resolveWikiSlug(pathname, currentCategory);
+	if (!slug) {
 		return url;
 	}
 
-	return `${rewrittenPath}${query}${hash}`;
+	return `${docs.urls.page({ slug })}${query}${hash}`;
 }
 
 /** Wiki slug (`category/page`) for a markdown href, or `null` when it is not a wiki page link. */
 export function resolveWikiLinkTarget(url: string, currentCategory?: string): string | null {
-	const rewritten = rewriteWikiLinkUrl(url, currentCategory);
-	if (!rewritten.startsWith(`${WIKI_ROOT}/`)) {
+	if (isOpaqueWikiLinkUrl(url)) {
 		return null;
 	}
-	const slug = rewritten.slice(WIKI_ROOT.length + 1).split(/[?#]/)[0];
-	return slug || null;
+	return resolveWikiSlug(splitWikiLinkUrl(url).pathname, currentCategory);
 }
 
 /**

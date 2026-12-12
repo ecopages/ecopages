@@ -155,7 +155,13 @@
 			"order": 80,
 			"source": "llm-wiki",
 			"packageDirectory": "app",
-			"integrations": ["ecopages-jsx", "mdx"]
+			"integrations": ["ecopages-jsx", "mdx"],
+			"buildOutputs": [
+				"dist/client/wiki/app/demo/index.html",
+				"dist/client/wiki/app/demo.md",
+				"dist/client/llms.txt",
+				"dist/client/404.md"
+			]
 		},
 		{
 			"id": "eco-commerce",

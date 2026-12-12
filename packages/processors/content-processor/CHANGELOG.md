@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.0
+
+### Minor Changes
+
+- [#1419](https://github.com/ecopages/ecopages/pull/1419) [`de9dc07`](https://github.com/ecopages/ecopages/commit/de9dc07360ca9503184c69515477ed049d4efb07) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `readContentEntrySource(appConfig, collection, slug)`, which reads a content entry's source through the app's content processor, as the file is now.
+
+### Patch Changes
+
+- [#1438](https://github.com/ecopages/ecopages/pull/1438) [`b781ccd`](https://github.com/ecopages/ecopages/commit/b781ccd2f678272cb9dd1e7c7a5b1250416cc9a6) Thanks [@andeeplus](https://github.com/andeeplus)! - A collection's `entryType` can name a package export, such as `@acme/docs/config#Frontmatter`, which the generated `ecopages:content/<name>` types import as written. It used to be resolved against the app root and point at a missing file.
+- Updated dependencies [[`7e99314`](https://github.com/ecopages/ecopages/commit/7e99314726ceef0f5f8441b88f9013e6cae670a4), [`e530bb8`](https://github.com/ecopages/ecopages/commit/e530bb87e2b9c0e341c71c0b34451b14971ee80e), [`9151f61`](https://github.com/ecopages/ecopages/commit/9151f61da8acefd709055da0d3588f0d310ef33c), [`ad54287`](https://github.com/ecopages/ecopages/commit/ad5428735f5629744252922762c2cedcd501e981), [`42a958c`](https://github.com/ecopages/ecopages/commit/42a958c4bcf3612d1b4e71a745ec12cabee48624), [`80a3792`](https://github.com/ecopages/ecopages/commit/80a37921691f70cfee4f1600b66e662f47d3c5be), [`801a6ee`](https://github.com/ecopages/ecopages/commit/801a6eeec61c2030cfc61467b9c6ed06b023bf81), [`1389029`](https://github.com/ecopages/ecopages/commit/13890292fe364bb2f3529fdaa5fa3752ffa9d40f), [`7069844`](https://github.com/ecopages/ecopages/commit/7069844ece2696cc851d6bc72724251e11154ab9), [`7589e6b`](https://github.com/ecopages/ecopages/commit/7589e6b3ca746bc35cb41935f2245f2b3a84f491), [`4ec0ffd`](https://github.com/ecopages/ecopages/commit/4ec0ffd1e3c75e87cd117cba9bb786f3aebfa841), [`bedd43e`](https://github.com/ecopages/ecopages/commit/bedd43eb5efcd54a26abf6c138a6f0f296286e63), [`4b329c6`](https://github.com/ecopages/ecopages/commit/4b329c664f19ba724d73f50bb45b69cbf851413a), [`4735982`](https://github.com/ecopages/ecopages/commit/4735982a288c241712431b6138ccbcb2710df423), [`c66b786`](https://github.com/ecopages/ecopages/commit/c66b7861634ddbc581491afddf61c0df9a8c7730), [`1e4fae0`](https://github.com/ecopages/ecopages/commit/1e4fae0280cb5a991276226d4264ebeb1126afbf)]:
+    - @ecopages/core@0.12.0
+    - @ecopages/file-system@0.12.0
+
 ## 0.11.3
 
 ### Patch Changes

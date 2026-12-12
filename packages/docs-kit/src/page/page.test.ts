@@ -5,10 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { defineDocs } from '@ecopages/docs-kit/config';
 import { docsErrorPage, docsPage } from '@ecopages/docs-kit/page';
 
-const docs = defineDocs({
+const docsOptions = {
 	site: { title: 'Example', description: 'An example product.' },
 	sections: { guides: { title: 'Guides' } },
-});
+};
+const docs = defineDocs(docsOptions);
 
 const entries = [
 	{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro', description: 'Start here.' },
@@ -72,6 +73,23 @@ describe('docsPage', () => {
 		});
 		await expect(page.props!({ params: { slug: ['guides', 'missing'] } } as never)).rejects.toMatchObject({
 			status: 404,
+		});
+	});
+
+	it('serves the pages of the root / at the site root, with the same params and the labelled first crumb', async () => {
+		const atRoot = defineDocs({ ...docsOptions, root: '/', labels: { docs: 'Wiki' } });
+		const rootPage = docsPage(atRoot, { entries }, server);
+		const props = await rootPage.props!({ params: { slug: ['guides', 'intro'] } } as never);
+
+		expect(await rootPage.paths?.({} as never)).toEqual(await page.paths?.({} as never));
+		expect(rootPage.metadata!({ props, appConfig } as never)).toMatchObject({
+			url: '/guides/intro',
+			markdownTwin: '/guides/intro.md',
+			breadcrumbs: [
+				{ label: 'Wiki', href: '/guides/intro' },
+				{ label: 'Guides', href: '/guides/intro' },
+				{ label: 'Intro', href: '/guides/intro' },
+			],
 		});
 	});
 
@@ -157,6 +175,18 @@ describe('docsErrorPage', () => {
 		expect(html).toContain('href="/docs/guides/intro"');
 		expect(html).toContain('href="/llms.txt"');
 		expect(page.metadata!({ appConfig } as never)).toEqual(appConfig.defaultMetadata);
+	});
+
+	it("links the first page under the docs root, in the site's labels", async () => {
+		const wiki = defineDocs({ ...docsOptions, root: '/wiki', labels: { docs: 'Wiki', docsIndex: 'Wiki index' } });
+		const html = await renderToString(
+			await docsErrorPage(wiki, { entries }).render!({ status: 404, sitemap: false }),
+		);
+
+		expect(html).toContain('href="/wiki/guides/intro"');
+		expect(html).toMatch(/>\s*Wiki\s*</u);
+		expect(html).toContain('>Wiki index</a>');
+		expect(html).not.toMatch(/>\s*Docs\s*<|Documentation index/u);
 	});
 
 	it("renders in the site's layout when given one, with or without content", () => {

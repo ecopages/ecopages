@@ -116,6 +116,19 @@ describe('withDocs', () => {
 		);
 
 		it.each([
+			{ root: '/wiki', file: 'wiki/[...slug].md.file' },
+			{ root: '/', file: '[...slug].md.file' },
+		])('looks for the twin route under the root $root, at $file.ts', async ({ root, file }) => {
+			const docs = defineDocs({ ...base, root });
+
+			await expect(setUp(withDocs(docs, { rootDir }))).rejects.toThrow(
+				`${path.join(rootDir, `src/pages/${file}.ts`)} is missing`,
+			);
+			addRouteFile(`${file}.ts`);
+			await expect(setUp(withDocs(docs, { rootDir }))).resolves.toBeUndefined();
+		});
+
+		it.each([
 			{ features: { agentSkills: { skills: ['skills/a'] } }, file: '.well-known/agent-skills/index.json.file' },
 			{ features: { agentSkills: { skills: ['skills/a'] } }, file: '.well-known/agent-skills/[...path].md.file' },
 		] as const)('requires $file.ts only when its feature is set', async ({ features, file }) => {

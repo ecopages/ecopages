@@ -1,5 +1,6 @@
 import { toAbsoluteUrl } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { DEFAULT_DOCS_LABELS } from '../config/labels.ts';
 import type { DocsSections } from '../config/options.ts';
 import { flattenDocsNav } from './adjacent-nav.ts';
 
@@ -18,7 +19,7 @@ export type DocsNavSection<TItem extends DocsNavItem = DocsNavItem> = {
 	title: string;
 	/** Rendered before the title in the sidebar group header. */
 	icon?: JsxRenderable;
-	/** The section's landing page, at `/docs/<section>`, which the section title links to. */
+	/** The section's landing page, at `<root>/<section>`, which the section title links to. */
 	landing?: TItem;
 	items: TItem[];
 };
@@ -122,8 +123,8 @@ export type DocsCrumb = {
 };
 
 /**
- * Builds the breadcrumb trail of the docs page at `currentPath`: an optional home crumb, Docs, the section and the
- * page.
+ * Builds the breadcrumb trail of the docs page at `currentPath`: an optional home crumb, Docs (`label`, the site's
+ * `docs.labels.docs`), the section and the page.
  *
  * @remarks
  * Docs links to the first page of the docs, and the section to its landing page or else its first page, so they
@@ -134,11 +135,12 @@ export type DocsCrumb = {
 export function buildDocsCrumbs(
 	nav: DocsNav,
 	currentPath: string | undefined,
-	options: { home?: DocsCrumb } = {},
+	options: { home?: DocsCrumb; label?: string } = {},
 ): DocsCrumb[] {
+	const label = options.label ?? DEFAULT_DOCS_LABELS.docs;
 	const crumbOf = (item: DocsNavItem): DocsCrumb => ({ label: item.title, href: item.href });
 	for (const section of nav.sections) {
-		const trail = [...(options.home ? [options.home] : []), { label: 'Docs', href: flattenDocsNav(nav)[0]!.href }];
+		const trail = [...(options.home ? [options.home] : []), { label, href: flattenDocsNav(nav)[0]!.href }];
 		if (section.landing && section.landing.href === currentPath) return [...trail, crumbOf(section.landing)];
 		const page = section.items.find((item) => item.href === currentPath);
 		if (!page) continue;

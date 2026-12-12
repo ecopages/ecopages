@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineDocs } from './define-docs.ts';
 import { docsFrontmatterSchema } from './frontmatter.ts';
+import { DEFAULT_DOCS_LABELS } from './labels.ts';
 import type { DefineDocsOptions } from './options.ts';
 import { z } from 'zod';
 
@@ -124,6 +125,78 @@ describe('defineDocs', () => {
 		});
 	});
 
+	it.each([
+		['/docs', '/docs/guides/intro', '/docs/guides/intro.md', '/docs/guides', '/docs/guides.md'],
+		['/wiki', '/wiki/guides/intro', '/wiki/guides/intro.md', '/wiki/guides', '/wiki/guides.md'],
+		[
+			'/team/wiki',
+			'/team/wiki/guides/intro',
+			'/team/wiki/guides/intro.md',
+			'/team/wiki/guides',
+			'/team/wiki/guides.md',
+		],
+		['/', '/guides/intro', '/guides/intro.md', '/guides', '/guides.md'],
+	])('serves pages, landing pages and their twins under the root %s', (root, page, twin, landing, landingTwin) => {
+		const docs = defineDocs({ ...base, root });
+
+		expect(docs.root).toBe(root);
+		expect(docs.urls.page({ slug: 'guides/intro' })).toBe(page);
+		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe(twin);
+		expect(docs.urls.page({ slug: 'guides/index' })).toBe(landing);
+		expect(docs.urls.markdownTwin({ slug: 'guides/index' })).toBe(landingTwin);
+		expect(docs.nav([entry('guides/index', 'Guides'), entry('guides/intro', 'Intro')]).sections[0]).toMatchObject({
+			landing: { href: landing },
+			items: [{ href: page }],
+		});
+	});
+
+	it.each([
+		['', '/'],
+		['.', '/'],
+		['./', '/'],
+		['/', '/'],
+		['//', '/'],
+		['docs', '/docs'],
+		['/docs', '/docs'],
+		['docs/', '/docs'],
+		['./docs/', '/docs'],
+		['//docs//', '/docs'],
+		['team//wiki/./', '/team/wiki'],
+	])('normalizes the root %j to the Site Path %s', (root, normalized) => {
+		const docs = defineDocs({ ...base, root });
+
+		expect(docs.root).toBe(normalized);
+		expect(docs.urls.page({ slug: 'guides/intro' })).toBe(`${normalized === '/' ? '' : normalized}/guides/intro`);
+	});
+
+	it('keeps llms.txt, the search index, the not-found twin and the sitemap at the site root whatever the root', () => {
+		for (const root of ['/docs', '/wiki', '/']) {
+			const { urls, sitemap } = defineDocs({ ...base, root });
+
+			expect([urls.llmsTxt(), urls.notFoundTwin(), urls.searchIndex(), sitemap.extraUrls]).toEqual([
+				'/llms.txt',
+				'/404.md',
+				'/search-index.json',
+				['/llms.txt'],
+			]);
+		}
+	});
+
+	it('puts the pages of a root under the app basePath', () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
+		const { urls } = defineDocs({ ...base, root: '/' });
+
+		expect(urls.href(urls.page({ slug: 'guides/intro' }))).toBe('/repo/guides/intro');
+		expect(urls.absolute(urls.markdownTwin({ slug: 'guides/intro' })!)).toBe('https://x.test/repo/guides/intro.md');
+	});
+
+	it('keeps the collection under content/docs whatever the root', () => {
+		const docs = defineDocs({ ...base, root: '/wiki' });
+
+		expect(docs.collections.docs!.contentDir).toBe('content/docs');
+	});
+
 	it('builds the sidebar from the entries in their order, grouped by section, once per entries array', () => {
 		const docs = defineDocs({
 			...base,
@@ -189,6 +262,16 @@ describe('defineDocs', () => {
 	});
 });
 
+describe('labels', () => {
+	it("are the kit's wording by default, with the site's labels over it", () => {
+		expect(defineDocs(base).labels).toEqual(DEFAULT_DOCS_LABELS);
+		expect(defineDocs({ ...base, labels: { docs: 'Wiki' } }).labels).toEqual({
+			...DEFAULT_DOCS_LABELS,
+			docs: 'Wiki',
+		});
+	});
+});
+
 describe('colorScheme', () => {
 	it('is empty unless the site gives options, which it keeps', () => {
 		expect(defineDocs(base).colorScheme).toEqual({});
@@ -247,6 +330,15 @@ describe('badges', () => {
 });
 
 describe('defineDocs options', () => {
+	it.each(['/wiki/..', '../docs', '/wiki?x=1', '/wiki#top', 'https://x.test/docs', 'mailto:a', 7])(
+		'rejects the root %j, which cannot be a docs path',
+		(root) => {
+			expect(() => defineDocs({ ...base, root } as DefineDocsOptions)).toThrow(
+				'defineDocs(): root must be a path such as "/docs" or "/"',
+			);
+		},
+	);
+
 	it.each([
 		[{ ...base, feature: {} }, 'options.feature is not an option'],
 		[{ ...base, features: { mermiad: true } }, 'features.mermiad is not an option'],
@@ -257,6 +349,8 @@ describe('defineDocs options', () => {
 			{ ...base, features: { search: { groupBy: 'title' } } },
 			'features.search.groupBy must be one of: page, section',
 		],
+		[{ ...base, labels: { breadcrumb: 'Wiki' } }, 'labels.breadcrumb is not an option'],
+		[{ ...base, labels: { docs: '' } }, 'labels.docs must be a non-empty string'],
 		[{ ...base, site: { title: 'E' } }, 'site.description must be a non-empty string'],
 		[{ ...base, site: { ...base.site, favicon: { light: '/l.svg' } } }, 'site.favicon.dark must be a Site Path'],
 		[{ ...base, site: { ...base.site, image: 'og.png' } }, 'site.image must be a Site Path'],

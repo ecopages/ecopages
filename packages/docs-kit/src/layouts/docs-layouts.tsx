@@ -50,7 +50,8 @@ export type DocsLayoutOptions = {
 	/** The first crumb of every trail, such as a link home. */
 	home?: DocsCrumb;
 	/**
-	 * The breadcrumb trail of the page at a Site Path, `buildDocsCrumbs(nav, path, { home })` by default. A second
+	 * The breadcrumb trail of the page at a Site Path, `buildDocsCrumbs(nav, path, { home, label })` by default, with
+	 * `label` the site's `docs.labels.docs`. A second
 	 * collection gives its own.
 	 */
 	crumbs?: (currentPath: string | undefined) => readonly DocsCrumb[];
@@ -76,10 +77,17 @@ export type DocsPageLayoutProps = {
 };
 
 /** The breadcrumb trail a docs layout built with `options` shows for the page at `currentPath`. */
-export function docsLayoutCrumbs(options: DocsLayoutOptions, currentPath: string | undefined): readonly DocsCrumb[] {
+export function docsLayoutCrumbs(
+	docs: Docs,
+	options: DocsLayoutOptions,
+	currentPath: string | undefined,
+): readonly DocsCrumb[] {
 	return options.crumbs
 		? options.crumbs(currentPath)
-		: buildDocsCrumbs(options.nav, currentPath, options.home ? { home: options.home } : {});
+		: buildDocsCrumbs(options.nav, currentPath, {
+				label: docs.labels.docs,
+				...(options.home ? { home: options.home } : {}),
+			});
 }
 
 function renderSlots(docs: Docs, slots: DocsShellSlotRenderers = {}, searchIndex?: string) {
@@ -136,7 +144,7 @@ export function docsLayout(
 				docs={docs}
 				nav={options.nav}
 				currentPath={currentPath}
-				crumbs={docsLayoutCrumbs(options, currentPath)}
+				crumbs={docsLayoutCrumbs(docs, options, currentPath)}
 				sidebarId={options.sidebarId}
 				toc={options.toc}
 				{...renderSlots(docs, slots, options.searchIndex)}

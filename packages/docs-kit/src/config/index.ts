@@ -35,14 +35,8 @@ export {
 	type LlmsTxtOptions,
 	type ResolvedDocsFeatures,
 } from './options.ts';
-export {
-	AGENT_SKILLS_ROOT,
-	DOCS_ROOT,
-	docsEntryPath,
-	isDocsLanding,
-	type DocsUrlEntry,
-	type DocsUrls,
-} from './urls.ts';
+export { DEFAULT_DOCS_LABELS, type DocsLabels } from './labels.ts';
+export { AGENT_SKILLS_ROOT, docsEntryPath, isDocsLanding, type DocsUrlEntry, type DocsUrls } from './urls.ts';
 export {
 	alertToMarkdown,
 	codeTabsToMarkdown,

@@ -6,6 +6,7 @@ import { createDocsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter 
 import {
 	DEFAULT_DOCS_BADGES,
 	DOCS_SEARCH_DEFAULTS,
+	normalizeDocsRoot,
 	validateDocsOptions,
 	type DefineDocsOptions,
 	type DocsAgenticSiteType,
@@ -18,7 +19,8 @@ import {
 	type DocsSocialLink,
 	type ResolvedDocsFeatures,
 } from './options.ts';
-import { createDocsUrls, isDocsLanding, type DocsUrls } from './urls.ts';
+import { DEFAULT_DOCS_LABELS, type DocsLabels } from './labels.ts';
+import { createDocsUrls, DEFAULT_DOCS_ROOT, isDocsLanding, type DocsUrls } from './urls.ts';
 
 /**
  * A docs site: the options it was defined with, with their defaults, and the values the app config, the route files
@@ -40,12 +42,19 @@ export type Docs = {
 		readonly social: readonly DocsSocialLink[];
 		readonly agenticSiteType: DocsAgenticSiteType | false;
 	};
+	/**
+	 * The Site Path the docs pages and their Markdown twins are served under: `root` normalized, such as `/wiki` for
+	 * `'wiki/'`, or `/docs` when unset.
+	 */
+	readonly root: string;
 	readonly features: ResolvedDocsFeatures;
 	readonly sections: DocsSections;
 	/** The badges a page can name in frontmatter `badge`: the kit's, with the site's `badges` applied. */
 	readonly badges: Readonly<Record<string, ResolvedDocsBadge>>;
 	/** The badge `key` names in `badges`, or `undefined` when it is unset or names none: the one lookup of a page's badge. */
 	badge(key: string | undefined): ResolvedDocsBadge | undefined;
+	/** The kit's wording: `labels` over {@link DEFAULT_DOCS_LABELS}. */
+	readonly labels: Readonly<Required<DocsLabels>>;
 	/** The colour-scheme options, `{}` when the site gives none; see `docsColorSchemeBootScript()`. */
 	readonly colorScheme: Readonly<DocsColorSchemeOptions>;
 	/** The site's component rules for Extraction, merged over the kit's when a page is extracted. */
@@ -132,7 +141,8 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 	const { collection = {} } = options;
 	const collectionName = collection.name ?? 'docs';
 	const features = resolveFeatures(options as DefineDocsOptions<Record<string, unknown>>);
-	const urls = createDocsUrls(features.markdownTwin);
+	const root = normalizeDocsRoot(options.root ?? DEFAULT_DOCS_ROOT);
+	const urls = createDocsUrls(root, features.markdownTwin);
 	const navs = new WeakMap<readonly DocsEntry[], DocsNav>();
 	const badges = resolveBadges(options.badges);
 	const badgeKeys = Object.keys(badges);
@@ -151,10 +161,12 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 			social: options.site.social ?? [],
 			agenticSiteType: options.site.agenticSiteType ?? 'content',
 		},
+		root,
 		features,
 		sections: options.sections,
 		badges,
 		badge: (key) => (key !== undefined && Object.hasOwn(badges, key) ? badges[key] : undefined),
+		labels: { ...DEFAULT_DOCS_LABELS, ...options.labels },
 		colorScheme: options.colorScheme ?? {},
 		components: options.extract?.components ?? {},
 		collectionName,

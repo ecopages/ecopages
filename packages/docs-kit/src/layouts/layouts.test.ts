@@ -6,6 +6,8 @@ import { defineDocs } from '@ecopages/docs-kit/config';
 import {
 	BaseLayout,
 	DocsLayout,
+	DocsSearchPalette,
+	DocsSidebarTriggers,
 	docsBaseLayout,
 	docsColorSchemeBootScript,
 	docsLayout,
@@ -63,6 +65,57 @@ describe('DocsLayout', () => {
 
 		expect(breadcrumb(html)).toContain('Home');
 		expect(breadcrumb(html)).not.toContain('Guides');
+	});
+});
+
+describe('the labels', () => {
+	const wiki = defineDocs({
+		site: { title: 'Wiki', description: 'A wiki.' },
+		sections: { guides: { title: 'Guides' } },
+		root: '/wiki',
+		labels: {
+			docs: 'Wiki',
+			searchLabel: 'Search the wiki',
+			searchPlaceholder: 'Find a note',
+			navigation: 'Wiki navigation',
+			openNavigation: 'Open wiki navigation',
+			closeNavigation: 'Close wiki navigation',
+		},
+	});
+	const wikiNav = {
+		sections: [{ id: 'guides', title: 'Guides', items: [{ title: 'Intro', href: '/wiki/guides/intro' }] }],
+	};
+	/**
+	 * The palette's and the toggles' labels are element props, which the server HTML leaves out, so they are read from
+	 * the rendered tree; the sidebar's name and the breadcrumb are in the HTML.
+	 */
+	const labelsOf = async (site: typeof docs, siteNav: typeof nav, currentPath: string) => ({
+		html: await renderToString(docsLayout(site, { nav: siteNav })({ currentPath, children: 'Body' })),
+		props: JSON.stringify([DocsSearchPalette({ docs: site }), DocsSidebarTriggers({ docs: site, sidebarId: 's' })]),
+	});
+
+	it("render the kit's wording by default", async () => {
+		const { html, props } = await labelsOf(docs, nav, '/docs/guides/setup');
+
+		for (const text of [
+			'Search docs',
+			'Search the docs',
+			'Open documentation navigation',
+			'Close documentation navigation',
+		])
+			expect(props).toContain(`"${text}"`);
+		expect(html).toContain('aria-label="Documentation navigation"');
+		expect(breadcrumb(html)).toContain('href="/docs/guides/intro">Docs<');
+	});
+
+	it("render the site's wording in the breadcrumb, the search palette and the sidebar instead", async () => {
+		const { html, props } = await labelsOf(wiki, wikiNav, '/wiki/guides/intro');
+
+		for (const text of ['Search the wiki', 'Find a note', 'Open wiki navigation', 'Close wiki navigation'])
+			expect(props).toContain(`"${text}"`);
+		expect(`${html}${props}`).not.toMatch(/>Docs<|search (the )?docs|documentation/iu);
+		expect(html).toContain('aria-label="Wiki navigation"');
+		expect(breadcrumb(html)).toContain('href="/wiki/guides/intro">Wiki<');
 	});
 });
 

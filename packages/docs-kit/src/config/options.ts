@@ -5,6 +5,7 @@ import type { JsxRenderable } from '@ecopages/jsx';
 import type { ComponentRules } from '../extract/component-rules.ts';
 import type { DocsSearchGroupBy } from '../search/palette-items.ts';
 import type { DocsFrontmatter } from './frontmatter.ts';
+import type { DocsLabels } from './labels.ts';
 
 /** A collection entry as the kit reads it. */
 export type DocsEntry = {
@@ -104,7 +105,7 @@ export type DocsFeatures = {
 	/** Renders ```` ```mermaid ```` fences to SVG at build. Off unless `true`. */
 	mermaid?: boolean;
 	/**
-	 * Serves each page as Markdown at `/docs/<section>/<slug>.md`, which the head advertises as the page's alternate and
+	 * Serves each page as Markdown at `<root>/<section>/<slug>.md`, `/docs/<section>/<slug>.md` by default, which the head advertises as the page's alternate and
 	 * Copy for LLM fetches.
 	 */
 	markdownTwin?: boolean;
@@ -314,6 +315,19 @@ export type DocsTrustLinks = {
 
 export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<string, unknown>> = {
 	site: DocsSite;
+	/**
+	 * The Site Path every docs page and Markdown twin is served under, `/docs` by default: `/wiki` serves the page of
+	 * `guides/intro` at `/wiki/guides/intro`, and `/` at `/guides/intro`.
+	 *
+	 * @remarks
+	 * The site's route files sit at the same path under the pages directory: the docs Page at
+	 * `<root>/[...slug]/index.tsx` and the twin route at `<root>/[...slug].md.file.ts`, so `src/pages/[...slug]/index.tsx`
+	 * for `/`. It does not move `collection.contentDir`, nor `llms.txt`, the search index and `/404.md`, which stay at
+	 * the site root. It is normalized to a Site Path: `''`, `'.'`, `'./'` and `'/'` mean `/`; `'docs'`, `'docs/'`,
+	 * `'./docs/'` and `'/docs'` mean `/docs`; repeated slashes collapse. A `..` segment, a query or hash, or a URL
+	 * with a scheme fails.
+	 */
+	root?: string;
 	collection?: DocsCollectionOptions<TExtra>;
 	/**
 	 * Sidebar sections, keyed by the first slug segment, in display order. A site that keeps more fields on a section
@@ -332,6 +346,8 @@ export type DefineDocsOptions<TExtra extends Record<string, unknown> = Record<st
 	badges?: Readonly<Record<string, DocsBadge | false>>;
 	/** How the colour scheme is saved and marked, for the boot script and the theme toggle alike. */
 	colorScheme?: DocsColorSchemeOptions;
+	/** The kit's fixed wording, over {@link DEFAULT_DOCS_LABELS}. */
+	labels?: DocsLabels;
 };
 
 /** The option names of `T`, listed once and checked against its type, so a new option cannot be left out. */
@@ -343,12 +359,24 @@ type Defined<T> = Exclude<T, undefined>;
 
 const TOP_LEVEL_KEYS = keysOf<DefineDocsOptions>({
 	site: true,
+	root: true,
 	collection: true,
 	sections: true,
 	features: true,
 	extract: true,
 	badges: true,
 	colorScheme: true,
+	labels: true,
+});
+const LABEL_KEYS = keysOf<DocsLabels>({
+	docs: true,
+	docsIndex: true,
+	llmsTxtNote: true,
+	searchLabel: true,
+	searchPlaceholder: true,
+	navigation: true,
+	openNavigation: true,
+	closeNavigation: true,
 });
 const COLLECTION_KEYS = keysOf<DocsCollectionOptions<Record<string, unknown>>>({
 	name: true,
@@ -602,6 +630,27 @@ function checkAgentSkills(value: unknown) {
 	});
 }
 
+/**
+ * The Site Path a `root` option names: `''`, `'.'`, `'./'` and `'/'` are the site root `/`; `'docs'`, `'docs/'`,
+ * `'./docs/'` and `'/docs'` are `/docs`. Repeated slashes collapse and `.` segments drop.
+ *
+ * @remarks
+ * Every docs URL and the twin route's path start with it, so one spelling per root keeps each page at one URL.
+ *
+ * @throws A `TypeError` when `root` cannot be a docs path: not a string, a full URL with a scheme, a query or hash,
+ * or a `..` segment.
+ */
+export function normalizeDocsRoot(root: unknown): string {
+	const problem = (reason: string): never =>
+		fail('root', `must be a path such as "/docs" or "/", ${reason}. Got ${JSON.stringify(root)}.`);
+	if (typeof root !== 'string') return problem('a string');
+	if (/^[a-z][a-z\d+.-]*:/iu.test(root)) return problem('not a URL with a scheme');
+	if (/[?#]/u.test(root)) return problem('without a query or hash');
+	const segments = root.split('/').filter((segment) => segment !== '' && segment !== '.');
+	if (segments.includes('..')) return problem('without a ".." segment');
+	return `/${segments.join('/')}`;
+}
+
 function checkCollection(value: unknown) {
 	const collection = checkObject(value, 'collection', COLLECTION_KEYS);
 	checkOptional(collection, 'collection', 'name', 'string');
@@ -687,10 +736,17 @@ function checkColorScheme(value: unknown) {
 export function validateDocsOptions(options: unknown): void {
 	const root = checkObject(options, 'options', TOP_LEVEL_KEYS);
 	checkSite(root.site);
+	if (root.root !== undefined) normalizeDocsRoot(root.root);
 	if (root.collection !== undefined) checkCollection(root.collection);
 	checkSections(root.sections);
 	if (root.features !== undefined) checkFeatures(root.features);
 	if (root.extract !== undefined) checkExtract(root.extract);
 	if (root.badges !== undefined) checkBadges(root.badges);
 	if (root.colorScheme !== undefined) checkColorScheme(root.colorScheme);
+	if (root.labels !== undefined) {
+		const labels = checkObject(root.labels, 'labels', LABEL_KEYS);
+		for (const name of LABEL_KEYS) {
+			if (labels[name] !== undefined) checkNonEmptyString(labels[name], `labels.${name}`);
+		}
+	}
 }

@@ -110,6 +110,19 @@ describe('notFoundTwinFile', () => {
 		);
 	});
 
+	it('links the first page under the docs root, in the wording the site labels give', async () => {
+		const docs = defineDocs({
+			...base,
+			root: '/wiki',
+			labels: { docsIndex: 'Wiki index', llmsTxtNote: 'every note of the wiki' },
+		});
+
+		const body = await notFoundTwinFile(docs, entries).content({ params: {}, appConfig: appConfig() });
+
+		expect(body).toContain('- [Wiki index](https://docs.example.test/wiki/guides/intro.md): start at Intro');
+		expect(body).toContain('- [llms.txt](https://docs.example.test/llms.txt): every note of the wiki');
+	});
+
 	it('fails naming the mismatch when the route file exists but notFoundTwin is off', () => {
 		expect(() => notFoundTwinFile(defineDocs({ ...base, features: { notFoundTwin: false } }), entries)).toThrow(
 			'features.notFoundTwin is off',

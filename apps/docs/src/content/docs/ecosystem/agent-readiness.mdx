@@ -12,7 +12,7 @@ A site built on the [docs kit](/docs/ecosystem/docs-kit) is readable by AI agent
 
 | Output | Why | Turn it off |
 | :----- | :-- | :---------- |
-| A Markdown twin of each page, `/docs/<section>/<slug>.md`, or `/docs/<section>.md` for a section's landing page, advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
+| A Markdown twin of each page, `/docs/<section>/<slug>.md`, or `/docs/<section>.md` for a section's landing page (under the site's [docs root](/docs/ecosystem/docs-kit#docs-root)), advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
 | Markdown content negotiation, with `ecopages start`: a page requested with `Accept: text/markdown` answers with its twin, and every response for a page that has a twin carries `Vary: Accept`, as does every 404 when `/404.md` exists | An agent that asks for Markdown at the page's own URL gets it, and a cache never mixes the two. | Turn off `markdownTwin` |
 | `/llms.txt`, listing every page in sidebar order, a section's landing page first and a page's badge label after its title | One index an agent can read first. | `features.llmsTxt: false` |
 | `/404.md`, the not-found page's twin, served with status 404 to a request that prefers Markdown | A missing page still points to the docs index, `/llms.txt` and the sitemap, instead of returning an HTML page an agent cannot use. | `features.notFoundTwin: false`, and delete `src/pages/404.md.file.ts` |

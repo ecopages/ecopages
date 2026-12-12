@@ -51,7 +51,8 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 }
 
 /**
- * The Markdown twin of every page that has one, for `src/pages/docs/[...slug].md.file.ts`:
+ * The Markdown twin of every page that has one, for `src/pages/<root>/[...slug].md.file.ts` under the docs root,
+ * `src/pages/docs/[...slug].md.file.ts` by default or `src/pages/[...slug].md.file.ts` for `/`:
  * `export default markdownTwinFile(docs, entries)`.
  *
  * @remarks
@@ -104,7 +105,7 @@ export function notFoundTwinFile(docs: Docs, entries: readonly DocsEntry[]): Gen
 			if (first) {
 				const twin = urls.markdownTwin(first);
 				links.push({
-					title: 'Documentation index',
+					title: docs.labels.docsIndex,
 					url: urls.absolute(twin ?? urls.page(first)),
 					note: `start at ${first.title}`,
 				});
@@ -113,7 +114,7 @@ export function notFoundTwinFile(docs: Docs, entries: readonly DocsEntry[]): Gen
 				links.push({
 					title: 'llms.txt',
 					url: urls.absolute(urls.llmsTxt()),
-					note: 'every page of the docs, listed for agents',
+					note: docs.labels.llmsTxtNote,
 				});
 			}
 			if (appConfig.sitemap.enabled) {

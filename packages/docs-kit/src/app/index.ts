@@ -6,7 +6,7 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { Docs } from '../config/define-docs.ts';
-import { AGENT_SKILLS_ROOT, DOCS_ROOT, SEARCH_INDEX_PATH } from '../config/urls.ts';
+import { AGENT_SKILLS_ROOT, SEARCH_INDEX_PATH, underDocsRoot } from '../config/urls.ts';
 import { docsMdx, type DocsMdxPlugins } from '../mdx/docs-mdx.ts';
 
 /** The name `ecopagesJsxPlugin()` registers under. */
@@ -30,7 +30,7 @@ function routeFileOf(sitePath: string): string {
 function featureRouteFiles(docs: Docs): string[] {
 	const { features, urls } = docs;
 	return [
-		...(features.markdownTwin ? [routeFileOf(`${DOCS_ROOT}/[...slug].md`)] : []),
+		...(features.markdownTwin ? [routeFileOf(underDocsRoot(docs.root, '[...slug].md'))] : []),
 		...(features.llmsTxt ? [routeFileOf(urls.llmsTxt())] : []),
 		...(features.search ? [routeFileOf(SEARCH_INDEX_PATH)] : []),
 		...(features.notFoundTwin ? [routeFileOf(urls.notFoundTwin())] : []),

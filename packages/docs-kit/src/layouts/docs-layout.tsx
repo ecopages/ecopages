@@ -53,7 +53,8 @@ export type DocsLayoutProps = DocsShellSlots & {
 	/** The Site Path of the current page, as `docs.urls.page()` gives it; an error page has none. */
 	currentPath?: string;
 	/**
-	 * The breadcrumb trail above the article, `buildDocsCrumbs(nav, currentPath)` when left out.
+	 * The breadcrumb trail above the article, `buildDocsCrumbs(nav, currentPath, { label: docs.labels.docs })` when
+	 * left out.
 	 *
 	 * @remarks
 	 * A site passes its own to add a home crumb with `buildDocsCrumbs()`'s `home` option, or to give a second
@@ -80,20 +81,20 @@ export type DocsLayoutProps = DocsShellSlots & {
 };
 
 /** The sidebar toggles the docs header shows on small screens. A custom `header` renders them to keep them. */
-export function DocsSidebarTriggers({ sidebarId }: { sidebarId: string }): JsxRenderable {
+export function DocsSidebarTriggers({ docs, sidebarId }: { docs: Docs; sidebarId: string }): JsxRenderable {
 	return (
 		<>
 			<RuiSidebarTrigger
 				class="docs-layout__trigger"
 				placement="header"
 				controls={sidebarId}
-				triggerLabel="Close documentation navigation"
+				triggerLabel={docs.labels.closeNavigation}
 			/>
 			<RuiSidebarTrigger
 				class="docs-layout__trigger"
 				placement="inset"
 				controls={sidebarId}
-				triggerLabel="Open documentation navigation"
+				triggerLabel={docs.labels.openNavigation}
 			/>
 		</>
 	);
@@ -174,7 +175,7 @@ export function DocsLayout({
 	docs,
 	nav,
 	currentPath,
-	crumbs = buildDocsCrumbs(nav, currentPath),
+	crumbs = buildDocsCrumbs(nav, currentPath, { label: docs.labels.docs }),
 	sidebarId = 'docs-sidebar',
 	header,
 	logo,
@@ -200,7 +201,7 @@ export function DocsLayout({
 							logo={logo}
 							afterBrand={afterBrand}
 							search={search}
-							start={<DocsSidebarTriggers sidebarId={sidebarId} />}
+							start={<DocsSidebarTriggers docs={docs} sidebarId={sidebarId} />}
 						/>
 					)
 				}
@@ -212,12 +213,12 @@ export function DocsLayout({
 						defaultWidth={250}
 						mobileBreakpoint={768}
 						mobileDefaultOpen={false}
-						label="Documentation navigation"
+						label={docs.labels.navigation}
 						matchActive
 						scrollActiveOnMount
 						navigationEvents={ECO_NAVIGATION_EVENTS}
 					>
-						<RuiSidebarContent aria-label="Documentation navigation">
+						<RuiSidebarContent aria-label={docs.labels.navigation}>
 							<DocsSidebarNav docs={docs} nav={nav} currentPath={currentPath} />
 						</RuiSidebarContent>
 						<RuiSidebarFooter class={sidebarFooter ? undefined : 'docs-layout__footer--drawer'}>

@@ -50,14 +50,14 @@ export function DocsErrorView({
 						</RuiButton>
 						{docsHref ? (
 							<RuiButton href={docs.urls.href(docsHref)} variant="ghost">
-								Docs
+								{docs.labels.docs}
 							</RuiButton>
 						) : null}
 					</div>
 					<p class="docs-error__hint">
 						Next:{' '}
 						{[
-							...(docsHref ? [{ label: 'documentation index', href: docsHref }] : []),
+							...(docsHref ? [{ label: docs.labels.docsIndex, href: docsHref }] : []),
 							...(docs.features.llmsTxt ? [{ label: 'llms.txt', href: docs.urls.llmsTxt() }] : []),
 							...(sitemap ? [{ label: 'sitemap', href: '/sitemap.xml' }] : []),
 						].map((link, index) => (

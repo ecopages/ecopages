@@ -77,14 +77,15 @@ export type DocsPageProps = {
 	markdownTwin: string | null;
 };
 
-/** The entry a route's `slug` param names, matched against its path under `/docs`. */
+/** The entry a route's `slug` param names, matched against its path under the docs root. */
 function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] | undefined): DocsEntry | undefined {
 	const path = Array.isArray(slugParam) ? slugParam.join('/') : slugParam;
 	return entries.find((entry) => docsEntryPath(entry.slug) === path);
 }
 
 /**
- * The Page of every docs page, for the catch-all route `src/pages/docs/[...slug]/index.tsx`:
+ * The Page of every docs page, for the catch-all route under the docs root, `src/pages/docs/[...slug]/index.tsx` by
+ * default or `src/pages/[...slug]/index.tsx` for the root `/`:
  *
  * ```tsx
  * import * as content from 'ecopages:content/docs';
@@ -97,7 +98,9 @@ function findEntry(entries: readonly DocsEntry[], slugParam: PageParams[string] 
  * It lists a path per entry, renders the entry's MDX in `docsLayout()` with the collection's nav, and gives the page
  * its title, description, URL, Markdown twin and breadcrumb trail as {@link DocsPageMetadata}. The route file keeps
  * the literal `eco.page()` call core reads a Page from. A URL with no entry answers 404. A docs page lives at
- * `/docs/<section>/<page>`, and `content/docs/<section>/index.mdx` is its section's landing page, at `/docs/<section>`.
+ * `<root>/<section>/<page>`, and `content/docs/<section>/index.mdx` is its section's landing page, at
+ * `<root>/<section>`. Under the root `/` the route matches every path no other route claims, but core ranks it
+ * last: an exact route such as `/` or `/404`, a dynamic route and a more specific catch-all each win over it.
  *
  * @throws When an entry's slug has one segment, `content/docs/<page>.mdx`: a page belongs to a section.
  */
@@ -148,7 +151,7 @@ export function docsPage(
 				description: props.description ?? docs.site.description,
 				url,
 				markdownTwin: props.markdownTwin,
-				breadcrumbs: docsLayoutCrumbs(layoutOptions, url),
+				breadcrumbs: docsLayoutCrumbs(docs, layoutOptions, url),
 				ogType: 'article',
 			};
 		},

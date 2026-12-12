@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.1
+
+### Patch Changes
+
+- [#1456](https://github.com/ecopages/ecopages/pull/1456) [`bd6b413`](https://github.com/ecopages/ecopages/commit/bd6b413987c54d1e62f9d076758c27dc4e776db5) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix root-relative links in MDX content ignoring `basePath`. A Markdown link or image such as `[llms.txt](/llms.txt)`, and the literal `href` of an `<a>` or `src` of an `<img>`, now gets the prefix when the page compiles, under every Integration that compiles MDX; a URL that already starts with the prefix, an absolute URL, a relative path and a fragment stay as written. A Docs kit Markdown twin links the same way as its page.
+- Updated dependencies [[`e5c095a`](https://github.com/ecopages/ecopages/commit/e5c095a7bf49526806c256b7892ada92e20ba6df), [`7223b97`](https://github.com/ecopages/ecopages/commit/7223b979351b3138e116171b7922e51ed1cf696e)]:
+    - @ecopages/core@0.12.1
+    - @ecopages/file-system@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes

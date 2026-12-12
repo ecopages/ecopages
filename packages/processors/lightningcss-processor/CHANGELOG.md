@@ -1,5 +1,13 @@
 # @ecopages/lightningcss-processor
 
+## 0.12.1
+
+### Patch Changes
+
+- Updated dependencies [[`e5c095a`](https://github.com/ecopages/ecopages/commit/e5c095a7bf49526806c256b7892ada92e20ba6df), [`7223b97`](https://github.com/ecopages/ecopages/commit/7223b979351b3138e116171b7922e51ed1cf696e)]:
+    - @ecopages/core@0.12.1
+    - @ecopages/file-system@0.12.1
+
 ## 0.12.0
 
 ### Patch Changes

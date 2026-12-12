@@ -3,6 +3,7 @@ import { RuiButton } from '@ecopages/radiant-ui/button';
 import type { Docs, DocsHeaderLink } from '@ecopages/docs-kit/config';
 import { SocialIcon } from './social-icons.tsx';
 import { ThemeToggle } from './theme-toggle.tsx';
+import { DocsVersionPicker } from './versions.tsx';
 
 export type SiteHeaderProps = {
 	docs: Docs;
@@ -102,8 +103,8 @@ function HeaderLink({ docs, link }: { docs: Docs; link: DocsHeaderLink }): JsxRe
 }
 
 /**
- * The header every page of a docs site shares: the brand, the header links, the social links and the colour-scheme
- * toggle, all read from `docs.site`.
+ * The header every page of a docs site shares: the brand, the version picker while the `versions` feature is on, the
+ * header links, the social links and the colour-scheme toggle, all read from `docs.site`.
  *
  * @remarks
  * `BaseLayout` and `DocsLayout` render it; the docs layout adds the sidebar toggle in `start`. A site that needs
@@ -118,6 +119,7 @@ export function SiteHeader({ docs, start, logo, afterBrand, search }: SiteHeader
 					<a class="docs-site-header__brand" href={docs.urls.href('/')}>
 						{logo ?? <SiteBrand docs={docs} />}
 					</a>
+					<DocsVersionPicker docs={docs} />
 					{afterBrand}
 				</div>
 				{search ? <div class="docs-site-header__search">{search}</div> : null}

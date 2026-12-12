@@ -33,5 +33,8 @@ export const docs = defineDocs({
 		search: { recentStorageKey: 'docs-starter:search' },
 		// Publish skill folders at /.well-known/agent-skills/ with the two route files under src/pages/.well-known/:
 		// agentSkills: { skills: ['skills/my-skill'] },
+		// Keep a snapshot of each minor beside the current docs, built with ECOPAGES_DOCS_VERSION set;
+		// see https://ecopages.app/docs/ecosystem/docs-kit#versions:
+		// versions: true,
 	},
 });

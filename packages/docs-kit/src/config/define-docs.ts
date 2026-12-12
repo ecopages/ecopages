@@ -106,6 +106,9 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 		headingAnchors: features.headingAnchors !== false,
 		notFoundTwin: features.notFoundTwin !== false,
 		agentSkills: features.agentSkills ?? false,
+		versions: !features.versions
+			? false
+			: { per: 'minor', ...(features.versions === true ? {} : features.versions) },
 	};
 }
 
@@ -142,7 +145,7 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 	const collectionName = collection.name ?? 'docs';
 	const features = resolveFeatures(options as DefineDocsOptions<Record<string, unknown>>);
 	const root = normalizeDocsRoot(options.root ?? DEFAULT_DOCS_ROOT);
-	const urls = createDocsUrls(root, features.markdownTwin);
+	const urls = createDocsUrls(root, features.markdownTwin, features.versions !== false);
 	const navs = new WeakMap<readonly DocsEntry[], DocsNav>();
 	const badges = resolveBadges(options.badges);
 	const badgeKeys = Object.keys(badges);

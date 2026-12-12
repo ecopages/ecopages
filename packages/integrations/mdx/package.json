@@ -41,6 +41,10 @@
 		"./core/ast": {
 			"default": "./src/core/mdx-ast.ts",
 			"types": "./src/core/mdx-ast.ts"
+		},
+		"./core/base-path-links": {
+			"default": "./src/core/remark-base-path-links.ts",
+			"types": "./src/core/remark-base-path-links.ts"
 		}
 	},
 	"publishConfig": {

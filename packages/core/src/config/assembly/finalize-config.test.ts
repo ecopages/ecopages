@@ -37,7 +37,7 @@ const createMockIntegration = (
 
 /** The serve config `eco.serve.mjs` records for `integration`, for a graph two folders below the app root. */
 const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeConfig => ({
-	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds() },
+	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds(), sitemapPath: null },
 	integrations: [serveIntegration],
 });
 

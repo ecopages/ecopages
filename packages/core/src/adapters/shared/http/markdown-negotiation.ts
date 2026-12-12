@@ -21,7 +21,13 @@ function qualityOf(accept: string, mediaType: string): number | undefined {
 	return quality;
 }
 
-/** An exact media range overrides its wildcards even when its quality is zero. */
+/**
+ * Whether an `Accept` header prefers `text/markdown` over `text/html`.
+ *
+ * @remarks
+ * Quality values decide: an exact media range overrides the `text/*` and any-type wildcards even at quality zero, and a tie
+ * keeps HTML.
+ */
 export function prefersMarkdown(accept: string | null): boolean {
 	if (!accept) return false;
 	const markdown = qualityOf(accept, 'text/markdown');

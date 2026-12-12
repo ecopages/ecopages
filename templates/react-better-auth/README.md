@@ -4,7 +4,7 @@ An Ecopages React app with Better Auth and Drizzle ORM. Pages are static-first; 
 
 ## Agent skills
 
-[AGENTS.md](./AGENTS.md). Pack in this template: [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/skill/SKILL.md)). Handlers, auth, and the database: `.agents/skills/ecopages/reference/full-stack.md` and `.agents/skills/ecopages/reference/server.md`.
+[AGENTS.md](./AGENTS.md). Pack in this template: [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md)). Handlers, auth, and the database: `.agents/skills/ecopages/reference/full-stack.md` and `.agents/skills/ecopages/reference/server.md`.
 
 Index: [`.agents/README.md`](.agents/README.md). Docs index: [ecopages.app/llms.txt](https://ecopages.app/llms.txt).
 

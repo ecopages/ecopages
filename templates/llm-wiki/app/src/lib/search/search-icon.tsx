@@ -1,12 +1,16 @@
-import { cx } from '@/lib/cx';
-
 export type SearchIconProps = {
 	class?: string;
 };
 
 export function SearchIcon({ class: className }: SearchIconProps) {
 	return (
-		<svg class={cx('search-icon', className)} aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em">
+		<svg
+			class={className ? `search-icon ${className}` : 'search-icon'}
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			width="1em"
+			height="1em"
+		>
 			<path
 				fill="none"
 				stroke="currentColor"

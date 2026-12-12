@@ -13,6 +13,7 @@ Use this page as a checklist after you copy the starter.
 1. Create `src/content/docs/<section>/<slug>.mdx`.
 2. Set `title`, `description`, and `order` in frontmatter.
 3. If the section is new, add its id with a title (and icon) to `sections` in `src/docs.config.ts`; the key order is the sidebar order.
+4. To give a section a landing page, add `src/content/docs/<section>/index.mdx`: it is served at `/docs/<section>`, and the section's title in the sidebar links to it, as `guides/index.mdx` does.
 
 ```mdx
 ---

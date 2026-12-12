@@ -92,6 +92,25 @@
 	gap: 0.25rem;
 }
 
+/** A link with `hideBelow` leaves the header on screens narrower than its breakpoint. */
+.docs-site-header__link[data-hide-below='sm'] {
+	@media (width < 40rem) {
+		display: none;
+	}
+}
+
+.docs-site-header__link[data-hide-below='md'] {
+	@media (width < 48rem) {
+		display: none;
+	}
+}
+
+.docs-site-header__link[data-hide-below='lg'] {
+	@media (width < 64rem) {
+		display: none;
+	}
+}
+
 .docs-site-actions {
 	display: flex;
 	align-items: center;

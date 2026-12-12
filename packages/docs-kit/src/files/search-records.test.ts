@@ -30,6 +30,29 @@ describe('toSearchRecords', () => {
 		expect(records.map(({ url, anchor }) => [url, anchor])).toEqual([['/repo/docs/guides/intro', 'setup']]);
 	});
 
+	it('links the records of a section landing page to /docs/<section>, under its section', () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' },
+			extracted({ slug: 'guides/index', title: 'Guides overview', description: 'Every guide.' }),
+		);
+
+		expect(records).toMatchObject([{ id: 'guides/index', url: '/docs/guides', section: 'Guides' }]);
+	});
+
+	it("carries the label of the page's badge on every record of the page", () => {
+		const records = toSearchRecords(
+			docs,
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro', badge: 'deprecated' },
+			extracted({
+				description: 'Old.',
+				sections: [{ id: 'setup', depth: 2, heading: 'Setup', text: 'Install it.' }],
+			}),
+		);
+
+		expect(records.map((record) => record.badge)).toEqual(['Deprecated', 'Deprecated']);
+	});
+
 	it('searches the description with the text before the first heading, at the top of the page', () => {
 		const records = toSearchRecords(
 			docs,

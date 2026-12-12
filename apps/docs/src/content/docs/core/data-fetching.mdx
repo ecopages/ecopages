@@ -61,7 +61,7 @@ export default eco.page({
 Return only what the page renders: for a hydrated page, what `props` returns reaches the browser.
 
 ### `paths`
-Required for a dynamic route (`[param]`) whose Cache Strategy is `'static'` or `{ revalidate }`. It returns `[{ params }]`, one entry per page to render at build. `props` is optional there: a page that only needs `params` can leave it out.
+Required for a dynamic route (`[param]`) whose Cache Strategy is `'static'` or `{ revalidate }`. It returns `[{ params }]`, one entry per page to render at build. `props` is optional there: a page that only needs `params` can leave it out. Every entry must be a path the route answers: when a dynamic or catch-all page lists one another route ranks above it for, such as `/about` listed by `[...slug]/index.tsx` beside `about.tsx`, the build fails naming both files.
 
 ```typescript
 import { eco } from '@ecopages/core';

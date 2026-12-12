@@ -17,7 +17,7 @@ const templatesRoot = path.join(repoRoot, 'templates');
 const latestCompatibleExternalRanges: Record<string, string> = {
 	'@ecopages/jsx': '^0.15.2',
 	'@ecopages/radiant': '^0.15.2',
-	'@ecopages/radiant-ui': '^0.8.5',
+	'@ecopages/radiant-ui': '^0.8.7',
 	'@ecopages/signals': '^0.15.2',
 };
 

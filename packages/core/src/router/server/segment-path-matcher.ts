@@ -341,6 +341,19 @@ export function matchSegmentPath(
 }
 
 /**
+ * Whether decoded path segments name a file under the output directory: none holds a slash or a backslash, which an
+ * encoded `%2F` or `%5C` would put there, and none is `.` or `..`.
+ *
+ * @remarks
+ * The build writes only such paths: a Generated File's listed paths and a Page's `paths` must be such paths, and a
+ * request is a listed Generated File path only when its segments are one, so a catch-all can never receive Params
+ * the build did not write the file from. A segment with a backslash would be a separator in a Windows output path.
+ */
+export function areFileSegments(segments: readonly string[]): boolean {
+	return segments.every((segment) => !/[/\\]/u.test(segment) && segment !== '.' && segment !== '..');
+}
+
+/**
  * Builds a concrete pathname from a route pattern and its params.
  *
  * @remarks

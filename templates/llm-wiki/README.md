@@ -33,7 +33,7 @@ llm-wiki/
   app/               # optional Ecopages site (self-contained Node package)
 ```
 
-Do not edit `app/src/content/wiki`, `app/src/public/wiki`, or `app/src/content/wiki-sort-order.json` by hand. They are generated from `wiki/` during `pnpm dev` and `pnpm build`. `index.md` is also generated on ingest from page `summary` fields; do not edit it by hand.
+Do not edit `app/src/content/wiki` or `app/src/content/wiki-sort-order.json` by hand. They are generated from `wiki/` during `pnpm dev` and `pnpm build`. `index.md` is also generated on ingest from page `summary` fields; do not edit it by hand.
 
 ## Site commands
 
@@ -67,12 +67,11 @@ A fenced `mermaid` block in a wiki page is rendered to inline SVG at build time 
 ```bash
 curl -sH 'Accept: text/markdown' http://localhost:3333/wiki/app/demo
 curl -s http://localhost:3333/wiki/app/demo.md
-curl -s 'http://localhost:3333/wiki/app/demo?format=md'
 curl -s http://localhost:3333/api/wiki/app/demo
 curl -s 'http://localhost:3333/api/search?q=demo'
 ```
 
-The static `preview` server supports the generated `.md` files and browser search index, but it does not serve `/api/search`, `/api/wiki/...`, or request-header negotiation. Use `dev` or `start` for those server features.
+The static `preview` server supports the generated `.md` twins and browser search index, but it does not serve `/api/search`, `/api/wiki/...`, or request-header negotiation. Use `dev` or `start` for those server features.
 
 See [SCHEMA.md](./SCHEMA.md) for page categories, frontmatter, ordering, and maintenance. Site architecture: [app/README.md](./app/README.md).
 
@@ -80,7 +79,7 @@ See [SCHEMA.md](./SCHEMA.md) for page categories, frontmatter, ordering, and mai
 
 The vault contract is [AGENTS.md](./AGENTS.md). The Ecopages site in `app/` also ships framework skill packs at the vault root:
 
-- [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/skill/SKILL.md))
+- [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md))
 - [Building with Radiant UI](.agents/skills/radiant-ui/SKILL.md) ([hosted](https://radiant-ui.ecopages.app/skill/SKILL.md))
 - [Radiant reactive hosts](.agents/skills/radiant/SKILL.md) ([hosted](https://radiant.ecopages.app/skill/SKILL.md))
 

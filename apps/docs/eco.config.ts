@@ -15,7 +15,6 @@ export default defineConfig(
 		{
 			rootDir: import.meta.dirname,
 			baseUrl: process.env.ECOPAGES_BASE_URL ?? 'https://ecopages.app',
-			sitemap: { extraUrls: ['/skill.txt'] },
 			defaultMetadata: {
 				title: 'Ecopages | Docs',
 				description: 'Ecopages is a static site generator written in TypeScript',

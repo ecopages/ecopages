@@ -9,7 +9,7 @@ import {
 	referenceIcon,
 	serverIcon,
 } from './content/docs/section-icons';
-import { SKILL_REFERENCE_MODULES } from './lib/docs/skill-reference-modules';
+import { ECOPAGES_SKILL_DIR, ECOPAGES_SKILL_ROOT, SKILL_REFERENCE_MODULES } from './lib/docs/skill-reference-modules';
 
 /** The repository, linked from the header, the homepage JSON-LD and each developer page's sources. */
 export const ECOPAGES_GITHUB = 'https://github.com/ecopages/ecopages';
@@ -33,6 +33,12 @@ export const docs = defineDocs({
 		appleTouchIcon: '/favicon/apple-touch-icon.png',
 		manifest: '/favicon/site.webmanifest',
 		image: '/assets/images/default-og.png',
+		organization: {
+			name: 'Ecopages',
+			url: '/',
+			logo: '/favicon/apple-touch-icon.png',
+			sameAs: [ECOPAGES_GITHUB],
+		},
 	},
 	sections: {
 		'getting-started': { title: 'Getting Started', icon: gettingStartedIcon },
@@ -53,12 +59,16 @@ export const docs = defineDocs({
 				{
 					title: 'Agent skill',
 					links: [
-						{ title: 'Skill index', path: '/skill.txt' },
-						...SKILL_REFERENCE_MODULES.map(({ title, path }) => ({ title, path: `/skill/${path}` })),
+						{ title: 'Agent Skills Discovery index', path: '/.well-known/agent-skills/index.json' },
+						...SKILL_REFERENCE_MODULES.map(({ title, path }) => ({
+							title,
+							path: `${ECOPAGES_SKILL_ROOT}/${path}`,
+						})),
 					],
 				},
 			],
 		},
 		search: { groupBy: 'section', recentStorageKey: 'ecopages-docs:search' },
+		agentSkills: { skills: [ECOPAGES_SKILL_DIR] },
 	},
 });

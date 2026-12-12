@@ -48,6 +48,6 @@ Confirm that the page is present in the sidebar in the expected position, its so
 
 ## Reference implementation
 
-`app/src/lib/wiki/ingest.ts` validates page names and frontmatter, rejects ambiguous mixed vault layouts, copies sources, generates sort order, writes static `.md` alternates under `src/public/wiki`, and rewrites `index.md`. `app/src/lib/wiki/links.ts` rewrites supported Markdown links. `app/src/lib/wiki/lint.ts` walks the vault link graph.
+`app/src/lib/wiki/ingest.ts` validates page names and frontmatter, rejects ambiguous mixed vault layouts, copies sources, generates sort order, and rewrites `index.md`. `app/src/lib/wiki/links.ts` rewrites supported Markdown links. `app/src/lib/wiki/lint.ts` walks the vault link graph.
 
 See [wiki structure](../concept/wiki-structure.md) for the data model and [agent markdown access](../concept/agent-markdown-access.md) for the retrieval contract.

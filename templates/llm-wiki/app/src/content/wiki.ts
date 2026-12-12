@@ -54,30 +54,45 @@ export function formatCategoryTitle(dirName: string): string {
 		.join(' ');
 }
 
-type SortOrderData = {
+export type WikiSortOrder = {
 	categories: string[];
 	pages: Record<string, string[]>;
 };
 
-/**
- * Category ordering and per-category page ordering from `sortspec.md` files.
- * The `categories` array controls directory order. The `pages` map controls
- * page order within each category.
- */
-const sortOrder: SortOrderData = generatedSortOrder;
+type IndexedSortOrder = {
+	order: WikiSortOrder;
+	categoryIndex: Map<string, number>;
+	pageIndex: Map<string, number>;
+};
 
-const categoryOrderIndex = new Map<string, number>(sortOrder.categories.map((cat, index) => [cat, index]));
-
-const sortOrderIndex = new Map<string, number>();
-for (const [category, titles] of Object.entries(sortOrder.pages)) {
-	for (let i = 0; i < titles.length; i++) {
-		sortOrderIndex.set(`${category}/${titles[i]}`, i);
+function indexSortOrder(order: WikiSortOrder): IndexedSortOrder {
+	const pageIndex = new Map<string, number>();
+	for (const [category, titles] of Object.entries(order.pages)) {
+		titles.forEach((title, index) => pageIndex.set(`${category}/${title}`, index));
 	}
+	return { order, categoryIndex: new Map(order.categories.map((category, index) => [category, index])), pageIndex };
+}
+
+/**
+ * Category ordering and per-category page ordering from `sortspec.md` files: `categories` orders the directories,
+ * `pages` the pages within each category.
+ *
+ * @remarks
+ * It starts from the `wiki-sort-order.json` this module was loaded with, and ingest replaces it with
+ * {@link setWikiSortOrder} when it writes a new one. The config process loads this module before the ingest Processor
+ * runs, so without that the content processor, which sorts the collection right after ingest, would sort by the order
+ * of the previous ingest.
+ */
+let sortOrder = indexSortOrder(generatedSortOrder);
+
+/** Makes `order`, the sort order ingest just resolved from the vault, the one {@link compareWikiEntries} sorts by. */
+export function setWikiSortOrder(order: WikiSortOrder): void {
+	sortOrder = indexSortOrder(order);
 }
 
 /** Returns the ordered list of category directory names. */
 export function getCategoryOrder(): string[] {
-	return sortOrder.categories;
+	return sortOrder.order.categories;
 }
 
 /**
@@ -98,8 +113,8 @@ export function compareWikiEntries(
 	const entryB = b as WikiContentEntry;
 	const categoryA = getCategoryForEntry(entryA);
 	const categoryB = getCategoryForEntry(entryB);
-	const catOrderA = categoryOrderIndex.get(categoryA) ?? Number.MAX_SAFE_INTEGER;
-	const catOrderB = categoryOrderIndex.get(categoryB) ?? Number.MAX_SAFE_INTEGER;
+	const catOrderA = sortOrder.categoryIndex.get(categoryA) ?? Number.MAX_SAFE_INTEGER;
+	const catOrderB = sortOrder.categoryIndex.get(categoryB) ?? Number.MAX_SAFE_INTEGER;
 
 	if (catOrderA !== catOrderB) {
 		return catOrderA - catOrderB;
@@ -107,8 +122,8 @@ export function compareWikiEntries(
 
 	const sortKeyA = `${categoryA}/${entryA.title}`;
 	const sortKeyB = `${categoryB}/${entryB.title}`;
-	const sortA = sortOrderIndex.get(sortKeyA) ?? Number.MAX_SAFE_INTEGER;
-	const sortB = sortOrderIndex.get(sortKeyB) ?? Number.MAX_SAFE_INTEGER;
+	const sortA = sortOrder.pageIndex.get(sortKeyA) ?? Number.MAX_SAFE_INTEGER;
+	const sortB = sortOrder.pageIndex.get(sortKeyB) ?? Number.MAX_SAFE_INTEGER;
 
 	if (sortA !== sortB) {
 		return sortA - sortB;

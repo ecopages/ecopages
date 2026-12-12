@@ -97,6 +97,28 @@ describe('llmsTxtFile', () => {
 		);
 	});
 
+	it('lists a section landing page first in its section, linking its twin', async () => {
+		const docs = defineDocs(base);
+		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
+		const text = String(await llmsTxtFile(docs, [entries[1]!, landing]).content({ params: {}, appConfig }));
+
+		expect(text).toContain(
+			'## Guides\n\n- [Guides overview](https://docs.example.test/docs/guides.md)\n- [Intro](https://docs.example.test/docs/guides/intro.md)\n',
+		);
+	});
+
+	it("adds a page's badge label to its link text", async () => {
+		const docs = defineDocs({ ...base, badges: { beta: { label: 'Beta' } } });
+		const badged = [
+			{ ...entries[1]!, badge: 'beta' },
+			{ ...entries[0]!, badge: 'deprecated' },
+		];
+		const text = String(await llmsTxtFile(docs, badged).content({ params: {}, appConfig }));
+
+		expect(text).toContain('- [Intro (Beta)](https://docs.example.test/docs/guides/intro.md)');
+		expect(text).toContain('- [CLI (Deprecated)](https://docs.example.test/docs/reference/cli.md)');
+	});
+
 	it('links HTML pages when the site has no twins', async () => {
 		const docs = defineDocs({ ...base, features: { markdownTwin: false } });
 
@@ -126,6 +148,13 @@ describe('llmsTxtFile', () => {
 });
 
 describe('markdownTwinFile', () => {
+	it('lists the twin of a section landing page at /docs/<section>.md', async () => {
+		const docs = defineDocs(base);
+		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
+
+		expect(await markdownTwinFile(docs, [landing]).paths!({} as never)).toEqual([{ params: { slug: ['guides'] } }]);
+	});
+
 	it('lists a twin for each page without llms: false', async () => {
 		const docs = defineDocs(base);
 

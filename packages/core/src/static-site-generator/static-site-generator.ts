@@ -44,6 +44,7 @@ import {
 	shouldPrebuildProductionPageBrowserGraphs,
 } from './production-page-browser-graph-prebuild.ts';
 import { renderSitemap } from './sitemap.ts';
+import { resolveSitemapFile } from '../utils/sitemap-file.ts';
 import type { PlannedRouteInstance } from '../route-renderer/orchestration/integration-renderer.ts';
 import type { PlannedRoutePreparation } from '../route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts';
 import { resolveSitemapLocations } from './sitemap-routes.ts';
@@ -227,9 +228,8 @@ export class StaticSiteGenerator {
 	 * Writes the configured sitemap file to the export directory.
 	 */
 	generateSitemap(locations: readonly string[], sitemap: SitemapConfig): void {
-		const fileName = sitemap.fileName ?? 'sitemap.xml';
 		fileSystem.ensureDir(this.getExportDir());
-		fileSystem.write(path.join(this.getExportDir(), fileName), renderSitemap(locations));
+		fileSystem.write(path.join(this.getExportDir(), resolveSitemapFile(sitemap)), renderSitemap(locations));
 	}
 
 	private writeStaticOutput(

@@ -1,9 +1,9 @@
 import type { JsxCustomElementAttributes } from '@ecopages/jsx';
 import { customElement, onEvent } from '@ecopages/radiant';
-import { createColorSchemeController } from '@ecopages/radiant-ui/controllers';
+import { ColorSchemeController } from '@ecopages/radiant-ui/controllers';
 import { RuiCycleToggleElement, type RuiCycleToggleProps } from '@ecopages/radiant-ui/cycle-toggle';
 import { COLOR_SCHEME_PREFERENCES, type ColorSchemePreference } from '@ecopages/radiant-ui/helpers';
-import { DOCS_COLOR_SCHEME_OPTIONS } from '../layouts/color-scheme.ts';
+import type { DocsColorSchemeOptions } from '@ecopages/docs-kit/config';
 
 const THEME_TOGGLE_TAG = 'docs-theme-toggle';
 
@@ -11,6 +11,10 @@ const THEME_TOGGLE_TAG = 'docs-theme-toggle';
 const SCHEME_CHANGE_EVENT = 'docs-color-scheme-change';
 
 type SchemeChangeDetail = { source: DocsThemeToggleElement; value: ColorSchemePreference };
+
+function toPreference(value: unknown): ColorSchemePreference | undefined {
+	return COLOR_SCHEME_PREFERENCES.find((candidate) => candidate === value);
+}
 
 /**
  * Cycles the colour scheme through `system`, `light` and `dark`.
@@ -21,32 +25,55 @@ type SchemeChangeDetail = { source: DocsThemeToggleElement; value: ColorSchemePr
  * scheme before first paint, and a client navigation keeps `<html>`, so this only keeps the toggle in step. The
  * controller hears only another tab's save, so a toggle announces its change on `document` for the other toggles on
  * the same page, such as the header's and the mobile drawer's.
+ *
+ * The `color-scheme` attribute holds the site's `docs.colorScheme` as JSON, which `ThemeToggle` writes, so the
+ * controller saves and marks the scheme as the boot script does. With a `queryKey`, a valid value in the URL the
+ * toggle connects on is applied for the page without saving it, as the boot script applied it, since the controller
+ * otherwise restores the saved choice when it attaches.
  */
 @customElement(THEME_TOGGLE_TAG)
 export class DocsThemeToggleElement extends RuiCycleToggleElement {
-	private readonly scheme = createColorSchemeController(this, {
-		...DOCS_COLOR_SCHEME_OPTIONS,
-		onChange: ({ value }) => {
-			this.value = value;
-			this.resync();
-		},
-	});
+	private scheme: ColorSchemeController | undefined;
+
+	private colorSchemeOptions(): DocsColorSchemeOptions {
+		const attribute = this.getAttribute('color-scheme');
+		return attribute ? (JSON.parse(attribute) as DocsColorSchemeOptions) : {};
+	}
 
 	/**
 	 * @remarks
 	 * First-connect attribute catch-up is deferred to a microtask, so setting the saved preference synchronously in
-	 * `connectedCallback` would be overwritten by the server-rendered attribute. `onConnected` runs after catch-up.
+	 * `connectedCallback` would be overwritten by the server-rendered attribute. `onConnected` runs after catch-up,
+	 * and the controller is created here, once the `color-scheme` attribute is readable.
 	 */
 	protected override onConnected(): void {
+		const options = this.colorSchemeOptions();
+		this.scheme ??= new ColorSchemeController({
+			...options,
+			onChange: ({ value }) => {
+				this.value = value;
+				this.resync();
+			},
+		});
+		this.scheme.attach();
+		const override = options.queryKey
+			? toPreference(new URLSearchParams(window.location.search).get(options.queryKey))
+			: undefined;
+		if (override) this.scheme.set(override, { reason: 'restore', save: false });
 		this.value = this.scheme.get().value;
 		this.resync();
 	}
 
+	override disconnectedCallback(): void {
+		super.disconnectedCallback();
+		this.scheme?.destroy();
+	}
+
 	@onEvent({ selector: THEME_TOGGLE_TAG, type: 'rui-change' })
 	onCycleChange(): void {
-		const preference = COLOR_SCHEME_PREFERENCES.find((candidate) => candidate === this.value);
+		const preference = toPreference(this.value);
 		if (!preference) return;
-		this.scheme.set(preference);
+		this.scheme?.set(preference);
 		document.dispatchEvent(
 			new CustomEvent<SchemeChangeDetail>(SCHEME_CHANGE_EVENT, { detail: { source: this, value: preference } }),
 		);
@@ -60,7 +87,7 @@ export class DocsThemeToggleElement extends RuiCycleToggleElement {
 	@onEvent({ document: true, type: SCHEME_CHANGE_EVENT })
 	onSchemeChangeElsewhere(event: CustomEvent<SchemeChangeDetail>): void {
 		if (event.detail.source === this) return;
-		this.scheme.set(event.detail.value, { reason: 'restore', save: false });
+		this.scheme?.set(event.detail.value, { reason: 'restore', save: false });
 	}
 }
 

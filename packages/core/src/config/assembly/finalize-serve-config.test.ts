@@ -28,7 +28,13 @@ const { serve, serveIntegration } = testIntegrationConfig({
 
 /** The serve config of an app at `rootDir` whose graph lies in `dist/server`, as `eco.serve.mjs` returns it. */
 const serveConfigOf = (fields: Partial<ServeConfigData> = {}): ServeConfig => ({
-	data: { rootFromGraph: '../..', integrations: [serve], stylesheets: describeStylesheetKinds(), ...fields },
+	data: {
+		rootFromGraph: '../..',
+		integrations: [serve],
+		stylesheets: describeStylesheetKinds(),
+		sitemapPath: null,
+		...fields,
+	},
 	integrations: [serveIntegration],
 });
 
@@ -106,11 +112,28 @@ describe('finalizeServeConfig', () => {
 
 		expect(getBaseUrl()).toBe('https://built.example');
 	});
+
+	test('restores the sitemap Site Path the build recorded, since a start has no sitemap config', () => {
+		const started = finalizeServeConfig(serveConfigOf({ sitemapPath: '/sitemap-index.xml' }), { serverGraph });
+
+		expect(started.sitemap.enabled).toBe(false);
+		expect(started.sitemapPath).toBe('/sitemap-index.xml');
+	});
 });
 
 describe('resolveServeConfig', () => {
 	afterEach(() => {
 		vi.unstubAllEnvs();
+	});
+
+	test.each([
+		{ sitemap: undefined, expected: null },
+		{ sitemap: { enabled: false, fileName: 'map.xml' }, expected: null },
+		{ sitemap: { enabled: true }, expected: '/sitemap.xml' },
+		{ sitemap: { enabled: true, fileName: 'map.xml' }, expected: '/map.xml' },
+		{ sitemap: { enabled: true, fileName: '/maps/map#1.xml' }, expected: '/maps/map%231.xml' },
+	])('derives the sitemap Site Path from $sitemap', ({ sitemap, expected }) => {
+		expect(resolveServeConfig({ rootDir: '/project', sitemap }).sitemapPath).toBe(expected);
 	});
 
 	test('ECOPAGES_BASE_URL only fills in a baseUrl the config leaves unset outside a server graph', () => {

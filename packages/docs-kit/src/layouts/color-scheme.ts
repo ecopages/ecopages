@@ -1,10 +1,14 @@
-import { colorSchemeBootScript, type ColorSchemeBootOptions } from '@ecopages/radiant-ui/helpers';
+import { colorSchemeBootScript } from '@ecopages/radiant-ui/helpers';
+import type { Docs } from '@ecopages/docs-kit/config';
 
 /**
- * The colour-scheme options the boot script and the theme toggle's controller share, so both read and write the
- * same storage key and markers: radiant-ui's defaults, the `.dark` and `.light` classes on `<html>`.
+ * The inline script that applies the visitor's colour scheme before first paint, for the site's Html:
+ * `{ content: docsColorSchemeBootScript(docs) }`.
+ *
+ * @remarks
+ * It reads and marks what `docs.colorScheme` names, as the theme toggle does, so the two agree: the saved choice, or
+ * the `queryKey` parameter of the URL the page loads with.
  */
-export const DOCS_COLOR_SCHEME_OPTIONS: ColorSchemeBootOptions = {};
-
-/** The inline script that applies the saved colour scheme before first paint. */
-export const DOCS_COLOR_SCHEME_BOOT_SCRIPT: string = colorSchemeBootScript(DOCS_COLOR_SCHEME_OPTIONS);
+export function docsColorSchemeBootScript(docs: Pick<Docs, 'colorScheme'>): string {
+	return colorSchemeBootScript(docs.colorScheme);
+}

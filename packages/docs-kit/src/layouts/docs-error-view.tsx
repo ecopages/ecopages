@@ -12,16 +12,27 @@ export type DocsErrorViewProps = {
 	stack?: string;
 	/** The Site Path of the first docs page, which the not-found view links to. */
 	docsHref?: string;
+	/** The Site Path of the app's sitemap, which the not-found view links to, or `null` when the app writes none. */
+	sitemapPath?: string | null;
 };
 
 /**
  * The body of a docs site's error pages: the status, what happened, and links home and to the docs.
  *
  * @remarks
+ * The not-found view also links the documentation index, `llms.txt` when that feature is on, and the sitemap at
+ * `sitemapPath` when the app writes one, so an agent that reads the HTML can recover as it would from `/404.md`.
  * It renders inside the docs layout's `prose` article, so it carries `unstyled`, the class a site's prose styles
  * skip, as the code tabs do: its own stylesheet, `css/error-pages.css`, sets its type.
  */
-export function DocsErrorView({ docs, status, message, stack, docsHref }: DocsErrorViewProps): JsxRenderable {
+export function DocsErrorView({
+	docs,
+	status,
+	message,
+	stack,
+	docsHref,
+	sitemapPath = null,
+}: DocsErrorViewProps): JsxRenderable {
 	if (status === 404) {
 		return (
 			<div class="docs-error unstyled">
@@ -39,18 +50,23 @@ export function DocsErrorView({ docs, status, message, stack, docsHref }: DocsEr
 						</RuiButton>
 						{docsHref ? (
 							<RuiButton href={docs.urls.href(docsHref)} variant="ghost">
-								Docs
+								{docs.labels.docs}
 							</RuiButton>
 						) : null}
 					</div>
-					{docs.features.llmsTxt || docsHref ? (
-						<p class="docs-error__hint">
-							Next:{' '}
-							{docs.features.llmsTxt ? <a href={docs.urls.href(docs.urls.llmsTxt())}>llms.txt</a> : null}
-							{docs.features.llmsTxt && docsHref ? ' · ' : null}
-							{docsHref ? <a href={docs.urls.href(docsHref)}>documentation index</a> : null}
-						</p>
-					) : null}
+					<p class="docs-error__hint">
+						Next:{' '}
+						{[
+							...(docsHref ? [{ label: docs.labels.docsIndex, href: docsHref }] : []),
+							...(docs.features.llmsTxt ? [{ label: 'llms.txt', href: docs.urls.llmsTxt() }] : []),
+							...(sitemapPath ? [{ label: 'sitemap', href: sitemapPath }] : []),
+						].map((link, index) => (
+							<>
+								{index > 0 ? ' · ' : null}
+								<a href={docs.urls.href(link.href)}>{link.label}</a>
+							</>
+						))}
+					</p>
 				</div>
 			</div>
 		);

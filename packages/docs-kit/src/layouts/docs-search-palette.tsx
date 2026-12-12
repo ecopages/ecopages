@@ -10,8 +10,9 @@ export type DocsSearchPaletteProps = {
 	 * `:<index>` after it for a palette with its own `index`, so each index keeps its own recents.
 	 */
 	recentStorageKey?: string;
-	/** The trigger's and the dialog's accessible name. */
+	/** The trigger's and the dialog's accessible name, `docs.labels.searchLabel` by default. */
 	label?: string;
+	/** `docs.labels.searchPlaceholder` by default. */
 	placeholder?: string;
 	/** Groups results under their page or under their sidebar section; `features.search.groupBy` by default. */
 	groupBy?: DocsSearchGroupBy;
@@ -33,8 +34,8 @@ export type DocsSearchPaletteProps = {
 export function DocsSearchPalette({
 	docs,
 	recentStorageKey,
-	label = 'Search docs',
-	placeholder = 'Search the docs',
+	label = docs.labels.searchLabel,
+	placeholder = docs.labels.searchPlaceholder,
 	groupBy,
 	index,
 }: DocsSearchPaletteProps): JsxRenderable {

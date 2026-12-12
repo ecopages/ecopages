@@ -3,14 +3,12 @@ export {
 	copySources,
 	ingestVault,
 	resolveContentOutputDir,
-	resolvePublicWikiDir,
 	resolveSourcesDir,
 	resolveSourcesOutputDir,
 	resolveVaultDir,
 	type CopySourcesOptions,
 	type IngestVaultOptions,
 } from './ingest';
-export { parseWikiCatchAllSegments } from './catch-all';
 export {
 	createWikiScanner,
 	getWikiRawContent,
@@ -25,6 +23,6 @@ export {
 	rewriteWikiLinkUrl,
 	rewriteWikiMarkdownLinks,
 } from './links';
-export { getWikiMarkdown, matchWikiMarkdownPath, wikiMarkdownAlternatePath } from './markdown';
+export { getWikiMarkdown } from './markdown';
 export { remarkWikiLinks } from './remark-links';
 export { lintWiki, type WikiLintFinding, type WikiLintOptions, type WikiLintResult } from './lint';

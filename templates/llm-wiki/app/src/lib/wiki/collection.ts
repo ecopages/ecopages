@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { ContentScanner } from '@ecopages/content-processor';
 import { compareWikiEntries, wikiFrontmatterSchema } from '@/content/wiki';
-import { WIKI_ROOT } from '@/content/wiki';
+import { docs } from '@/docs.config';
 import { env } from '@/lib/env';
 
 /**
@@ -53,7 +53,8 @@ export async function getWikiRawContent(slug: string, contentRoot?: string): Pro
  * Resolves the site home path.
  *
  * @remarks
- * Default is the catalog at `/`. `WIKI_HOME_SLUG` opts back into a wiki page.
+ * Default is the catalog at `/`. `WIKI_HOME_SLUG` opts back into a wiki page, at its kit URL: a category's `index`
+ * page is its section landing page, `/wiki/<category>`.
  */
 export async function getWikiHomePath(): Promise<string> {
 	const configuredSlug = env.WIKI_HOME_SLUG;
@@ -68,5 +69,5 @@ export async function getWikiHomePath(): Promise<string> {
 		throw new Error(`WIKI_HOME_SLUG does not match an ingested wiki page: ${configuredSlug}`);
 	}
 
-	return `${WIKI_ROOT}/${entry.slug}`;
+	return docs.urls.page(entry);
 }

@@ -1,6 +1,7 @@
 import type { JsxRenderable } from '@ecopages/jsx';
 import type { Docs } from '@ecopages/docs-kit/config';
 import { DocsBody } from './docs-body.tsx';
+import { SiteFooter } from './site-footer.tsx';
 import { SiteHeader } from './site-header.tsx';
 
 /** The slots both layouts share. Each is empty, or the kit's default, when left out. */
@@ -25,9 +26,11 @@ export type BaseLayoutProps = DocsShellSlots & {
 };
 
 /**
- * The layout of a page outside the docs, such as the home page: the site header above a centred `<main>`.
+ * The layout of a page outside the docs, such as the home page: the site header above a centred `<main>`, then the
+ * footer of trust links when the site has any.
  *
  * @remarks
+ * The `<main>` has no padding: the page's own markup sets its spacing.
  * `docsBaseLayout()` renders it with the site's `docs` and slots, so a site never copies the kit's markup.
  */
 export function BaseLayout({
@@ -44,6 +47,7 @@ export function BaseLayout({
 		<DocsBody banner={banner}>
 			{header ?? <SiteHeader docs={docs} logo={logo} afterBrand={afterBrand} search={search} />}
 			<main class={className ? `docs-base-layout__main ${className}` : 'docs-base-layout__main'}>{children}</main>
+			<SiteFooter docs={docs} />
 		</DocsBody>
 	);
 }

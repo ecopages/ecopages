@@ -3,7 +3,7 @@ import { compactIndex, expandIndex, type CompactIndex } from './compact-index.ts
 import { searchSnippet, type SearchHit, type SearchIndex, type SearchProvider, type SearchRecord } from './types.ts';
 
 /** Bumped when the stored fields, the options or the file layout change, so an older index is refused, not misread. */
-const INDEX_VERSION = 3;
+const INDEX_VERSION = 4;
 
 const PROVIDER_NAME = 'minisearch';
 
@@ -44,9 +44,13 @@ function stem(term: string): string {
 }
 
 /** The fields each hit carries besides its id; the anchor is read back from the id. */
-const STORE_FIELDS = ['url', 'page', 'heading', 'section', 'snippet'] as const;
+const STORE_FIELDS = ['url', 'page', 'heading', 'section', 'snippet', 'badge'] as const;
 
-type StoredRecord = Omit<SearchRecord, 'text' | 'anchor' | 'id'> & { snippet: string };
+/**
+ * @remarks
+ * A record without a badge stores `undefined`, which the JSON index writes as `null`.
+ */
+type StoredRecord = Omit<SearchRecord, 'text' | 'anchor' | 'id' | 'badge'> & { snippet: string; badge?: string | null };
 
 type IndexedRecord = SearchRecord & { snippet: string };
 
@@ -101,6 +105,7 @@ function toHit(result: SearchResult): SearchHit {
 		heading: stored.heading,
 		section: stored.section,
 		snippet: stored.snippet,
+		...(typeof stored.badge === 'string' ? { badge: stored.badge } : {}),
 		score: stored.score,
 	};
 }

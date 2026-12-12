@@ -28,10 +28,40 @@ describe('dev transform urls', () => {
 		);
 	});
 
-	it('encodes dynamic route segments', () => {
+	it('percent-encodes the brackets of dynamic route segments', () => {
 		const pagePath = path.join(srcDir, 'pages', 'users', '[id]', 'index.tsx');
-		expect(resolveDevTransformModuleUrl(accessFor(srcDir), pagePath)).toContain('_id_');
+		expect(resolveDevTransformModuleUrl(accessFor(srcDir), pagePath)).toBe(
+			`${DEV_TRANSFORM_URL_PREFIX}/pages/users/%5Bid%5D/index.tsx`,
+		);
 	});
+
+	it.each(['app', 'installed'])(
+		'round-trips %s module paths with underscore-wrapped and bracketed segments',
+		(location) => {
+			const tempRoot = tempDir('dev-url-underscore-');
+			try {
+				const srcDir = path.join(tempRoot, 'app', 'src');
+				const packageRoot = path.join(
+					tempRoot,
+					'node_modules/.pnpm/@ecopages+docs-kit@0.12.0_@ecopages+browser-router@0.12.0_abc/node_modules/@ecopages/docs-kit',
+				);
+				const moduleDir =
+					location === 'app'
+						? path.join(srcDir, 'pages', '_drafts_', '[slug]')
+						: path.join(packageRoot, 'src');
+				fs.mkdirSync(moduleDir, { recursive: true });
+				const sourcePath = path.join(moduleDir, 'theme_toggle_.ts');
+				fs.writeFileSync(sourcePath, 'export const island = 1;\n');
+				const access = accessFor(srcDir, [], tempRoot);
+				if (location === 'installed') access.allowServedModule(sourcePath);
+				const moduleUrl = resolveDevTransformModuleUrl(access, sourcePath);
+				const requestPath = new URL(moduleUrl, 'http://localhost').pathname;
+				expect(resolveDevTransformModuleSourcePath(access, requestPath)).toBe(sourcePath);
+			} finally {
+				fs.rmSync(tempRoot, { recursive: true, force: true });
+			}
+		},
+	);
 
 	it('rejects entrypoints outside srcDir and extra roots', () => {
 		expect(() => resolveDevTransformModuleUrl(accessFor(srcDir), '/etc/passwd.tsx')).toThrow(

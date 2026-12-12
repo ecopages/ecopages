@@ -23,7 +23,7 @@
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.2",
-		"@ecopages/radiant-ui": "^0.8.5",
+		"@ecopages/radiant-ui": "^0.8.7",
 		"@ecopages/signals": "^0.15.0",
 		"@fontsource/ibm-plex-mono": "^5.3.0",
 		"@fontsource/ibm-plex-sans": "^5.3.0",

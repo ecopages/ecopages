@@ -1,12 +1,8 @@
+/** The page's own markup sets its spacing, so a full-height or edge-to-edge section needs no override. */
 .docs-base-layout__main {
 	width: 100%;
 	max-width: 80rem;
 	margin-inline: auto;
-	padding: 2rem 1rem;
-
-	@media (width >= 48rem) {
-		padding: 3rem 2rem;
-	}
 }
 
 .docs-banner {

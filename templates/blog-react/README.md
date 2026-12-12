@@ -21,6 +21,6 @@ To customize the site, start with `src/pages/index.tsx`, the dynamic post Page i
 
 ## Agent skills
 
-[AGENTS.md](./AGENTS.md). Pack in this template: [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/skill/SKILL.md)). React MDX ownership: `.agents/skills/ecopages/reference/integrations.md`.
+[AGENTS.md](./AGENTS.md). Pack in this template: [Building with Ecopages](.agents/skills/ecopages/SKILL.md) ([hosted](https://ecopages.app/.well-known/agent-skills/building-with-ecopages/SKILL.md)). React MDX ownership: `.agents/skills/ecopages/reference/integrations.md`.
 
 Index: [`.agents/README.md`](.agents/README.md). Docs index: [ecopages.app/llms.txt](https://ecopages.app/llms.txt).

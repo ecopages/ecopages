@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { docsFrontmatterSchema, withDocsFrontmatter } from './frontmatter.ts';
+import { createDocsFrontmatterSchema, docsFrontmatterSchema, withDocsFrontmatter } from './frontmatter.ts';
 
 const validate = (schema: typeof docsFrontmatterSchema, input: unknown) => schema['~standard'].validate(input);
 
@@ -9,6 +9,19 @@ describe('docsFrontmatterSchema', () => {
 		expect(await validate(docsFrontmatterSchema, { title: 'Intro', order: '2', llms: false, draft: true })).toEqual(
 			{ value: { title: 'Intro', order: 2, llms: false } },
 		);
+	});
+
+	it('accepts the kit badges by default, and a schema for other badges accepts only those', async () => {
+		expect(await validate(docsFrontmatterSchema, { title: 'A', badge: 'experimental' })).toEqual({
+			value: { title: 'A', badge: 'experimental' },
+		});
+		const schema = createDocsFrontmatterSchema(['beta']);
+		expect((await validate(schema, { title: 'A', badge: 'experimental' })).issues).toEqual([
+			{ message: 'badge must name a badge the site defines: beta.', path: ['badge'] },
+		]);
+		expect((await validate(createDocsFrontmatterSchema([]), { title: 'A', badge: 'beta' })).issues).toEqual([
+			{ message: 'badge names a badge, but the site defines none.', path: ['badge'] },
+		]);
 	});
 
 	it('names each wrong field', async () => {

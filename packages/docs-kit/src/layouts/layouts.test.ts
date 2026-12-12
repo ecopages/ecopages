@@ -3,7 +3,15 @@ import { renderToString } from '@ecopages/jsx/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '@ecopages/docs-kit/config';
-import { BaseLayout, DocsLayout, docsBaseLayout, docsLayout } from '@ecopages/docs-kit/layouts';
+import {
+	BaseLayout,
+	DocsLayout,
+	DocsSearchPalette,
+	DocsSidebarTriggers,
+	docsBaseLayout,
+	docsColorSchemeBootScript,
+	docsLayout,
+} from '@ecopages/docs-kit/layouts';
 
 const docs = defineDocs({
 	site: {
@@ -60,6 +68,197 @@ describe('DocsLayout', () => {
 	});
 });
 
+describe('the labels', () => {
+	const wiki = defineDocs({
+		site: { title: 'Wiki', description: 'A wiki.' },
+		sections: { guides: { title: 'Guides' } },
+		root: '/wiki',
+		labels: {
+			docs: 'Wiki',
+			searchLabel: 'Search the wiki',
+			searchPlaceholder: 'Find a note',
+			navigation: 'Wiki navigation',
+			openNavigation: 'Open wiki navigation',
+			closeNavigation: 'Close wiki navigation',
+		},
+	});
+	const wikiNav = {
+		sections: [{ id: 'guides', title: 'Guides', items: [{ title: 'Intro', href: '/wiki/guides/intro' }] }],
+	};
+	/**
+	 * The palette's and the toggles' labels are element props, which the server HTML leaves out, so they are read from
+	 * the rendered tree; the sidebar's name and the breadcrumb are in the HTML.
+	 */
+	const labelsOf = async (site: typeof docs, siteNav: typeof nav, currentPath: string) => ({
+		html: await renderToString(docsLayout(site, { nav: siteNav })({ currentPath, children: 'Body' })),
+		props: JSON.stringify([DocsSearchPalette({ docs: site }), DocsSidebarTriggers({ docs: site, sidebarId: 's' })]),
+	});
+
+	it("render the kit's wording by default", async () => {
+		const { html, props } = await labelsOf(docs, nav, '/docs/guides/setup');
+
+		for (const text of [
+			'Search docs',
+			'Search the docs',
+			'Open documentation navigation',
+			'Close documentation navigation',
+		])
+			expect(props).toContain(`"${text}"`);
+		expect(html).toContain('aria-label="Documentation navigation"');
+		expect(breadcrumb(html)).toContain('href="/docs/guides/intro">Docs<');
+	});
+
+	it("render the site's wording in the breadcrumb, the search palette and the sidebar instead", async () => {
+		const { html, props } = await labelsOf(wiki, wikiNav, '/wiki/guides/intro');
+
+		for (const text of ['Search the wiki', 'Find a note', 'Open wiki navigation', 'Close wiki navigation'])
+			expect(props).toContain(`"${text}"`);
+		expect(`${html}${props}`).not.toMatch(/>Docs<|search (the )?docs|documentation/iu);
+		expect(html).toContain('aria-label="Wiki navigation"');
+		expect(breadcrumb(html)).toContain('href="/wiki/guides/intro">Wiki<');
+	});
+});
+
+describe('a section with a landing page', () => {
+	const landingNav = {
+		sections: [
+			{
+				id: 'guides',
+				title: 'Guides',
+				landing: { title: 'Guides overview', href: '/docs/guides' },
+				items: [{ title: 'Intro', href: '/docs/guides/intro' }],
+			},
+		],
+	};
+
+	it('links its sidebar title to the landing page, current on the landing page itself', async () => {
+		const onPage = await renderToString(
+			DocsLayout({ docs, nav: landingNav, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+		const onLanding = await renderToString(
+			DocsLayout({ docs, nav: landingNav, currentPath: '/docs/guides', children: 'Body' }),
+		);
+
+		expect(onPage).toContain(
+			'<a class="docs-layout__section-link" data-ref="menu-button" href="/docs/guides">Guides</a>',
+		);
+		expect(onLanding).toContain(
+			'<a class="docs-layout__section-link" data-ref="menu-button" href="/docs/guides" aria-current="page">Guides</a>',
+		);
+		expect(onLanding).toContain('data-direction="next"');
+	});
+
+	it("shows the landing page's compact badge beside the section link, as a page link has its own", async () => {
+		const badged = {
+			sections: [
+				{ ...landingNav.sections[0]!, landing: { ...landingNav.sections[0]!.landing, badge: 'experimental' } },
+			],
+		};
+		const html = await renderToString(
+			DocsLayout({ docs, nav: badged, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+		const sidebar = html.slice(0, html.indexOf('docs-breadcrumb'));
+
+		expect(sidebar).toMatch(
+			/<span class="docs-nav-label"><a class="docs-layout__section-link"[^>]*>Guides<\/a>\s*<[^>]*data-badge="experimental"/u,
+		);
+	});
+});
+
+describe('page badges', () => {
+	const badgedNav = {
+		sections: [
+			{
+				id: 'guides',
+				title: 'Guides',
+				items: [
+					{ title: 'Intro', href: '/docs/guides/intro', badge: 'experimental' },
+					{ title: 'Setup', href: '/docs/guides/setup', badge: 'deprecated' },
+				],
+			},
+		],
+	};
+
+	it('shows the kit flask in the sidebar, named by its label, and the label above the article, not in the breadcrumb', async () => {
+		const html = await renderToString(
+			DocsLayout({ docs, nav: badgedNav, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+		const sidebar = html.slice(0, html.indexOf('docs-breadcrumb'));
+		const header = html.slice(html.indexOf('docs-layout__badges'), html.indexOf('docs-layout__article'));
+
+		expect(sidebar).toMatch(/data-badge="experimental"[^>]*aria-label="Experimental"[^>]*>\s*<svg/u);
+		expect(html.slice(html.indexOf('docs-breadcrumb'), html.indexOf('</rui-breadcrumb>'))).not.toContain(
+			'data-badge',
+		);
+		expect(header).toContain('<span class="docs-badge__label">Experimental</span>');
+		expect(sidebar).toContain('<span class="docs-badge__label">Deprecated</span>');
+	});
+
+	it("renders each tone as radiant-ui's badge variant of the same meaning", async () => {
+		const html = await renderToString(
+			DocsLayout({ docs, nav: badgedNav, currentPath: '/docs/guides/intro', children: 'Body' }),
+		);
+
+		expect(html).toMatch(/class="[^"]*rui-badge--warning[^"]*"[^>]*data-badge="experimental"/u);
+		expect(html).toMatch(/class="[^"]*rui-badge--destructive[^"]*"[^>]*data-badge="deprecated"/u);
+	});
+
+	it("replaces a kit badge whole, so a site badge under its key shows no kit icon, and shows a site badge's own icon", async () => {
+		const site = defineDocs({
+			site: { title: 'Example', description: 'D' },
+			sections: {},
+			badges: { experimental: { label: 'Beta' }, new: { label: 'New', icon: 'N!', tone: 'info' } },
+		});
+		const html = await renderToString(
+			DocsLayout({
+				docs: site,
+				nav: {
+					sections: [
+						{
+							id: 'guides',
+							title: 'Guides',
+							items: [
+								{ title: 'A', href: '/a', badge: 'experimental' },
+								{ title: 'B', href: '/b', badge: 'new' },
+								{ title: 'C', href: '/c' },
+							],
+						},
+					],
+				},
+				currentPath: '/c',
+				children: 'Body',
+			}),
+		);
+
+		expect(html).toContain('<span class="docs-badge__label">Beta</span>');
+		expect(html).not.toMatch(/data-badge="experimental"[^>]*>\s*<svg/u);
+		expect(html).toMatch(/class="[^"]*rui-badge--info[^"]*"[^>]*data-badge="new"[^>]*aria-label="New"[^>]*>N!/u);
+		expect(html).not.toContain('docs-layout__badges');
+	});
+});
+
+describe('the colour-scheme options', () => {
+	const colorScheme = { storageKey: 'site-scheme', attribute: 'data-theme', queryKey: 'theme' };
+	const site = defineDocs({ site: { title: 'E', description: 'D' }, sections: {}, colorScheme });
+
+	it('reach the boot script and every theme toggle, so both save and mark the scheme alike', async () => {
+		const html = await renderToString(DocsLayout({ docs: site, nav, children: 'Body' }));
+		const attribute = `color-scheme="${JSON.stringify(colorScheme).replaceAll('"', '&quot;')}"`;
+
+		expect(html.split(attribute)).toHaveLength(3);
+		expect(docsColorSchemeBootScript(site)).toContain('"site-scheme"');
+		expect(docsColorSchemeBootScript(site)).toContain('"data-theme"');
+		expect(docsColorSchemeBootScript(site)).toContain('get("theme")');
+	});
+
+	it("leave the toggle without the attribute and the boot script on radiant-ui's defaults when the site gives none", async () => {
+		const html = await renderToString(BaseLayout({ docs, children: 'Body' }));
+
+		expect(html).not.toContain('color-scheme="');
+		expect(docsColorSchemeBootScript(docs)).toContain('"rui-color-scheme"');
+	});
+});
+
 describe('the site header', () => {
 	it('renders afterBrand after the home link, and marks text and social links apart', async () => {
 		const html = await renderToString(BaseLayout({ docs, afterBrand: 'v1.2.3', children: 'Body' }));
@@ -71,6 +270,42 @@ describe('the site header', () => {
 			/docs-site-header__link[^>]*href="\/docs\/guides\/intro"|href="\/docs\/guides\/intro"[^>]*docs-site-header__link/u,
 		);
 		expect(html).toContain('docs-site-header__social');
+	});
+});
+
+describe('the header links', () => {
+	it('take a target and rel, show an icon named by the label, and mark the breakpoint they hide below', async () => {
+		const site = defineDocs({
+			site: {
+				title: 'E',
+				description: 'D',
+				nav: [
+					{ label: 'Docs', href: '/docs', hideBelow: 'md' },
+					{ label: 'Blog', href: 'https://blog.example.test', target: '_blank' },
+					{
+						label: 'Chat',
+						href: 'https://chat.example.test',
+						target: '_blank',
+						rel: 'me',
+						icon: 'CHAT-ICON',
+					},
+				],
+			},
+			sections: {},
+		});
+		const html = await renderToString(BaseLayout({ docs: site, children: 'Body' }));
+		const links = [...html.matchAll(/<a [^>]*docs-site-header__link[^>]*>.*?<\/a>/gu)].map((match) => match[0]);
+
+		expect(links).toHaveLength(3);
+		expect(links[0]).toContain('data-hide-below="md"');
+		expect(links[0]).not.toContain('target=');
+		expect(links[0]).toContain('>Docs<');
+		expect(links[1]).toContain('target="_blank"');
+		expect(links[1]).toContain('rel="noopener noreferrer"');
+		expect(links[2]).toContain('rel="me"');
+		expect(links[2]).toContain('aria-label="Chat"');
+		expect(links[2]).toContain('CHAT-ICON');
+		expect(links[2]).not.toContain('>Chat<');
 	});
 });
 
@@ -151,5 +386,29 @@ describe('docsBaseLayout', () => {
 
 		expect(await renderToString(docsBaseLayout(noSearch)({ children: 'Body' }))).not.toContain('<docs-search');
 		expect(await renderToString(docsBaseLayout(docs)({ children: 'Body' }))).toContain('<docs-search');
+	});
+});
+
+describe('SiteFooter', () => {
+	const trusted = defineDocs({
+		site: { title: 'Example', description: 'D', trust: { privacy: '/privacy', about: '/about' } },
+		sections: { guides: { title: 'Guides' } },
+	});
+
+	it('lists the trust links in both layouts, in a fixed order', async () => {
+		const footer = (html: string) => html.slice(html.indexOf('<footer class="docs-site-footer">'));
+
+		for (const html of [
+			await renderToString(BaseLayout({ docs: trusted, children: 'Body' })),
+			await renderToString(
+				DocsLayout({ docs: trusted, nav, currentPath: '/docs/guides/intro', children: 'Body' }),
+			),
+		]) {
+			expect(footer(html)).toMatch(/href="\/about">About<\/a>[\s\S]*href="\/privacy">Privacy<\/a>/u);
+		}
+	});
+
+	it('renders no footer for a site without trust links', async () => {
+		expect(await renderToString(BaseLayout({ docs, children: 'Body' }))).not.toContain('docs-site-footer');
 	});
 });

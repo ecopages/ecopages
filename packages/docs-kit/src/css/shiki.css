@@ -28,6 +28,16 @@ figure[data-rehype-pretty-code-figure] pre {
 	background-color: light-dark(var(--shiki-light-bg), var(--shiki-dark-bg));
 }
 
+/** A fence with `title="name.ts"` names its file in a bar above the code. */
+figure[data-rehype-pretty-code-figure] > [data-rehype-pretty-code-title] {
+	border-bottom: 1px solid var(--color-border);
+	padding: 0.5rem 1rem;
+	color: color-mix(in oklab, var(--color-on-background) 80%, transparent);
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 0.75rem;
+	line-height: 1rem;
+}
+
 figure[data-rehype-pretty-code-figure]:has(> [data-rehype-pretty-copy]) > :is(pre, [data-rehype-pretty-code-title]) {
 	padding-right: 3rem;
 }

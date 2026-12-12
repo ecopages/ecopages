@@ -19,7 +19,7 @@
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.15.2",
-		"@ecopages/radiant-ui": "^0.8.5",
+		"@ecopages/radiant-ui": "^0.8.7",
 		"@ecopages/signals": "^0.15.2",
 		"@tailwindcss/node": "^4.0.0",
 		"@tailwindcss/oxide": "^4.0.0",

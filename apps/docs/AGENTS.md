@@ -46,8 +46,8 @@
 
 - Frontmatter requires `title`; `description` falls back to the site's. Each Page's `metadata` passes `url` and, on docs and developer pages, its `breadcrumbs`, which the kit's `DocsSeo` turns into canonical, Open Graph and BreadcrumbList JSON-LD on the app's `baseUrl`; the homepage adds its SoftwareApplication JSON-LD as `jsonLd`.
 - The kit's `markdownTwinFile()` serves each docs page as Markdown at its pathname plus `.md`, read through Extraction; the page advertises it as `rel="alternate"`. Set `llms: false` to omit the twin, alternate link and `llms.txt` entry, and `search: false` to leave a page out of the search index.
-- `llms.txt` is the kit's `llmsTxtFile()`, with `src/content/llms-preamble.md` under its summary and the Agent skill as an extra section; `skill.txt` is the site's own route. `eco.config.ts` sets `baseUrl` from `ECOPAGES_BASE_URL`, or `https://ecopages.app`, and absolute links use it.
-- Sitemap is opt-in in core; `withDocs()` enables it (`extraUrls`: the kit's and `/skill.txt`; `exclude`: `/404`, `/500`). `/sitemap.xml` is not served by `ecopages dev`.
+- `llms.txt` is the kit's `llmsTxtFile()`, with `src/content/llms-preamble.md` under its summary and the Agent skill as an extra section; the skill is served by the kit's `agentSkillsIndexFile()` and `agentSkillFiles()` at `/.well-known/agent-skills/index.json` and `/.well-known/agent-skills/building-with-ecopages/SKILL.md`. `eco.config.ts` sets `baseUrl` from `ECOPAGES_BASE_URL`, or `https://ecopages.app`, and absolute links use it.
+- Sitemap is opt-in in core; `withDocs()` enables it (`extraUrls`: the kit's `/llms.txt`; `exclude`: `/404`, `/500`). `/sitemap.xml` is not served by `ecopages dev`.
 
 ## Routing
 

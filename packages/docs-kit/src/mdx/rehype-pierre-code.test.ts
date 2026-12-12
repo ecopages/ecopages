@@ -132,4 +132,26 @@ describe('rehypePierreCode', () => {
 
 		expect(wrapper.children[0].tagName).toBe('figure');
 	});
+	test('names the file a fence names in its meta in a caption above the code, with either quote', async () => {
+		for (const meta of ['title="eco.config.ts" showLineNumbers', "showLineNumbers title='eco.config.ts'"]) {
+			const figure = await run(fence('export default {};', 'ts', meta));
+			const [caption, pre] = elements(figure);
+
+			expect(caption).toMatchObject({
+				tagName: 'figcaption',
+				properties: { 'data-rehype-pretty-code-title': '' },
+				children: [{ type: 'text', value: 'eco.config.ts' }],
+			});
+			expect(pre!.tagName).toBe('pre');
+			expect(figure.properties).toHaveProperty('data-line-numbers');
+		}
+	});
+
+	test('adds no caption to a fence without a title, or with an empty one', async () => {
+		for (const meta of [undefined, 'showLineNumbers', 'title=""', 'subtitle="x"']) {
+			const figure = await run(fence('export default {};', 'ts', meta));
+
+			expect(elements(figure).map((element) => element.tagName)).toEqual(['pre', 'button']);
+		}
+	});
 });

@@ -22,15 +22,15 @@ import {
 import { findContentType } from '../../utils/server-utils.module.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
-import type { RequestPath } from './request-path.ts';
+import { createRequestPath, type RequestPath } from './request-path.ts';
 import { joinBasePath } from '../../utils/base-path.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
+	areFileSegments,
 	buildSegmentPath,
 	compileSegmentPattern,
 	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
-	parseSegmentPath,
 	readLiteralRouteExtension,
 	segmentPathLooseness,
 	segmentPathPatternKey,
@@ -166,6 +166,15 @@ function realPathOf(filePath: string): string {
  * into them or checks where one leads: a private folder holds no route, wherever it links.
  */
 const PRIVATE_PATH_GLOBS = ['**/_*', '**/_*/**'];
+
+/**
+ * The one dot folder of the pages directory the route scan enters, so Endpoints and Generated Files can answer
+ * Well-Known URIs (RFC 8615), such as `/.well-known/agent-skills/index.json`.
+ *
+ * @remarks
+ * Any other dot folder, and a Page anywhere under this one, is not a route: the scan skips dot files as `fs.glob` does.
+ */
+const WELL_KNOWN_DIR = '.well-known';
 
 export class RouteRegistry {
 	private readonly fallbackOrigin: string;
@@ -373,6 +382,21 @@ export class RouteRegistry {
 		return lengthDifference !== 0 ? lengthDifference : left.pathname.localeCompare(right.pathname);
 	}
 
+	/**
+	 * The pathnames a dynamic or catch-all Page's `paths` lists, each with its Params.
+	 *
+	 * @remarks
+	 * A request goes to the route that ranks first for its path, so a path another route ranks above this one for,
+	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's. For a static Page, rendering it
+	 * too would write a second file to the other route's output; for a Dynamic Page (`cache: 'dynamic'`), whose listed
+	 * paths only plan Page Browser Graphs, no request for it would ever reach this Page. A Generated File's paths are
+	 * checked the same way. A `.` or `..` segment, or one that holds a slash or a backslash (`%2F`, `%5C`, or `\` as
+	 * written), is rejected rather than resolved: the request URL or the output file would resolve it to another path
+	 * than the one the ownership check matched.
+	 *
+	 * @throws When `paths` lists a pathname another route serves, naming both route files, or one with a segment that
+	 * is not a plain name (see `areFileSegments()`).
+	 */
 	private async expandStaticPaths(
 		route: TemplateRoute,
 		listParams: NonNullable<RouteRegistryPageModule['paths']>,
@@ -382,11 +406,20 @@ export class RouteRegistry {
 			appConfig: this.appConfig,
 			runtimeOrigin,
 		});
-		return result.map(({ params }) => ({
-			pathname: buildSegmentPath(route.pathname, params, 'filesystem'),
-			templateRoute: route,
-			params,
-		}));
+		return result.map(({ params }) => {
+			const pathname = buildSegmentPath(route.pathname, params, 'filesystem');
+			const requestPath = createRequestPath(pathname);
+			invariant(
+				areFileSegments(requestPath.segments),
+				`${route.filePath}: "paths" lists "${pathname}", which has a "." or ".." segment or a segment with a slash or a backslash. List each segment as a plain name.`,
+			);
+			const owner = this.matchPath(requestPath, new URLSearchParams())?.templateRoute;
+			invariant(
+				!owner || owner.filePath === route.filePath,
+				`${route.filePath}: "paths" lists "${pathname}", which ${owner?.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+			);
+			return { pathname, templateRoute: route, params };
+		});
 	}
 
 	private async listPathExpansions(
@@ -528,7 +561,14 @@ export class RouteRegistry {
 		const realPagesDir = realPathOf(this.pagesDir);
 		const linkedFolders = new Map<string, string>();
 		const scannedFiles = await fileSystem.glob(
-			[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map((ext) => `**/*${ext}`),
+			[
+				...[...this.templatesExt, ...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map(
+					(ext) => `**/*${ext}`,
+				),
+				...[...ENDPOINT_FILE_EXTENSIONS, ...GENERATED_FILE_SUFFIXES].map(
+					(ext) => `${WELL_KNOWN_DIR}/**/*${ext}`,
+				),
+			],
 			{
 				cwd: this.pagesDir,
 				ignore: PRIVATE_PATH_GLOBS,

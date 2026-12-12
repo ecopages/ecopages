@@ -107,6 +107,14 @@ export type EcoPagesAppConfig = {
 	 * @default { enabled: false, fileName: 'sitemap.xml', extraUrls: [], exclude: [] }
 	 */
 	sitemap: SitemapConfig;
+	/**
+	 * The Site Path of the sitemap the build writes, such as `/sitemap.xml`, or `null` when it writes none.
+	 *
+	 * @remarks
+	 * A production start has no `sitemap` config, which is build-only, so `eco.serve.mjs` records this value and a
+	 * Page rendered at request time, such as a not-found page, can still link the sitemap.
+	 */
+	sitemapPath: string | null;
 	/** Additional paths to watch. Use this to monitor extra files. It is relative to the rootDir */
 	additionalWatchPaths: string[];
 	/**

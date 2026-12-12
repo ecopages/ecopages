@@ -4,7 +4,7 @@ import { buildDocsCrumbs, type DocsCrumb, type DocsNav } from '@ecopages/docs-ki
 import type { Docs } from '@ecopages/docs-kit/config';
 import { BaseLayout } from './base-layout.tsx';
 import { CopyForLlm } from './copy-for-llm.tsx';
-import { DocsLayout } from './docs-layout.tsx';
+import { DocsLayout, type DocsTocOptions } from './docs-layout.tsx';
 import { DocsSearchPalette } from './docs-search-palette.tsx';
 
 /** A slot's content, rendered for each page. */
@@ -50,7 +50,8 @@ export type DocsLayoutOptions = {
 	/** The first crumb of every trail, such as a link home. */
 	home?: DocsCrumb;
 	/**
-	 * The breadcrumb trail of the page at a Site Path, `buildDocsCrumbs(nav, path, { home })` by default. A second
+	 * The breadcrumb trail of the page at a Site Path, `buildDocsCrumbs(nav, path, { home, label })` by default, with
+	 * `label` the site's `docs.labels.docs`. A second
 	 * collection gives its own.
 	 */
 	crumbs?: (currentPath: string | undefined) => readonly DocsCrumb[];
@@ -62,6 +63,8 @@ export type DocsLayoutOptions = {
 	 * here, so a page of the collection searches its own pages. A `search` slot replaces the palette and ignores it.
 	 */
 	searchIndex?: string;
+	/** Which headings the table of contents lists: `h2,h3`, less those inside `[data-toc-exclude]`, by default. */
+	toc?: DocsTocOptions;
 	slots?: DocsLayoutSlotRenderers;
 };
 
@@ -74,10 +77,17 @@ export type DocsPageLayoutProps = {
 };
 
 /** The breadcrumb trail a docs layout built with `options` shows for the page at `currentPath`. */
-export function docsLayoutCrumbs(options: DocsLayoutOptions, currentPath: string | undefined): readonly DocsCrumb[] {
+export function docsLayoutCrumbs(
+	docs: Docs,
+	options: DocsLayoutOptions,
+	currentPath: string | undefined,
+): readonly DocsCrumb[] {
 	return options.crumbs
 		? options.crumbs(currentPath)
-		: buildDocsCrumbs(options.nav, currentPath, options.home ? { home: options.home } : {});
+		: buildDocsCrumbs(options.nav, currentPath, {
+				label: docs.labels.docs,
+				...(options.home ? { home: options.home } : {}),
+			});
 }
 
 function renderSlots(docs: Docs, slots: DocsShellSlotRenderers = {}, searchIndex?: string) {
@@ -134,8 +144,9 @@ export function docsLayout(
 				docs={docs}
 				nav={options.nav}
 				currentPath={currentPath}
-				crumbs={docsLayoutCrumbs(options, currentPath)}
+				crumbs={docsLayoutCrumbs(docs, options, currentPath)}
 				sidebarId={options.sidebarId}
+				toc={options.toc}
 				{...renderSlots(docs, slots, options.searchIndex)}
 				sidebarFooter={slots.sidebarFooter?.()}
 				afterArticle={slots.afterArticle?.()}

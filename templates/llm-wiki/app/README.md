@@ -30,7 +30,7 @@ Framework skill packs live in the vault root at [`../.agents`](../.agents). See 
 | `src/pages/llms.txt.file.ts`          | The kit's `/llms.txt`, every page's twin by category                                             |
 | `src/pages/search-index.json.file.ts` | The browser search index, which `/api/search` also ranks with                                    |
 
-`defineDocs({ root: '/wiki' })` serves the pages under `/wiki` and `labels` names the kit's text after the wiki (the Wiki crumb, the search placeholder, the sidebar). A page's `summary` is its kit `description`. The search index stays the wiki's own: `/api/search` builds the same index at run time, where the kit's build-only `searchIndexFile()` cannot load. `../index.md` remains the vault catalog an agent working in the repository reads; `/llms.txt` is the site's.
+`defineDocs({ root: '/wiki' })` serves the pages under `/wiki` and `labels` names the kit's text after the wiki (the Wiki crumb, the search placeholder, the sidebar). `src/layouts/wiki-layout-options.ts` gives every wiki layout its sidebar id and a Home crumb, so a trail reads Home / Wiki / Category / Page. A page's `summary` is its kit `description`. The search index stays the wiki's own: `/api/search` builds the same index at run time, where the kit's build-only `searchIndexFile()` cannot load. `../index.md` remains the vault catalog an agent working in the repository reads; `/llms.txt` is the site's.
 
 ## Systems (`src/lib`)
 

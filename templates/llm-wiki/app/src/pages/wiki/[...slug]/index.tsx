@@ -6,9 +6,9 @@ import * as server from 'ecopages:content/wiki/server';
 import { WikiSources } from '@/components/wiki-sources';
 import type { WikiContentEntry } from '@/content/wiki';
 import { docs } from '@/docs.config';
-import { WIKI_SIDEBAR_ID } from '@/layouts/wiki-layout';
+import { WIKI_LAYOUT_OPTIONS } from '@/layouts/wiki-layout-options';
 
-const wikiPage = docsPage(docs, content, server, { layout: { sidebarId: WIKI_SIDEBAR_ID } });
+const wikiPage = docsPage(docs, content, server, { layout: WIKI_LAYOUT_OPTIONS });
 
 /** The sources a wiki page cites, from its frontmatter. */
 function sourcesOf(slug: string): string[] {

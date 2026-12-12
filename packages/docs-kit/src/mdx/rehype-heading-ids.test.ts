@@ -1,7 +1,7 @@
 import type { Element, ElementContent, Root } from 'hast';
 import { unified } from 'unified';
 import { expect, test } from 'vitest';
-import { rehypeHeadingIds } from './rehype-heading-ids.ts';
+import { rehypeHeadingIds, slugifyHeadingText } from './index.ts';
 
 function heading(tagName: string, children: ElementContent[], id?: string): Element {
 	return { type: 'element', tagName, properties: id ? { id } : {}, children };
@@ -57,4 +57,18 @@ test('gives TOC headings their ids before deeper headings with the same text', (
 	const result = unified().use(rehypeHeadingIds).runSync(tree);
 
 	expect(idsOf(result)).toEqual(['options-2', 'options']);
+});
+
+test('slugifyHeadingText gives the id the plugin gives a first, non-empty heading', () => {
+	expect(slugifyHeadingText('  Stylesheets, scripts, and other assets ')).toBe(
+		'stylesheets-scripts-and-other-assets',
+	);
+	expect(slugifyHeadingText('`html.tsx` and  MDX')).toBe('htmltsx-and-mdx');
+	expect(slugifyHeadingText('!!!')).toBe('');
+
+	const title = 'Options & defaults';
+	const tree: Root = { type: 'root', children: [heading('h2', [text(title)])] };
+	const result = unified().use(rehypeHeadingIds).runSync(tree);
+
+	expect(idsOf(result)).toEqual([slugifyHeadingText(title)]);
 });

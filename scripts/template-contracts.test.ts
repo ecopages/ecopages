@@ -69,25 +69,27 @@ describe('official template contracts', () => {
 		}
 	});
 
-	test('canonical links resolve against the site origin helper, not ECOPAGES_BASE_URL concatenation', () => {
+	test('canonical links are the Page URL under the app basePath, not an origin joined by hand', () => {
 		for (const file of seoFiles) {
 			const source = read(file);
 			assert.doesNotMatch(source, /process\.env\.ECOPAGES_BASE_URL\}\//u, `${file} concatenates the raw env`);
-			assert.match(source, /absoluteUrl\(url\)/u, `${file} must build canonicals with absoluteUrl`);
+			assert.match(
+				source,
+				/toAbsoluteUrl\(toPagePath\(url\)\)/u,
+				`${file} must build canonicals with toAbsoluteUrl`,
+			);
 		}
 	});
 
-	test('site-origin helpers join origin and pathname with exactly one slash', async () => {
+	test('site-origin modules export the origin without a trailing slash, and no URL joining helper', async () => {
 		vi.stubEnv('ECOPAGES_BASE_URL', 'https://example.com/');
 		for (const file of seoFiles) {
 			const helperPath = path.join(templatesRoot, file.split('/')[0]!, 'src/lib/site-origin.ts');
 			assert.ok(existsSync(helperPath), `${helperPath} is missing`);
 			vi.resetModules();
-			const helper = (await import(/* @vite-ignore */ pathToFileURL(helperPath).href)) as {
-				absoluteUrl: (pathname: string) => string;
-			};
-			assert.equal(helper.absoluteUrl('/course'), 'https://example.com/course');
-			assert.equal(helper.absoluteUrl('course'), 'https://example.com/course');
+			const helper = (await import(/* @vite-ignore */ pathToFileURL(helperPath).href)) as Record<string, unknown>;
+			assert.equal(helper.siteOrigin, 'https://example.com');
+			assert.equal(helper.absoluteUrl, undefined, `${helperPath} still exports absoluteUrl`);
 		}
 	});
 

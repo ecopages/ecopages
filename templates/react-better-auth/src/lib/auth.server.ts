@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db } from './db.server';
+import { siteBasePath } from './site-origin';
 
 const baseUrl = process.env.BETTER_AUTH_URL ?? process.env.ECOPAGES_BASE_URL ?? 'http://localhost:3000';
 const secret = process.env.BETTER_AUTH_SECRET;
@@ -22,6 +23,7 @@ if (!isGithubAuthEnabled) {
 export const auth = betterAuth({
 	secret: secret ?? 'dev-secret-min-32-chars-required!!',
 	baseURL: baseUrl,
+	basePath: `${siteBasePath}/api/auth`,
 	database: drizzleAdapter(db, {
 		provider: 'sqlite',
 	}),
@@ -29,7 +31,7 @@ export const auth = betterAuth({
 		enabled: true,
 	},
 	onAPIError: {
-		errorURL: `${baseUrl}/login`,
+		errorURL: `${baseUrl}${siteBasePath}/login/`,
 	},
 	account: {
 		accountLinking: {

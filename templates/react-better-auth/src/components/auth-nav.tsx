@@ -34,7 +34,7 @@ export function AuthNav({ initialSession }: AuthNavProps): ReactNode {
 					aria-label="Sign out"
 					onClick={async () => {
 						await authClient.signOut();
-						window.location.assign('/');
+						window.location.assign(withBasePath('/'));
 					}}
 				>
 					Sign out

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { authClient } from '@/lib/auth-client';
-import { eco, toPagePath } from '@ecopages/core';
+import { eco, toPagePath, withBasePath } from '@ecopages/core';
 import { SocialSignIn } from './social-sign-in';
 import { clearOAuthErrorParams, messageForOAuthError } from '@/lib/oauth-error';
 import './login-form.css';
@@ -48,7 +48,7 @@ export const LoginForm = eco.component<LoginFormProps, ReactNode>({
 
 				if (data) {
 					await new Promise((resolve) => setTimeout(resolve, 100));
-					window.location.assign(toPagePath('/dashboard'));
+					window.location.assign(withBasePath(toPagePath('/dashboard')));
 				}
 			} catch (caught) {
 				setError(caught instanceof Error ? caught.message : 'Sign in failed.');
@@ -102,7 +102,11 @@ export const LoginForm = eco.component<LoginFormProps, ReactNode>({
 				<button type="submit" disabled={isLoading} className="btn btn-primary w-full">
 					{isLoading ? 'Signing in…' : 'Sign in'}
 				</button>
-				<SocialSignIn disabled={isLoading} enabled={githubEnabled} errorCallbackURL={toPagePath('/login')} />
+				<SocialSignIn
+					disabled={isLoading}
+					enabled={githubEnabled}
+					errorCallbackURL={withBasePath(toPagePath('/login'))}
+				/>
 			</form>
 		);
 	},

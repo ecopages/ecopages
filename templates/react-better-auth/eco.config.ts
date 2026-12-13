@@ -7,12 +7,13 @@ import { reactPlugin } from '@ecopages/react';
 import { ecoRouter } from '@ecopages/react-router';
 import rehypePrettyCode from 'rehype-pretty-code';
 import remarkGfm from 'remark-gfm';
-import { siteOrigin } from './src/lib/site-origin';
+import { siteBasePath, siteOrigin } from './src/lib/site-origin';
 
 const appRoot = process.cwd();
 
 export default defineConfig({
 	baseUrl: siteOrigin,
+	basePath: siteBasePath,
 	defaultMetadata: {
 		title: 'Ecopages Better Auth Playground',
 		description: 'A minimal, high-performance starter template for Ecopages with Better Auth integration.',
@@ -40,8 +41,6 @@ export default defineConfig({
 		imageProcessorPlugin({
 			options: {
 				sourceDir: path.resolve(appRoot, 'src/images'),
-				outputDir: path.resolve(appRoot, 'dist/client/images'),
-				publicPath: '/images',
 				acceptedFormats: ['jpg', 'jpeg', 'png', 'avif', 'webp', 'gif'],
 				quality: 80,
 				format: 'avif',

@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ContentScanner } from '@ecopages/content-processor';
-import { toPagePath } from '@ecopages/core';
+import { toAbsoluteUrl, toPagePath } from '@ecopages/core';
 import type { EntryComparator } from '@ecopages/content-processor';
 import type { z } from 'zod';
 
@@ -41,7 +41,7 @@ function buildPostLink(baseUrl: string, postPathPrefix: string, slug: string): s
 	const prefix = postPathPrefix.startsWith('/') ? postPathPrefix : `/${postPathPrefix}`;
 	const normalizedPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
 
-	return new URL(toPagePath(`${normalizedPrefix}/${slug}`), baseUrl).href;
+	return toAbsoluteUrl(toPagePath(`${normalizedPrefix}/${slug}`), baseUrl);
 }
 
 export async function generateRss<TFrontmatter extends RssPostFrontmatter>({
@@ -72,7 +72,7 @@ export async function generateRss<TFrontmatter extends RssPostFrontmatter>({
 	</item>`;
 		})
 		.join('\n\n');
-	const channelLink = channel.link ?? new URL('/', baseUrl).href;
+	const channelLink = channel.link ?? toAbsoluteUrl('/', baseUrl);
 	const xml = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0">
   <channel>

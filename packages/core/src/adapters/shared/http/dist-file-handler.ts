@@ -144,8 +144,8 @@ function isFile(filePath: string): boolean {
 }
 
 /**
- * The exported file a request names: the file itself, then `<path>.html`, then `<path>/index.html`, or, for a path
- * with a trailing slash, its directory index first.
+ * The exported file a request names: the file itself, then `<path>/index.html`, then `<path>.html`
+ * ({@link ServerUtils.resolveStaticFilePath}), or, for a path with a trailing slash, its directory index first.
  *
  * @remarks
  * An `index.html` is the directory index of the folder it sits in, never the Page of a path ending in `index`, so

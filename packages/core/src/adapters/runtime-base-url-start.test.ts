@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
@@ -127,6 +128,38 @@ async function fetchStarted(
 	env: Record<string, string>,
 	requests: readonly string[],
 ): Promise<Record<string, string>> {
+	return await withStarted(appDir, env, async (port, output) => {
+		const answered: Record<string, string> = {};
+		for (const request of requests) {
+			const response = await fetch(`http://localhost:${port}${request}`);
+			expect(response.status, `${request}\n${output()}`).toBe(200);
+			answered[request] = await response.text();
+		}
+		return answered;
+	});
+}
+
+/**
+ * Requests `pathname` from the start on `port` with `host` as its `Host` header, which `fetch()` cannot set, and
+ * answers its status and `Location`.
+ */
+function requestWithHost(port: number, host: string, pathname: string): Promise<[number, string | undefined]> {
+	return new Promise((resolve, reject) => {
+		const sent = httpRequest({ hostname: 'localhost', port, path: pathname, headers: { host } }, (response) => {
+			response.resume();
+			resolve([response.statusCode ?? 0, response.headers.location]);
+		});
+		sent.on('error', reject);
+		sent.end();
+	});
+}
+
+/** Runs `ecopages start` in `appDir` with `env` added until `use` settles with the port it answers on. */
+async function withStarted<T>(
+	appDir: string,
+	env: Record<string, string>,
+	use: (port: number, output: () => string) => Promise<T>,
+): Promise<T> {
 	const port = await freePort();
 	const server = spawn(process.execPath, [cliPath, 'start'], {
 		cwd: appDir,
@@ -147,13 +180,7 @@ async function fetchStarted(
 			.catch((error: unknown) => {
 				throw new Error(`ecopages start did not answer:\n${output}`, { cause: error });
 			});
-		const answered: Record<string, string> = {};
-		for (const request of requests) {
-			const response = await fetch(`http://localhost:${port}${request}`);
-			expect(response.status, `${request}\n${output}`).toBe(200);
-			answered[request] = await response.text();
-		}
-		return answered;
+		return await use(port, () => output);
 	} finally {
 		await stopServer(server);
 	}
@@ -203,6 +230,22 @@ describe('ecopages start with another ECOPAGES_BASE_URL than the build', () => {
 		expect(answered['/site/stamp.txt'], 'a file that holds no origin is not run again').toBe(stamp);
 		expect(written('sitemap.xml')).toBe(sitemap);
 		expect(written('llms.txt')).toContain(BUILD_ORIGIN);
+	}, 60_000);
+
+	it('redirects to a path-only Location, whatever host the request names and the runtime origin', async () => {
+		const redirects = await withStarted(appDir, { ECOPAGES_BASE_URL: RUNTIME_ORIGIN }, async (port) =>
+			Promise.all(
+				['/site/guide?x=1', '/site?x=1', '/site//guide'].map((pathname) =>
+					requestWithHost(port, new URL(RUNTIME_ORIGIN).host, pathname),
+				),
+			),
+		);
+
+		expect(redirects).toEqual([
+			[308, '/site/guide/?x=1'],
+			[308, '/site/?x=1'],
+			[308, '/site/guide/'],
+		]);
 	}, 60_000);
 
 	it('serves the written files when the start keeps the build origin', async () => {

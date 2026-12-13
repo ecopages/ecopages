@@ -10,13 +10,23 @@ import { resolveSitemapFile } from '../utils/sitemap-file.ts';
 import { areFileSegments } from '../router/server/segment-path-matcher.ts';
 import { renderSitemap } from './sitemap.ts';
 
+/** What names the `robots.txt` the app config declares in an output collision. */
+const ROBOTS_TXT_SOURCE = 'the robotsTxt setting';
+
 /** One file a static export writes: a Page's HTML, or a semantic error page's. */
 export type StaticPageArtifact = {
 	pathname: string;
 	/** Whether the Page's route claims a literal extension, so it writes the file its path names. */
 	claimsFileExtension?: boolean;
 	outputFile?: string;
-	/** What names the artifact in an output collision, such as its route file or `app.static()` path. Defaults to `pathname`. */
+	/**
+	 * What names the artifact in an output collision, such as its route file or `app.static()` path. Defaults to
+	 * `pathname`.
+	 *
+	 * @remarks
+	 * A Page or an explicit route always names its source, and its file may not replace a `public/` file. A built-in
+	 * error page names none, so it keeps the file of a `public/404.html` it stands in for.
+	 */
 	source?: string;
 	createContents: () => Promise<string | Buffer | null>;
 	activeStaticPathnames?: Set<string>;
@@ -29,7 +39,7 @@ export type StaticPageArtifact = {
  */
 export class StaticOutputWriter {
 	private readonly appConfig: EcoPagesAppConfig;
-	/** The file each artifact of the current export wrote, by the artifact's source. */
+	/** The source that wrote each file of the current export: a route, or the `robots.txt` the app config declares. */
 	private readonly writtenFiles = new Map<string, string>();
 
 	constructor(appConfig: EcoPagesAppConfig) {
@@ -69,21 +79,36 @@ export class StaticOutputWriter {
 			data += '\n';
 		}
 
+		const output = path.join(this.exportDir, 'robots.txt');
 		fileSystem.ensureDir(this.exportDir);
-		fileSystem.write(path.join(this.exportDir, 'robots.txt'), data);
+		fileSystem.write(output, data);
+		this.writtenFiles.set(output, ROBOTS_TXT_SOURCE);
 	}
 
+	/**
+	 * Writes the sitemap file, named by `sitemap.fileName`.
+	 *
+	 * @throws When a Page or an explicit route of this export already wrote that file, so the sitemap never replaces
+	 * one of them silently.
+	 */
 	writeSitemap(locations: readonly string[], sitemap: SitemapConfig): void {
+		const file = resolveSitemapFile(sitemap);
+		const output = path.join(this.exportDir, file);
+		const owner = this.writtenFiles.get(output);
+		if (owner !== undefined) {
+			throw new Error(`${owner} and the sitemap both write ${file}. Rename the route, or set sitemap.fileName.`);
+		}
 		fileSystem.ensureDir(this.exportDir);
-		fileSystem.write(path.join(this.exportDir, resolveSitemapFile(sitemap)), renderSitemap(locations));
+		fileSystem.write(output, renderSitemap(locations));
 	}
 
 	/**
 	 * Renders an artifact and writes it, unless its contents are `null`, then records its pathname as exported and
 	 * runs `onSuccessfulExport`.
 	 *
-	 * @throws When another artifact of the same export already wrote the file, so two routes never silently replace
-	 * each other's output.
+	 * @throws When another artifact of the same export already wrote the file, or a `public/` file or the `robots.txt`
+	 * of the app config is there, so a route never silently replaces another route's output or a file the site
+	 * ships.
 	 */
 	async writeArtifact(artifact: StaticPageArtifact): Promise<void> {
 		const contents = await artifact.createContents();
@@ -97,6 +122,7 @@ export class StaticOutputWriter {
 			artifact.claimsFileExtension,
 			artifact.outputFile,
 			artifact.source ?? artifact.pathname,
+			artifact.source !== undefined,
 		);
 		artifact.activeStaticPathnames?.add(artifact.pathname.replace(/(?<=.)\/+$/u, ''));
 		await artifact.onSuccessfulExport?.();
@@ -154,22 +180,39 @@ export class StaticOutputWriter {
 		claimsFileExtension = false,
 		outputFile?: string,
 		source = routePath,
+		replacesNoPublicFile = false,
 	): string {
 		const outputPath = outputFile
 			? path.join(this.exportDir, outputFile)
 			: claimsFileExtension
 				? path.join(this.exportDir, ...this.fileSegments(routePath))
 				: this.getOutputPath(routePath);
+		const file = path.relative(this.exportDir, outputPath);
 		const owner = this.writtenFiles.get(outputPath);
+		if (owner === ROBOTS_TXT_SOURCE) {
+			throw new Error(`${owner} and ${source} both write ${file}. Rename the route.`);
+		}
 		if (owner !== undefined) {
+			throw new Error(`${owner} and ${source} both write ${file}. Rename one of the routes.`);
+		}
+		const publicFile = replacesNoPublicFile ? this.publicFileOf(file) : undefined;
+		if (publicFile !== undefined) {
 			throw new Error(
-				`${owner} and ${source} both write ${path.relative(this.exportDir, outputPath)}. Rename one of the routes.`,
+				`${publicFile} and ${source} both write ${file}. Delete the public file, or rename the route.`,
 			);
 		}
 		this.writtenFiles.set(outputPath, source);
 		fileSystem.ensureDir(path.dirname(outputPath));
 		fileSystem.write(outputPath, contents);
 		return outputPath;
+	}
+
+	/** The file of the `public/` folder that the build copies to `file`, relative to the export directory, if any. */
+	private publicFileOf(file: string): string | undefined {
+		const publicDir = this.appConfig.absolutePaths?.publicDir;
+		if (!publicDir) return undefined;
+		const candidate = path.join(publicDir, file);
+		return fileSystem.exists(candidate) && !fileSystem.isDirectory(candidate) ? candidate : undefined;
 	}
 
 	/**

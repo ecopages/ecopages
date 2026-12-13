@@ -70,7 +70,7 @@ function respond(handler: ServerRouteHandler, request: Request, requestContext: 
 
 describe('ServerRouteHandler', () => {
 	describe('handleResponse', () => {
-		describe('page format redirects', () => {
+		describe('page path redirects', () => {
 			const pageMatch = {
 				...endpointMatch,
 				requestedPathname: '/docs/intro',
@@ -150,6 +150,42 @@ describe('ServerRouteHandler', () => {
 				const response = await respond(handler, new Request(url), {});
 
 				expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
+				expect(handleMatch).not.toHaveBeenCalled();
+			});
+
+			it('resolves the page path a request is redirected to without rendering it', () => {
+				const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+					createMockDependencies();
+				const handleMatch = vi.fn(async () => new Response('Static Content'));
+				const explicitMatch = vi.fn((): unknown => ({
+					route: { path: '/about', loader: vi.fn() },
+					params: {},
+					claimsFileExtension: false,
+				}));
+				const handler = new ServerRouteHandler({
+					router: Router,
+					fileSystemResponseMatcher: FileSystemResponseMatcher,
+					endpointRouteHandler: EndpointRouteHandler,
+					generatedFileRouteHandler: GeneratedFileRouteHandler,
+					explicitStaticRouteMatcher: {
+						match: explicitMatch,
+						handleMatch,
+					} as unknown as ExplicitStaticRouteMatcher,
+				});
+
+				expect(handler.resolvePagePath(requestPathOf('http://localhost/about'))).toBe('/about/');
+				explicitMatch.mockReturnValueOnce({
+					route: { path: '/feed.xml' },
+					params: {},
+					claimsFileExtension: true,
+				});
+				expect(handler.resolvePagePath(requestPathOf('http://localhost/feed.xml'))).toBeUndefined();
+				explicitMatch.mockReturnValue(null);
+				expect(handler.resolvePagePath(requestPathOf('http://localhost/missing'))).toBeUndefined();
+				vi.mocked(Router.matchPath).mockReturnValue(endpointMatch as never);
+				vi.mocked(Router.pagePathOf).mockReturnValue('/api/users/');
+				expect(handler.resolvePagePath(requestPathOf('http://localhost/api/users'))).toBe('/api/users/');
+				expect(Router.pagePathOf).toHaveBeenCalledWith(endpointMatch.templateRoute, '/api/users');
 				expect(handleMatch).not.toHaveBeenCalled();
 			});
 

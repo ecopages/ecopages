@@ -1089,6 +1089,7 @@ describe('NodeServerAdapter', () => {
 			markRenderStarted = resolve;
 		});
 
+		vi.spyOn(ServerRouteHandler.prototype, 'resolvePagePath').mockReturnValue(undefined);
 		vi.spyOn(ServerRouteHandler.prototype, 'handleResponse').mockImplementation(async () => {
 			markRenderStarted();
 			const response = await pageRenderPending;
@@ -1181,6 +1182,7 @@ describe('NodeServerAdapter', () => {
 				return new Response('ok');
 			});
 		onTestFinished(() => handleResponse.mockRestore());
+		vi.spyOn(ServerRouteHandler.prototype, 'resolvePagePath').mockReturnValue(undefined);
 		const adapter = makeNodeServerAdapter({ appConfig, options: { watch: true } });
 		const subscription = vi
 			.spyOn(ProjectWatcher.prototype, 'createWatcherSubscription')

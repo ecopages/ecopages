@@ -237,6 +237,22 @@ export class ServerRouteHandler {
 		return match && { url, path, match };
 	}
 
+	/**
+	 * The Site Path a request for `requestPath` is answered at when it names a Page, `/docs/intro/` for `/docs/intro`,
+	 * the path {@link handleResponse} redirects another spelling to.
+	 *
+	 * @remarks
+	 * `undefined` when no route matches, or the match is an endpoint, a Generated File or a route whose pattern claims
+	 * a file extension, none of which is redirected. An explicit static route wins over a Filesystem Route, as in
+	 * {@link handleResponse}.
+	 */
+	resolvePagePath(requestPath: RequestPath): string | undefined {
+		const explicitMatch = this.explicitStaticRouteMatcher?.match(requestPath.segments);
+		if (explicitMatch) return routePagePath(requestPath.pathname, explicitMatch.claimsFileExtension);
+		const fsMatch = this.router.matchPath(requestPath, new URLSearchParams());
+		return fsMatch ? this.router.pagePathOf(fsMatch.templateRoute, requestPath.pathname) : undefined;
+	}
+
 	/** Answers an explicit static route, which addresses a Page unless its pattern ends in a file extension. */
 	private async handleExplicitMatch(
 		explicitMatch: ExplicitRouteMatch,

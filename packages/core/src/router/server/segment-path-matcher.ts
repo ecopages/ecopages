@@ -211,7 +211,7 @@ export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: stri
  * A suffix on a Param or catch-all, such as `[slug].html` or `[...path].md`, claims one for every route. A dot in a
  * literal final segment claims one only for an endpoint or a Generated File (`feed.xml.api.ts`, `llms.txt.file.ts`):
  * for a Page it is part of the name, so `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as
- * `docs/api.reference.html`. An explicit `app.static` route has no file name to tell them apart, so the URL it
+ * `docs/api.reference/index.html`. An explicit `app.static` route has no file name to tell them apart, so the URL it
  * declares does: `/feed.xml` claims its extension and `/docs/api.reference` does not, because only a known static
  * extension (`hasKnownStaticExtension()`) names a file.
  */

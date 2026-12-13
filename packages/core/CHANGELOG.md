@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.2
+
+### Patch Changes
+
+- [#1462](https://github.com/ecopages/ecopages/pull/1462) [`ac3628f`](https://github.com/ecopages/ecopages/commit/ac3628f4166a53d75e465a86d00851b9a52821bb) Thanks [@andeeplus](https://github.com/andeeplus)! - `ecopages start` with another `ECOPAGES_BASE_URL` than the build now serves `sitemap.xml` and Generated Files such as `llms.txt` with the runtime origin, as it already did for pages. They are rendered again in memory once at startup, without writing into `dist/`; a static host and `ecopages preview` still serve the files as built.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.12.2
+    - @ecopages/file-system@0.12.2
+
 ## 0.12.1
 
 ### Patch Changes

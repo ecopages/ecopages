@@ -1,10 +1,34 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
+import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { ReactPlugin, reactPlugin, type ReactServeOptions } from './react.plugin.ts';
 
 async function createConfig(rootDir: string): Promise<IntegrationRuntimeContext['appConfig']> {
 	return await finalizeEcoPagesConfig({ rootDir });
+}
+
+/** Compiles one MDX file through the loader plugin, as the bundler would load it. */
+async function loadMdx(plugin: EcoBuildPlugin, filePath: string): Promise<string> {
+	let load:
+		| ((args: EcoBuildOnLoadArgs) => Promise<EcoBuildOnLoadResult | undefined> | EcoBuildOnLoadResult | undefined)
+		| undefined;
+	await plugin.setup({
+		onLoad(_options, callback) {
+			load = callback;
+		},
+		onResolve() {},
+		module() {},
+		transform() {},
+		onEnd() {},
+		addWatchFile() {},
+		resolve: async () => undefined,
+	});
+	if (!load) throw new Error('Expected the MDX loader plugin to register an onLoad callback.');
+	const result = await load({ path: filePath });
+	return String(result?.contents ?? '');
 }
 
 async function getMdxLoaderFilter(
@@ -102,6 +126,20 @@ describe('ReactPlugin', () => {
 
 		expect(first).not.toBe(second);
 		expect(plugin.plugins(firstConfig)[0]).not.toBe(first);
+	});
+
+	it('gives its MDX loader the app basePath, so a root-relative MDX link lies under it', async () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', undefined);
+		const rootDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'ecopages-react-mdx-base-path-'));
+		onTestFinished(() => fileSystem.remove(rootDir));
+		const filePath = path.join(rootDir, 'src', 'pages', 'index.mdx');
+		fileSystem.ensureDir(path.dirname(filePath));
+		fileSystem.write(filePath, '[Guide](/guide)\n');
+		const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/handbook' });
+
+		const contents = await loadMdx(new ReactPlugin({ mdx: {} }).plugins(appConfig)[0]!, filePath);
+
+		expect(contents).toContain('"/handbook/guide/"');
 	});
 
 	it('derives the MDX loader filter from declared MDX extensions only', async () => {

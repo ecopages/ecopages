@@ -955,6 +955,56 @@ describe('StaticSiteGenerator', () => {
 			}
 		});
 
+		test('writes a Page with a percent-encoded Site Path at the decoded file a host serves, and lists it encoded', async () => {
+			const appConfig = createMockConfig({
+				baseUrl: 'https://example.com',
+				sitemap: { enabled: true, fileName: 'sitemap.xml', extraUrls: [], exclude: [] },
+			});
+			const ssg = new StaticSiteGenerator({ appConfig });
+			const pathname = '/blog/caf%C3%A9';
+
+			await ssg.run({
+				router: {
+					listStaticGenerationRoutes: vi.fn(async () => [
+						{
+							requestUrl: `https://example.com${pathname}/`,
+							pathname,
+							templateRoute: {
+								pathname: '/blog/[slug]',
+								kind: 'dynamic' as const,
+								role: 'page' as const,
+								filePath: '/src/pages/blog/[slug].tsx',
+								paramNames: ['slug'],
+							},
+							params: { slug: 'café' },
+						},
+					]),
+				} satisfies StaticGenerationRunnerInput['router'],
+				baseUrl: 'https://example.com',
+				routeRendererFactory: {
+					getPageRenderer: vi.fn(() => ({
+						loadPageModule: vi.fn(async () => ({
+							default: Object.assign(() => null, { cache: 'static' }),
+						})),
+						execute: vi.fn(async () => ({
+							body: '<html>Page</html>',
+							metadata: appConfig.defaultMetadata,
+						})),
+					})),
+					getExplicitViewRenderer: vi.fn(),
+				} satisfies StaticGenerationRendererFactory,
+				keepGoing: true,
+			});
+
+			const written = (writeMock.mock.calls as [string, string][]).map(([file]) => file);
+			expect(written).toContain('/test/project/dist/client/blog/café/index.html');
+			expect(written).not.toContain('/test/project/dist/client/blog/caf%C3%A9/index.html');
+			const sitemap = String(
+				writeMock.mock.calls.find((call: unknown[]) => String(call[0]).endsWith('sitemap.xml'))?.[1],
+			);
+			expect(sitemap).toContain('<loc>https://example.com/blog/caf%C3%A9/</loc>');
+		});
+
 		test('lists each Page in the sitemap at its page URL, and a literal-extension Page at its file name', async () => {
 			const appConfig = createMockConfig({
 				baseUrl: 'https://example.com',
@@ -1403,41 +1453,52 @@ describe('StaticSiteGenerator', () => {
 			expect(written.filter((file) => files.includes(file)).sort()).toEqual([...files].sort());
 		});
 
-		test('writes the file an explicit route with a literal extension names, in the directory format', async () => {
-			const ssg = new StaticSiteGenerator({
-				appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
-			});
+		test.each([
+			{ routePath: '/feeds/:name.xml', paths: [{ params: { name: 'main' } }], file: 'feeds/main.xml' },
+			{ routePath: '/feed.xml', paths: undefined, file: 'feed.xml' },
+			{ routePath: '/docs/api.reference', paths: undefined, file: 'docs/api.reference/index.html' },
+		])(
+			'writes the explicit route $routePath as $file, in the directory format',
+			async ({ routePath, paths, file }) => {
+				const ssg = new StaticSiteGenerator({
+					appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
+				});
 
-			await ssg.run({
-				router: {
-					listStaticGenerationRoutes: vi.fn(async () => []),
-				} satisfies StaticGenerationRunnerInput['router'],
-				baseUrl: 'http://localhost:3000',
-				routeRendererFactory: {
-					getPageRenderer: vi.fn(),
-					getExplicitViewRenderer: vi.fn(() => ({
-						renderExplicitView: vi.fn(),
-						executeExplicitView: vi.fn(async () => ({ body: '<rss />' })),
-					})),
-				} satisfies StaticGenerationRendererFactory,
-				staticRoutes: [
-					{
-						path: '/feeds/:name.xml',
-						loader: async () => ({
-							default: Object.assign(() => null, {
-								config: { identity: testInjectedMeta },
-								paths: async () => [{ params: { name: 'main' } }],
-								props: async () => ({}),
+				await ssg.run({
+					router: {
+						listStaticGenerationRoutes: vi.fn(async () => []),
+					} satisfies StaticGenerationRunnerInput['router'],
+					baseUrl: 'http://localhost:3000',
+					routeRendererFactory: {
+						getPageRenderer: vi.fn(),
+						getExplicitViewRenderer: vi.fn(() => ({
+							renderExplicitView: vi.fn(),
+							executeExplicitView: vi.fn(async () => ({ body: '<rss />' })),
+						})),
+					} satisfies StaticGenerationRendererFactory,
+					staticRoutes: [
+						{
+							path: routePath,
+							loader: async () => ({
+								default: Object.assign(() => null, {
+									config: { identity: testInjectedMeta },
+									...(paths && { paths: async () => paths }),
+									props: async () => ({}),
+								}),
 							}),
-						}),
-					},
-				],
-			});
+						},
+					],
+				});
 
-			const written = (writeMock.mock.calls as [string, string][]).map(([file]) => file);
-			expect(written).toContain('/test/project/dist/client/feeds/main.xml');
-			expect(written).not.toContain('/test/project/dist/client/feeds/main.xml/index.html');
-		});
+				const written = (writeMock.mock.calls as [string, string][])
+					.map(([written]) => written)
+					.filter((written) => written.startsWith('/test/project/dist/client/') && !written.endsWith('.gz'));
+				expect(written).toContain(`/test/project/dist/client/${file}`);
+				if (!file.endsWith('/index.html')) {
+					expect(written).not.toContain(`/test/project/dist/client/${file}/index.html`);
+				}
+			},
+		);
 
 		test.each(['/404', '/404/'])(
 			'writes an explicit route at %s as the flat error file, in the directory format',

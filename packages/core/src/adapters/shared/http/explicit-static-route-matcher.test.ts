@@ -94,6 +94,23 @@ describe('ExplicitStaticRouteMatcher', () => {
 			expect(matchUrl(matcher, 'http://localhost:3000/blog/caf%C3%A9')?.params).toEqual({ slug: 'café' });
 		});
 
+		test.each([
+			{ pattern: '/feed.xml', url: '/feed.xml', claimsFileExtension: true },
+			{ pattern: '/docs/llms.txt', url: '/docs/llms.txt', claimsFileExtension: true },
+			{ pattern: '/feeds/:name.xml', url: '/feeds/main.xml', claimsFileExtension: true },
+			{ pattern: '/docs/api.reference', url: '/docs/api.reference', claimsFileExtension: false },
+			{ pattern: '/v1.2', url: '/v1.2', claimsFileExtension: false },
+			{ pattern: '/xml', url: '/xml', claimsFileExtension: false },
+			{ pattern: '/about', url: '/about', claimsFileExtension: false },
+		])(
+			'reports $pattern as claiming a file extension: $claimsFileExtension',
+			({ pattern, url, claimsFileExtension }) => {
+				const matcher = createMatcher([createMockRoute(pattern)]);
+
+				expect(matchUrl(matcher, `http://localhost:3000${url}`)?.claimsFileExtension).toBe(claimsFileExtension);
+			},
+		);
+
 		test('rejects malformed path escapes with HTTP 400', () => {
 			const matcher = createMatcher([createMockRoute('/blog/:slug')]);
 

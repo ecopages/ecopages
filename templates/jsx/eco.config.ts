@@ -26,8 +26,6 @@ export default defineConfig({
 		imageProcessorPlugin({
 			options: {
 				sourceDir: path.resolve(appRoot, 'src/images'),
-				outputDir: path.resolve(appRoot, 'dist/client/images'),
-				publicPath: '/images',
 				acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
 				quality: 80,
 				format: 'webp',

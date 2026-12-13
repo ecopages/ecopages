@@ -7,6 +7,7 @@ import { joinBasePath } from '../utils/base-path.ts';
 import { routePagePath, toPagePath } from '../utils/page-format.ts';
 import { CLIENT_OUTPUT_DIR } from '../utils/resolve-entry-file.ts';
 import { resolveSitemapFile } from '../utils/sitemap-file.ts';
+import { areFileSegments } from '../router/server/segment-path-matcher.ts';
 import { renderSitemap } from './sitemap.ts';
 
 /** One file a static export writes: a Page's HTML, or a semantic error page's. */
@@ -138,11 +139,40 @@ export class StaticOutputWriter {
 		const outputPath = outputFile
 			? path.join(this.exportDir, outputFile)
 			: claimsFileExtension
-				? path.join(this.exportDir, routePath)
+				? path.join(this.exportDir, ...this.fileSegments(routePath))
 				: this.getOutputPath(routePath);
 		fileSystem.ensureDir(path.dirname(outputPath));
 		fileSystem.write(outputPath, contents);
 		return outputPath;
+	}
+
+	/**
+	 * The names of the folders and file a Site Path writes, each percent-decoded as a static host decodes the request
+	 * before it looks a file up, so `/blog/caf%C3%A9/` is `blog/café/index.html`.
+	 *
+	 * @remarks
+	 * A Page listed with the Param `café` has the Site Path `/blog/caf%C3%A9/`, the sitemap lists it, and a request
+	 * for it decodes to the Param it was built from and to the folder written here. Param values are percent-encoded
+	 * into the path (`buildSegmentPath()`), so a decoded segment never holds a separator unless it was listed with one.
+	 *
+	 * @throws When a decoded segment is `.`, `..` or holds a slash or a backslash, which would write outside the
+	 * Page's own folder.
+	 */
+	private fileSegments(sitePath: string): string[] {
+		const segments = sitePath
+			.split('/')
+			.filter(Boolean)
+			.map((segment) => {
+				try {
+					return decodeURIComponent(segment);
+				} catch {
+					return segment;
+				}
+			});
+		if (!areFileSegments(segments)) {
+			throw new Error(`Cannot write "${sitePath}": a segment is "." or "..", or holds a slash or a backslash.`);
+		}
+		return segments;
 	}
 
 	/**
@@ -155,8 +185,9 @@ export class StaticOutputWriter {
 	 */
 	private getOutputPath(routePath: string): string {
 		const pagePath = toPagePath(routePath);
-		const outputName =
-			pagePath === '/' ? 'index.html' : pagePath.endsWith('/') ? `${pagePath}index.html` : `${pagePath}.html`;
-		return path.join(this.exportDir, outputName);
+		const segments = this.fileSegments(pagePath);
+		if (pagePath.endsWith('/')) return path.join(this.exportDir, ...segments, 'index.html');
+		const file = `${segments.pop()}.html`;
+		return path.join(this.exportDir, ...segments, file);
 	}
 }

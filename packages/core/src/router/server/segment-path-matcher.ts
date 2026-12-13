@@ -1,6 +1,7 @@
 import type { RouteRole } from './route-registry.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { normalizePathname } from '../../utils/path-pattern.ts';
+import { hasKnownStaticExtension } from '../../utils/static-file-extensions.ts';
 import type { PageParams } from '../../types/contracts.ts';
 
 export type SegmentPathSyntax = 'filesystem' | 'api' | 'explicit' | 'websocket';
@@ -210,12 +211,15 @@ export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: stri
  * A suffix on a Param or catch-all, such as `[slug].html` or `[...path].md`, claims one for every route. A dot in a
  * literal final segment claims one only for an endpoint or a Generated File (`feed.xml.api.ts`, `llms.txt.file.ts`):
  * for a Page it is part of the name, so `docs/api.reference.tsx` is the Page `/docs/api.reference`, written as
- * `docs/api.reference.html`.
+ * `docs/api.reference.html`. An explicit `app.static` route has no file name to tell them apart, so the URL it
+ * declares does: `/feed.xml` claims its extension and `/docs/api.reference` does not, because only a known static
+ * extension (`hasKnownStaticExtension()`) names a file.
  */
-export function hasLiteralRouteExtension(pattern: SegmentPattern, role: RouteRole): boolean {
+export function hasLiteralRouteExtension(pattern: SegmentPattern, role: RouteRole | 'explicit'): boolean {
 	const last = pattern.segments.at(-1);
 	if (!last || last.kind === 'wildcard') return false;
 	if (last.kind !== 'literal') return last.suffix !== '';
+	if (role === 'explicit') return last.value.includes('.') && hasKnownStaticExtension(last.value);
 	return role !== 'page' && LITERAL_EXTENSION.test(last.value);
 }
 
@@ -360,9 +364,13 @@ export function areFileSegments(segments: readonly string[]): boolean {
  * The inverse of {@link matchSegmentPath}: it reads the pattern with the same
  * segment grammar, so `:id` never touches `:idx`, and a catch-all segment
  * (`[...name]` or, for explicit routes, `:...name`) expands to every value of
- * an array param or to a joined string. Values are inserted as given, without
- * percent-encoding. A segment whose param is missing is kept verbatim, and a
- * catch-all with no values disappears from the pathname.
+ * an array param or to a joined string. Params are decoded values, as a match
+ * gives them, so each value is percent-encoded into the pathname: `café` is
+ * `caf%C3%A9`, and matching the result gives `café` back. A catch-all value is
+ * split at its slashes first, so `'a/b'` names two segments, while a slash in
+ * any other param becomes `%2F`. A literal segment and a param suffix are kept as
+ * written. A segment whose param is missing is kept verbatim, and a catch-all
+ * with no values disappears from the pathname.
  */
 export function buildSegmentPath(pattern: string, params: SegmentPathParams, syntax: SegmentPathSyntax): string {
 	const options = syntaxOptions[syntax];
@@ -380,7 +388,9 @@ export function buildSegmentPath(pattern: string, params: SegmentPathParams, syn
 				return [segment];
 			}
 
-			const values = Array.isArray(value) ? value : [value];
+			const values = (Array.isArray(value) ? value : [value])
+				.flatMap((item) => (patternSegment.kind === 'catch-all' ? String(item).split('/') : [String(item)]))
+				.map(encodeURIComponent);
 			if (!patternSegment.suffix || values.length === 0) return values;
 			return [...values.slice(0, -1), `${values.at(-1)}${patternSegment.rawSuffix}`];
 		})

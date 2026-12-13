@@ -66,7 +66,7 @@ Pass `toPagePath()` only a Page's path: a file path such as `/llms.txt` would ge
 
 **Upgrading from 0.12:** Pages move from `/about` to `/about/`, and a Page from `about.tsx` from `about.html` to `about/index.html`; there is no option to keep the old form, and 0.13.0's `build.pageFormat` is removed. Links keep working through the 308; compare `location.pathname` as above. On a static host, check that it redirects `/about` to `/about/`, so shared URLs keep working.
 
-A dot in the last segment is part of the route: `docs/api.reference.tsx` is written as `docs/api.reference/index.html`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`.
+A dot in the last segment is part of the route: `docs/api.reference.tsx` is written as `docs/api.reference/index.html`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`. A Page can carry one: `node.js.tsx` is the Page `/node.js/`.
 
 ---
 
@@ -77,7 +77,7 @@ Use bracket syntax: `[param]`.
 - `src/pages/blog/[slug].tsx` → `/blog/[slug]`
 - `src/pages/users/[id]/profile.tsx` → `/users/[id]/profile`
 
-The `paths` and `props` hooks supply the Params; see [Data Fetching](/docs/core/data-fetching#page-data-hooks).
+The `paths` and `props` hooks supply the Params; see [Data Fetching](/docs/core/data-fetching#page-data-hooks). List a Param decoded: `{ slug: 'café' }` is the URL `/blog/caf%C3%A9/`, written as `blog/café/index.html`.
 
 ### Catch-all Routes
 

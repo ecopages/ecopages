@@ -131,24 +131,65 @@ for (const template of manifest.templates) {
  */
 const ORIGIN_ROOT_TEMPLATES = new Set(['electrobun', 'eco-commerce', 'ecoshop', 'html']);
 
-/** A JSX `href`, `src` or `action` written as a root-relative string, which leaves out the app's `basePath`. */
-const RAW_SITE_PATH_ATTRIBUTE = /\b(?:href|src|action)=(?:"\/(?!\/)|\{['`]\/(?!\/))/u;
+/**
+ * A way a template source spells a URL for the browser without the app's `basePath`, in the files it applies to.
+ *
+ * @remarks
+ * Each rule is something the build leaves as written, so it has to go through `withBasePath()`, `toAbsoluteUrl()` or
+ * a relative URL: a JSX `href`, `src` or `action`, a navigation or redirect target, a fixed image `publicPath` that
+ * replaces the Image Processor's `basePath` default, and a root-relative `url()` or manifest icon.
+ */
+type BasePathRule = { files: RegExp; pattern: RegExp; what: string };
+
+const BASE_PATH_RULES: readonly BasePathRule[] = [
+	{
+		files: /\.tsx$/u,
+		pattern: /\b(?:href|src|action)=(?:"\/(?!\/)|\{['`]\/(?!\/))/u,
+		what: 'a root-relative href, src or action',
+	},
+	{
+		files: /\.tsx?$/u,
+		pattern:
+			/\blocation\.(?:assign|replace)\(\s*(?:['"`]\/(?!\/)|toPagePath\()|\blocation\.href\s*=\s*['"`]\/(?!\/)/u,
+		what: 'a navigation to a root-relative string or a bare toPagePath()',
+	},
+	{
+		files: /\.tsx?$/u,
+		pattern: /\bnew URL\(\s*(?:toPagePath\(|['"`]\/(?!\/))/u,
+		what: 'a URL built from a root-relative string or a bare toPagePath()',
+	},
+	{
+		files: /\.tsx?$/u,
+		pattern: /\bpublicPath:\s*['"`]\//u,
+		what: 'a fixed image publicPath, which replaces the basePath-aware default',
+	},
+	{
+		files: /\.css$/u,
+		pattern: /\burl\(\s*['"]?\/(?!\/)/u,
+		what: 'a root-relative url(), which the CSS scanner leaves as written',
+	},
+	{
+		files: /\.webmanifest$/u,
+		pattern: /"src":\s*"\//u,
+		what: 'a root-relative manifest icon, which resolves against the origin',
+	},
+];
 
 function collectTemplateSources(directory: string): string[] {
 	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 		const entryPath = path.join(directory, entry.name);
 		if (entry.isDirectory()) {
-			return ['node_modules', 'dist', '.eco', 'test'].includes(entry.name)
+			return ['node_modules', 'dist', '.eco', '.agents', 'test'].includes(entry.name)
 				? []
 				: collectTemplateSources(entryPath);
 		}
-		return /\.tsx$/u.test(entry.name) && !entry.name.includes('.test.') ? [entryPath] : [];
+		return /\.(?:tsx?|css|webmanifest)$/u.test(entry.name) && !entry.name.includes('.test.') ? [entryPath] : [];
 	});
 }
 
 /**
- * Fails on a template link or asset written as a root-relative string, so a template served under a `basePath`
- * keeps working: such a URL goes through `withBasePath()`.
+ * Fails on a template URL that leaves out the app's `basePath` ({@link BASE_PATH_RULES}), so a template served under a
+ * `basePath` keeps working: such a URL goes through `withBasePath()` or `toAbsoluteUrl()`, or is relative.
  */
 function assertTemplateLinksUseBasePath(templateDirs: readonly string[]): void {
 	const offenders = templateDirs
@@ -158,12 +199,14 @@ function assertTemplateLinksUseBasePath(templateDirs: readonly string[]): void {
 			readFileSync(filePath, 'utf8')
 				.split('\n')
 				.flatMap((line, index) =>
-					RAW_SITE_PATH_ATTRIBUTE.test(line) ? [`${path.relative(repoRoot, filePath)}:${index + 1}`] : [],
+					BASE_PATH_RULES.filter((rule) => rule.files.test(filePath) && rule.pattern.test(line)).map(
+						(rule) => `${path.relative(repoRoot, filePath)}:${index + 1}: ${rule.what}`,
+					),
 				),
 		);
 	if (offenders.length > 0) {
 		throw new Error(
-			`Template links and assets must go through withBasePath(), so the template works under a basePath:\n${offenders.join('\n')}`,
+			`Template URLs must carry the app's basePath, so the template works under one:\n${offenders.join('\n')}`,
 		);
 	}
 }

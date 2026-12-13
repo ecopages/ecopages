@@ -1,5 +1,4 @@
-import type { PageMetadataProps } from '@ecopages/core';
-import { absoluteUrl } from '@/lib/site-origin';
+import { toAbsoluteUrl, toPagePath, type PageMetadataProps } from '@ecopages/core';
 
 export function Seo({ title, description, url, keywords }: PageMetadataProps) {
 	return (
@@ -12,7 +11,7 @@ export function Seo({ title, description, url, keywords }: PageMetadataProps) {
 			<meta property="og:description" content={description} />
 			<meta name="twitter:title" content={title} />
 			<meta name="twitter:description" content={description} />
-			{url ? <link rel="canonical" href={absoluteUrl(url)} /> : null}
+			{url ? <link rel="canonical" href={toAbsoluteUrl(toPagePath(url))} /> : null}
 		</>
 	);
 }

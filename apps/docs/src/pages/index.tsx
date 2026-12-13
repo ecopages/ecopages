@@ -41,7 +41,7 @@ const HomeFeedArticle = ({
 			<p>{description}</p>
 		</RuiFeedArticleContent>
 		<RuiFeedArticleActions class="mt-auto">
-			<RuiButton href={href} variant="link" size="none">
+			<RuiButton href={docs.urls.href(href)} variant="link" size="none">
 				{cta}
 			</RuiButton>
 		</RuiFeedArticleActions>
@@ -50,7 +50,7 @@ const HomeFeedArticle = ({
 
 const HomePathCard = ({ href, title, description }: { href: string; title: string; description: string }) => (
 	<a
-		href={href}
+		href={docs.urls.href(href)}
 		class="flex flex-col gap-1 rounded-sm border border-border bg-background p-4 text-on-background no-underline transition-colors hover:bg-secondary-container/30"
 	>
 		<p class="text-sm font-semibold">{title}</p>
@@ -118,7 +118,7 @@ const HomeFooterColumn = ({ title, links }: HomeFooterColumnData) => (
 				<li>
 					{link.href ? (
 						<a
-							href={link.href}
+							href={docs.urls.href(link.href)}
 							{...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
 						>
 							{link.label}
@@ -199,8 +199,10 @@ export default eco.page<{}, JsxRenderable>({
 						/>
 
 						<div class="home-header__actions">
-							<RuiButton href="/docs/getting-started/introduction/">Read introduction</RuiButton>
-							<RuiButton href="/docs/getting-started/installation/" variant="outline">
+							<RuiButton href={docs.urls.href('/docs/getting-started/introduction/')}>
+								Read introduction
+							</RuiButton>
+							<RuiButton href={docs.urls.href('/docs/getting-started/installation/')} variant="outline">
 								Install Ecopages
 							</RuiButton>
 						</div>
@@ -241,7 +243,7 @@ export default eco.page<{}, JsxRenderable>({
 				<section>
 					<RuiFeed label="Explore Ecopages" class="home-cards">
 						<HomeFeedArticle
-							href="/docs/integrations/overview/"
+							href={docs.urls.href('/docs/integrations/overview/')}
 							cta="Choose an Integration"
 							label="Get Started"
 							title="Pick an Integration"
@@ -249,7 +251,7 @@ export default eco.page<{}, JsxRenderable>({
 							position={1}
 						/>
 						<HomeFeedArticle
-							href="/docs/core/pages/"
+							href={docs.urls.href('/docs/core/pages/')}
 							cta="Create Pages"
 							label="Core"
 							title="Create Pages"
@@ -257,7 +259,7 @@ export default eco.page<{}, JsxRenderable>({
 							position={2}
 						/>
 						<HomeFeedArticle
-							href="/docs/server/explicit-routing/"
+							href={docs.urls.href('/docs/server/explicit-routing/')}
 							cta="Add a server"
 							label="Server"
 							title="Add a server if you need it"
@@ -265,7 +267,7 @@ export default eco.page<{}, JsxRenderable>({
 							position={3}
 						/>
 						<HomeFeedArticle
-							href="/docs/ecosystem/packages/"
+							href={docs.urls.href('/docs/ecosystem/packages/')}
 							cta="Browse packages"
 							label="Libraries"
 							title="Add the rest on demand"
@@ -290,17 +292,17 @@ export default eco.page<{}, JsxRenderable>({
 
 					<div class="mt-8 grid gap-3">
 						<HomePathCard
-							href="/docs/integrations/overview/"
+							href={docs.urls.href('/docs/integrations/overview/')}
 							title="Pick an Integration"
 							description="Start with Ecopages JSX, or swap in React, Lit, KitaJS, or MDX."
 						/>
 						<HomePathCard
-							href="/docs/core/pages/"
+							href={docs.urls.href('/docs/core/pages/')}
 							title="Create Pages"
 							description="Author Pages with eco.page and compose them with a Layout."
 						/>
 						<HomePathCard
-							href="/docs/server/explicit-routing/"
+							href={docs.urls.href('/docs/server/explicit-routing/')}
 							title="Add a server if you need it"
 							description="Register typed handlers and Explicit Routes when static HTML is not enough."
 						/>
@@ -354,7 +356,7 @@ export default eco.page<{}, JsxRenderable>({
 					<p class="home-sidebar__label">For agents</p>
 					<div class="home-sidebar__tags">
 						<RuiButton
-							href="/.well-known/agent-skills/building-with-ecopages/SKILL.md"
+							href={docs.urls.href('/.well-known/agent-skills/building-with-ecopages/SKILL.md')}
 							variant="outline"
 							size="sm"
 							class="font-mono"
@@ -362,14 +364,14 @@ export default eco.page<{}, JsxRenderable>({
 							SKILL.md
 						</RuiButton>
 						<RuiButton
-							href="/.well-known/agent-skills/index.json"
+							href={docs.urls.href('/.well-known/agent-skills/index.json')}
 							variant="outline"
 							size="sm"
 							class="font-mono"
 						>
 							agent-skills
 						</RuiButton>
-						<RuiButton href="/llms.txt" variant="outline" size="sm" class="font-mono">
+						<RuiButton href={docs.urls.href('/llms.txt')} variant="outline" size="sm" class="font-mono">
 							llms.txt
 						</RuiButton>
 					</div>

@@ -36,8 +36,6 @@ import { imageProcessorPlugin } from '@ecopages/image-processor';
 imageProcessorPlugin({
 	options: {
 		sourceDir: path.resolve(appRoot, 'src/images'),
-		outputDir: path.resolve(appRoot, 'dist/client/images'),
-		publicPath: '/images',
 		quality: 80,
 		format: 'webp',
 		sizes: [{ width: 768, label: 'md' }],
@@ -45,7 +43,7 @@ imageProcessorPlugin({
 });
 ```
 
-Name and image `capabilities` are fixed inside the factory. Pass options only under `options`.
+Name and image `capabilities` are fixed inside the factory. Pass options only under `options`. Leave `outputDir` and `publicPath` out: the defaults write to `dist/client/assets/optimized` and serve it under the app's `basePath`, which a fixed `publicPath` replaces.
 
 ## Custom processors
 

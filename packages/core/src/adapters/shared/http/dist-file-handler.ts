@@ -118,9 +118,11 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
  *
  * @remarks
  * The build writes a Page as `<page>/index.html`, so the redirect leads to the URL the Page is addressed at, and a
- * site root has no other spelling. A flat `x.html`, such as one from the public folder, is answered at `/x`. A 308 keeps the method, and the query is kept. A file the request names as it
- * is, such as `/llms.txt`, is never redirected. Repeated slashes are collapsed, so `//docs` leads to `/docs/`, never
- * to the host `docs`.
+ * site root has no other spelling. A flat `x.html`, such as one from the public folder, is answered at `/x` when no
+ * Page holds the path. A 308 keeps the method, and the query is kept. A file the request names as it is, such as
+ * `/llms.txt`, is never redirected. The request's whole pathname is compared with the canonical one, Base Path
+ * included, so `/site//guide/` leads to `/site/guide/` as the runtime does; repeated slashes are collapsed, so
+ * `//docs` leads to `/docs/`, never to the host `docs`.
  */
 function redirectToExportedPage(
 	request: Request,
@@ -129,12 +131,11 @@ function redirectToExportedPage(
 	candidate: string,
 ): Response | undefined {
 	if (candidate === requestedPath || sitePathname === '/') return undefined;
-	const trailingSlash = sitePathname.endsWith('/');
 	const directoryIndex = path.basename(candidate) === 'index.html' && candidate !== `${requestedPath}.html`;
-	if (directoryIndex === trailingSlash) return undefined;
 	const { pathname: requestPathname, search } = new URL(request.url);
-	const pathname = collapseRequestPathname(requestPathname);
-	const location = directoryIndex ? `${pathname}/` : pathname.replace(/\/+$/u, '');
+	const collapsed = collapseRequestPathname(requestPathname).replace(/\/+$/u, '');
+	const location = directoryIndex ? `${collapsed}/` : collapsed;
+	if (location === requestPathname) return undefined;
 	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
 }
 

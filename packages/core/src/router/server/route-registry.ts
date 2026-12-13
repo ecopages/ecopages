@@ -120,7 +120,7 @@ type RouteMatcher = {
 	route: TemplateRoute;
 	pattern: SegmentPattern<'filesystem'>;
 	claimsFileExtension: boolean;
-	/** Whether the route's final segment is a name of its own that holds a dot, such as the Page `/node.js`. */
+	/** Whether the route's final segment is a name of its own that ends in a known static extension, such as the Page `/node.js`. */
 	namesFile: boolean;
 };
 
@@ -132,7 +132,7 @@ function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
 			route,
 			pattern,
 			claimsFileExtension: hasLiteralRouteExtension(pattern, route.role),
-			namesFile: last?.kind === 'literal' && last.value.includes('.'),
+			namesFile: last?.kind === 'literal' && last.value.includes('.') && hasKnownStaticExtension(last.value),
 		};
 	});
 }
@@ -147,14 +147,16 @@ function findRouteMatch(matchers: readonly RouteMatcher[], segments: ParsedSegme
 
 /**
  * The matchers of the routes that may answer a request for a file name, in the order of the route list they come from:
- * the routes that claim a literal file extension and the routes whose final segment is a name of its own with a dot.
+ * the routes that claim a literal file extension and the routes whose final segment is a name of its own that ends in a
+ * known static extension.
  *
  * @remarks
  * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so these routes rank
  * against the others by the same rule as every other Filesystem Route and keep no order of their own. A Page named
  * `node.js.tsx` is the Page `/node.js/`, so a request for `/node.js` reaches it, though `.js` is a static asset
  * extension: the route spells the name, where `[slug]` would only match one. It also holds that path in the output,
- * which a public file of the same name cannot.
+ * which a public file of the same name cannot. A dotted name with another ending (`api.reference`) is no asset name, so
+ * its route ranks as any other and a dynamic route above it still wins.
  */
 function selectFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
 	return matchers.filter(({ claimsFileExtension, namesFile }) => claimsFileExtension || namesFile);

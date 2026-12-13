@@ -1225,6 +1225,43 @@ describe('RouteRegistry', () => {
 			expect(registry.pagePathOf(match('/node.js')!.templateRoute, '/node.js')).toBe('/node.js/');
 		});
 
+		test('ranks a Page with a dotted name that is no asset by specificity, as any other route', async () => {
+			await writePages(['docs/[slug].tsx', '[section]/api.reference.tsx']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+			const match = (pathname: string) => matchUrl(registry, `http://localhost:3000${pathname}`);
+
+			expect(match('/docs/api.reference/')).toMatchObject({
+				params: { slug: 'api.reference' },
+				templateRoute: { pathname: '/docs/[slug]' },
+			});
+			expect(match('/guides/api.reference')?.templateRoute.pathname).toBe('/[section]/api.reference');
+		});
+
+		test('lets a Dynamic Page list a dotted name that is no asset when it ranks above the Page that spells it', async () => {
+			await writePages(['docs/[slug].tsx', '[section]/api.reference.tsx']);
+			const registry = createRegistry({
+				pagesDir,
+				templatesExt: ['.tsx'],
+				buildMode: true,
+				pageModuleAdapter: {
+					loadPageModule: vi.fn(async (filePath: string) => ({
+						paths: async () =>
+							filePath.endsWith('[slug].tsx')
+								? [{ params: { slug: 'api.reference' } }]
+								: [{ params: { section: 'guides' } }],
+					})),
+				},
+			});
+			await registry.init();
+
+			expect(
+				(await registry.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).map(
+					(expansion) => expansion.pathname,
+				),
+			).toEqual(['/docs/api.reference', '/guides/api.reference']);
+		});
+
 		test('names the Page and the public file that would hold one path of the output', async () => {
 			const publicDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-public-'));
 			try {

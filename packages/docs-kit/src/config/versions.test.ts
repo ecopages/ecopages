@@ -65,6 +65,8 @@ describe('parseVersionsManifest', () => {
 		[['0.12'], '[0] must be an object'],
 		[[{ id: '0.12.1' }], '[0].id must be a version id'],
 		[[{ id: '0.12', current: 'yes' }], '[0].current must be a boolean'],
+		[[{ id: '0.12', label: '' }], '[0].label must be a non-empty string'],
+		[[{ id: '0.12', hidden: 'yes' }], '[0].hidden must be a boolean'],
 		[[{ id: '0.12' }, { id: '0.12' }], '[1].id repeats the version "0.12"'],
 		[
 			[

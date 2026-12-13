@@ -1,6 +1,6 @@
 import type { SitemapConfig } from '../types/contracts.ts';
 import { matchesAnyPathPattern, normalizePathname } from '../utils/path-pattern.ts';
-import { buildSitemapLocation } from './sitemap.ts';
+import { buildExtraUrlLocation, buildSitemapLocation } from './sitemap.ts';
 
 /**
  * Builds the ordered absolute locations for sitemap.xml.
@@ -36,11 +36,7 @@ export function resolveSitemapLocations(input: {
 	}
 
 	for (const extraUrl of input.sitemap.extraUrls ?? []) {
-		const location = buildSitemapLocation(
-			input.baseUrl,
-			input.basePath,
-			/^https?:\/\//iu.test(extraUrl.trim()) ? extraUrl : normalizePathname(extraUrl.trim()),
-		);
+		const location = buildExtraUrlLocation(input.baseUrl, input.basePath, extraUrl);
 		if (seen.has(location)) {
 			continue;
 		}

@@ -9,8 +9,7 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
-import { formatPagePath } from '../../../utils/page-format.ts';
-import { normalizePathname } from '../../../utils/path-pattern.ts';
+import { formatRequestPagePath } from '../../../utils/page-format.ts';
 import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
 /** The Site Path of the not-found page's Markdown twin. */
@@ -250,7 +249,7 @@ export class ServerRouteHandler {
 		const { pathname } = requestPath;
 		const pagePath = explicitMatch.claimsFileExtension
 			? undefined
-			: formatPagePath(this.router.appConfig.build.pageFormat, normalizePathname(pathname));
+			: formatRequestPagePath(this.router.appConfig.build.pageFormat, pathname);
 		try {
 			return (
 				this.refuseCrossSite(request) ??

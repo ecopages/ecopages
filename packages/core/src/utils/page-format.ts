@@ -1,3 +1,4 @@
+import { SEMANTIC_ERROR_PAGE_PATHNAMES } from '../errors/http-error-page-contract.ts';
 import type { PageFormat } from '../types/build-types.ts';
 
 export type { PageFormat };
@@ -24,12 +25,15 @@ export function resolvePageFormat(value: unknown): PageFormat {
 	return value;
 }
 
+const FLAT_PAGE_PATHNAMES: ReadonlySet<string> = new Set(SEMANTIC_ERROR_PAGE_PATHNAMES);
+
 /**
  * Spells a Page's site-root path in `format`: `/docs/intro/` for `'directory'`, `/docs/intro` for `'file'`.
  *
  * @remarks
- * Trailing slashes are replaced, so `/docs/intro` and `/docs/intro/` give the same result, and `/` stays `/`. Query
- * and hash are kept. Pass only a Page's path: a file path such as `/llms.txt` or `/docs/intro.md` would get a slash
+ * Trailing slashes are replaced, so `/docs/intro` and `/docs/intro/` give the same result, and `/` stays `/`. A
+ * semantic error page's path, such as `/404`, has no slash in either format: it is written as `404.html`, the file
+ * static hosts serve for a missing URL. Query and hash are kept. Pass only a Page's path: a file path such as `/llms.txt` or `/docs/intro.md` would get a slash
  * under `'directory'`.
  *
  * @throws {TypeError} When `path` does not start with exactly one `/`.
@@ -43,7 +47,20 @@ export function formatPagePath(format: PageFormat, path: string): string {
 	const rest = end === -1 ? '' : path.slice(end);
 	const trimmed = pathname.replace(/\/+$/u, '');
 	if (trimmed === '') return `/${rest}`;
-	return `${trimmed}${format === 'directory' ? '/' : ''}${rest}`;
+	const slash = format === 'directory' && !FLAT_PAGE_PATHNAMES.has(trimmed) ? '/' : '';
+	return `${trimmed}${slash}${rest}`;
+}
+
+/**
+ * The path a request for a Page is redirected to in `format`, from the request's raw pathname.
+ *
+ * @remarks
+ * Route matching skips empty segments, so `//docs/intro` matches the Page `/docs/intro`. Repeated slashes are
+ * collapsed first: the result always starts with one `/`, so a redirect to it stays on the site's origin.
+ */
+export function formatRequestPagePath(format: PageFormat, pathname: string): string {
+	const collapsed = `/${pathname.replace(/\/{2,}/gu, '/').replace(/^\//u, '')}`;
+	return formatPagePath(format, collapsed);
 }
 
 /**

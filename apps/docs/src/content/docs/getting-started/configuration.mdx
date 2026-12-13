@@ -63,7 +63,7 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="baseUrl" defaultValue="http://localhost:3000" type="string">
-	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. When neither sets it, `ecopages dev` uses the origin it listens on, after any port fallback, so absolute URLs in development point at the running server; `ecopages build` and `ecopages start` use `http://localhost:3000`. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it. It must be an `http` or `https` origin with no credentials, path, query or hash, also when it comes from `ECOPAGES_BASE_URL`; a site served under a path sets that path in `basePath`.
+	The base URL of your project, used for generating absolute URLs for your pages. `ECOPAGES_BASE_URL` overrides the default when `baseUrl` is omitted, and wins over `baseUrl` at a production start, so one build can serve another origin. When neither sets it, `ecopages dev` uses the origin it listens on, after any port fallback, so absolute URLs in development point at the running server; `ecopages build` and `ecopages start` use `http://localhost:3000`. The start serves pages, `sitemap.xml` and Generated Files such as `llms.txt` with the variable's origin, while a static host serves the files as built, with the build's `baseUrl`. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it. It must be an `http` or `https` origin with no credentials, path, query or hash, also when it comes from `ECOPAGES_BASE_URL`; a site served under a path sets that path in `basePath`.
 </ApiField>
 
 <ApiField name="basePath" defaultValue="''" type="string">
@@ -154,12 +154,14 @@ Ecopages now discovers the document shell and error pages semantically:
 	How every Page whose route has no file extension is written and addressed. `'directory'` writes
 	`dist/client/about/index.html` and gives the Page the URL `/about/`; `'file'` writes `dist/client/about.html` and
 	gives it the URL `/about`. The source file name does not matter: `about.tsx` and `about/index.tsx` are the same Page.
-	The sitemap, canonical URLs, docs-kit links and the browser router use the same URL, and `ecopages dev`, `preview`
+	The sitemap, docs-kit links and the browser router use the same URL, and `ecopages dev`, `preview`
 	and `start` redirect the other spelling to it with a 308. Routes that end in an extension, such as `llms.txt`,
-	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`. A root-relative link in MDX
+	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`, whose URLs are `/404` and
+	`/500` in both formats. A root-relative link in MDX
 	content with no file extension, such as `[Routing](/docs/core/routing)`, is spelled in the page format at build,
-	with its query and hash kept. Links your app writes go through `toPagePath()`, which returns a Site Path you can
-	pass to `withBasePath()`:
+	with its query and hash kept; a dotted last segment, such as `/v1.2`, reads as a file there, so write that link in
+	the page format yourself. Links your app writes, a canonical URL in your HTML template included, go through
+	`toPagePath()`, which returns a Site Path you can pass to `withBasePath()` or `toAbsoluteUrl()`:
 
 	```ts
 	import { toPagePath, withBasePath } from '@ecopages/core';
@@ -170,6 +172,13 @@ Ecopages now discovers the document shell and error pages semantically:
 
 	Pass `toPagePath()` only a Page's path: a file path such as `/llms.txt` would get a slash under `'directory'`. Like
 	`withBasePath()`, call it while a Page renders or in the browser, not at the top level of a module the config imports.
+
+	**Upgrading from 0.12:** `'directory'` is the new default, so a site that does not set `pageFormat` moves its Pages
+	from `/about` to `/about/`, and a Page from `about.tsx` from `about.html` to `about/index.html`. To keep the old URLs
+	and files, set `build: { pageFormat: 'file' }` in `eco.config.ts`. To move to the new URLs instead, write links to
+	Pages with `withBasePath(toPagePath(path))`; links in MDX content follow the format on their own, and `ecopages
+	dev`, `preview` and `start` redirect the old spelling with a 308; on a static host, check that it redirects `/about`
+	to `/about/` so URLs already shared keep working.
 </ApiField>
 
 <ApiField name="build.output" type="'auto' | 'static'" defaultValue="'auto'">

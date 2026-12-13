@@ -133,6 +133,7 @@ describe('ServerRouteHandler', () => {
 			it.each([
 				{ pageFormat: 'directory', url: 'http://localhost/about', location: '/about/' },
 				{ pageFormat: 'file', url: 'http://localhost/about/', location: '/about' },
+				{ pageFormat: 'directory', url: 'http://localhost//about?x=1', location: '/about/?x=1' },
 			] as const)(
 				'redirects an app.static route to its $pageFormat page path',
 				async ({ pageFormat, url, location }) => {
@@ -157,6 +158,31 @@ describe('ServerRouteHandler', () => {
 					expect(handleMatch).not.toHaveBeenCalled();
 				},
 			);
+
+			it('serves an app.static route that claims a file extension as named', async () => {
+				const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+					createMockDependencies();
+				const handleMatch = vi.fn(async () => new Response('<rss />'));
+				const handler = new ServerRouteHandler({
+					router: Router,
+					fileSystemResponseMatcher: FileSystemResponseMatcher,
+					endpointRouteHandler: EndpointRouteHandler,
+					generatedFileRouteHandler: GeneratedFileRouteHandler,
+					explicitStaticRouteMatcher: {
+						match: vi.fn(() => ({
+							route: { path: '/feeds/:name.xml', loader: vi.fn() },
+							params: { name: 'main' },
+							claimsFileExtension: true,
+						})),
+						handleMatch,
+					} as unknown as ExplicitStaticRouteMatcher,
+				});
+
+				const response = await respond(handler, new Request('http://localhost/feeds/main.xml'), {});
+
+				expect([response.status, await response.text()]).toEqual([200, '<rss />']);
+				expect(handleMatch).toHaveBeenCalledOnce();
+			});
 		});
 
 		it('hands a matched endpoint route to the endpoint handler with the request context', async () => {

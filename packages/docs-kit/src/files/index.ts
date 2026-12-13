@@ -15,6 +15,8 @@ import { findAgentSkillFile, readAgentSkills, renderAgentSkillsIndex } from './a
 import { renderLlmsTxt } from './llms-txt.ts';
 import { renderNotFoundMarkdown, type NotFoundLink } from './not-found-markdown.ts';
 import { badgeOf, docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
+import { extractSectionIndex, sectionIndexes } from './section-index.ts';
+import type { SearchRecord } from '../search/types.ts';
 
 /** Reads `features.llmsTxt.preambleFile`, relative to the app `srcDir`. */
 async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string): Promise<string> {
@@ -28,6 +30,10 @@ async function readPreamble(appConfig: EcoPagesAppConfig, preambleFile: string):
 /**
  * `llms.txt`, for `src/pages/llms.txt.file.ts`: `export default llmsTxtFile(docs, entries)`.
  *
+ * @remarks
+ * A section without a landing page lists the landing page `docsPage()` generates for it first, as an authored one is,
+ * when the section lists any page.
+ *
  * @throws When `features.llmsTxt` is off: the route file and the config disagree, so the build fails instead of
  * serving an index the site turned off.
  */
@@ -38,9 +44,15 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
 			'[@ecopages/docs-kit] A route file exports llmsTxtFile(), but features.llmsTxt is off in defineDocs(). Turn the feature on, or delete the route file.',
 		);
 	}
+	const listed = [
+		...sectionIndexes(docs, entries)
+			.filter((index) => index.pages.some((page) => page.llms !== false))
+			.map((index) => index.entry),
+		...entries,
+	];
 	return eco.file({
 		content: async ({ appConfig }) =>
-			renderLlmsTxt(entries, {
+			renderLlmsTxt(listed, {
 				options,
 				sections: docs.sections,
 				badge: (key) => docs.badge(key),
@@ -58,7 +70,8 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
  * @remarks
  * A page has a twin when `docs.urls.markdownTwin(entry)` says so: the `markdownTwin` feature is on and the entry does
  * not set `llms: false`. With the feature off the route lists no path. `remarkPlugins` are the site's content plugins,
- * the list it gives `docsMdx()`, so the twin reads what the page shows.
+ * the list it gives `docsMdx()`, so the twin reads what the page shows. The landing page `docsPage()` generates for a
+ * section without one has a twin too, at `<root>/<section>.md`: the section's title over a list of its pages.
  */
 export function markdownTwinFile(
 	docs: Docs,
@@ -66,11 +79,17 @@ export function markdownTwinFile(
 	options: { remarkPlugins?: PluggableList } = {},
 ): GeneratedFile {
 	const twins = entries.filter((entry) => docs.urls.markdownTwin(entry) !== null);
+	const indexes = sectionIndexes(docs, entries).filter((index) => docs.urls.markdownTwin(index.entry) !== null);
 	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	return eco.file({
-		paths: async () => twins.map((entry) => ({ params: { slug: docsEntryPath(entry.slug).split('/') } })),
+		paths: async () =>
+			[...twins, ...indexes.map((index) => index.entry)].map((entry) => ({
+				params: { slug: docsEntryPath(entry.slug).split('/') },
+			})),
 		content: async ({ params, appConfig }) => {
 			const path = Array.isArray(params.slug) ? params.slug.join('/') : params.slug;
+			const index = indexes.find((candidate) => docsEntryPath(candidate.entry.slug) === path);
+			if (index) return extractSectionIndex(docs, index).markdown;
 			const entry = twins.find((candidate) => docsEntryPath(candidate.slug) === path);
 			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${path}".`);
 			return (await extractEntry(docs, entry, appConfig, remarkPlugins)).markdown;
@@ -211,6 +230,7 @@ function searchIndexOf(
 	collectionName: string,
 	pages: readonly { entry: DocsEntry; page: () => SearchPage }[],
 	options: SearchIndexOptions,
+	generatedRecords: () => SearchRecord[] = () => [],
 ): GeneratedFile {
 	if (!docs.features.search) {
 		throw new Error(
@@ -231,7 +251,7 @@ function searchIndexOf(
 						),
 					),
 			);
-			return provider.write(records.flat());
+			return provider.write([...generatedRecords(), ...records.flat()]);
 		},
 	});
 }
@@ -249,20 +269,26 @@ function searchIndexOf(
  * declare it, as in `llms.txt`. `provider` writes the index, MiniSearch by default; the site's `DocsSearch` loads it
  * with the same provider. `remarkPlugins` are the site's content plugins, the list it gives `docsMdx()`, as for
  * `markdownTwinFile()`. The route file's path must be the one `docs.urls.searchIndex()` gives. Record URLs are built
- * when `content` runs, since `docs.urls.href()` reads the app's `basePath` then. Another collection has an index of
- * its own, see {@link collectionSearchIndexFile}.
+ * when `content` runs, since `docs.urls.href()` reads the app's `basePath` then. The landing page `docsPage()`
+ * generates for a section without one has a record too, under its section, whose text lists the section's pages.
+ * Another collection has an index of its own, see {@link collectionSearchIndexFile}.
  */
 export function searchIndexFile(
 	docs: Docs,
 	entries: readonly DocsEntry[],
 	options: SearchIndexOptions = {},
 ): GeneratedFile {
+	const indexes = sectionIndexes(docs, entries).filter((index) => index.pages.some((page) => page.search !== false));
 	return searchIndexOf(
 		docs,
 		'searchIndexFile',
 		docs.collectionName,
 		entries.map((entry) => ({ entry, page: () => docsSearchPage(docs, entry) })),
 		options,
+		() =>
+			indexes.flatMap((index) =>
+				searchRecordsOf(docsSearchPage(docs, index.entry), extractSectionIndex(docs, index)),
+			),
 	);
 }
 

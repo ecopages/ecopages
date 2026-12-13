@@ -177,8 +177,14 @@ describe('compileHtmlPage', () => {
 		expect(template.metadata).toEqual({
 			keywords: ['a', 'b', 'c'],
 			image: '/og.png',
-			robots: { index: false, follow: true, nocache: true },
+			robots: { index: false, nocache: true },
 		});
+	});
+
+	it('reads only the robots directives the tag names, so the defaults fill the rest', () => {
+		const template = compileHtmlPage(pageFile, '<head><meta name="robots" content="nofollow"></head>', options);
+
+		expect(template.metadata).toEqual({ robots: { follow: false } });
 	});
 
 	it('replaces local asset tags with slots and leaves the rest literal', () => {

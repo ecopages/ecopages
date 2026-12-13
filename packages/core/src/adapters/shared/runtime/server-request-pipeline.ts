@@ -21,6 +21,7 @@ import {
 	type EndpointRouteHandlerOptions,
 } from '../http/endpoint-route-handler.ts';
 import { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
+import { renderRuntimeBaseUrlFiles } from './runtime-base-url-files.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import type { ParsedSegmentPath } from '../../../router/server/segment-path-matcher.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
@@ -94,6 +95,8 @@ export class ServerRequestPipeline {
 		this.importServerModule<Record<string, unknown>>(filePath);
 	private readonly endpointRouteHandler: EndpointRouteHandler;
 	private readonly generatedFileRouteHandler: GeneratedFileRouteHandler;
+	/** The build files a production start serves from memory ({@link renderRuntimeBaseUrlFiles}). */
+	private readonly runtimeBaseUrlFiles = new Map<string, Buffer>();
 	/** Warnings already logged, so a dev route refresh repeats none of them. */
 	private readonly loggedEndpointWarnings = new Set<string>();
 
@@ -115,6 +118,7 @@ export class ServerRequestPipeline {
 			staticOutputDir: this.appConfig.absolutePaths?.distDir,
 			appConfig: this.appConfig,
 			notFound: (request, requestPath) => this.routeHandler.renderNotFound(request, requestPath),
+			memoryFiles: this.runtimeBaseUrlFiles,
 		});
 		this.watchMode = options.watch ?? false;
 		this.cacheStore = options.cacheStore;
@@ -149,6 +153,20 @@ export class ServerRequestPipeline {
 			const pagePath = readPagePathRedirect(response, this.appConfig.basePath);
 			await (pagePath === undefined ? response : await render(pagePath)).arrayBuffer();
 		});
+	}
+
+	/**
+	 * Renders the build files that embed the build's `baseUrl` again for the app's `baseUrl`, once, for a production
+	 * start from a complete `dist/` ({@link renderRuntimeBaseUrlFiles}).
+	 */
+	public async renderRuntimeBaseUrlFiles(): Promise<void> {
+		const files = await renderRuntimeBaseUrlFiles({
+			appConfig: this.appConfig,
+			router: this.router,
+			generatedFiles: this.generatedFileRouteHandler,
+		});
+		this.runtimeBaseUrlFiles.clear();
+		for (const [file, bytes] of files) this.runtimeBaseUrlFiles.set(file, bytes);
 	}
 
 	public async initializeRouteHandling(options: {
@@ -310,6 +328,7 @@ export class ServerRequestPipeline {
 			errorPageLoaders,
 			fileSystemResponseFactory,
 			watchMode: this.watchMode,
+			memoryFiles: this.runtimeBaseUrlFiles,
 			cacheService,
 			defaultCacheStrategy: this.appConfig.cache?.defaultStrategy ?? 'static',
 		});

@@ -9,7 +9,7 @@ import sourceMap from 'source-map';
 import type { PluggableList } from 'unified';
 import { VFile } from 'vfile';
 import { createMdxExtensionFilter, resolveCompileFormat, resolveLoaderExtensions } from './mdx-utils.ts';
-import { remarkContentLinks } from './remark-content-links.ts';
+import { remarkBasePathLinks } from './remark-base-path-links.ts';
 
 export interface CreateMdxLoaderPluginOptions {
 	name: string;
@@ -32,7 +32,7 @@ export interface CreateMdxLoaderPluginOptions {
 	 * The app's normalized `basePath`, from `app.basePath` in the Integration's `plugins(app)`.
 	 *
 	 * @remarks
-	 * Root-relative links and images in a document are put under it ({@link remarkContentLinks}).
+	 * Root-relative links and images in a document are put under it ({@link remarkBasePathLinks}).
 	 */
 	basePath?: string;
 	/**
@@ -40,7 +40,7 @@ export interface CreateMdxLoaderPluginOptions {
 	 * when omitted, as in core.
 	 *
 	 * @remarks
-	 * Root-relative Page links in a document are spelled in it ({@link remarkContentLinks}).
+	 * Root-relative Page links in a document are spelled in it ({@link remarkBasePathLinks}).
 	 */
 	pageFormat?: PageFormat;
 }
@@ -112,7 +112,7 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 	const compileCache = new Map<string, MdxCompileCacheEntry>();
 	const remarkPlugins: PluggableList = [
 		...(compilerOptions?.remarkPlugins ?? []),
-		[remarkContentLinks, { basePath, pageFormat }],
+		[remarkBasePathLinks, { basePath, pageFormat }],
 	];
 
 	return {

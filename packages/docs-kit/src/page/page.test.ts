@@ -30,6 +30,7 @@ describe('docsPage', () => {
 		expect(await page.paths?.({} as never)).toEqual([
 			{ params: { slug: ['guides', 'intro'] } },
 			{ params: { slug: ['guides', 'hidden'] } },
+			{ params: { slug: ['guides'] } },
 		]);
 		const flat = docsPage(docs, { entries: [{ slug: 'intro', segments: ['intro'], title: 'Intro' }] }, server);
 		await expect(flat.paths?.({} as never)).rejects.toThrow(
@@ -38,7 +39,11 @@ describe('docsPage', () => {
 		const landing = { slug: 'guides/index', segments: ['guides', 'index'], title: 'Guides overview' };
 		const withLanding = docsPage(docs, { entries: [landing, ...entries] }, server);
 
-		expect((await withLanding.paths?.({} as never))?.[0]).toEqual({ params: { slug: ['guides'] } });
+		expect(await withLanding.paths?.({} as never)).toEqual([
+			{ params: { slug: ['guides'] } },
+			{ params: { slug: ['guides', 'intro'] } },
+			{ params: { slug: ['guides', 'hidden'] } },
+		]);
 		const props = await withLanding.props!({ params: { slug: ['guides'] } } as never);
 		expect(withLanding.metadata!({ props, appConfig } as never)).toMatchObject({
 			url: '/docs/guides/',
@@ -163,6 +168,93 @@ describe('docsPage', () => {
 
 	it('renders the entry MDX', async () => {
 		expect(await page.render!({ slug: 'guides/intro' } as never)).toBe('MDX of guides/intro');
+	});
+});
+
+describe('docsPage for a section without a landing page', () => {
+	const badged = defineDocs({ ...docsOptions, badges: { beta: { label: 'Beta', tone: 'info' } } });
+	const sectionEntries = [
+		...entries,
+		{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI', badge: 'beta' },
+	];
+
+	it.each([
+		['directory', '/'],
+		['file', ''],
+	] as const)(
+		'serves a generated landing page at the section URL, with its twin, title and breadcrumb trail, in the %s page format',
+		async (pageFormat, slash) => {
+			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
+			const page = docsPage(badged, { entries: [...sectionEntries] }, server);
+			const props = await page.props!({ params: { slug: ['guides'] } } as never);
+			const layout = page.layout as { props: (context: unknown) => Record<string, unknown> };
+
+			expect(props).toEqual({
+				slug: 'guides/index',
+				title: 'Guides | Example',
+				description: undefined,
+				markdownTwin: '/docs/guides.md',
+			});
+			expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
+				title: 'Guides | Example',
+				description: 'An example product.',
+				url: `/docs/guides${slash}`,
+				markdownTwin: '/docs/guides.md',
+				breadcrumbs: [
+					{ label: 'Docs', href: `/docs/guides/intro${slash}` },
+					{ label: 'Guides', href: `/docs/guides${slash}` },
+				],
+			});
+			expect(layout.props({ params: { slug: ['reference'] } })).toEqual({
+				currentPath: `/docs/reference${slash}`,
+				markdownTwin: '/docs/reference.md',
+			});
+		},
+	);
+
+	it("lists the section's pages with their badges and descriptions, and loads no entry module", async () => {
+		const page = docsPage(badged, { entries: sectionEntries }, server, {
+			dependencies: { scripts: ['./demo.script.ts'] },
+		});
+		const { dependencies } = page;
+		if (typeof dependencies !== 'function') throw new Error('docsPage() must give dependencies as a function.');
+		server.getComponent.mockClear();
+		server.getEntryDependencies.mockClear();
+
+		const guides = await renderToString(await page.render!({ slug: 'guides/index' } as never));
+		const reference = await renderToString(await page.render!({ slug: 'reference/index' } as never));
+
+		expect(guides).toContain('<h1>Guides</h1>');
+		expect(guides).toMatch(/<a href="\/docs\/guides\/intro\/">Intro<\/a>\s*<p>Start here\.<\/p>/u);
+		expect(guides).toContain('<a href="/docs/guides/hidden/">Hidden</a>');
+		expect(reference).toContain('<a href="/docs/reference/cli/">CLI</a>');
+		expect(reference).toContain('Beta');
+		expect(await dependencies({ props: { slug: 'guides/index' } } as never)).toEqual({});
+		expect(server.getComponent).not.toHaveBeenCalled();
+		expect(server.getEntryDependencies).not.toHaveBeenCalled();
+	});
+
+	it('names the generated page with the title option, and serves it at the section under the root /', async () => {
+		const atRoot = defineDocs({ ...docsOptions, root: '/' });
+		const page = docsPage(atRoot, { entries }, server, { title: (entry) => `Docs | ${entry.title}` });
+		const props = await page.props!({ params: { slug: ['guides'] } } as never);
+
+		expect(props.title).toBe('Docs | Guides');
+		expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
+			url: '/guides/',
+			markdownTwin: '/guides.md',
+		});
+	});
+
+	it("keeps the site's crumbs option for the generated page", async () => {
+		const crumbs = vi.fn(() => [{ label: 'Mine', href: '/mine' }]);
+		const page = docsPage(docs, { entries }, server, { layout: { crumbs } });
+		const props = await page.props!({ params: { slug: ['guides'] } } as never);
+
+		expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
+			breadcrumbs: [{ label: 'Mine', href: '/mine' }],
+		});
+		expect(crumbs).toHaveBeenCalledWith('/docs/guides/');
 	});
 });
 

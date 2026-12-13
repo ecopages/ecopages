@@ -1,11 +1,28 @@
+/**
+ * The blurred, translucent background is painted by `::before` rather than by the header itself.
+ *
+ * @remarks
+ * A `backdrop-filter` on an element makes it the containing block of its `position: fixed` descendants, so the
+ * search palette's overlay, rendered inside the header, would be clipped to the header's height instead of covering
+ * the viewport. The sticky header's `z-index` makes it a stacking context, which keeps the `z-index: -1` pseudo-element
+ * behind the header's content without creating a containing block. Do not add `filter`, `transform`, `contain`
+ * or `will-change` for those properties to this rule.
+ */
 .docs-site-header {
 	position: sticky;
 	top: 0;
 	z-index: 50;
 	width: 100%;
 	border-bottom: 1px solid var(--color-border);
-	background-color: color-mix(in oklab, var(--color-background) 80%, transparent);
-	backdrop-filter: blur(8px);
+
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background-color: color-mix(in oklab, var(--color-background) 80%, transparent);
+		backdrop-filter: blur(8px);
+	}
 }
 
 .docs-site-header__inner {

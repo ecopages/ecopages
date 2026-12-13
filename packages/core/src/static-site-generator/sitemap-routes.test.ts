@@ -54,14 +54,18 @@ describe('resolveSitemapLocations', () => {
 		).toEqual(['https://example.com/', 'https://example.com/docs/intro/', 'https://example.com/llms.txt']);
 	});
 
-	test('deduplicates overlapping eligible paths and extraUrls', () => {
+	test('deduplicates an extraUrl that a Page with a literal extension already lists', () => {
 		const locations = resolveSitemapLocations({
 			baseUrl: 'https://example.com',
 			basePath: '',
-			eligiblePathnames: ['/feed'],
-			sitemap: { enabled: true, extraUrls: ['/feed', '/rss.xml'] },
+			eligiblePathnames: ['/', '/feed.xml'],
+			sitemap: { enabled: true, extraUrls: ['/feed.xml', '/rss.xml'] },
 		});
 
-		expect(locations).toEqual(['https://example.com/feed', 'https://example.com/rss.xml']);
+		expect(locations).toEqual([
+			'https://example.com/',
+			'https://example.com/feed.xml',
+			'https://example.com/rss.xml',
+		]);
 	});
 });

@@ -49,7 +49,7 @@ const appConfig = {
 } as unknown as EcoPagesAppConfig;
 
 describe('llmsTxtFile', () => {
-	it('writes llms.txt under the site title and description, in sidebar order, linking twins on the app baseUrl', async () => {
+	it('writes llms.txt under the site title and description, in sidebar order, linking twins on the app baseUrl, each section without a landing page led by its generated one', async () => {
 		const docs = defineDocs({
 			...base,
 			features: {
@@ -72,14 +72,17 @@ describe('llmsTxtFile', () => {
 				'',
 				'## Guides',
 				'',
+				'- [Guides](https://docs.example.test/docs/guides.md)',
 				'- [Intro](https://docs.example.test/docs/guides/intro.md)',
 				'',
 				'## Reference',
 				'',
+				'- [Reference](https://docs.example.test/docs/reference.md)',
 				'- [CLI](https://docs.example.test/docs/reference/cli.md)',
 				'',
 				'## extras',
 				'',
+				'- [extras](https://docs.example.test/docs/extras.md)',
 				'- [FAQ](https://docs.example.test/docs/extras/faq.md)',
 				'',
 				'## More',
@@ -95,7 +98,7 @@ describe('llmsTxtFile', () => {
 		const constructorEntry = { slug: 'constructor/intro', segments: ['constructor', 'intro'], title: 'Ctor' };
 
 		expect(await llmsTxtFile(docs, [constructorEntry]).content({ params: {}, appConfig })).toContain(
-			'## constructor\n\n- [Ctor](https://docs.example.test/docs/constructor/intro.md)\n',
+			'## constructor\n\n- [constructor](https://docs.example.test/docs/constructor.md)\n- [Ctor](https://docs.example.test/docs/constructor/intro.md)\n',
 		);
 	});
 
@@ -157,7 +160,7 @@ describe('markdownTwinFile', () => {
 		expect(await markdownTwinFile(docs, [landing]).paths!({} as never)).toEqual([{ params: { slug: ['guides'] } }]);
 	});
 
-	it('lists a twin for each page without llms: false', async () => {
+	it('lists a twin for each page without llms: false, and for each generated section landing page', async () => {
 		const docs = defineDocs(base);
 
 		expect(await markdownTwinFile(docs, entries).paths?.({ appConfig, runtimeOrigin: 'http://localhost' })).toEqual(
@@ -165,7 +168,39 @@ describe('markdownTwinFile', () => {
 				{ params: { slug: ['reference', 'cli'] } },
 				{ params: { slug: ['guides', 'intro'] } },
 				{ params: { slug: ['extras', 'faq'] } },
+				{ params: { slug: ['guides'] } },
+				{ params: { slug: ['reference'] } },
+				{ params: { slug: ['extras'] } },
 			],
+		);
+	});
+
+	it('serves a section without a landing page its generated twin, listing its pages, and the authored twin when it has one', async () => {
+		const docs = defineDocs({ ...base, badges: { beta: { label: 'Beta', tone: 'info' } } });
+		const described = [
+			{ slug: 'guides/intro', segments: ['guides', 'intro'], title: 'Intro', description: 'Start here.' },
+			{ slug: 'guides/hidden', segments: ['guides', 'hidden'], title: 'Hidden', llms: false, badge: 'beta' },
+			{ slug: 'reference/index', segments: ['reference', 'index'], title: 'Reference home' },
+			{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI' },
+		];
+		const twin = markdownTwinFile(docs, described);
+
+		expect(await twin.content({ params: { slug: ['guides'] }, appConfig })).toBe(
+			[
+				'# Guides',
+				'',
+				'- [Intro](https://docs.example.test/docs/guides/intro.md): Start here.',
+				'- [Hidden (Beta)](https://docs.example.test/docs/guides/hidden/)',
+				'',
+			].join('\n'),
+		);
+		expect(
+			(await twin.paths?.({ appConfig, runtimeOrigin: 'http://localhost' }))?.filter(
+				({ params }) => params.slug?.length === 1,
+			),
+		).toEqual([{ params: { slug: ['reference'] } }, { params: { slug: ['guides'] } }]);
+		expect(await twin.content({ params: { slug: ['reference'] }, appConfig })).toContain(
+			'## From docs/reference/index',
 		);
 	});
 
@@ -268,6 +303,25 @@ describe('searchIndexFile', () => {
 			section: 'Guides',
 			snippet: expect.stringMatching(/^Hello there/u),
 		});
+	});
+
+	it('indexes the generated landing page of a section without one by the section title, with no text of its own', async () => {
+		const write = vi.fn((records: readonly SearchRecord[]) => `${records.length} records`);
+		const provider: SearchProvider = { name: 'counting', write, load: () => ({ search: () => [] }) };
+
+		await searchIndexFile(docs, searchEntries, { provider }).content({ params: {}, appConfig });
+
+		expect(write.mock.calls[0]![0].filter((record) => record.url === '/docs/guides/')).toEqual([
+			{
+				id: 'guides/index',
+				url: '/docs/guides/',
+				anchor: '',
+				page: 'Guides',
+				heading: 'Guides',
+				text: '',
+				section: 'Guides',
+			},
+		]);
 	});
 
 	it('indexes a page with llms: false, and leaves out a page with search: false', async () => {

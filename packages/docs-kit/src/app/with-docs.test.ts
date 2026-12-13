@@ -25,6 +25,7 @@ function addRouteFile(file: string) {
 }
 
 beforeEach(() => {
+	vi.stubEnv('ECOPAGES_DOCS_VERSION', '');
 	rootDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-app-'));
 	for (const file of ['llms.txt.file.ts', 'search-index.json.file.ts', 'docs/[...slug].md.file.ts', '404.md.file.ts'])
 		addRouteFile(file);
@@ -171,7 +172,6 @@ describe('withDocs', () => {
 		const versioned = { ...base, features: { versions: true } } satisfies DefineDocsOptions;
 		const writePackage = (version: string) =>
 			writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ name: 'site', version }));
-		afterEach(() => vi.unstubAllEnvs());
 
 		it('builds the current docs at the site basePath, indexable, with the sitemap, without ECOPAGES_DOCS_VERSION', () => {
 			vi.stubEnv('ECOPAGES_DOCS_VERSION', '');

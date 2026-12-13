@@ -1205,6 +1205,22 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 		assert.equal((errorHandler.mock.calls[0]?.[0] as Error | undefined)?.message, 'prewarm failure');
 	});
+
+	test('prewarms the Page path when the declared path is spelled in the other page format', async () => {
+		const render = vi.fn(() => '<p>about</p>');
+		const aboutPage = eco.page({ integration: 'string', render });
+		const app = await createEndpointApp(
+			{},
+			{ staticRoutes: [{ path: '/about', loader: async () => ({ default: aboutPage }) }] },
+		);
+		const redirect = await app.fetch('/about');
+		assert.equal(redirect.status, 308);
+		assert.equal(render.mock.calls.length, 0);
+
+		await app.pipeline.renderDevPrewarmPath('/about', 'http://localhost', {});
+
+		assert.equal(render.mock.calls.length, 1);
+	});
 });
 
 describe('ServerRequestPipeline schema body limit', () => {

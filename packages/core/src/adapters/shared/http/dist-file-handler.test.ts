@@ -69,6 +69,7 @@ describe('serveDistFile', () => {
 	it.each([
 		{ request: '/docs/intro?x=1', location: '/docs/intro/?x=1', layout: 'directory' },
 		{ request: '/blog/', location: '/blog', layout: 'file' },
+		{ request: '//docs/intro?x=1', location: '/docs/intro/?x=1', layout: 'directory' },
 	])(
 		'redirects $request to the spelling its exported $layout file answers, as a static host does',
 		async ({ request, location }) => {
@@ -88,6 +89,20 @@ describe('serveDistFile', () => {
 			}
 		},
 	);
+
+	it('serves the directory index of a slashed path before a file of the same name beside it', async () => {
+		const distDir = createDist();
+		fs.writeFileSync(path.join(distDir, 'index.html'), '<h1>Home</h1>');
+		fs.mkdirSync(path.join(distDir, 'index'), { recursive: true });
+		fs.writeFileSync(path.join(distDir, 'index', 'index.html'), '<h1>Index page</h1>');
+		const options = { distDir, watchMode: false, resolveExportedPages: true };
+
+		const page = await serveAtRoot(new Request('http://localhost/index/'), options);
+		const home = await serveAtRoot(new Request('http://localhost/'), options);
+
+		expect([page.status, await page.text()]).toEqual([200, '<h1>Index page</h1>']);
+		expect([home.status, await home.text()]).toEqual([200, '<h1>Home</h1>']);
+	});
 
 	it('negotiates gzip and conditional responses with the shared file cache policy', async () => {
 		const distDir = createDist();

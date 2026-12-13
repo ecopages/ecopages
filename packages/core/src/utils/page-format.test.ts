@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { formatPagePath, getPageFormat, PAGE_FORMAT_ENV, resolvePageFormat, toPagePath } from './page-format.ts';
+import {
+	formatPagePath,
+	formatRequestPagePath,
+	getPageFormat,
+	PAGE_FORMAT_ENV,
+	resolvePageFormat,
+	toPagePath,
+} from './page-format.ts';
 
 describe('formatPagePath', () => {
 	test.each([
@@ -10,6 +17,9 @@ describe('formatPagePath', () => {
 		['/docs/intro?tab=1#usage', '/docs/intro/?tab=1#usage', '/docs/intro?tab=1#usage'],
 		['/docs/intro/#usage', '/docs/intro/#usage', '/docs/intro#usage'],
 		['/?q=1', '/?q=1', '/?q=1'],
+		['/404/', '/404', '/404'],
+		['/500?x=1', '/500?x=1', '/500?x=1'],
+		['/docs/404', '/docs/404/', '/docs/404'],
 	])('spells %s as %s under directory and %s under file', (path, directory, file) => {
 		expect(formatPagePath('directory', path)).toBe(directory);
 		expect(formatPagePath('file', path)).toBe(file);
@@ -17,6 +27,18 @@ describe('formatPagePath', () => {
 
 	test.each(['docs/intro', '//cdn.example.com/x', ''])('refuses %j, which is no site-root path', (path) => {
 		expect(() => formatPagePath('directory', path)).toThrow(TypeError);
+	});
+});
+
+describe('formatRequestPagePath', () => {
+	test.each([
+		['/docs/intro', '/docs/intro/', '/docs/intro'],
+		['//docs/intro', '/docs/intro/', '/docs/intro'],
+		['/docs//intro/', '/docs/intro/', '/docs/intro'],
+		['//', '/', '/'],
+	])('spells the request path %s as %s under directory and %s under file', (pathname, directory, file) => {
+		expect(formatRequestPagePath('directory', pathname)).toBe(directory);
+		expect(formatRequestPagePath('file', pathname)).toBe(file);
 	});
 });
 

@@ -187,7 +187,7 @@ import { docs } from '@/docs.config';
 export default eco.page(docsPage(docs, content, server));
 ```
 
-Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build fails on a page with one segment, such as `content/docs/intro.mdx`, naming the file and where to move it. The section's `index.mdx`, `content/docs/<section>/index.mdx`, is its landing page, served at `<root>/<section>` (`/docs/<section>` by default) from the same route: the section's title in the sidebar links to it, the section crumb of the section's pages points to it, the previous and next links reach it before the section's first page, `llms.txt` lists it first in its section, and it has a Markdown twin, `<root>/<section>.md`, and search records like any page. `docsPage()` takes `{ layout, title, dependencies }`: `layout` is the docs layout's options below, `title(entry)` replaces the page title, and `dependencies` adds to what each page loads in the browser. A page's own dependencies are only its compiled MDX, so an island its MDX embeds, or a Browser Script its demos need, goes in `dependencies`, one set for every page or a function of the entry; relative paths resolve against the route file:
+Every page lives under a section, `content/docs/<section>/<slug>.mdx`: the build fails on a page with one segment, such as `content/docs/intro.mdx`, naming the file and where to move it. The section's `index.mdx`, `content/docs/<section>/index.mdx`, is its landing page, served at `<root>/<section>` (`/docs/<section>` by default) from the same route: the section's title in the sidebar links to it, the section crumb of the section's pages points to it, the previous and next links reach it before the section's first page, `llms.txt` lists it first in its section, and it has a Markdown twin, `<root>/<section>.md`, and search records like any page. A section without `index.mdx` gets a generated landing page at the same URL, so `<root>/<section>` never answers 404: it shows the section's title over a list of its pages, each with its badge and description, in the docs layout. It has a Markdown twin, the same list with absolute links, a line first in its section in `llms.txt`, a search record found by the section's title, and a sitemap entry, as an authored landing page has. The sidebar, the breadcrumbs of the section's pages and the previous and next links keep pointing at the section's first page. Add `index.mdx` to write the landing page yourself: an authored one always replaces the generated one. `docsPage()` takes `{ layout, title, dependencies }`: `layout` is the docs layout's options below, `title(entry)` replaces the page title, and `dependencies` adds to what each page loads in the browser. A page's own dependencies are only its compiled MDX, so an island its MDX embeds, or a Browser Script its demos need, goes in `dependencies`, one set for every page or a function of the entry; relative paths resolve against the route file:
 
 ```tsx
 export default eco.page(
@@ -209,7 +209,7 @@ export default eco.page(
 | `/wiki`           | `src/pages/wiki/[...slug]/index.tsx` | `/wiki/guides/intro` | `/wiki/guides/intro.md` |
 | `/`               | `src/pages/[...slug]/index.tsx`      | `/guides/intro`      | `/guides/intro.md`      |
 
-With `root: '/'`, the docs route matches every path, but core tries it last: the home page `src/pages/index.tsx`, the error pages, `llms.txt`, `/404.md`, the search index, any other page, endpoint or Generated File, and any more specific route each win over it, and the twin route only matches paths that end in `.md`. A section's landing page is at `/<section>`, so the home page at `/` stays yours. The build fails, naming both files, when a section or page lands on a path another route serves, such as a section `about` beside `src/pages/about.tsx`. A file in `public/` ending in `.md` fails the build too, since the twin route claims every `.md` path.
+With `root: '/'`, the docs route matches every path, but core tries it last: the home page `src/pages/index.tsx`, the error pages, `llms.txt`, `/404.md`, the search index, any other page, endpoint or Generated File, and any more specific route each win over it, and the twin route only matches paths that end in `.md`. A section's landing page is at `/<section>`, so the home page at `/` stays yours. The build fails, naming both files, when a section or page lands on a path another route serves, such as a section `about` beside `src/pages/about.tsx`; a section without `index.mdx` lands on its path too, through its generated landing page. A file in `public/` ending in `.md` fails the build too, since the twin route claims every `.md` path.
 
 ## Layouts
 
@@ -287,7 +287,7 @@ To turn `llms.txt` off, set the feature to `false` and delete its route file: `l
 
 `llmsTxt.preambleFile` names a Markdown file the site owns, relative to `srcDir` like `collection.contentDir`, such as `content/llms-preamble.md`. Its text goes between the summary and the page list, and `llms.txt` reads it each time it is generated, so an edit shows on the next request in `ecopages dev`.
 
-Links in `llms.txt` are absolute, on the app's `baseUrl`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds, but `ecopages build` writes `llms.txt` with `http://localhost:3000` links.
+Links in `llms.txt` are absolute, on the app's `baseUrl`. Set `baseUrl`, or `ECOPAGES_BASE_URL`, to the site's public origin. Without either, `ecopages dev` uses the origin it listens on, so the links follow the port it binds, but `ecopages build` writes `llms.txt` with `http://localhost:3000` links. `ecopages start` with `ECOPAGES_BASE_URL` serves `llms.txt` with that origin's links whatever the build wrote ([One image, many environments](/docs/reference/deployment#one-image-many-environments)); a static host serves the built file.
 
 ## Search
 
@@ -329,7 +329,7 @@ A server can answer searches from the same index file: load the file's content w
 
 ## Versions
 
-The `versions` feature keeps the docs of earlier releases online beside the current docs. The current docs stay at the site's own URLs; each snapshot is a build of an earlier release under `<basePath>/<id>`, such as `/0.12/docs/guides/intro`, built once by that release and never again:
+The `versions` feature keeps the docs of earlier releases online beside the current docs. The current docs stay at the site's own URLs; each snapshot is a build of a release under `<basePath>/<id>`, such as `/0.12/docs/guides/intro/`, which later releases do not rebuild, except a patch release refreshing its own minor's snapshot. Every version links the others in the page format of the build the reader is on, so keep one `build.pageFormat` across the snapshots you serve:
 
 ```ts
 defineDocs({
@@ -343,7 +343,7 @@ A plain build is the current docs. A build run with `ECOPAGES_DOCS_VERSION` set 
 | `ECOPAGES_DOCS_VERSION` | Builds |
 | :---------------------- | :----- |
 | unset or empty          | The current docs, at the site's `basePath`. |
-| `package`               | The snapshot of the site's `package.json` version, cut to its minor (`1.4.2` gives `1.4`), or to its major (`1`) with `versions: { per: 'major' }`. |
+| `package`               | The snapshot of the site's `package.json` version, cut to its minor (`1.4.2` gives `1.4`), or to its major (`1`) with `versions: { per: 'major' }`. The file is read from the config's `rootDir`, or the working directory when the config sets none. |
 | an id, such as `0.12` or `1` | The snapshot with that id. Any other value fails the build. |
 
 A snapshot and the current docs differ only where search engines look:
@@ -392,8 +392,9 @@ Each release builds the current docs and, when you want one, its snapshot, both 
 - run: pnpm install --frozen-lockfile
 # The snapshot of this release, served under /<id>/.
 - run: ECOPAGES_DOCS_VERSION=package pnpm build
+# The id the snapshot build used: pass 'major' instead of 'minor' with versions: { per: 'major' }.
 - run: |
-    ID=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+    ID=$(node -e "import('@ecopages/docs-kit/config').then(({ toDocsVersionId }) => console.log(toDocsVersionId(require('./package.json').version, 'minor')))")
     echo "ID=$ID" >> "$GITHUB_ENV"
     mv dist/client "snapshot"
 # The current docs, at the site's own URLs.
@@ -427,7 +428,7 @@ A rule receives the element, its literal props, and `extract()` to read its chil
 
 Pages import the same `docs` and build docs links with `docs.urls`. `docs.urls.page(entry)`, `docs.urls.markdownTwin(entry)` (or `null` when the page has none) and `docs.urls.llmsTxt()` return Site Paths such as `/docs/guides/intro/`, under the site's `root`. `docs.urls.page()` spells the path in the app's [`build.pageFormat`](/docs/getting-started/configuration), so the sidebar, breadcrumbs, previous and next links, search results, `llms.txt` and the 404 page link each page at the URL the build writes, `/docs/guides/intro/` by default and `/docs/guides/intro` with `pageFormat: 'file'`; a Markdown twin stays `/docs/guides/intro.md` in both. A link writes `docs.urls.href(path)`, which adds the app's [`basePath`](/docs/getting-started/configuration#configuration-api), and `docs.urls.absolute(path)` makes one absolute on the app's `baseUrl`; both leave an absolute `http(s)` URL as it is. `docs.urls.searchIndex()` is the URL the search palette fetches, under the `basePath`, and the index's results link under it too. Call these while a Page renders, not at the top level of a module. The layouts, the twin route, `llms.txt` and your Pages then agree on which pages have a twin, and the shell of a site served under a sub-path links under it. A root-relative link you write in an MDX page, such as `[llms.txt](/llms.txt)`, gets the prefix in the page and in its Markdown twin, as in any MDX page of the app (see [`basePath`](/docs/getting-started/configuration#configuration-api)), and a link to a page, such as `[Routing](/docs/core/routing)`, is also spelled in the page format, so write it without a trailing slash and it matches what `docs.urls.page()` writes.
 
-With the [versions](#versions) feature, `docs.urls.canonical(path)` is the page's canonical URL, the same page on the current docs when the build is a snapshot, `docs.urls.current(path)` links the page on the current docs, both spelled in the page format, `docs.urls.versionsManifest()` is the URL of `versions.json`, and `docs.urls.buildVersion()` says whether the build is the current docs or a snapshot, and which.
+With the [versions](#versions) feature, `docs.urls.canonical(path)` is the page's canonical URL, the same page on the current docs when the build is a snapshot, spelled in the page format, `docs.urls.versionsManifest()` is the URL of `versions.json`, and `docs.urls.buildVersion()` says whether the build is the current docs or a snapshot, and which.
 
 ## Start-safe and build-only entries
 

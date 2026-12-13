@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadVersionsManifest } from '@ecopages/docs-kit/components';
+import type { RadiantElement } from '@ecopages/radiant/core/radiant-element';
 import './index.ts';
 import { stubPageFormat } from '../../../core/src/utils/page-format.test-utils.ts';
 
@@ -8,6 +10,19 @@ let manifests: Record<string, unknown>;
 function render(markup: string): HTMLElement {
 	document.body.innerHTML = markup;
 	return document.body.firstElementChild as HTMLElement;
+}
+
+/**
+ * Settles once `element` has handled the manifest at `url` and rendered the result.
+ *
+ * @remarks
+ * Call it after the element fetched the manifest: its `.then` on the shared load is registered by then, so it runs
+ * before this one. A missing manifest is dropped from the cache once loaded, so the call may fetch it again, which
+ * leaves the element's handling done all the same.
+ */
+async function manifestHandled(element: HTMLElement, url: string): Promise<void> {
+	await loadVersionsManifest(url);
+	await (element as RadiantElement).updateComplete;
 }
 
 beforeEach(() => {
@@ -46,14 +61,14 @@ describe('the version banner of a snapshot', () => {
 			`<docs-version-banner manifest-url="/banner-current/versions.json" base-path="/0.11" snapshot="0.11"></docs-version-banner>`,
 		);
 		await expect.poll(() => vi.mocked(fetch).mock.calls.length).toBe(1);
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await manifestHandled(current, '/banner-current/versions.json');
 		expect(current.innerHTML).not.toContain('role="alert"');
 
 		const missing = render(
 			`<docs-version-banner manifest-url="/banner-missing/versions.json" base-path="/0.11" snapshot="0.10"></docs-version-banner>`,
 		);
 		await expect.poll(() => vi.mocked(fetch).mock.calls.length).toBe(2);
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await manifestHandled(missing, '/banner-missing/versions.json');
 		expect(missing.innerHTML).not.toContain('role="alert"');
 	});
 });
@@ -99,7 +114,7 @@ describe('the version picker', () => {
 		);
 
 		await expect.poll(() => vi.mocked(fetch).mock.calls.length).toBe(1);
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await manifestHandled(picker, '/picker-missing/versions.json');
 		expect(picker.querySelector('rui-menu-button')).toBeNull();
 	});
 });

@@ -5,6 +5,8 @@ section: build
 order: 4
 sources:
   - packages/core/src/adapters/node/server-adapter.ts
+  - packages/core/src/adapters/shared/runtime/runtime-base-url-files.ts
+  - packages/core/src/adapters/shared/http/dist-file-handler.ts
   - packages/core/src/adapters/shared/runtime/restore-production-browser-build.ts
   - packages/core/src/assets/asset-processing-service/asset-resolver.ts
   - packages/core/src/assets/asset-processing-service/asset-dependency-keys.ts
@@ -138,6 +140,15 @@ sequenceDiagram
 It sets no Processor up: it calls neither `setup()` nor `restoreBuildOutputs()`. Why: the deploy may hold no sources to scan, and what a Page needs from a Processor is already in `dist/`, as a module of the server graph (the `ecopages:images` map, compiled content collections) or as a ledger output (stylesheets). Only a build worker, the Lit static-render worker, calls `restoreBuildOutputs()` (`setupAppRuntimePlugins()` in that thread), after the main thread ran `setup()`.
 
 It does not copy the public directory or touch `dist/`, because the build already did. The route registry loads its routes from `routes.json` instead of scanning the pages directory.
+
+## Another base URL at start
+
+`ECOPAGES_BASE_URL` can give a start another origin than the build's, so one image serves several environments ([App runtime](/dev/app-runtime#finalization)). Pages render per request and read the start's `baseUrl`, but the build wrote the sitemap and the Generated Files once, with its own. `completeInitialization()` therefore calls `ServerRequestPipeline.renderRuntimeBaseUrlFiles()` once, after the Integrations are set up and before the server reports itself ready, when the start's `baseUrl` differs from `recordedBaseUrl` (trailing slashes aside). `renderRuntimeBaseUrlFiles()` (`runtime-base-url-files.ts`) returns the files to serve instead, by path relative to `dist/client`:
+
+- The sitemap at `sitemapPath`, with every `<loc>` that starts with the recorded origin moved to the start's (`rebaseSitemap()`). The build writes each Page and relative `extraUrls` entry as that origin joined with its path, so this is the file the build would write for the start's origin, without the page metadata it read to choose the Pages. An absolute `extraUrls` entry on another origin stays as written.
+- Every file a Generated File wrote whose bytes hold the recorded origin, from its `content` run again (`GeneratedFileRouteHandler.renderFilesForBaseUrl()`), which reads the start's `baseUrl` through `appConfig.baseUrl`, `getBaseUrl()` and `toAbsoluteUrl()`. A file without the recorded origin cannot depend on it, so it is not run, which leaves `eco.file()` without an option to declare it. The paths come from the start's `paths`, and only a path the build wrote is kept. When `content` fails, as a Markdown twin that reads its source through a Processor does, since a start sets none up, every file of that route keeps its written bytes, which is what the build served too, logged at debug level.
+
+The pipeline holds the result in one map that `serveDistFile` consults before the disk (`memoryFiles`), from both the no-match fallback and the Generated File branch, so the response has the content type, ETag and cache headers of a written file. Nothing is written into `dist/`, which may be read-only or shared by several replicas, and robots, which holds no origin, is served as written. `ecopages preview` and a static host serve the written files, whose only origin is the build's. `packages/core/src/adapters/runtime-base-url-start.test.ts` builds an app, starts it with another `ECOPAGES_BASE_URL`, and checks the sitemap, a Generated File and a Page carry that origin while a file without an origin is served as written.
 
 ## What start refuses
 

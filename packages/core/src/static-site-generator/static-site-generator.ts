@@ -165,12 +165,12 @@ async function runWithConcurrency<T>(
 	await Promise.all(runners);
 }
 
-/** Whether a Page's Template Route claims a literal extension (`/[slug].xml`), so it writes that file as named. */
-function claimsLiteralExtension(templatePathname: string | undefined): boolean {
-	return (
-		templatePathname !== undefined &&
-		hasLiteralRouteExtension(compileSegmentPattern(templatePathname, 'filesystem'), 'page')
-	);
+/**
+ * Whether a Page's route pattern claims a literal extension, `/[slug].xml` for a file route or `/feeds/:name.xml` for
+ * an explicit one, so it writes that file as named.
+ */
+function claimsLiteralExtension(routePattern: string, syntax: 'filesystem' | 'explicit'): boolean {
+	return hasLiteralRouteExtension(compileSegmentPattern(routePattern, syntax), 'page');
 }
 
 /**
@@ -249,12 +249,12 @@ export class StaticSiteGenerator {
 	private writeStaticOutput(
 		routePath: string,
 		contents: string | Buffer,
-		templatePathname?: string,
+		claimsFileExtension = false,
 		outputFile?: string,
 	): string {
 		const outputPath = outputFile
 			? path.join(this.getExportDir(), outputFile)
-			: claimsLiteralExtension(templatePathname)
+			: claimsFileExtension
 				? path.join(this.getExportDir(), routePath)
 				: this.getOutputPath(routePath);
 		fileSystem.ensureDir(path.dirname(outputPath));
@@ -264,7 +264,8 @@ export class StaticSiteGenerator {
 
 	private async writeStaticPageArtifact(options: {
 		pathname: string;
-		templatePathname?: string;
+		/** Whether the Page's route claims a literal extension, so it writes the file its path names. */
+		claimsFileExtension?: boolean;
 		outputFile?: string;
 		createContents: () => Promise<string | Buffer | null>;
 		activeStaticPathnames?: Set<string>;
@@ -275,8 +276,8 @@ export class StaticSiteGenerator {
 			return;
 		}
 
-		this.writeStaticOutput(options.pathname, contents, options.templatePathname, options.outputFile);
-		options.activeStaticPathnames?.add(options.pathname);
+		this.writeStaticOutput(options.pathname, contents, options.claimsFileExtension, options.outputFile);
+		options.activeStaticPathnames?.add(options.pathname.replace(/(?<=.)\/+$/u, ''));
 		await options.onSuccessfulExport?.();
 	}
 
@@ -284,10 +285,8 @@ export class StaticSiteGenerator {
 	 * The path a Page is addressed at: its route in the app's page format, or the route itself when it claims a
 	 * literal extension, as the file it writes is named.
 	 */
-	private toPageUrlPath(pathname: string, templatePathname?: string): string {
-		return claimsLiteralExtension(templatePathname)
-			? pathname
-			: formatPagePath(this.appConfig.build.pageFormat, pathname);
+	private toPageUrlPath(pathname: string, claimsFileExtension = false): string {
+		return claimsFileExtension ? pathname : formatPagePath(this.appConfig.build.pageFormat, pathname);
 	}
 
 	/**
@@ -405,13 +404,14 @@ export class StaticSiteGenerator {
 		await runWithConcurrency(routes, resolveBuildParallelism(), async (route) => {
 			try {
 				let renderedMetadata: PageMetadataProps | undefined;
+				const claimsFileExtension = claimsLiteralExtension(route.templateRoute.pathname, 'filesystem');
 				await this.writeStaticPageArtifact({
 					pathname: route.pathname,
-					templatePathname: route.templateRoute.pathname,
+					claimsFileExtension,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({
-							pathname: this.toPageUrlPath(route.pathname, route.templateRoute.pathname),
+							pathname: this.toPageUrlPath(route.pathname, claimsFileExtension),
 							sitemapEligiblePathnames,
 							resolveMetadata: async () => {
 								if (!renderedMetadata) {
@@ -902,15 +902,17 @@ export class StaticSiteGenerator {
 			activeStaticPathnames,
 			sitemapEligiblePathnames,
 		} = input;
+		const claimsFileExtension = claimsLiteralExtension(routePath, 'explicit');
 		for (const { pathname, params } of routeEntries) {
 			try {
 				let renderedMetadata: PageMetadataProps | undefined;
 				await this.writeStaticPageArtifact({
 					pathname,
+					claimsFileExtension,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({
-							pathname: this.toPageUrlPath(pathname),
+							pathname: this.toPageUrlPath(pathname, claimsFileExtension),
 							sitemapEligiblePathnames,
 							resolveMetadata: async () => {
 								if (!renderedMetadata) {

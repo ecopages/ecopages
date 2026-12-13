@@ -189,6 +189,14 @@ export type EcoPagesAppConfig = {
 	 */
 	recordedStylesheetKinds?: StylesheetKindsData;
 	/**
+	 * The `baseUrl` the build recorded in `eco.serve.mjs`, which wrote the build files that embed it.
+	 *
+	 * @remarks
+	 * Set only on the config of a production start, where `ECOPAGES_BASE_URL` can make `baseUrl` another origin; the
+	 * start then serves those files rendered again for `baseUrl` (`renderRuntimeBaseUrlFiles`).
+	 */
+	recordedBaseUrl?: string;
+	/**
 	 * Loaders to be used in the app, these are used to process the files when importing them
 	 */
 	loaders: Map<string, EcoBuildPlugin>;

@@ -29,7 +29,8 @@ export type DocsSearchPaletteProps = {
  * server HTML, and `@ecopages/docs-kit/client` registers `<docs-search>` in the browser. `data-eco-persist` keeps the
  * element, its loaded index and the palette's shortcut listener across client navigation, so a palette with its own
  * `index` persists under an id that names it: a client navigation between two indexes swaps in the other palette, and
- * its index, instead of keeping an element that searches the first.
+ * its index, instead of keeping an element that searches the first. On a snapshot of the `versions` feature the
+ * default recents key ends in the snapshot's id, so a recent result never links into another version.
  */
 export function DocsSearchPalette({
 	docs,
@@ -40,7 +41,9 @@ export function DocsSearchPalette({
 	index,
 }: DocsSearchPaletteProps): JsxRenderable {
 	const defaults = docs.features.search || DOCS_SEARCH_DEFAULTS;
-	const recents = recentStorageKey ?? (index ? `${defaults.recentStorageKey}:${index}` : defaults.recentStorageKey);
+	const build = docs.urls.buildVersion();
+	const defaultKey = index ? `${defaults.recentStorageKey}:${index}` : defaults.recentStorageKey;
+	const recents = recentStorageKey ?? (build.kind === 'snapshot' ? `${defaultKey}:${build.id}` : defaultKey);
 	return (
 		<docs-search
 			attr:index-url={index ? docs.urls.href(index) : docs.urls.searchIndex()}

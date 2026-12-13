@@ -130,7 +130,7 @@ Used for generating absolute URLs in production builds (meta tags, [sitemap](/do
 2. **`--base-url <url>`**: The CLI flag exports `ECOPAGES_BASE_URL` for the process, so it applies only when the config does not set `baseUrl`.
 3. **`ECOPAGES_BASE_URL`**: Environment variable, used when the config does not set `baseUrl`.
 
-At `ecopages start`, `ECOPAGES_BASE_URL` (or `--base-url`) wins over the `baseUrl` the build recorded, so one build can serve another origin. Pages pre-rendered at build, `sitemap.xml` and robots keep the build's `baseUrl`; only pages rendered at request time use the variable's origin. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
+At `ecopages start`, `ECOPAGES_BASE_URL` (or `--base-url`) wins over the `baseUrl` the build recorded, so one build can serve another origin. Pages, `sitemap.xml` and Generated Files such as `llms.txt` then link the variable's origin; `dist/` is not changed, so `ecopages preview` and a static host still serve the build's `baseUrl`. When it names another host, the config's own host is no longer allowed: list it in `allowedHosts` to keep answering it.
 4. **Default**: the origin `ecopages dev` listens on, after any port fallback; `http://localhost:3000` for `ecopages build` and `ecopages start`.
 
 ### Server Hostname & Port

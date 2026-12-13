@@ -13,6 +13,7 @@ import {
 import { isGeneratedFile, type GeneratedFile } from '../../../types/generated-file.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { invariant } from '../../../utils/invariant.ts';
+import { appLogger } from '../../../global/app-logger.ts';
 import { createFileResponse, serveDistFile } from './dist-file-handler.ts';
 
 export type GeneratedFileRouteHandlerOptions = {
@@ -27,6 +28,11 @@ export type GeneratedFileRouteHandlerOptions = {
 	 * build's output of a path no longer listed.
 	 */
 	notFound: (request: Request, requestPath: RequestPath) => Promise<Response>;
+	/**
+	 * Files production serves in place of the written file of the same path, by that path relative to
+	 * `staticOutputDir` (`renderRuntimeBaseUrlFiles`).
+	 */
+	memoryFiles?: ReadonlyMap<string, Buffer>;
 };
 
 type GeneratedFileRoute = Pick<TemplateRoute, 'pathname' | 'filePath' | 'kind'>;
@@ -175,12 +181,20 @@ export class GeneratedFileRouteHandler {
 	private readonly importServerModule: GeneratedFileRouteHandlerOptions['importServerModule'];
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly notFound: GeneratedFileRouteHandlerOptions['notFound'];
+	private readonly memoryFiles: GeneratedFileRouteHandlerOptions['memoryFiles'];
 
-	constructor({ staticOutputDir, importServerModule, appConfig, notFound }: GeneratedFileRouteHandlerOptions) {
+	constructor({
+		staticOutputDir,
+		importServerModule,
+		appConfig,
+		notFound,
+		memoryFiles,
+	}: GeneratedFileRouteHandlerOptions) {
 		this.staticOutputDir = staticOutputDir;
 		this.importServerModule = importServerModule;
 		this.appConfig = appConfig;
 		this.notFound = notFound;
+		this.memoryFiles = memoryFiles;
 	}
 
 	private requireStaticOutputDir(): string {
@@ -236,6 +250,45 @@ export class GeneratedFileRouteHandler {
 		}
 	}
 
+	/**
+	 * Renders again each written file whose bytes hold `recordedBaseUrl`, by its path relative to the output
+	 * directory, for a production start whose `baseUrl` is another origin.
+	 *
+	 * @remarks
+	 * `content` reads the start's `baseUrl` (`appConfig.baseUrl`, `getBaseUrl()`, `toAbsoluteUrl()`), so the result
+	 * links the origin the start serves. A file that does not hold the recorded origin cannot depend on it, so it is
+	 * neither run nor held in memory, and a file the start's `paths` lists but the build never wrote is left out, as
+	 * production serves only what the build wrote. The recorded origin can also be authored text, such as an example
+	 * URL in a page's Markdown, and some `content` can run only at build, such as one that reads its source through a
+	 * Processor, which a start sets up none of. When `content` fails here, every file of its route keeps its written
+	 * bytes, which is what the build served too; that is logged at debug level, since such a file fails on every
+	 * start.
+	 */
+	async renderFilesForBaseUrl(router: RouteRegistry, recordedBaseUrl: string): Promise<Map<string, Buffer>> {
+		const staticOutputDir = this.requireStaticOutputDir();
+		const rendered = new Map<string, Buffer>();
+		for (const route of router.templateRoutes) {
+			if (route.role !== 'file') continue;
+			try {
+				const declared = await this.load(route);
+				const files: [string, Buffer][] = [];
+				for (const listed of await listFiles(router, route, declared, router.origin)) {
+					const output = path.resolve(staticOutputDir, ...listed.segments);
+					if (!fileSystem.exists(output) || fileSystem.isDirectory(output)) continue;
+					if (!fileSystem.readFileAsBuffer(output).includes(recordedBaseUrl)) continue;
+					files.push([listed.segments.join('/'), await this.render(route, declared, listed)]);
+				}
+				for (const [file, bytes] of files) rendered.set(file, bytes);
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				appLogger.debug(
+					`${route.filePath}: could not render its Generated Files for ${this.appConfig.baseUrl}, so they keep the links to ${recordedBaseUrl} the build wrote. ${reason}`,
+				);
+			}
+		}
+		return rendered;
+	}
+
 	/** The folders between `root` and `file`, nearest first, which must be folders for `file` to be written. */
 	private ancestorsWithin(root: string, file: string): string[] {
 		const ancestors: string[] = [];
@@ -280,6 +333,7 @@ export class GeneratedFileRouteHandler {
 			return await serveDistFile(request, requestPath.pathname, {
 				distDir: this.requireStaticOutputDir(),
 				watchMode: false,
+				memoryFiles: this.memoryFiles,
 			});
 		}
 		const route = match.templateRoute;

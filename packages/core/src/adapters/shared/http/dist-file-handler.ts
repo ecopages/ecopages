@@ -14,6 +14,11 @@ export type ServeDistFileOptions = {
 	watchMode: boolean;
 	resolveExportedPages?: boolean;
 	staticFilesOnly?: boolean;
+	/**
+	 * Files served in place of the file of the same path under `distDir`, by that path relative to it with forward
+	 * slashes, such as the build files a start renders again for its own `baseUrl` (`renderRuntimeBaseUrlFiles`).
+	 */
+	memoryFiles?: ReadonlyMap<string, Buffer>;
 	notFound?: (request: Request) => Response | Promise<Response>;
 };
 
@@ -34,12 +39,7 @@ export async function serveDistFile(
 	options: ServeDistFileOptions,
 ): Promise<Response> {
 	const method = request.method.toUpperCase();
-	if (method !== 'GET' && method !== 'HEAD') {
-		return new Response(method === 'HEAD' ? null : 'Method Not Allowed', {
-			status: 405,
-			headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain' },
-		});
-	}
+	if (method !== 'GET' && method !== 'HEAD') return createMethodNotAllowedResponse();
 
 	const distDir = path.resolve(options.distDir);
 	const target = resolveRequestTarget(sitePathname, distDir);
@@ -47,7 +47,11 @@ export async function serveDistFile(
 		return createBadRequestResponse(method);
 	}
 
-	const { pathname, requestedPath } = target;
+	const { pathname, requestedPath, outputPath } = target;
+	const memoryFile = outputPath === undefined ? undefined : options.memoryFiles?.get(outputPath);
+	if (outputPath !== undefined && memoryFile) {
+		return createFileResponse(request, outputPath, memoryFile, { watchMode: options.watchMode });
+	}
 	const candidate =
 		requestedPath === undefined ? undefined : findDistFile({ pathname, requestedPath }, options, distDir);
 	const redirect =
@@ -71,8 +75,15 @@ export async function serveDistFile(
 	return method === 'HEAD' ? responseWithoutBody(response) : response;
 }
 
-/** A request's decoded pathname, and the file under the served directory it names, if any. */
-type RequestTarget = { pathname: string; requestedPath?: string };
+function createMethodNotAllowedResponse(): Response {
+	return new Response('Method Not Allowed', {
+		status: 405,
+		headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain' },
+	});
+}
+
+/** A request's decoded pathname, and the file under the served directory it names, if any, absolute and relative. */
+type RequestTarget = { pathname: string; requestedPath?: string; outputPath?: string };
 
 /**
  * Decodes the request path segment by segment.
@@ -95,7 +106,9 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
 
 	const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
 	const requestedPath = path.resolve(distDir, relativePath);
-	return path.isWithin(distDir, requestedPath) ? { pathname, requestedPath } : undefined;
+	return path.isWithin(distDir, requestedPath)
+		? { pathname, requestedPath, outputPath: path.fromNative(path.relative(distDir, requestedPath)) }
+		: undefined;
 }
 
 /**
@@ -105,7 +118,8 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
  * @remarks
  * The file a Page writes follows `build.pageFormat`, so the redirect leads to the URL that format gives the Page, and
  * a site root has no other spelling. A 308 keeps the method, and the query is kept. A file the request names as it
- * is, such as `/llms.txt`, is never redirected.
+ * is, such as `/llms.txt`, is never redirected. Repeated slashes are collapsed, so `//docs` leads to `/docs/`, never
+ * to the host `docs`.
  */
 function redirectToExportedPage(
 	request: Request,
@@ -117,9 +131,26 @@ function redirectToExportedPage(
 	const trailingSlash = sitePathname.endsWith('/');
 	const directoryIndex = path.basename(candidate) === 'index.html' && candidate !== `${requestedPath}.html`;
 	if (directoryIndex === trailingSlash) return undefined;
-	const { pathname, search } = new URL(request.url);
+	const { pathname: requestPathname, search } = new URL(request.url);
+	const pathname = requestPathname.replace(/\/{2,}/gu, '/');
 	const location = directoryIndex ? `${pathname}/` : pathname.replace(/\/+$/u, '');
 	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
+}
+
+/**
+ * The exported file a request names: the file itself, then `<path>.html`, then `<path>/index.html`, or, for a path
+ * with a trailing slash, its directory index first.
+ *
+ * @remarks
+ * A static host answers `/index/` with `index/index.html`, never with the site root's `index.html` beside it, so a
+ * Page whose path is `/index` keeps its own page under `'directory'`.
+ */
+function resolveExportedPage(pathname: string, requestedPath: string): string | undefined {
+	const directoryIndex = path.join(requestedPath, 'index.html');
+	if (pathname.endsWith('/') && fileSystem.exists(directoryIndex) && !fileSystem.isDirectory(directoryIndex)) {
+		return directoryIndex;
+	}
+	return ServerUtils.resolveStaticFilePath(requestedPath);
 }
 
 /**
@@ -129,7 +160,7 @@ function redirectToExportedPage(
  * This keeps an in-root symbolic link working while rejecting a link to output stored beside the client directory.
  */
 function findDistFile(
-	{ pathname, requestedPath }: Required<RequestTarget>,
+	{ pathname, requestedPath }: Required<Omit<RequestTarget, 'outputPath'>>,
 	options: ServeDistFileOptions,
 	distDir: string,
 ): string | undefined {
@@ -138,7 +169,7 @@ function findDistFile(
 	}
 
 	const candidate = options.resolveExportedPages
-		? ServerUtils.resolveStaticFilePath(requestedPath)
+		? resolveExportedPage(pathname, requestedPath)
 		: fileSystem.exists(requestedPath) && !fileSystem.isDirectory(requestedPath)
 			? requestedPath
 			: undefined;

@@ -263,7 +263,7 @@ describe('defineDocs', () => {
 	] as const)('with the versions feature on, in the %s page format', (pageFormat, slash) => {
 		const versioned = { ...base, features: { versions: true } } satisfies DefineDocsOptions;
 
-		it('on a snapshot, points the canonical URL and the current link to the page at the site basePath', () => {
+		it('on a snapshot, points the canonical URL to the page at the site basePath', () => {
 			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
 			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo/0.10');
 			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
@@ -272,8 +272,6 @@ describe('defineDocs', () => {
 			expect(urls.buildVersion()).toEqual({ kind: 'snapshot', id: '0.10', siteBasePath: '/repo' });
 			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
 			expect(urls.canonical('/docs/core/routing/')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
-			expect(urls.current('/docs/core/routing')).toBe(`/repo/docs/core/routing${slash}`);
-			expect(urls.current('/')).toBe('/repo/');
 			expect(urls.versionsManifest()).toBe('/repo/versions.json');
 			expect(urls.href(urls.page({ slug: 'core/routing' }))).toBe(`/repo/0.10/docs/core/routing${slash}`);
 			expect(urls.searchIndex()).toBe('/repo/0.10/search-index.json');
@@ -287,7 +285,6 @@ describe('defineDocs', () => {
 
 			expect(urls.buildVersion()).toEqual({ kind: 'current', siteBasePath: '/repo' });
 			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
-			expect(urls.current('/docs/core/routing')).toBe(`/repo/docs/core/routing${slash}`);
 			expect(urls.versionsManifest()).toBe('/repo/versions.json');
 		});
 	});

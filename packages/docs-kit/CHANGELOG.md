@@ -1,5 +1,31 @@
 # @ecopages/docs-kit
 
+## 0.12.3
+
+### Patch Changes
+
+- [#1466](https://github.com/ecopages/ecopages/pull/1466) [`a948499`](https://github.com/ecopages/ecopages/commit/a948499478b8392a14891557b3ecf41910b2a3fe) Thanks [@andeeplus](https://github.com/andeeplus)! - The search palette's overlay covers the whole viewport again. The site header's `backdrop-filter` made it the containing block of the palette's `position: fixed` dialog, which clipped the overlay to the header's height; the blur and translucent background now live on a `::before` pseudo-element of `.docs-site-header`.
+- Updated dependencies []:
+    - @ecopages/browser-router@0.12.3
+    - @ecopages/core@0.12.3
+    - @ecopages/file-system@0.12.3
+    - @ecopages/ecopages-jsx@0.12.3
+    - @ecopages/mdx@0.12.3
+    - @ecopages/content-processor@0.12.3
+
+## 0.12.2
+
+### Patch Changes
+
+- [#1462](https://github.com/ecopages/ecopages/pull/1462) [`6284b31`](https://github.com/ecopages/ecopages/commit/6284b312c2d21c722b6caa26f4f49b4e9976af6f) Thanks [@andeeplus](https://github.com/andeeplus)! - A docs section without `content/docs/<section>/index.mdx` no longer answers 404 at `<root>/<section>`: `docsPage()` serves a generated landing page there, listing the section's pages with their badges and descriptions, with a Markdown twin, a line in `llms.txt`, a search record and a sitemap entry. An authored `index.mdx` still replaces it.
+- Updated dependencies [[`ac3628f`](https://github.com/ecopages/ecopages/commit/ac3628f4166a53d75e465a86d00851b9a52821bb)]:
+    - @ecopages/core@0.12.2
+    - @ecopages/browser-router@0.12.2
+    - @ecopages/ecopages-jsx@0.12.2
+    - @ecopages/mdx@0.12.2
+    - @ecopages/content-processor@0.12.2
+    - @ecopages/file-system@0.12.2
+
 ## 0.12.1
 
 ### Patch Changes

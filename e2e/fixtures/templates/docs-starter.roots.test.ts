@@ -51,6 +51,8 @@ function pathsUnder(prefix: string) {
 		twin: `${prefix}/getting-started/introduction.md`,
 		landing: `${prefix}/guides/`,
 		landingTwin: `${prefix}/guides.md`,
+		generated: `${prefix}/getting-started/`,
+		generatedTwin: `${prefix}/getting-started.md`,
 	};
 }
 
@@ -106,6 +108,23 @@ describe.each([
 		expect(hits.length).toBeGreaterThan(0);
 		for (const hit of hits) expect(hit.url.startsWith(`${prefix}/`), hit.url).toBe(true);
 		expect(hits[0]!.url).toBe(paths.page);
+	});
+
+	it('generates the landing page of a section without index.mdx under the root, with its twin, llms.txt line, search record and sitemap entry', () => {
+		const html = read(`${paths.generated}index.html`);
+
+		expect(html).toContain('<h1>Getting Started</h1>');
+		expect(html).toContain(`<a href="${paths.page}">Introduction</a>`);
+		expect(html).toContain(`<link rel="canonical" href="${origin}${paths.generated}"`);
+		expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${origin}${paths.generatedTwin}"`);
+		expect(read(paths.generatedTwin)).toContain(`- [Introduction](${origin}${paths.twin}): `);
+		expect(read('llms.txt')).toContain(
+			`- [Getting Started](${origin}${paths.generatedTwin})\n- [Introduction](${origin}${paths.twin})`,
+		);
+		expect(read('sitemap.xml')).toContain(`<loc>${origin}${paths.generated}</loc>`);
+		expect(miniSearchProvider.load(read('search-index.json')).search('Getting Started')[0]!.url).toBe(
+			paths.generated,
+		);
 	});
 
 	it('points /404.md at the first page twin under the root', () => {
@@ -166,6 +185,17 @@ describe('the docs starter with the docs root / under ecopages dev', () => {
 		expect(await twin.text()).not.toContain('<html');
 		expect(negotiated.headers.get('content-type')).toContain('text/markdown');
 		expect(await (await fetch(`${base}/`, { headers: markdown })).text()).toContain('home-hero');
+	});
+
+	it('answers a section without index.mdx with its generated landing page, and its twin', async () => {
+		const unslashed = await fetch(`${base}/getting-started?from=nav`, { redirect: 'manual' });
+		const generated = await fetch(`${base}/getting-started/`);
+		const twin = await fetch(`${base}/getting-started.md`);
+
+		expect([unslashed.status, unslashed.headers.get('location')]).toEqual([308, '/getting-started/?from=nav']);
+		expect([generated.status, twin.status]).toEqual([200, 200]);
+		expect(await generated.text()).toContain('<h1>Getting Started</h1>');
+		expect(await twin.text()).toContain(`- [Introduction](${base}/getting-started/introduction.md): `);
 	});
 
 	it('answers a path no entry has with the not-found page, or its twin for an agent', async () => {

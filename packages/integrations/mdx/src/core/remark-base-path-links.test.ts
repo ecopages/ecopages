@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { parseMdxAst } from './mdx-ast.ts';
-import { contentLinkUrl, remarkContentLinks, type ContentLinkOptions } from './remark-content-links.ts';
+import {
+	contentLinkUrl,
+	contentUrlUnderBasePath,
+	remarkBasePathLinks,
+	type BasePathLinksOptions,
+} from './remark-base-path-links.ts';
+
+describe('contentUrlUnderBasePath', () => {
+	it.each([
+		['/docs/intro', '/handbook/docs/intro'],
+		['/docs/intro/', '/handbook/docs/intro/'],
+		['/handbook/docs/intro', '/handbook/docs/intro'],
+		['/handbooks/a', '/handbook/handbooks/a'],
+		['https://example.com/a', 'https://example.com/a'],
+		['//cdn.example.com/a', '//cdn.example.com/a'],
+		['#usage', '#usage'],
+	])('puts %s under /handbook as %s, keeping its spelling', (url, expected) => {
+		expect(contentUrlUnderBasePath('/handbook', url)).toBe(expected);
+	});
+
+	it('returns every URL as written at the origin root', () => {
+		expect(contentUrlUnderBasePath('', '/llms.txt')).toBe('/llms.txt');
+	});
+});
 
 describe('contentLinkUrl', () => {
 	it.each([
@@ -36,8 +59,12 @@ describe('contentLinkUrl', () => {
 		expect(contentLinkUrl({ basePath: '', pageFormat: 'file' }, url)).toBe(file);
 	});
 
+	it('spells a Page link in the directory format when no page format is given', () => {
+		expect(contentLinkUrl({ basePath: '/handbook' }, '/docs/intro')).toBe('/handbook/docs/intro/');
+	});
+
 	it('keeps the path of an image, which is never a Page', () => {
-		const options: ContentLinkOptions = { basePath: '/handbook', pageFormat: 'directory' };
+		const options: BasePathLinksOptions = { basePath: '/handbook', pageFormat: 'directory' };
 		expect(contentLinkUrl(options, '/diagram', 'file')).toBe('/handbook/diagram');
 		expect(contentLinkUrl({ ...options, basePath: '' }, '/diagram', 'file')).toBe('/diagram');
 	});
@@ -59,7 +86,7 @@ function collectUrls(tree: object): string[] {
 	return urls;
 }
 
-describe('remarkContentLinks', () => {
+describe('remarkBasePathLinks', () => {
 	const source = [
 		'[llms.txt](/llms.txt) ![logo](/logo.svg) [ref][r] [intro](/docs/intro#a)',
 		'',
@@ -70,7 +97,7 @@ describe('remarkContentLinks', () => {
 
 	it('rewrites Markdown links, images, definitions and literal JSX a and img URLs in the directory format', async () => {
 		const tree = await parseMdxAst(source, {
-			remarkPlugins: [[remarkContentLinks, { basePath: '/handbook', pageFormat: 'directory' }]],
+			remarkPlugins: [[remarkBasePathLinks, { basePath: '/handbook', pageFormat: 'directory' }]],
 		});
 
 		expect(collectUrls(tree)).toEqual([
@@ -86,7 +113,7 @@ describe('remarkContentLinks', () => {
 
 	it('spells Page links without a trailing slash in the file format, at the origin root', async () => {
 		const tree = await parseMdxAst(source, {
-			remarkPlugins: [[remarkContentLinks, { basePath: '', pageFormat: 'file' }]],
+			remarkPlugins: [[remarkBasePathLinks, { basePath: '', pageFormat: 'file' }]],
 		});
 
 		expect(collectUrls(tree)).toEqual([

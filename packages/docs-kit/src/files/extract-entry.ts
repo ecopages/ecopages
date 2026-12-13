@@ -1,6 +1,6 @@
 import type { EcoPagesAppConfig } from '@ecopages/core';
 import { readContentEntrySource } from '@ecopages/content-processor';
-import { remarkContentLinks } from '@ecopages/mdx/core/content-links';
+import { remarkBasePathLinks } from '@ecopages/mdx/core/base-path-links';
 import type { PluggableList } from 'unified';
 import type { Docs } from '../config/define-docs.ts';
 import type { DocsEntry } from '../config/options.ts';
@@ -27,7 +27,7 @@ export async function extractEntry(
 		filePath,
 		remarkPlugins: [
 			...remarkPlugins,
-			[remarkContentLinks, { basePath: appConfig.basePath, pageFormat: appConfig.build.pageFormat }],
+			[remarkBasePathLinks, { basePath: appConfig.basePath, pageFormat: appConfig.build.pageFormat }],
 		],
 		components: docs.components,
 	});

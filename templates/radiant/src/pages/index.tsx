@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { logoOnGhDarkPng } from 'ecopages:images';
@@ -79,7 +79,7 @@ export default eco.page<{}, JsxRenderable>({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<RuiButton href={card.cta.href} variant="link" size="none" class="card-link">
+							<RuiButton href={withBasePath(card.cta.href)} variant="link" size="none" class="card-link">
 								{card.cta.label}
 							</RuiButton>
 						</div>

@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import { Suspense, type ReactNode } from 'react';
 import { EcoImage } from '@ecopages/image-processor/component/react';
 import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
@@ -31,7 +31,7 @@ export default eco.page<PostPageProps, ReactNode>({
 		const Content = posts.get(entry.slug);
 		return (
 			<>
-				<a href="/" className="back-link">
+				<a href={withBasePath('/')} className="back-link">
 					← Back to Blog
 				</a>
 				<article className="post-article prose">

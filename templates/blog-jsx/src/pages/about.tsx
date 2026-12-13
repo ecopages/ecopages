@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -14,7 +14,7 @@ export default eco.page<{}, JsxRenderable>({
 	render: () => {
 		return (
 			<>
-				<RuiButton href="/" variant="ghost" size="sm" class="back-link unstyled">
+				<RuiButton href={withBasePath('/')} variant="ghost" size="sm" class="back-link unstyled">
 					← Back to Blog
 				</RuiButton>
 				<h1>About This Project</h1>

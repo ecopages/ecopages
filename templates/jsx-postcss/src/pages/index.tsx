@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { logoOnGhDarkPng } from 'ecopages:images';
@@ -78,7 +78,7 @@ export default eco.page<{}, JsxRenderable>({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<a href={card.cta.href} class="card-link">
+							<a href={withBasePath(card.cta.href)} class="card-link">
 								{card.cta.label}
 							</a>
 						</div>

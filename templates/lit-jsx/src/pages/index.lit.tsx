@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import * as images from 'ecopages:images';
 import { LitCounter } from '@/components/lit-counter';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -82,7 +82,7 @@ export default eco.page({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<a href={href} class="card-link">
+							<a href={withBasePath(href)} class="card-link">
 								{label}
 							</a>
 						</div>

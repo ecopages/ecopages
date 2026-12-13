@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { EcoImage } from '@ecopages/image-processor/component/react';
 import { logoOnGhDarkPng } from 'ecopages:images';
@@ -78,7 +78,7 @@ export default eco.page<{}, ReactNode>({
 							) : null}
 						</div>
 						<div className="card-actions">
-							<a href={card.cta.href} className="card-link">
+							<a href={withBasePath(card.cta.href)} className="card-link">
 								{card.cta.label}
 							</a>
 						</div>

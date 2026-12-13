@@ -1,3 +1,4 @@
+import { withBasePath } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { AuthNav } from '@/components/auth-nav';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -31,7 +32,7 @@ export function BaseLayout({ children, session }: BaseLayoutProps) {
 			<AnnouncementBar slideDown />
 			<header className="layout__header">
 				<nav className="layout__nav" aria-label="Main">
-					<a href="/" className="layout__logo">
+					<a href={withBasePath('/')} className="layout__logo">
 						Ecopages
 					</a>
 					<div className="layout__nav-items">

@@ -110,15 +110,16 @@ export type DocsUrls = {
  * and the `versions` feature on or off.
  */
 export function createDocsUrls(root: string, markdownTwin: boolean, versions = false): DocsUrls {
+	const entryPath = (slug: string) => docsEntryPath(slug).split('/').map(encodeURIComponent).join('/');
 	const isAbsolute = (target: string) => /^https?:\/\//u.test(target);
 	const absolute = (path: string) => (isAbsolute(path) ? path : toAbsoluteUrl(path));
 	const buildVersion = (): DocsBuildVersion =>
 		versions ? docsBuildVersion(getBasePath()) : { kind: 'current', siteBasePath: getBasePath() };
 	const onCurrentSite = (path: string) => `${buildVersion().siteBasePath}${path}`;
 	return {
-		page: ({ slug }) => toPagePath(underDocsRoot(root, docsEntryPath(slug))),
+		page: ({ slug }) => toPagePath(underDocsRoot(root, entryPath(slug))),
 		markdownTwin: ({ slug, llms }) =>
-			markdownTwin && llms !== false ? underDocsRoot(root, `${docsEntryPath(slug)}.md`) : null,
+			markdownTwin && llms !== false ? underDocsRoot(root, `${entryPath(slug)}.md`) : null,
 		llmsTxt: () => '/llms.txt',
 		notFoundTwin: () => '/404.md',
 		agentSkillsIndex: () => `${AGENT_SKILLS_ROOT}/index.json`,

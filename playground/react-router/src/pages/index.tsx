@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 import { EcoImage } from '@ecopages/image-processor/component/react';
 import {
@@ -49,7 +49,7 @@ export default eco.page<{}, ReactNode>({
 
 				{posts.map((post) => (
 					<article key={post.slug} className="post-card">
-						<a href={toPagePath(`/posts/${post.slug}`)} className="post-card-link">
+						<a href={`/posts/${post.slug}/`} className="post-card-link">
 							<div className="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
 								<EcoImage {...post.image} alt={post.title} />
 							</div>
@@ -61,7 +61,7 @@ export default eco.page<{}, ReactNode>({
 					</article>
 				))}
 				<article className="post-card">
-					<a href={toPagePath('/about')} className="post-card-link">
+					<a href="/about/" className="post-card-link">
 						<div className="post-card-content">
 							<h2>About This Project</h2>
 							<p>Learn about the EcoPages React Router.</p>
@@ -69,7 +69,7 @@ export default eco.page<{}, ReactNode>({
 					</a>
 				</article>
 				<article className="post-card">
-					<a href={toPagePath('/mdx-example')} className="post-card-link">
+					<a href="/mdx-example/" className="post-card-link">
 						<div className="post-card-content">
 							<h2>MDX Example</h2>
 							<p>See how MDX pages work with SPA navigation.</p>

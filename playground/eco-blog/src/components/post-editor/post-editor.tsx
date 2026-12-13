@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiInput } from '@ecopages/radiant-ui/input';
@@ -20,7 +20,7 @@ export const PostEditor = eco.component<{ post?: Post }, JsxRenderable>({
 			<header class="post-editor__header">
 				<h1>{post ? 'Edit post' : 'New post'}</h1>
 				<div class="post-editor__actions">
-					<RuiButton href={toPagePath('/admin')} variant="outline">
+					<RuiButton href="/admin/" variant="outline">
 						Cancel
 					</RuiButton>
 					<RuiButton type="submit" variant="outline" attr:name="intent" attr:value="draft">

@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/html';
 import { kitaKamakuraPng } from 'ecopages:images';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -49,10 +49,7 @@ export default eco.page({
 						<a href="/images" class="button bg-white/90 text-slate-900 hover:bg-white">
 							Open the image processor page
 						</a>
-						<a
-							href={toPagePath('/integration-matrix/react-entry')}
-							class="button text-on-background-accent"
-						>
+						<a href="/integration-matrix/react-entry/" class="button text-on-background-accent">
 							Compare with the React entry
 						</a>
 					</div>

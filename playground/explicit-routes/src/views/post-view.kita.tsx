@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { MainLayout } from '@/layouts/main-layout.kita';
 import { type Post, posts } from '@/data';
@@ -24,7 +24,7 @@ export const PostView = eco.page<PostViewProps>({
 			<h1>{title}</h1>
 			<div class="whitespace-pre-wrap">{content}</div>
 			<div class="mt-8">
-				<a href={toPagePath('/posts')} class="text-link hover:text-link-hover font-medium">
+				<a href="/posts/" class="text-link hover:text-link-hover font-medium">
 					&larr; Back to posts
 				</a>
 			</div>

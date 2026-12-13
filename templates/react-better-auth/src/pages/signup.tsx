@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { BaseLayout } from '@/layouts/base-layout';
 import { SignupForm } from '@/components/signup-form';
@@ -30,7 +30,7 @@ export default eco.page<SignupPageProps, ReactNode>({
 			<SignupForm githubEnabled={githubEnabled} oauthError={messageForOAuthError(query)} />
 			<p className="mt-6 text-center text-sm text-muted">
 				Already have an account?{' '}
-				<a href={toPagePath('/login')} className="font-medium text-link hover:underline">
+				<a href="/login/" className="font-medium text-link hover:underline">
 					Sign in
 				</a>
 			</p>

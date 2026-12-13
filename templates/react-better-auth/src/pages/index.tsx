@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 
 export default eco.page({
@@ -47,10 +47,10 @@ export default eco.page({
 						</p>
 					</div>
 					<div className="flex flex-col sm:flex-row gap-4 flex-wrap justify-center">
-						<a href={toPagePath('/login')} className="btn btn-lg btn-primary">
+						<a href="/login/" className="btn btn-lg btn-primary">
 							Try Demo
 						</a>
-						<a href={toPagePath('/skills')} className="btn btn-lg btn-outline">
+						<a href="/skills/" className="btn btn-lg btn-outline">
 							Skills Guide
 						</a>
 					</div>

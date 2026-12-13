@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { join } from 'node:path';
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { buildPagesTreeSnapshot } from './tree.server';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
 import { getPageTestId } from '@/data/primary-links';
@@ -69,13 +69,13 @@ export default eco.page<ReactServerFilesPageProps, ReactNode>({
 					</div>
 
 					<div className="text-sm leading-7 text-muted">
-						<a href={toPagePath('/react-lab')}>React Lab</a>
+						<a href="/react-lab/">React Lab</a>
 						{' · '}
-						<a href={toPagePath('/react-server-metadata')}>Server-only metadata</a>
+						<a href="/react-server-metadata/">Server-only metadata</a>
 						{' · '}
-						<a href={toPagePath('/react-notes')}>React Notes</a>
+						<a href="/react-notes/">React Notes</a>
 						{' · '}
-						<a href={toPagePath('/docs')}>Kita MDX route</a>
+						<a href="/docs/">Kita MDX route</a>
 					</div>
 				</section>
 

@@ -250,6 +250,7 @@ export class StaticSiteGenerator {
 		const activeStaticPathnames = new Set<string>();
 		const sitemapEligiblePathnames = this.appConfig.sitemap?.enabled ? new Set<string>() : undefined;
 		requireBrowserBuildGlobalScriptResolution(this.appConfig);
+		this.writer.beginExport();
 		this.resetStaticGenerationState(force);
 		requireAppRuntime(this.appConfig).staticGenerationActive = true;
 		requireAppRuntime(this.appConfig).processedAssets.beginBuildRecord();

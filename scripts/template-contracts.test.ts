@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, test, vi } from 'vitest';
@@ -91,6 +92,58 @@ describe('official template contracts', () => {
 			assert.equal(helper.siteOrigin, 'https://example.com');
 			assert.equal(helper.absoluteUrl, undefined, `${helperPath} still exports absoluteUrl`);
 		}
+	});
+
+	test.each(['blog-jsx', 'blog-react'])(
+		'%s RSS links percent-encode a decoded slug under the basePath, as the static export does',
+		async (template) => {
+			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/site');
+			const contentRoot = mkdtempSync(path.join(tmpdir(), 'eco-rss-'));
+			try {
+				mkdirSync(contentRoot, { recursive: true });
+				writeFileSync(
+					path.join(contentRoot, '100%.mdx'),
+					'---\ntitle: Hundred\ndescription: Percent\ndate: 2026-01-01\n---\nBody\n',
+				);
+				const outputPath = path.join(contentRoot, 'rss.xml');
+				const { generateRss } = (await import(
+					/* @vite-ignore */ pathToFileURL(path.join(templatesRoot, template, 'src/content/generate-rss.ts'))
+						.href
+				)) as typeof import('../templates/blog-jsx/src/content/generate-rss.ts');
+				await generateRss({
+					appRoot: contentRoot,
+					baseUrl: 'https://example.com',
+					channel: { title: 'T', description: 'D' },
+					contentRoot,
+					schema: {
+						'~standard': { version: 1, vendor: 'test', validate: (value: unknown) => ({ value }) },
+					} as unknown as Parameters<typeof generateRss>[0]['schema'],
+					orderBy: (a, b) => a.slug.localeCompare(b.slug),
+					outputPath,
+				});
+
+				assert.match(
+					readFileSync(outputPath, 'utf8'),
+					/<link>https:\/\/example\.com\/site\/posts\/100%25\/<\/link>/u,
+				);
+			} finally {
+				rmSync(contentRoot, { recursive: true, force: true });
+			}
+		},
+	);
+
+	test.each(['blog-jsx', 'blog-react'])('%s home cards percent-encode a post slug in its link', (template) => {
+		assert.match(
+			read(`${template}/src/pages/index.tsx`),
+			/withBasePath\(`\/posts\/\$\{encodeURIComponent\(post\.slug\)\}\/`\)/u,
+		);
+	});
+
+	test('react-better-auth joins its redirect paths to an origin without a trailing slash', () => {
+		assert.match(
+			read('react-better-auth/src/lib/auth.server.ts'),
+			/const baseUrl = \(process\.env\.BETTER_AUTH_URL[^)]*\)\.replace\(\s*\/\\\/\+\$\/u,\s*''/u,
+		);
 	});
 
 	test('browser targets start at Chrome 112, the first that builds a GET form query with its submitter', () => {

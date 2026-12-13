@@ -37,11 +37,12 @@ function escapeXml(value: string): string {
 		.replaceAll("'", '&apos;');
 }
 
+/** A slug is a decoded Param, so it is percent-encoded as the static export encodes it into the Page's path. */
 function buildPostLink(baseUrl: string, postPathPrefix: string, slug: string): string {
 	const prefix = postPathPrefix.startsWith('/') ? postPathPrefix : `/${postPathPrefix}`;
 	const normalizedPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
 
-	return toAbsoluteUrl(toPagePath(`${normalizedPrefix}/${slug}`), baseUrl);
+	return toAbsoluteUrl(toPagePath(`${normalizedPrefix}/${encodeURIComponent(slug)}`), baseUrl);
 }
 
 export async function generateRss<TFrontmatter extends RssPostFrontmatter>({

@@ -17,7 +17,7 @@ export default eco.page({
 			<p>Each post explains part of this template — Ecopages routing, the content processor, and SEO export.</p>
 			{entries.map((post) => (
 				<article className="post-card" key={post.slug}>
-					<a href={withBasePath(`/posts/${post.slug}/`)} className="post-card-link">
+					<a href={withBasePath(`/posts/${encodeURIComponent(post.slug)}/`)} className="post-card-link">
 						<div className="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
 							<EcoImage {...resolvePostImage(post.image)} alt={post.title} />
 						</div>

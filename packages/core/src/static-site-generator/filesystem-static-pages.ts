@@ -54,6 +54,7 @@ export async function generateFilesystemStaticPages(
 			const claimsFileExtension = claimsLiteralExtension(route.templateRoute.pathname, 'filesystem');
 			await writer.writeArtifact({
 				pathname: route.pathname,
+				source: route.templateRoute.filePath,
 				claimsFileExtension,
 				activeStaticPathnames,
 				onSuccessfulExport: () =>

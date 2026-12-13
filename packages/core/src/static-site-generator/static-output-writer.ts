@@ -16,6 +16,8 @@ export type StaticPageArtifact = {
 	/** Whether the Page's route claims a literal extension, so it writes the file its path names. */
 	claimsFileExtension?: boolean;
 	outputFile?: string;
+	/** What names the artifact in an output collision, such as its route file or `app.static()` path. Defaults to `pathname`. */
+	source?: string;
 	createContents: () => Promise<string | Buffer | null>;
 	activeStaticPathnames?: Set<string>;
 	onSuccessfulExport?: () => Promise<void>;
@@ -27,9 +29,16 @@ export type StaticPageArtifact = {
  */
 export class StaticOutputWriter {
 	private readonly appConfig: EcoPagesAppConfig;
+	/** The file each artifact of the current export wrote, by the artifact's source. */
+	private readonly writtenFiles = new Map<string, string>();
 
 	constructor(appConfig: EcoPagesAppConfig) {
 		this.appConfig = appConfig;
+	}
+
+	/** Forgets the files written so far, so an export that runs again on this writer starts from none. */
+	beginExport(): void {
+		this.writtenFiles.clear();
 	}
 
 	get exportDir(): string {
@@ -72,6 +81,9 @@ export class StaticOutputWriter {
 	/**
 	 * Renders an artifact and writes it, unless its contents are `null`, then records its pathname as exported and
 	 * runs `onSuccessfulExport`.
+	 *
+	 * @throws When another artifact of the same export already wrote the file, so two routes never silently replace
+	 * each other's output.
 	 */
 	async writeArtifact(artifact: StaticPageArtifact): Promise<void> {
 		const contents = await artifact.createContents();
@@ -79,7 +91,13 @@ export class StaticOutputWriter {
 			return;
 		}
 
-		this.writeOutput(artifact.pathname, contents, artifact.claimsFileExtension, artifact.outputFile);
+		this.writeOutput(
+			artifact.pathname,
+			contents,
+			artifact.claimsFileExtension,
+			artifact.outputFile,
+			artifact.source ?? artifact.pathname,
+		);
 		artifact.activeStaticPathnames?.add(artifact.pathname.replace(/(?<=.)\/+$/u, ''));
 		await artifact.onSuccessfulExport?.();
 	}
@@ -135,12 +153,20 @@ export class StaticOutputWriter {
 		contents: string | Buffer,
 		claimsFileExtension = false,
 		outputFile?: string,
+		source = routePath,
 	): string {
 		const outputPath = outputFile
 			? path.join(this.exportDir, outputFile)
 			: claimsFileExtension
 				? path.join(this.exportDir, ...this.fileSegments(routePath))
 				: this.getOutputPath(routePath);
+		const owner = this.writtenFiles.get(outputPath);
+		if (owner !== undefined) {
+			throw new Error(
+				`${owner} and ${source} both write ${path.relative(this.exportDir, outputPath)}. Rename one of the routes.`,
+			);
+		}
+		this.writtenFiles.set(outputPath, source);
 		fileSystem.ensureDir(path.dirname(outputPath));
 		fileSystem.write(outputPath, contents);
 		return outputPath;

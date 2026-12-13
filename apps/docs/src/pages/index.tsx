@@ -243,7 +243,7 @@ export default eco.page<{}, JsxRenderable>({
 				<section>
 					<RuiFeed label="Explore Ecopages" class="home-cards">
 						<HomeFeedArticle
-							href={docs.urls.href('/docs/integrations/overview/')}
+							href="/docs/integrations/overview/"
 							cta="Choose an Integration"
 							label="Get Started"
 							title="Pick an Integration"
@@ -251,7 +251,7 @@ export default eco.page<{}, JsxRenderable>({
 							position={1}
 						/>
 						<HomeFeedArticle
-							href={docs.urls.href('/docs/core/pages/')}
+							href="/docs/core/pages/"
 							cta="Create Pages"
 							label="Core"
 							title="Create Pages"
@@ -259,7 +259,7 @@ export default eco.page<{}, JsxRenderable>({
 							position={2}
 						/>
 						<HomeFeedArticle
-							href={docs.urls.href('/docs/server/explicit-routing/')}
+							href="/docs/server/explicit-routing/"
 							cta="Add a server"
 							label="Server"
 							title="Add a server if you need it"
@@ -267,7 +267,7 @@ export default eco.page<{}, JsxRenderable>({
 							position={3}
 						/>
 						<HomeFeedArticle
-							href={docs.urls.href('/docs/ecosystem/packages/')}
+							href="/docs/ecosystem/packages/"
 							cta="Browse packages"
 							label="Libraries"
 							title="Add the rest on demand"
@@ -292,17 +292,17 @@ export default eco.page<{}, JsxRenderable>({
 
 					<div class="mt-8 grid gap-3">
 						<HomePathCard
-							href={docs.urls.href('/docs/integrations/overview/')}
+							href="/docs/integrations/overview/"
 							title="Pick an Integration"
 							description="Start with Ecopages JSX, or swap in React, Lit, KitaJS, or MDX."
 						/>
 						<HomePathCard
-							href={docs.urls.href('/docs/core/pages/')}
+							href="/docs/core/pages/"
 							title="Create Pages"
 							description="Author Pages with eco.page and compose them with a Layout."
 						/>
 						<HomePathCard
-							href={docs.urls.href('/docs/server/explicit-routing/')}
+							href="/docs/server/explicit-routing/"
 							title="Add a server if you need it"
 							description="Register typed handlers and Explicit Routes when static HTML is not enough."
 						/>

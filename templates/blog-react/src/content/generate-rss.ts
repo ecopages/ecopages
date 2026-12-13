@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ContentScanner } from '@ecopages/content-processor';
+import { toPagePath } from '@ecopages/core';
 import type { EntryComparator } from '@ecopages/content-processor';
 import type { z } from 'zod';
 
@@ -40,7 +41,7 @@ function buildPostLink(baseUrl: string, postPathPrefix: string, slug: string): s
 	const prefix = postPathPrefix.startsWith('/') ? postPathPrefix : `/${postPathPrefix}`;
 	const normalizedPrefix = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
 
-	return new URL(`${normalizedPrefix}/${slug}`, baseUrl).href;
+	return new URL(toPagePath(`${normalizedPrefix}/${slug}`), baseUrl).href;
 }
 
 export async function generateRss<TFrontmatter extends RssPostFrontmatter>({

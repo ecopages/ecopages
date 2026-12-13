@@ -40,14 +40,16 @@ A role suffix is `.api`, `.file`, `.server` or `.script` followed by `.ts`, `.ts
 ### Index Routes
 
 - `src/pages/index.tsx` → `/`
-- `src/pages/blog/index.tsx` → `/blog`
+- `src/pages/blog/index.tsx` → `/blog/`
 
 ### Nested Routes
 
-- `src/pages/about/team.tsx` → `/about/team`
-- `src/pages/v1.2.html` → `/v1.2`
+- `src/pages/about/team.tsx` → `/about/team/`
+- `src/pages/v1.2.html` → `/v1.2/`
 
-A dot in the last segment is part of the route, and the build still writes the Page as `<route>.html`: `docs/api.reference.tsx` becomes `docs/api.reference.html`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`.
+`blog.tsx` and `blog/index.tsx` are the same Page: the source file name does not change its URL or its output file. With the default [`build.pageFormat: 'directory'`](/docs/getting-started/configuration), every Page whose route has no file extension is written as `<route>/index.html` and its URL ends in a slash; with `'file'` it is written as `<route>.html` and its URL has none. Dev, preview and start redirect the other spelling, `/blog` or `/blog/`, to the Page's URL with a 308, keeping the query. Link to a Page through `toPagePath()` to write its URL directly.
+
+A dot in the last segment is part of the route: `docs/api.reference.tsx` is written as `docs/api.reference/index.html`, or `docs/api.reference.html` with `'file'`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`.
 
 ---
 
@@ -62,7 +64,7 @@ The `paths` and `props` hooks supply the Params; see [Data Fetching](/docs/core/
 
 ### Catch-all Routes
 
-- `src/pages/docs/[...slug].tsx` → `/docs/a`, `/docs/a/b`, `/docs/v1.2`
+- `src/pages/docs/[...slug].tsx` → `/docs/a/`, `/docs/a/b/`, `/docs/v1.2/` (without the trailing slash with `pageFormat: 'file'`)
 
 A catch-all also matches a path with a dot, such as `/docs/v1.2`, unless that path ends in a known static extension. A path that does end in one of those extensions is a file, so a catch-all does not render it.
 

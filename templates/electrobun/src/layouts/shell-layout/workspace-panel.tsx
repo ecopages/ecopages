@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiHeadline } from '@ecopages/radiant-ui/headline';
 import {
@@ -54,7 +54,7 @@ export const WorkspacePanel = eco.component<WorkspacePanelProps, JsxRenderable>(
 									<RuiSidebarMenuItem>
 										<RuiSidebarMenuButton
 											as="a"
-											href={href}
+											href={toPagePath(href)}
 											isActive={current === href}
 											tooltip={label}
 										>

@@ -19,7 +19,7 @@ export default eco.page({
 			<div class="destination-page">
 				<h1>Prefetch Destination</h1>
 				<p>This page is used to test prefetch functionality.</p>
-				<a href="/prefetch" id="back-link">
+				<a href="/prefetch/" id="back-link">
 					Back to tests
 				</a>
 			</div>

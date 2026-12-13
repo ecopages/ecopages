@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout/base-layout.kita';
 import { EcoImage } from '@ecopages/image-processor/component/html';
 import {
@@ -48,7 +48,7 @@ export default eco.page({
 
 				{posts.map((post) => (
 					<article class="post-card">
-						<a href={`/posts/${post.slug}`} class="post-card-link">
+						<a href={toPagePath(`/posts/${post.slug}`)} class="post-card-link">
 							<div class="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
 								<EcoImage {...post.image} alt={post.title} />
 							</div>
@@ -60,7 +60,7 @@ export default eco.page({
 					</article>
 				))}
 				<article class="post-card">
-					<a href="/about" class="post-card-link">
+					<a href={toPagePath('/about')} class="post-card-link">
 						<div class="post-card-content">
 							<h2>About This Project</h2>
 							<p>Learn about the EcoPages Browser Router.</p>
@@ -68,7 +68,7 @@ export default eco.page({
 					</a>
 				</article>
 				<article class="post-card">
-					<a href="/mdx-example" class="post-card-link">
+					<a href={toPagePath('/mdx-example')} class="post-card-link">
 						<div class="post-card-content">
 							<h2>MDX Example</h2>
 							<p>See how MDX works with the Browser Router.</p>

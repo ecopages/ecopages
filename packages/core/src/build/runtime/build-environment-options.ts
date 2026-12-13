@@ -2,6 +2,7 @@ import type { BuildEnvironment, BuildOptions, BuildTranspileOptions } from '../c
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { getNodeEnvironment } from '../../env.ts';
 import { BASE_PATH_ENV, BASE_URL_ENV } from '../../utils/base-path.ts';
+import { PAGE_FORMAT_ENV } from '../../utils/page-format.ts';
 
 export function resolveTranspileOptions(environment: BuildEnvironment): BuildTranspileOptions {
 	return {
@@ -14,7 +15,8 @@ export function resolveTranspileOptions(environment: BuildEnvironment): BuildTra
 /**
  * Replaces `import.meta.env.NODE_ENV` and `process.env.NODE_ENV` with the current Node environment, and
  * `process.env.__ECOPAGES_BASE_PATH__` with the app's `basePath`, and `process.env.__ECOPAGES_BASE_URL__` with
- * `globalThis.location.origin`, in browser code.
+ * `globalThis.location.origin`, and `process.env.__ECOPAGES_PAGE_FORMAT__` with the app's `build.pageFormat`, in browser
+ * code.
  *
  * @remarks
  * CommonJS packages such as React pick their development or production build from `process.env.NODE_ENV`. Defining it
@@ -32,6 +34,7 @@ function createBrowserEnvironmentDefines(appConfig: EcoPagesAppConfig): Record<s
 		'process.env.NODE_ENV': nodeEnvironment,
 		[`process.env.${BASE_PATH_ENV}`]: JSON.stringify(appConfig.basePath),
 		[`process.env.${BASE_URL_ENV}`]: 'globalThis.location.origin',
+		[`process.env.${PAGE_FORMAT_ENV}`]: JSON.stringify(appConfig.build.pageFormat),
 	};
 }
 

@@ -207,9 +207,9 @@ describe('ecopages start from a complete production build', () => {
 			installThrowingBuildAdapter(startConfig);
 			const distBeforeRequests = snapshotFiles(path.join(appDir, 'dist'));
 
-			const plain = await app.fetch(new Request('http://localhost:3000/posts/plain'));
-			const chart = await app.fetch(new Request('http://localhost:3000/posts/chart'));
-			const unlisted = await app.fetch(new Request('http://localhost:3000/posts/unlisted'));
+			const plain = await app.fetch(new Request('http://localhost:3000/posts/plain/'));
+			const chart = await app.fetch(new Request('http://localhost:3000/posts/chart/'));
+			const unlisted = await app.fetch(new Request('http://localhost:3000/posts/unlisted/'));
 			expect(plain.status).toBe(200);
 			expect(chart.status).toBe(500);
 			expect(unlisted.status).toBe(500);

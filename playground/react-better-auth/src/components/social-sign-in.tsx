@@ -1,5 +1,6 @@
 'use client';
 
+import { toPagePath } from '@ecopages/core';
 import { useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 import { Github, X } from './icons';
@@ -65,7 +66,7 @@ export function SocialSignIn({ disabled = false, enabled, errorCallbackURL }: So
 		try {
 			const { error: err } = await authClient.signIn.social({
 				provider: 'github',
-				callbackURL: new URL('/dashboard', window.location.origin).toString(),
+				callbackURL: new URL(toPagePath('/dashboard'), window.location.origin).toString(),
 				errorCallbackURL: new URL(errorCallbackURL, window.location.origin).toString(),
 			});
 

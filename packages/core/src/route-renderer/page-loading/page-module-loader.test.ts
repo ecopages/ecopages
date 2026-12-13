@@ -194,6 +194,38 @@ describe('PageModuleLoaderService', () => {
 		});
 	});
 
+	it('merges page robots directives over the default ones, one directive at a time', async () => {
+		const service = new PageModuleLoaderService({
+			...appConfig,
+			defaultMetadata: { ...appConfig.defaultMetadata, robots: { index: false } },
+		});
+		const metadata = await service.getMetadataPropsForPage({
+			getMetadata: async () => ({ title: 'Page', description: 'A page', robots: { follow: false } }),
+			context: { props: {}, appConfig, params: {}, query: {} },
+		});
+
+		expect(metadata.robots).toEqual({ index: false, follow: false });
+	});
+
+	it.each([
+		[undefined, { index: false }],
+		[
+			{ index: undefined, follow: false },
+			{ index: false, follow: false },
+		],
+	])('keeps a default robots directive the page gives as undefined (%j)', async (robots, expected) => {
+		const service = new PageModuleLoaderService({
+			...appConfig,
+			defaultMetadata: { ...appConfig.defaultMetadata, robots: { index: false } },
+		});
+		const metadata = await service.getMetadataPropsForPage({
+			getMetadata: async () => ({ title: 'Page', description: 'A page', robots }),
+			context: { props: {}, appConfig, params: {}, query: {} },
+		});
+
+		expect(metadata.robots).toEqual(expected);
+	});
+
 	it('should resolve page module using provided importer and read the data hooks from the Page', async () => {
 		const service = new PageModuleLoaderService(appConfig);
 		const Page = (() => 'ok') as StaticEcoPageComponent<Record<string, unknown>>;

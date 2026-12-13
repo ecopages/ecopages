@@ -26,16 +26,15 @@ describe("An app hosted under basePath '/sub'", () => {
 
 	it('writes the export without the prefix, for a host that maps /sub to it', () => {
 		expect(existsSync(path.join(site.clientDir, 'index.html'))).toBe(true);
-		expect(
-			existsSync(path.join(site.clientDir, 'about.html')) ||
-				existsSync(path.join(site.clientDir, 'about/index.html')),
-		).toBe(true);
+		expect(existsSync(path.join(site.clientDir, 'about/index.html'))).toBe(true);
+		expect(existsSync(path.join(site.clientDir, 'about.html'))).toBe(false);
+		expect(existsSync(path.join(site.clientDir, '404.html'))).toBe(true);
 		expect(existsSync(path.join(site.clientDir, 'sub'))).toBe(false);
 	});
 
 	it('emits only URLs under the prefix, and each one is served by preview', async () => {
 		const seen = new Set<string>();
-		const queue = ['/sub/', '/sub/about', '/sub/plain'];
+		const queue = ['/sub/', '/sub/about/', '/sub/plain/'];
 		while (queue.length > 0) {
 			const url = queue.shift()!;
 			if (seen.has(url)) continue;
@@ -88,6 +87,16 @@ describe("An app hosted under basePath '/sub'", () => {
 		}
 	});
 
+	it('redirects a Page spelled without its trailing slash to its page path in preview', async () => {
+		for (const [from, to] of [
+			['/sub/about?x=1', '/sub/about/?x=1'],
+			['/sub/plain', '/sub/plain/'],
+		]) {
+			const response = await fetch(`${site.origin}${from}`, { redirect: 'manual' });
+			expect([response.status, response.headers.get('Location')], from).toEqual([308, to]);
+		}
+	});
+
 	it("renders the app's 404 page for a missing path inside the prefix", async () => {
 		const response = await fetch(`${site.origin}/sub/missing`);
 		expect(response.status).toBe(404);
@@ -96,7 +105,7 @@ describe("An app hosted under basePath '/sub'", () => {
 
 	it('lists sitemap locations and robots rules under the prefix', () => {
 		const sitemap = readFileSync(path.join(site.clientDir, 'sitemap.xml'), 'utf8');
-		expect(sitemap).toContain('/sub/about</loc>');
+		expect(sitemap).toContain('/sub/about/</loc>');
 		expect(sitemap).not.toMatch(/<loc>[^<]*\/\/about<\/loc>|<loc>https?:\/\/[^/]+\/about<\/loc>/u);
 		expect(readFileSync(path.join(site.clientDir, 'robots.txt'), 'utf8')).toContain('disallow: /sub/private');
 	});

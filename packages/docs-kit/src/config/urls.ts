@@ -1,4 +1,5 @@
-import { toAbsoluteUrl, withBasePath } from '@ecopages/core';
+import { getBasePath, getBaseUrl, toAbsoluteUrl, toPagePath, withBasePath } from '@ecopages/core';
+import { docsBuildVersion, VERSIONS_MANIFEST_FILE, type DocsBuildVersion } from './versions.ts';
 
 /** The default `root` of `defineDocs()`, the Site Path every docs page and Markdown twin is served under. */
 export const DEFAULT_DOCS_ROOT = '/docs';
@@ -18,7 +19,7 @@ export function isDocsLanding(entry: { segments: readonly string[] }): boolean {
 
 /**
  * The path of an entry under the docs root: its slug, or the section alone for a section's landing page, so with the
- * default root `guides/index` is served at `/docs/guides` and its Markdown twin at `/docs/guides.md`.
+ * default root `guides/index` is served at `/docs/guides/` and its Markdown twin at `/docs/guides.md`.
  */
 export function docsEntryPath(slug: string): string {
 	const segments = slug.split('/');
@@ -45,16 +46,20 @@ export type DocsUrlEntry = {
  * Every URL the kit emits, built in one place.
  *
  * @remarks
- * `page`, `markdownTwin` and `llmsTxt` return Site Paths (`/docs/guides/intro` under the default root), the paths a route, a sitemap entry
- * and a nav lookup compare, which do not depend on where the site is served. A link turns one into the URL the
- * browser requests with `href()`, which adds the app's `basePath`, and an absolute URL with `absolute()`, which adds
- * the app's `baseUrl` and the `basePath`. Both read them when they are called, so call them while a Page renders or
- * a Generated File's `content` runs, not at the top level of a module.
+ * `page`, `markdownTwin` and `llmsTxt` return Site Paths (`/docs/guides/intro/` under the default root), the paths a
+ * route, a sitemap entry and a nav lookup compare, which do not depend on where the site is served. `page` spells a
+ * page's path in the app's `build.pageFormat` (`toPagePath()`), so every link, nav item, breadcrumb, search record and
+ * canonical URL the kit writes is the URL the build serves; a Markdown twin stays `<path>.md` in both formats. A link
+ * turns a Site Path into the URL the browser requests with `href()`, which adds the app's `basePath`, and an absolute
+ * URL with `absolute()`, which adds the app's `baseUrl` and the `basePath`. All of them read the app's settings when
+ * they are called, so call them while a Page renders or a Generated File's `content` runs, not at the top level of a
+ * module.
  */
 export type DocsUrls = {
 	/**
-	 * The Site Path of a docs page, `<root>/<section>/<slug>`, or `<root>/<section>` for a section's landing page:
-	 * `/docs/guides/intro` under the default root, `/guides/intro` under `/`.
+	 * The Site Path of a docs page, `<root>/<section>/<slug>`, or `<root>/<section>` for a section's landing page, in
+	 * the app's `build.pageFormat`: `/docs/guides/intro/` under the default root and format, `/guides/intro/` under
+	 * `/`, and `/docs/guides/intro` with `pageFormat: 'file'`.
 	 */
 	page(entry: Pick<DocsUrlEntry, 'slug'>): string;
 	/**
@@ -86,19 +91,49 @@ export type DocsUrls = {
 	 * @throws {TypeError} When `path` is neither a Site Path nor an absolute `http(s)` URL.
 	 */
 	absolute(path: string): string;
+	/**
+	 * The canonical URL of the page at a Site Path, spelled in the app's `build.pageFormat`: `absolute(path)`, or, on a
+	 * snapshot of the `versions` feature, the same page on the current docs, at the site's own `basePath`. An absolute
+	 * `http(s)` URL is returned unchanged.
+	 */
+	canonical(path: string): string;
+	/** The URL of the site's `versions.json`, at the site's own `basePath`: `/versions.json` by default. */
+	versionsManifest(): string;
+	/**
+	 * Whether the build running the render is the current docs or a snapshot, read from the app's `basePath`; always
+	 * `current` while the `versions` feature is off.
+	 */
+	buildVersion(): DocsBuildVersion;
 };
 
-/** Builds the docs URLs of a site whose docs live under `root`, a normalized Site Path, with Markdown twins on or off. */
-export function createDocsUrls(root: string, markdownTwin: boolean): DocsUrls {
+/**
+ * Builds the docs URLs of a site whose docs live under `root`, a normalized Site Path, with Markdown twins on or off,
+ * and the `versions` feature on or off.
+ */
+export function createDocsUrls(root: string, markdownTwin: boolean, versions = false): DocsUrls {
+	const isAbsolute = (target: string) => /^https?:\/\//u.test(target);
+	const absolute = (path: string) => (isAbsolute(path) ? path : toAbsoluteUrl(path));
+	const buildVersion = (): DocsBuildVersion =>
+		versions ? docsBuildVersion(getBasePath()) : { kind: 'current', siteBasePath: getBasePath() };
+	const onCurrentSite = (path: string) => `${buildVersion().siteBasePath}${path}`;
 	return {
-		page: ({ slug }) => underDocsRoot(root, docsEntryPath(slug)),
+		page: ({ slug }) => toPagePath(underDocsRoot(root, docsEntryPath(slug))),
 		markdownTwin: ({ slug, llms }) =>
 			markdownTwin && llms !== false ? underDocsRoot(root, `${docsEntryPath(slug)}.md`) : null,
 		llmsTxt: () => '/llms.txt',
 		notFoundTwin: () => '/404.md',
 		agentSkillsIndex: () => `${AGENT_SKILLS_ROOT}/index.json`,
 		searchIndex: () => withBasePath(SEARCH_INDEX_PATH),
-		href: (target) => (/^https?:\/\//u.test(target) ? target : withBasePath(target)),
-		absolute: (path) => (/^https?:\/\//u.test(path) ? path : toAbsoluteUrl(path)),
+		href: (target) => (isAbsolute(target) ? target : withBasePath(target)),
+		absolute,
+		canonical: (path) => {
+			if (isAbsolute(path)) return path;
+			const pagePath = toPagePath(path);
+			return buildVersion().kind === 'current'
+				? toAbsoluteUrl(pagePath)
+				: `${getBaseUrl().replace(/\/+$/u, '')}${onCurrentSite(pagePath)}`;
+		},
+		versionsManifest: () => onCurrentSite(`/${VERSIONS_MANIFEST_FILE}`),
+		buildVersion,
 	};
 }

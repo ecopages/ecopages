@@ -119,7 +119,8 @@ export type DocsSeoProps = {
  *
  * @remarks
  * Absolute URLs are built with `docs.urls.absolute()`, on the app's `baseUrl`. The canonical URL needs the page's
- * `url`, so a page without one, such as an error page, has none. The image is `metadata.image`, or `site.image`.
+ * `url`, so a page without one, such as an error page, has none; on a snapshot of the `versions` feature it is the
+ * same page on the current docs (`docs.urls.canonical()`). The image is `metadata.image`, or `site.image`.
  * Every page carries the `is-agentic-site-type` meta tag unless `site.agenticSiteType` is `false`, the trust links
  * that have a registered relation (`privacy-policy`, `terms-of-service`), and the site's `Organization` JSON-LD
  * before the breadcrumb list.
@@ -140,7 +141,7 @@ export function DocsSeo({ docs, metadata }: DocsSeoProps): JsxRenderable {
 			{manifest ? <link rel="manifest" href={docs.urls.href(manifest)} /> : null}
 			<meta name="description" content={description} />
 			{keywords?.length ? <meta name="keywords" content={keywords.join(',')} /> : null}
-			{url ? <link rel="canonical" href={docs.urls.absolute(url)} /> : null}
+			{url ? <link rel="canonical" href={docs.urls.canonical(url)} /> : null}
 			{markdownTwin ? (
 				<link rel="alternate" type="text/markdown" href={docs.urls.absolute(markdownTwin)} />
 			) : null}

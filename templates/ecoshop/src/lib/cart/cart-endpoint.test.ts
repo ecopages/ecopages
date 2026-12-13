@@ -53,7 +53,7 @@ describe('cart endpoint without JavaScript', () => {
 		);
 
 		expect(response.status).toBe(303);
-		expect(response.headers.get('location')).toBe('/cart');
+		expect(response.headers.get('location')).toBe('/cart/');
 		const setCookie = response.headers.get('set-cookie') ?? '';
 		expect(setCookie).toMatch(new RegExp(`^${CART_COOKIE}=`, 'u'));
 		expect(setCookie).toMatch(/HttpOnly/u);
@@ -70,7 +70,7 @@ describe('cart endpoint without JavaScript', () => {
 
 		expect(response.status).toBe(303);
 		expect(response.headers.get('location')).toBe(
-			`/cart?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5`,
+			`/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5`,
 		);
 	});
 
@@ -101,7 +101,7 @@ describe('cart endpoint without JavaScript', () => {
 		const refused = await handleCartPost(formPost({ intent: 'add', variantId: soldOut }), provider);
 
 		expect(refused.status).toBe(303);
-		expect(refused.headers.get('location')).toBe('/cart?notice=refused');
+		expect(refused.headers.get('location')).toBe('/cart/?notice=refused');
 	});
 
 	it('lets a backend failure through instead of reporting it as a refused item', async () => {
@@ -133,7 +133,7 @@ describe('cart endpoint input and totals', () => {
 		const response = redirectInvalidPost();
 
 		expect(response.status).toBe(303);
-		expect(response.headers.get('location')).toBe('/cart?notice=invalid');
+		expect(response.headers.get('location')).toBe('/cart/?notice=invalid');
 	});
 
 	it('has the schema name each invalid field', () => {

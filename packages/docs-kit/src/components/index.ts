@@ -16,3 +16,12 @@ export {
 	type DocsNavSection,
 } from './docs-nav.ts';
 export { HEADING_ANCHOR_CLASS, registerHeadingAnchors } from './heading-anchors.ts';
+export {
+	loadVersionsManifest,
+	pagePathUnder,
+	versionLinks,
+	versionNotice,
+	type DocsVersionContext,
+	type DocsVersionLink,
+	type DocsVersionNotice,
+} from './versions.ts';

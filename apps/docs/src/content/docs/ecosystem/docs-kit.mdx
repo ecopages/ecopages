@@ -62,7 +62,7 @@ The second argument is the rest of your app config, such as `processors` and `de
 | `extract`    | `components`: rules for the site's own components, merged over the kit's. |
 | `badges`     | Page badges, keyed by name: `{ label, icon?, tone? }`, or `false` to remove one. See [Page badges](#page-badges). |
 | `colorScheme` | How the theme toggle saves and marks the colour scheme: `storageKey`, `classes`, `attribute` and `queryKey`. See [Colour scheme](#colour-scheme). |
-| `labels`     | The kit's fixed wording, for a site whose content is not called docs. Each key is optional: `docs` (`Docs`, the Docs breadcrumb, which links the first page, and the not-found page's button), `docsIndex` (`Documentation index`, the not-found page's link to the first page, in its HTML and `/404.md`), `llmsTxtNote` (`every page of the docs, listed for agents`, the note beside `llms.txt` in `/404.md`), `searchLabel` (`Search docs`) and `searchPlaceholder` (`Search the docs`), and the sidebar's names: `navigation` (`Documentation navigation`), `openNavigation` and `closeNavigation`. `DEFAULT_DOCS_LABELS` holds the defaults. |
+| `labels`     | The kit's fixed wording, for a site whose content is not called docs. Each key is optional: `docs` (`Docs`, the Docs breadcrumb, which links the first page, and the not-found page's button), `docsIndex` (`Documentation index`, the not-found page's link to the first page, in its HTML and `/404.md`), `llmsTxtNote` (`every page of the docs, listed for agents`, the note beside `llms.txt` in `/404.md`), `searchLabel` (`Search docs`) and `searchPlaceholder` (`Search the docs`), the sidebar's names: `navigation` (`Documentation navigation`), `openNavigation` and `closeNavigation`, and the [versions](#versions) wording: `versionPicker` (`Version`), `outdatedVersion`, `unreleasedVersion` and `currentVersion` (`Read the current version`). `DEFAULT_DOCS_LABELS` holds the defaults. |
 
 The kit's frontmatter is `title`, and the optional `description`, `order`, `llms`, `search` and `badge`. A `collection.schema`, any [Standard Schema](https://standardschema.dev), adds fields of your own: it runs on the same frontmatter after the kit's, and the results are merged with the kit's fields winning. A strict schema, such as Zod's `.strict()`, rejects the kit's fields, so leave it loose. Pages sort by section, then `order` (`0` when unset), then title.
 
@@ -113,7 +113,7 @@ It returns the slug alone, so it matches the first heading with that text; the `
 
 ### Features
 
-Every feature is on unless set to `false`, except `mermaid` and `agentSkills`, which are off until set. A feature that is off adds no plugin, no sitemap URL and no twin URL, and needs no route file. [Agent readiness](/docs/ecosystem/agent-readiness) explains what the agent-facing ones emit and what a static host exposes.
+Every feature is on unless set to `false`, except `mermaid`, `agentSkills` and `versions`, which are off until set. A feature that is off adds no plugin, no sitemap URL and no twin URL, and needs no route file. [Agent readiness](/docs/ecosystem/agent-readiness) explains what the agent-facing ones emit and what a static host exposes.
 
 | Feature          | Adds |
 | :--------------- | :--- |
@@ -123,6 +123,7 @@ Every feature is on unless set to `false`, except `mermaid` and `agentSkills`, w
 | `headingAnchors` | A link icon after each section heading, shown on hover and keyboard focus and always on touch screens. A click copies the heading's URL and puts its hash in the address bar. |
 | `mermaid`        | Off unless `true`. Renders ` ```mermaid ` fences to SVG at build. |
 | `notFoundTwin`   | `/404.md`, which `ecopages dev` and `start` send, with status 404, to a request for a missing page that prefers `text/markdown`. It links the first docs page, `/llms.txt` when `llmsTxt` is on, the sitemap when the app writes one, and the home page. |
+| `versions`       | Off unless set. `true`, or `{ per: 'major' }`, keeps snapshots of earlier releases beside the current docs, with a version picker in the header and a banner on older snapshots. See [Versions](#versions). |
 | `agentSkills`    | Off unless set. `{ skills: ['skills/my-skill'] }` serves each skill folder's Markdown (a folder is named after its skill's `name`) under `/.well-known/agent-skills/<name>/` and writes the discovery index `/.well-known/agent-skills/index.json`. |
 
 ## Html, scripts and styles
@@ -326,6 +327,87 @@ A page searches the index its layout names, the docs index when it names none, a
 
 A server can answer searches from the same index file: load the file's content with `miniSearchProvider.load()` from `@ecopages/docs-kit/search/minisearch`, which ranks a query as the palette does.
 
+## Versions
+
+The `versions` feature keeps the docs of earlier releases online beside the current docs. The current docs stay at the site's own URLs; each snapshot is a build of a release under `<basePath>/<id>`, such as `/0.12/docs/guides/intro/`, which later releases do not rebuild, except a patch release refreshing its own minor's snapshot. Every version links the others in the page format of the build the reader is on, so keep one `build.pageFormat` across the snapshots you serve:
+
+```ts
+defineDocs({
+	// ...
+	features: { versions: true },
+});
+```
+
+A plain build is the current docs. A build run with `ECOPAGES_DOCS_VERSION` set is a snapshot, and `withDocs()` adds its id to the `basePath`, after the site's own when it has one:
+
+| `ECOPAGES_DOCS_VERSION` | Builds |
+| :---------------------- | :----- |
+| unset or empty          | The current docs, at the site's `basePath`. |
+| `package`               | The snapshot of the site's `package.json` version, cut to its minor (`1.4.2` gives `1.4`), or to its major (`1`) with `versions: { per: 'major' }`. The file is read from the config's `rootDir`, or the working directory when the config sets none. |
+| an id, such as `0.12` or `1` | The snapshot with that id. Any other value fails the build. |
+
+A snapshot and the current docs differ only where search engines look:
+
+| | Current docs | Snapshot |
+| :- | :- | :- |
+| Served at | the site's `basePath` | `<basePath>/<id>` |
+| Canonical link | the page itself | the same page on the current docs |
+| Robots | indexable | `noindex` on every page |
+| Sitemap | written | none |
+| Search, `llms.txt`, Markdown twins | its own | its own, linking under `<basePath>/<id>` |
+
+So a snapshot stays right however many releases follow it, without a rebuild. Every page renders a version picker after the header's brand, and a snapshot renders a banner above the header. Both read `<basePath>/versions.json` in the browser, so a snapshot learns of the releases made after it. The picker lists the versions there, each linking the same page in that version, and renders nothing until the file loads, so it stays hidden in development. The banner shows when the file marks another version current, saying the snapshot is older, or ahead when its entry is `unreleased`, and links the same page on the current docs. The wording comes from `labels`.
+
+With the feature on, the site's own `basePath` cannot end in a segment that looks like a version id, such as `/v/2`, since pages tell a snapshot apart by that segment: the build fails naming it.
+
+### versions.json
+
+Your release workflow writes `versions.json` at the root of the current docs; the kit reads it and validates it in the browser. It lists the versions newest first, the current one marked `current`:
+
+```json
+[
+	{ "id": "0.13", "current": true },
+	{ "id": "0.12" },
+	{ "id": "0.11", "label": "0.11 (LTS)" },
+	{ "id": "0.10", "status": "unmaintained", "hidden": true }
+]
+```
+
+| Key | Meaning |
+| :-- | :------ |
+| `id` | The version id, `<major>.<minor>` or `<major>`: the snapshot's folder. Required and unique. |
+| `label` | What the picker shows, the `id` unless set. |
+| `current` | The version the site's own URLs serve. One entry at most; the picker links it to the page on the current docs. |
+| `status` | `supported` (the default), `unmaintained`, or `unreleased`, which makes its banner say the docs are ahead of the release. |
+| `hidden` | Keeps the snapshot online but out of the picker, except for a reader on it. |
+
+A snapshot reads manifests written after it, so it ignores keys it does not know. `parseVersionsManifest()` from `@ecopages/docs-kit/config` validates a file in your workflow the same way.
+
+### Release workflow
+
+Each release builds the current docs and, when you want one, its snapshot, both from the release's own commit. The kit has no say in which releases get a snapshot: the workflow decides by running the snapshot build or not. A patch release that rebuilds its minor's snapshot overwrites it, which keeps the snapshot at the latest patch; older snapshots are never rebuilt. A host that keeps old builds, such as a bucket or a `gh-pages` branch, holds them:
+
+```yaml
+# .github/workflows/docs-release.yml, on a release tag
+- run: pnpm install --frozen-lockfile
+# The snapshot of this release, served under /<id>/.
+- run: ECOPAGES_DOCS_VERSION=package pnpm build
+# The id the snapshot build used: pass 'major' instead of 'minor' with versions: { per: 'major' }.
+- run: |
+    ID=$(node -e "import('@ecopages/docs-kit/config').then(({ toDocsVersionId }) => console.log(toDocsVersionId(require('./package.json').version, 'minor')))")
+    echo "ID=$ID" >> "$GITHUB_ENV"
+    mv dist/client "snapshot"
+# The current docs, at the site's own URLs.
+- run: pnpm build
+- run: mv snapshot "dist/client/$ID"
+# Add the release to versions.json, marked current, and write it into the build.
+- run: node scripts/update-versions.mjs "$ID" > dist/client/versions.json
+# Upload without deleting: the other snapshot folders already on the host stay.
+- run: aws s3 sync dist/client s3://docs-bucket/
+```
+
+`scripts/update-versions.mjs` is yours: it reads the `versions.json` the host serves, moves `current` to the new id, adds an entry for it when it has none, and prints the result. To retire a snapshot, set `hidden: true` to keep it online but out of the picker, or drop its entry and delete its folder from the host.
+
 ## Extraction
 
 Extraction reads a page's MDX into Markdown and sections without rendering it: `{ slug, title, description, markdown, sections }`, where each section has the `id` the rendered heading carries, so `<page>#<id>` lands on it. The Markdown twin serves `markdown`, and `extractDoc()` from `@ecopages/docs-kit/extract` runs it on a source you already have.
@@ -344,7 +426,9 @@ A rule receives the element, its literal props, and `extract()` to read its chil
 
 ## URLs in Pages
 
-Pages import the same `docs` and build docs links with `docs.urls`. `docs.urls.page(entry)`, `docs.urls.markdownTwin(entry)` (or `null` when the page has none) and `docs.urls.llmsTxt()` return Site Paths such as `/docs/guides/intro`, under the site's `root`. A link writes `docs.urls.href(path)`, which adds the app's [`basePath`](/docs/getting-started/configuration#configuration-api), and `docs.urls.absolute(path)` makes one absolute on the app's `baseUrl`; both leave an absolute `http(s)` URL as it is. `docs.urls.searchIndex()` is the URL the search palette fetches, under the `basePath`, and the index's results link under it too. Call these while a Page renders, not at the top level of a module. The layouts, the twin route, `llms.txt` and your Pages then agree on which pages have a twin, and the shell of a site served under a sub-path links under it. A root-relative link you write in an MDX page, such as `[llms.txt](/llms.txt)`, gets the prefix in the page and in its Markdown twin, as in any MDX page of the app (see [`basePath`](/docs/getting-started/configuration#configuration-api)).
+Pages import the same `docs` and build docs links with `docs.urls`. `docs.urls.page(entry)`, `docs.urls.markdownTwin(entry)` (or `null` when the page has none) and `docs.urls.llmsTxt()` return Site Paths such as `/docs/guides/intro/`, under the site's `root`. `docs.urls.page()` spells the path in the app's [`build.pageFormat`](/docs/getting-started/configuration), so the sidebar, breadcrumbs, previous and next links, search results, `llms.txt` and the 404 page link each page at the URL the build writes, `/docs/guides/intro/` by default and `/docs/guides/intro` with `pageFormat: 'file'`; a Markdown twin stays `/docs/guides/intro.md` in both. A link writes `docs.urls.href(path)`, which adds the app's [`basePath`](/docs/getting-started/configuration#configuration-api), and `docs.urls.absolute(path)` makes one absolute on the app's `baseUrl`; both leave an absolute `http(s)` URL as it is. `docs.urls.searchIndex()` is the URL the search palette fetches, under the `basePath`, and the index's results link under it too. Call these while a Page renders, not at the top level of a module. The layouts, the twin route, `llms.txt` and your Pages then agree on which pages have a twin, and the shell of a site served under a sub-path links under it. A root-relative link you write in an MDX page, such as `[llms.txt](/llms.txt)`, gets the prefix in the page and in its Markdown twin, as in any MDX page of the app (see [`basePath`](/docs/getting-started/configuration#configuration-api)), and a link to a page, such as `[Routing](/docs/core/routing)`, is also spelled in the page format, so write it without a trailing slash and it matches what `docs.urls.page()` writes.
+
+With the [versions](#versions) feature, `docs.urls.canonical(path)` is the page's canonical URL, the same page on the current docs when the build is a snapshot, spelled in the page format, `docs.urls.versionsManifest()` is the URL of `versions.json`, and `docs.urls.buildVersion()` says whether the build is the current docs or a snapshot, and which.
 
 ## Start-safe and build-only entries
 
@@ -354,10 +438,10 @@ A production start loads every module app code imports, so the kit splits its en
 
 | Import                                  | Purpose |
 | :-------------------------------------- | :------ |
-| `@ecopages/docs-kit/config`             | `defineDocs()`, its option types, `docsFrontmatterSchema`, `DocsFrontmatter` and the component rules such as `codeTabsToMarkdown`. Safe for Pages and the server. |
+| `@ecopages/docs-kit/config`             | `defineDocs()`, its option types, `docsFrontmatterSchema`, `DocsFrontmatter`, the component rules such as `codeTabsToMarkdown`, and `parseVersionsManifest()`. Safe for Pages and the server. |
 | `@ecopages/docs-kit/app`                | `withDocs()`. `eco.config.ts` only. |
 | `@ecopages/docs-kit/page`               | `docsPage()` and `docsErrorPage()`. Safe for Pages and the server. |
-| `@ecopages/docs-kit/layouts`            | `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, the components they render, such as `SiteFooter`, `CopyForLlm`, `DocsErrorView` and `docsColorSchemeBootScript()`. Safe for Pages and the server. |
+| `@ecopages/docs-kit/layouts`            | `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, the components they render, such as `SiteFooter`, `CopyForLlm`, `DocsErrorView`, `DocsVersionPicker`, `DocsVersionBanner` and `docsColorSchemeBootScript()`. Safe for Pages and the server. |
 | `@ecopages/docs-kit/highlight`          | `highlightToHtml()`, `highlightCode()`, `resolveLanguage()`, `tokenStyle()` and `inferCodeLang()`, for components that highlight code at render. Safe for Pages and the server. |
 | `@ecopages/docs-kit/components`         | `buildDocsNav()`, `buildDocsCrumbs()` and `breadcrumbListJsonLd()`, `findAdjacentNavItems()` for previous and next links, and `registerCodeCopy()` and `registerHeadingAnchors()`. |
 | `@ecopages/docs-kit/code-tabs`          | `CodeTabs`. Safe for Pages and the server. |

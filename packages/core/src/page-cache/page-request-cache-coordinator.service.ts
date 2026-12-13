@@ -8,8 +8,21 @@ import {
 import { contentHash } from '../utils/content-hash.ts';
 import type { RequestPipelineMetricsState } from '../diagnostics/request-pipeline-metrics.ts';
 import type { PageQuery } from '../types/contracts.ts';
+import { normalizePathname } from '../utils/path-pattern.ts';
 
 type CacheStatus = 'hit' | 'miss' | 'stale' | 'expired' | 'disabled';
+
+/** The search string of a request's parsed query, `?a=1&b=2`, or `''` when it has none. */
+export function formatPageQuery(query: PageQuery | undefined): string {
+	if (!query || Object.keys(query).length === 0) return '';
+	const searchParams = new URLSearchParams();
+	for (const [name, value] of Object.entries(query)) {
+		for (const entry of Array.isArray(value) ? value : [value]) {
+			searchParams.append(name, entry);
+		}
+	}
+	return `?${searchParams.toString()}`;
+}
 
 /**
  * Coordinates request-time page caching concerns around one render invocation.
@@ -38,24 +51,15 @@ export class PageRequestCacheCoordinator {
 	 *
 	 * Query parameters are part of the key so two requests that hit the same
 	 * pathname but differ by search params do not share the same rendered entry.
+	 * The pathname loses its trailing slash, so a Page has one key whichever
+	 * `build.pageFormat` spells its URL, and `invalidateByPaths()` finds it from
+	 * either spelling.
 	 *
 	 * @param input Pathname plus optional query record.
 	 * @returns Stable cache key for the request.
 	 */
 	buildCacheKey(input: { pathname: string; query?: PageQuery }): string {
-		let key = input.pathname;
-		if (input.query && Object.keys(input.query).length > 0) {
-			const searchParams = new URLSearchParams();
-			for (const [name, value] of Object.entries(input.query)) {
-				for (const entry of Array.isArray(value) ? value : [value]) {
-					searchParams.append(name, entry);
-				}
-			}
-			const queryString = searchParams.toString();
-			key += `?${queryString}`;
-		}
-
-		return key;
+		return `${normalizePathname(input.pathname)}${formatPageQuery(input.query)}`;
 	}
 
 	/**

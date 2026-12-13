@@ -60,14 +60,14 @@ test.describe('the first dev start fails and recovers on the same port', () => {
 		expect(await errorResponse.text()).toContain('state.server.ts');
 
 		const page = await browser.newPage();
-		await page.goto(`${origin}/dynamic`);
+		await page.goto(`${origin}/dynamic/`);
 		await expect(page.getByRole('heading', { name: 'The dev server failed to start' })).toBeVisible();
 
 		writeFileSync(stateFile, source);
 
 		await expect(page.locator('#state'), output()).toBeVisible({ timeout: 60_000 });
-		expect(page.url()).toBe(`${origin}/dynamic`);
-		const recovered = await fetch(`${origin}/dynamic`);
+		expect(page.url()).toBe(`${origin}/dynamic/`);
+		const recovered = await fetch(`${origin}/dynamic/`);
 		expect(recovered.status).toBe(200);
 		expect(recovered.headers.get(ERROR_PAGE_HEADER)).toBeNull();
 		await page.close();

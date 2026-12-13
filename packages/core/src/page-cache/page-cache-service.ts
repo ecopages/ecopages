@@ -11,6 +11,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { CacheEntry, CacheResult, CacheStore, CacheStrategy, RenderResult } from './cache.types.ts';
 import { MemoryCacheStore } from './memory-cache-store.ts';
 import { BuildInputDependencyIndex, type BuildInputBinding } from '../build/cache/build-input-dependency-index.ts';
+import { normalizePathname } from '../utils/path-pattern.ts';
 
 function htmlCacheBinding(cacheKey: string): BuildInputBinding {
 	return { consumer: 'html-cache', key: cacheKey };
@@ -19,6 +20,17 @@ function htmlCacheBinding(cacheKey: string): BuildInputBinding {
 function cacheKeyPath(key: string): string {
 	const separator = key.search(/[?#]/);
 	return separator === -1 ? key : key.slice(0, separator);
+}
+
+/**
+ * The pathname of a path to invalidate, as a cache key spells it: without query, fragment or trailing slash.
+ *
+ * @remarks
+ * Keys drop the trailing slash (`PageRequestCacheCoordinator.buildCacheKey()`), so `/blog` and `/blog/` invalidate
+ * the same Page whichever `build.pageFormat` the app has.
+ */
+function invalidationPath(value: string): string {
+	return normalizePathname(cacheKeyPath(value));
 }
 
 type PageCacheInvalidationScope =
@@ -392,8 +404,9 @@ export class PageCacheService {
 	 * Invalidate cache entries by paths.
 	 */
 	async invalidateByPaths(paths: string[]): Promise<number> {
-		return this.mutationGate.invalidate({ type: 'paths', values: paths }, async () =>
-			this.unregisterDeletedKeys(await this.store.invalidateByPaths(paths)),
+		const pathnames = paths.map(invalidationPath);
+		return this.mutationGate.invalidate({ type: 'paths', values: pathnames }, async () =>
+			this.unregisterDeletedKeys(await this.store.invalidateByPaths(pathnames)),
 		);
 	}
 

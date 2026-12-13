@@ -15,6 +15,13 @@ describe('PageRequestCacheCoordinator', () => {
 		);
 	});
 
+	it('keys a Page by its pathname without the trailing slash, whichever page format spells it', () => {
+		const service = new PageRequestCacheCoordinator(null, 'static', createRequestPipelineMetricsState());
+		expect(service.buildCacheKey({ pathname: '/blog/' })).toBe('/blog');
+		expect(service.buildCacheKey({ pathname: '/blog/', query: { page: '2' } })).toBe('/blog?page=2');
+		expect(service.buildCacheKey({ pathname: '/' })).toBe('/');
+	});
+
 	it('should bypass the cache service for dynamic pages', async () => {
 		const cacheService = {
 			getOrCreate: vi.fn(),

@@ -7,6 +7,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { Docs } from '../config/define-docs.ts';
 import { AGENT_SKILLS_ROOT, SEARCH_INDEX_PATH, underDocsRoot } from '../config/urls.ts';
+import { DOCS_VERSION_ENV, docsBuildVersion, isDocsVersionId, toDocsVersionId } from '../config/versions.ts';
 import { docsMdx, type DocsMdxPlugins } from '../mdx/docs-mdx.ts';
 
 /** The name `ecopagesJsxPlugin()` registers under. */
@@ -98,10 +99,73 @@ function assertNoOwnedPlugins(config: EcoPagesUserConfig): void {
 	}
 }
 
-function docsSitemap(docs: Docs, sitemap: EcoPagesUserConfig['sitemap']): EcoPagesUserConfig['sitemap'] {
+/** The site's `basePath` as core normalizes it: `''` at the origin root, else `/<segments>` with no trailing slash. */
+function siteBasePath(basePath = ''): string {
+	const segments = basePath.split('/').filter((segment) => segment !== '');
+	return segments.map((segment) => `/${segment}`).join('');
+}
+
+/**
+ * The snapshot id `ECOPAGES_DOCS_VERSION` names, or `undefined` for a build of the current docs, when it is unset or
+ * empty.
+ *
+ * @remarks
+ * A version id, such as `0.12` or `1`, is used as it is; `package` reads the version of the site's `package.json`, at
+ * the config's `rootDir`, or the working directory when the config sets none, since it runs before core resolves the
+ * root, and cuts it to its minor or its major by `features.versions.per`.
+ *
+ * @throws When the variable is set while the `versions` feature is off, or names no version.
+ */
+function snapshotVersion(docs: Docs, rootDir: string): string | undefined {
+	const value = process.env[DOCS_VERSION_ENV]?.trim();
+	if (!value) return undefined;
+	const { versions } = docs.features;
+	if (!versions) {
+		throw new Error(
+			`[@ecopages/docs-kit] ${DOCS_VERSION_ENV} is set, but features.versions is off. Turn it on in defineDocs() to build a docs snapshot.`,
+		);
+	}
+	if (value !== 'package') {
+		if (isDocsVersionId(value)) return value;
+		throw new Error(
+			`[@ecopages/docs-kit] ${DOCS_VERSION_ENV} must be a version id such as "0.12" or "1", or "package". Got ${JSON.stringify(value)}.`,
+		);
+	}
+	const packageFile = path.join(rootDir, 'package.json');
+	const { version } = JSON.parse(fileSystem.readFileSync(packageFile)) as { version?: unknown };
+	const id = typeof version === 'string' ? toDocsVersionId(version, versions.per) : undefined;
+	if (id) return id;
+	throw new Error(
+		`[@ecopages/docs-kit] ${DOCS_VERSION_ENV}=package, but ${packageFile} has no version such as "0.12.3".`,
+	);
+}
+
+/**
+ * The `basePath` of the build: the site's, or, for a snapshot, the site's followed by the snapshot's version id.
+ *
+ * @throws When the `versions` feature is on and the site's own `basePath` ends in a version id, which pages would
+ * read as a snapshot's ({@link docsBuildVersion}).
+ */
+function buildBasePath(docs: Docs, basePath: string | undefined, snapshot: string | undefined): string | undefined {
+	if (!docs.features.versions) return basePath;
+	const site = siteBasePath(basePath);
+	if (docsBuildVersion(site).kind === 'snapshot') {
+		throw new Error(
+			`[@ecopages/docs-kit] withDocs(): basePath ${JSON.stringify(basePath)} ends in a version, which the versions feature reserves for snapshots. Serve the site under another path.`,
+		);
+	}
+	return snapshot ? `${site}/${snapshot}` : basePath;
+}
+
+function docsSitemap(
+	docs: Docs,
+	sitemap: EcoPagesUserConfig['sitemap'],
+	snapshot: string | undefined,
+): EcoPagesUserConfig['sitemap'] {
 	return {
 		enabled: true,
 		...sitemap,
+		...(snapshot ? { enabled: false } : {}),
 		extraUrls: [...docs.sitemap.extraUrls, ...(sitemap?.extraUrls ?? [])],
 		exclude: [...new Set(['/404', '/500', ...(sitemap?.exclude ?? [])])],
 	};
@@ -110,7 +174,9 @@ function docsSitemap(docs: Docs, sitemap: EcoPagesUserConfig['sitemap']): EcoPag
 /**
  * The app config of a docs site: `config` with the Ecopages JSX Integration and its MDX preset, the content
  * processor with the docs collection, the docs sitemap URLs, `defaultMetadata` from `site`, and the content
- * directories watched in development.
+ * directories watched in development. With the `versions` feature on and `ECOPAGES_DOCS_VERSION` set, it is the config
+ * of that version's snapshot: `basePath` gains the version id, every page defaults to `noindex`, and no sitemap is
+ * written.
  *
  * ```ts
  * export default defineConfig(withDocs(docs, { processors: [lightningCssProcessorPlugin(...)] }));
@@ -121,7 +187,9 @@ function docsSitemap(docs: Docs, sitemap: EcoPagesUserConfig['sitemap']): EcoPag
  * processor come before the site's own. `config.defaultMetadata` and `config.sitemap` are merged over the kit's.
  *
  * @throws When `config` registers Ecopages JSX or the content processor itself, which `withDocs()` owns, or when
- * `options.collections` reuses the name of the docs collection. The build and
+ * `options.collections` reuses the name of the docs collection, or, for the `versions` feature, when
+ * `ECOPAGES_DOCS_VERSION` names no version, is set while the feature is off, or the site's `basePath` ends in a version
+ * id. The build and
  * the dev server's start fail, naming the file, when the route file of a feature that is on is missing.
  */
 export function withDocs(
@@ -133,14 +201,18 @@ export function withDocs(
 	const srcDir = config.srcDir ?? 'src';
 	const collections = mergeCollections(docs, options.collections);
 	const { site } = docs;
+	const snapshot = snapshotVersion(docs, path.resolve(config.rootDir ?? path.cwd()));
+	const basePath = buildBasePath(docs, config.basePath, snapshot);
 	return {
 		...config,
-		sitemap: docsSitemap(docs, config.sitemap),
+		...(basePath === undefined ? {} : { basePath }),
+		sitemap: docsSitemap(docs, config.sitemap, snapshot),
 		defaultMetadata: {
 			title: site.title,
 			description: site.description,
 			...(site.image ? { image: site.image } : {}),
 			...config.defaultMetadata,
+			...(snapshot ? { robots: { ...config.defaultMetadata?.robots, index: false } } : {}),
 		},
 		additionalWatchPaths: [
 			...new Set([

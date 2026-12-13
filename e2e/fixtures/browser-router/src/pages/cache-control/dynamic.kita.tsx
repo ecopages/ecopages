@@ -20,7 +20,7 @@ export default eco.page({
 				<p>
 					Render <span data-testid="render-count">{renders}</span>
 				</p>
-				<a href="/cache-control/static" data-testid="link-static" data-eco-no-prefetch>
+				<a href="/cache-control/static/" data-testid="link-static" data-eco-no-prefetch>
 					Static page
 				</a>
 			</div>

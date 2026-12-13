@@ -513,10 +513,10 @@ describe('ServerRequestPipeline endpoint files', () => {
 	}
 
 	test.each([
-		{ name: 'a Dynamic Page', url: '/dynamic', status: 200, text: '<p>Dynamic Page</p>' },
-		{ name: 'an app.static() Page', url: '/explicit', status: 200, text: '<p>Explicit Route</p>' },
+		{ name: 'a Dynamic Page', url: '/dynamic/', status: 200, text: '<p>Dynamic Page</p>' },
+		{ name: 'an app.static() Page', url: '/explicit/', status: 200, text: '<p>Explicit Route</p>' },
 		{ name: 'a custom error Page', url: '/missing', status: 404, text: '<p>Custom not found</p>' },
-		{ name: 'a default error Page', url: '/broken', status: 500, text: 'Something went wrong' },
+		{ name: 'a default error Page', url: '/broken/', status: 500, text: 'Something went wrong' },
 	])('uses the restored browser build for $name', async ({ url, status, text }) => {
 		vi.stubEnv('NODE_ENV', 'production');
 		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
@@ -1188,7 +1188,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			{ staticRoutes: [{ path: '/about', loader: async () => ({ default: staticPage }) }] },
 		);
 
-		const response = await app.fetch('/about');
+		const response = await app.fetch('/about/');
 
 		assert.equal(response.status, 200);
 		assert.ok((await response.text()).includes('<p>static about</p>'));
@@ -1204,6 +1204,22 @@ describe('ServerRequestPipeline endpoint files', () => {
 		await app.pipeline.renderDevPrewarmPath('/health', 'http://localhost', { errorHandler });
 
 		assert.equal((errorHandler.mock.calls[0]?.[0] as Error | undefined)?.message, 'prewarm failure');
+	});
+
+	test('prewarms the Page path when the declared path is spelled in the other page format', async () => {
+		const render = vi.fn(() => '<p>about</p>');
+		const aboutPage = eco.page({ integration: 'string', render });
+		const app = await createEndpointApp(
+			{},
+			{ staticRoutes: [{ path: '/about', loader: async () => ({ default: aboutPage }) }] },
+		);
+		const redirect = await app.fetch('/about');
+		assert.equal(redirect.status, 308);
+		assert.equal(render.mock.calls.length, 0);
+
+		await app.pipeline.renderDevPrewarmPath('/about', 'http://localhost', {});
+
+		assert.equal(render.mock.calls.length, 1);
 	});
 });
 

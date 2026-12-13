@@ -26,10 +26,10 @@ describe('product listing', () => {
 		expect(body.items.length).toBeLessThanOrEqual(6);
 		for (const item of body.items) {
 			expect(item.title.toLowerCase()).toContain('chair');
-			expect(item.url).toMatch(/^\/products\/[a-z0-9-]+$/u);
+			expect(item.url).toMatch(/^\/products\/[a-z0-9-]+\/$/u);
 			expect(item.thumbnail).toMatch(/^\/images\/products\/[a-z0-9-]+$/u);
 		}
-		expect(body.url).toBe('/search?q=chair');
+		expect(body.url).toBe('/search/?q=chair');
 	});
 
 	test('a one-letter query lists nothing, and answers may be cached briefly', async () => {
@@ -48,7 +48,7 @@ describe('product listing', () => {
 		expect(filtered.items.length).toBeGreaterThan(0);
 		expect(filtered.items.length).toBeLessThan(all.items.length);
 		expect(filtered.items.every((item) => item.material === material)).toBe(true);
-		expect(filtered.url).toBe(`/search?in=lounge-chairs&material=${material}&sort=price-asc`);
+		expect(filtered.url).toBe(`/search/?in=lounge-chairs&material=${material}&sort=price-asc`);
 	});
 
 	test('the search page lists matches for the term and nothing without a term or scope', async () => {

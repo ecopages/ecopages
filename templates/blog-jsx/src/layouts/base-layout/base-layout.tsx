@@ -1,4 +1,4 @@
-import { eco, type LayoutProps } from '@ecopages/core';
+import { eco, type LayoutProps, toPagePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -24,7 +24,7 @@ export const BaseLayout = eco.layout<JsxRenderable, BaseLayoutProps>({
 								EcoBlog
 							</a>
 							<div class="header-actions">
-								<RuiButton href="/about" variant="ghost" size="md">
+								<RuiButton href={toPagePath('/about')} variant="ghost" size="md">
 									About
 								</RuiButton>
 								<RuiButton href="/rss.xml" variant="ghost" size="md">

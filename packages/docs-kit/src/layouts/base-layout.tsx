@@ -1,6 +1,7 @@
 import type { JsxRenderable } from '@ecopages/jsx';
 import type { Docs } from '@ecopages/docs-kit/config';
 import { DocsBody } from './docs-body.tsx';
+import { DocsVersionBanner } from './versions.tsx';
 import { SiteFooter } from './site-footer.tsx';
 import { SiteHeader } from './site-header.tsx';
 
@@ -44,7 +45,7 @@ export function BaseLayout({
 	children,
 }: BaseLayoutProps): JsxRenderable {
 	return (
-		<DocsBody banner={banner}>
+		<DocsBody notice={<DocsVersionBanner docs={docs} />} banner={banner}>
 			{header ?? <SiteHeader docs={docs} logo={logo} afterBrand={afterBrand} search={search} />}
 			<main class={className ? `docs-base-layout__main ${className}` : 'docs-base-layout__main'}>{children}</main>
 			<SiteFooter docs={docs} />

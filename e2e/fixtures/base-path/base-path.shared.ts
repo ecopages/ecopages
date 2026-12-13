@@ -2,7 +2,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { expect } from '../../app-fixture';
 
 /**
- * Opens `/sub/`, then `/sub/about` by its link, then the HTML Page `/sub/plain`, and asserts that every request the pages made was answered and stayed
+ * Opens `/sub/`, then `/sub/about/` by its link, then the HTML Page `/sub/plain/`, and asserts that every request the pages made was answered and stayed
  * under the prefix, and that the layout stylesheet, script and public image loaded.
  */
 export async function expectSiteServedUnderBasePath(page: Page): Promise<void> {
@@ -32,10 +32,10 @@ export async function expectSiteServedUnderBasePath(page: Page): Promise<void> {
 	await expect.poll(() => page.getByTestId('logo').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(2);
 
 	await page.getByTestId('link-about').click();
-	await expect(page).toHaveURL(/\/sub\/about$/u);
+	await expect(page).toHaveURL(/\/sub\/about\/$/u);
 	await expect(page.getByTestId('about-page')).toBeVisible();
 
-	await page.goto('/sub/plain');
+	await page.goto('/sub/plain/');
 	await expect(page.locator('body')).toHaveAttribute('data-plain-script', 'ran');
 
 	expect(failures).toEqual([]);
@@ -44,11 +44,22 @@ export async function expectSiteServedUnderBasePath(page: Page): Promise<void> {
 	expect(headerRuleHits.every((pathname) => pathname.startsWith('/sub/assets/'))).toBe(true);
 }
 
-/** Asserts the mount answers around the prefix and an API handler sees the public URL. */
+/**
+ * Asserts the mount answers around the prefix, that a Page spelled without its trailing slash is redirected to its
+ * `'directory'` page path, and that an API handler sees the public URL.
+ */
 export async function expectMountAnswers(request: APIRequestContext): Promise<void> {
 	const bare = await request.get('/sub?x=1', { maxRedirects: 0 });
 	expect(bare.status()).toBe(308);
 	expect(bare.headers().location).toBe('/sub/?x=1');
+
+	for (const [from, to] of [
+		['/sub/about?x=1', '/sub/about/?x=1'],
+		['/sub/plain', '/sub/plain/'],
+	]) {
+		const redirect = await request.get(from!, { maxRedirects: 0 });
+		expect([redirect.status(), redirect.headers().location], from).toEqual([308, to]);
+	}
 
 	const outside = await request.get('/about');
 	expect(outside.status()).toBe(404);

@@ -6,6 +6,7 @@ import { CartLink } from '@/components/cart-link/cart-link';
 import { SearchBox } from '@/components/search-box/search-box';
 import { StoreAgentTools } from '@/components/store-agent-tools/store-agent-tools';
 import { STORE_NAME } from '@/lib/store';
+import { orderUrl } from '@/lib/storefront/urls';
 import '@/styles/catalog.css';
 import './base-layout.css';
 
@@ -45,7 +46,7 @@ export const BaseLayout = eco.layout<JsxRenderable, BaseLayoutProps>({
 				<div class="site-footer__inner">
 					<nav aria-label="Store" class="site-footer__links">
 						<a href="/">Home</a>
-						<a href="/order">Your order</a>
+						<a href={orderUrl()}>Your order</a>
 					</nav>
 					<p>
 						Built with <a href="https://ecopages.app">Ecopages</a>. Products, prices and images are

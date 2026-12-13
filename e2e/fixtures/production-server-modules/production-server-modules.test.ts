@@ -39,19 +39,19 @@ const fixtureDir = import.meta.dirname;
 
 const PAGE_ROUTES = [
 	{ path: '/', marker: 'kita-static', layout: 'kita' },
-	{ path: '/kita-dynamic/alpha', marker: 'kita-dynamic', layout: 'kita' },
-	{ path: '/react', marker: 'react-static', layout: 'react' },
-	{ path: '/react-dynamic/alpha', marker: 'react-dynamic', layout: 'react' },
-	{ path: '/jsx', marker: 'jsx-static', layout: 'jsx' },
-	{ path: '/lit', marker: 'lit-static', layout: 'lit' },
-	{ path: '/lit-dynamic/alpha', marker: 'lit-dynamic', layout: 'lit' },
-	{ path: '/jsx-dynamic/alpha', marker: 'jsx-dynamic', layout: 'jsx' },
-	{ path: '/mdx', marker: 'mdx-static', layout: 'kita' },
-	{ path: '/about', marker: 'html-static' },
-	{ path: '/kita-view', marker: 'kita-view', layout: 'kita' },
-	{ path: '/react-view', marker: 'react-view', layout: 'react' },
-	{ path: '/lit-view', marker: 'lit-view', layout: 'lit' },
-	{ path: '/jsx-view', marker: 'jsx-view', layout: 'jsx' },
+	{ path: '/kita-dynamic/alpha/', marker: 'kita-dynamic', layout: 'kita' },
+	{ path: '/react/', marker: 'react-static', layout: 'react' },
+	{ path: '/react-dynamic/alpha/', marker: 'react-dynamic', layout: 'react' },
+	{ path: '/jsx/', marker: 'jsx-static', layout: 'jsx' },
+	{ path: '/lit/', marker: 'lit-static', layout: 'lit' },
+	{ path: '/lit-dynamic/alpha/', marker: 'lit-dynamic', layout: 'lit' },
+	{ path: '/jsx-dynamic/alpha/', marker: 'jsx-dynamic', layout: 'jsx' },
+	{ path: '/mdx/', marker: 'mdx-static', layout: 'kita' },
+	{ path: '/about/', marker: 'html-static' },
+	{ path: '/kita-view/', marker: 'kita-view', layout: 'kita' },
+	{ path: '/react-view/', marker: 'react-view', layout: 'react' },
+	{ path: '/lit-view/', marker: 'lit-view', layout: 'lit' },
+	{ path: '/jsx-view/', marker: 'jsx-view', layout: 'jsx' },
 ] as const;
 
 const EXPECTED_SERVER_MODULE_KEYS = [
@@ -177,14 +177,14 @@ async function expectEveryRouteServes(
 		}
 	}
 
-	expect(await (await request(`${origin}/lit`)).text()).toContain('<span>hello-ssr</span>');
-	const jsxBody = await (await request(`${origin}/jsx`)).text();
+	expect(await (await request(`${origin}/lit/`)).text()).toContain('<span>hello-ssr</span>');
+	const jsxBody = await (await request(`${origin}/jsx/`)).text();
 	expect(jsxBody).toContain('<radiant-production-probe data-radiant-ssr>');
 	expect(jsxBody).toContain('data-radiant-production-probe="true"');
 	expect(jsxBody).toContain('radiant-production-probe</span>');
 	expect(jsxBody).toContain('<package-probe data-radiant-ssr>');
 	expect(jsxBody).toContain('data-package-probe="true"');
-	const dynamicBody = await (await request(`${origin}/jsx-dynamic/alpha`)).text();
+	const dynamicBody = await (await request(`${origin}/jsx-dynamic/alpha/`)).text();
 	expect(dynamicBody).toContain('<package-probe data-radiant-ssr>');
 	expect(dynamicBody).toContain('data-package-probe="true"');
 	expect(dynamicBody).toContain('<dynamic-probe data-radiant-ssr>');
@@ -560,7 +560,7 @@ export default eco.page({
 				requireAppRuntime(appConfig).moduleLoader.importModule(path.join(appDir, sourceKey)),
 			).rejects.toThrow(`No compiled server module for ${sourceKey}. Run \`ecopages build\`.`);
 
-			const response = await app.fetch(new Request(`${ORIGIN}/kita-dynamic/alpha`));
+			const response = await app.fetch(new Request(`${ORIGIN}/kita-dynamic/alpha/`));
 			expect(response.status).toBe(500);
 
 			await app.stop();

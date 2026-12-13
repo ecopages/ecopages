@@ -819,7 +819,7 @@ describe('RouteRegistry', () => {
 				params: {},
 			},
 			{
-				requestUrl: 'http://localhost:3000/blog/hello-world',
+				requestUrl: 'http://localhost:3000/blog/hello-world/',
 				pathname: '/blog/hello-world',
 				templateRoute: {
 					pathname: '/blog/[slug]',
@@ -850,9 +850,43 @@ describe('RouteRegistry', () => {
 
 		expect(routes.map(({ pathname, requestUrl }) => [pathname, requestUrl])).toEqual([
 			['/', 'http://localhost:3000/sub/'],
-			['/about', 'http://localhost:3000/sub/about'],
+			['/about', 'http://localhost:3000/sub/about/'],
 		]);
 	});
+
+	test.each([
+		{ pageFormat: 'directory', about: '/about/' },
+		{ pageFormat: 'file', about: '/about' },
+	] as const)(
+		'spells a Page path in the $pageFormat page format, and leaves a literal extension and other roles alone',
+		async ({ pageFormat, about }) => {
+			const sitePagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-page-path-'));
+			onTestFinished(() => fs.rm(sitePagesDir, { recursive: true, force: true }));
+			await fs.mkdir(path.join(sitePagesDir, 'reports'), { recursive: true });
+			await fs.mkdir(path.join(sitePagesDir, 'api'), { recursive: true });
+			await fs.writeFile(path.join(sitePagesDir, 'index.tsx'), '');
+			await fs.writeFile(path.join(sitePagesDir, 'about.tsx'), '');
+			await fs.writeFile(path.join(sitePagesDir, 'reports', '[slug].xml.tsx'), '');
+			await fs.writeFile(path.join(sitePagesDir, 'api', 'users.api.ts'), '');
+			const registry = createRegistry({
+				pagesDir: sitePagesDir,
+				templatesExt: ['.tsx'],
+				appConfig: { ...appConfig, build: { ...appConfig.build, pageFormat } } as EcoPagesAppConfig,
+				buildMode: true,
+			});
+			await registry.init();
+			const pagePathOf = (url: string) => {
+				const match = matchUrl(registry, `http://localhost${url}`);
+				return match ? registry.pagePathOf(match.templateRoute, match.requestedPathname) : null;
+			};
+
+			expect(pagePathOf('/')).toBe('/');
+			expect(pagePathOf('/about')).toBe(about);
+			expect(pagePathOf('/about/')).toBe(about);
+			expect(pagePathOf('/reports/q1.xml')).toBeUndefined();
+			expect(pagePathOf('/api/users')).toBeUndefined();
+		},
+	);
 
 	describe('file roles', () => {
 		let pagesDir: string;

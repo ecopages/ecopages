@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 
 export default eco.page({
@@ -13,7 +13,7 @@ export default eco.page({
 
 	render: () => (
 		<div class="max-w-4xl mx-auto py-12">
-			<a href="/video" class="inline-flex items-center text-blue-600 hover:underline mb-8">
+			<a href={toPagePath('/video')} class="inline-flex items-center text-blue-600 hover:underline mb-8">
 				&larr; Back to Gallery
 			</a>
 

@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { BaseLayout } from '../../../layouts/base-layout.kita';
 import { getAuthor, getAllAuthorIds, getPostsByAuthor } from '../../../mocks/data';
 import { BackLink } from '@/components/back-link.kita';
@@ -73,7 +73,7 @@ export default eco.page<AuthorProps>({
 					{posts.map((post) => (
 						<li>
 							<a
-								href={`/blog/${post.slug}`}
+								href={toPagePath(`/blog/${post.slug}`)}
 								class="block p-4 rounded-xl border border-white/10 bg-zinc-900/30 hover:border-purple-500/50 hover:bg-zinc-900/50 transition-colors"
 							>
 								<span class="text-white font-medium" safe>

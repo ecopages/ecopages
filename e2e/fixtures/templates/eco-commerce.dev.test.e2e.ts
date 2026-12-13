@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
-const SUBCATEGORY = '/collections/living/seating/lounge-chairs';
+const SUBCATEGORY = '/collections/living/seating/lounge-chairs/';
+const SUBCATEGORY_PAGE_2 = new RegExp(`${SUBCATEGORY}page/2/$`);
 
 /** Opens the first product of the listing as a full page load, and returns its title. */
 async function openFirstProduct(page: Page): Promise<string> {
@@ -100,7 +101,7 @@ test.describe('eco-commerce template', () => {
 		await page.goto(SUBCATEGORY);
 		await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Go to page 2' }).click();
 
-		await expect(page).toHaveURL(`${SUBCATEGORY}/page/2`);
+		await expect(page).toHaveURL(SUBCATEGORY_PAGE_2);
 		await expect(page.locator('.page-header').getByText('page 2 of 2')).toBeVisible();
 		await expect(page.getByRole('navigation', { name: 'Pages' }).locator('[aria-current="page"]')).toHaveText('2');
 	});
@@ -155,7 +156,7 @@ test.describe('eco-commerce template', () => {
 
 		await search.press('Escape');
 		await search.press('Enter');
-		await expect(page).toHaveURL(/\/search\?q=chair$/);
+		await expect(page).toHaveURL(/\/search\/?\?q=chair$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Results for “chair”' })).toBeVisible();
 	});
 
@@ -170,7 +171,7 @@ test.describe('eco-commerce template', () => {
 		await markDocument();
 		await page.locator('search-box input[name="q"]').fill('chair');
 		await page.locator('search-box input[name="q"]').press('Enter');
-		await expect(page).toHaveURL(/\/search\?q=chair$/);
+		await expect(page).toHaveURL(/\/search\/?\?q=chair$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Results for \u201cchair\u201d' })).toBeVisible();
 		expect(await marker()).toBe(true);
 
@@ -179,7 +180,7 @@ test.describe('eco-commerce template', () => {
 		await page.waitForFunction(() => customElements.get('product-filters'));
 		await expect(page.getByRole('button', { name: 'Apply' })).toBeHidden();
 		await page.getByLabel('Sort by').selectOption('price-asc');
-		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&min=&max=&sort=price-asc$/);
+		await expect(page).toHaveURL(/\/search\/?\?in=lounge-chairs&min=&max=&sort=price-asc$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Lounge chairs' })).toBeVisible();
 		expect(await marker()).toBe(true);
 	});
@@ -196,7 +197,7 @@ test.describe('eco-commerce template', () => {
 		await material.check({ force: true });
 
 		await expect(page).toHaveURL(
-			new RegExp(`/search\\?in=lounge-chairs&min=&max=&material=${value}&sort=featured$`),
+			new RegExp(`/search/\\?in=lounge-chairs&min=&max=&material=${value}&sort=featured$`),
 		);
 		await expect(menu).toHaveAttribute('open', '');
 		await expect(page.locator('product-filters [role="status"]')).toHaveText(/^\d+ products?$/);
@@ -325,7 +326,7 @@ test.describe('eco-commerce template', () => {
 		await expect(page).toHaveURL(/\/$/);
 
 		await drawer.getByRole('link', { name: 'Review order' }).click();
-		await expect(page).toHaveURL(/\/order$/);
+		await expect(page).toHaveURL(/\/order\/?$/);
 	});
 
 	test('two quantity changes in the drawer reach the store in order, and the drawer shows the last', async ({
@@ -448,7 +449,7 @@ test.describe('eco-commerce template without JavaScript', () => {
 
 		await page.getByRole('button', { name: 'Add to cart' }).click();
 
-		await expect(page).toHaveURL(/\/order$/);
+		await expect(page).toHaveURL(/\/order\/?$/);
 		await expect(page.getByRole('link', { name: title })).toBeVisible();
 		await expect(page.getByText(`${finish} ·`)).toBeVisible();
 		await expect(page.getByLabel(`Quantity of ${title}`)).toHaveValue('1');
@@ -463,7 +464,7 @@ test.describe('eco-commerce template without JavaScript', () => {
 
 		await page.getByRole('button', { name: 'Add to cart' }).click();
 
-		await expect(page).toHaveURL(/\/order$/);
+		await expect(page).toHaveURL(/\/order\/?$/);
 		await expect(page.getByText(`${finish} ·`)).toBeVisible();
 	});
 
@@ -473,7 +474,7 @@ test.describe('eco-commerce template without JavaScript', () => {
 		await expect(pages.locator('[aria-current="page"]')).toHaveText('1');
 		await pages.getByRole('link', { name: 'Go to page 2' }).click();
 
-		await expect(page).toHaveURL(`${SUBCATEGORY}/page/2`);
+		await expect(page).toHaveURL(SUBCATEGORY_PAGE_2);
 		await expect(pages.locator('[aria-current="page"]')).toHaveText('2');
 		await expect(pages.getByRole('link', { name: 'Go to previous page' })).toHaveAttribute('href', SUBCATEGORY);
 	});
@@ -482,13 +483,13 @@ test.describe('eco-commerce template without JavaScript', () => {
 		await page.goto('/');
 		await page.locator('search-box input[name="q"]').fill('chair');
 		await page.locator('search-box input[name="q"]').press('Enter');
-		await expect(page).toHaveURL(/\/search\?q=chair$/);
+		await expect(page).toHaveURL(/\/search\/?\?q=chair$/);
 
 		await page.goto(SUBCATEGORY);
 		await page.getByLabel('Sort by').selectOption('price-asc');
 		await page.getByRole('button', { name: 'Apply' }).click();
 
-		await expect(page).toHaveURL(/\/search\?in=lounge-chairs&min=&max=&sort=price-asc$/);
+		await expect(page).toHaveURL(/\/search\/?\?in=lounge-chairs&min=&max=&sort=price-asc$/);
 		const prices = await page
 			.locator('.product-card__price')
 			.evaluateAll((elements) =>

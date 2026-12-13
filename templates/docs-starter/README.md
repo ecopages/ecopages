@@ -91,7 +91,7 @@ pnpm build
 pnpm test
 ```
 
-Open `/` for the homepage and `/docs/getting-started/introduction` for the first docs page.
+Open `/` for the homepage and `/docs/getting-started/introduction/` for the first docs page.
 
 ## Full docs app
 

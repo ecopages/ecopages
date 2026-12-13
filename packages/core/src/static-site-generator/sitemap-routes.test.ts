@@ -43,14 +43,29 @@ describe('resolveSitemapLocations', () => {
 		).toEqual(['https://example.com/sub/', 'https://example.com/sub/feed.xml', 'https://cdn.example.com/a.xml']);
 	});
 
-	test('deduplicates overlapping eligible paths and extraUrls', () => {
+	test('lists each Page as spelled, matches exclude without the slash, and strips the slash of extraUrls', () => {
+		expect(
+			resolveSitemapLocations({
+				baseUrl: 'https://example.com',
+				basePath: '',
+				eligiblePathnames: ['/', '/docs/intro/', '/admin/'],
+				sitemap: { enabled: true, exclude: ['/admin'], extraUrls: ['/llms.txt/'] },
+			}),
+		).toEqual(['https://example.com/', 'https://example.com/docs/intro/', 'https://example.com/llms.txt']);
+	});
+
+	test('deduplicates an extraUrl that a Page with a literal extension already lists', () => {
 		const locations = resolveSitemapLocations({
 			baseUrl: 'https://example.com',
 			basePath: '',
-			eligiblePathnames: ['/feed'],
-			sitemap: { enabled: true, extraUrls: ['/feed', '/rss.xml'] },
+			eligiblePathnames: ['/', '/feed.xml'],
+			sitemap: { enabled: true, extraUrls: ['/feed.xml', '/rss.xml'] },
 		});
 
-		expect(locations).toEqual(['https://example.com/feed', 'https://example.com/rss.xml']);
+		expect(locations).toEqual([
+			'https://example.com/',
+			'https://example.com/feed.xml',
+			'https://example.com/rss.xml',
+		]);
 	});
 });

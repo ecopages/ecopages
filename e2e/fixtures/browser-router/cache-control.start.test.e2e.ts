@@ -18,8 +18,8 @@ function trackRouterFetches(page: Page, pathname: string): () => number {
  */
 test.describe('Browser Router Cache-Control', () => {
 	test('renders a dynamic page again on each navigation to it', async ({ page }) => {
-		const dynamicFetches = trackRouterFetches(page, '/cache-control/dynamic');
-		await gotoAndWait(page, '/cache-control/static');
+		const dynamicFetches = trackRouterFetches(page, '/cache-control/dynamic/');
+		await gotoAndWait(page, '/cache-control/static/');
 
 		await page.locator('[data-testid="link-dynamic"]').click();
 		await expect(page.locator('[data-testid="dynamic-page"]')).toBeVisible();
@@ -35,8 +35,8 @@ test.describe('Browser Router Cache-Control', () => {
 	});
 
 	test('renders a dynamic page again when the visitor goes back to it', async ({ page }) => {
-		const dynamicFetches = trackRouterFetches(page, '/cache-control/dynamic');
-		await gotoAndWait(page, '/cache-control/static');
+		const dynamicFetches = trackRouterFetches(page, '/cache-control/dynamic/');
+		await gotoAndWait(page, '/cache-control/static/');
 		await page.locator('[data-testid="link-dynamic"]').click();
 		await expect(page.locator('[data-testid="dynamic-page"]')).toBeVisible();
 		const firstVisit = await page.locator('[data-testid="render-count"]').textContent();
@@ -51,11 +51,11 @@ test.describe('Browser Router Cache-Control', () => {
 	});
 
 	test('renders a dynamic page again for the click that follows a hover prefetch of it', async ({ page }) => {
-		const dynamicFetches = trackRouterFetches(page, '/cache-control/dynamic');
-		await gotoAndWait(page, '/cache-control/static');
+		const dynamicFetches = trackRouterFetches(page, '/cache-control/dynamic/');
+		await gotoAndWait(page, '/cache-control/static/');
 		const isDynamicFetch = (response: Response) =>
 			response.request().resourceType() === 'fetch' &&
-			new URL(response.url()).pathname === '/cache-control/dynamic';
+			new URL(response.url()).pathname === '/cache-control/dynamic/';
 
 		const prefetched = page.waitForResponse(isDynamicFetch);
 		await page.locator('[data-testid="link-dynamic-hover"]').hover();
@@ -70,8 +70,8 @@ test.describe('Browser Router Cache-Control', () => {
 	});
 
 	test('fetches a static page once however often the visitor returns to it', async ({ page }) => {
-		const staticFetches = trackRouterFetches(page, '/cache-control/static');
-		await gotoAndWait(page, '/cache-control/dynamic');
+		const staticFetches = trackRouterFetches(page, '/cache-control/static/');
+		await gotoAndWait(page, '/cache-control/dynamic/');
 
 		async function visitStaticAndBack(): Promise<void> {
 			await page.locator('[data-testid="link-static"]').click();
@@ -106,12 +106,12 @@ test.describe('Browser Router GET forms', () => {
 		await page.getByLabel('Term', { exact: true }).fill('chair & table');
 		await page.getByRole('button', { name: 'Search', exact: true }).click();
 
-		await expect(page).toHaveURL(/\/forms\/search\?q=chair\+%26\+table$/);
+		await expect(page).toHaveURL(/\/forms\/search\/?\?q=chair\+%26\+table$/);
 		await expect(page.locator('[data-testid="term"]')).toHaveText('chair & table');
 		expect(await isMarked(page)).toBe(true);
 
 		await page.goBack();
-		await expect(page).toHaveURL(/\/forms\/search$/);
+		await expect(page).toHaveURL(/\/forms\/search\/?$/);
 		await expect(page.locator('[data-testid="term"]')).toHaveText('');
 		expect(await isMarked(page)).toBe(true);
 	});

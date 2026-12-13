@@ -121,6 +121,7 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 				requestPipelineMetrics: requireAppRuntime(app).requestPipelineMetrics,
 				stylesheets: getStylesheetKinds(app),
 				basePath: app.basePath,
+				pageFormat: app.build.pageFormat,
 			}),
 		];
 	}

@@ -39,12 +39,7 @@ export async function serveDistFile(
 	options: ServeDistFileOptions,
 ): Promise<Response> {
 	const method = request.method.toUpperCase();
-	if (method !== 'GET' && method !== 'HEAD') {
-		return new Response(method === 'HEAD' ? null : 'Method Not Allowed', {
-			status: 405,
-			headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain' },
-		});
-	}
+	if (method !== 'GET' && method !== 'HEAD') return createMethodNotAllowedResponse();
 
 	const distDir = path.resolve(options.distDir);
 	const target = resolveRequestTarget(sitePathname, distDir);
@@ -59,6 +54,11 @@ export async function serveDistFile(
 	}
 	const candidate =
 		requestedPath === undefined ? undefined : findDistFile({ pathname, requestedPath }, options, distDir);
+	const redirect =
+		candidate && requestedPath
+			? redirectToExportedPage(request, sitePathname, requestedPath, candidate)
+			: undefined;
+	if (redirect) return redirect;
 	const response = candidate
 		? await createDistFileResponse(
 				candidate,
@@ -73,6 +73,13 @@ export async function serveDistFile(
 	}
 
 	return method === 'HEAD' ? responseWithoutBody(response) : response;
+}
+
+function createMethodNotAllowedResponse(): Response {
+	return new Response('Method Not Allowed', {
+		status: 405,
+		headers: { Allow: 'GET, HEAD', 'Content-Type': 'text/plain' },
+	});
 }
 
 /** A request's decoded pathname, and the file under the served directory it names, if any, absolute and relative. */
@@ -105,6 +112,48 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
 }
 
 /**
+ * Redirects a request for an exported Page to the spelling its file answers, as a static host does: `/x` to `/x/`
+ * when it found `x/index.html`, and `/x/` to `/x` when it found `x.html`.
+ *
+ * @remarks
+ * The file a Page writes follows `build.pageFormat`, so the redirect leads to the URL that format gives the Page, and
+ * a site root has no other spelling. A 308 keeps the method, and the query is kept. A file the request names as it
+ * is, such as `/llms.txt`, is never redirected. Repeated slashes are collapsed, so `//docs` leads to `/docs/`, never
+ * to the host `docs`.
+ */
+function redirectToExportedPage(
+	request: Request,
+	sitePathname: string,
+	requestedPath: string,
+	candidate: string,
+): Response | undefined {
+	if (candidate === requestedPath || sitePathname === '/') return undefined;
+	const trailingSlash = sitePathname.endsWith('/');
+	const directoryIndex = path.basename(candidate) === 'index.html' && candidate !== `${requestedPath}.html`;
+	if (directoryIndex === trailingSlash) return undefined;
+	const { pathname: requestPathname, search } = new URL(request.url);
+	const pathname = requestPathname.replace(/\/{2,}/gu, '/');
+	const location = directoryIndex ? `${pathname}/` : pathname.replace(/\/+$/u, '');
+	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
+}
+
+/**
+ * The exported file a request names: the file itself, then `<path>.html`, then `<path>/index.html`, or, for a path
+ * with a trailing slash, its directory index first.
+ *
+ * @remarks
+ * A static host answers `/index/` with `index/index.html`, never with the site root's `index.html` beside it, so a
+ * Page whose path is `/index` keeps its own page under `'directory'`.
+ */
+function resolveExportedPage(pathname: string, requestedPath: string): string | undefined {
+	const directoryIndex = path.join(requestedPath, 'index.html');
+	if (pathname.endsWith('/') && fileSystem.exists(directoryIndex) && !fileSystem.isDirectory(directoryIndex)) {
+		return directoryIndex;
+	}
+	return ServerUtils.resolveStaticFilePath(requestedPath);
+}
+
+/**
  * Resolves a requested file only when its real path remains inside the served directory.
  *
  * @remarks
@@ -120,7 +169,7 @@ function findDistFile(
 	}
 
 	const candidate = options.resolveExportedPages
-		? ServerUtils.resolveStaticFilePath(requestedPath)
+		? resolveExportedPage(pathname, requestedPath)
 		: fileSystem.exists(requestedPath) && !fileSystem.isDirectory(requestedPath)
 			? requestedPath
 			: undefined;

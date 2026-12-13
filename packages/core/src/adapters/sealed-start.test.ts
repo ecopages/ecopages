@@ -13,20 +13,20 @@ const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
 /** The Pages the fixture renders, by request path, with the file the build exported each one to. */
 const pages = {
 	'/': 'index.html',
-	'/alpha': 'alpha.html',
-	'/beta': 'beta.html',
-	'/linked': 'linked.html',
-	'/lit': 'lit.html',
-	'/plain': 'plain.html',
-	'/card': 'card.html',
-	'/guide/intro': 'guide/intro.html',
-	'/chain': 'chain.html',
-	'/package-declared': 'package-declared.html',
-	'/package-imported': 'package-imported.html',
+	'/alpha/': 'alpha/index.html',
+	'/beta/': 'beta/index.html',
+	'/linked/': 'linked/index.html',
+	'/lit/': 'lit/index.html',
+	'/plain/': 'plain/index.html',
+	'/card/': 'card/index.html',
+	'/guide/intro/': 'guide/intro/index.html',
+	'/chain/': 'chain/index.html',
+	'/package-declared/': 'package-declared/index.html',
+	'/package-imported/': 'package-imported/index.html',
 };
 
 /** The Dynamic Pages of the fixture, which the build does not export, so start renders what no file holds. */
-const dynamicPages = ['/dynamic', '/dynamic-reordered'];
+const dynamicPages = ['/dynamic/', '/dynamic-reordered/'];
 
 /**
  * The fixture app, its source folder written as `src/` and placed at the layout's `srcDir` ({@link inSourceFolder}),
@@ -511,12 +511,12 @@ describe.each<Layout>([
 		const links = (file: string) =>
 			stylesheetLinks(fileSystem.readFileSync(path.join(appDir, 'dist/client', file)));
 
-		const declared = links('package-declared.html');
+		const declared = links('package-declared/index.html');
 		expect(declared).toHaveLength(1);
 		expect(fileSystem.readFileSync(path.join(appDir, 'dist/client', declared[0]!))).toContain(
 			'.ProseMirror-gapcursor',
 		);
-		expect(links('package-imported.html')).toHaveLength(2);
+		expect(links('package-imported/index.html')).toHaveLength(2);
 	});
 
 	it('serves a list the build never planned one recorded output per stylesheet, warning once, and fails on an unbuilt one without a warning', async () => {
@@ -528,20 +528,20 @@ describe.each<Layout>([
 
 		const served = await fetchSealedStart(
 			path.join(appDir, 'dist'),
-			['/dynamic-query?list=pair', '/dynamic-query?list=pair&visit=2', '/dynamic-query?list=unbuilt'],
+			['/dynamic-query/?list=pair', '/dynamic-query/?list=pair&visit=2', '/dynamic-query/?list=unbuilt'],
 			layout,
 		);
 
-		expect(served['/dynamic-query?list=pair']).toMatch(/^200 /);
-		expect(stylesheetLinks(served['/dynamic-query?list=pair'])).toEqual([
-			links('alpha.html')[0],
-			links('card.html')[0],
+		expect(served['/dynamic-query/?list=pair']).toMatch(/^200 /);
+		expect(stylesheetLinks(served['/dynamic-query/?list=pair'])).toEqual([
+			links('alpha/index.html')[0],
+			links('card/index.html')[0],
 		]);
-		expect(served['/dynamic-query?list=pair&visit=2']).toEqual(served['/dynamic-query?list=pair']);
+		expect(served['/dynamic-query/?list=pair&visit=2']).toEqual(served['/dynamic-query/?list=pair']);
 		const warnings = unplanned(warn.mock.calls);
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]!.join(' ')).toContain('card.css');
-		expect(served['/dynamic-query?list=unbuilt']).toMatch(/^500 /);
+		expect(served['/dynamic-query/?list=unbuilt']).toMatch(/^500 /);
 	});
 
 	it('renders exactly what the build rendered, with the source tree present, with it removed, and from a copied dist', async () => {
@@ -566,9 +566,9 @@ describe.each<Layout>([
 		expect.soft(exported(fromCopy)).toEqual(built);
 		expect.soft(dynamic(withoutSource)).toEqual(dynamic(withSource));
 		expect.soft(dynamic(fromCopy)).toEqual(dynamic(withSource));
-		expect(withSource['/dynamic']).toMatch(/^200 /);
-		expect(stylesheetLinks(withSource['/dynamic'])).toEqual(stylesheetLinks(built['/']));
-		const reordered = stylesheetLinks(withSource['/dynamic-reordered']);
+		expect(withSource['/dynamic/']).toMatch(/^200 /);
+		expect(stylesheetLinks(withSource['/dynamic/'])).toEqual(stylesheetLinks(built['/']));
+		const reordered = stylesheetLinks(withSource['/dynamic-reordered/']);
 		expect(reordered).toHaveLength(1);
 		expect(reordered).not.toEqual(stylesheetLinks(built['/']));
 	});
@@ -678,7 +678,7 @@ describe.each<Layout>([
 
 			expect.soft(withNode).toEqual(expected);
 			expect.soft(withBun).toEqual(expected);
-			expect(withNode['/dynamic']).toMatch(/^200 /);
+			expect(withNode['/dynamic/']).toMatch(/^200 /);
 		} finally {
 			rmSync(copyRoot, { recursive: true, force: true });
 		}

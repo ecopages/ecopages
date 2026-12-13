@@ -208,7 +208,7 @@ export function createDemoProvider(): CommerceProvider {
 		}
 		return {
 			id: encodeCart(contents),
-			checkoutUrl: storePaths.demoCheckout,
+			checkoutUrl: storePaths.demoCheckout(),
 			totalQuantity,
 			subtotal: fromCents(subtotalCents, DEMO_STORE.currencyCode),
 			lines,

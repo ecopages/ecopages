@@ -7,7 +7,10 @@ import type { PageCacheService } from '../../../page-cache/page-cache-service.ts
 import type { CacheStrategy, RenderResult } from '../../../page-cache/cache.types.ts';
 import type { EcoPageComponent } from '../../../types/eco-api-types.ts';
 import type { EcoPageFile } from '../../../types/contracts.ts';
-import { PageRequestCacheCoordinator } from '../../../page-cache/page-request-cache-coordinator.service.ts';
+import {
+	formatPageQuery,
+	PageRequestCacheCoordinator,
+} from '../../../page-cache/page-request-cache-coordinator.service.ts';
 import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
 import { FileRouteMiddlewarePipeline } from './file-route-middleware-pipeline.ts';
@@ -320,9 +323,13 @@ export class FileSystemResponseMatcher {
 		});
 		const resolvedRequest =
 			request ??
-			new Request(new URL(joinBasePath(this.appConfig.basePath, cacheKey), this.router.origin).toString(), {
-				method: 'GET',
-			});
+			new Request(
+				new URL(
+					`${joinBasePath(this.appConfig.basePath, match.requestedPathname)}${formatPageQuery(match.query)}`,
+					this.router.origin,
+				).toString(),
+				{ method: 'GET' },
+			);
 		const localsStore: Record<string, unknown> = {};
 		const pageFilePath = match.templateRoute.filePath;
 		const pageModule = await this.importPageModule(pageFilePath);

@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { RuiBadge } from '@ecopages/radiant-ui/badge';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { AdminShell } from '@/layouts/admin-shell/admin-shell';
@@ -21,7 +21,7 @@ export default eco.page({
 			<div class="admin-posts">
 				<header class="admin-posts__header">
 					<h1>Posts</h1>
-					<RuiButton href="/admin/new" variant="filled">
+					<RuiButton href={toPagePath('/admin/new')} variant="filled">
 						New post
 					</RuiButton>
 				</header>
@@ -43,7 +43,7 @@ export default eco.page({
 								{posts.map((post) => (
 									<tr>
 										<td>
-											<a class="admin-posts__title" href={`/posts/${post.slug}`}>
+											<a class="admin-posts__title" href={toPagePath(`/posts/${post.slug}`)}>
 												{post.title}
 											</a>
 											<span class="admin-posts__slug">/posts/{post.slug}</span>
@@ -59,7 +59,11 @@ export default eco.page({
 										</td>
 										<td>
 											<div class="admin-posts__actions">
-												<RuiButton href={`/admin/posts/${post.id}`} variant="ghost" size="sm">
+												<RuiButton
+													href={toPagePath(`/admin/posts/${post.id}`)}
+													variant="ghost"
+													size="sm"
+												>
 													Edit<span class="visually-hidden"> {post.title}</span>
 												</RuiButton>
 												<form

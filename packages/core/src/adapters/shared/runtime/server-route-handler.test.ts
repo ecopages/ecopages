@@ -17,9 +17,11 @@ function createMockDependencies() {
 
 	const Router = {
 		matchPath: vi.fn(() => null),
+		pagePathOf: vi.fn((): string | undefined => undefined),
 		origin: 'http://localhost:3000',
 		appConfig: {
 			basePath: '',
+			build: { pageFormat: 'directory' },
 			appRuntime: {
 				build: { hmr: HmrManager },
 			},
@@ -69,6 +71,120 @@ function respond(handler: ServerRouteHandler, request: Request, requestContext: 
 
 describe('ServerRouteHandler', () => {
 	describe('handleResponse', () => {
+		describe('page format redirects', () => {
+			const pageMatch = {
+				...endpointMatch,
+				requestedPathname: '/docs/intro',
+				templateRoute: { ...endpointMatch.templateRoute, role: 'page', pathname: '/docs/[slug]' },
+			} satisfies NonNullable<ReturnType<RouteRegistry['matchPath']>>;
+
+			function createPageHandler(pagePath: string | undefined, basePath = '') {
+				const dependencies = createMockDependencies();
+				dependencies.Router.appConfig.basePath = basePath;
+				vi.spyOn(dependencies.Router, 'matchPath').mockReturnValue(pageMatch);
+				vi.spyOn(dependencies.Router, 'pagePathOf').mockReturnValue(pagePath);
+				const handler = new ServerRouteHandler({
+					router: dependencies.Router,
+					fileSystemResponseMatcher: dependencies.FileSystemResponseMatcher,
+					endpointRouteHandler: dependencies.EndpointRouteHandler,
+					generatedFileRouteHandler: dependencies.GeneratedFileRouteHandler,
+				});
+				return { handler, ...dependencies };
+			}
+
+			it('redirects a Page request to its page path with a 308 that keeps the query', async () => {
+				const { handler, FileSystemResponseMatcher } = createPageHandler('/docs/intro/');
+
+				const response = await respond(handler, new Request('http://localhost/docs/intro?tab=1'), {});
+
+				expect(response.status).toBe(308);
+				expect(response.headers.get('Location')).toBe('/docs/intro/?tab=1');
+				expect(FileSystemResponseMatcher.handleMatch).not.toHaveBeenCalled();
+			});
+
+			it('renders a Page requested at its page path', async () => {
+				const { handler } = createPageHandler('/docs/intro/');
+
+				const response = await respond(handler, new Request('http://localhost/docs/intro/'), {});
+
+				expect([response.status, await response.text()]).toEqual([200, 'Matched Content']);
+			});
+
+			it('puts the Base Path before the page path it redirects to', async () => {
+				const { handler } = createPageHandler('/docs/intro/', '/sub');
+
+				const response = await handler.handleResponse(
+					new Request('http://localhost/sub/docs/intro'),
+					{},
+					requestPathOf('http://localhost/docs/intro'),
+				);
+
+				expect(response.headers.get('Location')).toBe('/sub/docs/intro/');
+			});
+
+			it('leaves a route with no page path alone', async () => {
+				const { handler } = createPageHandler(undefined);
+
+				const response = await respond(handler, new Request('http://localhost/docs/intro'), {});
+
+				expect(response.status).toBe(200);
+			});
+
+			it.each([
+				{ pageFormat: 'directory', url: 'http://localhost/about', location: '/about/' },
+				{ pageFormat: 'file', url: 'http://localhost/about/', location: '/about' },
+				{ pageFormat: 'directory', url: 'http://localhost//about?x=1', location: '/about/?x=1' },
+			] as const)(
+				'redirects an app.static route to its $pageFormat page path',
+				async ({ pageFormat, url, location }) => {
+					const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+						createMockDependencies();
+					Router.appConfig.build.pageFormat = pageFormat;
+					const handleMatch = vi.fn(async () => new Response('Static Content'));
+					const handler = new ServerRouteHandler({
+						router: Router,
+						fileSystemResponseMatcher: FileSystemResponseMatcher,
+						endpointRouteHandler: EndpointRouteHandler,
+						generatedFileRouteHandler: GeneratedFileRouteHandler,
+						explicitStaticRouteMatcher: {
+							match: vi.fn(() => ({ route: { path: '/about', loader: vi.fn() }, params: {} })),
+							handleMatch,
+						} as unknown as ExplicitStaticRouteMatcher,
+					});
+
+					const response = await respond(handler, new Request(url), {});
+
+					expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
+					expect(handleMatch).not.toHaveBeenCalled();
+				},
+			);
+
+			it('serves an app.static route that claims a file extension as named', async () => {
+				const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+					createMockDependencies();
+				const handleMatch = vi.fn(async () => new Response('<rss />'));
+				const handler = new ServerRouteHandler({
+					router: Router,
+					fileSystemResponseMatcher: FileSystemResponseMatcher,
+					endpointRouteHandler: EndpointRouteHandler,
+					generatedFileRouteHandler: GeneratedFileRouteHandler,
+					explicitStaticRouteMatcher: {
+						match: vi.fn(() => ({
+							route: { path: '/feeds/:name.xml', loader: vi.fn() },
+							params: { name: 'main' },
+							claimsFileExtension: true,
+						})),
+						handleMatch,
+					} as unknown as ExplicitStaticRouteMatcher,
+				});
+
+				const response = await respond(handler, new Request('http://localhost/feeds/main.xml'), {});
+
+				expect([response.status, await response.text()]).toEqual([200, '<rss />']);
+				expect(handleMatch).toHaveBeenCalledOnce();
+			});
+		});
+
 		it('hands a matched endpoint route to the endpoint handler with the request context', async () => {
 			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
 				createMockDependencies();
@@ -109,7 +225,7 @@ describe('ServerRouteHandler', () => {
 			});
 			vi.spyOn(Router, 'matchPath').mockReturnValue(endpointMatch);
 
-			const response = await respond(handler, new Request('http://localhost/api/users'), {});
+			const response = await respond(handler, new Request('http://localhost/api/users/'), {});
 
 			expect(await response.text()).toBe('Static Content');
 			expect(EndpointRouteHandler.handleMatch).not.toHaveBeenCalled();
@@ -599,13 +715,13 @@ describe('ServerRouteHandler', () => {
 		it.each([
 			{
 				name: 'a generic error',
-				url: 'http://localhost/boom',
+				url: 'http://localhost/boom/',
 				path: '/boom',
 				error: new Error('Intentional server error'),
 			},
 			{
 				name: 'HttpError.NotFound',
-				url: 'http://localhost/posts/missing',
+				url: 'http://localhost/posts/missing/',
 				path: '/posts/missing',
 				error: HttpError.NotFound('Post not found'),
 			},

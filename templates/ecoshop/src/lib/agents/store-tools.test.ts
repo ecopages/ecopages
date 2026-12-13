@@ -64,14 +64,14 @@ describe('store tools: catalog', () => {
 	it('searches the catalog in the Shopify result shape over /mcp', async () => {
 		const { structured } = await call('search_catalog', { catalog: { query: 'shirt' } }, mcp);
 
-		expect(structured.search_url).toBe(`${ORIGIN}/search?q=shirt`);
+		expect(structured.search_url).toBe(`${ORIGIN}/search/?q=shirt`);
 		expect(structured.products).toEqual([
 			expect.objectContaining({
 				id: 'gid://ecoshop/Product/field-shirt',
 				handle: 'field-shirt',
 				title: 'Field Shirt',
 				variant_id: 'gid://ecoshop/ProductVariant/field-shirt-s',
-				url: `${ORIGIN}/products/field-shirt`,
+				url: `${ORIGIN}/products/field-shirt/`,
 				price_range: { amount: 6800, currency: 'USD', display: '$68.00' },
 				available: true,
 				options: [{ name: 'Size', values: ['S', 'M', 'L'] }],
@@ -86,7 +86,7 @@ describe('store tools: catalog', () => {
 		const home = await call('browse_store', { collection: 'home', sort_by: 'price-descending' }, page());
 
 		expect(all.structured.collections).toContainEqual(
-			expect.objectContaining({ handle: 'home', url: `${ORIGIN}/collections/home` }),
+			expect.objectContaining({ handle: 'home', url: `${ORIGIN}/collections/home/` }),
 		);
 		expect(home.structured.collection_title).toBe('Home');
 		expect((home.structured.products as Array<{ handle: string }>).map((product) => product.handle)).toEqual([
@@ -100,7 +100,7 @@ describe('store tools: catalog', () => {
 		const notAsked = await call('browse_store', { collection: 'apparel' }, page());
 		const overMcp = await call('browse_store', { collection: 'apparel', navigate: true }, mcp);
 
-		expect(asked.navigateTo).toBe(`${ORIGIN}/collections/apparel`);
+		expect(asked.navigateTo).toBe(`${ORIGIN}/collections/apparel/`);
 		expect(asked.structured.navigated).toBe(true);
 		for (const outcome of [notAsked, overMcp]) {
 			expect(outcome.navigateTo).toBeUndefined();
@@ -160,7 +160,7 @@ describe('store tools: catalog', () => {
 		);
 
 		expect(outcome.navigateTo).toBe(
-			`${ORIGIN}/products/merino-beanie?variant=${encodeURIComponent('gid://ecoshop/ProductVariant/merino-beanie-charcoal')}`,
+			`${ORIGIN}/products/merino-beanie/?variant=${encodeURIComponent('gid://ecoshop/ProductVariant/merino-beanie-charcoal')}`,
 		);
 	});
 
@@ -169,7 +169,7 @@ describe('store tools: catalog', () => {
 
 		expect((structured.answer as { plain: string }).plain).toMatch(/gift wrapping at checkout/u);
 		expect(structured.links).toContainEqual(
-			expect.objectContaining({ type: 'faq', url: `${ORIGIN}/policies/faq` }),
+			expect.objectContaining({ type: 'faq', url: `${ORIGIN}/policies/faq/` }),
 		);
 	});
 
@@ -310,7 +310,7 @@ describe('store tools: the shopper cart on a page', () => {
 		const full = await call('proceed_to_checkout', {}, { ...page(cartId), provider: offSite });
 
 		expect(empty.result.isError).toBe(true);
-		expect(full.navigateTo).toBe(`${ORIGIN}/cart`);
+		expect(full.navigateTo).toBe(`${ORIGIN}/cart/`);
 		expect(full.structured).toMatchObject({ item_count: 1 });
 		expect(full.structured).not.toHaveProperty('navigating_to');
 		expect(JSON.stringify(full.result)).not.toMatch(/checkout\.shop\.test|key=k1/u);
@@ -550,7 +550,7 @@ describe('store tools over /mcp: carts that do not exist', () => {
 		const outcome = await call('proceed_to_checkout', { id: (created.structured as CartResult).id }, mcp);
 
 		expect(outcome.navigateTo).toBeUndefined();
-		expect(outcome.structured).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout` });
+		expect(outcome.structured).toMatchObject({ navigating_to: `${ORIGIN}/demo-checkout/` });
 	});
 });
 

@@ -4,14 +4,13 @@ import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { siteOrigin } from './src/lib/site-origin';
-import { storePaths } from './src/lib/store-urls';
 
 const appRoot = process.cwd();
 
 export default defineConfig({
 	baseUrl: siteOrigin,
 	robotsTxt: {
-		preferences: { '*': [storePaths.cart, '/api/', storePaths.demoCheckout] },
+		preferences: { '*': ['/cart', '/api/', '/demo-checkout'] },
 	},
 	integrations: [ecopagesJsxPlugin({ radiant: true })],
 	processors: [

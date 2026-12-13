@@ -1,6 +1,7 @@
 import { toAbsoluteUrl, toPagePath, withBasePath, type PageMetadataProps } from '@ecopages/core';
 
 export function Seo({ title, description, url, keywords }: PageMetadataProps) {
+	const canonical = url?.startsWith('/') && !url.startsWith('//') ? toAbsoluteUrl(toPagePath(url)) : url;
 	return (
 		<>
 			<title safe>{title}</title>
@@ -25,7 +26,7 @@ export function Seo({ title, description, url, keywords }: PageMetadataProps) {
 			<meta property="og:description" content={description} />
 			<meta name="twitter:title" content={title} />
 			<meta name="twitter:description" content={description} />
-			{url ? ((<link rel="canonical" href={toAbsoluteUrl(toPagePath(url))} />) as 'safe') : null}
+			{canonical ? ((<link rel="canonical" href={canonical} />) as 'safe') : null}
 		</>
 	);
 }

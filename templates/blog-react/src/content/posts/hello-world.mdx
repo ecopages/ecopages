@@ -27,22 +27,10 @@ sitemap: { enabled: true, extraUrls: ['/rss.xml'] },
 
 ### 2. Boot with createApp
 
-`app.ts` loads config, generates RSS, then starts the runtime. Dev and build both execute this entry file first.
+The CLI loads the config before `app.ts` starts the app. The blog declares its RSS feed alongside its Pages in `src/pages/`.
 
 ```ts
-// app.ts
-await generateRss({
-  appRoot,
-  baseUrl,
-  contentRoot: path.join(appRoot, 'src', POSTS_CONTENT_DIR),
-  schema: postsFrontmatterSchema,
-  orderBy: comparePosts,
-  postPathPrefix: '/posts',
-  channel: {
-    title: 'EcoBlog',
-    description: 'A content-driven Ecopages React blog.',
-  },
-});
+const app = await createApp();
 await app.start();
 ```
 
@@ -70,4 +58,4 @@ Each row is validated frontmatter from the same manifest the feed, post routes, 
 
 - Read [Content processor collections](/posts/browser-router) to see how frontmatter becomes virtual modules.
 - Read [RSS and sitemap generation](/posts/ssr-benefits) for the export-time SEO pipeline.
-- Open the [RSS feed](/rss.xml) generated on app startup.
+- Open the [RSS feed](/rss.xml).

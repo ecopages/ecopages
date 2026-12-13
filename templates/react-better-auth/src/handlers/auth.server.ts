@@ -15,7 +15,7 @@ export const authMiddleware = createMiddleware(async (ctx, next) => {
 		headers: ctx.request.headers,
 	});
 	if (!session) {
-		return Response.redirect(new URL(withBasePath(toPagePath('/login')), ctx.request.url));
+		return new Response(null, { status: 302, headers: { Location: withBasePath(toPagePath('/login')) } });
 	}
 	return next({ session });
 });

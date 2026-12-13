@@ -98,6 +98,7 @@
 			"category": "application",
 			"order": 40,
 			"source": "blog-jsx",
+			"buildOutputs": ["dist/client/index.html", "dist/client/rss.xml"],
 			"packageDirectory": ".",
 			"integrations": ["ecopages-jsx", "mdx"]
 		},
@@ -108,6 +109,7 @@
 			"category": "application",
 			"order": 50,
 			"source": "blog-react",
+			"buildOutputs": ["dist/client/index.html", "dist/client/rss.xml"],
 			"packageDirectory": ".",
 			"integrations": ["react", "mdx"]
 		},

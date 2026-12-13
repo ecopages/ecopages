@@ -36,10 +36,10 @@ export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
 					</RuiHeading>
 					{showDiagnostics ? <ErrorDiagnostics message={message} stack={stack} /> : null}
 					<div class="error500__actions">
-						<RuiButton href="/" variant="outline">
+						<RuiButton href={docs.urls.href('/')} variant="outline">
 							Return Home
 						</RuiButton>
-						<RuiButton href="/docs/getting-started/introduction/" variant="ghost">
+						<RuiButton href={docs.urls.href('/docs/getting-started/introduction/')} variant="ghost">
 							Open docs
 						</RuiButton>
 					</div>

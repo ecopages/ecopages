@@ -257,31 +257,46 @@ describe('defineDocs', () => {
 		});
 	});
 
-	describe('with the versions feature on', () => {
+	describe.each([
+		['directory', '/'],
+		['file', ''],
+	] as const)('with the versions feature on, in the %s page format', (pageFormat, slash) => {
 		const versioned = { ...base, features: { versions: true } } satisfies DefineDocsOptions;
 
 		it('on a snapshot, points the canonical URL and the current link to the page at the site basePath', () => {
+			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
 			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo/0.10');
 			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 			const { urls } = defineDocs(versioned);
 
 			expect(urls.buildVersion()).toEqual({ kind: 'snapshot', id: '0.10', siteBasePath: '/repo' });
-			expect(urls.canonical('/docs/core/routing')).toBe('https://x.test/repo/docs/core/routing');
-			expect(urls.current('/docs/core/routing')).toBe('/repo/docs/core/routing');
+			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
+			expect(urls.canonical('/docs/core/routing/')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
+			expect(urls.current('/docs/core/routing')).toBe(`/repo/docs/core/routing${slash}`);
+			expect(urls.current('/')).toBe('/repo/');
 			expect(urls.versionsManifest()).toBe('/repo/versions.json');
-			expect(urls.href('/docs/core/routing')).toBe('/repo/0.10/docs/core/routing');
+			expect(urls.href(urls.page({ slug: 'core/routing' }))).toBe(`/repo/0.10/docs/core/routing${slash}`);
 			expect(urls.searchIndex()).toBe('/repo/0.10/search-index.json');
 		});
 
 		it('on the current docs, keeps the canonical URL on the page itself', () => {
+			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
 			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
 			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 			const { urls } = defineDocs(versioned);
 
 			expect(urls.buildVersion()).toEqual({ kind: 'current', siteBasePath: '/repo' });
-			expect(urls.canonical('/docs/core/routing')).toBe('https://x.test/repo/docs/core/routing');
+			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
+			expect(urls.current('/docs/core/routing')).toBe(`/repo/docs/core/routing${slash}`);
 			expect(urls.versionsManifest()).toBe('/repo/versions.json');
 		});
+	});
+
+	it('reads no basePath before createApp() finalized the app config', () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', undefined);
+		expect(() => defineDocs({ ...base, features: { versions: true } }).urls.buildVersion()).toThrow(
+			'getBasePath() was called before createApp()',
+		);
 	});
 
 	it('with the versions feature off, reads a basePath ending in a version as the current docs', () => {
@@ -290,7 +305,7 @@ describe('defineDocs', () => {
 		const { urls } = defineDocs(base);
 
 		expect(urls.buildVersion().kind).toBe('current');
-		expect(urls.canonical('/docs/a')).toBe('https://x.test/0.10/docs/a');
+		expect(urls.canonical('/docs/a')).toBe('https://x.test/0.10/docs/a/');
 	});
 
 	it('rejects a link that is neither a Site Path nor an absolute URL', () => {

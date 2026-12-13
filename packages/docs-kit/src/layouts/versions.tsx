@@ -1,3 +1,4 @@
+import { getBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import type { Docs } from '@ecopages/docs-kit/config';
 import type { DocsVersionElementProps } from '../elements/versions.tsx';
@@ -7,7 +8,7 @@ function versionAttributes(docs: Docs): DocsVersionElementProps {
 	const build = docs.urls.buildVersion();
 	return {
 		manifestUrl: docs.urls.versionsManifest(),
-		basePath: docs.urls.href('/').slice(0, -1),
+		basePath: getBasePath(),
 		siteBasePath: build.siteBasePath,
 		snapshot: build.kind === 'snapshot' ? build.id : '',
 	};

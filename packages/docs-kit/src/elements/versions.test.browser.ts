@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import './index.ts';
+import { stubPageFormat } from '../../../core/src/utils/page-format.test-utils.ts';
 
 const start = location.pathname;
 let manifests: Record<string, unknown>;
@@ -33,7 +34,7 @@ describe('the version banner of a snapshot', () => {
 			`<docs-version-banner manifest-url="/banner-outdated/versions.json" base-path="/0.10" site-base-path="" snapshot="0.10" outdated-label="Old docs." current-label="Read the current version"></docs-version-banner>`,
 		);
 
-		await expect.poll(() => banner.querySelector('a')?.getAttribute('href')).toBe('/docs/core/routing');
+		await expect.poll(() => banner.querySelector('a')?.getAttribute('href')).toBe('/docs/core/routing/');
 		expect(banner.textContent).toContain('Old docs.');
 		expect(banner.querySelector('[role="alert"]')).not.toBeNull();
 	});
@@ -72,10 +73,24 @@ describe('the version picker', () => {
 			current: item.getAttribute('aria-current'),
 		}));
 		expect(items).toEqual([
-			{ label: '0.11', value: '/repo/docs/core/routing', current: null },
-			{ label: '0.10', value: '/repo/0.10/docs/core/routing', current: 'page' },
+			{ label: '0.11', value: '/repo/docs/core/routing/', current: null },
+			{ label: '0.10', value: '/repo/0.10/docs/core/routing/', current: 'page' },
 		]);
 		expect(picker.querySelector('[data-ref="trigger"]')?.getAttribute('aria-label')).toBe('Version: 0.10');
+	});
+
+	it('links each version in the file page format when the build sets it', async () => {
+		stubPageFormat('file');
+		manifests['/picker-file/versions.json'] = [{ id: '0.11', current: true }, { id: '0.10' }];
+		history.replaceState(null, '', '/0.10/docs/core/routing/');
+		const picker = render(
+			`<docs-version-picker manifest-url="/picker-file/versions.json" base-path="/0.10" site-base-path="" snapshot="0.10"></docs-version-picker>`,
+		);
+
+		await expect.poll(() => picker.querySelectorAll('[role="menuitem"]').length).toBe(2);
+		expect(
+			[...picker.querySelectorAll('[role="menuitem"]')].map((item) => item.getAttribute('data-value')),
+		).toEqual(['/docs/core/routing', '/0.10/docs/core/routing']);
 	});
 
 	it('renders nothing while there is no versions.json', async () => {

@@ -1,4 +1,4 @@
-import { getBaseUrl, toAbsoluteUrl, toPagePath, withBasePath } from '@ecopages/core';
+import { getBasePath, getBaseUrl, toAbsoluteUrl, toPagePath, withBasePath } from '@ecopages/core';
 import { docsBuildVersion, VERSIONS_MANIFEST_FILE, type DocsBuildVersion } from './versions.ts';
 
 /** The default `root` of `defineDocs()`, the Site Path every docs page and Markdown twin is served under. */
@@ -92,13 +92,15 @@ export type DocsUrls = {
 	 */
 	absolute(path: string): string;
 	/**
-	 * The canonical URL of the page at a Site Path: `absolute(path)`, or, on a snapshot of the `versions` feature, the
-	 * same page on the current docs, at the site's own `basePath`.
+	 * The canonical URL of the page at a Site Path, spelled in the app's `build.pageFormat`: `absolute(path)`, or, on a
+	 * snapshot of the `versions` feature, the same page on the current docs, at the site's own `basePath`. An absolute
+	 * `http(s)` URL is returned unchanged.
 	 */
 	canonical(path: string): string;
 	/**
-	 * The URL of the page at a Site Path on the current docs: `href(path)`, or, on a snapshot, `path` under the site's
-	 * own `basePath`, without the snapshot's folder.
+	 * The URL of the page at a Site Path on the current docs, spelled in the app's `build.pageFormat`: `href(path)`,
+	 * or, on a snapshot, `path` under the site's own `basePath`, without the snapshot's folder. An absolute `http(s)`
+	 * URL is returned unchanged.
 	 */
 	current(path: string): string;
 	/** The URL of the site's `versions.json`, at the site's own `basePath`: `/versions.json` by default. */
@@ -110,11 +112,6 @@ export type DocsUrls = {
 	buildVersion(): DocsBuildVersion;
 };
 
-/** The app's `basePath`, `''` at the origin root: `withBasePath('/')` is the `basePath` followed by `/`. */
-function appBasePath(): string {
-	return withBasePath('/').slice(0, -1);
-}
-
 /**
  * Builds the docs URLs of a site whose docs live under `root`, a normalized Site Path, with Markdown twins on or off,
  * and the `versions` feature on or off.
@@ -123,8 +120,8 @@ export function createDocsUrls(root: string, markdownTwin: boolean, versions = f
 	const isAbsolute = (target: string) => /^https?:\/\//u.test(target);
 	const absolute = (path: string) => (isAbsolute(path) ? path : toAbsoluteUrl(path));
 	const buildVersion = (): DocsBuildVersion =>
-		versions ? docsBuildVersion(appBasePath()) : { kind: 'current', siteBasePath: appBasePath() };
-	const current = (path: string) => `${buildVersion().siteBasePath}${path}`;
+		versions ? docsBuildVersion(getBasePath()) : { kind: 'current', siteBasePath: getBasePath() };
+	const onCurrentSite = (path: string) => `${buildVersion().siteBasePath}${path}`;
 	return {
 		page: ({ slug }) => toPagePath(underDocsRoot(root, docsEntryPath(slug))),
 		markdownTwin: ({ slug, llms }) =>
@@ -135,12 +132,15 @@ export function createDocsUrls(root: string, markdownTwin: boolean, versions = f
 		searchIndex: () => withBasePath(SEARCH_INDEX_PATH),
 		href: (target) => (isAbsolute(target) ? target : withBasePath(target)),
 		absolute,
-		canonical: (path) =>
-			isAbsolute(path) || buildVersion().kind === 'current'
-				? absolute(path)
-				: `${getBaseUrl().replace(/\/+$/u, '')}${current(path)}`,
-		current: (path) => (isAbsolute(path) ? path : current(path)),
-		versionsManifest: () => current(`/${VERSIONS_MANIFEST_FILE}`),
+		canonical: (path) => {
+			if (isAbsolute(path)) return path;
+			const pagePath = toPagePath(path);
+			return buildVersion().kind === 'current'
+				? toAbsoluteUrl(pagePath)
+				: `${getBaseUrl().replace(/\/+$/u, '')}${onCurrentSite(pagePath)}`;
+		},
+		current: (path) => (isAbsolute(path) ? path : onCurrentSite(toPagePath(path))),
+		versionsManifest: () => onCurrentSite(`/${VERSIONS_MANIFEST_FILE}`),
 		buildVersion,
 	};
 }

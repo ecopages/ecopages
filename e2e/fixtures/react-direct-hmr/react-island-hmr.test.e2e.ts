@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
-import { gotoAndWait } from '../../utils/test-helpers';
+import { gotoAndWait, type LoadedRoute } from '../../utils/test-helpers';
 
 const HMR_TIMEOUT_MS = 15_000;
 const ISLAND_COUNTER_FILE = 'src/components/islands/island-counter.tsx';
@@ -14,8 +14,8 @@ const BADGE_FILE = 'src/components/islands/badge.tsx';
 type MarkedWindow = Window & { __beforeEdit__?: boolean };
 
 /** Opens `url` once its islands hydrated, and sets a property on its window that a reload would drop. */
-async function openMarked(page: Page, url: string): Promise<void> {
-	await gotoAndWait(page, url);
+async function openMarked(page: Page, url: string, route: LoadedRoute = 'page'): Promise<void> {
+	await gotoAndWait(page, url, route);
 	await markDocument(page);
 }
 
@@ -194,7 +194,7 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		app,
 	}) => {
 		await openMarked(page, '/kita/badge');
-		await openMarked(page, '/badge-view');
+		await openMarked(page, '/badge-view', 'handler');
 
 		edit(
 			app,

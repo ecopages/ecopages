@@ -57,15 +57,18 @@ export function canonicalPathname(pathname: string): string {
 	return FILE_SEGMENT.test(pathname.slice(pathname.lastIndexOf('/') + 1)) ? pathname : toPagePath(pathname);
 }
 
+/** Who answers the path a test loads: a Page, which servers redirect to its canonical spelling, or a handler. */
+export type LoadedRoute = 'page' | 'handler';
+
 /**
- * Waits until the page has loaded a document, at the canonical spelling of `href` ({@link canonicalPathname}) when
- * one is given.
+ * Waits until the page has loaded a document at `href`, when one is given: at its canonical spelling
+ * ({@link canonicalPathname}) for a Page, and as written for a route a handler answers, which is never redirected.
  */
-export async function waitForPageReady(page: Page, href?: string) {
+export async function waitForPageReady(page: Page, href?: string, route: LoadedRoute = 'page') {
 	const targetUrl = href ? new URL(href, page.url()) : undefined;
 
 	if (targetUrl) {
-		const pathname = canonicalPathname(targetUrl.pathname);
+		const pathname = route === 'page' ? canonicalPathname(targetUrl.pathname) : targetUrl.pathname;
 		await expect(page).toHaveURL((url) => url.pathname === pathname && url.search === targetUrl.search, {
 			timeout: 10000,
 		});
@@ -81,9 +84,9 @@ export async function waitForPageReady(page: Page, href?: string) {
 	);
 }
 
-export async function gotoAndWait(page: Page, href: string) {
+export async function gotoAndWait(page: Page, href: string, route: LoadedRoute = 'page') {
 	await page.goto(href, { waitUntil: 'commit' });
-	await waitForPageReady(page, href);
+	await waitForPageReady(page, href, route);
 }
 
 export type DevCoreClient = typeof import('../../packages/core/src/client.ts');

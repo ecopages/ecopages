@@ -207,17 +207,23 @@ describe('PageModuleLoaderService', () => {
 		expect(metadata.robots).toEqual({ index: false, follow: false });
 	});
 
-	it('keeps the default robots directives when a page gives robots as undefined', async () => {
+	it.each([
+		[undefined, { index: false }],
+		[
+			{ index: undefined, follow: false },
+			{ index: false, follow: false },
+		],
+	])('keeps a default robots directive the page gives as undefined (%j)', async (robots, expected) => {
 		const service = new PageModuleLoaderService({
 			...appConfig,
 			defaultMetadata: { ...appConfig.defaultMetadata, robots: { index: false } },
 		});
 		const metadata = await service.getMetadataPropsForPage({
-			getMetadata: async () => ({ title: 'Page', description: 'A page', robots: undefined }),
+			getMetadata: async () => ({ title: 'Page', description: 'A page', robots }),
 			context: { props: {}, appConfig, params: {}, query: {} },
 		});
 
-		expect(metadata.robots).toEqual({ index: false });
+		expect(metadata.robots).toEqual(expected);
 	});
 
 	it('should resolve page module using provided importer and read the data hooks from the Page', async () => {

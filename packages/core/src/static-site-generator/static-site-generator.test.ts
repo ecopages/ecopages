@@ -1475,40 +1475,43 @@ describe('StaticSiteGenerator', () => {
 			expect(written).not.toContain('/test/project/dist/client/feeds/main.xml/index.html');
 		});
 
-		test('writes an explicit route at an error pathname as its flat error file, in the directory format', async () => {
-			const ssg = new StaticSiteGenerator({
-				appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
-			});
+		test.each(['/404', '/404/'])(
+			'writes an explicit route at %s as the flat error file, in the directory format',
+			async (routePath) => {
+				const ssg = new StaticSiteGenerator({
+					appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
+				});
 
-			await ssg.run({
-				router: {
-					listStaticGenerationRoutes: vi.fn(async () => []),
-				} satisfies StaticGenerationRunnerInput['router'],
-				baseUrl: 'http://localhost:3000',
-				routeRendererFactory: {
-					getPageRenderer: vi.fn(),
-					getExplicitViewRenderer: vi.fn(() => ({
-						renderExplicitView: vi.fn(),
-						executeExplicitView: vi.fn(async () => ({ body: '<html>Not found</html>' })),
-					})),
-				} satisfies StaticGenerationRendererFactory,
-				staticRoutes: [
-					{
-						path: '/404',
-						loader: async () => ({
-							default: Object.assign(() => null, {
-								config: { identity: testInjectedMeta },
-								props: async () => ({}),
+				await ssg.run({
+					router: {
+						listStaticGenerationRoutes: vi.fn(async () => []),
+					} satisfies StaticGenerationRunnerInput['router'],
+					baseUrl: 'http://localhost:3000',
+					routeRendererFactory: {
+						getPageRenderer: vi.fn(),
+						getExplicitViewRenderer: vi.fn(() => ({
+							renderExplicitView: vi.fn(),
+							executeExplicitView: vi.fn(async () => ({ body: '<html>Not found</html>' })),
+						})),
+					} satisfies StaticGenerationRendererFactory,
+					staticRoutes: [
+						{
+							path: routePath,
+							loader: async () => ({
+								default: Object.assign(() => null, {
+									config: { identity: testInjectedMeta },
+									props: async () => ({}),
+								}),
 							}),
-						}),
-					},
-				],
-			});
+						},
+					],
+				});
 
-			const written = (writeMock.mock.calls as [string, string][]).map(([file]) => file);
-			expect(written).toContain('/test/project/dist/client/404.html');
-			expect(written).not.toContain('/test/project/dist/client/404/index.html');
-		});
+				const written = (writeMock.mock.calls as [string, string][]).map(([file]) => file);
+				expect(written.filter((file) => file === '/test/project/dist/client/404.html')).toHaveLength(1);
+				expect(written).not.toContain('/test/project/dist/client/404/index.html');
+			},
+		);
 
 		test.each([false, true])(
 			'should continue exporting explicit paths after one entry fails (keepGoing=%s)',

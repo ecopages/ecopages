@@ -277,7 +277,7 @@ export class StaticSiteGenerator {
 		}
 
 		this.writeStaticOutput(options.pathname, contents, options.claimsFileExtension, options.outputFile);
-		options.activeStaticPathnames?.add(options.pathname);
+		options.activeStaticPathnames?.add(options.pathname.replace(/(?<=.)\/+$/u, ''));
 		await options.onSuccessfulExport?.();
 	}
 

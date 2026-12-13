@@ -1,13 +1,10 @@
-import type { PageFormat } from '@ecopages/core';
-import { formatPagePath } from '@ecopages/core/integration';
+import { toPagePath } from '@ecopages/core';
 import type { Nodes, Root } from 'mdast';
 
-/** Where the site is served and how it addresses its Pages: the app's `basePath` and `build.pageFormat`. */
+/** Where the site is served: the app's `basePath`. */
 export type BasePathLinksOptions = {
 	/** A normalized Base Path, `''` or `/seg[/seg]`. */
 	basePath: string;
-	/** The app's `build.pageFormat`; `'directory'` when omitted, as in core. */
-	pageFormat?: PageFormat;
 };
 
 /** Whether a URL addresses a Page or a file, by the kind of node or JSX attribute it was written in. */
@@ -59,13 +56,13 @@ export function contentUrlUnderBasePath(basePath: string, url: string): string {
  * @param kind - `'file'` for an image URL, which is never spelled as a Page.
  */
 export function contentLinkUrl(options: BasePathLinksOptions, url: string, kind: ContentUrlKind = 'page'): string {
-	const { basePath, pageFormat = 'directory' } = options;
+	const { basePath } = options;
 	if (!url.startsWith('/') || url.startsWith('//')) return url;
 	const pathname = url.split(/[?#]/u, 1)[0] ?? url;
 	const lastSegment = pathname.slice(pathname.lastIndexOf('/') + 1);
 	if (kind === 'file' || FILE_EXTENSION.test(lastSegment)) return contentUrlUnderBasePath(basePath, url);
 	const rest = isUnderBasePath(basePath, url) ? url.slice(basePath.length) : url;
-	return `${basePath}${formatPagePath(pageFormat, rest.startsWith('/') ? rest : `/${rest}`)}`;
+	return `${basePath}${toPagePath(rest.startsWith('/') ? rest : `/${rest}`)}`;
 }
 
 /** The identifiers of the link definitions an image reference uses, `![plot][img]`, whose URL is a file's. */
@@ -100,7 +97,7 @@ function rewriteUrls(node: Nodes, options: BasePathLinksOptions, imageIds: Reado
 
 /**
  * Writes the root-relative links and images of an MDX page as the site serves them, by {@link contentLinkUrl}: under
- * the app's `basePath`, and a Page link in the app's `build.pageFormat`.
+ * the app's `basePath`, and a Page link spelled as the Page's URL.
  *
  * @remarks
  * It rewrites Markdown links, images and link definitions, and the literal `href` of a JSX `<a>` and `src` of a JSX

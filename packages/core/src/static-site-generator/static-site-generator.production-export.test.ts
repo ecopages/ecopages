@@ -64,7 +64,7 @@ const createMockConfig = (): EcoPagesAppConfig => {
 		loaders: new Map(),
 		integrations: [],
 		processors: new Map(),
-		build: { standalone: false, output: 'auto', pageFormat: 'directory' },
+		build: { standalone: false, output: 'auto' },
 	} as unknown as EcoPagesAppConfig;
 	createAppRuntime(config, { globalScriptResolution: 'browser-build' });
 	attachBuildRuntime(config);

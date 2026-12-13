@@ -51,9 +51,8 @@ export class PageRequestCacheCoordinator {
 	 *
 	 * Query parameters are part of the key so two requests that hit the same
 	 * pathname but differ by search params do not share the same rendered entry.
-	 * The pathname loses its trailing slash, so a Page has one key whichever
-	 * `build.pageFormat` spells its URL, and `invalidateByPaths()` finds it from
-	 * either spelling.
+	 * The pathname loses its trailing slash, so a Page has one key and
+	 * `invalidateByPaths()` finds it from either spelling.
 	 *
 	 * @param input Pathname plus optional query record.
 	 * @returns Stable cache key for the request.

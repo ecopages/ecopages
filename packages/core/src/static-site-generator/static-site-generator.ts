@@ -54,7 +54,7 @@ import {
 	compileSegmentPattern,
 	hasLiteralRouteExtension,
 } from '../router/server/segment-path-matcher.ts';
-import { formatPagePath } from '../utils/page-format.ts';
+import { routePagePath, toPagePath } from '../utils/page-format.ts';
 import { ErrorPageRenderer } from '../route-renderer/error-pages/error-page-renderer.ts';
 import { isDynamicPage } from '../eco/page-data-hooks.ts';
 import {
@@ -243,7 +243,7 @@ export class StaticSiteGenerator {
 	/**
 	 * @remarks
 	 * A Page whose route claims a literal extension (`[slug].xml.tsx`) writes that file, and `outputFile`, a Site Path
-	 * such as `/404.html`, names the file outright; every other Page writes the file of its page format
+	 * such as `/404.html`, names the file outright; every other Page writes the file of its path
 	 * ({@link getOutputPath}).
 	 */
 	private writeStaticOutput(
@@ -282,11 +282,11 @@ export class StaticSiteGenerator {
 	}
 
 	/**
-	 * The path a Page is addressed at: its route in the app's page format, or the route itself when it claims a
-	 * literal extension, as the file it writes is named.
+	 * The path a Page is addressed at ({@link routePagePath}), or the route itself when it claims a literal extension,
+	 * as the file it writes is named.
 	 */
 	private toPageUrlPath(pathname: string, claimsFileExtension = false): string {
-		return claimsFileExtension ? pathname : formatPagePath(this.appConfig.build.pageFormat, pathname);
+		return routePagePath(pathname, claimsFileExtension) ?? pathname;
 	}
 
 	/**
@@ -987,15 +987,15 @@ export class StaticSiteGenerator {
 	}
 
 	/**
-	 * The file a Page writes, from its route and the app's `build.pageFormat` alone: `index.html` for `/`, then
-	 * `<route>/index.html` under `'directory'` and `<route>.html` under `'file'`.
+	 * The file a Page writes, from its route alone: `index.html` for `/`, `<route>/index.html` for any other Page, and
+	 * `<route>.html` for a semantic error page such as `/404`, whose path {@link toPagePath} keeps flat.
 	 *
 	 * @remarks
 	 * The source file's name plays no part, so `[slug].tsx` and `[slug]/index.tsx` write the same file, and a rename
 	 * cannot change what a static host serves. Explicit static routes follow the same rule.
 	 */
 	private getOutputPath(routePath: string): string {
-		const pagePath = formatPagePath(this.appConfig.build.pageFormat, routePath);
+		const pagePath = toPagePath(routePath);
 		const outputName =
 			pagePath === '/' ? 'index.html' : pagePath.endsWith('/') ? `${pagePath}index.html` : `${pagePath}.html`;
 		return path.join(this.getExportDir(), outputName);

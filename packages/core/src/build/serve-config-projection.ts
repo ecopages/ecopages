@@ -70,7 +70,6 @@ export function createServeConfigData(appConfig: EcoPagesAppConfig, graphDir: st
 		integrations,
 		stylesheets: describeStylesheetKinds(appConfig.processors.values()),
 		sitemapPath: appConfig.sitemapPath,
-		pageFormat: appConfig.build.pageFormat,
 	};
 	for (const field of SERVE_CONFIG_FIELDS) {
 		const value = appConfig[field];

@@ -8,6 +8,7 @@ import {
 	isHashedBrowserAsset,
 } from '../../../assets/hashed-browser-asset.ts';
 import { ServerUtils } from '../../../utils/server-utils.module.ts';
+import { collapseRequestPathname } from '../../../utils/page-format.ts';
 
 export type ServeDistFileOptions = {
 	distDir: string;
@@ -116,8 +117,8 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
  * when it found `x/index.html`, and `/x/` to `/x` when it found `x.html`.
  *
  * @remarks
- * The file a Page writes follows `build.pageFormat`, so the redirect leads to the URL that format gives the Page, and
- * a site root has no other spelling. A 308 keeps the method, and the query is kept. A file the request names as it
+ * The build writes a Page as `<page>/index.html`, so the redirect leads to the URL the Page is addressed at, and a
+ * site root has no other spelling. A flat `x.html`, such as one from the public folder, is answered at `/x`. A 308 keeps the method, and the query is kept. A file the request names as it
  * is, such as `/llms.txt`, is never redirected. Repeated slashes are collapsed, so `//docs` leads to `/docs/`, never
  * to the host `docs`.
  */
@@ -132,7 +133,7 @@ function redirectToExportedPage(
 	const directoryIndex = path.basename(candidate) === 'index.html' && candidate !== `${requestedPath}.html`;
 	if (directoryIndex === trailingSlash) return undefined;
 	const { pathname: requestPathname, search } = new URL(request.url);
-	const pathname = requestPathname.replace(/\/{2,}/gu, '/');
+	const pathname = collapseRequestPathname(requestPathname);
 	const location = directoryIndex ? `${pathname}/` : pathname.replace(/\/+$/u, '');
 	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
 }

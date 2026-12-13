@@ -25,10 +25,7 @@ export async function extractEntry(
 		entry,
 		source,
 		filePath,
-		remarkPlugins: [
-			...remarkPlugins,
-			[remarkBasePathLinks, { basePath: appConfig.basePath, pageFormat: appConfig.build.pageFormat }],
-		],
+		remarkPlugins: [...remarkPlugins, [remarkBasePathLinks, { basePath: appConfig.basePath }]],
 		components: docs.components,
 	});
 }

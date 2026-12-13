@@ -178,39 +178,32 @@ describe('docsPage for a section without a landing page', () => {
 		{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI', badge: 'beta' },
 	];
 
-	it.each([
-		['directory', '/'],
-		['file', ''],
-	] as const)(
-		'serves a generated landing page at the section URL, with its twin, title and breadcrumb trail, in the %s page format',
-		async (pageFormat, slash) => {
-			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
-			const page = docsPage(badged, { entries: [...sectionEntries] }, server);
-			const props = await page.props!({ params: { slug: ['guides'] } } as never);
-			const layout = page.layout as { props: (context: unknown) => Record<string, unknown> };
+	it('serves a generated landing page at the section URL, with its twin, title and breadcrumb trail', async () => {
+		const page = docsPage(badged, { entries: [...sectionEntries] }, server);
+		const props = await page.props!({ params: { slug: ['guides'] } } as never);
+		const layout = page.layout as { props: (context: unknown) => Record<string, unknown> };
 
-			expect(props).toEqual({
-				slug: 'guides/index',
-				title: 'Guides | Example',
-				description: undefined,
-				markdownTwin: '/docs/guides.md',
-			});
-			expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
-				title: 'Guides | Example',
-				description: 'An example product.',
-				url: `/docs/guides${slash}`,
-				markdownTwin: '/docs/guides.md',
-				breadcrumbs: [
-					{ label: 'Docs', href: `/docs/guides/intro${slash}` },
-					{ label: 'Guides', href: `/docs/guides${slash}` },
-				],
-			});
-			expect(layout.props({ params: { slug: ['reference'] } })).toEqual({
-				currentPath: `/docs/reference${slash}`,
-				markdownTwin: '/docs/reference.md',
-			});
-		},
-	);
+		expect(props).toEqual({
+			slug: 'guides/index',
+			title: 'Guides | Example',
+			description: undefined,
+			markdownTwin: '/docs/guides.md',
+		});
+		expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
+			title: 'Guides | Example',
+			description: 'An example product.',
+			url: `/docs/guides/`,
+			markdownTwin: '/docs/guides.md',
+			breadcrumbs: [
+				{ label: 'Docs', href: `/docs/guides/intro/` },
+				{ label: 'Guides', href: `/docs/guides/` },
+			],
+		});
+		expect(layout.props({ params: { slug: ['reference'] } })).toEqual({
+			currentPath: `/docs/reference/`,
+			markdownTwin: '/docs/reference.md',
+		});
+	});
 
 	it("lists the section's pages with their badges and descriptions, and loads no entry module", async () => {
 		const page = docsPage(badged, { entries: sectionEntries }, server, {

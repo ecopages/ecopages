@@ -8,7 +8,6 @@ import { IntegrationPlugin, type AnyIntegrationPlugin } from '../../plugins/inte
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { normalizeBasePath, setProcessBasePath, setProcessBaseUrl } from '../../utils/base-path.ts';
-import { resolvePageFormat, setProcessPageFormat } from '../../utils/page-format.ts';
 import { FILE_ROLE_SUFFIXES, matchRoleSuffix } from '../../utils/file-roles.ts';
 import {
 	DEFAULT_ECOPAGES_DIST_DIR,
@@ -77,6 +76,13 @@ function assertUserConfig(userConfig: EcoPagesUserConfig, configFilePath: string
 				`The ${option} option${source} was removed. Layouts and components are found from the files that reference them, so no folder carries meaning. Delete ${option} from the config; src/layouts and src/components stay as conventions, and any folder works.`,
 			);
 		}
+	}
+
+	if (userConfig.build && typeof userConfig.build === 'object' && 'pageFormat' in userConfig.build) {
+		const source = configFilePath ? ` in ${configFilePath}` : '';
+		throw new Error(
+			`The build.pageFormat option${source} was removed. Every Page is written as <page>/index.html and addressed as /<page>/. Delete build.pageFormat from the config.`,
+		);
 	}
 
 	if ('configFilePath' in userConfig) {
@@ -408,7 +414,6 @@ export function resolveServeConfig(
 		build: {
 			standalone: resolveStandalone(userConfig.build?.standalone),
 			output: resolveBuildOutput(userConfig.build?.output),
-			pageFormat: resolvePageFormat(userConfig.build?.pageFormat),
 		},
 	};
 	return {
@@ -476,18 +481,10 @@ export function finalizeServeConfig(
 	options: { serverGraph: ServerGraph; globalScriptResolution?: GlobalScriptResolution },
 ): EcoPagesAppConfig {
 	const { serverGraph } = options;
-	const {
-		rootFromGraph,
-		integrations: descriptors,
-		stylesheets,
-		sitemapPath,
-		pageFormat,
-		...fields
-	} = serveConfig.data;
+	const { rootFromGraph, integrations: descriptors, stylesheets, sitemapPath, ...fields } = serveConfig.data;
 	const config = resolveServeConfig(
 		{
 			...fields,
-			build: { pageFormat },
 			rootDir: path.resolve(serverGraph.dir, rootFromGraph),
 			integrations: serveConfig.integrations.map(
 				(serveIntegration, index) => new ServeOnlyIntegration({ serve: descriptors[index]!, serveIntegration }),
@@ -500,7 +497,6 @@ export function finalizeServeConfig(
 	config.recordedBaseUrl = fields.baseUrl;
 	setProcessBasePath(config.basePath);
 	setProcessBaseUrl(config.baseUrl);
-	setProcessPageFormat(config.build.pageFormat);
 	createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 	return config;
 }

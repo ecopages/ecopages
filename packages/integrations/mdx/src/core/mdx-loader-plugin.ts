@@ -1,5 +1,4 @@
 import { fileSystem } from '@ecopages/file-system';
-import type { PageFormat } from '@ecopages/core';
 import type { StylesheetKinds } from '@ecopages/core/integration';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { attributeMdxComponentIdentity } from '@ecopages/core/build';
@@ -35,14 +34,6 @@ export interface CreateMdxLoaderPluginOptions {
 	 * Root-relative links and images in a document are put under it ({@link remarkBasePathLinks}).
 	 */
 	basePath?: string;
-	/**
-	 * The app's `build.pageFormat`, from `app.build.pageFormat` in the Integration's `plugins(app)`; `'directory'`
-	 * when omitted, as in core.
-	 *
-	 * @remarks
-	 * Root-relative Page links in a document are spelled in it ({@link remarkBasePathLinks}).
-	 */
-	pageFormat?: PageFormat;
 }
 
 type MdxCompileCacheEntry = {
@@ -62,7 +53,6 @@ type MdxCompileCacheEntry = {
  */
 function createLoaderCacheKey(options: {
 	basePath: string;
-	pageFormat: PageFormat;
 	compilerOptions: CompileOptions | undefined;
 	extensions: string[];
 	includeSourceMap: boolean;
@@ -101,7 +91,6 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 		includeSourceMap = true,
 		loader = compilerOptions?.jsx ? 'jsx' : 'js',
 		basePath = '',
-		pageFormat = 'directory',
 	} = options;
 
 	if (!projectRoot) {
@@ -112,12 +101,12 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 	const compileCache = new Map<string, MdxCompileCacheEntry>();
 	const remarkPlugins: PluggableList = [
 		...(compilerOptions?.remarkPlugins ?? []),
-		[remarkBasePathLinks, { basePath, pageFormat }],
+		[remarkBasePathLinks, { basePath }],
 	];
 
 	return {
 		name,
-		cacheKey: createLoaderCacheKey({ basePath, pageFormat, compilerOptions, extensions, includeSourceMap, loader }),
+		cacheKey: createLoaderCacheKey({ basePath, compilerOptions, extensions, includeSourceMap, loader }),
 		setup(build) {
 			build.onLoad({ filter }, async (args) => {
 				const filePath = args.path.includes('?') ? args.path.split('?')[0] : args.path;

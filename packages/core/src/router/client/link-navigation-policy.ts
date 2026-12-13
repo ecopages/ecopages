@@ -88,7 +88,7 @@ function getLinkNavigationHref(link: HTMLAnchorElement): string {
  * @remarks
  * Fragments are ignored because they scroll within the current page and do not
  * require fetching another document. Trailing slashes are ignored too: `/x` and `/x/` are two spellings of one Page,
- * one of which the server redirects to the other, whichever `build.pageFormat` the app has.
+ * one of which the server redirects to the other.
  */
 export function isSamePageHref(href: string, currentHref: string = window.location.href): boolean {
 	if (!href) {

@@ -27,7 +27,7 @@ function cacheKeyPath(key: string): string {
  *
  * @remarks
  * Keys drop the trailing slash (`PageRequestCacheCoordinator.buildCacheKey()`), so `/blog` and `/blog/` invalidate
- * the same Page whichever `build.pageFormat` the app has.
+ * the same Page.
  */
 function invalidationPath(value: string): string {
 	return normalizePathname(cacheKeyPath(value));

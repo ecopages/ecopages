@@ -22,7 +22,6 @@ import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { BASE_PATH_ENV, BASE_URL_ENV, getBasePath, getBaseUrl } from '../../utils/base-path.ts';
-import { getPageFormat, PAGE_FORMAT_ENV } from '../../utils/page-format.ts';
 
 const createMockIntegration = (
 	name: string,
@@ -43,7 +42,6 @@ const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeCon
 		integrations: [serve],
 		stylesheets: describeStylesheetKinds(),
 		sitemapPath: null,
-		pageFormat: 'directory',
 	},
 	integrations: [serveIntegration],
 });
@@ -581,17 +579,11 @@ describe('finalizeEcoPagesConfig', () => {
 		);
 	});
 
-	test('sets build.pageFormat on the config and the process', async () => {
-		vi.stubEnv(PAGE_FORMAT_ENV, 'directory');
+	test('fails loudly when the config still sets build.pageFormat', async () => {
+		const removed = { build: { pageFormat: 'directory' } } as unknown as EcoPagesUserConfig;
 
-		expect((await finalize({ build: { pageFormat: 'file' } })).build.pageFormat).toBe('file');
-		expect(getPageFormat()).toBe('file');
-	});
-
-	test("rejects a build.pageFormat other than 'directory' or 'file'", async () => {
-		await expect(finalize({ build: { pageFormat: 'flat' as never } })).rejects.toThrow(
-			`build.pageFormat must be 'directory' or 'file', got "flat".`,
-		);
+		await expect(finalize(removed)).rejects.toThrow('The build.pageFormat option was removed');
+		await expect(finalize(removed)).rejects.toThrow('Delete build.pageFormat from the config');
 	});
 
 	test('accepts an Integration that registers .tsx, the ending of .api.tsx', async () => {

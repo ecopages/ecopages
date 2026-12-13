@@ -37,7 +37,7 @@ export const createMockConfig = (overrides: Partial<EcoPagesAppConfig> = {}): Ec
 			workDir: '/test/project/.eco',
 		} as EcoPagesAppConfig['absolutePaths'],
 		processors: new Map(),
-		build: { standalone: false, output: 'auto', pageFormat: 'directory' },
+		build: { standalone: false, output: 'auto' },
 		...overrides,
 		integrations,
 		appRuntime:

@@ -21,7 +21,6 @@ function createMockDependencies() {
 		origin: 'http://localhost:3000',
 		appConfig: {
 			basePath: '',
-			build: { pageFormat: 'directory' },
 			appRuntime: {
 				build: { hmr: HmrManager },
 			},
@@ -131,33 +130,28 @@ describe('ServerRouteHandler', () => {
 			});
 
 			it.each([
-				{ pageFormat: 'directory', url: 'http://localhost/about', location: '/about/' },
-				{ pageFormat: 'file', url: 'http://localhost/about/', location: '/about' },
-				{ pageFormat: 'directory', url: 'http://localhost//about?x=1', location: '/about/?x=1' },
-			] as const)(
-				'redirects an app.static route to its $pageFormat page path',
-				async ({ pageFormat, url, location }) => {
-					const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
-						createMockDependencies();
-					Router.appConfig.build.pageFormat = pageFormat;
-					const handleMatch = vi.fn(async () => new Response('Static Content'));
-					const handler = new ServerRouteHandler({
-						router: Router,
-						fileSystemResponseMatcher: FileSystemResponseMatcher,
-						endpointRouteHandler: EndpointRouteHandler,
-						generatedFileRouteHandler: GeneratedFileRouteHandler,
-						explicitStaticRouteMatcher: {
-							match: vi.fn(() => ({ route: { path: '/about', loader: vi.fn() }, params: {} })),
-							handleMatch,
-						} as unknown as ExplicitStaticRouteMatcher,
-					});
+				{ url: 'http://localhost/about', location: '/about/' },
+				{ url: 'http://localhost//about?x=1', location: '/about/?x=1' },
+			] as const)('redirects $url, an app.static route, to its page path', async ({ url, location }) => {
+				const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+					createMockDependencies();
+				const handleMatch = vi.fn(async () => new Response('Static Content'));
+				const handler = new ServerRouteHandler({
+					router: Router,
+					fileSystemResponseMatcher: FileSystemResponseMatcher,
+					endpointRouteHandler: EndpointRouteHandler,
+					generatedFileRouteHandler: GeneratedFileRouteHandler,
+					explicitStaticRouteMatcher: {
+						match: vi.fn(() => ({ route: { path: '/about', loader: vi.fn() }, params: {} })),
+						handleMatch,
+					} as unknown as ExplicitStaticRouteMatcher,
+				});
 
-					const response = await respond(handler, new Request(url), {});
+				const response = await respond(handler, new Request(url), {});
 
-					expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
-					expect(handleMatch).not.toHaveBeenCalled();
-				},
-			);
+				expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
+				expect(handleMatch).not.toHaveBeenCalled();
+			});
 
 			it('serves an app.static route that claims a file extension as named', async () => {
 				const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =

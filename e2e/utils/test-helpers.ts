@@ -45,15 +45,15 @@ export const PAGE_COLORS = {
  * The pathname of a Page URL without its trailing slash, so `/about` and `/about/` compare equal.
  *
  * @remarks
- * The server redirects a Page URL to the spelling of the app's `build.pageFormat`, so a test that loads `/about` lands
- * on `/about/` by default.
+ * The server redirects a Page URL to its spelling with a trailing slash, so a test that loads `/about` lands on
+ * `/about/`.
  */
 export function withoutTrailingSlash(pathname: string): string {
 	return pathname.length > 1 ? pathname.replace(/\/+$/u, '') : pathname;
 }
 
 /**
- * Waits until the page has loaded a document, at `href` when one is given, in either page format.
+ * Waits until the page has loaded a document, at `href` when one is given, with or without its trailing slash.
  */
 export async function waitForPageReady(page: Page, href?: string) {
 	const targetUrl = href ? new URL(href, page.url()) : undefined;

@@ -8,12 +8,18 @@ import { ErrorPageRenderer, type ErrorPageKind } from './error-page-renderer.ts'
 
 type StaticArtifactWriter = (input: {
 	pathname: string;
+	/** Names the custom error page that writes the file; absent for the framework default. */
+	source?: string;
 	createContents: () => Promise<string | Buffer>;
 	activeStaticPathnames: Set<string>;
 }) => Promise<void>;
 
 /**
  * Emits semantic error-page artifacts using the same renderer as requests.
+ *
+ * @remarks
+ * A custom error page names itself as the artifact's source, so a `public/` file of the same name fails the build. The
+ * framework default has no source: a `public/` file replaces it, and is not written over.
  */
 export class SemanticErrorPageExporter {
 	private readonly errorPageRenderer: ErrorPageRenderer;
@@ -43,8 +49,14 @@ export class SemanticErrorPageExporter {
 			return;
 		}
 
+		const source = this.errorPageRenderer.customSourceName(kind);
+		if (source === undefined && this.errorPageRenderer.publicFile(kind) !== undefined) {
+			return;
+		}
+
 		await this.writeArtifact({
 			pathname,
+			source,
 			activeStaticPathnames,
 			createContents: async () => this.bodyToStaticContents((await this.errorPageRenderer.render({ kind })).body),
 		});

@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { HttpError } from '../../errors/http-error.ts';
@@ -156,5 +159,99 @@ describe('ErrorPageRenderer', () => {
 
 		expect(result.body).toContain('eco-error-page__title">Something went wrong</h1>');
 		expect(result.body).not.toContain('secret');
+	});
+
+	describe('public error files', () => {
+		const withPublicDir = (files: Record<string, string>) => {
+			const root = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-error-page-public-')));
+			fs.mkdirSync(path.join(root, 'public'));
+			for (const [name, contents] of Object.entries(files)) {
+				fs.writeFileSync(path.join(root, 'public', name), contents);
+			}
+			cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
+			return {
+				...appConfig,
+				absolutePaths: { publicDir: path.join(root, 'public') },
+			} as unknown as EcoPagesAppConfig;
+		};
+		const cleanups: Array<() => void> = [];
+
+		afterEach(() => {
+			for (const cleanup of cleanups.splice(0)) cleanup();
+		});
+
+		it('renders a public 404.html in place of the built-in document', async () => {
+			const renderer = new ErrorPageRenderer({
+				appConfig: withPublicDir({ '404.html': '<html>public 404</html>' }),
+			});
+
+			expect((await renderer.render({ kind: 'notFound' })).body).toBe('<html>public 404</html>');
+		});
+
+		it('renders the public 500.html for a server error status', async () => {
+			const renderer = new ErrorPageRenderer({
+				appConfig: withPublicDir({ '500.html': '<html>public 500</html>' }),
+			});
+
+			expect((await renderer.render({ kind: 'serverError', status: 503 })).body).toBe('<html>public 500</html>');
+		});
+
+		it('renders the built-in document for a status with no public file', async () => {
+			const renderer = new ErrorPageRenderer({
+				appConfig: withPublicDir({ '404.html': '<html>public 404</html>' }),
+			});
+
+			expect((await renderer.render({ kind: 'forbidden' })).body).toContain(
+				'eco-error-page__title">Forbidden</h1>',
+			);
+		});
+
+		describe('at a production start', () => {
+			const startConfig = (recorded: number[], distFiles: Record<string, string>) => {
+				const dist = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-error-page-dist-')));
+				cleanups.push(() => fs.rmSync(dist, { recursive: true, force: true }));
+				for (const [name, contents] of Object.entries(distFiles)) {
+					fs.writeFileSync(path.join(dist, name), contents);
+				}
+				return {
+					...appConfig,
+					absolutePaths: { distDir: dist, publicDir: path.join(dist, 'no-source-public') },
+					recordedPublicErrorPages: recorded,
+				} as unknown as EcoPagesAppConfig;
+			};
+
+			it('serves the dist copy of a public file the build recorded, without reading a public folder', async () => {
+				const renderer = new ErrorPageRenderer({
+					appConfig: startConfig([404], { '404.html': '<html>public 404</html>' }),
+				});
+
+				expect((await renderer.render({ kind: 'notFound' })).body).toBe('<html>public 404</html>');
+			});
+
+			it('renders the built-in document over the exported default the build did not record as public', async () => {
+				const renderer = new ErrorPageRenderer({
+					appConfig: startConfig([], { '404.html': '<html>exported default</html>' }),
+				});
+
+				expect((await renderer.render({ kind: 'notFound' })).body).toContain(
+					'eco-error-page__title">Not Found</h1>',
+				);
+			});
+		});
+
+		it('names a registered error page as the custom source, beside a public file', () => {
+			const loader = Object.assign(async () => ({ default: createView() }), {
+				filePath: '/app/src/views/404.tsx',
+			});
+			const renderer = new ErrorPageRenderer({
+				appConfig: withPublicDir({ '404.html': '<html>public 404</html>' }),
+				errorPageLoaders: { notFound: loader },
+			});
+
+			expect(renderer.customSourceName('notFound')).toBe('/app/src/views/404.tsx');
+			expect(renderer.customSourceName('serverError')).toBeUndefined();
+			expect(renderer.publicFile('notFound')).toMatch(/public\/404\.html$/u);
+			expect(renderer.publicFile('serverError')).toBeUndefined();
+		});
 	});
 });

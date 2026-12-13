@@ -42,6 +42,7 @@ const serveConfigOf = ({ serve, serveIntegration }: IntegrationPlugin): ServeCon
 		integrations: [serve],
 		stylesheets: describeStylesheetKinds(),
 		sitemapPath: null,
+		publicErrorPages: [],
 	},
 	integrations: [serveIntegration],
 });
@@ -644,6 +645,12 @@ describe('finalizeEcoPagesConfig', () => {
 			expect.stringContaining('Both kitajs and react integrations are enabled'),
 		);
 		debugSpy.mockRestore();
+	});
+
+	test('leaves robotsTxt unset when the user config sets none, so the build can tell a default from a configured one', async () => {
+		const config = await finalize({});
+
+		expect(config.robotsTxt).toBeUndefined();
 	});
 
 	test('carries watch, prewarm, robots and cache fields through unchanged', async () => {

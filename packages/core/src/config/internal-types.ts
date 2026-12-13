@@ -92,9 +92,13 @@ export type EcoPagesAppConfig = {
 	 */
 	templatesExt: string[];
 	/**
-	 * The robots.txt configuration
+	 * The robots.txt configuration, or `undefined` when the app sets none.
+	 *
+	 * @remarks
+	 * The build writes a default `robots.txt` when this is `undefined`, unless `public/` has one; a configured one and
+	 * a `public/robots.txt` fail the build.
 	 */
-	robotsTxt: {
+	robotsTxt?: {
 		/**
 		 * The robots preferences. The key is the user agent and the value is the disallowed paths.
 		 * @default { "*": [] }
@@ -187,6 +191,14 @@ export type EcoPagesAppConfig = {
 	 * `processors` (`getStylesheetKinds`).
 	 */
 	recordedStylesheetKinds?: StylesheetKindsData;
+	/**
+	 * The semantic error statuses whose `public/<status>.html` the build kept, as recorded in `eco.serve.mjs`.
+	 *
+	 * @remarks
+	 * Set only on the config of a production start, which has no `public/` to read: it serves the copy in `dist/client/`
+	 * for these statuses in place of the built-in error page.
+	 */
+	recordedPublicErrorPages?: readonly number[];
 	/**
 	 * The `baseUrl` the build recorded in `eco.serve.mjs`, which wrote the build files that embed it.
 	 *

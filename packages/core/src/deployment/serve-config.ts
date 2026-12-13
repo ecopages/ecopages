@@ -40,6 +40,8 @@ export type ServeConfigData = Pick<EcoPagesUserConfig, (typeof SERVE_CONFIG_FIEL
 	stylesheets: StylesheetKindsData;
 	/** The build's `sitemapPath`: a start has no `sitemap` config to derive it from. */
 	sitemapPath: string | null;
+	/** The semantic error statuses whose `public/<status>.html` the build kept, which a start serves from `dist/client/`. */
+	publicErrorPages: number[];
 };
 
 /**

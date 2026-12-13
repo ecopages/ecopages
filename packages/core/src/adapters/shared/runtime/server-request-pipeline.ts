@@ -67,13 +67,6 @@ export type ServerRequestPipelineOptions = {
 	runInRequestBuildScope?: RequestBuildScope;
 };
 
-/** The Site Path a page-format redirect leads to, or `undefined` when `response` is no such redirect. */
-function readPagePathRedirect(response: Response, basePath: string): string | undefined {
-	const location = response.status === 308 ? response.headers.get('Location') : null;
-	if (!location?.startsWith(`${basePath}/`)) return undefined;
-	return new URL(location, 'http://localhost').pathname.slice(basePath.length);
-}
-
 export class ServerRequestPipeline {
 	protected readonly appConfig: EcoPagesAppConfig;
 	protected readonly runtime: AppRuntime;
@@ -129,8 +122,8 @@ export class ServerRequestPipeline {
 	 * Renders one declared path inside the request build scope for a DevSession prewarm.
 	 *
 	 * @remarks
-	 * A path spelled in the other page format, such as `/docs` under `'directory'`, answers a redirect to the Page's
-	 * path, so the prewarm renders that path instead.
+	 * A path that names a Page in another spelling, such as `/docs` for the Page `/docs/`, is rendered at the Page's
+	 * own path ({@link ServerRouteHandler.resolvePagePath}), which a request for it would be redirected to.
 	 *
 	 * @param requestContext - The `app.onError` handler and server, so a prewarmed endpoint's errors
 	 * resolve as they would for a request
@@ -141,17 +134,15 @@ export class ServerRequestPipeline {
 		requestContext: EndpointRequestContext,
 	): Promise<void> {
 		await this.runInRequestBuildScope(async () => {
-			const render = async (sitePath: string) =>
-				await this.routeHandler.handleResponse(
-					new Request(new URL(joinBasePath(this.appConfig.basePath, sitePath), runtimeOrigin).toString(), {
-						method: 'GET',
-					}),
-					requestContext,
-					createRequestPath(sitePath),
-				);
-			const response = await render(pathname);
-			const pagePath = readPagePathRedirect(response, this.appConfig.basePath);
-			await (pagePath === undefined ? response : await render(pagePath)).arrayBuffer();
+			const sitePath = this.routeHandler.resolvePagePath(createRequestPath(pathname)) ?? pathname;
+			const response = await this.routeHandler.handleResponse(
+				new Request(new URL(joinBasePath(this.appConfig.basePath, sitePath), runtimeOrigin).toString(), {
+					method: 'GET',
+				}),
+				requestContext,
+				createRequestPath(sitePath),
+			);
+			await response.arrayBuffer();
 		});
 	}
 

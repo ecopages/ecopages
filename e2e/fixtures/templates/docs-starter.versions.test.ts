@@ -16,21 +16,13 @@ function openingTag(html: string, tag: string): string {
 	return new RegExp(`<${tag}\\b[^>]*>`, 'u').exec(html)?.[0] ?? '';
 }
 
-/** A copy of the docs starter with the versions feature on, built in `pageFormat`. */
-function copyWithVersions(pageFormat: 'directory' | 'file'): string {
+/** A copy of the docs starter with the versions feature on. */
+function copyWithVersions(): string {
 	const appDir = copyFixtureApp(templateDir);
 	const configPath = path.join(appDir, 'src', 'docs.config.ts');
 	writeFileSync(
 		configPath,
 		readFileSync(configPath, 'utf8').replace('features: {', 'features: {\n\t\tversions: true,'),
-	);
-	const ecoConfigPath = path.join(appDir, 'eco.config.ts');
-	writeFileSync(
-		ecoConfigPath,
-		readFileSync(ecoConfigPath, 'utf8').replace(
-			'processors: [',
-			`build: { pageFormat: '${pageFormat}' },\n\t\tprocessors: [`,
-		),
 	);
 	return appDir;
 }
@@ -53,92 +45,89 @@ function build(appDir: string, origin: string, version = ''): string {
 	return path.join(appDir, 'dist', 'client');
 }
 
-describe.each([
-	{ pageFormat: 'directory', slash: '/', file: (page: string) => `${page}/index.html` },
-	{ pageFormat: 'file', slash: '', file: (page: string) => `${page}.html` },
-] as const)(
-	'the docs starter with the versions feature, in the $pageFormat page format',
-	({ pageFormat, slash, file }) => {
-		let appDir: string;
-		let origin: string;
-		let snapshotDir: string;
-		let currentDir: string;
-		const read = (dir: string, name: string) => readFileSync(path.join(dir, name), 'utf8');
-		const pageUrl = `${pagePath}${slash}`;
+/** The file the build writes for the Page at `page`. */
+const file = (page: string) => `${page}/index.html`;
 
-		beforeAll(async () => {
-			appDir = copyWithVersions(pageFormat);
-			origin = `http://127.0.0.1:${await reservePort()}`;
-			const built = build(appDir, origin, '0.10');
-			snapshotDir = path.join(appDir, 'snapshot-0.10');
-			renameSync(built, snapshotDir);
-			currentDir = build(appDir, origin);
-		}, 600_000);
+describe('the docs starter with the versions feature', () => {
+	let appDir: string;
+	let origin: string;
+	let snapshotDir: string;
+	let currentDir: string;
+	const read = (dir: string, name: string) => readFileSync(path.join(dir, name), 'utf8');
+	const pageUrl = `${pagePath}/`;
 
-		afterAll(() => {
-			if (appDir) rmSync(appDir, { recursive: true, force: true });
+	beforeAll(async () => {
+		appDir = copyWithVersions();
+		origin = `http://127.0.0.1:${await reservePort()}`;
+		const built = build(appDir, origin, '0.10');
+		snapshotDir = path.join(appDir, 'snapshot-0.10');
+		renameSync(built, snapshotDir);
+		currentDir = build(appDir, origin);
+	}, 600_000);
+
+	afterAll(() => {
+		if (appDir) rmSync(appDir, { recursive: true, force: true });
+	});
+
+	describe('a snapshot built with ECOPAGES_DOCS_VERSION=0.10', () => {
+		it('points its canonical link to the same page on the current docs and carries noindex', () => {
+			const html = read(snapshotDir, file(pagePath));
+
+			expect(html).toContain(`<link rel="canonical" href="${origin}${pageUrl}"`);
+			expect(html).toMatch(/<meta name="robots" content="noindex/u);
+			expect(read(snapshotDir, 'index.html')).toMatch(/<meta name="robots" content="noindex/u);
 		});
 
-		describe('a snapshot built with ECOPAGES_DOCS_VERSION=0.10', () => {
-			it('points its canonical link to the same page on the current docs and carries noindex', () => {
-				const html = read(snapshotDir, file(pagePath));
+		it('renders the version banner and serves its own links under /0.10', () => {
+			const html = read(snapshotDir, file(pagePath));
 
-				expect(html).toContain(`<link rel="canonical" href="${origin}${pageUrl}"`);
-				expect(html).toMatch(/<meta name="robots" content="noindex/u);
-				expect(read(snapshotDir, 'index.html')).toMatch(/<meta name="robots" content="noindex/u);
-			});
-
-			it('renders the version banner and serves its own links under /0.10', () => {
-				const html = read(snapshotDir, file(pagePath));
-
-				const banner = openingTag(html, 'docs-version-banner');
-				expect(banner).toContain('manifest-url="/versions.json"');
-				expect(banner).toContain('snapshot="0.10"');
-				expect(banner).toContain('base-path="/0.10"');
-				expect(html).toContain(`href="/0.10${pageUrl}"`);
-			});
-
-			it('links Pages from MDX content and its Markdown twin under /0.10, in the page format', () => {
-				const nextSteps = '/docs/getting-started/next-steps';
-
-				expect(read(snapshotDir, file(nextSteps))).toContain(`href="/0.10/docs/guides/writing${slash}"`);
-				expect(read(snapshotDir, `${nextSteps}.md`)).toContain(`](/0.10/docs/guides/writing${slash})`);
-			});
-
-			it('writes no sitemap', () => {
-				expect(existsSync(path.join(snapshotDir, 'sitemap.xml'))).toBe(false);
-			});
-
-			it('keeps search, llms.txt and the Markdown twins within the snapshot', () => {
-				const hits = miniSearchProvider.load(read(snapshotDir, 'search-index.json')).search('Start a project');
-
-				expect(hits.length).toBeGreaterThan(0);
-				for (const hit of hits) expect(hit.url.startsWith('/0.10/'), hit.url).toBe(true);
-				expect(read(snapshotDir, 'llms.txt')).toContain(`(${origin}/0.10${pagePath}.md)`);
-				expect(read(snapshotDir, file(pagePath))).toContain(
-					`<link rel="alternate" type="text/markdown" href="${origin}/0.10${pagePath}.md"`,
-				);
-			});
+			const banner = openingTag(html, 'docs-version-banner');
+			expect(banner).toContain('manifest-url="/versions.json"');
+			expect(banner).toContain('snapshot="0.10"');
+			expect(banner).toContain('base-path="/0.10"');
+			expect(html).toContain(`href="/0.10${pageUrl}"`);
 		});
 
-		describe('the current docs, built without it', () => {
-			it('keep the canonical link on the page itself, are indexable and write the sitemap', () => {
-				const html = read(currentDir, file(pagePath));
+		it('links Pages from MDX content and its Markdown twin under /0.10', () => {
+			const nextSteps = '/docs/getting-started/next-steps';
 
-				expect(html).toContain(`<link rel="canonical" href="${origin}${pageUrl}"`);
-				expect(html).not.toContain('name="robots"');
-				expect(read(currentDir, 'sitemap.xml')).toContain(`<loc>${origin}${pageUrl}</loc>`);
-			});
-
-			it('render the version picker but no banner, and link MDX Pages in the page format', () => {
-				const html = read(currentDir, file(pagePath));
-
-				expect(openingTag(html, 'docs-version-picker')).toContain('manifest-url="/versions.json"');
-				expect(html).not.toContain('<docs-version-banner');
-				expect(read(currentDir, file('/docs/getting-started/next-steps'))).toContain(
-					`href="/docs/guides/writing${slash}"`,
-				);
-			});
+			expect(read(snapshotDir, file(nextSteps))).toContain(`href="/0.10/docs/guides/writing/"`);
+			expect(read(snapshotDir, `${nextSteps}.md`)).toContain(`](/0.10/docs/guides/writing/)`);
 		});
-	},
-);
+
+		it('writes no sitemap', () => {
+			expect(existsSync(path.join(snapshotDir, 'sitemap.xml'))).toBe(false);
+		});
+
+		it('keeps search, llms.txt and the Markdown twins within the snapshot', () => {
+			const hits = miniSearchProvider.load(read(snapshotDir, 'search-index.json')).search('Start a project');
+
+			expect(hits.length).toBeGreaterThan(0);
+			for (const hit of hits) expect(hit.url.startsWith('/0.10/'), hit.url).toBe(true);
+			expect(read(snapshotDir, 'llms.txt')).toContain(`(${origin}/0.10${pagePath}.md)`);
+			expect(read(snapshotDir, file(pagePath))).toContain(
+				`<link rel="alternate" type="text/markdown" href="${origin}/0.10${pagePath}.md"`,
+			);
+		});
+	});
+
+	describe('the current docs, built without it', () => {
+		it('keep the canonical link on the page itself, are indexable and write the sitemap', () => {
+			const html = read(currentDir, file(pagePath));
+
+			expect(html).toContain(`<link rel="canonical" href="${origin}${pageUrl}"`);
+			expect(html).not.toContain('name="robots"');
+			expect(read(currentDir, 'sitemap.xml')).toContain(`<loc>${origin}${pageUrl}</loc>`);
+		});
+
+		it('render the version picker but no banner, and link MDX Pages', () => {
+			const html = read(currentDir, file(pagePath));
+
+			expect(openingTag(html, 'docs-version-picker')).toContain('manifest-url="/versions.json"');
+			expect(html).not.toContain('<docs-version-banner');
+			expect(read(currentDir, file('/docs/getting-started/next-steps'))).toContain(
+				`href="/docs/guides/writing/"`,
+			);
+		});
+	});
+});

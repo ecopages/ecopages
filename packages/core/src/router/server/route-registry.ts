@@ -24,7 +24,7 @@ import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
 import { createRequestPath, type RequestPath } from './request-path.ts';
 import { joinBasePath } from '../../utils/base-path.ts';
-import { formatRequestPagePath } from '../../utils/page-format.ts';
+import { routePagePath } from '../../utils/page-format.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
 	areFileSegments,
@@ -187,7 +187,7 @@ export class RouteRegistry {
 	private templateRouteList: TemplateRoute[] = [];
 	private routeMatchers: RouteMatcher[] = [];
 	private fileRouteMatchers: RouteMatcher[] = [];
-	/** The Template Routes of the Pages that claim a literal extension (`/[slug].xml`), which no page format respells. */
+	/** The Template Routes of the Pages that claim a literal extension (`/[slug].xml`), whose path `toPagePath()` never respells. */
 	private literalPagePathnames = new Set<string>();
 	private readonly reloadListeners = new Set<() => void>();
 	/** The real workspace root, found on the first scan ({@link assertRoutedOnce}). */
@@ -296,15 +296,15 @@ export class RouteRegistry {
 	}
 
 	/**
-	 * The Site Path a Page is addressed at: `pathname` in the app's `build.pageFormat` (`/docs/intro/` under
-	 * `'directory'`), or `undefined` when the route is no Page or claims a literal extension, whose path is a file name.
+	 * The Site Path a Page is addressed at, `/docs/intro/` for `/docs/intro` ({@link routePagePath}), or `undefined`
+	 * when the route is no Page or claims a literal extension, whose path is a file name.
 	 *
 	 * @remarks
 	 * Static generation renders each Page on this path, and a request for another spelling of it is redirected here.
 	 */
 	pagePathOf(route: Pick<TemplateRoute, 'pathname' | 'role'>, pathname: string): string | undefined {
-		if (route.role !== 'page' || this.literalPagePathnames.has(route.pathname)) return undefined;
-		return formatRequestPagePath(this.appConfig.build.pageFormat, pathname);
+		if (route.role !== 'page') return undefined;
+		return routePagePath(pathname, this.literalPagePathnames.has(route.pathname));
 	}
 
 	private checkPublicAssets(fileMatchers: readonly RouteMatcher[]): void {

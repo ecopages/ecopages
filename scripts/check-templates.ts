@@ -122,6 +122,52 @@ for (const template of manifest.templates) {
 	}
 }
 
+/**
+ * Templates written for the origin root, left out of {@link assertTemplateLinksUseBasePath}.
+ *
+ * @remarks
+ * `electrobun` is a desktop app on a fixed local origin; `eco-commerce` and `ecoshop` are storefronts whose forms,
+ * endpoints and agent URLs are written for the origin root; `html` is plain HTML, which cannot call `withBasePath()`.
+ */
+const ORIGIN_ROOT_TEMPLATES = new Set(['electrobun', 'eco-commerce', 'ecoshop', 'html']);
+
+/** A JSX `href`, `src` or `action` written as a root-relative string, which leaves out the app's `basePath`. */
+const RAW_SITE_PATH_ATTRIBUTE = /\b(?:href|src|action)=(?:"\/(?!\/)|\{['`]\/(?!\/))/u;
+
+function collectTemplateSources(directory: string): string[] {
+	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+		const entryPath = path.join(directory, entry.name);
+		if (entry.isDirectory()) {
+			return ['node_modules', 'dist', '.eco', 'test'].includes(entry.name)
+				? []
+				: collectTemplateSources(entryPath);
+		}
+		return /\.tsx$/u.test(entry.name) && !entry.name.includes('.test.') ? [entryPath] : [];
+	});
+}
+
+/**
+ * Fails on a template link or asset written as a root-relative string, so a template served under a `basePath`
+ * keeps working: such a URL goes through `withBasePath()`.
+ */
+function assertTemplateLinksUseBasePath(templateDirs: readonly string[]): void {
+	const offenders = templateDirs
+		.filter((dir) => !ORIGIN_ROOT_TEMPLATES.has(dir))
+		.flatMap((dir) => collectTemplateSources(path.join(templatesRoot, dir)))
+		.flatMap((filePath) =>
+			readFileSync(filePath, 'utf8')
+				.split('\n')
+				.flatMap((line, index) =>
+					RAW_SITE_PATH_ATTRIBUTE.test(line) ? [`${path.relative(repoRoot, filePath)}:${index + 1}`] : [],
+				),
+		);
+	if (offenders.length > 0) {
+		throw new Error(
+			`Template links and assets must go through withBasePath(), so the template works under a basePath:\n${offenders.join('\n')}`,
+		);
+	}
+}
+
 console.log(`Validated ${manifest.templates.length} official templates.`);
 assertTemplateAgentSkills(
 	repoRoot,
@@ -129,3 +175,5 @@ assertTemplateAgentSkills(
 	manifest.templates.map((template) => template.id),
 );
 console.log('Validated template agent skill packs.');
+assertTemplateLinksUseBasePath(manifest.templates.map((template) => template.source));
+console.log('Validated template links under a basePath.');

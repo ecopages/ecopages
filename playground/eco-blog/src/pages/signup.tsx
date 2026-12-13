@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { AuthForm } from '@/components/auth-form/auth-form';
 import { SiteLayout } from '@/layouts/site-layout/site-layout';
@@ -19,7 +19,7 @@ export default eco.page<{}, JsxRenderable>({
 			]}
 			footer={
 				<>
-					Already writing here? <a href={toPagePath('/login')}>Sign in</a>
+					Already writing here? <a href="/login/">Sign in</a>
 				</>
 			}
 		/>

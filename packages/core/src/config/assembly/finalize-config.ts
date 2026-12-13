@@ -3,7 +3,6 @@ import { fileSystem } from '@ecopages/file-system';
 import { createAppRuntime } from './app-runtime.ts';
 import { attachBuildRuntime } from './build-runtime.ts';
 import { setProcessBasePath, setProcessBaseUrl } from '../../utils/base-path.ts';
-import { setProcessPageFormat } from '../../utils/page-format.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { collectConfigModuleFiles, toProjectPath } from '../config-module-files.ts';
 import type { ConfigModuleSource, EcoPagesUserConfig, FinalizeEcoPagesConfigOptions } from '../user-config-types.ts';
@@ -103,7 +102,6 @@ export async function finalizeEcoPagesConfig(
 
 		setProcessBasePath(config.basePath);
 		setProcessBaseUrl(config.baseUrl);
-		setProcessPageFormat(config.build.pageFormat);
 		createAppRuntime(config, { globalScriptResolution: options.globalScriptResolution });
 		attachBuildRuntime(config);
 		return config;

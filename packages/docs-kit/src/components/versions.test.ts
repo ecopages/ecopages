@@ -108,4 +108,18 @@ describe('loadVersionsManifest', () => {
 		expect(await loadVersionsManifest(url)).toBeNull();
 		expect(error).toHaveBeenCalledOnce();
 	});
+
+	it('asks again after a failed read, and keeps the manifest once a read succeeds', async () => {
+		const fetch = vi
+			.fn<(url: string) => Promise<Response>>()
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+			.mockImplementation(async () => Response.json([{ id: '0.12', current: true }]));
+		vi.stubGlobal('fetch', fetch);
+
+		expect(await loadVersionsManifest('/retry/versions.json')).toBeNull();
+		const versions = await loadVersionsManifest('/retry/versions.json');
+		expect(versions).toEqual(parseVersionsManifest([{ id: '0.12', current: true }]));
+		expect(await loadVersionsManifest('/retry/versions.json')).toBe(versions);
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
 });

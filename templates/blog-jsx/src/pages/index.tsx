@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiFeed, RuiFeedArticle } from '@ecopages/radiant-ui/feed';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
@@ -29,7 +29,7 @@ export default eco.page<{}, JsxRenderable>({
 						setsize={entries.length}
 						tabindex={-1}
 					>
-						<a href={toPagePath(`/posts/${post.slug}`)} class="post-card-link">
+						<a href={withBasePath(`/posts/${post.slug}/`)} class="post-card-link">
 							<div class="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
 								<EcoImage
 									{...resolvePostImage(post.image)}

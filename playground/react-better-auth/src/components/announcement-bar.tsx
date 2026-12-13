@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react';
-import { toPagePath } from '@ecopages/core';
 import { X } from './icons';
 import './announcement-bar.css';
 
@@ -29,7 +28,7 @@ export function AnnouncementBar({ slideDown = false }: AnnouncementBarProps): Re
 				<span className="announcement-bar__badge">New</span>
 				<span className="announcement-bar__text">
 					Check out our new{' '}
-					<a href={toPagePath('/skills')} className="announcement-bar__link">
+					<a href="/skills/" className="announcement-bar__link">
 						Skills Guide
 					</a>{' '}
 					to master Ecopages!

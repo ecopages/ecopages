@@ -1,4 +1,4 @@
-import type { PageMetadataProps } from '@ecopages/core';
+import { withBasePath, type PageMetadataProps } from '@ecopages/core';
 import { absoluteUrl } from '@/lib/site-origin';
 
 export function Seo({ title, description, url, keywords }: PageMetadataProps) {
@@ -8,19 +8,19 @@ export function Seo({ title, description, url, keywords }: PageMetadataProps) {
 			<link
 				rel="icon"
 				type="image/svg+xml"
-				href="/favicon/favicon-dark.svg"
+				href={withBasePath('/favicon/favicon-dark.svg')}
 				media="(prefers-color-scheme: light)"
 			/>
 			<link
 				rel="icon"
 				type="image/svg+xml"
-				href="/favicon/favicon-light.svg"
+				href={withBasePath('/favicon/favicon-light.svg')}
 				media="(prefers-color-scheme: dark)"
 			/>
-			<link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png" />
-			<link rel="manifest" href="/favicon/site.webmanifest" />
-			<link rel="alternate" type="application/rss+xml" title="EcoBlog" href="/rss.xml" />
-			<link rel="robots" href="/robots.txt" />
+			<link rel="apple-touch-icon" sizes="180x180" href={withBasePath('/favicon/apple-touch-icon.png')} />
+			<link rel="manifest" href={withBasePath('/favicon/site.webmanifest')} />
+			<link rel="alternate" type="application/rss+xml" title="EcoBlog" href={withBasePath('/rss.xml')} />
+			<link rel="robots" href={withBasePath('/robots.txt')} />
 			<meta name="description" content={description} />
 			{keywords?.length ? <meta name="keywords" content={keywords.join(',')} /> : null}
 			<meta property="og:title" content={title} />

@@ -1,4 +1,4 @@
-import { eco, isDevelopmentRuntime, toPagePath } from '@ecopages/core';
+import { eco, isDevelopmentRuntime } from '@ecopages/core';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { ErrorDiagnostics } from '@/components/error-diagnostics';
@@ -39,7 +39,7 @@ export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
 						<RuiButton href="/" variant="outline">
 							Return Home
 						</RuiButton>
-						<RuiButton href={toPagePath('/docs/getting-started/introduction')} variant="ghost">
+						<RuiButton href="/docs/getting-started/introduction/" variant="ghost">
 							Open docs
 						</RuiButton>
 					</div>

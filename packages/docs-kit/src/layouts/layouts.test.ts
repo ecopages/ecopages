@@ -267,7 +267,7 @@ describe('the site header', () => {
 		expect(html.indexOf('v1.2.3')).toBeGreaterThan(brandEnd);
 		expect(html.indexOf('v1.2.3')).toBeLessThan(html.indexOf('docs-site-header__nav'));
 		expect(html).toMatch(
-			/docs-site-header__link[^>]*href="\/docs\/guides\/intro"|href="\/docs\/guides\/intro"[^>]*docs-site-header__link/u,
+			/docs-site-header__link[^>]*href="\/docs\/guides\/intro\/"|href="\/docs\/guides\/intro\/"[^>]*docs-site-header__link/u,
 		);
 		expect(html).toContain('docs-site-header__social');
 	});
@@ -404,7 +404,7 @@ describe('SiteFooter', () => {
 				DocsLayout({ docs: trusted, nav, currentPath: '/docs/guides/intro', children: 'Body' }),
 			),
 		]) {
-			expect(footer(html)).toMatch(/href="\/about">About<\/a>[\s\S]*href="\/privacy">Privacy<\/a>/u);
+			expect(footer(html)).toMatch(/href="\/about\/">About<\/a>[\s\S]*href="\/privacy\/">Privacy<\/a>/u);
 		}
 	});
 

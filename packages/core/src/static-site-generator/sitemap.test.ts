@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { buildSitemapLocation, renderSitemap } from './sitemap.ts';
 
 describe('buildSitemapLocation', () => {
-	test('joins origin and a Site Path as given, so a Page keeps the slash of its page format', () => {
+	test('joins origin and a Site Path as given, so a Page keeps its trailing slash', () => {
 		expect(buildSitemapLocation('https://example.com', '', '/')).toBe('https://example.com/');
 		expect(buildSitemapLocation('https://example.com/', '', '/blog')).toBe('https://example.com/blog');
 		expect(buildSitemapLocation('https://example.com', '', '/blog/')).toBe('https://example.com/blog/');

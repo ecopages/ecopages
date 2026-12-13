@@ -1,7 +1,7 @@
 /**
  * Home page using eco.page() demonstrating all three counter types
  */
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout.kita';
 import { RadiantCounter } from '@/components/radiant-counter/radiant-counter.kita';
 import { AlpineCounter } from '@/components/alpine-counter/alpine-counter.kita';
@@ -99,24 +99,18 @@ export default eco.page({
 						<h4 class="text-lg font-semibold text-white mb-3">Blog Posts</h4>
 						<ul class="space-y-2 text-sm">
 							<li>
-								<a
-									href={toPagePath('/blog/post-1')}
-									class="text-gray-400 hover:text-white transition-colors"
-								>
+								<a href="/blog/post-1/" class="text-gray-400 hover:text-white transition-colors">
 									→ /blog/post-1
 								</a>
 							</li>
 							<li>
-								<a
-									href={toPagePath('/blog/post-2')}
-									class="text-gray-400 hover:text-white transition-colors"
-								>
+								<a href="/blog/post-2/" class="text-gray-400 hover:text-white transition-colors">
 									→ /blog/post-2
 								</a>
 							</li>
 							<li>
 								<a
-									href={toPagePath('/blog/author/author-1')}
+									href="/blog/author/author-1/"
 									class="text-gray-400 hover:text-white transition-colors"
 								>
 									→ /blog/author/author-1
@@ -128,24 +122,18 @@ export default eco.page({
 						<h4 class="text-lg font-semibold text-white mb-3">Catch-All Route</h4>
 						<ul class="space-y-2 text-sm">
 							<li>
-								<a
-									href={toPagePath('/catch/hello')}
-									class="text-gray-400 hover:text-white transition-colors"
-								>
+								<a href="/catch/hello/" class="text-gray-400 hover:text-white transition-colors">
 									→ /catch/hello
 								</a>
 							</li>
 							<li>
-								<a
-									href={toPagePath('/catch/foo/bar/baz')}
-									class="text-gray-400 hover:text-white transition-colors"
-								>
+								<a href="/catch/foo/bar/baz/" class="text-gray-400 hover:text-white transition-colors">
 									→ /catch/foo/bar/baz
 								</a>
 							</li>
 							<li>
 								<a
-									href={toPagePath('/catch/test?query=value')}
+									href="/catch/test/?query=value"
 									class="text-gray-400 hover:text-white transition-colors"
 								>
 									→ /catch/test?query=value

@@ -1,7 +1,6 @@
 import type { ServeIntegration, ServeIntegrationDescriptor } from '../plugins/integration-plugin.ts';
 import type { EcoPagesUserConfig } from '../config/user-config-types.ts';
 import type { StylesheetKindsData } from '../plugins/stylesheet-kinds.ts';
-import type { PageFormat } from '../utils/page-format.ts';
 
 /** The serve projection `ecopages build` emits beside `app.mjs`, which a production start loads instead of the config. */
 export const SERVE_CONFIG_FILENAME = 'eco.serve.mjs';
@@ -41,8 +40,6 @@ export type ServeConfigData = Pick<EcoPagesUserConfig, (typeof SERVE_CONFIG_FIEL
 	stylesheets: StylesheetKindsData;
 	/** The build's `sitemapPath`: a start has no `sitemap` config to derive it from. */
 	sitemapPath: string | null;
-	/** The build's `build.pageFormat`, which a start's redirects and `toPagePath()` follow. */
-	pageFormat: PageFormat;
 };
 
 /**

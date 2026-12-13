@@ -1,13 +1,10 @@
-import type { PageFormat } from '@ecopages/core';
-import { formatPagePath } from '@ecopages/core/integration';
+import { toPagePath } from '@ecopages/core';
 import type { Nodes, Root } from 'mdast';
 
-/** Where the site is served and how it addresses its Pages: the app's `basePath` and `build.pageFormat`. */
+/** Where the site is served: the app's `basePath`. */
 export type BasePathLinksOptions = {
 	/** A normalized Base Path, `''` or `/seg[/seg]`. */
 	basePath: string;
-	/** The app's `build.pageFormat`; `'directory'` when omitted, as in core. */
-	pageFormat?: PageFormat;
 };
 
 /** Whether a URL addresses a Page or a file, by the kind of node or JSX attribute it was written in. */
@@ -36,8 +33,8 @@ function isUnderBasePath(basePath: string, url: string): boolean {
  * Content is written in Site Paths, as routes are, so `/llms.txt` means the site's `llms.txt` wherever the site is
  * served. A URL that already lies under `basePath`, by whole segments, keeps its form, so content written for the
  * served address does not get the prefix twice. An absolute or protocol-relative URL, a relative path and a
- * fragment-only link are not Site Paths and stay as written. {@link contentLinkUrl} also spells a Page link in the
- * page format.
+ * fragment-only link are not Site Paths and stay as written. {@link contentLinkUrl} also spells a Page link as the
+ * Page is addressed.
  *
  * @param basePath - A normalized Base Path, `''` or `/seg[/seg]`.
  */
@@ -47,25 +44,24 @@ export function contentUrlUnderBasePath(basePath: string, url: string): string {
 }
 
 /**
- * The URL a page writes for a URL in its content: a root-relative `url` under `basePath`, and spelled in the page
- * format when it links a Page; any other URL is returned as written.
+ * The URL a page writes for a URL in its content: a root-relative `url` under `basePath`, and spelled as the Page is
+ * addressed when it links one; any other URL is returned as written.
  *
  * @remarks
- * `/docs/intro` means the Page at that route in either page format. A link whose last segment has no file extension
- * is read as a Page and spelled with core's page format rule (`/docs/intro/` for `'directory'`, `/docs/intro` for
- * `'file'`), so it points at the URL the build writes instead of one the server redirects. An image, or a link with a
+ * A link whose last segment has no file extension is read as a Page and spelled with core's `toPagePath()`, so
+ * `/docs/intro` becomes `/docs/intro/`, the URL the build writes instead of one the server redirects. An image, or a link with a
  * file extension, keeps its path ({@link contentUrlUnderBasePath}). Query and hash are kept.
  *
  * @param kind - `'file'` for an image URL, which is never spelled as a Page.
  */
 export function contentLinkUrl(options: BasePathLinksOptions, url: string, kind: ContentUrlKind = 'page'): string {
-	const { basePath, pageFormat = 'directory' } = options;
+	const { basePath } = options;
 	if (!url.startsWith('/') || url.startsWith('//')) return url;
 	const pathname = url.split(/[?#]/u, 1)[0] ?? url;
 	const lastSegment = pathname.slice(pathname.lastIndexOf('/') + 1);
 	if (kind === 'file' || FILE_EXTENSION.test(lastSegment)) return contentUrlUnderBasePath(basePath, url);
 	const rest = isUnderBasePath(basePath, url) ? url.slice(basePath.length) : url;
-	return `${basePath}${formatPagePath(pageFormat, rest.startsWith('/') ? rest : `/${rest}`)}`;
+	return `${basePath}${toPagePath(rest.startsWith('/') ? rest : `/${rest}`)}`;
 }
 
 /** The identifiers of the link definitions an image reference uses, `![plot][img]`, whose URL is a file's. */
@@ -100,7 +96,7 @@ function rewriteUrls(node: Nodes, options: BasePathLinksOptions, imageIds: Reado
 
 /**
  * Writes the root-relative links and images of an MDX page as the site serves them, by {@link contentLinkUrl}: under
- * the app's `basePath`, and a Page link in the app's `build.pageFormat`.
+ * the app's `basePath`, and a Page link spelled as the Page's URL.
  *
  * @remarks
  * It rewrites Markdown links, images and link definitions, and the literal `href` of a JSX `<a>` and `src` of a JSX

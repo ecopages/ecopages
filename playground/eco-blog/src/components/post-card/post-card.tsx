@@ -1,5 +1,4 @@
 import type { JsxRenderable } from '@ecopages/jsx';
-import { toPagePath } from '@ecopages/core';
 import { formatDate } from '@/lib/format';
 import type { PublishedPost } from '@/lib/posts.server';
 import './post-card.css';
@@ -9,7 +8,7 @@ export function PostCard({ post }: { post: PublishedPost }): JsxRenderable {
 	return (
 		<li class="post-card">
 			<h2 class="post-card__title">
-				<a class="post-card__link" href={toPagePath(`/posts/${post.slug}`)}>
+				<a class="post-card__link" href={`/posts/${post.slug}/`}>
 					{post.title}
 				</a>
 			</h2>

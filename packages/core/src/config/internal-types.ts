@@ -3,7 +3,6 @@ import type { AppRuntime } from './assembly/app-runtime.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { Processor } from '../plugins/processor.ts';
 import type { StylesheetKindsData } from '../plugins/stylesheet-kinds.ts';
-import type { PageFormat } from '../utils/page-format.ts';
 import type { AllowedHosts, EcoPagesUserConfig, ResponseHeaderRule, TrustProxy } from './user-config-types.ts';
 import type {
 	CacheConfig,
@@ -214,7 +213,7 @@ export type EcoPagesAppConfig = {
 	 */
 	appRuntime?: AppRuntime;
 	/** How `ecopages build` packages the server, with the defaults applied. */
-	build: { standalone: false | { include: readonly string[] }; output: 'auto' | 'static'; pageFormat: PageFormat };
+	build: { standalone: false | { include: readonly string[] }; output: 'auto' | 'static' };
 	/**
 	 * Development-only in-browser toolbar configuration.
 	 */

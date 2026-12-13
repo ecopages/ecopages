@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { MainLayout } from '@/layouts/main-layout.kita';
 import { type Post, posts } from '@/data';
 
@@ -23,15 +23,12 @@ export const PostListView = eco.page<PostListViewProps>({
 					{posts.map((post) => (
 						<div class="p-6 border border-border rounded-lg hover:shadow-md transition-shadow bg-surface-elevated">
 							<h2 class="text-2xl font-bold mb-2">
-								<a href={toPagePath(`/posts/${post.slug}`)} class="hover:text-accent transition-colors">
+								<a href={`/posts/${post.slug}/`} class="hover:text-accent transition-colors">
 									{post.title}
 								</a>
 							</h2>
 							<p class="text-text-muted mb-4 line-clamp-2">{post.content}</p>
-							<a
-								href={toPagePath(`/posts/${post.slug}`)}
-								class="text-link hover:text-link-hover font-medium"
-							>
+							<a href={`/posts/${post.slug}/`} class="text-link hover:text-link-hover font-medium">
 								Read more &rarr;
 							</a>
 						</div>

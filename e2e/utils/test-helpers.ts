@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { toPagePath } from '../../packages/core/src/utils/page-format.ts';
 
 /**
  * E2E Test Constants and Helpers
@@ -41,30 +42,36 @@ export const PAGE_COLORS = {
 	POST: 'rgb(255, 243, 224)', // #fff3e0
 } as const;
 
-/**
- * The pathname of a Page URL without its trailing slash, so `/about` and `/about/` compare equal.
- *
- * @remarks
- * The server redirects a Page URL to the spelling of the app's `build.pageFormat`, so a test that loads `/about` lands
- * on `/about/` by default.
- */
-export function withoutTrailingSlash(pathname: string): string {
-	return pathname.length > 1 ? pathname.replace(/\/+$/u, '') : pathname;
-}
+/** A last path segment that names a file, such as `llms.txt`, whose URL is never spelled as a Page. */
+const FILE_SEGMENT = /\.[A-Za-z0-9]+$/u;
 
 /**
- * Waits until the page has loaded a document, at `href` when one is given, in either page format.
+ * The pathname a request for `pathname` lands on: a Page path spelled with `toPagePath()`, `/about/` for `/about`, or
+ * a file's path as written.
+ *
+ * @remarks
+ * Dev, preview and start redirect every other spelling of a Page path to this one, so a test that loads `/about`
+ * must end on `/about/`, and one that ends anywhere else has found a redirect that is missing.
  */
-export async function waitForPageReady(page: Page, href?: string) {
+export function canonicalPathname(pathname: string): string {
+	return FILE_SEGMENT.test(pathname.slice(pathname.lastIndexOf('/') + 1)) ? pathname : toPagePath(pathname);
+}
+
+/** Who answers the path a test loads: a Page, which servers redirect to its canonical spelling, or a handler. */
+export type LoadedRoute = 'page' | 'handler';
+
+/**
+ * Waits until the page has loaded a document at `href`, when one is given: at its canonical spelling
+ * ({@link canonicalPathname}) for a Page, and as written for a route a handler answers, which is never redirected.
+ */
+export async function waitForPageReady(page: Page, href?: string, route: LoadedRoute = 'page') {
 	const targetUrl = href ? new URL(href, page.url()) : undefined;
 
 	if (targetUrl) {
-		await expect(page).toHaveURL(
-			(url) =>
-				withoutTrailingSlash(url.pathname) === withoutTrailingSlash(targetUrl.pathname) &&
-				url.search === targetUrl.search,
-			{ timeout: 10000 },
-		);
+		const pathname = route === 'page' ? canonicalPathname(targetUrl.pathname) : targetUrl.pathname;
+		await expect(page).toHaveURL((url) => url.pathname === pathname && url.search === targetUrl.search, {
+			timeout: 10000,
+		});
 	}
 
 	await page.waitForLoadState('domcontentloaded', { timeout: 10000 });
@@ -77,9 +84,9 @@ export async function waitForPageReady(page: Page, href?: string) {
 	);
 }
 
-export async function gotoAndWait(page: Page, href: string) {
+export async function gotoAndWait(page: Page, href: string, route: LoadedRoute = 'page') {
 	await page.goto(href, { waitUntil: 'commit' });
-	await waitForPageReady(page, href);
+	await waitForPageReady(page, href, route);
 }
 
 export type DevCoreClient = typeof import('../../packages/core/src/client.ts');

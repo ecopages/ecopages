@@ -1,4 +1,4 @@
-import { eco, type LayoutProps } from '@ecopages/core';
+import { eco, type LayoutProps, withBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { Logo } from '@/components/logo/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -18,7 +18,7 @@ export const BaseLayout = eco.layout<JsxRenderable, BaseLayoutProps>({
 		return (
 			<body>
 				<header class={styles.header}>
-					<Logo href="/" title="Ecopages" />
+					<Logo href={withBasePath('/')} title="Ecopages" />
 					<ThemeToggle />
 				</header>
 				<main classes={[styles.main, { [prose.prose]: isProse }, className]}>{children}</main>

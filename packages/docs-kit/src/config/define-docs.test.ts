@@ -151,19 +151,6 @@ describe('defineDocs', () => {
 		});
 	});
 
-	it("spells every page URL in the app's page format, and keeps a twin at <path>.md", () => {
-		vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', 'file');
-		const docs = defineDocs(base);
-
-		expect(docs.urls.page({ slug: 'guides/intro' })).toBe('/docs/guides/intro');
-		expect(docs.urls.page({ slug: 'guides/index' })).toBe('/docs/guides');
-		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
-		expect(docs.nav([entry('guides/index', 'Guides'), entry('guides/intro', 'Intro')]).sections[0]).toMatchObject({
-			landing: { href: '/docs/guides' },
-			items: [{ href: '/docs/guides/intro' }],
-		});
-	});
-
 	it.each([
 		['', '/'],
 		['.', '/'],
@@ -257,34 +244,29 @@ describe('defineDocs', () => {
 		});
 	});
 
-	describe.each([
-		['directory', '/'],
-		['file', ''],
-	] as const)('with the versions feature on, in the %s page format', (pageFormat, slash) => {
+	describe('with the versions feature on', () => {
 		const versioned = { ...base, features: { versions: true } } satisfies DefineDocsOptions;
 
 		it('on a snapshot, points the canonical URL to the page at the site basePath', () => {
-			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
 			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo/0.10');
 			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 			const { urls } = defineDocs(versioned);
 
 			expect(urls.buildVersion()).toEqual({ kind: 'snapshot', id: '0.10', siteBasePath: '/repo' });
-			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
-			expect(urls.canonical('/docs/core/routing/')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
+			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing/`);
+			expect(urls.canonical('/docs/core/routing/')).toBe(`https://x.test/repo/docs/core/routing/`);
 			expect(urls.versionsManifest()).toBe('/repo/versions.json');
-			expect(urls.href(urls.page({ slug: 'core/routing' }))).toBe(`/repo/0.10/docs/core/routing${slash}`);
+			expect(urls.href(urls.page({ slug: 'core/routing' }))).toBe(`/repo/0.10/docs/core/routing/`);
 			expect(urls.searchIndex()).toBe('/repo/0.10/search-index.json');
 		});
 
 		it('on the current docs, keeps the canonical URL on the page itself', () => {
-			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
 			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/repo');
 			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://x.test');
 			const { urls } = defineDocs(versioned);
 
 			expect(urls.buildVersion()).toEqual({ kind: 'current', siteBasePath: '/repo' });
-			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing${slash}`);
+			expect(urls.canonical('/docs/core/routing')).toBe(`https://x.test/repo/docs/core/routing/`);
 			expect(urls.versionsManifest()).toBe('/repo/versions.json');
 		});
 	});
@@ -327,7 +309,39 @@ describe('defineDocs', () => {
 			organization: { name: 'Example Inc.', url: '/', sameAs: ['https://github.com/ecopages'] },
 			trust: { about: '/about', privacy: 'https://example.test/privacy' },
 		};
-		expect(defineDocs({ ...base, site }).site).toEqual(site);
+		expect(defineDocs({ ...base, site }).site).toEqual({
+			...site,
+			nav: [{ label: 'Docs', href: '/docs/guides/intro/' }],
+			trust: { about: '/about/', privacy: 'https://example.test/privacy' },
+		});
+	});
+
+	it('spells a root-relative config link to a Page as the Page is addressed, and keeps a file or an absolute URL', () => {
+		const { site } = defineDocs({
+			...base,
+			site: {
+				...base.site,
+				nav: [
+					{ label: 'Themes', href: '/themes' },
+					{ label: 'Guide', href: '/docs/guide?tab=1#top' },
+					{ label: 'Home', href: '/' },
+					{ label: 'Index', href: '/llms.txt' },
+					{ label: 'GitHub', href: 'https://github.com/ecopages' },
+				],
+				organization: { name: 'Example Inc.', url: '/company' },
+				trust: { contact: '/contact/', terms: '/terms.html' },
+			},
+		});
+
+		expect(site.nav.map((link) => link.href)).toEqual([
+			'/themes/',
+			'/docs/guide/?tab=1#top',
+			'/',
+			'/llms.txt',
+			'https://github.com/ecopages',
+		]);
+		expect(site.organization?.url).toBe('/company/');
+		expect(site.trust).toEqual({ contact: '/contact/', terms: '/terms.html' });
 	});
 });
 

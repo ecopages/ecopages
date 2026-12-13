@@ -1,5 +1,6 @@
 import type { ContentCollectionDefinition } from '@ecopages/content-processor';
 import type { ContentEntry } from '@ecopages/content-processor/types';
+import { contentLinkUrl } from '@ecopages/mdx/core/base-path-links';
 import { buildDocsNav, type DocsNav } from '../components/docs-nav.ts';
 import type { ComponentRules } from '../extract/component-rules.ts';
 import { createDocsFrontmatterSchema, withDocsFrontmatter, type DocsFrontmatter } from './frontmatter.ts';
@@ -17,6 +18,7 @@ import {
 	type DocsSections,
 	type DocsSite,
 	type DocsSocialLink,
+	type DocsTrustLinks,
 	type ResolvedDocsFeatures,
 } from './options.ts';
 import { DEFAULT_DOCS_LABELS, type DocsLabels } from './labels.ts';
@@ -133,6 +135,36 @@ function resolveBadges(badges: DefineDocsOptions['badges'] = {}): Record<string,
 }
 
 /**
+ * A link of the site config, spelled as the Page it addresses is, as an MDX link is: `/docs/intro` becomes
+ * `/docs/intro/`, and a file such as `/llms.txt` or an absolute URL is kept.
+ *
+ * @remarks
+ * Config links are Site Paths: `docs.urls.href()` and `docs.urls.absolute()` add the app's `basePath` when a Page
+ * renders them, so the spelling here uses no Base Path.
+ */
+function pageLink(href: string): string {
+	return contentLinkUrl({ basePath: '' }, href);
+}
+
+function spellTrustLinks(trust: DocsTrustLinks): DocsTrustLinks {
+	return Object.fromEntries(
+		Object.entries(trust).map(([name, href]) => [name, typeof href === 'string' ? pageLink(href) : href]),
+	);
+}
+
+/** The site options with their defaults, and each config link to a Page spelled by {@link pageLink}. */
+function resolveSite(site: DocsSite): Docs['site'] {
+	return {
+		...site,
+		nav: (site.nav ?? []).map((link) => ({ ...link, href: pageLink(link.href) })),
+		...(site.trust && { trust: spellTrustLinks(site.trust) }),
+		...(site.organization && { organization: { ...site.organization, url: pageLink(site.organization.url) } }),
+		social: site.social ?? [],
+		agenticSiteType: site.agenticSiteType ?? 'content',
+	};
+}
+
+/**
  * Describes a docs site once, for the app config, the route files and the Pages.
  *
  * Options are checked when the config loads; see {@link validateDocsOptions}.
@@ -158,12 +190,7 @@ export function defineDocs<TExtra extends Record<string, unknown> = Record<strin
 		entryType: collection.entryType ?? '@ecopages/docs-kit/config#DocsFrontmatter',
 	};
 	return {
-		site: {
-			...options.site,
-			nav: options.site.nav ?? [],
-			social: options.site.social ?? [],
-			agenticSiteType: options.site.agenticSiteType ?? 'content',
-		},
+		site: resolveSite(options.site),
 		root,
 		features,
 		sections: options.sections,

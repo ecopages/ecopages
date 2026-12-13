@@ -35,8 +35,8 @@ export type DocsVersionElementProps = {
 };
 
 /**
- * The page's Site Path, read from the address bar, without the app's `basePath`, spelled in the app's
- * `build.pageFormat`, so a version link points at the URL that version's build writes.
+ * The page's Site Path, read from the address bar, without the app's `basePath`, spelled with `toPagePath()`, so a
+ * version link points at the URL that version's build writes.
  */
 function currentPagePath(basePath: string): string {
 	return toPagePath(pagePathUnder(window.location.pathname, basePath));

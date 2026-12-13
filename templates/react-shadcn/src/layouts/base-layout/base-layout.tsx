@@ -1,4 +1,4 @@
-import { eco, type LayoutProps } from '@ecopages/core';
+import { eco, type LayoutProps, withBasePath } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { cn } from 'cn';
 import { Logo } from '@/components/logo';
@@ -25,7 +25,7 @@ export const BaseLayout = eco.layout<ReactNode, BaseLayoutProps>({
 			<body>
 				<ThemeHotkey />
 				<header className="site-header">
-					<Logo href="/" title="Ecopages" />
+					<Logo href={withBasePath('/')} title="Ecopages" />
 				</header>
 				<main className={cn('layout-main', prose && 'prose', className)}>{children}</main>
 			</body>

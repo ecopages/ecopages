@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 
 export default eco.page({
@@ -18,7 +18,7 @@ export default eco.page({
 				Click the video card to go to the detail page. The video should keep playing without interruption.
 			</p>
 			<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-				<a href={toPagePath('/video-detail')} class="block group">
+				<a href="/video-detail/" class="block group">
 					<div class="bg-white rounded-lg shadow-md overflow-hidden transition-transform transform hover:scale-105">
 						<div class="aspect-video bg-black relative">
 							<video

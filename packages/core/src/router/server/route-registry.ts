@@ -24,7 +24,7 @@ import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
 import { createRequestPath, type RequestPath } from './request-path.ts';
 import { joinBasePath } from '../../utils/base-path.ts';
-import { formatPagePath } from '../../utils/page-format.ts';
+import { formatRequestPagePath } from '../../utils/page-format.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
 	areFileSegments,
@@ -304,7 +304,7 @@ export class RouteRegistry {
 	 */
 	pagePathOf(route: Pick<TemplateRoute, 'pathname' | 'role'>, pathname: string): string | undefined {
 		if (route.role !== 'page' || this.literalPagePathnames.has(route.pathname)) return undefined;
-		return formatPagePath(this.appConfig.build.pageFormat, normalizePathname(pathname));
+		return formatRequestPagePath(this.appConfig.build.pageFormat, pathname);
 	}
 
 	private checkPublicAssets(fileMatchers: readonly RouteMatcher[]): void {

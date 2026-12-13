@@ -81,8 +81,8 @@ export function isPathWithinBasePath(basePath: string, pathname: string): boolea
 }
 
 /**
- * The Base Path the current process or browser build runs under, `''` at the origin root, or `''` before config
- * finalization ran.
+ * The Base Path the current process or browser build runs under, `''` at the origin root, or `undefined` before
+ * config finalization ran.
  *
  * @remarks
  * The key is spelled out, not read through {@link BASE_PATH_ENV}, because a browser build replaces this exact

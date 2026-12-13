@@ -118,7 +118,8 @@ function resolveRequestTarget(sitePathname: string, distDir: string): RequestTar
  * @remarks
  * The file a Page writes follows `build.pageFormat`, so the redirect leads to the URL that format gives the Page, and
  * a site root has no other spelling. A 308 keeps the method, and the query is kept. A file the request names as it
- * is, such as `/llms.txt`, is never redirected.
+ * is, such as `/llms.txt`, is never redirected. Repeated slashes are collapsed, so `//docs` leads to `/docs/`, never
+ * to the host `docs`.
  */
 function redirectToExportedPage(
 	request: Request,
@@ -130,7 +131,8 @@ function redirectToExportedPage(
 	const trailingSlash = sitePathname.endsWith('/');
 	const directoryIndex = path.basename(candidate) === 'index.html' && candidate !== `${requestedPath}.html`;
 	if (directoryIndex === trailingSlash) return undefined;
-	const { pathname, search } = new URL(request.url);
+	const { pathname: requestPathname, search } = new URL(request.url);
+	const pathname = requestPathname.replace(/\/{2,}/gu, '/');
 	const location = directoryIndex ? `${pathname}/` : pathname.replace(/\/+$/u, '');
 	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
 }

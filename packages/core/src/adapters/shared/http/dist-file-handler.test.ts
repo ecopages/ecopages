@@ -69,6 +69,7 @@ describe('serveDistFile', () => {
 	it.each([
 		{ request: '/docs/intro?x=1', location: '/docs/intro/?x=1', layout: 'directory' },
 		{ request: '/blog/', location: '/blog', layout: 'file' },
+		{ request: '//docs/intro?x=1', location: '/docs/intro/?x=1', layout: 'directory' },
 	])(
 		'redirects $request to the spelling its exported $layout file answers, as a static host does',
 		async ({ request, location }) => {

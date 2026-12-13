@@ -47,6 +47,18 @@ export function formatPagePath(format: PageFormat, path: string): string {
 }
 
 /**
+ * The path a request for a Page is redirected to in `format`, from the request's raw pathname.
+ *
+ * @remarks
+ * Route matching skips empty segments, so `//docs/intro` matches the Page `/docs/intro`. Repeated slashes are
+ * collapsed first: the result always starts with one `/`, so a redirect to it stays on the site's origin.
+ */
+export function formatRequestPagePath(format: PageFormat, pathname: string): string {
+	const collapsed = `/${pathname.replace(/\/{2,}/gu, '/').replace(/^\//u, '')}`;
+	return formatPagePath(format, collapsed);
+}
+
+/**
  * The page format the current process or browser build runs with, `'directory'` when none was set.
  *
  * @remarks

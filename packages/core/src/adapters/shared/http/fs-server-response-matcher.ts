@@ -7,7 +7,10 @@ import type { PageCacheService } from '../../../page-cache/page-cache-service.ts
 import type { CacheStrategy, RenderResult } from '../../../page-cache/cache.types.ts';
 import type { EcoPageComponent } from '../../../types/eco-api-types.ts';
 import type { EcoPageFile } from '../../../types/contracts.ts';
-import { PageRequestCacheCoordinator } from '../../../page-cache/page-request-cache-coordinator.service.ts';
+import {
+	formatPageQuery,
+	PageRequestCacheCoordinator,
+} from '../../../page-cache/page-request-cache-coordinator.service.ts';
 import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
 import { FileRouteMiddlewarePipeline } from './file-route-middleware-pipeline.ts';
@@ -318,13 +321,11 @@ export class FileSystemResponseMatcher {
 			pathname: match.requestedPathname,
 			query: match.query,
 		});
-		const queryStart = cacheKey.indexOf('?');
-		const search = queryStart === -1 ? '' : cacheKey.slice(queryStart);
 		const resolvedRequest =
 			request ??
 			new Request(
 				new URL(
-					`${joinBasePath(this.appConfig.basePath, match.requestedPathname)}${search}`,
+					`${joinBasePath(this.appConfig.basePath, match.requestedPathname)}${formatPageQuery(match.query)}`,
 					this.router.origin,
 				).toString(),
 				{ method: 'GET' },

@@ -9,6 +9,7 @@ import type { ServeConfig, ServeConfigData } from '../../deployment/serve-config
 import { finalizeServeConfig, resolveServeConfig } from './finalize-serve-config.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { BASE_PATH_ENV, BASE_URL_ENV, getBasePath, getBaseUrl } from '../../utils/base-path.ts';
+import { getPageFormat, PAGE_FORMAT_ENV } from '../../utils/page-format.ts';
 
 vi.mock('../../build/rolldown/rolldown-build-adapter.ts', () => {
 	throw new Error('Serve finalization imported the Rolldown build adapter.');
@@ -119,6 +120,15 @@ describe('finalizeServeConfig', () => {
 
 		expect(started.sitemap.enabled).toBe(false);
 		expect(started.sitemapPath).toBe('/sitemap-index.xml');
+	});
+
+	test('restores the recorded page format and sets it on the process', () => {
+		vi.stubEnv(PAGE_FORMAT_ENV, 'directory');
+
+		const started = finalizeServeConfig(serveConfigOf({ pageFormat: 'file' }), { serverGraph });
+
+		expect(started.build.pageFormat).toBe('file');
+		expect(getPageFormat()).toBe('file');
 	});
 });
 

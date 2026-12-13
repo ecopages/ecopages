@@ -102,7 +102,7 @@ export class DocsVersionPickerElement extends RadiantElement {
  *
  * @remarks
  * Rendered only on a snapshot. It renders nothing until `versions.json` loads and says which version is current, so
- * a snapshot learns of later releases without a rebuild, and a snapshot of the current minor shows none.
+ * a snapshot learns of later releases without a rebuild, and a snapshot of the current version shows none.
  */
 @customElement('docs-version-banner')
 export class DocsVersionBannerElement extends RadiantElement {

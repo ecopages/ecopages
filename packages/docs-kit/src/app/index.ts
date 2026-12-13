@@ -7,7 +7,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { Docs } from '../config/define-docs.ts';
 import { AGENT_SKILLS_ROOT, SEARCH_INDEX_PATH, underDocsRoot } from '../config/urls.ts';
-import { DOCS_VERSION_ENV, isDocsVersionId, toDocsVersionId } from '../config/versions.ts';
+import { DOCS_VERSION_ENV, docsBuildVersion, isDocsVersionId, toDocsVersionId } from '../config/versions.ts';
 import { docsMdx, type DocsMdxPlugins } from '../mdx/docs-mdx.ts';
 
 /** The name `ecopagesJsxPlugin()` registers under. */
@@ -140,15 +140,15 @@ function snapshotVersion(docs: Docs, rootDir: string): string | undefined {
 }
 
 /**
- * The `basePath` of the build: the site's, or, for a snapshot, the site's followed by the snapshot's minor.
+ * The `basePath` of the build: the site's, or, for a snapshot, the site's followed by the snapshot's version id.
  *
- * @throws When the `versions` feature is on and the site's own `basePath` ends in a minor version, which pages would
- * read as a snapshot's.
+ * @throws When the `versions` feature is on and the site's own `basePath` ends in a version id, which pages would
+ * read as a snapshot's ({@link docsBuildVersion}).
  */
 function buildBasePath(docs: Docs, basePath: string | undefined, snapshot: string | undefined): string | undefined {
 	if (!docs.features.versions) return basePath;
 	const site = siteBasePath(basePath);
-	if (isDocsVersionId(site.slice(site.lastIndexOf('/') + 1))) {
+	if (docsBuildVersion(site).kind === 'snapshot') {
 		throw new Error(
 			`[@ecopages/docs-kit] withDocs(): basePath ${JSON.stringify(basePath)} ends in a version, which the versions feature reserves for snapshots. Serve the site under another path.`,
 		);
@@ -174,7 +174,8 @@ function docsSitemap(
  * The app config of a docs site: `config` with the Ecopages JSX Integration and its MDX preset, the content
  * processor with the docs collection, the docs sitemap URLs, `defaultMetadata` from `site`, and the content
  * directories watched in development. With the `versions` feature on and `ECOPAGES_DOCS_VERSION` set, it is the config
- * of that minor's snapshot: `basePath` gains the minor, every page defaults to `noindex`, and no sitemap is written.
+ * of that version's snapshot: `basePath` gains the version id, every page defaults to `noindex`, and no sitemap is
+ * written.
  *
  * ```ts
  * export default defineConfig(withDocs(docs, { processors: [lightningCssProcessorPlugin(...)] }));

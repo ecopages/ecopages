@@ -97,12 +97,6 @@ export type DocsUrls = {
 	 * `http(s)` URL is returned unchanged.
 	 */
 	canonical(path: string): string;
-	/**
-	 * The URL of the page at a Site Path on the current docs, spelled in the app's `build.pageFormat`: `href(path)`,
-	 * or, on a snapshot, `path` under the site's own `basePath`, without the snapshot's folder. An absolute `http(s)`
-	 * URL is returned unchanged.
-	 */
-	current(path: string): string;
 	/** The URL of the site's `versions.json`, at the site's own `basePath`: `/versions.json` by default. */
 	versionsManifest(): string;
 	/**
@@ -139,7 +133,6 @@ export function createDocsUrls(root: string, markdownTwin: boolean, versions = f
 				? toAbsoluteUrl(pagePath)
 				: `${getBaseUrl().replace(/\/+$/u, '')}${onCurrentSite(pagePath)}`;
 		},
-		current: (path) => (isAbsolute(path) ? path : onCurrentSite(toPagePath(path))),
 		versionsManifest: () => onCurrentSite(`/${VERSIONS_MANIFEST_FILE}`),
 		buildVersion,
 	};

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseVersionsManifest } from '../config/versions.ts';
-import { pagePathUnder, versionLinks, versionNotice } from './versions.ts';
+import { loadVersionsManifest, pagePathUnder, versionLinks, versionNotice } from './versions.ts';
 
 const manifest = parseVersionsManifest([
 	{ id: '0.12', current: true },
@@ -62,5 +62,50 @@ describe('pagePathUnder', () => {
 		expect(pagePathUnder('/0.10', '/0.10')).toBe('/');
 		expect(pagePathUnder('/0.100/x', '/0.10')).toBe('/0.100/x');
 		expect(pagePathUnder('/docs', '')).toBe('/docs');
+	});
+});
+
+describe('loadVersionsManifest', () => {
+	it('reads a valid manifest once per URL', async () => {
+		const fetch = vi.fn(async () => Response.json([{ id: '0.12', current: true }]));
+		vi.stubGlobal('fetch', fetch);
+
+		const [first, second] = await Promise.all([
+			loadVersionsManifest('/valid/versions.json'),
+			loadVersionsManifest('/valid/versions.json'),
+		]);
+
+		expect(first).toEqual(parseVersionsManifest([{ id: '0.12', current: true }]));
+		expect(second).toBe(first);
+		expect(fetch).toHaveBeenCalledOnce();
+	});
+
+	it('gives null quietly when the request fails or answers an error status', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.startsWith('/offline')) throw new TypeError('Failed to fetch');
+				return new Response('missing', { status: 404 });
+			}),
+		);
+
+		expect(await loadVersionsManifest('/offline/versions.json')).toBeNull();
+		expect(await loadVersionsManifest('/missing/versions.json')).toBeNull();
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['a body that is not JSON', '/not-json/versions.json', 'not json'],
+		['an invalid manifest', '/invalid/versions.json', JSON.stringify([{ label: 'no id' }])],
+	])('reports %s in the console and gives null', async (_, url, body) => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response(body)),
+		);
+
+		expect(await loadVersionsManifest(url)).toBeNull();
+		expect(error).toHaveBeenCalledOnce();
 	});
 });

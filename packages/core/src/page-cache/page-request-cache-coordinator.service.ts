@@ -12,6 +12,18 @@ import { normalizePathname } from '../utils/path-pattern.ts';
 
 type CacheStatus = 'hit' | 'miss' | 'stale' | 'expired' | 'disabled';
 
+/** The search string of a request's parsed query, `?a=1&b=2`, or `''` when it has none. */
+export function formatPageQuery(query: PageQuery | undefined): string {
+	if (!query || Object.keys(query).length === 0) return '';
+	const searchParams = new URLSearchParams();
+	for (const [name, value] of Object.entries(query)) {
+		for (const entry of Array.isArray(value) ? value : [value]) {
+			searchParams.append(name, entry);
+		}
+	}
+	return `?${searchParams.toString()}`;
+}
+
 /**
  * Coordinates request-time page caching concerns around one render invocation.
  *
@@ -47,19 +59,7 @@ export class PageRequestCacheCoordinator {
 	 * @returns Stable cache key for the request.
 	 */
 	buildCacheKey(input: { pathname: string; query?: PageQuery }): string {
-		let key = normalizePathname(input.pathname);
-		if (input.query && Object.keys(input.query).length > 0) {
-			const searchParams = new URLSearchParams();
-			for (const [name, value] of Object.entries(input.query)) {
-				for (const entry of Array.isArray(value) ? value : [value]) {
-					searchParams.append(name, entry);
-				}
-			}
-			const queryString = searchParams.toString();
-			key += `?${queryString}`;
-		}
-
-		return key;
+		return `${normalizePathname(input.pathname)}${formatPageQuery(input.query)}`;
 	}
 
 	/**

@@ -111,7 +111,8 @@ describe('MDXPlugin', () => {
 		});
 	});
 
-	it('forwards configured compiler options to its loader', async () => {
+	it("forwards configured compiler options and the app's page format to its loader", async () => {
+		vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', undefined);
 		const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-mdx-plugin-')));
 		tempDirs.push(tempDir);
 		const filePath = path.join(tempDir, 'page.mdx');
@@ -124,7 +125,7 @@ describe('MDXPlugin', () => {
 				remarkPlugins: [remarkPlugin],
 			},
 		});
-		const appConfig = { ...Config, rootDir: tempDir };
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: tempDir, build: { pageFormat: 'file' } });
 		const loader = plugin.plugins(appConfig)[0];
 		let onLoadCallback:
 			| ((
@@ -152,7 +153,7 @@ describe('MDXPlugin', () => {
 			expect.objectContaining({
 				jsxImportSource: '@kitajs/html',
 				format: 'mdx',
-				remarkPlugins: [remarkPlugin, [remarkBasePathLinks, { basePath: '', pageFormat: 'directory' }]],
+				remarkPlugins: [remarkPlugin, [remarkBasePathLinks, { basePath: '', pageFormat: 'file' }]],
 			}),
 		);
 	});

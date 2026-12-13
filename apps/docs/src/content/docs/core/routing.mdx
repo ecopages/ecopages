@@ -64,7 +64,7 @@ The `paths` and `props` hooks supply the Params; see [Data Fetching](/docs/core/
 
 ### Catch-all Routes
 
-- `src/pages/docs/[...slug].tsx` → `/docs/a`, `/docs/a/b`, `/docs/v1.2`
+- `src/pages/docs/[...slug].tsx` → `/docs/a/`, `/docs/a/b/`, `/docs/v1.2/` (without the trailing slash with `pageFormat: 'file'`)
 
 A catch-all also matches a path with a dot, such as `/docs/v1.2`, unless that path ends in a known static extension. A path that does end in one of those extensions is a file, so a catch-all does not render it.
 

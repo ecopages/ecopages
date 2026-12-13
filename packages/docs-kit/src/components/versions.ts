@@ -3,22 +3,39 @@ import { parseVersionsManifest, type DocsVersion } from '../config/versions.ts';
 const manifests = new Map<string, Promise<readonly DocsVersion[] | null>>();
 
 /**
+ * Fetches and reads `versions.json`, or `null` when it cannot be loaded or read.
+ *
+ * @remarks
+ * A network failure or an error status means the site has no manifest to show, so it gives `null` quietly. A body
+ * that is not JSON or not a valid manifest is reported in the console, since it is the release workflow's output.
+ */
+async function fetchVersionsManifest(url: string): Promise<readonly DocsVersion[] | null> {
+	let response: Response;
+	try {
+		response = await fetch(url);
+	} catch {
+		return null;
+	}
+	if (!response.ok) return null;
+	try {
+		return parseVersionsManifest(await response.json());
+	} catch (error) {
+		console.error(error);
+		return null;
+	}
+}
+
+/**
  * Fetches and reads the site's `versions.json` once per document, or `null` when it cannot be loaded or read.
  *
  * @remarks
  * The version picker and the banner share one request. A failed load is dropped, so the next page that asks fetches
- * again; a manifest that does not parse is reported in the console, since it is the release workflow's output.
+ * again.
  */
 export function loadVersionsManifest(url: string): Promise<readonly DocsVersion[] | null> {
 	let pending = manifests.get(url);
 	if (!pending) {
-		pending = fetch(url)
-			.then(async (response) => (response.ok ? parseVersionsManifest(await response.json()) : null))
-			.catch((error: unknown) => {
-				if (error instanceof TypeError && error.message.startsWith('[@ecopages/docs-kit]'))
-					console.error(error);
-				return null;
-			});
+		pending = fetchVersionsManifest(url);
 		manifests.set(url, pending);
 		void pending.then((versions) => {
 			if (!versions) manifests.delete(url);

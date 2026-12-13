@@ -22,6 +22,7 @@ import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { describeStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { BASE_PATH_ENV, BASE_URL_ENV, getBasePath, getBaseUrl } from '../../utils/base-path.ts';
+import { getPageFormat, PAGE_FORMAT_ENV } from '../../utils/page-format.ts';
 
 const createMockIntegration = (
 	name: string,
@@ -577,6 +578,19 @@ describe('finalizeEcoPagesConfig', () => {
 		expect((await finalize({})).build.output).toBe('auto');
 		await expect(finalize({ build: { output: 'server' as never } })).rejects.toThrow(
 			`build.output must be 'auto' or 'static', got "server".`,
+		);
+	});
+
+	test('sets build.pageFormat on the config and the process', async () => {
+		vi.stubEnv(PAGE_FORMAT_ENV, 'directory');
+
+		expect((await finalize({ build: { pageFormat: 'file' } })).build.pageFormat).toBe('file');
+		expect(getPageFormat()).toBe('file');
+	});
+
+	test("rejects a build.pageFormat other than 'directory' or 'file'", async () => {
+		await expect(finalize({ build: { pageFormat: 'flat' as never } })).rejects.toThrow(
+			`build.pageFormat must be 'directory' or 'file', got "flat".`,
 		);
 	});
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- [#1468](https://github.com/ecopages/ecopages/pull/1468) [`2a2b756`](https://github.com/ecopages/ecopages/commit/2a2b75699d0cd6492d0a479cd0dca7082481f49d) Thanks [@andeeplus](https://github.com/andeeplus)! - Spell root-relative Page links in MDX content in the app's `build.pageFormat`, as well as under its `basePath`. A Markdown link, link definition or literal JSX `<a href>` whose last path segment has no file extension, such as `[Routing](/docs/core/routing#paths)`, is written `/docs/core/routing/#paths` by default and `/docs/core/routing#paths` with `pageFormat: 'file'`, so it links the URL the build writes instead of one the server redirects. Images, links with a file extension (`/llms.txt`), absolute URLs, relative paths, fragments, JSX expressions and Component props are written as before. docs-kit Markdown twins and the Markdown its search index reads follow the same rule. `remarkBasePathLinks` from `@ecopages/mdx/core/base-path-links` applies the rule and takes an optional `pageFormat` beside `basePath`, `'directory'` when omitted; `contentLinkUrl()` there gives the URL it writes.
+
+### Patch Changes
+
+- Updated dependencies [[`4924107`](https://github.com/ecopages/ecopages/commit/4924107282d34ddb3c292762bc6834470898eb35), [`8583087`](https://github.com/ecopages/ecopages/commit/85830879363ecf0bcf313be75ee484de1dddc231), [`27a441b`](https://github.com/ecopages/ecopages/commit/27a441bb459062d76509674c24c39b24717f0884)]:
+    - @ecopages/core@0.13.0
+    - @ecopages/file-system@0.13.0
+
 ## 0.12.3
 
 ### Patch Changes

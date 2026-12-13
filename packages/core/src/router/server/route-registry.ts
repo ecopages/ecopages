@@ -424,12 +424,14 @@ export class RouteRegistry {
 	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's. For a static Page, rendering it
 	 * too would write a second file to the other route's output; for a Dynamic Page (`cache: 'dynamic'`), whose listed
 	 * paths only plan Page Browser Graphs, no request for it would ever reach this Page. A Generated File's paths are
-	 * checked the same way. A `.` or `..` segment, or one that holds a slash or a backslash (`%2F`, `%5C`, or `\` as
+	 * checked the same way. The Params of an expansion are the ones the router matches for its path, not the listed
+	 * ones, so a catch-all listed as `'a/b'` or `['a/b']` renders, like a request for `/a/b`, with `['a', 'b']`. A `.` or `..` segment, or one that holds a slash or a backslash (`%2F`, `%5C`, or `\` as
 	 * written), is rejected rather than resolved: the request URL or the output file would resolve it to another path
 	 * than the one the ownership check matched.
 	 *
-	 * @throws When `paths` lists a pathname another route serves, naming both route files, or one with a segment that
-	 * is not a plain name (see `areFileSegments()`).
+	 * @throws When `paths` lists a pathname no route serves, such as one that ends in a static asset extension, or one
+	 * another route serves, naming both route files, or one with a segment that is not a plain name (see
+	 * `areFileSegments()`).
 	 */
 	private async expandStaticPaths(
 		route: TemplateRoute,
@@ -440,19 +442,23 @@ export class RouteRegistry {
 			appConfig: this.appConfig,
 			runtimeOrigin,
 		});
-		return result.map(({ params }) => {
-			const pathname = buildSegmentPath(route.pathname, params, 'filesystem');
+		return result.map(({ params: listed }) => {
+			const pathname = buildSegmentPath(route.pathname, listed, 'filesystem');
 			const requestPath = createRequestPath(pathname);
 			invariant(
 				areFileSegments(requestPath.segments),
 				`${route.filePath}: "paths" lists "${pathname}", which has a "." or ".." segment or a segment with a slash or a backslash. List each segment as a plain name.`,
 			);
-			const owner = this.matchPath(requestPath, new URLSearchParams())?.templateRoute;
+			const match = this.matchPath(requestPath, new URLSearchParams());
 			invariant(
-				!owner || owner.filePath === route.filePath,
-				`${route.filePath}: "paths" lists "${pathname}", which ${owner?.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+				match !== null,
+				`${route.filePath}: "paths" lists "${pathname}", which no Page route serves, as a request for it would not reach "${route.pathname}". Remove it from paths.`,
 			);
-			return { pathname, templateRoute: route, params };
+			invariant(
+				match.templateRoute.filePath === route.filePath,
+				`${route.filePath}: "paths" lists "${pathname}", which ${match.templateRoute.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+			);
+			return { pathname, templateRoute: route, params: match.params };
 		});
 	}
 

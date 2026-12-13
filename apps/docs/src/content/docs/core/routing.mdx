@@ -85,7 +85,7 @@ The `paths` and `props` hooks supply the Params; see [Data Fetching](/docs/core/
 
 A catch-all also matches a path with a dot, such as `/docs/v1.2`, unless that path ends in a known static extension. A path that does end in one of those extensions is a file, so a catch-all does not render it.
 
-For a Page request to `/docs/a/b`, `params.slug` is `['a', 'b']`. A single `[slug]` segment stays a string. Repeated query keys are arrays, so `?tag=docs&tag=api` becomes `query.tag === ['docs', 'api']` on page props and route info.
+For a Page request to `/docs/a/b`, `params.slug` is `['a', 'b']`, and so it is in the build. A `paths` entry for a catch-all may list the value as a string with slashes (`'a/b'`), an array of segments (`['a', 'b']`) or an array whose elements hold slashes (`['a/b']`): the build renders the Page with the Params a request for `/docs/a/b/` gets, `['a', 'b']`, in every case. An entry that no route answers, such as a segment ending in `.css`, fails the build naming the Page file. A single `[slug]` segment stays a string. Repeated query keys are arrays, so `?tag=docs&tag=api` becomes `query.tag === ['docs', 'api']` on page props and route info.
 
 ---
 

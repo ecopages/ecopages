@@ -8,6 +8,8 @@ import { StaticSiteGenerator } from './static-site-generator';
 import type { EcoPagesAppConfig } from '../config/internal-types';
 import { appLogger } from '../global/app-logger.ts';
 import { createMockConfig } from './static-site-generator.test-utils.ts';
+import { ExplicitStaticRouteMatcher } from '../adapters/shared/http/explicit-static-route-matcher.ts';
+import { parseSegmentPath } from '../router/server/segment-path-matcher.ts';
 
 const graphBuildOrder: string[] = [];
 const resolveBuildParallelismMock = vi.hoisted(() => vi.fn(() => 2));
@@ -1385,6 +1387,104 @@ describe('StaticSiteGenerator', () => {
 			expect(writeMock).toHaveBeenCalledWith(
 				'/test/project/dist/client/blog/hello-world/index.html',
 				'<html>Post</html>',
+			);
+		});
+
+		test.each([
+			{ name: 'a string with slashes', listed: 'guide/intro' },
+			{ name: 'an array of segments', listed: ['guide', 'intro'] },
+			{ name: 'an array with a slash-containing element', listed: ['guide/intro'] },
+		])('renders an explicit catch-all listed as $name with the Params a request gets', async ({ listed }) => {
+			const ssg = new StaticSiteGenerator({
+				appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
+			});
+			const executeExplicitView = vi.fn(async () => ({ body: '<html>Doc</html>' }));
+			const props = vi.fn(async ({ params }) => params);
+			const staticRoutes = [
+				{
+					path: '/docs/:...path',
+					loader: Object.assign(
+						async () => ({
+							default: Object.assign(() => null, {
+								config: { identity: testInjectedMeta },
+								paths: async () => [{ params: { path: listed } }],
+								props,
+							}),
+						}),
+						{ filePath: '/src/docs.tsx' },
+					),
+				},
+			];
+
+			await ssg.run({
+				router: {
+					listStaticGenerationRoutes: vi.fn(async () => []),
+				} satisfies StaticGenerationRunnerInput['router'],
+				baseUrl: 'http://localhost:3000',
+				routeRendererFactory: {
+					getPageRenderer: vi.fn(),
+					getExplicitViewRenderer: vi.fn(() => ({
+						renderExplicitView: vi.fn(),
+						executeExplicitView,
+					})),
+				} satisfies StaticGenerationRendererFactory,
+				staticRoutes,
+			});
+
+			const requestParams = new ExplicitStaticRouteMatcher({
+				appConfig: createMockConfig(),
+				routeRendererFactory: { getExplicitViewRenderer: vi.fn() },
+				staticRoutes,
+			}).match(parseSegmentPath('/docs/guide/intro'))?.params;
+			expect(requestParams).toEqual({ path: 'guide/intro' });
+			expect(props).toHaveBeenCalledWith(expect.objectContaining({ params: requestParams }));
+			expect(executeExplicitView).toHaveBeenCalledWith(expect.any(Function), requestParams, {
+				params: requestParams,
+			});
+			expect(writeMock).toHaveBeenCalledWith(
+				'/test/project/dist/client/docs/guide/intro/index.html',
+				'<html>Doc</html>',
+			);
+		});
+
+		test('fails an explicit route that lists a path the route does not match, naming the route', async () => {
+			const errorSpy = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const ssg = new StaticSiteGenerator({
+				appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
+			});
+
+			await expect(
+				ssg.run({
+					router: {
+						listStaticGenerationRoutes: vi.fn(async () => []),
+					} satisfies StaticGenerationRunnerInput['router'],
+					baseUrl: 'http://localhost:3000',
+					routeRendererFactory: {
+						getPageRenderer: vi.fn(),
+						getExplicitViewRenderer: vi.fn(() => ({
+							renderExplicitView: vi.fn(),
+							executeExplicitView: vi.fn(),
+						})),
+					} satisfies StaticGenerationRendererFactory,
+					staticRoutes: [
+						{
+							path: '/docs/:id',
+							loader: async () => ({
+								default: Object.assign(() => null, {
+									config: { identity: testInjectedMeta },
+									paths: async () => [{ params: { id: '' } }],
+								}),
+							}),
+						},
+					],
+				}),
+			).rejects.toMatchObject({ message: 'Failed to generate 1 static page(s)' });
+
+			expect(errorSpy).toHaveBeenCalledWith(
+				`Error generating explicit static page for /docs/:id:`,
+				expect.objectContaining({
+					message: expect.stringContaining(`app.static('/docs/:id'): "paths" lists "/docs"`),
+				}),
 			);
 		});
 

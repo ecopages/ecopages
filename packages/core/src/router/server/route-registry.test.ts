@@ -558,6 +558,80 @@ describe('RouteRegistry', () => {
 		}
 	});
 
+	describe('Params of a listed path', () => {
+		const origin = 'http://localhost:3000';
+
+		const listing = async (file: string, hook: { cache?: 'dynamic'; paths: () => Promise<{ params: any }[]> }) => {
+			const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
+			onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
+			await fs.mkdir(path.dirname(path.join(pagesDir, file)), { recursive: true });
+			await fs.writeFile(path.join(pagesDir, file), '');
+			const registry = createRegistry({
+				pagesDir,
+				templatesExt: ['.tsx'],
+				buildMode: true,
+				pageModuleAdapter: { loadPageModule: vi.fn(async () => hook) },
+			});
+			await registry.init();
+			return registry;
+		};
+
+		test.each([
+			{ name: 'a string with slashes', listed: 'guides/intro' },
+			{ name: 'an array of segments', listed: ['guides', 'intro'] },
+			{ name: 'an array with a slash-containing element', listed: ['guides/intro'] },
+		])(
+			'renders a catch-all Page listed as $name with the Params a request for its path gets',
+			async ({ listed }) => {
+				const registry = await listing('docs/[...slug].tsx', {
+					paths: async () => [{ params: { slug: listed } }],
+				});
+
+				const [expansion] = await registry.listStaticPathExpansions({ runtimeOrigin: origin });
+				const [route] = await registry.listStaticGenerationRoutes({ runtimeOrigin: origin });
+
+				expect(expansion?.pathname).toBe('/docs/guides/intro');
+				const requested = matchUrl(registry, `${origin}${expansion!.pathname}`)?.params;
+				expect(requested).toEqual({ slug: ['guides', 'intro'] });
+				expect(expansion?.params).toEqual(requested);
+				expect(route?.params).toEqual(requested);
+			},
+		);
+
+		test('gives a Dynamic Page the matched Params too', async () => {
+			const registry = await listing('docs/[...slug].tsx', {
+				cache: 'dynamic',
+				paths: async () => [{ params: { slug: 'guides/intro' } }],
+			});
+
+			const [expansion] = await registry.listDynamicPagePathExpansions({ runtimeOrigin: origin });
+
+			expect(expansion?.params).toEqual(matchUrl(registry, `${origin}/docs/guides/intro`)?.params);
+			expect(expansion?.params).toEqual({ slug: ['guides', 'intro'] });
+		});
+
+		test('gives a Param listed with its decoded value, such as a suffixed or encoded one, as a request gets it', async () => {
+			const registry = await listing('blog/[slug].md.tsx', {
+				paths: async () => [{ params: { slug: 'café 100%' } }],
+			});
+
+			const [expansion] = await registry.listStaticPathExpansions({ runtimeOrigin: origin });
+
+			expect(expansion?.params).toEqual(matchUrl(registry, `${origin}${expansion!.pathname}`)?.params);
+			expect(expansion?.params).toEqual({ slug: 'café 100%' });
+		});
+
+		test('fails a Page that lists a path no route serves, naming the route file', async () => {
+			const registry = await listing('docs/[...slug].tsx', {
+				paths: async () => [{ params: { slug: ['guides', 'style.css'] } }],
+			});
+
+			await expect(registry.listStaticPathExpansions({ runtimeOrigin: origin })).rejects.toThrow(
+				/docs\/\[\.\.\.slug\]\.tsx: "paths" lists "\/docs\/guides\/style\.css", which no Page route serves/,
+			);
+		});
+	});
+
 	test('fails a Page whose paths list a dot segment or a separator inside a segment, which would resolve to another path', async () => {
 		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
 		onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));

@@ -114,7 +114,10 @@ export default eco.page<{}, ReactNode>({
 							) : null}
 						</div>
 						<div className="card-actions">
-							<a href={withBasePath(card.cta.href)} className="card-link">
+							<a
+								href={card.cta.href.startsWith('/') ? withBasePath(card.cta.href) : card.cta.href}
+								className="card-link"
+							>
 								{card.cta.label}
 							</a>
 						</div>

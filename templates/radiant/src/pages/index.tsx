@@ -79,7 +79,12 @@ export default eco.page<{}, JsxRenderable>({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<RuiButton href={withBasePath(card.cta.href)} variant="link" size="none" class="card-link">
+							<RuiButton
+								href={card.cta.href.startsWith('/') ? withBasePath(card.cta.href) : card.cta.href}
+								variant="link"
+								size="none"
+								class="card-link"
+							>
 								{card.cta.label}
 							</RuiButton>
 						</div>

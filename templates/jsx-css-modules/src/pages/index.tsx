@@ -74,7 +74,10 @@ export default eco.page<{}, JsxRenderable>({
 							) : null}
 						</div>
 						<div class={styles.actions}>
-							<a href={withBasePath(card.cta.href)} class={styles.link}>
+							<a
+								href={card.cta.href.startsWith('/') ? withBasePath(card.cta.href) : card.cta.href}
+								class={styles.link}
+							>
 								{card.cta.label}
 							</a>
 						</div>

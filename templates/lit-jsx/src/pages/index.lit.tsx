@@ -82,7 +82,7 @@ export default eco.page({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<a href={withBasePath(href)} class="card-link">
+							<a href={href.startsWith('/') ? withBasePath(href) : href} class="card-link">
 								{label}
 							</a>
 						</div>

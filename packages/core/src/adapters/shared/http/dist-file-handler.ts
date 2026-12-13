@@ -138,19 +138,23 @@ function redirectToExportedPage(
 	return new Response(null, { status: 308, headers: { Location: `${location}${search}` } });
 }
 
+function isFile(filePath: string): boolean {
+	return fileSystem.exists(filePath) && !fileSystem.isDirectory(filePath);
+}
+
 /**
  * The exported file a request names: the file itself, then `<path>.html`, then `<path>/index.html`, or, for a path
  * with a trailing slash, its directory index first.
  *
  * @remarks
- * A static host answers `/index/` with `index/index.html`, never with the site root's `index.html` beside it, so a
- * Page whose path is `/index` keeps its own page under `'directory'`.
+ * An `index.html` is the directory index of the folder it sits in, never the Page of a path ending in `index`, so
+ * `/index`, `/index/` and `/docs/index` find only a Page written at that path (`index/index.html`) and are a 404
+ * otherwise, as in `ecopages dev` and `ecopages start`, where no route matches them.
  */
 function resolveExportedPage(pathname: string, requestedPath: string): string | undefined {
 	const directoryIndex = path.join(requestedPath, 'index.html');
-	if (pathname.endsWith('/') && fileSystem.exists(directoryIndex) && !fileSystem.isDirectory(directoryIndex)) {
-		return directoryIndex;
-	}
+	if (pathname.endsWith('/') && isFile(directoryIndex)) return directoryIndex;
+	if (path.basename(requestedPath) === 'index') return [requestedPath, directoryIndex].find(isFile);
 	return ServerUtils.resolveStaticFilePath(requestedPath);
 }
 

@@ -84,7 +84,7 @@ describe('serveDistFile', () => {
 			const response = await serveAtRoot(new Request(`http://localhost${request}`), options);
 
 			expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
-			for (const served of ['/', '/index', '/docs/intro/', '/blog', '/llms.txt']) {
+			for (const served of ['/', '/docs/intro/', '/blog', '/llms.txt']) {
 				expect((await serveAtRoot(new Request(`http://localhost${served}`), options)).status, served).toBe(200);
 			}
 		},
@@ -102,6 +102,21 @@ describe('serveDistFile', () => {
 
 		expect([page.status, await page.text()]).toEqual([200, '<h1>Index page</h1>']);
 		expect([home.status, await home.text()]).toEqual([200, '<h1>Home</h1>']);
+	});
+
+	it('answers a path ending in index with no Page of its own with a 404, never with the directory index beside it', async () => {
+		const distDir = createDist();
+		fs.writeFileSync(path.join(distDir, 'index.html'), '<h1>Home</h1>');
+		fs.mkdirSync(path.join(distDir, 'docs'), { recursive: true });
+		fs.writeFileSync(path.join(distDir, 'docs', 'index.html'), '<h1>Docs</h1>');
+		const options = { distDir, watchMode: false, resolveExportedPages: true };
+
+		for (const pathname of ['/index', '/index/', '/docs/index', '/docs/index/']) {
+			const response = await serveAtRoot(new Request(`http://localhost${pathname}`), options);
+			expect(response.status, pathname).toBe(404);
+		}
+		expect((await serveAtRoot(new Request('http://localhost/index.html'), options)).status).toBe(200);
+		expect((await serveAtRoot(new Request('http://localhost/docs/'), options)).status).toBe(200);
 	});
 
 	it('negotiates gzip and conditional responses with the shared file cache policy', async () => {

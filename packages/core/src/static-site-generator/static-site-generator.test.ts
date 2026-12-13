@@ -494,6 +494,66 @@ describe('StaticSiteGenerator', () => {
 			);
 		});
 
+		describe('robots.txt next to an explicit route', () => {
+			const exportRobotsRoute = async (robotsTxt: EcoPagesAppConfig['robotsTxt']) => {
+				const view = Object.assign(() => null, {
+					cache: 'static' as const,
+					config: {
+						identity: { ...testInjectedMeta, file: '/test/project/src/views/robots.ts', defaultPage: true },
+					},
+				});
+				const ssg = new StaticSiteGenerator({
+					appConfig: createMockConfig({
+						robotsTxt,
+						integrations: [
+							{ name: 'test', extensions: ['.ts'] },
+						] as unknown as EcoPagesAppConfig['integrations'],
+					}),
+				});
+
+				await ssg.run({
+					router: {
+						templateRoutes: [],
+						listStaticGenerationRoutes: vi.fn(async () => []),
+					} satisfies StaticGenerationRunnerInput['router'],
+					baseUrl: 'http://localhost:3000',
+					staticRoutes: [
+						{
+							path: '/robots.txt',
+							loader: Object.assign(async () => ({ default: view }), {
+								filePath: '/test/project/src/views/robots.ts',
+							}),
+						},
+					],
+					routeRendererFactory: {
+						getPageRenderer: vi.fn(),
+						getExplicitViewRenderer: vi.fn(() => ({
+							renderExplicitView: vi.fn(),
+							executeExplicitView: vi.fn(async () => ({
+								body: 'user-agent: route',
+								metadata: { title: 'Test', description: 'Test site' },
+							})),
+						})),
+					} satisfies StaticGenerationRendererFactory,
+				});
+			};
+
+			test('writes the route in place of the default robots.txt', async () => {
+				await exportRobotsRoute(undefined);
+
+				const robotsWrites = writeMock.mock.calls.filter((call: unknown[]) =>
+					String(call[0]).endsWith('/robots.txt'),
+				);
+				expect(robotsWrites).toEqual([['/test/project/dist/client/robots.txt', 'user-agent: route']]);
+			});
+
+			test('fails naming both when the config also sets robotsTxt', async () => {
+				await expect(exportRobotsRoute({ preferences: { '*': ['/admin'] } })).rejects.toThrow(
+					"app.static('/robots.txt') and the robotsTxt setting both write robots.txt.",
+				);
+			});
+		});
+
 		test('emits Pages listed by the route source when templateRoutes is omitted', async () => {
 			const templateRoute = {
 				filePath: '/src/pages/about.tsx',

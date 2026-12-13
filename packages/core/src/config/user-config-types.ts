@@ -135,8 +135,9 @@ export type EcoPagesUserConfig = {
 	 * Configuration for automatic `robots.txt` generation.
 	 *
 	 * @remarks
-	 * Without it the build writes a `robots.txt` that allows every crawler, unless `public/` has one, which replaces
-	 * it. Setting it and shipping a `public/robots.txt` fails the build.
+	 * Without it the build writes a `robots.txt` that allows every crawler, unless a `public/` file, a `robots.txt` Page
+	 * or an `app.static('/robots.txt')` route writes the file, which replaces it. Setting it and writing the file
+	 * yourself fails the build.
 	 */
 	robotsTxt?: {
 		preferences: RobotsPreference;

@@ -95,8 +95,8 @@ export type EcoPagesAppConfig = {
 	 * The robots.txt configuration, or `undefined` when the app sets none.
 	 *
 	 * @remarks
-	 * The build writes a default `robots.txt` when this is `undefined`, unless `public/` has one; a configured one and
-	 * a `public/robots.txt` fail the build.
+	 * The build writes a default `robots.txt` when this is `undefined`, unless a `public/` file, a Page or an
+	 * `app.static()` route writes `robots.txt`; a configured one and any of those fail the build.
 	 */
 	robotsTxt?: {
 		/**

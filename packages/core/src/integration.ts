@@ -22,6 +22,7 @@ export type { AppRuntime } from './config/assembly/app-runtime.ts';
 export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';
 export { sourceKeyDir, type SourceKeys } from './utils/source-key.ts';
 export { contentHash } from './utils/content-hash.ts';
+export { normalizeBasePath } from './utils/base-path.ts';
 export { ECO_DOCUMENT_OWNER_ATTRIBUTE } from './router/client/navigation-coordinator.ts';
 export { requireAppRuntime } from './utils/app-runtime.ts';
 export { defineServeIntegration } from './plugins/define-integration.ts';

@@ -1,6 +1,7 @@
 import type { EcoPagesUserConfig } from '@ecopages/core/config';
 import { CONTENT_PROCESSOR_NAME, type ContentCollectionDefinition } from '@ecopages/content-processor';
 import { contentProcessorPlugin } from '@ecopages/content-processor/plugin';
+import { normalizeBasePath } from '@ecopages/core/integration';
 import { Processor } from '@ecopages/core/processor';
 import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { fileSystem } from '@ecopages/file-system';
@@ -99,12 +100,6 @@ function assertNoOwnedPlugins(config: EcoPagesUserConfig): void {
 	}
 }
 
-/** The site's `basePath` as core normalizes it: `''` at the origin root, else `/<segments>` with no trailing slash. */
-function siteBasePath(basePath = ''): string {
-	const segments = basePath.split('/').filter((segment) => segment !== '');
-	return segments.map((segment) => `/${segment}`).join('');
-}
-
 /**
  * The snapshot id `ECOPAGES_DOCS_VERSION` names, or `undefined` for a build of the current docs, when it is unset or
  * empty.
@@ -148,7 +143,7 @@ function snapshotVersion(docs: Docs, rootDir: string): string | undefined {
  */
 function buildBasePath(docs: Docs, basePath: string | undefined, snapshot: string | undefined): string | undefined {
 	if (!docs.features.versions) return basePath;
-	const site = siteBasePath(basePath);
+	const site = normalizeBasePath(basePath ?? '');
 	if (docsBuildVersion(site).kind === 'snapshot') {
 		throw new Error(
 			`[@ecopages/docs-kit] withDocs(): basePath ${JSON.stringify(basePath)} ends in a version, which the versions feature reserves for snapshots. Serve the site under another path.`,

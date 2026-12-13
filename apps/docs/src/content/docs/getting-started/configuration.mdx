@@ -170,6 +170,13 @@ Ecopages now discovers the document shell and error pages semantically:
 
 	Pass `toPagePath()` only a Page's path: a file path such as `/llms.txt` would get a slash under `'directory'`. Like
 	`withBasePath()`, call it while a Page renders or in the browser, not at the top level of a module the config imports.
+
+	**Upgrading from 0.12:** `'directory'` is the new default, so a site that does not set `pageFormat` moves its Pages
+	from `/about` to `/about/`, and a Page from `about.tsx` from `about.html` to `about/index.html`. To keep the old URLs
+	and files, set `build: { pageFormat: 'file' }` in `eco.config.ts`. To move to the new URLs instead, write links to
+	Pages with `withBasePath(toPagePath(path))`; links in MDX content follow the format on their own, and `ecopages
+	dev`, `preview` and `start` redirect the old spelling with a 308; on a static host, check that it redirects `/about`
+	to `/about/` so URLs already shared keep working.
 </ApiField>
 
 <ApiField name="build.output" type="'auto' | 'static'" defaultValue="'auto'">

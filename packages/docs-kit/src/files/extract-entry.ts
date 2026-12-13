@@ -9,7 +9,7 @@ import { extractDoc, type ExtractedDoc } from '../extract/extract-doc.ts';
 /**
  * Extracts one entry of the site, reading its source through the app's content processor, with the site's component
  * rules and `remarkPlugins`, the content plugins the page compiles with, then the MDX loader's own link rewrite
- * (`basePath` and page format), so a Markdown twin links where its page does.
+ * (`basePath` and the trailing slash of a Page link), so a Markdown twin links where its page does.
  *
  * @param collectionName - The collection the entry is in: the docs collection unless the search index reads another.
  */

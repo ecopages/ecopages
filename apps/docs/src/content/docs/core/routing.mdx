@@ -51,18 +51,20 @@ A role suffix is `.api`, `.file`, `.server` or `.script` followed by `.ts`, `.ts
 
 `blog.tsx` and `blog/index.tsx` are the same Page: the source file name does not change its URL or its output file. Every Page whose route has no file extension is written as `<route>/index.html`, and its URL ends in a slash, `/blog/`. The sitemap, docs-kit links and the browser router use that URL, and `ecopages dev`, `preview` and `start` redirect `/blog` to it with a 308, keeping the query. Routes that end in an extension, such as `llms.txt`, `feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`, whose URLs are `/404` and `/500`. The home page is only `/`: `ecopages dev`, `preview` and `start` answer `/index` and `/index/` with a 404.
 
-A root-relative link in MDX content with no file extension, such as `[Routing](/docs/core/routing)`, gets its slash at build, with its query and hash kept; a dotted last segment, such as `/v1.2`, reads as a file there, so write that link with its slash yourself. Links your app writes go through `toPagePath()`, which returns a Site Path for `withBasePath()` or `toAbsoluteUrl()`:
+There is nothing to do for this. MDX links such as `[Routing](/docs/core/routing)` get their slash at build, docs-kit links, the sitemap and the router use the slashed URL, and any other link, such as `<a href="/blog">`, works: the servers, like most static hosts, redirect it. In MDX a dotted last segment, such as `/v1.2`, reads as a file, so write that link with its slash.
+
+When the exact spelling matters, such as comparing `location.pathname`, which holds it after the redirect, or building a redirect target, `toPagePath()` spells a Page's path:
 
 ```ts
 import { toPagePath, withBasePath } from '@ecopages/core';
 
-toPagePath('/docs/intro'); // '/docs/intro/'
-withBasePath(toPagePath('/docs/intro')); // '/repo/docs/intro/' with basePath: '/repo'
+toPagePath('/cart'); // '/cart/'
+const onCart = location.pathname === withBasePath(toPagePath('/cart'));
 ```
 
 Pass `toPagePath()` only a Page's path: a file path such as `/llms.txt` would get a slash.
 
-**Upgrading from 0.12:** Pages move from `/about` to `/about/`, and a Page from `about.tsx` from `about.html` to `about/index.html`; there is no option to keep the old form. Write links to Pages with `withBasePath(toPagePath(path))`; links in MDX content get their slash on their own, and `ecopages dev`, `preview` and `start` redirect the old spelling with a 308. On a static host, check that it redirects `/about` to `/about/`, so shared URLs keep working.
+**Upgrading from 0.12:** Pages move from `/about` to `/about/`, and a Page from `about.tsx` from `about.html` to `about/index.html`; there is no option to keep the old form, and 0.13.0's `build.pageFormat` is removed. Links keep working through the 308; compare `location.pathname` as above. On a static host, check that it redirects `/about` to `/about/`, so shared URLs keep working.
 
 A dot in the last segment is part of the route: `docs/api.reference.tsx` is written as `docs/api.reference/index.html`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`.
 

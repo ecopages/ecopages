@@ -15,7 +15,7 @@ describe('PageRequestCacheCoordinator', () => {
 		);
 	});
 
-	it('keys a Page by its pathname without the trailing slash, whichever page format spells it', () => {
+	it('keys a Page by its pathname without the trailing slash, with or without its trailing slash', () => {
 		const service = new PageRequestCacheCoordinator(null, 'static', createRequestPipelineMetricsState());
 		expect(service.buildCacheKey({ pathname: '/blog/' })).toBe('/blog');
 		expect(service.buildCacheKey({ pathname: '/blog/', query: { page: '2' } })).toBe('/blog?page=2');

@@ -187,7 +187,7 @@ export class RouteRegistry {
 	private templateRouteList: TemplateRoute[] = [];
 	private routeMatchers: RouteMatcher[] = [];
 	private fileRouteMatchers: RouteMatcher[] = [];
-	/** The Template Routes of the Pages that claim a literal extension (`/[slug].xml`), which no page format respells. */
+	/** The Template Routes of the Pages that claim a literal extension (`/[slug].xml`), whose path `toPagePath()` never respells. */
 	private literalPagePathnames = new Set<string>();
 	private readonly reloadListeners = new Set<() => void>();
 	/** The real workspace root, found on the first scan ({@link assertRoutedOnce}). */

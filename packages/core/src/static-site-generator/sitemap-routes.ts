@@ -7,7 +7,7 @@ import { buildExtraUrlLocation, buildSitemapLocation } from './sitemap.ts';
  *
  * @remarks
  * `eligiblePathnames` must already be successfully exported and robots-indexable, each spelled as its Page is
- * addressed, in the app's page format (`/docs/intro/` under `'directory'`); `sitemap.exclude` matches them without
+ * addressed (`/docs/intro/`); `sitemap.exclude` matches them without
  * the trailing slash. Filtering here is only `sitemap.exclude`, then `extraUrls` are appended, with trailing slashes
  * stripped.
  * `extraUrls` always include (deduped) and are not subject to `exclude` or page robots.

@@ -5,8 +5,8 @@ import { toPagePath } from '@ecopages/core';
  * surface links to the same place.
  *
  * @remarks
- * Page paths go through `toPagePath()`, so they match the app's `build.pageFormat` and a link never costs a redirect.
- * They are functions because the page format is known only once the app's config is finalized.
+ * Page paths go through `toPagePath()`, since `/llms.txt`, Markdown views, JSON-LD and MCP tools hand them to
+ * agents, which should get the URL a Page is served at rather than one that redirects.
  */
 export const storePaths = {
 	product: (handle: string) => toPagePath(`/products/${encodeURIComponent(handle)}`),

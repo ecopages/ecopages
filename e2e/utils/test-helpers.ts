@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { toPagePath } from '../../packages/core/src/utils/page-format.ts';
 
 /**
  * E2E Test Constants and Helpers
@@ -41,30 +42,33 @@ export const PAGE_COLORS = {
 	POST: 'rgb(255, 243, 224)', // #fff3e0
 } as const;
 
+/** A last path segment that names a file, such as `llms.txt`, whose URL is never spelled as a Page. */
+const FILE_SEGMENT = /\.[A-Za-z0-9]+$/u;
+
 /**
- * The pathname of a Page URL without its trailing slash, so `/about` and `/about/` compare equal.
+ * The pathname a request for `pathname` lands on: a Page path spelled with `toPagePath()`, `/about/` for `/about`, or
+ * a file's path as written.
  *
  * @remarks
- * The server redirects a Page URL to its spelling with a trailing slash, so a test that loads `/about` lands on
- * `/about/`.
+ * Dev, preview and start redirect every other spelling of a Page path to this one, so a test that loads `/about`
+ * must end on `/about/`, and one that ends anywhere else has found a redirect that is missing.
  */
-export function withoutTrailingSlash(pathname: string): string {
-	return pathname.length > 1 ? pathname.replace(/\/+$/u, '') : pathname;
+export function canonicalPathname(pathname: string): string {
+	return FILE_SEGMENT.test(pathname.slice(pathname.lastIndexOf('/') + 1)) ? pathname : toPagePath(pathname);
 }
 
 /**
- * Waits until the page has loaded a document, at `href` when one is given, with or without its trailing slash.
+ * Waits until the page has loaded a document, at the canonical spelling of `href` ({@link canonicalPathname}) when
+ * one is given.
  */
 export async function waitForPageReady(page: Page, href?: string) {
 	const targetUrl = href ? new URL(href, page.url()) : undefined;
 
 	if (targetUrl) {
-		await expect(page).toHaveURL(
-			(url) =>
-				withoutTrailingSlash(url.pathname) === withoutTrailingSlash(targetUrl.pathname) &&
-				url.search === targetUrl.search,
-			{ timeout: 10000 },
-		);
+		const pathname = canonicalPathname(targetUrl.pathname);
+		await expect(page).toHaveURL((url) => url.pathname === pathname && url.search === targetUrl.search, {
+			timeout: 10000,
+		});
 	}
 
 	await page.waitForLoadState('domcontentloaded', { timeout: 10000 });

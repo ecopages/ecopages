@@ -1,4 +1,5 @@
 import type { Readable } from 'node:stream';
+import type { PageFormat } from './build-types.ts';
 import type { ComponentIdentity } from './component-identity.ts';
 import type { ApiMiddlewareEntry, ListLocals, PageMiddlewareEntry } from './middleware-types.ts';
 import type { ViewReference } from './view-reference.ts';
@@ -1023,6 +1024,8 @@ export type RegisteredProcessor = { readonly name: string };
 export type EcoPagesAppConfig = {
 	baseUrl: string;
 	basePath: string;
+	/** How the build writes and addresses Pages, with the default applied: `build.pageFormat`. */
+	build: { pageFormat: PageFormat };
 	rootDir: string;
 	srcDir: string;
 	publicDir: string;

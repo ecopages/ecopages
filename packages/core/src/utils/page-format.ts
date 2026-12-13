@@ -1,12 +1,6 @@
-/**
- * How every extensionless Page of a site is written and addressed, set by `build.pageFormat`.
- *
- * @remarks
- * `'directory'` writes `<route>/index.html` and addresses the Page as `/<route>/`; `'file'` writes `<route>.html` and
- * addresses it as `/<route>`. One value sets both, so the file a static host serves and the URL every link, sitemap
- * entry and redirect uses cannot disagree. The site root is `/` in both.
- */
-export type PageFormat = 'directory' | 'file';
+import type { PageFormat } from '../types/build-types.ts';
+
+export type { PageFormat };
 
 /** The page format of a site that sets none. */
 export const DEFAULT_PAGE_FORMAT: PageFormat = 'directory';

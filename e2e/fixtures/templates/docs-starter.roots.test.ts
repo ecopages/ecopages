@@ -22,7 +22,7 @@ function copyAtRoot(root: string, prefix: string): string {
 	const configPath = path.join(appDir, 'src', 'docs.config.ts');
 	const config = readFileSync(configPath, 'utf8')
 		.replace('defineDocs({', `defineDocs({\n\troot: '${root}',`)
-		.replace("href: '/docs/getting-started/introduction/'", `href: '${prefix}/getting-started/introduction/'`);
+		.replace("href: '/docs/getting-started/introduction'", `href: '${prefix}/getting-started/introduction'`);
 	writeFileSync(configPath, config);
 	const pages = path.join(appDir, 'src', 'pages');
 	mkdirSync(path.join(pages, prefix), { recursive: true });

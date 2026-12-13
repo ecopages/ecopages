@@ -43,7 +43,7 @@ export const DEV_SECTION_TITLES: Record<DevSectionId, string> = {
 	packages: 'Packages',
 };
 
-/** The Site Path of a developer page, in the app's `build.pageFormat`: `/dev/<slug>/`, or `/dev/` for the overview. */
+/** The Site Path of a developer page: `/dev/<slug>/`, or `/dev/` for the overview. */
 export function devEntryHref(slug: string): string {
 	return toPagePath(slug === DEV_INDEX_SLUG ? DEV_ROOT : `${DEV_ROOT}/${slug}`);
 }

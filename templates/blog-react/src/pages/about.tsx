@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 import type { ReactNode } from 'react';
 
@@ -13,7 +13,7 @@ export default eco.page<{}, ReactNode>({
 	render: () => {
 		return (
 			<>
-				<a href="/" className="back-link">
+				<a href={withBasePath('/')} className="back-link">
 					← Back to Blog
 				</a>
 

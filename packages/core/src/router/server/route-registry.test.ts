@@ -558,6 +558,80 @@ describe('RouteRegistry', () => {
 		}
 	});
 
+	describe('Params of a listed path', () => {
+		const origin = 'http://localhost:3000';
+
+		const listing = async (file: string, hook: { cache?: 'dynamic'; paths: () => Promise<{ params: any }[]> }) => {
+			const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
+			onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
+			await fs.mkdir(path.dirname(path.join(pagesDir, file)), { recursive: true });
+			await fs.writeFile(path.join(pagesDir, file), '');
+			const registry = createRegistry({
+				pagesDir,
+				templatesExt: ['.tsx'],
+				buildMode: true,
+				pageModuleAdapter: { loadPageModule: vi.fn(async () => hook) },
+			});
+			await registry.init();
+			return registry;
+		};
+
+		test.each([
+			{ name: 'a string with slashes', listed: 'guides/intro' },
+			{ name: 'an array of segments', listed: ['guides', 'intro'] },
+			{ name: 'an array with a slash-containing element', listed: ['guides/intro'] },
+		])(
+			'renders a catch-all Page listed as $name with the Params a request for its path gets',
+			async ({ listed }) => {
+				const registry = await listing('docs/[...slug].tsx', {
+					paths: async () => [{ params: { slug: listed } }],
+				});
+
+				const [expansion] = await registry.listStaticPathExpansions({ runtimeOrigin: origin });
+				const [route] = await registry.listStaticGenerationRoutes({ runtimeOrigin: origin });
+
+				expect(expansion?.pathname).toBe('/docs/guides/intro');
+				const requested = matchUrl(registry, `${origin}${expansion!.pathname}`)?.params;
+				expect(requested).toEqual({ slug: ['guides', 'intro'] });
+				expect(expansion?.params).toEqual(requested);
+				expect(route?.params).toEqual(requested);
+			},
+		);
+
+		test('gives a Dynamic Page the matched Params too', async () => {
+			const registry = await listing('docs/[...slug].tsx', {
+				cache: 'dynamic',
+				paths: async () => [{ params: { slug: 'guides/intro' } }],
+			});
+
+			const [expansion] = await registry.listDynamicPagePathExpansions({ runtimeOrigin: origin });
+
+			expect(expansion?.params).toEqual(matchUrl(registry, `${origin}/docs/guides/intro`)?.params);
+			expect(expansion?.params).toEqual({ slug: ['guides', 'intro'] });
+		});
+
+		test('gives a Param listed with its decoded value, such as a suffixed or encoded one, as a request gets it', async () => {
+			const registry = await listing('blog/[slug].md.tsx', {
+				paths: async () => [{ params: { slug: 'café 100%' } }],
+			});
+
+			const [expansion] = await registry.listStaticPathExpansions({ runtimeOrigin: origin });
+
+			expect(expansion?.params).toEqual(matchUrl(registry, `${origin}${expansion!.pathname}`)?.params);
+			expect(expansion?.params).toEqual({ slug: 'café 100%' });
+		});
+
+		test('fails a Page that lists a path no route serves, naming the route file', async () => {
+			const registry = await listing('docs/[...slug].tsx', {
+				paths: async () => [{ params: { slug: ['guides', 'style.css'] } }],
+			});
+
+			await expect(registry.listStaticPathExpansions({ runtimeOrigin: origin })).rejects.toThrow(
+				/docs\/\[\.\.\.slug\]\.tsx: "paths" lists "\/docs\/guides\/style\.css", which no Page route serves/,
+			);
+		});
+	});
+
 	test('fails a Page whose paths list a dot segment or a separator inside a segment, which would resolve to another path', async () => {
 		const pagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-pages-'));
 		onTestFinished(() => fs.rm(pagesDir, { recursive: true, force: true }));
@@ -566,14 +640,7 @@ describe('RouteRegistry', () => {
 			await fs.writeFile(path.join(pagesDir, file), '');
 		}
 
-		for (const slug of [
-			['.', 'about'],
-			['guides', '..', 'about'],
-			['%2E%2E', 'about'],
-			['guides\\..\\about'],
-			['guides%5C..%5Cabout'],
-			['guides%2F..%2Fabout'],
-		]) {
+		for (const slug of [['.', 'about'], ['guides', '..', 'about'], ['guides\\..\\about']]) {
 			const registry = createRegistry({
 				pagesDir,
 				templatesExt: ['.tsx'],
@@ -588,7 +655,7 @@ describe('RouteRegistry', () => {
 			});
 			await registry.init();
 			await expect(registry.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).rejects.toThrow(
-				`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/${slug.join('/')}", which has a "." or ".." segment or a segment with a slash or a backslash.`,
+				`${path.join(pagesDir, '[...slug]', 'index.tsx')}: "paths" lists "/${slug.map(encodeURIComponent).join('/')}", which has a "." or ".." segment or a segment with a slash or a backslash.`,
 			);
 		}
 	});
@@ -854,39 +921,33 @@ describe('RouteRegistry', () => {
 		]);
 	});
 
-	test.each([
-		{ pageFormat: 'directory', about: '/about/' },
-		{ pageFormat: 'file', about: '/about' },
-	] as const)(
-		'spells a Page path in the $pageFormat page format, and leaves a literal extension and other roles alone',
-		async ({ pageFormat, about }) => {
-			const sitePagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-page-path-'));
-			onTestFinished(() => fs.rm(sitePagesDir, { recursive: true, force: true }));
-			await fs.mkdir(path.join(sitePagesDir, 'reports'), { recursive: true });
-			await fs.mkdir(path.join(sitePagesDir, 'api'), { recursive: true });
-			await fs.writeFile(path.join(sitePagesDir, 'index.tsx'), '');
-			await fs.writeFile(path.join(sitePagesDir, 'about.tsx'), '');
-			await fs.writeFile(path.join(sitePagesDir, 'reports', '[slug].xml.tsx'), '');
-			await fs.writeFile(path.join(sitePagesDir, 'api', 'users.api.ts'), '');
-			const registry = createRegistry({
-				pagesDir: sitePagesDir,
-				templatesExt: ['.tsx'],
-				appConfig: { ...appConfig, build: { ...appConfig.build, pageFormat } } as EcoPagesAppConfig,
-				buildMode: true,
-			});
-			await registry.init();
-			const pagePathOf = (url: string) => {
-				const match = matchUrl(registry, `http://localhost${url}`);
-				return match ? registry.pagePathOf(match.templateRoute, match.requestedPathname) : null;
-			};
+	test('spells a Page path with its trailing slash, and leaves a literal extension and other roles alone', async () => {
+		const sitePagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eco-route-page-path-'));
+		onTestFinished(() => fs.rm(sitePagesDir, { recursive: true, force: true }));
+		await fs.mkdir(path.join(sitePagesDir, 'reports'), { recursive: true });
+		await fs.mkdir(path.join(sitePagesDir, 'api'), { recursive: true });
+		await fs.writeFile(path.join(sitePagesDir, 'index.tsx'), '');
+		await fs.writeFile(path.join(sitePagesDir, 'about.tsx'), '');
+		await fs.writeFile(path.join(sitePagesDir, 'reports', '[slug].xml.tsx'), '');
+		await fs.writeFile(path.join(sitePagesDir, 'api', 'users.api.ts'), '');
+		const registry = createRegistry({
+			pagesDir: sitePagesDir,
+			templatesExt: ['.tsx'],
+			appConfig: appConfig as EcoPagesAppConfig,
+			buildMode: true,
+		});
+		await registry.init();
+		const pagePathOf = (url: string) => {
+			const match = matchUrl(registry, `http://localhost${url}`);
+			return match ? registry.pagePathOf(match.templateRoute, match.requestedPathname) : null;
+		};
 
-			expect(pagePathOf('/')).toBe('/');
-			expect(pagePathOf('/about')).toBe(about);
-			expect(pagePathOf('/about/')).toBe(about);
-			expect(pagePathOf('/reports/q1.xml')).toBeUndefined();
-			expect(pagePathOf('/api/users')).toBeUndefined();
-		},
-	);
+		expect(pagePathOf('/')).toBe('/');
+		expect(pagePathOf('/about')).toBe('/about/');
+		expect(pagePathOf('/about/')).toBe('/about/');
+		expect(pagePathOf('/reports/q1.xml')).toBeUndefined();
+		expect(pagePathOf('/api/users')).toBeUndefined();
+	});
 
 	describe('file roles', () => {
 		let pagesDir: string;
@@ -1223,6 +1284,75 @@ describe('RouteRegistry', () => {
 			});
 			expect(match('/docs/install/local')?.templateRoute.role).toBe('page');
 			expect(match('/docs/icon.svg')).toBeNull();
+		});
+
+		test('matches a Page named like an asset, and still skips a parameter for an asset request', async () => {
+			await writePages(['node.js.tsx', 'docs/api.reference.tsx', '[slug].tsx']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+			const match = (pathname: string) => matchUrl(registry, `http://localhost:3000${pathname}`);
+
+			expect(match('/node.js')?.templateRoute.pathname).toBe('/node.js');
+			expect(match('/node.js/')?.templateRoute.pathname).toBe('/node.js');
+			expect(match('/docs/api.reference')?.templateRoute.pathname).toBe('/docs/api.reference');
+			expect(match('/other.js')).toBeNull();
+			expect(registry.pagePathOf(match('/node.js')!.templateRoute, '/node.js')).toBe('/node.js/');
+		});
+
+		test('ranks a Page with a dotted name that is no asset by specificity, as any other route', async () => {
+			await writePages(['docs/[slug].tsx', '[section]/api.reference.tsx']);
+			const registry = createRegistry({ pagesDir, templatesExt: ['.tsx'] });
+			await registry.init();
+			const match = (pathname: string) => matchUrl(registry, `http://localhost:3000${pathname}`);
+
+			expect(match('/docs/api.reference/')).toMatchObject({
+				params: { slug: 'api.reference' },
+				templateRoute: { pathname: '/docs/[slug]' },
+			});
+			expect(match('/guides/api.reference')?.templateRoute.pathname).toBe('/[section]/api.reference');
+		});
+
+		test('lets a Dynamic Page list a dotted name that is no asset when it ranks above the Page that spells it', async () => {
+			await writePages(['docs/[slug].tsx', '[section]/api.reference.tsx']);
+			const registry = createRegistry({
+				pagesDir,
+				templatesExt: ['.tsx'],
+				buildMode: true,
+				pageModuleAdapter: {
+					loadPageModule: vi.fn(async (filePath: string) => ({
+						paths: async () =>
+							filePath.endsWith('[slug].tsx')
+								? [{ params: { slug: 'api.reference' } }]
+								: [{ params: { section: 'guides' } }],
+					})),
+				},
+			});
+			await registry.init();
+
+			expect(
+				(await registry.listStaticPathExpansions({ runtimeOrigin: 'http://localhost:3000' })).map(
+					(expansion) => expansion.pathname,
+				),
+			).toEqual(['/docs/api.reference', '/guides/api.reference']);
+		});
+
+		test('names the Page and the public file that would hold one path of the output', async () => {
+			const publicDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-public-'));
+			try {
+				await writePages(['node.js.tsx']);
+				const asset = path.join(publicDir, 'node.js');
+				fileSystem.write(asset, 'public script');
+				const registry = createRegistry({
+					pagesDir,
+					templatesExt: ['.tsx'],
+					appConfig: { ...appConfig, absolutePaths: { publicDir } } as EcoPagesAppConfig,
+				});
+				await expect(registry.init()).rejects.toThrow(
+					`${path.join(pagesDir, 'node.js.tsx')} and ${asset} both claim "/node.js".`,
+				);
+			} finally {
+				fileSystem.remove(publicDir);
+			}
 		});
 
 		test.each([

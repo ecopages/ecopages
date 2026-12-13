@@ -84,11 +84,45 @@ describe('serveDistFile', () => {
 			const response = await serveAtRoot(new Request(`http://localhost${request}`), options);
 
 			expect([response.status, response.headers.get('Location')]).toEqual([308, location]);
-			for (const served of ['/', '/index', '/docs/intro/', '/blog', '/llms.txt']) {
+			for (const served of ['/', '/docs/intro/', '/blog', '/llms.txt']) {
 				expect((await serveAtRoot(new Request(`http://localhost${served}`), options)).status, served).toBe(200);
 			}
 		},
 	);
+
+	it.each([
+		{ url: 'http://localhost/site//guide/', site: '//guide/' },
+		{ url: 'http://localhost/site/guide//', site: '/guide//' },
+		{ url: 'http://localhost/site/guide', site: '/guide' },
+	])('redirects $url to the one canonical path of the exported Page, Base Path included', async ({ url, site }) => {
+		const distDir = createDist();
+		fs.mkdirSync(path.join(distDir, 'guide'), { recursive: true });
+		fs.writeFileSync(path.join(distDir, 'guide', 'index.html'), '<h1>Guide</h1>');
+
+		const response = await serveDistFile(new Request(`${url}?x=1`), site, {
+			distDir,
+			watchMode: false,
+			resolveExportedPages: true,
+		});
+
+		expect([response.status, response.headers.get('Location')]).toEqual([308, '/site/guide/?x=1']);
+	});
+
+	it('prefers the generated Page of a path over a public file of the same name, and keeps the file at its own URL', async () => {
+		const distDir = createDist();
+		fs.mkdirSync(path.join(distDir, 'guide'), { recursive: true });
+		fs.writeFileSync(path.join(distDir, 'guide', 'index.html'), '<h1>Page</h1>');
+		fs.writeFileSync(path.join(distDir, 'guide.html'), '<h1>Public file</h1>');
+		const options = { distDir, watchMode: false, resolveExportedPages: true };
+
+		const bare = await serveAtRoot(new Request('http://localhost/guide'), options);
+		const page = await serveAtRoot(new Request('http://localhost/guide/'), options);
+		const file = await serveAtRoot(new Request('http://localhost/guide.html'), options);
+
+		expect([bare.status, bare.headers.get('Location')]).toEqual([308, '/guide/']);
+		expect([page.status, await page.text()]).toEqual([200, '<h1>Page</h1>']);
+		expect([file.status, await file.text()]).toEqual([200, '<h1>Public file</h1>']);
+	});
 
 	it('serves the directory index of a slashed path before a file of the same name beside it', async () => {
 		const distDir = createDist();
@@ -102,6 +136,21 @@ describe('serveDistFile', () => {
 
 		expect([page.status, await page.text()]).toEqual([200, '<h1>Index page</h1>']);
 		expect([home.status, await home.text()]).toEqual([200, '<h1>Home</h1>']);
+	});
+
+	it('answers a path ending in index with no Page of its own with a 404, never with the directory index beside it', async () => {
+		const distDir = createDist();
+		fs.writeFileSync(path.join(distDir, 'index.html'), '<h1>Home</h1>');
+		fs.mkdirSync(path.join(distDir, 'docs'), { recursive: true });
+		fs.writeFileSync(path.join(distDir, 'docs', 'index.html'), '<h1>Docs</h1>');
+		const options = { distDir, watchMode: false, resolveExportedPages: true };
+
+		for (const pathname of ['/index', '/index/', '/docs/index', '/docs/index/']) {
+			const response = await serveAtRoot(new Request(`http://localhost${pathname}`), options);
+			expect(response.status, pathname).toBe(404);
+		}
+		expect((await serveAtRoot(new Request('http://localhost/index.html'), options)).status).toBe(200);
+		expect((await serveAtRoot(new Request('http://localhost/docs/'), options)).status).toBe(200);
 	});
 
 	it('negotiates gzip and conditional responses with the shared file cache policy', async () => {

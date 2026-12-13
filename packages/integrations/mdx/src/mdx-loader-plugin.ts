@@ -1,4 +1,3 @@
-import type { PageFormat } from '@ecopages/core';
 import type { StylesheetKinds } from '@ecopages/core/integration';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import type { CompileOptions } from '@mdx-js/mdx';
@@ -15,7 +14,6 @@ export type MdxLoaderPluginOptions = {
 	loader?: 'js' | 'jsx';
 	stylesheets?: StylesheetKinds;
 	basePath?: string;
-	pageFormat?: PageFormat;
 };
 
 export function createMdxLoaderPlugin(options: MdxLoaderPluginOptions): EcoBuildPlugin {
@@ -31,6 +29,5 @@ export function createMdxLoaderPlugin(options: MdxLoaderPluginOptions): EcoBuild
 		loader: options.loader,
 		stylesheets: options.stylesheets,
 		basePath: options.basePath,
-		pageFormat: options.pageFormat,
 	});
 }

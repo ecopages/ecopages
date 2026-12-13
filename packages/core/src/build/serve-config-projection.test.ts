@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -23,7 +23,7 @@ function appConfigWith(options: unknown, fields: Partial<EcoPagesAppConfig> = {}
 		rootDir: '/app',
 		integrations: [{ name: 'probe', serve: { module: '@ecopages/probe/serve', options } }],
 		processors: new Map(),
-		build: { standalone: {}, output: 'auto', pageFormat: 'directory' },
+		build: { standalone: {}, output: 'auto' },
 		...fields,
 	} as unknown as EcoPagesAppConfig;
 }
@@ -53,7 +53,8 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		expect(JSON.parse(JSON.stringify(data))).toEqual(data);
 		expect(
 			Object.keys(data).filter(
-				(key) => !['rootFromGraph', 'integrations', 'stylesheets', 'sitemapPath', 'pageFormat'].includes(key),
+				(key) =>
+					!['rootFromGraph', 'integrations', 'stylesheets', 'sitemapPath', 'publicErrorPages'].includes(key),
 			),
 		).toEqual(SERVE_CONFIG_FIELDS.filter((field) => appConfig[field] !== undefined));
 		for (const buildField of [
@@ -89,13 +90,18 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		expect(source).toContain('"sitemapPath": "/map.xml",');
 	});
 
-	it("records the build's page format, which a start redirects and spells page paths by", () => {
-		const appConfig = appConfigWith({});
-		appConfig.build = { ...appConfig.build, pageFormat: 'file' };
-
-		expect(createServeConfigSource(createServeConfigData(appConfig, '/app/dist/server'))).toContain(
-			'"pageFormat": "file"',
+	it('records the semantic error statuses whose public file the build kept, which a start has no public/ to read', () => {
+		const publicDir = mkdtempSync(path.join(tmpdir(), 'ecopages-serve-config-public-'));
+		onTestFinished(() => rmSync(publicDir, { recursive: true, force: true }));
+		writeFileSync(path.join(publicDir, '404.html'), 'public 404');
+		writeFileSync(path.join(publicDir, '418.html'), 'not a semantic status');
+		const data = createServeConfigData(
+			appConfigWith({}, { absolutePaths: { publicDir } as EcoPagesAppConfig['absolutePaths'] }),
+			'/app/dist/server',
 		);
+
+		expect(data.publicErrorPages).toEqual([404]);
+		expect(createServeConfigSource(data)).toContain('"publicErrorPages": JSON.parse("[404]"),');
 	});
 
 	it('records maxRequestBodySize Infinity as the number it is', () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { toPagePath } from '@ecopages/core';
+import { withBasePath } from '@ecopages/core';
 import { authClient } from '@/lib/auth-client';
 import type { ReactNode } from 'react';
 import type { Session } from '@/handlers/auth.server';
@@ -25,7 +25,7 @@ export function AuthNav({ initialSession }: AuthNavProps): ReactNode {
 	if (session?.user) {
 		return (
 			<div className="auth-nav">
-				<a href={toPagePath('/dashboard')} className="btn btn-ghost">
+				<a href={withBasePath('/dashboard/')} className="btn btn-ghost">
 					Dashboard
 				</a>
 				<button
@@ -34,7 +34,7 @@ export function AuthNav({ initialSession }: AuthNavProps): ReactNode {
 					aria-label="Sign out"
 					onClick={async () => {
 						await authClient.signOut();
-						window.location.assign('/');
+						window.location.assign(withBasePath('/'));
 					}}
 				>
 					Sign out
@@ -45,10 +45,10 @@ export function AuthNav({ initialSession }: AuthNavProps): ReactNode {
 
 	return (
 		<div className="auth-nav">
-			<a href={toPagePath('/login')} className="auth-nav__link">
+			<a href={withBasePath('/login/')} className="auth-nav__link">
 				Sign in
 			</a>
-			<a href={toPagePath('/signup')} className="btn btn-primary h-9 px-3">
+			<a href={withBasePath('/signup/')} className="btn btn-primary h-9 px-3">
 				Sign up
 			</a>
 		</div>

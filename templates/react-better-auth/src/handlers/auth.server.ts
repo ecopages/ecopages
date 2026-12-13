@@ -1,4 +1,4 @@
-import { createMiddleware, toPagePath, type ApiHandlerContext } from '@ecopages/core';
+import { createMiddleware, toPagePath, withBasePath, type ApiHandlerContext } from '@ecopages/core';
 import { auth } from '@/lib/auth.server';
 
 export type Session = (typeof auth)['$Infer']['Session'];
@@ -15,7 +15,7 @@ export const authMiddleware = createMiddleware(async (ctx, next) => {
 		headers: ctx.request.headers,
 	});
 	if (!session) {
-		return Response.redirect(new URL(toPagePath('/login'), ctx.request.url));
+		return new Response(null, { status: 302, headers: { Location: withBasePath(toPagePath('/login')) } });
 	}
 	return next({ session });
 });

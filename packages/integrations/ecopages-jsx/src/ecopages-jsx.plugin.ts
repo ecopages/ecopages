@@ -91,7 +91,6 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 				requestPipelineMetrics: requireAppRuntime(app).requestPipelineMetrics,
 				stylesheets: getStylesheetKinds(app),
 				basePath: app.basePath,
-				pageFormat: app.build.pageFormat,
 			}),
 		];
 	}

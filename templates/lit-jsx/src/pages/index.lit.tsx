@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import * as images from 'ecopages:images';
 import { LitCounter } from '@/components/lit-counter';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -16,21 +16,21 @@ const CARDS = [
 	[
 		'MDX as components',
 		'Import Markdown content directly into a page and compose it alongside other components.',
-		toPagePath('/about'),
+		'/about/',
 		'Open the content page',
 		'mdx',
 	],
 	[
 		'Optimized images',
 		'Images are processed at build time into responsive variants and modern formats.',
-		toPagePath('/image'),
+		'/image/',
 		'See image optimization',
 		'image',
 	],
 	[
 		'Enhanced navigation',
 		'Page loads become smooth SPA navigations with shared-element view transitions.',
-		toPagePath('/image-detail'),
+		'/image-detail/',
 		'Try the image transition',
 		null,
 	],
@@ -82,7 +82,7 @@ export default eco.page({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<a href={href} class="card-link">
+							<a href={href.startsWith('/') ? withBasePath(href) : href} class="card-link">
 								{label}
 							</a>
 						</div>

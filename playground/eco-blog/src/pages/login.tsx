@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { AuthForm } from '@/components/auth-form/auth-form';
 import { SiteLayout } from '@/layouts/site-layout/site-layout';
@@ -18,7 +18,7 @@ export default eco.page<{}, JsxRenderable>({
 			]}
 			footer={
 				<>
-					No account yet? <a href={toPagePath('/signup')}>Create one</a>
+					No account yet? <a href="/signup/">Create one</a>
 				</>
 			}
 		/>

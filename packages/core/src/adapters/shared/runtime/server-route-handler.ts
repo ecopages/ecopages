@@ -9,7 +9,7 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
-import { formatRequestPagePath } from '../../../utils/page-format.ts';
+import { routePagePath } from '../../../utils/page-format.ts';
 import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
 /** The Site Path of the not-found page's Markdown twin. */
@@ -238,18 +238,29 @@ export class ServerRouteHandler {
 	}
 
 	/**
-	 * Answers an explicit static route, which addresses a Page in the app's `build.pageFormat` unless its pattern ends in
-	 * a file extension.
+	 * The Site Path a request for `requestPath` is answered at when it names a Page, `/docs/intro/` for `/docs/intro`,
+	 * the path {@link handleResponse} redirects another spelling to.
+	 *
+	 * @remarks
+	 * `undefined` when no route matches, or the match is an endpoint, a Generated File or a route whose pattern claims
+	 * a file extension, none of which is redirected. An explicit static route wins over a Filesystem Route, as in
+	 * {@link handleResponse}.
 	 */
+	resolvePagePath(requestPath: RequestPath): string | undefined {
+		const explicitMatch = this.explicitStaticRouteMatcher?.match(requestPath.segments);
+		if (explicitMatch) return routePagePath(requestPath.pathname, explicitMatch.claimsFileExtension);
+		const fsMatch = this.router.matchPath(requestPath, new URLSearchParams());
+		return fsMatch ? this.router.pagePathOf(fsMatch.templateRoute, requestPath.pathname) : undefined;
+	}
+
+	/** Answers an explicit static route, which addresses a Page unless its pattern ends in a file extension. */
 	private async handleExplicitMatch(
 		explicitMatch: ExplicitRouteMatch,
 		request: Request,
 		requestPath: RequestPath,
 	): Promise<Response> {
 		const { pathname } = requestPath;
-		const pagePath = explicitMatch.claimsFileExtension
-			? undefined
-			: formatRequestPagePath(this.router.appConfig.build.pageFormat, pathname);
+		const pagePath = routePagePath(pathname, explicitMatch.claimsFileExtension);
 		try {
 			return (
 				this.refuseCrossSite(request) ??
@@ -265,8 +276,8 @@ export class ServerRouteHandler {
 	}
 
 	/**
-	 * Redirects a request for a Page to the path the Page is addressed at in the app's `build.pageFormat`, such as
-	 * `/docs/intro` to `/docs/intro/` under `'directory'`, as a static host serving the build does.
+	 * Redirects a request for a Page to the path the Page is addressed at, such as `/docs/intro` to `/docs/intro/`, as
+	 * a static host serving the build does.
 	 *
 	 * @remarks
 	 * A 308 keeps the method and body, and the query is kept. `pagePath` is `undefined` for a route that is no

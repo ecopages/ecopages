@@ -1,4 +1,4 @@
-import { eco, type EcoPagesElement, type LayoutProps } from '@ecopages/core';
+import { eco, type EcoPagesElement, type LayoutProps, withBasePath } from '@ecopages/core';
 import { ThemeToggle } from '@/components/theme-toggle/theme-toggle.kita';
 import { Logo } from '@/components/logo/logo.kita';
 import { cx } from '@/lib/cx';
@@ -17,7 +17,7 @@ export const BaseLayout = eco.layout<EcoPagesElement, BaseLayoutProps>({
 		return (
 			<body>
 				<header class="site-header">
-					<Logo href="/" title="Ecopages" />
+					<Logo href={withBasePath('/')} title="Ecopages" />
 					<ThemeToggle />
 				</header>
 				<main class={cx('layout-main', prose && 'prose', className)}>{children}</main>

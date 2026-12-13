@@ -474,6 +474,8 @@ const PostView = eco.page({
 export default PostView;
 ```
 
+A catch-all route such as `/docs/:...path` gives its view one joined string, `params.path === 'guide/intro'`, for a request and in the build. List it as `'guide/intro'`, `['guide', 'intro']` or `['guide/intro']`: each renders `/docs/guide/intro/` with that same string. A listed path the route does not match, such as an empty value for `:id`, fails the build naming the route.
+
 `app.static()` renders without a request, so a view it serves cannot declare `middleware`: the request fails with an error naming the route and the view file, and `ecopages build` fails the route. Put a guarded view in the pages directory, or render it with `ctx.render` from a handler that lists the middleware. A view with `cache: 'dynamic'` and neither `props` nor `middleware` still renders on every request.
 
 ## Views Outside pages/

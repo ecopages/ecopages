@@ -1,8 +1,9 @@
 import { path } from '@ecopages/file-system/path';
 import assert from 'node:assert/strict';
 import { compile } from '@mdx-js/mdx';
-import { test, vi } from 'vitest';
-import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { onTestFinished, test, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
+import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPlugin } from '@ecopages/core/integration/build';
 import remarkGfm from 'remark-gfm';
 import { VFile, type Compatible as VFileCompatible } from 'vfile';
 import { EcopagesJsxPlugin, ecopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
@@ -17,6 +18,7 @@ import {
 	CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES,
 	type CustomElementScriptPreloadScopeState,
 } from '@ecopages/core/integration';
+import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { createTestAppConfig, setupTestIntegration } from '@ecopages/testing';
 
 const lightDomGlobalKeys = [
@@ -97,6 +99,27 @@ class ExposedEcopagesJsxPlugin extends EcopagesJsxPlugin {
 	}
 }
 
+/** Compiles one MDX file through the loader plugin, as the bundler would load it. */
+async function loadMdx(plugin: EcoBuildPlugin, filePath: string): Promise<string> {
+	let load:
+		| ((args: EcoBuildOnLoadArgs) => Promise<EcoBuildOnLoadResult | undefined> | EcoBuildOnLoadResult | undefined)
+		| undefined;
+	await plugin.setup({
+		onLoad(_options, callback) {
+			load = callback;
+		},
+		onResolve() {},
+		module() {},
+		transform() {},
+		onEnd() {},
+		addWatchFile() {},
+		resolve: async () => undefined,
+	});
+	if (!load) throw new Error('Expected the MDX loader plugin to register an onLoad callback.');
+	const result = await load({ path: filePath });
+	return String(result?.contents ?? '');
+}
+
 function getMdxLoaderFilter(plugin: EcoBuildPlugin): RegExp {
 	let capturedFilter: RegExp | undefined;
 
@@ -115,6 +138,20 @@ function getMdxLoaderFilter(plugin: EcoBuildPlugin): RegExp {
 	assert.ok(capturedFilter, 'Expected MDX loader plugin to register an onLoad filter.');
 	return capturedFilter;
 }
+
+test('EcopagesJsxPlugin gives its MDX loader the app basePath, so a root-relative MDX link lies under it', async () => {
+	vi.stubEnv('__ECOPAGES_BASE_PATH__', undefined);
+	const rootDir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'ecopages-jsx-mdx-base-path-'));
+	onTestFinished(() => fileSystem.remove(rootDir));
+	const filePath = path.join(rootDir, 'src', 'pages', 'index.mdx');
+	fileSystem.ensureDir(path.dirname(filePath));
+	fileSystem.write(filePath, '[Guide](/guide)\n');
+	const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/handbook' });
+	const mdxLoaderPlugin = ecopagesJsxPlugin({ radiant: false, mdx: {} }).plugins(appConfig)[0];
+	assert.ok(mdxLoaderPlugin, 'Expected Ecopages JSX plugin to expose the MDX loader plugin.');
+
+	assert.match(await loadMdx(mdxLoaderPlugin, filePath), /"\/handbook\/guide\/"/u);
+});
 
 test('EcopagesJsxPlugin matches custom multi-dot MDX extensions exactly', async () => {
 	const plugin = ecopagesJsxPlugin({

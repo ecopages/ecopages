@@ -119,13 +119,13 @@ export type { ImageMap } from './image-runtime-state.ts';
  * ImageProcessorPlugin
  * A Processor for optimizing images.
  */
-export class ImageProcessorPlugin extends Processor<ImageProcessorConfig> {
+export class ImageProcessorPlugin extends Processor<Partial<ImageProcessorConfig>> {
 	declare private processor: ImageProcessor;
 	private resolvedConfig?: ImageProcessorConfig;
 	public processedImages: Record<string, ImageSpecifications> = {};
 	private preparation?: Promise<void>;
 
-	constructor(config: Omit<ProcessorConfig<ImageProcessorConfig>, 'name'>) {
+	constructor(config: Omit<ProcessorConfig<Partial<ImageProcessorConfig>>, 'name'>) {
 		const acceptedFormats = config.options?.acceptedFormats ?? ['jpg', 'jpeg', 'png', 'webp'];
 		const extensionPatterns = acceptedFormats.map((format) => `*.${format.replace(/^\./, '')}`);
 
@@ -482,7 +482,7 @@ declare module "ecopages:images" {
 }
 
 export const imageProcessorPlugin = (
-	config: Omit<ProcessorConfig<ImageProcessorConfig>, 'name'>,
+	config: Omit<ProcessorConfig<Partial<ImageProcessorConfig>>, 'name'>,
 ): ImageProcessorPlugin => {
 	return new ImageProcessorPlugin(config);
 };

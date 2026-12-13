@@ -191,6 +191,14 @@ describe('withDocs', () => {
 			expect(config.defaultMetadata?.robots).toEqual({ index: false });
 		});
 
+		it("reads the site basePath with core's rule, so a snapshot of an invalid one fails as core does", () => {
+			vi.stubEnv('ECOPAGES_DOCS_VERSION', '0.10');
+			expect(withDocs(defineDocs(versioned), { rootDir, basePath: ' repo/ ' }).basePath).toBe('/repo/0.10');
+			expect(() => withDocs(defineDocs(versioned), { rootDir, basePath: '/assets' })).toThrow(
+				'Invalid basePath "/assets": it cannot start with "/assets"',
+			);
+		});
+
 		it.each([
 			['minor', '1.4.2', '/1.4'],
 			['major', '1.4.2', '/1'],

@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { Counter } from '@/components/counter';
 import { RadiantCounter } from '@/components/radiant-counter';
@@ -22,27 +22,27 @@ export default eco.page<{}, ReactNode>({
 		return (
 			<BaseLayout className="main-content">
 				<h1 className="main-title">Ecopages</h1>
-				<a href={toPagePath('/test')} className="text-blue-700 underline block mb-2">
+				<a href="/test/" className="text-blue-700 underline block mb-2">
 					Test Splitting
 				</a>
 				<a href="/images" className="text-blue-700 underline block mb-2">
 					Test Images
 				</a>
-				<a href={toPagePath('/mdx-test')} className="text-blue-700 underline block mb-6">
+				<a href="/mdx-test/" className="text-blue-700 underline block mb-6">
 					Test MDX
 				</a>
-				<a href={toPagePath('/logo')} className="text-blue-700 underline block mb-6">
+				<a href="/logo/" className="text-blue-700 underline block mb-6">
 					Test Logo
 				</a>
 
 				<h2 className="text-xl font-bold mt-4 mb-2">Reachability Examples (RFC 0001)</h2>
-				<a href={toPagePath('/reachability-node-hydration')} className="text-blue-700 underline block mb-2">
+				<a href="/reachability-node-hydration/" className="text-blue-700 underline block mb-2">
 					1. Server Node APIs + Client Hydration
 				</a>
-				<a href={toPagePath('/reachability-mixed-pruning')} className="text-blue-700 underline block mb-2">
+				<a href="/reachability-mixed-pruning/" className="text-blue-700 underline block mb-2">
 					2. Safe Pruning of Unused Server Utilities
 				</a>
-				<a href={toPagePath('/reachability-analytics-pruning')} className="text-blue-700 underline block mb-6">
+				<a href="/reachability-analytics-pruning/" className="text-blue-700 underline block mb-6">
 					3. Safe Pruning of Top-Level Analytics
 				</a>
 

@@ -67,15 +67,17 @@ export const getContentType = (file: string): string => findContentType(file) ??
 export { hasKnownStaticExtension } from './static-file-extensions.ts';
 
 /**
- * Returns the file a static server sends for `basePath`: the file itself, else `<basePath>.html`,
- * else `<basePath>/index.html`.
+ * Returns the file a static server sends for `basePath`: the file itself, else `<basePath>/index.html`, else
+ * `<basePath>.html`.
  *
  * @remarks
  * A dot in the path does not make it a file request, so `/v1.2` still finds the exported
- * `v1.2.html` or `v1.2/index.html`.
+ * `v1.2/index.html` or `v1.2.html`. The directory index goes first because it is where the build writes a Page, so a
+ * flat `guide.html` copied from the public folder answers `/guide.html` and never takes `/guide` from the Page, as
+ * `ecopages dev` and `ecopages start` answer it.
  */
 export function resolveStaticFilePath(basePath: string): string | undefined {
-	return [basePath, `${basePath}.html`, path.join(basePath, 'index.html')].find(
+	return [basePath, path.join(basePath, 'index.html'), `${basePath}.html`].find(
 		(candidate) => fileSystem.exists(candidate) && !fileSystem.isDirectory(candidate),
 	);
 }

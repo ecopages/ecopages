@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, test, vi } from 'vitest';
 import { readTemplateManifest } from './template-manifest.ts';
 
+vi.mock('ecopages:content/posts', () => ({
+	entries: [{ slug: '100%', title: 'Hundred', description: 'Percent', date: '2026-01-01' }],
+}));
+
+vi.mock('@/lib/auth.server', () => ({ auth: { api: { getSession: async () => null } } }));
+
 const templatesRoot = path.resolve(import.meta.dirname, '../templates');
 
 const seoFiles = [
 	'jsx/src/includes/seo.tsx',
+	'jsx-css-modules/src/includes/seo.tsx',
+	'jsx-postcss/src/includes/seo.tsx',
+	'react-postcss/src/includes/seo.tsx',
 	'radiant/src/includes/seo.tsx',
 	'react/src/includes/seo.tsx',
 	'react-shadcn/src/includes/seo.tsx',
@@ -69,26 +79,87 @@ describe('official template contracts', () => {
 		}
 	});
 
-	test('canonical links resolve against the site origin helper, not ECOPAGES_BASE_URL concatenation', () => {
+	test('canonical links are the Page URL under the app basePath, not an origin joined by hand', () => {
 		for (const file of seoFiles) {
 			const source = read(file);
 			assert.doesNotMatch(source, /process\.env\.ECOPAGES_BASE_URL\}\//u, `${file} concatenates the raw env`);
-			assert.match(source, /absoluteUrl\(url\)/u, `${file} must build canonicals with absoluteUrl`);
+			assert.match(
+				source,
+				/toAbsoluteUrl\(toPagePath\(url\)\)/u,
+				`${file} must build canonicals with toAbsoluteUrl`,
+			);
+			assert.match(
+				source,
+				/url\?\.startsWith\('\/'\) && !url\.startsWith\('\/\/'\) \? toAbsoluteUrl\(toPagePath\(url\)\) : url/u,
+				`${file} must keep an absolute metadata url as written`,
+			);
 		}
 	});
 
-	test('site-origin helpers join origin and pathname with exactly one slash', async () => {
+	test('canonical links preserve absolute metadata and spell Site Paths under the Base Path', async () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/site');
+		vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://example.com');
+		const { Seo } = await import('../templates/react/src/includes/seo.tsx');
+		const { renderToStaticMarkup } = createRequire(path.join(templatesRoot, 'react/package.json'))(
+			'react-dom/server',
+		);
+		const canonical = (url: string) => renderToStaticMarkup(Seo({ title: 'Test', description: 'Test', url }));
+		assert.match(canonical('/guide'), /rel="canonical" href="https:\/\/example.com\/site\/guide\/"/u);
+		assert.match(
+			canonical('https://other.example/post?x=1'),
+			/rel="canonical" href="https:\/\/other.example\/post\?x=1"/u,
+		);
+	});
+
+	test('react-better-auth redirects a signed-out request with a path-only Location', async () => {
+		vi.stubEnv('__ECOPAGES_BASE_PATH__', '/site');
+		const { flattenMiddleware } = await import('../packages/core/src/middleware/create-middleware.ts');
+		const { authMiddleware } = await import('../templates/react-better-auth/src/handlers/auth.server.ts');
+		const ctx = { request: new Request('http://localhost:3000/site/dashboard/'), locals: {} };
+		const [guard] = flattenMiddleware<typeof ctx>([authMiddleware]);
+		const response = await guard!(ctx, async () => assert.fail('Unexpected authenticated request'));
+		assert.equal(response.status, 302);
+		assert.equal(response.headers.get('Location'), '/site/login/');
+	});
+
+	test('site-origin modules export the origin without a trailing slash, and no URL joining helper', async () => {
 		vi.stubEnv('ECOPAGES_BASE_URL', 'https://example.com/');
 		for (const file of seoFiles) {
 			const helperPath = path.join(templatesRoot, file.split('/')[0]!, 'src/lib/site-origin.ts');
 			assert.ok(existsSync(helperPath), `${helperPath} is missing`);
 			vi.resetModules();
-			const helper = (await import(/* @vite-ignore */ pathToFileURL(helperPath).href)) as {
-				absoluteUrl: (pathname: string) => string;
-			};
-			assert.equal(helper.absoluteUrl('/course'), 'https://example.com/course');
-			assert.equal(helper.absoluteUrl('course'), 'https://example.com/course');
+			const helper = (await import(/* @vite-ignore */ pathToFileURL(helperPath).href)) as Record<string, unknown>;
+			assert.equal(helper.siteOrigin, 'https://example.com');
+			assert.equal(helper.absoluteUrl, undefined, `${helperPath} still exports absoluteUrl`);
 		}
+	});
+
+	test.each(['blog-jsx', 'blog-react'])(
+		'%s RSS links percent-encode a decoded slug under the basePath, as the static export does',
+		async (template) => {
+			vi.stubEnv('__ECOPAGES_BASE_PATH__', '/site');
+			vi.stubEnv('__ECOPAGES_BASE_URL__', 'https://example.com');
+			const { default: feed } = await import(
+				/* @vite-ignore */ pathToFileURL(path.join(templatesRoot, template, 'src/pages/rss.xml.file.ts')).href
+			);
+			const xml = feed.content();
+			assert.match(xml, /<link>https:\/\/example\.com\/site\/<\/link>/u);
+			assert.match(xml, /<link>https:\/\/example\.com\/site\/posts\/100%25\/<\/link>/u);
+		},
+	);
+
+	test.each(['blog-jsx', 'blog-react'])('%s home cards percent-encode a post slug in its link', (template) => {
+		assert.match(
+			read(`${template}/src/pages/index.tsx`),
+			/withBasePath\(`\/posts\/\$\{encodeURIComponent\(post\.slug\)\}\/`\)/u,
+		);
+	});
+
+	test('react-better-auth joins its redirect paths to an origin without a trailing slash', () => {
+		assert.match(
+			read('react-better-auth/src/lib/auth.server.ts'),
+			/const baseUrl = \(process\.env\.BETTER_AUTH_URL[^)]*\)\.replace\(\s*\/\\\/\+\$\/u,\s*''/u,
+		);
 	});
 
 	test('browser targets start at Chrome 112, the first that builds a GET form query with its submitter', () => {

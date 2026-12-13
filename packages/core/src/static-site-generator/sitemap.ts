@@ -8,7 +8,7 @@ const ABSOLUTE_HTTP_URL = /^https?:\/\//iu;
  * Joins a base origin, the Base Path and a Site Path, or takes an absolute URL, into a sitemap `<loc>` value.
  *
  * @remarks
- * A Site Path is used as given, so a Page's path keeps the trailing slash of its page format; an `extraUrls` entry
+ * A Site Path is used as given, so a Page's path keeps its trailing slash; an `extraUrls` entry
  * goes through {@link buildExtraUrlLocation}. An absolute `http(s)` URL has its trailing slashes stripped, except at
  * the origin root, which is `${origin}/`.
  */
@@ -28,7 +28,7 @@ export function buildSitemapLocation(baseUrl: string, basePath: string, pathname
  *
  * @remarks
  * `extraUrls` list files and endpoints, such as `/feed.xml` or `/api/feed`, whose URLs have no trailing slash; Pages
- * are listed on their own, in the page format.
+ * are listed on their own, with theirs.
  */
 export function buildExtraUrlLocation(baseUrl: string, basePath: string, extraUrl: string): string {
 	const trimmed = extraUrl.trim();

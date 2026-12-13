@@ -51,7 +51,6 @@ describe('BrowserBundleService', () => {
 		const build = vi.fn(async () => createBuildSuccess({ outputs: [{ path: '/tmp/out/entry.js' }] }));
 		const appConfig = {
 			loaders: new Map(),
-			build: { pageFormat: 'directory' },
 			integrations: [{ name: 'react', extensions: ['.tsx'] }],
 		} as any;
 
@@ -82,7 +81,6 @@ describe('BrowserBundleService', () => {
 		const build = vi.fn(async () => createBuildSuccess({ outputs: [{ path: '/tmp/out/page-entry.js' }] }));
 		const appConfig = {
 			loaders: new Map(),
-			build: { pageFormat: 'directory' },
 			integrations: [],
 		} as any;
 
@@ -129,7 +127,7 @@ function setAppBuildAdapterForTest(appConfig: any, adapter: any): void {
 }
 
 function createAppConfig(build: ReturnType<typeof vi.fn>): any {
-	const appConfig = { loaders: new Map(), integrations: [], build: { pageFormat: 'directory' } } as any;
+	const appConfig = { loaders: new Map(), integrations: [] } as any;
 	setAppBuildAdapterForTest(appConfig, {
 		build,
 		resolve: () => '',

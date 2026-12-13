@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -19,7 +19,7 @@ export default eco.page<ErrorPageTemplateProps, ReactNode>({
 				</pre>
 			) : null}
 			<p className="mt-6">
-				<a href="/" className="btn btn-primary">
+				<a href={withBasePath('/')} className="btn btn-primary">
 					Back to home
 				</a>
 			</p>

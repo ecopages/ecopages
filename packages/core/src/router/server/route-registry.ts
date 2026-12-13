@@ -24,7 +24,7 @@ import { normalizePathname } from '../../utils/path-pattern.ts';
 import { parseSearchParams } from './parse-search-params.ts';
 import { createRequestPath, type RequestPath } from './request-path.ts';
 import { joinBasePath } from '../../utils/base-path.ts';
-import { formatRequestPagePath } from '../../utils/page-format.ts';
+import { routePagePath } from '../../utils/page-format.ts';
 import { findIntegrationForFile, findLongestExtension } from '../../plugins/find-integration-for-file.ts';
 import {
 	areFileSegments,
@@ -120,12 +120,20 @@ type RouteMatcher = {
 	route: TemplateRoute;
 	pattern: SegmentPattern<'filesystem'>;
 	claimsFileExtension: boolean;
+	/** Whether the route's final segment is a name of its own that ends in a known static extension, such as the Page `/node.js`. */
+	namesFile: boolean;
 };
 
 function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
 	return routes.map((route) => {
 		const pattern = compileSegmentPattern(route.pathname, 'filesystem');
-		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, route.role) };
+		const last = pattern.segments.at(-1);
+		return {
+			route,
+			pattern,
+			claimsFileExtension: hasLiteralRouteExtension(pattern, route.role),
+			namesFile: last?.kind === 'literal' && last.value.includes('.') && hasKnownStaticExtension(last.value),
+		};
 	});
 }
 
@@ -138,14 +146,20 @@ function findRouteMatch(matchers: readonly RouteMatcher[], segments: ParsedSegme
 }
 
 /**
- * The matchers of the routes that claim a literal file extension, in the order of the route list they come from.
+ * The matchers of the routes that may answer a request for a file name, in the order of the route list they come from:
+ * the routes that claim a literal file extension and the routes whose final segment is a name of its own that ends in a
+ * known static extension.
  *
  * @remarks
- * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so a Filesystem Route
- * that claims an extension ranks against the others by the same rule as every other Filesystem Route and keeps no order of its own.
+ * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so these routes rank
+ * against the others by the same rule as every other Filesystem Route and keep no order of their own. A Page named
+ * `node.js.tsx` is the Page `/node.js/`, so a request for `/node.js` reaches it, though `.js` is a static asset
+ * extension: the route spells the name, where `[slug]` would only match one. It also holds that path in the output,
+ * which a public file of the same name cannot. A dotted name with another ending (`api.reference`) is no asset name, so
+ * its route ranks as any other and a dynamic route above it still wins.
  */
 function selectFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
-	return matchers.filter(({ claimsFileExtension }) => claimsFileExtension);
+	return matchers.filter(({ claimsFileExtension, namesFile }) => claimsFileExtension || namesFile);
 }
 
 /**
@@ -187,7 +201,7 @@ export class RouteRegistry {
 	private templateRouteList: TemplateRoute[] = [];
 	private routeMatchers: RouteMatcher[] = [];
 	private fileRouteMatchers: RouteMatcher[] = [];
-	/** The Template Routes of the Pages that claim a literal extension (`/[slug].xml`), which no page format respells. */
+	/** The Template Routes of the Pages that claim a literal extension (`/[slug].xml`), whose path `toPagePath()` never respells. */
 	private literalPagePathnames = new Set<string>();
 	private readonly reloadListeners = new Set<() => void>();
 	/** The real workspace root, found on the first scan ({@link assertRoutedOnce}). */
@@ -291,20 +305,22 @@ export class RouteRegistry {
 		this.routeMatchers = [...matchers];
 		this.fileRouteMatchers = [...fileMatchers];
 		this.literalPagePathnames = new Set(
-			fileMatchers.filter(({ route }) => route.role === 'page').map(({ route }) => route.pathname),
+			fileMatchers
+				.filter(({ route, claimsFileExtension }) => route.role === 'page' && claimsFileExtension)
+				.map(({ route }) => route.pathname),
 		);
 	}
 
 	/**
-	 * The Site Path a Page is addressed at: `pathname` in the app's `build.pageFormat` (`/docs/intro/` under
-	 * `'directory'`), or `undefined` when the route is no Page or claims a literal extension, whose path is a file name.
+	 * The Site Path a Page is addressed at, `/docs/intro/` for `/docs/intro` ({@link routePagePath}), or `undefined`
+	 * when the route is no Page or claims a literal extension, whose path is a file name.
 	 *
 	 * @remarks
 	 * Static generation renders each Page on this path, and a request for another spelling of it is redirected here.
 	 */
 	pagePathOf(route: Pick<TemplateRoute, 'pathname' | 'role'>, pathname: string): string | undefined {
-		if (route.role !== 'page' || this.literalPagePathnames.has(route.pathname)) return undefined;
-		return formatRequestPagePath(this.appConfig.build.pageFormat, pathname);
+		if (route.role !== 'page') return undefined;
+		return routePagePath(pathname, this.literalPagePathnames.has(route.pathname));
 	}
 
 	private checkPublicAssets(fileMatchers: readonly RouteMatcher[]): void {
@@ -408,12 +424,14 @@ export class RouteRegistry {
 	 * such as `/about` listed by `/[...slug]` beside `about.tsx`, is never this Page's. For a static Page, rendering it
 	 * too would write a second file to the other route's output; for a Dynamic Page (`cache: 'dynamic'`), whose listed
 	 * paths only plan Page Browser Graphs, no request for it would ever reach this Page. A Generated File's paths are
-	 * checked the same way. A `.` or `..` segment, or one that holds a slash or a backslash (`%2F`, `%5C`, or `\` as
+	 * checked the same way. The Params of an expansion are the ones the router matches for its path, not the listed
+	 * ones, so a catch-all listed as `'a/b'` or `['a/b']` renders, like a request for `/a/b`, with `['a', 'b']`. A `.` or `..` segment, or one that holds a slash or a backslash (`%2F`, `%5C`, or `\` as
 	 * written), is rejected rather than resolved: the request URL or the output file would resolve it to another path
 	 * than the one the ownership check matched.
 	 *
-	 * @throws When `paths` lists a pathname another route serves, naming both route files, or one with a segment that
-	 * is not a plain name (see `areFileSegments()`).
+	 * @throws When `paths` lists a pathname no route serves, such as one that ends in a static asset extension, or one
+	 * another route serves, naming both route files, or one with a segment that is not a plain name (see
+	 * `areFileSegments()`).
 	 */
 	private async expandStaticPaths(
 		route: TemplateRoute,
@@ -424,19 +442,23 @@ export class RouteRegistry {
 			appConfig: this.appConfig,
 			runtimeOrigin,
 		});
-		return result.map(({ params }) => {
-			const pathname = buildSegmentPath(route.pathname, params, 'filesystem');
+		return result.map(({ params: listed }) => {
+			const pathname = buildSegmentPath(route.pathname, listed, 'filesystem');
 			const requestPath = createRequestPath(pathname);
 			invariant(
 				areFileSegments(requestPath.segments),
 				`${route.filePath}: "paths" lists "${pathname}", which has a "." or ".." segment or a segment with a slash or a backslash. List each segment as a plain name.`,
 			);
-			const owner = this.matchPath(requestPath, new URLSearchParams())?.templateRoute;
+			const match = this.matchPath(requestPath, new URLSearchParams());
 			invariant(
-				!owner || owner.filePath === route.filePath,
-				`${route.filePath}: "paths" lists "${pathname}", which ${owner?.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+				match !== null,
+				`${route.filePath}: "paths" lists "${pathname}", which no Page route serves, as a request for it would not reach "${route.pathname}". Remove it from paths.`,
 			);
-			return { pathname, templateRoute: route, params };
+			invariant(
+				match.templateRoute.filePath === route.filePath,
+				`${route.filePath}: "paths" lists "${pathname}", which ${match.templateRoute.filePath} serves. Remove it from paths, or rename one of the two routes.`,
+			);
+			return { pathname, templateRoute: route, params: match.params };
 		});
 	}
 

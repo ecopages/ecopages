@@ -2,7 +2,6 @@ import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { AnyProcessor } from '../plugins/processor.ts';
 import type { CacheConfig } from '../page-cache/cache.types.ts';
-import type { PageFormat } from '../utils/page-format.ts';
 import type { EcoPagesAppConfig, RobotsPreference } from '../config/internal-types.ts';
 import type { PageMetadataProps, SitemapConfig } from '../types/contracts.ts';
 import type { GlobalScriptResolution } from './assembly/app-runtime.ts';
@@ -134,6 +133,11 @@ export type EcoPagesUserConfig = {
 
 	/**
 	 * Configuration for automatic `robots.txt` generation.
+	 *
+	 * @remarks
+	 * Without it the build writes a `robots.txt` that allows every crawler, unless a `public/` file, a `robots.txt` Page
+	 * or an `app.static('/robots.txt')` route writes the file, which replaces it. Setting it and writing the file
+	 * yourself fails the build.
 	 */
 	robotsTxt?: {
 		preferences: RobotsPreference;
@@ -289,16 +293,6 @@ export type EcoPagesUserConfig = {
 		 * @default 'auto'
 		 */
 		output?: 'auto' | 'static';
-		/**
-		 * How every extensionless Page is written and addressed, whatever its source file is named. `'directory'`
-		 * writes `<route>/index.html` and addresses the Page as `/<route>/`; `'file'` writes `<route>.html` and
-		 * addresses it as `/<route>`. Static generation renders each Page on that URL, the sitemap lists it and `toPagePath()` spells it, and the dev
-		 * server, `ecopages preview` and `ecopages start` redirect the other form to it. The site root is `/` in both,
-		 * and files with an extension (`llms.txt`, `*.md`, `sitemap.xml`, `404.html`) keep their names.
-		 *
-		 * @default 'directory'
-		 */
-		pageFormat?: PageFormat;
 	};
 };
 

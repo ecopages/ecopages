@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 
 export default eco.page({
@@ -12,7 +12,7 @@ export default eco.page({
 			<h1 className="text-4xl font-bold tracking-tight text-on-background">Page not found</h1>
 			<p className="mt-4 text-muted">The page you requested could not be found.</p>
 			<p className="mt-6">
-				<a href="/" className="btn btn-primary">
+				<a href={withBasePath('/')} className="btn btn-primary">
 					Back to home
 				</a>
 			</p>

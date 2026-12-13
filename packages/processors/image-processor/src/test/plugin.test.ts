@@ -115,17 +115,21 @@ describe('ImageProcessorPlugin', () => {
 	});
 
 	test.each([
-		['the default', false, '/sub/assets/optimized'],
-		['an explicit value as written', true, '/images'],
-	])('serves images at %s publicPath under a Base Path', async (_name, explicit, expected) => {
+		['the default', 'default', '/sub/assets/optimized'],
+		['the default of options that leave it out', 'partial', '/sub/assets/optimized'],
+		['an explicit value as written', 'explicit', '/images'],
+	] as const)('serves images at %s publicPath under a Base Path', async (_name, kind, expected) => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-base-path-')));
 		tempRoots.push(rootDir);
 		const sourceDir = path.join(rootDir, 'src', 'public', 'assets', 'images');
 		fs.mkdirSync(sourceDir, { recursive: true });
 		await createTestImage(path.join(sourceDir, 'hero.png'));
-		const plugin = explicit
-			? createImageProcessorPlugin({ sourceDir, outputDir: path.join(rootDir, 'dist', 'client', 'images') })
-			: imageProcessorPlugin({});
+		const plugin = {
+			default: () => imageProcessorPlugin({}),
+			partial: () => imageProcessorPlugin({ options: { sourceDir, quality: 80 } }),
+			explicit: () =>
+				createImageProcessorPlugin({ sourceDir, outputDir: path.join(rootDir, 'dist', 'client', 'images') }),
+		}[kind]();
 		vi.stubEnv('__ECOPAGES_BASE_PATH__', '');
 		const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/sub', processors: [plugin] });
 		plugin.setContext(appConfig);

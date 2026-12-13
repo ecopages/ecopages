@@ -1,9 +1,10 @@
-import type { PageMetadataProps } from '@ecopages/core';
-import { absoluteUrl, siteOrigin } from '@/lib/site-origin';
+import { toAbsoluteUrl, toPagePath, type PageMetadataProps } from '@ecopages/core';
+import { siteOrigin } from '@/lib/site-origin';
 import { resolveUrl } from '@/lib/store-urls';
 
 export function Seo({ title, description, url, keywords, image }: PageMetadataProps) {
 	const imageUrl = image ? resolveUrl(siteOrigin, image) : null;
+	const canonical = url?.startsWith('/') && !url.startsWith('//') ? toAbsoluteUrl(toPagePath(url)) : url;
 	return (
 		<>
 			<title>{title}</title>
@@ -30,7 +31,7 @@ export function Seo({ title, description, url, keywords, image }: PageMetadataPr
 			{imageUrl ? <meta property="og:image" content={imageUrl} /> : null}
 			<meta name="twitter:card" content={imageUrl ? 'summary_large_image' : 'summary'} />
 			{imageUrl ? <meta name="twitter:image" content={imageUrl} /> : null}
-			{url ? <link rel="canonical" href={absoluteUrl(url)} /> : null}
+			{canonical ? <link rel="canonical" href={canonical} /> : null}
 		</>
 	);
 }

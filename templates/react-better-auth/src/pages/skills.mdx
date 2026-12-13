@@ -559,9 +559,7 @@ export const Head = eco.component<PageHeadProps, ReactNode>({
 **`src/includes/seo.tsx`** - SEO component:
 
 ```tsx
-import type { PageMetadataProps } from "@ecopages/core";
-
-import { absoluteUrl } from "../lib/site-origin";
+import { toAbsoluteUrl, toPagePath, type PageMetadataProps } from "@ecopages/core";
 
 export function Seo({
   title,
@@ -583,7 +581,7 @@ export function Seo({
       <meta property="og:description" content={description} />
       <meta name="twitter:title" content={title} />
       <meta name="twitter:description" content={description} />
-      {url ? <link rel="canonical" href={absoluteUrl(url)} /> : null}
+      {url ? <link rel="canonical" href={toAbsoluteUrl(toPagePath(url))} /> : null}
     </>
   );
 }
@@ -594,7 +592,7 @@ export function Seo({
 - `head.tsx` spreads metadata to `Seo` component: `<Seo {...metadata} />`
 - `seo.tsx` uses `PageMetadataProps` type from `@ecopages/core`
 - Default metadata from `eco.config.ts` merges with page-specific metadata automatically
-- `absoluteUrl` is a small helper (for example in `src/lib/site-origin.ts`) that joins the canonical origin with a pathname. The origin is the config `baseUrl`; `--base-url` or `ECOPAGES_BASE_URL` feeds it when the config leaves it unset, so import one origin value instead of reading the environment in each component
+- `toAbsoluteUrl(toPagePath(url))` builds the canonical URL of a Site Path `url`: the config `baseUrl`, the app's `basePath`, then the Page path with its trailing slash. `seo.tsx` keeps an absolute `url` as written. `--base-url` or `ECOPAGES_BASE_URL` feeds `baseUrl` when the config leaves it unset, so import one origin value (`src/lib/site-origin.ts`) in `eco.config.ts` instead of reading the environment in each component
 - Resolve the app root from `process.cwd()`, not `import.meta.dirname`: the production build bundles `eco.config.ts` into `dist/server/`
 
 ## Metadata and SEO

@@ -1,14 +1,4 @@
 /**
- * How every extensionless Page of a site is written and addressed, set by `build.pageFormat`.
- *
- * @remarks
- * `'directory'` writes `<route>/index.html` and addresses the Page as `/<route>/`; `'file'` writes `<route>.html` and
- * addresses it as `/<route>`. One value sets both, so the file a static host serves and the URL every link, sitemap
- * entry and redirect uses cannot disagree. The site root is `/` in both.
- */
-export type PageFormat = 'directory' | 'file';
-
-/**
  * Arguments passed to a build plugin `onResolve` callback.
  */
 export type EcoBuildOnResolveArgs = {

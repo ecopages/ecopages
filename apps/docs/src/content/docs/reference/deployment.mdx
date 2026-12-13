@@ -36,7 +36,7 @@ Set `build: { output: 'static' }` in `eco.config.ts` to require a static site. T
 
 ## Static Hosting
 
-If your site **does not** use API routes, request-time Pages or programmatic server logic, point your static host at `dist/client/`. Each Page is written as `<route>/index.html` and linked as `/<route>/`, which every static host serves without rewrites. A host that serves `about.html` at `/about`, such as one with clean URLs, can take the other format: set `build.pageFormat: 'file'` to write `about.html` and link `/about` ([Configuration](/docs/getting-started/configuration)). The private server output is in the sibling `dist/server/` directory and is never inside the static host's document root. `ecopages start` cannot run a static-only build because it has no server bundle; use `ecopages preview` to serve it locally.
+If your site **does not** use API routes, request-time Pages or programmatic server logic, point your static host at `dist/client/`. Each Page is written as `<route>/index.html` and linked as `/<route>/`, which every static host serves without rewrites ([Page URLs](/docs/core/routing#page-urls)). The private server output is in the sibling `dist/server/` directory and is never inside the static host's document root. `ecopages start` cannot run a static-only build because it has no server bundle; use `ecopages preview` to serve it locally.
 
 - **Vercel / Netlify**: Connect your repository, set the build command to `pnpm run build`, and set the output directory to `dist/client`.
 - **GitHub Pages**: Use a GitHub Action to run `pnpm run build` and deploy `dist/client/`.
@@ -62,7 +62,7 @@ export default defineConfig({
 });
 ```
 
-Ecopages prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries, root-relative links and images in MDX content, which also spell a link to a Page in `build.pageFormat`) and serves the site under the prefix in `ecopages dev`, `start` and `preview`: `/repo` redirects to `/repo/`, and a path outside it answers 404. `dist/client/` holds the export without the prefix, which is what a host that maps `/repo/` to the folder expects, so deploy the folder as is. Links your own code writes go through `withBasePath()`, Page links through `withBasePath(toPagePath(path))`, and absolute URLs through `toAbsoluteUrl()`, all from `@ecopages/core`.
+Ecopages prefixes every URL it emits (asset, script and stylesheet URLs, sitemap and robots entries, root-relative links and images in MDX content, which also give a link to a Page its trailing slash) and serves the site under the prefix in `ecopages dev`, `start` and `preview`: `/repo` redirects to `/repo/`, and a path outside it answers 404. `dist/client/` holds the export without the prefix, which is what a host that maps `/repo/` to the folder expects, so deploy the folder as is. Links your own code writes go through `withBasePath()` and absolute URLs through `toAbsoluteUrl()`, both from `@ecopages/core`.
 
 Some things stay at the origin or are yours to scope:
 

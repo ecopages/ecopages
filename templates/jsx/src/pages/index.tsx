@@ -1,4 +1,4 @@
-import { eco, toPagePath } from '@ecopages/core';
+import { eco, withBasePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { logoOnGhDarkPng } from 'ecopages:images';
@@ -17,19 +17,19 @@ const CARDS = [
 	{
 		title: 'MDX as components',
 		description: 'Import Markdown content directly into a page and compose it alongside other components.',
-		cta: { href: toPagePath('/docs'), label: 'Open the MDX page' },
+		cta: { href: '/docs/', label: 'Open the MDX page' },
 		demo: 'mdx',
 	},
 	{
 		title: 'Optimized images',
 		description: 'Images are processed at build time into responsive variants and modern formats.',
-		cta: { href: toPagePath('/image'), label: 'See image optimization' },
+		cta: { href: '/image/', label: 'See image optimization' },
 		demo: 'image',
 	},
 	{
 		title: 'Enhanced navigation',
 		description: 'Page loads become smooth SPA navigations with shared-element view transitions.',
-		cta: { href: toPagePath('/image-detail'), label: 'Try the image transition' },
+		cta: { href: '/image-detail/', label: 'Try the image transition' },
 		demo: null,
 	},
 ] as const;
@@ -78,7 +78,10 @@ export default eco.page<{}, JsxRenderable>({
 							) : null}
 						</div>
 						<div class="card-actions">
-							<a href={card.cta.href} class="card-link">
+							<a
+								href={card.cta.href.startsWith('/') ? withBasePath(card.cta.href) : card.cta.href}
+								class="card-link"
+							>
 								{card.cta.label}
 							</a>
 						</div>

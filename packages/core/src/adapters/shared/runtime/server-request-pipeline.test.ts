@@ -916,7 +916,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 		const app = await createEndpointApp({
 			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
 				export default eco.file({
-					paths: async () => [{ params: { name: 'intro' } }, { params: { name: '%69ntro' } }],
+					paths: async () => [{ params: { name: 'intro' } }, { params: { name: 'intro' } }],
 					content: () => 'intro',
 				});`,
 		});
@@ -947,14 +947,14 @@ describe('ServerRequestPipeline endpoint files', () => {
 	test('rejects a listed path whose decoded segment holds a slash, as the build rejects it', async () => {
 		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
 		const app = await createEndpointApp({
-			'notes/[...name].txt.file.ts': `import { eco } from ${helpersPath};
+			'notes/[name].txt.file.ts': `import { eco } from ${helpersPath};
 				export default eco.file({
-					paths: async () => [{ params: { name: 'guides%2Fintro' } }],
+					paths: async () => [{ params: { name: 'guides/intro' } }],
 					content: () => 'guide',
 				});`,
 		});
 
-		const response = await app.fetch('/notes/guides/intro.txt');
+		const response = await app.fetch('/notes/intro.txt');
 
 		assert.equal(response.status, 500);
 	});
@@ -1206,7 +1206,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal((errorHandler.mock.calls[0]?.[0] as Error | undefined)?.message, 'prewarm failure');
 	});
 
-	test('prewarms the Page path when the declared path is spelled in the other page format', async () => {
+	test('prewarms the Page path when the declared path leaves out its trailing slash', async () => {
 		const render = vi.fn(() => '<p>about</p>');
 		const aboutPage = eco.page({ integration: 'string', render });
 		const app = await createEndpointApp(

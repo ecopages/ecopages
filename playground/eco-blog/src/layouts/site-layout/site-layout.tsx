@@ -1,6 +1,5 @@
 import type { LayoutProps } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
-import { toPagePath } from '@ecopages/core';
 import './site-layout.css';
 
 export function SiteLayout({ children }: LayoutProps<JsxRenderable>) {
@@ -20,7 +19,7 @@ export function SiteLayout({ children }: LayoutProps<JsxRenderable>) {
 								<a href="/">Posts</a>
 							</li>
 							<li>
-								<a href={toPagePath('/admin')}>Write</a>
+								<a href="/admin/">Write</a>
 							</li>
 						</ul>
 					</nav>

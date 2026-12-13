@@ -3,7 +3,6 @@ import type { AppRuntime } from './assembly/app-runtime.ts';
 import type { AnyIntegrationPlugin } from '../plugins/integration-plugin.ts';
 import type { Processor } from '../plugins/processor.ts';
 import type { StylesheetKindsData } from '../plugins/stylesheet-kinds.ts';
-import type { PageFormat } from '../utils/page-format.ts';
 import type { AllowedHosts, EcoPagesUserConfig, ResponseHeaderRule, TrustProxy } from './user-config-types.ts';
 import type {
 	CacheConfig,
@@ -93,9 +92,13 @@ export type EcoPagesAppConfig = {
 	 */
 	templatesExt: string[];
 	/**
-	 * The robots.txt configuration
+	 * The robots.txt configuration, or `undefined` when the app sets none.
+	 *
+	 * @remarks
+	 * The build writes a default `robots.txt` when this is `undefined`, unless a `public/` file, a Page or an
+	 * `app.static()` route writes `robots.txt`; a configured one and any of those fail the build.
 	 */
-	robotsTxt: {
+	robotsTxt?: {
 		/**
 		 * The robots preferences. The key is the user agent and the value is the disallowed paths.
 		 * @default { "*": [] }
@@ -189,6 +192,14 @@ export type EcoPagesAppConfig = {
 	 */
 	recordedStylesheetKinds?: StylesheetKindsData;
 	/**
+	 * The semantic error statuses whose `public/<status>.html` the build kept, as recorded in `eco.serve.mjs`.
+	 *
+	 * @remarks
+	 * Set only on the config of a production start, which has no `public/` to read: it serves the copy in `dist/client/`
+	 * for these statuses in place of the built-in error page.
+	 */
+	recordedPublicErrorPages?: readonly number[];
+	/**
 	 * The `baseUrl` the build recorded in `eco.serve.mjs`, which wrote the build files that embed it.
 	 *
 	 * @remarks
@@ -214,7 +225,7 @@ export type EcoPagesAppConfig = {
 	 */
 	appRuntime?: AppRuntime;
 	/** How `ecopages build` packages the server, with the defaults applied. */
-	build: { standalone: false | { include: readonly string[] }; output: 'auto' | 'static'; pageFormat: PageFormat };
+	build: { standalone: false | { include: readonly string[] }; output: 'auto' | 'static' };
 	/**
 	 * Development-only in-browser toolbar configuration.
 	 */

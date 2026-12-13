@@ -1,3 +1,4 @@
+import { withBasePath } from '@ecopages/core';
 import { ReactNode } from 'react';
 import './dashboard-content.css';
 
@@ -28,7 +29,7 @@ export function DashboardContent({ user }: DashboardContentProps): ReactNode {
 				</dl>
 			</section>
 			<p className="dashboard-content__footer">
-				<a href="/" className="dashboard-content__link">
+				<a href={withBasePath('/')} className="dashboard-content__link">
 					Back to home
 				</a>
 			</p>

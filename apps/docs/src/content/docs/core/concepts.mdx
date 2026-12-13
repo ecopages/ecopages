@@ -127,7 +127,7 @@ const MyComponent = eco.component({
 
 ## Robots.txt and sitemap
 
-Ecopages writes `robots.txt` on every static export from the `robotsTxt` preferences in `eco.config.ts`.
+Ecopages writes `robots.txt` on every static export from the `robotsTxt` preferences in `eco.config.ts`, or a default one that lets every crawler in when the config sets none. A `public/robots.txt`, a `robots.txt` Page or an `app.static('/robots.txt')` route replaces that default, so the build writes none of its own. Setting `robotsTxt` and writing the file yourself fails the build naming both: keep one.
 
 Optional `sitemap.xml` generation is separate and disabled by default. Enable it with `sitemap: { enabled: true }` — see [Sitemap](/docs/core/sitemap) for eligibility, `exclude`, `extraUrls`, and page-level `metadata.robots.index`.
 

@@ -33,8 +33,8 @@ function isUnderBasePath(basePath: string, url: string): boolean {
  * Content is written in Site Paths, as routes are, so `/llms.txt` means the site's `llms.txt` wherever the site is
  * served. A URL that already lies under `basePath`, by whole segments, keeps its form, so content written for the
  * served address does not get the prefix twice. An absolute or protocol-relative URL, a relative path and a
- * fragment-only link are not Site Paths and stay as written. {@link contentLinkUrl} also spells a Page link in the
- * page format.
+ * fragment-only link are not Site Paths and stay as written. {@link contentLinkUrl} also spells a Page link as the
+ * Page is addressed.
  *
  * @param basePath - A normalized Base Path, `''` or `/seg[/seg]`.
  */
@@ -44,13 +44,12 @@ export function contentUrlUnderBasePath(basePath: string, url: string): string {
 }
 
 /**
- * The URL a page writes for a URL in its content: a root-relative `url` under `basePath`, and spelled in the page
- * format when it links a Page; any other URL is returned as written.
+ * The URL a page writes for a URL in its content: a root-relative `url` under `basePath`, and spelled as the Page is
+ * addressed when it links one; any other URL is returned as written.
  *
  * @remarks
- * `/docs/intro` means the Page at that route in either page format. A link whose last segment has no file extension
- * is read as a Page and spelled with core's page format rule (`/docs/intro/` for `'directory'`, `/docs/intro` for
- * `'file'`), so it points at the URL the build writes instead of one the server redirects. An image, or a link with a
+ * A link whose last segment has no file extension is read as a Page and spelled with core's `toPagePath()`, so
+ * `/docs/intro` becomes `/docs/intro/`, the URL the build writes instead of one the server redirects. An image, or a link with a
  * file extension, keeps its path ({@link contentUrlUnderBasePath}). Query and hash are kept.
  *
  * @param kind - `'file'` for an image URL, which is never spelled as a Page.

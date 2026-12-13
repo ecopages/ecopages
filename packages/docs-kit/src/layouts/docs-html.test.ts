@@ -149,7 +149,7 @@ describe('DocsSeo agent and trust metadata', () => {
 			},
 			expect.objectContaining({ '@type': 'BreadcrumbList' }),
 		]);
-		expect(html).toContain(`<link rel="privacy-policy" href="${origin}/privacy"`);
+		expect(html).toContain(`<link rel="privacy-policy" href="${origin}/privacy/"`);
 		expect(html).toContain('<link rel="terms-of-service" href="https://example.test/terms"');
 	});
 

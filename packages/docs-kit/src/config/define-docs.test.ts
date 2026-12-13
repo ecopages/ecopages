@@ -309,7 +309,39 @@ describe('defineDocs', () => {
 			organization: { name: 'Example Inc.', url: '/', sameAs: ['https://github.com/ecopages'] },
 			trust: { about: '/about', privacy: 'https://example.test/privacy' },
 		};
-		expect(defineDocs({ ...base, site }).site).toEqual(site);
+		expect(defineDocs({ ...base, site }).site).toEqual({
+			...site,
+			nav: [{ label: 'Docs', href: '/docs/guides/intro/' }],
+			trust: { about: '/about/', privacy: 'https://example.test/privacy' },
+		});
+	});
+
+	it('spells a root-relative config link to a Page as the Page is addressed, and keeps a file or an absolute URL', () => {
+		const { site } = defineDocs({
+			...base,
+			site: {
+				...base.site,
+				nav: [
+					{ label: 'Themes', href: '/themes' },
+					{ label: 'Guide', href: '/docs/guide?tab=1#top' },
+					{ label: 'Home', href: '/' },
+					{ label: 'Index', href: '/llms.txt' },
+					{ label: 'GitHub', href: 'https://github.com/ecopages' },
+				],
+				organization: { name: 'Example Inc.', url: '/company' },
+				trust: { contact: '/contact/', terms: '/terms.html' },
+			},
+		});
+
+		expect(site.nav.map((link) => link.href)).toEqual([
+			'/themes/',
+			'/docs/guide/?tab=1#top',
+			'/',
+			'/llms.txt',
+			'https://github.com/ecopages',
+		]);
+		expect(site.organization?.url).toBe('/company/');
+		expect(site.trust).toEqual({ contact: '/contact/', terms: '/terms.html' });
 	});
 });
 

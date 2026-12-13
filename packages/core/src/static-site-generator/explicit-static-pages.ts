@@ -8,7 +8,7 @@ import {
 	prepareExplicitStaticRender,
 	resolveExplicitViewRenderer,
 } from '../route-renderer/explicit-view-render-preparation.ts';
-import { buildSegmentPath } from '../router/server/segment-path-matcher.ts';
+import { buildSegmentPath, matchSegmentPath } from '../router/server/segment-path-matcher.ts';
 import {
 	claimsLiteralExtension,
 	createStaticGenerationPageError,
@@ -176,6 +176,16 @@ async function createExplicitStaticContents(
 	return { html: await new Response(result.body as BodyInit).text(), metadata: result.metadata };
 }
 
+/**
+ * Lists the pathnames of an `app.static()` route, each with the Params a request for it gets.
+ *
+ * @remarks
+ * The Params are the ones the route's own pattern matches for the built pathname, not the listed ones, so a build
+ * and a request for the same URL render with the same Params: a catch-all listed as `'a/b'` or `['a', 'b']` is
+ * the joined string `'a/b'` either way, the shape an `explicit` route gives a request.
+ *
+ * @throws When a listed path does not match its own route.
+ */
 async function listExplicitStaticRouteEntries(
 	appConfig: EcoPagesAppConfig,
 	routePath: string,
@@ -195,8 +205,12 @@ async function listExplicitStaticRouteEntries(
 		runtimeOrigin: appConfig.baseUrl,
 	});
 
-	return paths.map(({ params }) => ({
-		pathname: buildSegmentPath(routePath, params, 'explicit'),
-		params,
-	}));
+	return paths.map(({ params: listed }) => {
+		const pathname = buildSegmentPath(routePath, listed, 'explicit');
+		const params = matchSegmentPath(routePath, pathname, 'explicit');
+		if (!params) {
+			throw new Error(STATIC_SITE_GENERATOR_ERRORS.unmatchedListedPath(routePath, pathname));
+		}
+		return { pathname, params };
+	});
 }

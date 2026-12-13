@@ -36,6 +36,8 @@ export const STATIC_SITE_GENERATOR_ERRORS = {
 	noRendererForIntegration: (integrationName: string) => `No renderer found for integration: ${integrationName}`,
 	dynamicRouteRequiresPaths: (routePath: string) =>
 		`Dynamic route ${routePath} requires paths to be defined on the view.`,
+	unmatchedListedPath: (routePath: string, pathname: string) =>
+		`app.static('${routePath}'): "paths" lists "${pathname}", which the route does not match, so a request for it would never reach this view. Remove it from paths.`,
 } as const;
 
 /** Logs a failed route and returns the page failure the build reports for it. */

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.13.1
+
+### Patch Changes
+
+- [#1478](https://github.com/ecopages/ecopages/pull/1478) [`5ab7364`](https://github.com/ecopages/ecopages/commit/5ab7364a50191b42ca372ced7c9a1eb278d46d33) Thanks [@andeeplus](https://github.com/andeeplus)! - `withDocs()` reads the site's `basePath` with core's rule, so a snapshot of the `versions` feature normalizes and rejects a `basePath` exactly as core does. `@ecopages/core/integration` exports `normalizeBasePath()` for a config wrapper that runs before `createApp()`.
+
+- [#1483](https://github.com/ecopages/ecopages/pull/1483) [`c9235a8`](https://github.com/ecopages/ecopages/commit/c9235a84c10b2cfbac0d808f14bdcc9ed6fd5cba) Thanks [@andeeplus](https://github.com/andeeplus)! - - A static export fails, naming both, when a Page or an `app.static()` route would replace a file of `public/`, the `robots.txt` the config writes or the sitemap file, instead of silently keeping the Page's file.
+    - A file you ship in `public/` replaces the default `robots.txt` (no `robotsTxt` set) and the built-in 404 and 500 pages, in the build and in dev, preview and start. A `robots.txt` Page or `app.static('/robots.txt')` route does too, instead of failing naming a `robotsTxt` setting you never made. When you also configured that output (`robotsTxt`, an enabled sitemap, or your own error page), the build fails naming both sources.
+    - docs-kit percent-encodes each segment of a page's slug into the URLs it writes, so a docs file named `c# intro.mdx` or `100%.mdx` links to its page instead of to a fragment or a broken escape. The Params its routes list stay decoded.
+
+- [#1479](https://github.com/ecopages/ecopages/pull/1479) [`34d5468`](https://github.com/ecopages/ecopages/commit/34d54689b5e2e62c566a42b67d0652403c42fc71) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix how a Page's path, its file and its URL agree in the build, `ecopages dev`, `ecopages start` and `ecopages preview`:
+
+    - A Page whose name holds a dot that looks like an asset extension, such as `src/pages/node.js.tsx`, is answered at `/node.js` (a 308 to `/node.js/`) instead of being treated as a file request. A `public/` file at the same path fails the build, as it does for an endpoint.
+    - A `[slug]` Page listed with the Param `café` is written to `blog/café/index.html`, listed in the sitemap as `/blog/caf%C3%A9/` and rendered with `slug === 'café'`, the file a static host serves for that URL. The Params a `paths` hook lists, for a Page, an `app.static()` route or a Generated File, are now decoded values, as a request gives them: each is percent-encoded into the path, so `100%` and a value with `?` or `#` work. A value listed already encoded (`caf%C3%A9`) is now a Param that holds those characters, written as `caf%C3%A9`, not `café`, and a slash in a Param other than a catch-all fails the build instead of adding a segment.
+    - `app.static('/feed.xml', View)` keeps its file name, as `/feeds/:name.xml` does: it is served at `/feed.xml` without a redirect and written as `feed.xml`. A literal final segment claims a file only with a known static extension, so `app.static('/docs/api.reference', View)` stays a Page.
+    - `ecopages preview` serves the generated Page for `/guide` when `public/guide.html` also exists, and keeps the file at `/guide.html`, as `dev` and `start` do. It also redirects `/site//guide/` and `/site/guide//` to `/site/guide/`, as they do.
+    - A static export fails, naming both routes, when two Pages write the same file, such as `guide.tsx` and `app.static('/guide/index.html', View)`, instead of keeping the last one written.
+    - Only a Page named with a known static extension (`node.js.tsx`) is answered like a file request. A dotted name such as `api.reference.tsx` ranks like any route, so `/docs/[slug]` still answers `/docs/api.reference` before `/[section]/api.reference`.
+    - A catch-all Page listed in `paths` as `'a/b'` or `['a/b']` is rendered at build with `['a', 'b']`, as a request for `/a/b` gets it, and an `app.static()` route is rendered with the Params its own route matches. A listed path no route serves fails the build naming the route.
+
+- [#1478](https://github.com/ecopages/ecopages/pull/1478) [`1bb5481`](https://github.com/ecopages/ecopages/commit/1bb548155c3accf68de9591f76f958f96b7bdfd9) Thanks [@andeeplus](https://github.com/andeeplus)! - `ecopages preview` answers `/index` and `/index/` with a 404, as `ecopages dev` and `ecopages start` do, instead of serving the home page there; an `index.html` is only ever a directory index.
+
+- [#1478](https://github.com/ecopages/ecopages/pull/1478) [`1422b5d`](https://github.com/ecopages/ecopages/commit/1422b5d966b649267d91330971eeac7588119768) Thanks [@andeeplus](https://github.com/andeeplus)! - `build.pageFormat`, added in 0.13.0, is removed: every Page is written as `<page>/index.html` and addressed as `/<page>/`. A config that still sets it fails with an error naming it. `toPagePath()` no longer reads a build define or process state, so it also works in a browser test that has none. Everything 0.13.0 added for the option goes with it:
+
+    - the `PageFormat` type, exported from `@ecopages/core`;
+    - `formatPagePath()`, exported from `@ecopages/core/integration`; use `toPagePath()`;
+    - `build` on the public `EcoPagesAppConfig`, which held only `pageFormat`;
+    - the `pageFormat` option of `remarkBasePathLinks()` and `contentLinkUrl()` from `@ecopages/mdx/core/base-path-links`, and of the MDX loader plugin options of `@ecopages/mdx`, `@ecopages/react` and `@ecopages/ecopages-jsx` (`createMdxLoaderPlugin()`); a Page link is always spelled with a trailing slash.
+
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.13.1
+    - @ecopages/file-system@0.13.1
+
 ## 0.13.0
 
 ### Minor Changes

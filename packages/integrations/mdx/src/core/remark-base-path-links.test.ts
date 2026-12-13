@@ -111,6 +111,17 @@ describe('remarkBasePathLinks', () => {
 		]);
 	});
 
+	it('keeps the path of a definition an image reference uses, and spells one a link uses as a Page', async () => {
+		const tree = await parseMdxAst(
+			['![plot][img] [guide][doc]', '', '[img]: /charts/latest', '[doc]: /guide'].join('\n'),
+			{
+				remarkPlugins: [[remarkBasePathLinks, { basePath: '/repo', pageFormat: 'directory' }]],
+			},
+		);
+
+		expect(collectUrls(tree)).toEqual(['/repo/charts/latest', '/repo/guide/']);
+	});
+
 	it('spells Page links without a trailing slash in the file format, at the origin root', async () => {
 		const tree = await parseMdxAst(source, {
 			remarkPlugins: [[remarkBasePathLinks, { basePath: '', pageFormat: 'file' }]],

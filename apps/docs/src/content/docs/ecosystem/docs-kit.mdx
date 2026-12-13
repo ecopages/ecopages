@@ -343,7 +343,7 @@ A plain build is the current docs. A build run with `ECOPAGES_DOCS_VERSION` set 
 | `ECOPAGES_DOCS_VERSION` | Builds |
 | :---------------------- | :----- |
 | unset or empty          | The current docs, at the site's `basePath`. |
-| `package`               | The snapshot of the site's `package.json` version, cut to its minor (`1.4.2` gives `1.4`), or to its major (`1`) with `versions: { per: 'major' }`. |
+| `package`               | The snapshot of the site's `package.json` version, cut to its minor (`1.4.2` gives `1.4`), or to its major (`1`) with `versions: { per: 'major' }`. The file is read from the config's `rootDir`, or the working directory when the config sets none. |
 | an id, such as `0.12` or `1` | The snapshot with that id. Any other value fails the build. |
 
 A snapshot and the current docs differ only where search engines look:
@@ -392,8 +392,9 @@ Each release builds the current docs and, when you want one, its snapshot, both 
 - run: pnpm install --frozen-lockfile
 # The snapshot of this release, served under /<id>/.
 - run: ECOPAGES_DOCS_VERSION=package pnpm build
+# The id the snapshot build used: pass 'major' instead of 'minor' with versions: { per: 'major' }.
 - run: |
-    ID=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+    ID=$(node -e "import('@ecopages/docs-kit/config').then(({ toDocsVersionId }) => console.log(toDocsVersionId(require('./package.json').version, 'minor')))")
     echo "ID=$ID" >> "$GITHUB_ENV"
     mv dist/client "snapshot"
 # The current docs, at the site's own URLs.

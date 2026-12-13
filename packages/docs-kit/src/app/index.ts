@@ -111,7 +111,8 @@ function siteBasePath(basePath = ''): string {
  *
  * @remarks
  * A version id, such as `0.12` or `1`, is used as it is; `package` reads the version of the site's `package.json`, at
- * the app's `rootDir`, and cuts it to its minor or its major by `features.versions.per`.
+ * the config's `rootDir`, or the working directory when the config sets none, since it runs before core resolves the
+ * root, and cuts it to its minor or its major by `features.versions.per`.
  *
  * @throws When the variable is set while the `versions` feature is off, or names no version.
  */

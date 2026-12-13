@@ -143,6 +143,8 @@ export class PageModuleLoaderService {
 	 * @remarks
 	 * App-level default metadata forms the baseline, then page-level metadata is
 	 * overlaid so route-specific fields win without dropping global defaults.
+	 * `robots` merges per directive, so a page that sets `follow: false` keeps a
+	 * default `index: false`, such as the one a docs snapshot sets.
 	 */
 	async getMetadataPropsForPage(options: {
 		getMetadata: GetMetadata | undefined;
@@ -157,7 +159,11 @@ export class PageModuleLoaderService {
 				props: context.props,
 				appConfig: this.appConfig,
 			});
-			metadata = { ...metadata, ...dynamicMetadata };
+			const robots =
+				metadata.robots && dynamicMetadata.robots
+					? { ...metadata.robots, ...dynamicMetadata.robots }
+					: undefined;
+			metadata = { ...metadata, ...dynamicMetadata, ...(robots ? { robots } : {}) };
 		}
 		return metadata;
 	}

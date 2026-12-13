@@ -138,6 +138,22 @@ function redirectToExportedPage(
 }
 
 /**
+ * The exported file a request names: the file itself, then `<path>.html`, then `<path>/index.html`, or, for a path
+ * with a trailing slash, its directory index first.
+ *
+ * @remarks
+ * A static host answers `/index/` with `index/index.html`, never with the site root's `index.html` beside it, so a
+ * Page whose path is `/index` keeps its own page under `'directory'`.
+ */
+function resolveExportedPage(pathname: string, requestedPath: string): string | undefined {
+	const directoryIndex = path.join(requestedPath, 'index.html');
+	if (pathname.endsWith('/') && fileSystem.exists(directoryIndex) && !fileSystem.isDirectory(directoryIndex)) {
+		return directoryIndex;
+	}
+	return ServerUtils.resolveStaticFilePath(requestedPath);
+}
+
+/**
  * Resolves a requested file only when its real path remains inside the served directory.
  *
  * @remarks
@@ -153,7 +169,7 @@ function findDistFile(
 	}
 
 	const candidate = options.resolveExportedPages
-		? ServerUtils.resolveStaticFilePath(requestedPath)
+		? resolveExportedPage(pathname, requestedPath)
 		: fileSystem.exists(requestedPath) && !fileSystem.isDirectory(requestedPath)
 			? requestedPath
 			: undefined;

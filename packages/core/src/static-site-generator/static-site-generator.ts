@@ -903,12 +903,14 @@ export class StaticSiteGenerator {
 			sitemapEligiblePathnames,
 		} = input;
 		const claimsFileExtension = claimsLiteralExtension(routePath, 'explicit');
+		const semanticErrorPathnames = new Set<string>(SEMANTIC_ERROR_PAGE_PATHNAMES);
 		for (const { pathname, params } of routeEntries) {
 			try {
 				let renderedMetadata: PageMetadataProps | undefined;
 				await this.writeStaticPageArtifact({
 					pathname,
 					claimsFileExtension,
+					outputFile: semanticErrorPathnames.has(pathname) ? `${pathname}.html` : undefined,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({

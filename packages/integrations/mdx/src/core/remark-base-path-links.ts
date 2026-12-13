@@ -68,9 +68,18 @@ export function contentLinkUrl(options: BasePathLinksOptions, url: string, kind:
 	return `${basePath}${formatPagePath(pageFormat, rest.startsWith('/') ? rest : `/${rest}`)}`;
 }
 
-function rewriteUrls(node: Nodes, options: BasePathLinksOptions): void {
-	if (node.type === 'link' || node.type === 'definition') {
+/** The identifiers of the link definitions an image reference uses, `![plot][img]`, whose URL is a file's. */
+function imageDefinitionIds(node: Nodes, ids = new Set<string>()): Set<string> {
+	if (node.type === 'imageReference') ids.add(node.identifier);
+	if ('children' in node) for (const child of node.children) imageDefinitionIds(child, ids);
+	return ids;
+}
+
+function rewriteUrls(node: Nodes, options: BasePathLinksOptions, imageIds: ReadonlySet<string>): void {
+	if (node.type === 'link') {
 		node.url = contentLinkUrl(options, node.url);
+	} else if (node.type === 'definition') {
+		node.url = contentLinkUrl(options, node.url, imageIds.has(node.identifier) ? 'file' : 'page');
 	} else if (node.type === 'image') {
 		node.url = contentLinkUrl(options, node.url, 'file');
 	} else if ((node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') && node.name) {
@@ -86,7 +95,7 @@ function rewriteUrls(node: Nodes, options: BasePathLinksOptions): void {
 			}
 		}
 	}
-	if ('children' in node) for (const child of node.children) rewriteUrls(child, options);
+	if ('children' in node) for (const child of node.children) rewriteUrls(child, options, imageIds);
 }
 
 /**
@@ -101,6 +110,6 @@ function rewriteUrls(node: Nodes, options: BasePathLinksOptions): void {
  */
 export function remarkBasePathLinks(options: BasePathLinksOptions) {
 	return (tree: Root): void => {
-		rewriteUrls(tree, options);
+		rewriteUrls(tree, options, imageDefinitionIds(tree));
 	};
 }

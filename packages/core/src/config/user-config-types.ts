@@ -292,7 +292,7 @@ export type EcoPagesUserConfig = {
 		/**
 		 * How every extensionless Page is written and addressed, whatever its source file is named. `'directory'`
 		 * writes `<route>/index.html` and addresses the Page as `/<route>/`; `'file'` writes `<route>.html` and
-		 * addresses it as `/<route>`. The sitemap, `toPagePath()` and the URL static generation renders each Page on follow it, and the dev
+		 * addresses it as `/<route>`. Static generation renders each Page on that URL, the sitemap lists it and `toPagePath()` spells it, and the dev
 		 * server, `ecopages preview` and `ecopages start` redirect the other form to it. The site root is `/` in both,
 		 * and files with an extension (`llms.txt`, `*.md`, `sitemap.xml`, `404.html`) keep their names.
 		 *

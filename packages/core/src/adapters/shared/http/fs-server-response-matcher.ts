@@ -63,6 +63,8 @@ export interface FileSystemResponseMatcherOptions {
 	errorPageLoaders?: ErrorPageLoaders;
 	fileSystemResponseFactory: FileSystemServerResponseFactory;
 	watchMode?: boolean;
+	/** Files served in place of the output file of the same path, by that path relative to `assetPrefix`. */
+	memoryFiles?: ReadonlyMap<string, Buffer>;
 	/** Optional cache service. When null, caching is disabled. */
 	cacheService?: PageCacheService | null;
 	/** Default cache strategy when caching is enabled. @default 'static' */
@@ -84,6 +86,7 @@ export class FileSystemResponseMatcher {
 	private errorPageRenderer: ErrorPageRenderer;
 	private fileSystemResponseFactory: FileSystemServerResponseFactory;
 	private watchMode: boolean;
+	private memoryFiles: ReadonlyMap<string, Buffer> | undefined;
 	private pageRequestCacheCoordinator: PageRequestCacheCoordinator;
 	private fileRouteMiddlewarePipeline: FileRouteMiddlewarePipeline;
 
@@ -95,6 +98,7 @@ export class FileSystemResponseMatcher {
 		errorPageLoaders = {},
 		fileSystemResponseFactory,
 		watchMode = false,
+		memoryFiles,
 		cacheService = null,
 		defaultCacheStrategy = 'static',
 	}: FileSystemResponseMatcherOptions) {
@@ -109,6 +113,7 @@ export class FileSystemResponseMatcher {
 		});
 		this.fileSystemResponseFactory = fileSystemResponseFactory;
 		this.watchMode = watchMode;
+		this.memoryFiles = memoryFiles;
 		this.pageRequestCacheCoordinator = new PageRequestCacheCoordinator(
 			cacheService,
 			defaultCacheStrategy,
@@ -130,6 +135,7 @@ export class FileSystemResponseMatcher {
 			distDir: this.assetPrefix,
 			watchMode: this.watchMode,
 			staticFilesOnly: true,
+			memoryFiles: this.memoryFiles,
 			notFound: () =>
 				this.renderClientErrorResponseOrServerError(
 					requestUrl,

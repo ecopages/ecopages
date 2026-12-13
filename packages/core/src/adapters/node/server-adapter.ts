@@ -580,6 +580,7 @@ export class NodeServerAdapter {
 					await setupAppRuntimeIntegrations({ appConfig: this.appConfig });
 					if (this.startsFromCompleteDist()) {
 						requireProductionServerModules(this.appConfig);
+						await this.requestPipeline.renderRuntimeBaseUrlFiles();
 					}
 				}
 				attachNodeHttpWebSocketUpgrades(server, {

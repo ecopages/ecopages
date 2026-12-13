@@ -144,6 +144,23 @@ describe('matchSegmentPath', () => {
 		expect(buildSegmentPath('/[lang]/:slug', { lang: 'en', slug: 'x' }, 'explicit')).toBe('/en/x');
 	});
 
+	it('percent-encodes a param so matching the built pathname gives the param back', () => {
+		for (const slug of ['café', 'a b', '100%', 'caf%C3%A9', 'a?b#c', 'guides/intro']) {
+			const built = buildSegmentPath('/blog/[slug]', { slug }, 'filesystem');
+			expect(matchSegmentPath('/blog/[slug]', built, 'filesystem')).toEqual({ slug });
+		}
+		expect(buildSegmentPath('/blog/[slug]', { slug: 'café' }, 'filesystem')).toBe('/blog/caf%C3%A9');
+		expect(buildSegmentPath('/blog/[slug]', { slug: 'caf%C3%A9' }, 'filesystem')).toBe('/blog/caf%25C3%25A9');
+		expect(buildSegmentPath('/blog/[slug]', { slug: 'a/b' }, 'filesystem')).toBe('/blog/a%2Fb');
+	});
+
+	it('splits a catch-all at its slashes and encodes each segment', () => {
+		expect(buildSegmentPath('/docs/[...path]', { path: 'guides/café' }, 'filesystem')).toBe(
+			'/docs/guides/caf%C3%A9',
+		);
+		expect(buildSegmentPath('/docs/[...path].md', { path: ['a b', 'c'] }, 'filesystem')).toBe('/docs/a%20b/c.md');
+	});
+
 	it('builds pathnames segment by segment so one param name never rewrites another', () => {
 		expect(buildSegmentPath('/:idx/:id', { id: '2', idx: '1x' }, 'explicit')).toBe('/1x/2');
 		expect(buildSegmentPath('/[idx]/[id]', { id: '2', idx: '1x' }, 'filesystem')).toBe('/1x/2');

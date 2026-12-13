@@ -182,10 +182,13 @@ describe('ServerRouteHandler', () => {
 				expect(handler.resolvePagePath(requestPathOf('http://localhost/feed.xml'))).toBeUndefined();
 				explicitMatch.mockReturnValue(null);
 				expect(handler.resolvePagePath(requestPathOf('http://localhost/missing'))).toBeUndefined();
-				vi.mocked(Router.matchPath).mockReturnValue(endpointMatch as never);
-				vi.mocked(Router.pagePathOf).mockReturnValue('/api/users/');
-				expect(handler.resolvePagePath(requestPathOf('http://localhost/api/users'))).toBe('/api/users/');
-				expect(Router.pagePathOf).toHaveBeenCalledWith(endpointMatch.templateRoute, '/api/users');
+				vi.mocked(Router.matchPath).mockReturnValue(pageMatch);
+				vi.mocked(Router.pagePathOf).mockReturnValue('/docs/intro/');
+				expect(handler.resolvePagePath(requestPathOf('http://localhost/docs/intro'))).toBe('/docs/intro/');
+				expect(Router.pagePathOf).toHaveBeenCalledWith(pageMatch.templateRoute, '/docs/intro');
+				vi.mocked(Router.matchPath).mockReturnValue(endpointMatch);
+				vi.mocked(Router.pagePathOf).mockReturnValue(undefined);
+				expect(handler.resolvePagePath(requestPathOf('http://localhost/api/users'))).toBeUndefined();
 				expect(handleMatch).not.toHaveBeenCalled();
 			});
 

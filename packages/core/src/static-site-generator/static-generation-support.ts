@@ -72,5 +72,8 @@ export async function runWithConcurrency<T>(
  * an explicit one, so it writes that file as named.
  */
 export function claimsLiteralExtension(routePattern: string, syntax: 'filesystem' | 'explicit'): boolean {
-	return hasLiteralRouteExtension(compileSegmentPattern(routePattern, syntax), 'page');
+	return hasLiteralRouteExtension(
+		compileSegmentPattern(routePattern, syntax),
+		syntax === 'explicit' ? 'explicit' : 'page',
+	);
 }

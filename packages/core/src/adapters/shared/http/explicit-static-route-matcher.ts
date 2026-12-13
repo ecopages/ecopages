@@ -50,7 +50,7 @@ export class ExplicitStaticRouteMatcher {
 		this.routeRendererFactory = routeRendererFactory;
 		this.staticRoutes = staticRoutes.map((route) => {
 			const pattern = compileSegmentPattern(route.path, 'explicit');
-			return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, 'page') };
+			return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, 'explicit') };
 		});
 	}
 

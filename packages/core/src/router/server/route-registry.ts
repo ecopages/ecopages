@@ -120,12 +120,20 @@ type RouteMatcher = {
 	route: TemplateRoute;
 	pattern: SegmentPattern<'filesystem'>;
 	claimsFileExtension: boolean;
+	/** Whether the route's final segment is a name of its own that holds a dot, such as the Page `/node.js`. */
+	namesFile: boolean;
 };
 
 function createRouteMatchers(routes: readonly TemplateRoute[]): RouteMatcher[] {
 	return routes.map((route) => {
 		const pattern = compileSegmentPattern(route.pathname, 'filesystem');
-		return { route, pattern, claimsFileExtension: hasLiteralRouteExtension(pattern, route.role) };
+		const last = pattern.segments.at(-1);
+		return {
+			route,
+			pattern,
+			claimsFileExtension: hasLiteralRouteExtension(pattern, route.role),
+			namesFile: last?.kind === 'literal' && last.value.includes('.'),
+		};
 	});
 }
 
@@ -138,14 +146,18 @@ function findRouteMatch(matchers: readonly RouteMatcher[], segments: ParsedSegme
 }
 
 /**
- * The matchers of the routes that claim a literal file extension, in the order of the route list they come from.
+ * The matchers of the routes that may answer a request for a file name, in the order of the route list they come from:
+ * the routes that claim a literal file extension and the routes whose final segment is a name of its own with a dot.
  *
  * @remarks
- * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so a Filesystem Route
- * that claims an extension ranks against the others by the same rule as every other Filesystem Route and keeps no order of its own.
+ * `matchers` is already in match order (`scanTemplateRoutes`: kind, then `compareSpecificity`), so these routes rank
+ * against the others by the same rule as every other Filesystem Route and keep no order of their own. A Page named
+ * `node.js.tsx` is the Page `/node.js/`, so a request for `/node.js` reaches it, though `.js` is a static asset
+ * extension: the route spells the name, where `[slug]` would only match one. It also holds that path in the output,
+ * which a public file of the same name cannot.
  */
 function selectFileMatchers(matchers: readonly RouteMatcher[]): RouteMatcher[] {
-	return matchers.filter(({ claimsFileExtension }) => claimsFileExtension);
+	return matchers.filter(({ claimsFileExtension, namesFile }) => claimsFileExtension || namesFile);
 }
 
 /**
@@ -291,7 +303,9 @@ export class RouteRegistry {
 		this.routeMatchers = [...matchers];
 		this.fileRouteMatchers = [...fileMatchers];
 		this.literalPagePathnames = new Set(
-			fileMatchers.filter(({ route }) => route.role === 'page').map(({ route }) => route.pathname),
+			fileMatchers
+				.filter(({ route, claimsFileExtension }) => route.role === 'page' && claimsFileExtension)
+				.map(({ route }) => route.pathname),
 		);
 	}
 

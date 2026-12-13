@@ -6,6 +6,7 @@ import { compile } from '@mdx-js/mdx';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime } from '@ecopages/core/integration';
 import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
+import { remarkContentLinks } from '../core/remark-content-links.ts';
 import { mdxPlugin } from '../mdx.plugin.ts';
 import type { StandaloneMdxCompilerOptions } from '../mdx.types.ts';
 
@@ -151,7 +152,7 @@ describe('MDXPlugin', () => {
 			expect.objectContaining({
 				jsxImportSource: '@kitajs/html',
 				format: 'mdx',
-				remarkPlugins: [remarkPlugin],
+				remarkPlugins: [remarkPlugin, [remarkContentLinks, { basePath: '', pageFormat: 'directory' }]],
 			}),
 		);
 	});

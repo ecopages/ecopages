@@ -81,16 +81,43 @@ export function isPathWithinBasePath(basePath: string, pathname: string): boolea
 }
 
 /**
- * The Base Path the current process or browser build runs under, `''` at the origin root.
+ * The Base Path the current process or browser build runs under, `''` at the origin root, or `''` before config
+ * finalization ran.
  *
  * @remarks
  * The key is spelled out, not read through {@link BASE_PATH_ENV}, because a browser build replaces this exact
- * expression with its define. On the server it holds a value once config finalization ran, inside `createApp()`, so
- * call {@link withBasePath} and {@link toAbsoluteUrl} while rendering or handling a request, not at the top level of a
- * module the app entry imports, which runs before `createApp()`.
+ * expression with its define. {@link withBasePath} and {@link isWithinBasePath} read it, so they keep a path as it is
+ * before `createApp()`; {@link getBasePath} is the public reader, which throws there instead.
+ */
+function readBasePath(): string | undefined {
+	return process.env.__ECOPAGES_BASE_PATH__;
+}
+
+/**
+ * The app's `basePath`, normalized: `''` at the origin root, else `/seg[/seg]` with no trailing slash, such as
+ * `/repo`.
+ *
+ * @example
+ * ```ts
+ * getBasePath(); // '/repo' with basePath 'repo/', '' with none
+ * ```
+ *
+ * @remarks
+ * The server and the browser give the same value, which every browser build defines, so markup a client hydrates may
+ * depend on it. On the server it holds the app's value once config finalization ran, inside `createApp()`, so call it
+ * while rendering or handling a request, not at the top level of a module the app entry imports. To link a path, use
+ * {@link withBasePath}.
+ *
+ * @throws When no app config was finalized in this process, so there is no `basePath` to read.
  */
 export function getBasePath(): string {
-	return process.env.__ECOPAGES_BASE_PATH__ ?? '';
+	const basePath = readBasePath();
+	if (basePath === undefined) {
+		throw new Error(
+			'getBasePath() was called before createApp() finalized the app config. Call it while a Page renders or a handler runs, not at the top level of a module.',
+		);
+	}
+	return basePath;
 }
 
 /**
@@ -155,7 +182,7 @@ export function setProcessBaseUrl(baseUrl: string): void {
  * @throws {TypeError} When `path` does not start with exactly one `/`.
  */
 export function withBasePath(path: string): string {
-	return joinBasePath(getBasePath(), path);
+	return joinBasePath(readBasePath() ?? '', path);
 }
 
 /**
@@ -181,5 +208,5 @@ export function toAbsoluteUrl(path: string, origin: string = getBaseUrl()): stri
 
 /** Whether a URL pathname lies inside the app's `basePath`, matched by whole segments. */
 export function isWithinBasePath(pathname: string): boolean {
-	return isPathWithinBasePath(getBasePath(), pathname);
+	return isPathWithinBasePath(readBasePath() ?? '', pathname);
 }

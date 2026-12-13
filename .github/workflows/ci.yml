@@ -134,6 +134,8 @@ jobs:
         runs-on: macos-latest
         permissions:
             contents: read
+        outputs:
+            dist-artifact-id: ${{ steps.upload-dist.outputs.artifact-id }}
         steps:
             - name: Checkout Repo
               uses: actions/checkout@v6
@@ -158,6 +160,7 @@ jobs:
               run: tar -czf ecoshop-dist.tgz -C templates/ecoshop dist
 
             - name: Upload dist/
+              id: upload-dist
               if: ${{ !cancelled() }}
               uses: actions/upload-artifact@v7
               with:
@@ -167,7 +170,7 @@ jobs:
                   retention-days: 1
 
     standalone-linux:
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && needs.standalone-macos.outputs.dist-artifact-id != '' }}
         needs: standalone-macos
         runs-on: ubuntu-latest
         container: node:24-slim

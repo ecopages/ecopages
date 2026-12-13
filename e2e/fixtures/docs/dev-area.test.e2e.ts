@@ -52,7 +52,7 @@ test.describe('Developer area', () => {
 	test('public pages link to their developer page only at the end', async ({ page }) => {
 		await gotoAndWait(page, '/docs/reference/deployment');
 
-		await expect(page.locator('.docs-layout__content a[href="/dev/build-pipeline"]')).toHaveCount(1);
+		await expect(page.locator('.docs-layout__content a[href="/dev/build-pipeline/"]')).toHaveCount(1);
 	});
 
 	test('sitemap.xml and llms.txt leave the developer area out', async ({ request }) => {

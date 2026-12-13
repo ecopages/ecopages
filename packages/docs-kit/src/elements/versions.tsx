@@ -1,3 +1,4 @@
+import { toPagePath } from '@ecopages/core';
 import type { JsxCustomElementAttributes, JsxRenderable } from '@ecopages/jsx';
 import { RadiantElement } from '@ecopages/radiant/core/radiant-element';
 import { customElement } from '@ecopages/radiant/decorators/custom-element';
@@ -33,9 +34,12 @@ export type DocsVersionElementProps = {
 	snapshot?: string;
 };
 
-/** The page's Site Path, read from the address bar, without the app's `basePath`. */
+/**
+ * The page's Site Path, read from the address bar, without the app's `basePath`, spelled in the app's
+ * `build.pageFormat`, so a version link points at the URL that version's build writes.
+ */
 function currentPagePath(basePath: string): string {
-	return pagePathUnder(window.location.pathname, basePath);
+	return toPagePath(pagePathUnder(window.location.pathname, basePath));
 }
 
 /**

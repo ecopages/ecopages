@@ -25,7 +25,7 @@ describe('a snapshot', () => {
 	beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_PATH__', '/0.10'));
 
 	it('points its canonical link to the same page on the current docs', async () => {
-		expect(await canonical()).toContain(`<link rel="canonical" href="${origin}/docs/core/routing"`);
+		expect(await canonical()).toContain(`<link rel="canonical" href="${origin}/docs/core/routing/"`);
 	});
 
 	it('renders the version banner and the picker, with the manifest at the site root and the labels', async () => {
@@ -50,7 +50,7 @@ describe('the current docs', () => {
 	it('keep the canonical link on the page itself and render the picker, but no banner', async () => {
 		const html = await page();
 
-		expect(await canonical()).toContain(`<link rel="canonical" href="${origin}/repo/docs/core/routing"`);
+		expect(await canonical()).toContain(`<link rel="canonical" href="${origin}/repo/docs/core/routing/"`);
 		expect(openingTag(html, 'docs-version-picker')).toContain('manifest-url="/repo/versions.json"');
 		expect(html).not.toContain('<docs-version-banner');
 	});

@@ -78,11 +78,18 @@ describe('joinBasePath', () => {
 });
 
 describe('the process base path', () => {
-	it('is empty when nothing set it', () => {
+	it('has no basePath before an app config is finalized, while links keep their path', () => {
 		vi.stubEnv(BASE_PATH_ENV, undefined);
-		expect(getBasePath()).toBe('');
+		expect(() => getBasePath()).toThrow('getBasePath() was called before createApp() finalized the app config.');
 		expect(withBasePath('/a')).toBe('/a');
 		expect(isWithinBasePath('/anything')).toBe(true);
+	});
+
+	it('reads the basePath config finalization set, the origin root as an empty string', () => {
+		vi.stubEnv(BASE_PATH_ENV, '/sub');
+		expect(getBasePath()).toBe('/sub');
+		vi.stubEnv(BASE_PATH_ENV, '');
+		expect(getBasePath()).toBe('');
 	});
 
 	it('prefixes paths and absolute URLs', () => {

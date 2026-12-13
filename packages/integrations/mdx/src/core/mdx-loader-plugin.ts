@@ -1,12 +1,15 @@
 import { fileSystem } from '@ecopages/file-system';
+import type { PageFormat } from '@ecopages/core';
 import type { StylesheetKinds } from '@ecopages/core/integration';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { attributeMdxComponentIdentity } from '@ecopages/core/build';
 import { type CompileOptions, compile } from '@mdx-js/mdx';
 import { recordMdxTransform, type RequestPipelineMetricsState } from '@ecopages/core/build';
 import sourceMap from 'source-map';
+import type { PluggableList } from 'unified';
 import { VFile } from 'vfile';
 import { createMdxExtensionFilter, resolveCompileFormat, resolveLoaderExtensions } from './mdx-utils.ts';
+import { remarkContentLinks } from './remark-content-links.ts';
 
 export interface CreateMdxLoaderPluginOptions {
 	name: string;
@@ -25,6 +28,21 @@ export interface CreateMdxLoaderPluginOptions {
 	 * Without them only `.css` imports of a document are discovered.
 	 */
 	stylesheets?: StylesheetKinds;
+	/**
+	 * The app's normalized `basePath`, from `app.basePath` in the Integration's `plugins(app)`.
+	 *
+	 * @remarks
+	 * Root-relative links and images in a document are put under it ({@link remarkContentLinks}).
+	 */
+	basePath?: string;
+	/**
+	 * The app's `build.pageFormat`, from `app.build.pageFormat` in the Integration's `plugins(app)`; `'directory'`
+	 * when omitted, as in core.
+	 *
+	 * @remarks
+	 * Root-relative Page links in a document are spelled in it ({@link remarkContentLinks}).
+	 */
+	pageFormat?: PageFormat;
 }
 
 type MdxCompileCacheEntry = {
@@ -43,6 +61,8 @@ type MdxCompileCacheEntry = {
  * no plugin key may hold an absolute path.
  */
 function createLoaderCacheKey(options: {
+	basePath: string;
+	pageFormat: PageFormat;
 	compilerOptions: CompileOptions | undefined;
 	extensions: string[];
 	includeSourceMap: boolean;
@@ -80,6 +100,8 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 		}),
 		includeSourceMap = true,
 		loader = compilerOptions?.jsx ? 'jsx' : 'js',
+		basePath = '',
+		pageFormat = 'directory',
 	} = options;
 
 	if (!projectRoot) {
@@ -88,10 +110,14 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 
 	const filter = createMdxExtensionFilter(extensions, { allowQueryString: true });
 	const compileCache = new Map<string, MdxCompileCacheEntry>();
+	const remarkPlugins: PluggableList = [
+		...(compilerOptions?.remarkPlugins ?? []),
+		[remarkContentLinks, { basePath, pageFormat }],
+	];
 
 	return {
 		name,
-		cacheKey: createLoaderCacheKey({ compilerOptions, extensions, includeSourceMap, loader }),
+		cacheKey: createLoaderCacheKey({ basePath, pageFormat, compilerOptions, extensions, includeSourceMap, loader }),
 		setup(build) {
 			build.onLoad({ filter }, async (args) => {
 				const filePath = args.path.includes('?') ? args.path.split('?')[0] : args.path;
@@ -100,6 +126,7 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 				if (cached?.source !== source) {
 					const compiled = await compile(new VFile({ path: filePath, value: source }), {
 						...compilerOptions,
+						remarkPlugins,
 						format: resolveCompileFormat(filePath, compilerOptions),
 						SourceMapGenerator: sourceMap.SourceMapGenerator,
 					});

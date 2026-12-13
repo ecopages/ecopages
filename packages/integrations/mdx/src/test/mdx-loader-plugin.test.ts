@@ -119,6 +119,59 @@ describe('createMdxLoaderPlugin', () => {
 		expect(result?.contents).toContain('Hello');
 	});
 
+	it.each([
+		['directory', '/handbook/added/', '/handbook/about/'],
+		['file', '/handbook/added', '/handbook/about'],
+	] as const)(
+		'writes root-relative links under basePath and Page links in the %s format, after the app remark plugins',
+		async (pageFormat, added, about) => {
+			const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-mdx-loader-')));
+			tempDirs.push(tempDir);
+			const filePath = path.join(tempDir, 'intro.mdx');
+			writeFileSync(
+				filePath,
+				'[llms.txt](/llms.txt) [site](https://example.com/x) [top](#top) <a href="/about">About</a> ![logo](/logo)',
+			);
+			const remarkAddedLink = () => (tree: { children: unknown[] }) => {
+				tree.children.push({ type: 'paragraph', children: [{ type: 'link', url: '/added', children: [] }] });
+			};
+
+			const { builder, getOnLoadCallback } = createBuilderHarness();
+			const plugin = createMdxLoaderPlugin({
+				projectRoot: tempDir,
+				compilerOptions: { jsxImportSource: '@kitajs/html', remarkPlugins: [remarkAddedLink] },
+				basePath: '/handbook',
+				pageFormat,
+			});
+			plugin.setup(builder);
+			const contents = String((await getOnLoadCallback()({ path: filePath }))?.contents);
+
+			expect(contents).toContain('href: "/handbook/llms.txt"');
+			expect(contents).toContain(`href: "${added}"`);
+			expect(contents).toContain(`href: "${about}"`);
+			expect(contents).toContain('src: "/handbook/logo"');
+			expect(contents).toContain('href: "https://example.com/x"');
+			expect(contents).toContain('href: "#top"');
+		},
+	);
+
+	it('spells Page links in the directory format by default and keys its cache on basePath and page format', async () => {
+		const tempDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'ecopages-mdx-loader-')));
+		tempDirs.push(tempDir);
+		const filePath = path.join(tempDir, 'intro.mdx');
+		writeFileSync(filePath, '[intro](/docs/intro#a)');
+		const options = { projectRoot: tempDir, compilerOptions: { jsxImportSource: '@kitajs/html' } };
+
+		const { builder, getOnLoadCallback } = createBuilderHarness();
+		const plugin = createMdxLoaderPlugin(options);
+		plugin.setup(builder);
+		const contents = String((await getOnLoadCallback()({ path: filePath }))?.contents);
+
+		expect(contents).toContain('href: "/docs/intro/#a"');
+		expect(plugin.cacheKey).not.toBe(createMdxLoaderPlugin({ ...options, basePath: '/handbook' }).cacheKey);
+		expect(plugin.cacheKey).not.toBe(createMdxLoaderPlugin({ ...options, pageFormat: 'file' }).cacheKey);
+	});
+
 	it('does not register .mdx in the standalone loader filter when only .md is configured', () => {
 		const { builder, getOnLoadFilter } = createBuilderHarness();
 		const plugin = createMdxLoaderPlugin({

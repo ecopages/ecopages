@@ -67,17 +67,18 @@ In development, adding, changing, or removing `eco.config.ts` or a supported pro
 </ApiField>
 
 <ApiField name="basePath" defaultValue="''" type="string">
-	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Ecopages prefixes the URLs it emits and serves the site under the prefix in dev, start and preview: the bare prefix redirects to it with a trailing slash, and a path outside it answers 404. Routes, `headers` sources and `sitemap.exclude` stay site paths, written without the prefix; see [Deployment](/docs/reference/deployment#under-a-sub-path). Links your app writes go through `withBasePath()`, and a link to a Page through `withBasePath(toPagePath(path))` (see `build.pageFormat`):
+	The path the site is served under, such as `/repo` for `https://user.github.io/repo/`. `''` and `'/'` mean the origin root; `repo`, `/repo` and `/repo/` all become `/repo`. Each segment may hold letters, digits, `.`, `_`, `~` and `-`, and the first may not be `assets` or `_hmr`, where the dev server answers its own endpoints. The build records it and no environment variable overrides it, so `ECOPAGES_BASE_URL` changes the origin only. Ecopages prefixes the URLs it emits and serves the site under the prefix in dev, start and preview: the bare prefix redirects to it with a trailing slash, and a path outside it answers 404. Routes, `headers` sources and `sitemap.exclude` stay site paths, written without the prefix; see [Deployment](/docs/reference/deployment#under-a-sub-path). So do root-relative links and images in MDX, which get the prefix at build unless they already carry it; a link there to a Page is also spelled in `build.pageFormat`. Links your app writes go through `withBasePath()`, and a link to a Page through `withBasePath(toPagePath(path))` (see `build.pageFormat`):
 
 	```ts
-	import { getBaseUrl, toAbsoluteUrl, withBasePath } from '@ecopages/core';
+	import { getBasePath, getBaseUrl, toAbsoluteUrl, withBasePath } from '@ecopages/core';
 
+	getBasePath(); // '/repo'
 	getBaseUrl(); // 'https://user.github.io'
 	withBasePath('/docs/intro'); // '/repo/docs/intro'
 	toAbsoluteUrl('/docs/intro'); // 'https://user.github.io/repo/docs/intro' with baseUrl 'https://user.github.io'
 	```
 
-	`withBasePath` keeps a query and hash, and returns the path unchanged when `basePath` is empty. It takes a path that starts with one `/` and throws a `TypeError` otherwise. Calling it on a URL it already returned adds the prefix twice. `getBaseUrl()` is the effective `baseUrl`, after `ECOPAGES_BASE_URL` and the origin `ecopages dev` binds, and `toAbsoluteUrl(path)` builds on it; pass a second argument to build on another origin. On the server, call the helpers while a Page renders or a handler runs, not at the top level of a module your app entry imports: such a module runs before `createApp()` reads the config, so `withBasePath()` would still see the origin root and `getBaseUrl()` throws. In the browser, `@ecopages/core/client` exports the same helpers and `isWithinBasePath(pathname)`; there `getBaseUrl()` is `location.origin`, the origin the page was loaded from.
+	`withBasePath` keeps a query and hash, and returns the path unchanged when `basePath` is empty. It takes a path that starts with one `/` and throws a `TypeError` otherwise. Calling it on a URL it already returned adds the prefix twice. `getBasePath()` is the normalized `basePath`, `''` at the origin root, the same on the server and in the browser. `getBaseUrl()` is the effective `baseUrl`, after `ECOPAGES_BASE_URL` and the origin `ecopages dev` binds, and `toAbsoluteUrl(path)` builds on it; pass a second argument to build on another origin. On the server, call the helpers while a Page renders or a handler runs, not at the top level of a module your app entry imports: such a module runs before `createApp()` reads the config, so `withBasePath()` would still see the origin root and `getBasePath()` and `getBaseUrl()` throw. In the browser, `@ecopages/core/client` exports the same helpers and `isWithinBasePath(pathname)`; there `getBaseUrl()` is `location.origin`, the origin the page was loaded from.
 </ApiField>
 
 <ApiField
@@ -155,8 +156,10 @@ Ecopages now discovers the document shell and error pages semantically:
 	gives it the URL `/about`. The source file name does not matter: `about.tsx` and `about/index.tsx` are the same Page.
 	The sitemap, canonical URLs, docs-kit links and the browser router use the same URL, and `ecopages dev`, `preview`
 	and `start` redirect the other spelling to it with a 308. Routes that end in an extension, such as `llms.txt`,
-	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`. Links your app writes go
-	through `toPagePath()`, which returns a Site Path you can pass to `withBasePath()`:
+	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`. A root-relative link in MDX
+	content with no file extension, such as `[Routing](/docs/core/routing)`, is spelled in the page format at build,
+	with its query and hash kept. Links your app writes go through `toPagePath()`, which returns a Site Path you can
+	pass to `withBasePath()`:
 
 	```ts
 	import { toPagePath, withBasePath } from '@ecopages/core';
@@ -272,7 +275,7 @@ export default defineConfig({
 
 This is the defence against DNS rebinding: an attacker's domain resolves to your server, so the browser sends the attacker's name as `Host` and `Origin`, and a check that compares the two would pass. Once a host is allowed, `request.url` is the address the visitor used, so the [default origin check](/docs/server/api-handlers#same-origin-requests) uses the address the visitor reached.
 
-- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`. `allowedHosts` adds to the `baseUrl` host and never replaces it.
+- The list is the host of `baseUrl` (`ECOPAGES_BASE_URL` when `baseUrl` is unset, or at a production start) plus `allowedHosts`. When neither sets it, `ecopages dev` lists the hostname it listens on (`--hostname` or `ECOPAGES_HOSTNAME`) instead. `allowedHosts` adds to the `baseUrl` host and never replaces it.
 - In development (`ecopages dev`), `localhost`, its subdomains and IP addresses are allowed on top of the list.
 - In production (`ecopages start`, `node dist/server/app.mjs`), only the list is allowed, so loopback and every other name are refused. Add `localhost` to `allowedHosts` when a health check calls the server by that name.
 - `ecopages preview` applies the same list and the development defaults, since a preview is a local look at an export whose `baseUrl` names the production site.

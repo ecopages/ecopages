@@ -10,7 +10,7 @@ import { resolveSitemapFile } from '../utils/sitemap-file.ts';
 import { areFileSegments } from '../router/server/segment-path-matcher.ts';
 import { renderSitemap } from './sitemap.ts';
 
-/** What names the `robots.txt` the build writes in an output collision. */
+/** What names the `robots.txt` the app config declares in an output collision. */
 const ROBOTS_TXT_SOURCE = 'the robotsTxt setting';
 const ROBOTS_TXT_FILE = 'robots.txt';
 
@@ -39,7 +39,7 @@ export type StaticPageArtifact = {
  */
 export class StaticOutputWriter {
 	private readonly appConfig: EcoPagesAppConfig;
-	/** The source that wrote each file of the current export: a route, or the `robots.txt` the app config declares. */
+	/** The route that wrote each file of the current export. */
 	private readonly writtenFiles = new Map<string, string>();
 
 	constructor(appConfig: EcoPagesAppConfig) {
@@ -62,20 +62,23 @@ export class StaticOutputWriter {
 	 * Writes the robots.txt file the app config declares, or the default one when it declares none.
 	 *
 	 * @remarks
-	 * A disallowed path that starts with `/` is a Site Path, so it gets the Base Path; any other value is written as
-	 * it is. Crawlers read only the robots.txt at the origin root, so one written under a Base Path takes effect only
-	 * when the host serves it there. A `public/robots.txt` replaces the default, which is then not written.
+	 * Call it after the Pages and explicit routes are written: the default `robots.txt` yields to any authored one (a
+	 * Page, an `app.static()` route or a `public/` file), so it is written last and only when none of them has the
+	 * file. A disallowed path that starts with `/` is a Site Path, so it gets the Base Path; any other value is
+	 * written as it is. Crawlers read only the robots.txt at the origin root, so one written under a Base Path takes
+	 * effect only when the host serves it there.
 	 *
-	 * @throws When the app config declares `robotsTxt` and `public/` has a `robots.txt`, so the site never ships two
-	 * authored ones.
+	 * @throws When the app config declares `robotsTxt` and a Page, an explicit route or `public/` also has a
+	 * `robots.txt`, so the site never ships two authored ones.
 	 */
 	writeRobotsTxt(): void {
 		const { robotsTxt, basePath } = this.appConfig;
-		const publicFile = this.publicFileOf(ROBOTS_TXT_FILE);
-		if (publicFile !== undefined) {
+		const output = path.join(this.exportDir, ROBOTS_TXT_FILE);
+		const owner = this.writtenFiles.get(output) ?? this.publicFileOf(ROBOTS_TXT_FILE);
+		if (owner !== undefined) {
 			if (robotsTxt === undefined) return;
 			throw new Error(
-				`${publicFile} and ${ROBOTS_TXT_SOURCE} both write ${ROBOTS_TXT_FILE}. Delete the public file, or remove robotsTxt from the config.`,
+				`${owner} and ${ROBOTS_TXT_SOURCE} both write ${ROBOTS_TXT_FILE}. Delete or rename it, or remove robotsTxt from the config.`,
 			);
 		}
 
@@ -90,10 +93,8 @@ export class StaticOutputWriter {
 			data += '\n';
 		}
 
-		const output = path.join(this.exportDir, ROBOTS_TXT_FILE);
 		fileSystem.ensureDir(this.exportDir);
 		fileSystem.write(output, data);
-		this.writtenFiles.set(output, ROBOTS_TXT_SOURCE);
 	}
 
 	/**
@@ -123,9 +124,8 @@ export class StaticOutputWriter {
 	 * Renders an artifact and writes it, unless its contents are `null`, then records its pathname as exported and
 	 * runs `onSuccessfulExport`.
 	 *
-	 * @throws When another artifact of the same export already wrote the file, or a `public/` file or the `robots.txt`
-	 * of the app config is there, so a route never silently replaces another route's output or a file the site
-	 * ships.
+	 * @throws When another artifact of the same export already wrote the file, or a `public/` file is there, so a
+	 * route never silently replaces another route's output or a file the site ships.
 	 */
 	async writeArtifact(artifact: StaticPageArtifact): Promise<void> {
 		const contents = await artifact.createContents();
@@ -204,9 +204,6 @@ export class StaticOutputWriter {
 				: this.getOutputPath(routePath);
 		const file = path.relative(this.exportDir, outputPath);
 		const owner = this.writtenFiles.get(outputPath);
-		if (owner === ROBOTS_TXT_SOURCE) {
-			throw new Error(`${owner} and ${source} both write ${file}. Rename the route.`);
-		}
 		if (owner !== undefined) {
 			throw new Error(`${owner} and ${source} both write ${file}. Rename one of the routes.`);
 		}

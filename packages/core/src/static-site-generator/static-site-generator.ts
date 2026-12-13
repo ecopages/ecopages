@@ -66,12 +66,11 @@ export class StaticSiteGenerator {
 	}
 
 	/**
-	 * Writes the robots.txt file declared by the app config.
+	 * Writes the robots.txt file declared by the app config, or the default one when it declares none.
 	 *
 	 * @remarks
-	 * A disallowed path that starts with `/` is a Site Path, so it gets the Base Path; any other value is written as
-	 * it is. Crawlers read only the robots.txt at the origin root, so one written under a Base Path takes effect only
-	 * when the host serves it there.
+	 * Run it after the Pages are written, so a default `robots.txt` yields to a Page or an explicit route that writes
+	 * the file ({@link StaticOutputWriter.writeRobotsTxt}).
 	 */
 	generateRobotsTxt(): void {
 		this.writer.writeRobotsTxt();
@@ -161,7 +160,6 @@ export class StaticSiteGenerator {
 
 		await input.staticExportsReady;
 
-		this.generateRobotsTxt();
 		const semanticErrorPathnames = new Set<string>(SEMANTIC_ERROR_PAGE_PATHNAMES);
 		const pageRoutes = input.routes.filter((route) => !semanticErrorPathnames.has(route.pathname));
 		await this.generateStaticPages({
@@ -196,6 +194,8 @@ export class StaticSiteGenerator {
 			writeArtifact: async (artifact) =>
 				await this.writer.writeArtifact({ ...artifact, outputFile: `${artifact.pathname}.html` }),
 		}).export(input.activeStaticPathnames);
+
+		this.generateRobotsTxt();
 	}
 
 	/**

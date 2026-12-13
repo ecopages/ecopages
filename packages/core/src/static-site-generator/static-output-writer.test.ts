@@ -82,15 +82,15 @@ describe('StaticOutputWriter output collisions', () => {
 		expect(fs.existsSync(path.join(exportDir(), '404.html'))).toBe(false);
 	});
 
-	it('fails naming both when a Page would replace robots.txt', async () => {
-		writer.writeRobotsTxt();
+	it('fails naming both when a Page and the robotsTxt setting both write robots.txt', async () => {
+		await writer.writeArtifact(
+			page({ pathname: '/robots.txt', claimsFileExtension: true, source: '/src/pages/robots.txt.tsx' }),
+		);
 
-		await expect(
-			writer.writeArtifact(
-				page({ pathname: '/robots.txt', claimsFileExtension: true, source: '/src/pages/robots.txt.tsx' }),
-			),
-		).rejects.toThrow('the robotsTxt setting and /src/pages/robots.txt.tsx both write robots.txt.');
-		expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toContain('disallow: /admin');
+		expect(() => writer.writeRobotsTxt()).toThrow(
+			'/src/pages/robots.txt.tsx and the robotsTxt setting both write robots.txt.',
+		);
+		expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('<html>Guide</html>');
 	});
 
 	it('fails naming both when the sitemap would replace a Page', async () => {
@@ -106,8 +106,8 @@ describe('StaticOutputWriter output collisions', () => {
 
 	it('writes a Page, robots.txt and the sitemap that share no file', async () => {
 		fs.writeFileSync(path.join(root, 'src', 'public', 'logo.svg'), '<svg/>');
-		writer.writeRobotsTxt();
 		await writer.writeArtifact(page());
+		writer.writeRobotsTxt();
 		writer.writeSitemap(['https://example.test/guide/'], { enabled: true });
 
 		expect(fs.existsSync(path.join(exportDir(), 'guide', 'index.html'))).toBe(true);
@@ -127,6 +127,54 @@ describe('StaticOutputWriter output collisions', () => {
 			createWriter(undefined).writeRobotsTxt();
 
 			expect(fs.existsSync(path.join(exportDir(), 'robots.txt'))).toBe(false);
+		});
+
+		it('keeps a robots.txt Page in place of the default one', async () => {
+			const defaultWriter = createWriter(undefined);
+			defaultWriter.beginExport();
+			await defaultWriter.writeArtifact(
+				page({
+					pathname: '/robots.txt',
+					claimsFileExtension: true,
+					source: '/src/pages/robots.txt.tsx',
+					createContents: async () => 'user-agent: Page',
+				}),
+			);
+
+			defaultWriter.writeRobotsTxt();
+
+			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: Page');
+		});
+
+		it("keeps an app.static('/robots.txt') route in place of the default one", async () => {
+			const defaultWriter = createWriter(undefined);
+			defaultWriter.beginExport();
+			await defaultWriter.writeArtifact(
+				page({
+					pathname: '/robots.txt',
+					claimsFileExtension: true,
+					source: "app.static('/robots.txt')",
+					createContents: async () => 'user-agent: route',
+				}),
+			);
+
+			defaultWriter.writeRobotsTxt();
+
+			expect(fs.readFileSync(path.join(exportDir(), 'robots.txt'), 'utf8')).toBe('user-agent: route');
+		});
+
+		it('fails naming both when the config sets robotsTxt and an explicit route writes robots.txt', async () => {
+			await writer.writeArtifact(
+				page({
+					pathname: '/robots.txt',
+					claimsFileExtension: true,
+					source: "app.static('/robots.txt')",
+				}),
+			);
+
+			expect(() => writer.writeRobotsTxt()).toThrow(
+				"app.static('/robots.txt') and the robotsTxt setting both write robots.txt.",
+			);
 		});
 
 		it('fails naming both when the config sets robotsTxt and public/ has a robots.txt', () => {

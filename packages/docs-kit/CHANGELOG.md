@@ -1,5 +1,18 @@
 # @ecopages/docs-kit
 
+## 0.12.3
+
+### Patch Changes
+
+- [#1466](https://github.com/ecopages/ecopages/pull/1466) [`a948499`](https://github.com/ecopages/ecopages/commit/a948499478b8392a14891557b3ecf41910b2a3fe) Thanks [@andeeplus](https://github.com/andeeplus)! - The search palette's overlay covers the whole viewport again. The site header's `backdrop-filter` made it the containing block of the palette's `position: fixed` dialog, which clipped the overlay to the header's height; the blur and translucent background now live on a `::before` pseudo-element of `.docs-site-header`.
+- Updated dependencies []:
+    - @ecopages/browser-router@0.12.3
+    - @ecopages/core@0.12.3
+    - @ecopages/file-system@0.12.3
+    - @ecopages/ecopages-jsx@0.12.3
+    - @ecopages/mdx@0.12.3
+    - @ecopages/content-processor@0.12.3
+
 ## 0.12.2
 
 ### Patch Changes

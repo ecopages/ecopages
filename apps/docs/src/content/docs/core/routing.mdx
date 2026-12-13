@@ -175,7 +175,10 @@ A Page that throws `HttpError.BadRequest()`, `HttpError.Unauthorized()`, `HttpEr
 
 1. **`src/pages/<status>.*`** (`404.*`, `500.*`, ...) — highest priority when the file exists.
 2. **`app.notFound()` / `app.serverError()`** — imported views for explicit-route apps without a `pages/` error file.
-3. **Built-in HTML defaults** — basic pages shipped by the framework when neither of the above is configured. They include inline CSS and `eco-error-page*` class hooks; they do not load your app stylesheets.
+3. **`public/<status>.html`** (`public/404.html`, `public/500.html`, ...) — a plain file you ship stands in for the built-in default. Development, `ecopages preview` and `ecopages start` answer with it and the build keeps it as `dist/client/<status>.html`. The file is sent as it is: it gets no layout and no error props.
+4. **Built-in HTML defaults** — basic pages shipped by the framework when none of the above exists. They include inline CSS and `eco-error-page*` class hooks; they do not load your app stylesheets.
+
+A `public/<status>.html` replaces only the built-in default. When you also have a custom page for that status (`src/pages/<status>.*` or an `app.notFound()`-style view), the build fails naming both: delete the public file or the custom page.
 
 Custom error pages (filesystem or `app.notFound()` / `app.serverError()`) use your layout and assets. Typical class names are `error404`, `error500`, and `error500__stack` with optional `dependencies.stylesheets`.
 

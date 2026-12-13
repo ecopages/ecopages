@@ -389,7 +389,7 @@ export function resolveServeConfig(
 		basePath: normalizeBasePath(userConfig.basePath ?? ''),
 		rootDir,
 		...directories,
-		robotsTxt: userConfig.robotsTxt ?? { preferences: { '*': [] } },
+		robotsTxt: userConfig.robotsTxt,
 		sitemap,
 		sitemapPath: resolveSitemapPath(sitemap),
 		defaultMetadata: {
@@ -481,7 +481,14 @@ export function finalizeServeConfig(
 	options: { serverGraph: ServerGraph; globalScriptResolution?: GlobalScriptResolution },
 ): EcoPagesAppConfig {
 	const { serverGraph } = options;
-	const { rootFromGraph, integrations: descriptors, stylesheets, sitemapPath, ...fields } = serveConfig.data;
+	const {
+		rootFromGraph,
+		integrations: descriptors,
+		stylesheets,
+		sitemapPath,
+		publicErrorPages,
+		...fields
+	} = serveConfig.data;
 	const config = resolveServeConfig(
 		{
 			...fields,
@@ -494,6 +501,7 @@ export function finalizeServeConfig(
 	);
 	config.recordedStylesheetKinds = stylesheets;
 	config.sitemapPath = sitemapPath;
+	config.recordedPublicErrorPages = publicErrorPages;
 	config.recordedBaseUrl = fields.baseUrl;
 	setProcessBasePath(config.basePath);
 	setProcessBaseUrl(config.baseUrl);

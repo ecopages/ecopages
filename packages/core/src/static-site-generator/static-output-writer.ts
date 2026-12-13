@@ -10,8 +10,12 @@ import { resolveSitemapFile } from '../utils/sitemap-file.ts';
 import { areFileSegments } from '../router/server/segment-path-matcher.ts';
 import { renderSitemap } from './sitemap.ts';
 
-/** What names the `robots.txt` the app config declares in an output collision. */
+/** What names the `robots.txt` the build writes in an output collision. */
 const ROBOTS_TXT_SOURCE = 'the robotsTxt setting';
+const ROBOTS_TXT_FILE = 'robots.txt';
+
+/** The preferences of the `robots.txt` an app that sets no `robotsTxt` gets: every crawler may fetch every path. */
+const DEFAULT_ROBOTS_PREFERENCES: Record<string, string[]> = { '*': [] };
 
 /** One file a static export writes: a Page's HTML, or a semantic error page's. */
 export type StaticPageArtifact = {
@@ -22,10 +26,6 @@ export type StaticPageArtifact = {
 	/**
 	 * What names the artifact in an output collision, such as its route file or `app.static()` path. Defaults to
 	 * `pathname`.
-	 *
-	 * @remarks
-	 * A Page or an explicit route always names its source, and its file may not replace a `public/` file. A built-in
-	 * error page names none, so it keeps the file of a `public/404.html` it stands in for.
 	 */
 	source?: string;
 	createContents: () => Promise<string | Buffer | null>;
@@ -59,17 +59,28 @@ export class StaticOutputWriter {
 	}
 
 	/**
-	 * Writes the robots.txt file declared by the app config.
+	 * Writes the robots.txt file the app config declares, or the default one when it declares none.
 	 *
 	 * @remarks
 	 * A disallowed path that starts with `/` is a Site Path, so it gets the Base Path; any other value is written as
 	 * it is. Crawlers read only the robots.txt at the origin root, so one written under a Base Path takes effect only
-	 * when the host serves it there.
+	 * when the host serves it there. A `public/robots.txt` replaces the default, which is then not written.
+	 *
+	 * @throws When the app config declares `robotsTxt` and `public/` has a `robots.txt`, so the site never ships two
+	 * authored ones.
 	 */
 	writeRobotsTxt(): void {
+		const { robotsTxt, basePath } = this.appConfig;
+		const publicFile = this.publicFileOf(ROBOTS_TXT_FILE);
+		if (publicFile !== undefined) {
+			if (robotsTxt === undefined) return;
+			throw new Error(
+				`${publicFile} and ${ROBOTS_TXT_SOURCE} both write ${ROBOTS_TXT_FILE}. Delete the public file, or remove robotsTxt from the config.`,
+			);
+		}
+
 		let data = '';
-		const preferences = this.appConfig.robotsTxt.preferences;
-		const { basePath } = this.appConfig;
+		const preferences = robotsTxt?.preferences ?? DEFAULT_ROBOTS_PREFERENCES;
 
 		for (const userAgent in preferences) {
 			data += `user-agent: ${userAgent}\n`;
@@ -79,7 +90,7 @@ export class StaticOutputWriter {
 			data += '\n';
 		}
 
-		const output = path.join(this.exportDir, 'robots.txt');
+		const output = path.join(this.exportDir, ROBOTS_TXT_FILE);
 		fileSystem.ensureDir(this.exportDir);
 		fileSystem.write(output, data);
 		this.writtenFiles.set(output, ROBOTS_TXT_SOURCE);
@@ -88,8 +99,8 @@ export class StaticOutputWriter {
 	/**
 	 * Writes the sitemap file, named by `sitemap.fileName`.
 	 *
-	 * @throws When a Page or an explicit route of this export already wrote that file, so the sitemap never replaces
-	 * one of them silently.
+	 * @throws When a Page or an explicit route of this export already wrote that file, or `public/` has it, so the
+	 * sitemap never replaces one of them silently.
 	 */
 	writeSitemap(locations: readonly string[], sitemap: SitemapConfig): void {
 		const file = resolveSitemapFile(sitemap);
@@ -97,6 +108,12 @@ export class StaticOutputWriter {
 		const owner = this.writtenFiles.get(output);
 		if (owner !== undefined) {
 			throw new Error(`${owner} and the sitemap both write ${file}. Rename the route, or set sitemap.fileName.`);
+		}
+		const publicFile = this.publicFileOf(file);
+		if (publicFile !== undefined) {
+			throw new Error(
+				`${publicFile} and the sitemap both write ${file}. Delete the public file, or set sitemap.fileName.`,
+			);
 		}
 		fileSystem.ensureDir(this.exportDir);
 		fileSystem.write(output, renderSitemap(locations));
@@ -122,7 +139,6 @@ export class StaticOutputWriter {
 			artifact.claimsFileExtension,
 			artifact.outputFile,
 			artifact.source ?? artifact.pathname,
-			artifact.source !== undefined,
 		);
 		artifact.activeStaticPathnames?.add(artifact.pathname.replace(/(?<=.)\/+$/u, ''));
 		await artifact.onSuccessfulExport?.();
@@ -180,7 +196,6 @@ export class StaticOutputWriter {
 		claimsFileExtension = false,
 		outputFile?: string,
 		source = routePath,
-		replacesNoPublicFile = false,
 	): string {
 		const outputPath = outputFile
 			? path.join(this.exportDir, outputFile)
@@ -195,7 +210,7 @@ export class StaticOutputWriter {
 		if (owner !== undefined) {
 			throw new Error(`${owner} and ${source} both write ${file}. Rename one of the routes.`);
 		}
-		const publicFile = replacesNoPublicFile ? this.publicFileOf(file) : undefined;
+		const publicFile = this.publicFileOf(file);
 		if (publicFile !== undefined) {
 			throw new Error(
 				`${publicFile} and ${source} both write ${file}. Delete the public file, or rename the route.`,

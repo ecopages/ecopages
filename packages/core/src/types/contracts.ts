@@ -1031,7 +1031,7 @@ export type EcoPagesAppConfig = {
 	distDir: string;
 	workDir: string;
 	templatesExt: string[];
-	robotsTxt: { preferences: Record<string, string[]> };
+	robotsTxt?: { preferences: Record<string, string[]> };
 	sitemap: SitemapConfig;
 	/**
 	 * The Site Path of the sitemap the build writes, such as `/sitemap.xml`, or `null` when it writes none.

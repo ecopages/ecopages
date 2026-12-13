@@ -1,3 +1,5 @@
+import { fileSystem } from '@ecopages/file-system';
+import { path } from '@ecopages/file-system/path';
 import { appLogger } from '../../global/app-logger.ts';
 import { ensureIntegrationRuntimeReady } from '../../build/app-build-manifest-runtime.ts';
 import { hasServerTemplate } from '../../build/server/server-modules-manifest.ts';
@@ -8,6 +10,7 @@ import { prepareExplicitStaticRender } from '../explicit-view-render-preparation
 import { isDynamicPage } from '../../eco/page-data-hooks.ts';
 import type { StaticGenerationRendererResolver } from '../route-renderer.ts';
 import { ERROR_PAGE_STATUS_BY_KIND, kindForStatus, type ErrorPageKind } from '../../errors/http-error-page-contract.ts';
+import { existingFile, sourcePublicErrorFile } from '../../build/public-error-pages.ts';
 import { stampBrowserBuildMeta } from '../../html/browser-build-meta.ts';
 import {
 	buildDefaultErrorHtml,
@@ -80,10 +83,11 @@ function hasDeclared(page: unknown, option: 'props' | 'middleware'): boolean {
  * @remarks
  * Filesystem semantic pages win over explicitly registered views. A recorded
  * production server-modules entry counts as a filesystem source when the
- * original file is gone. A missing custom source is the only case that uses a
- * framework default; rendering failures are intentionally propagated so
- * callers can apply their own retry or fallback policy without hiding the
- * original failure.
+ * original file is gone. Without a custom source, a `<status>.html` file of
+ * `public/` stands in for the framework default ({@link publicFile}), and only
+ * when there is none does the built-in document render. Rendering failures are
+ * intentionally propagated so callers can apply their own retry or fallback
+ * policy without hiding the original failure.
  */
 export class ErrorPageRenderer {
 	private readonly appConfig: EcoPagesAppConfig;
@@ -117,7 +121,42 @@ export class ErrorPageRenderer {
 			return await this.renderRegisteredPage(source.loader, status, props);
 		}
 
+		const publicFile = kind ? this.publicFile(kind) : undefined;
+		if (publicFile !== undefined) {
+			return { body: fileSystem.readFileSync(publicFile) };
+		}
+
 		return this.renderBuiltIn(input);
+	}
+
+	/**
+	 * What names the custom error page of a kind, as a file path or `app.<helper>()` registration, or `undefined` when
+	 * the app has none and the kind uses a framework default.
+	 */
+	customSourceName(kind: ErrorPageKind): string | undefined {
+		const source = this.resolveCustomSource(kind);
+		if (source?.kind === 'filesystem') return source.templatePath;
+		if (source?.kind === 'loader') return source.loader.filePath ?? `the ${kind} error page of the app`;
+		return undefined;
+	}
+
+	/**
+	 * The `<status>.html` file of `public/` that stands in for the framework default of a kind, or `undefined` when
+	 * there is none.
+	 *
+	 * @remarks
+	 * A file the site ships replaces a default but never a custom page: the build fails when both exist. A production
+	 * start reads nothing outside `dist/`, so it serves the copy of the file the build kept in `dist/client/`, for the
+	 * statuses the build recorded (`listPublicErrorPageStatuses()`); `dist/client/<status>.html` alone cannot tell
+	 * a public file from the default the build exported.
+	 */
+	publicFile(kind: ErrorPageKind): string | undefined {
+		const status = ERROR_PAGE_STATUS_BY_KIND[kind];
+		const recorded = this.appConfig.recordedPublicErrorPages;
+		if (recorded === undefined) return sourcePublicErrorFile(this.appConfig, status);
+		const distDir = this.appConfig.absolutePaths?.distDir;
+		if (!recorded.includes(status) || !distDir) return undefined;
+		return existingFile(path.join(distDir, `${status}.html`));
 	}
 
 	/**

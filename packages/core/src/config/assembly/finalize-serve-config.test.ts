@@ -33,6 +33,7 @@ const serveConfigOf = (fields: Partial<ServeConfigData> = {}): ServeConfig => ({
 		integrations: [serve],
 		stylesheets: describeStylesheetKinds(),
 		sitemapPath: null,
+		publicErrorPages: [],
 		...fields,
 	},
 	integrations: [serveIntegration],
@@ -118,6 +119,12 @@ describe('finalizeServeConfig', () => {
 
 		expect(started.sitemap.enabled).toBe(false);
 		expect(started.sitemapPath).toBe('/sitemap-index.xml');
+	});
+
+	test('restores the error statuses whose public file the build kept, since a start has no public folder', () => {
+		const started = finalizeServeConfig(serveConfigOf({ publicErrorPages: [404, 500] }), { serverGraph });
+
+		expect(started.recordedPublicErrorPages).toEqual([404, 500]);
 	});
 });
 

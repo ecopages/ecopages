@@ -47,6 +47,7 @@ describe('HtmlPageRenderer at a sealed start', () => {
 					integrations: [],
 					stylesheets: describeStylesheetKinds(),
 					sitemapPath: null,
+					publicErrorPages: [],
 				},
 				integrations: [],
 			},

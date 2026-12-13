@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { SERVE_CONFIG_FIELDS, type ServeConfigData } from '../deployment/serve-config.ts';
 import { realpathOfDirectory } from './preserve-import-meta-transform.ts';
+import { listPublicErrorPageStatuses } from './public-error-pages.ts';
 import { describeStylesheetKinds } from '../plugins/stylesheet-kinds.ts';
 
 /**
@@ -70,6 +71,7 @@ export function createServeConfigData(appConfig: EcoPagesAppConfig, graphDir: st
 		integrations,
 		stylesheets: describeStylesheetKinds(appConfig.processors.values()),
 		sitemapPath: appConfig.sitemapPath,
+		publicErrorPages: listPublicErrorPageStatuses(appConfig),
 	};
 	for (const field of SERVE_CONFIG_FIELDS) {
 		const value = appConfig[field];

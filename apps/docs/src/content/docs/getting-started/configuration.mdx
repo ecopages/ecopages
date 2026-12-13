@@ -161,7 +161,8 @@ Ecopages now discovers the document shell and error pages semantically:
 	type="{ preferences: RobotsPreference }"
 	defaultValue={`{ preferences: { "*": [] } }`}
 >
-	Configuration for the robots.txt file.
+	Configuration for the robots.txt file. Without it the build writes the default shown, unless <code>public/robots.txt</code>{' '}
+	exists, which replaces it. Setting it and shipping <code>public/robots.txt</code> fails the build.
 </ApiField>
 
 <ApiField

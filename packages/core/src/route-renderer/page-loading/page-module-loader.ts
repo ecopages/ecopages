@@ -159,11 +159,8 @@ export class PageModuleLoaderService {
 				props: context.props,
 				appConfig: this.appConfig,
 			});
-			const robots =
-				metadata.robots && dynamicMetadata.robots
-					? { ...metadata.robots, ...dynamicMetadata.robots }
-					: undefined;
-			metadata = { ...metadata, ...dynamicMetadata, ...(robots ? { robots } : {}) };
+			const robots = dynamicMetadata.robots ? { ...metadata.robots, ...dynamicMetadata.robots } : metadata.robots;
+			metadata = { ...metadata, ...dynamicMetadata, robots };
 		}
 		return metadata;
 	}

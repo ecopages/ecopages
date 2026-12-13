@@ -156,7 +156,8 @@ Ecopages now discovers the document shell and error pages semantically:
 	gives it the URL `/about`. The source file name does not matter: `about.tsx` and `about/index.tsx` are the same Page.
 	The sitemap, docs-kit links and the browser router use the same URL, and `ecopages dev`, `preview`
 	and `start` redirect the other spelling to it with a 308. Routes that end in an extension, such as `llms.txt`,
-	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`. A root-relative link in MDX
+	`feed.xml` or a Markdown twin, keep their names, and so do `404.html` and `500.html`, whose URLs are `/404` and
+	`/500` in both formats. A root-relative link in MDX
 	content with no file extension, such as `[Routing](/docs/core/routing)`, is spelled in the page format at build,
 	with its query and hash kept; a dotted last segment, such as `/v1.2`, reads as a file there, so write that link in
 	the page format yourself. Links your app writes, a canonical URL in your HTML template included, go through

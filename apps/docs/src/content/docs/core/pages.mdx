@@ -252,7 +252,7 @@ Core also reads these Page head tags into the page metadata, merged over `defaul
 | `<meta name="keywords">`     | `keywords`, split on commas                            |
 | `<meta property="og:image">` | `image`                                                |
 | `<link rel="canonical">`     | `url`                                                  |
-| `<meta name="robots">`       | `robots`, merged per directive over `defaultMetadata.robots`; `noindex` removes the route from the Sitemap |
+| `<meta name="robots">`       | `robots`, the directives the tag names merged over `defaultMetadata.robots`; `noindex` removes the route from the Sitemap |
 
 Core also derives social tags from a Page's own head: when a Page sets a `<title>` or description, it gets matching `og:title`, `og:description`, `twitter:title`, and `twitter:description` tags, which replace the shell's tag with the same value, whichever attribute it uses, or are added before `</head>`. A tag the Page writes itself wins, whichever attribute it uses. Other social tags, such as `og:image`, `og:type`, or `twitter:card`, are written by hand, usually as site defaults in `html.html`. Core also adds a robots `<meta>` from `metadata.robots` (see [Plain HTML template](/docs/core/includes#plain-html-template)).
 

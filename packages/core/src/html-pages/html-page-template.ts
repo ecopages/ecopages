@@ -407,6 +407,10 @@ export function getHeadTagKey(element: HtmlElementNode): string | undefined {
 	}
 }
 
+/**
+ * The directives a robots tag names, and only those, so `nofollow` alone keeps a default `index: false` when the
+ * metadata is merged over `defaultMetadata.robots`.
+ */
 function parseRobots(content: string): PageRobotsMetadata {
 	const directives = new Set(
 		content
@@ -414,10 +418,16 @@ function parseRobots(content: string): PageRobotsMetadata {
 			.split(',')
 			.map((directive) => directive.trim()),
 	);
-	const none = directives.has('none');
+	const named = (on: string, off: string): boolean | undefined => {
+		if (directives.has('none') || directives.has(off)) return false;
+		if (directives.has('all') || directives.has(on)) return true;
+		return undefined;
+	};
+	const index = named('index', 'noindex');
+	const follow = named('follow', 'nofollow');
 	return {
-		index: !(none || directives.has('noindex')),
-		follow: !(none || directives.has('nofollow')),
+		...(index === undefined ? {} : { index }),
+		...(follow === undefined ? {} : { follow }),
 		...(directives.has('nocache') ? { nocache: true } : {}),
 	};
 }

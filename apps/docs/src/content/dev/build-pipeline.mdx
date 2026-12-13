@@ -327,7 +327,7 @@ A Page's output file depends only on its route and `build.pageFormat` (`utils/pa
 | `/` | `index.html` | `index.html` |
 | An extensionless Page or explicit static route, such as `/blog` | `blog/index.html` | `blog.html` |
 | A Page or explicit static route whose final Param claims an extension (`[name].xml.tsx`, `/feeds/:name.xml`) | `<name>.xml` | `<name>.xml` |
-| Semantic error pages, and an explicit static route at `/404` or `/500` | `404.html`, `500.html` | `404.html`, `500.html` |
+| Semantic error pages, from `pages/404.*` or an explicit route at `/404`: `formatPagePath()` keeps their path flat | `404.html`, `500.html` | `404.html`, `500.html` |
 
 `getOutputPath()` derives the file from the Page path `formatPagePath()` spells: a trailing slash gives `<route>/index.html`, none gives `<route>.html`. The sitemap lists each Page at that same path, so a static host serves every sitemap URL without a redirect. Static serving (`dist-file-handler.ts`, which `ecopages preview` uses) and `ecopages start` look up `/blog` as `blog.html`, then `blog/index.html`, and redirect with a 308 to the spelling of the file they found: `/blog` to `/blog/` for a directory index, `/blog/` to `/blog` for a flat file, as a static host does; repeated slashes are collapsed first, so `//blog` leads to `/blog/`, never to the host `blog`. Static serving decodes a request path one segment at a time, and a segment that decodes to `/` or `\` matches no file, so `/docs/guide%2Finstall.md` never reads `docs/guide/install.md`.
 

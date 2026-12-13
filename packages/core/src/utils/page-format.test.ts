@@ -17,6 +17,9 @@ describe('formatPagePath', () => {
 		['/docs/intro?tab=1#usage', '/docs/intro/?tab=1#usage', '/docs/intro?tab=1#usage'],
 		['/docs/intro/#usage', '/docs/intro/#usage', '/docs/intro#usage'],
 		['/?q=1', '/?q=1', '/?q=1'],
+		['/404/', '/404', '/404'],
+		['/500?x=1', '/500?x=1', '/500?x=1'],
+		['/docs/404', '/docs/404/', '/docs/404'],
 	])('spells %s as %s under directory and %s under file', (path, directory, file) => {
 		expect(formatPagePath('directory', path)).toBe(directory);
 		expect(formatPagePath('file', path)).toBe(file);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+### Patch Changes
+
+- Updated dependencies [[`4924107`](https://github.com/ecopages/ecopages/commit/4924107282d34ddb3c292762bc6834470898eb35), [`8583087`](https://github.com/ecopages/ecopages/commit/85830879363ecf0bcf313be75ee484de1dddc231), [`27a441b`](https://github.com/ecopages/ecopages/commit/27a441bb459062d76509674c24c39b24717f0884)]:
+    - @ecopages/core@0.13.0
+    - @ecopages/file-system@0.13.0
+
 ## 0.12.3
 
 ### Patch Changes

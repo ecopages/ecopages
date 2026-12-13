@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.1
+
+### Patch Changes
+
+- [#1479](https://github.com/ecopages/ecopages/pull/1479) [`5bc254d`](https://github.com/ecopages/ecopages/commit/5bc254dee88201dbe4901d60e0865b583e6947b0) Thanks [@andeeplus](https://github.com/andeeplus)! - `imageProcessorPlugin({ options })` accepts a partial config, as it already behaved: a field left out keeps its default, so a site that sets `sourceDir`, `quality` or `sizes` and no `publicPath` still serves its images under the app's `basePath`. The official templates no longer set `outputDir` and `publicPath`, which fixed the images' URL at `/images`.
+- Updated dependencies [[`5ab7364`](https://github.com/ecopages/ecopages/commit/5ab7364a50191b42ca372ced7c9a1eb278d46d33), [`c9235a8`](https://github.com/ecopages/ecopages/commit/c9235a84c10b2cfbac0d808f14bdcc9ed6fd5cba), [`34d5468`](https://github.com/ecopages/ecopages/commit/34d54689b5e2e62c566a42b67d0652403c42fc71), [`1bb5481`](https://github.com/ecopages/ecopages/commit/1bb548155c3accf68de9591f76f958f96b7bdfd9), [`1422b5d`](https://github.com/ecopages/ecopages/commit/1422b5d966b649267d91330971eeac7588119768)]:
+    - @ecopages/core@0.13.1
+    - @ecopages/file-system@0.13.1
+
 ## 0.13.0
 
 ### Patch Changes

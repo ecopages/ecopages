@@ -43,6 +43,8 @@ afterEach(() => vi.unstubAllEnvs());
 
 const appConfig = {
 	absolutePaths: { srcDir },
+	basePath: '',
+	build: { pageFormat: 'directory' },
 	processors: new Map([[CONTENT_PROCESSOR_NAME, contentProcessor]]),
 } as unknown as EcoPagesAppConfig;
 
@@ -204,34 +206,42 @@ describe('markdownTwinFile', () => {
 
 		expect(await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig })).toContain('## Rewritten');
 	});
-	it('puts root-relative links under the app basePath, as the page renders them', async () => {
-		const linkingConfig = {
-			...appConfig,
-			basePath: '/handbook',
-			processors: new Map([
-				[
-					CONTENT_PROCESSOR_NAME,
-					{
-						...contentProcessor,
-						readEntrySource: async () => ({
-							filePath: '/content/guides/intro.mdx',
-							source: 'See [llms.txt](/llms.txt), [served](/handbook/x), [site](https://example.com/) and [top](#top).\n',
-						}),
-					},
-				],
-			]),
-		} as unknown as EcoPagesAppConfig;
+	it.each([
+		['directory', '/handbook/docs/start/', '/handbook/x/'],
+		['file', '/handbook/docs/start', '/handbook/x'],
+	] as const)(
+		'links as the page renders them: under the app basePath, Page links in the %s format',
+		async (pageFormat, start, served) => {
+			const linkingConfig = {
+				...appConfig,
+				basePath: '/handbook',
+				build: { pageFormat },
+				processors: new Map([
+					[
+						CONTENT_PROCESSOR_NAME,
+						{
+							...contentProcessor,
+							readEntrySource: async () => ({
+								filePath: '/content/guides/intro.mdx',
+								source: 'See [llms.txt](/llms.txt), [start](/docs/start), [served](/handbook/x), [site](https://example.com/) and [top](#top).\n',
+							}),
+						},
+					],
+				]),
+			} as unknown as EcoPagesAppConfig;
 
-		const markdown = await markdownTwinFile(defineDocs(base), entries).content({
-			params: { slug: ['guides', 'intro'] },
-			appConfig: linkingConfig,
-		});
+			const markdown = await markdownTwinFile(defineDocs(base), entries).content({
+				params: { slug: ['guides', 'intro'] },
+				appConfig: linkingConfig,
+			});
 
-		expect(markdown).toContain('[llms.txt](/handbook/llms.txt)');
-		expect(markdown).toContain('[served](/handbook/x)');
-		expect(markdown).toContain('[site](https://example.com/)');
-		expect(markdown).toContain('[top](#top)');
-	});
+			expect(markdown).toContain('[llms.txt](/handbook/llms.txt)');
+			expect(markdown).toContain(`[start](${start})`);
+			expect(markdown).toContain(`[served](${served})`);
+			expect(markdown).toContain('[site](https://example.com/)');
+			expect(markdown).toContain('[top](#top)');
+		},
+	);
 });
 
 describe('searchIndexFile', () => {

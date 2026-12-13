@@ -1500,6 +1500,73 @@ describe('StaticSiteGenerator', () => {
 			},
 		);
 
+		test('fails the build naming both routes when an explicit file route would overwrite a Page', async () => {
+			const errorSpy = vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const ssg = new StaticSiteGenerator({
+				appConfig: createMockConfig({ baseUrl: 'http://localhost:3000' } as any),
+			});
+
+			await expect(
+				ssg.run({
+					router: {
+						listStaticGenerationRoutes: vi.fn(async () => [
+							{
+								requestUrl: 'http://localhost:3000/guide',
+								pathname: '/guide',
+								templateRoute: {
+									filePath: '/src/pages/guide.tsx',
+									pathname: '/guide',
+									kind: 'exact' as const,
+									role: 'page' as const,
+									paramNames: [],
+								},
+								params: {},
+							},
+						]),
+					} satisfies StaticGenerationRunnerInput['router'],
+					baseUrl: 'http://localhost:3000',
+					routeRendererFactory: {
+						getPageRenderer: vi.fn(() => ({
+							loadPageModule: vi.fn(async () => ({
+								default: Object.assign(() => null, { cache: 'static' }),
+							})),
+							execute: vi.fn(async () => ({ body: '<html>Guide</html>' })),
+						})),
+						getExplicitViewRenderer: vi.fn(() => ({
+							renderExplicitView: vi.fn(),
+							executeExplicitView: vi.fn(async () => ({ body: '<html>Other</html>' })),
+						})),
+					} satisfies StaticGenerationRendererFactory,
+					staticRoutes: [
+						{
+							path: '/guide/index.html',
+							loader: async () => ({
+								default: Object.assign(() => null, {
+									config: { identity: testInjectedMeta },
+									props: async () => ({}),
+								}),
+							}),
+						},
+					],
+				}),
+			).rejects.toMatchObject({
+				errors: [
+					expect.objectContaining({
+						cause: expect.objectContaining({
+							message:
+								"/src/pages/guide.tsx and app.static('/guide/index.html') both write guide/index.html. Rename one of the routes.",
+						}),
+					}),
+				],
+			});
+			expect(errorSpy).toHaveBeenCalled();
+			expect(
+				(writeMock.mock.calls as [string, string][]).filter(
+					([file]) => file === '/test/project/dist/client/guide/index.html',
+				),
+			).toEqual([['/test/project/dist/client/guide/index.html', '<html>Guide</html>']]);
+		});
+
 		test.each(['/404', '/404/'])(
 			'writes an explicit route at %s as the flat error file, in the directory format',
 			async (routePath) => {

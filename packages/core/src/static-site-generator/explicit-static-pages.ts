@@ -118,6 +118,7 @@ async function generateExplicitStaticRoute(
 			let renderedMetadata: PageMetadataProps | undefined;
 			await writer.writeArtifact({
 				pathname,
+				source: `app.static('${routePath}')`,
 				claimsFileExtension,
 				activeStaticPathnames,
 				onSuccessfulExport: () =>

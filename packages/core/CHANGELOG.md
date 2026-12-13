@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.0
+
+### Minor Changes
+
+- [#1468](https://github.com/ecopages/ecopages/pull/1468) [`4924107`](https://github.com/ecopages/ecopages/commit/4924107282d34ddb3c292762bc6834470898eb35) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `getBasePath()` to `@ecopages/core` and `@ecopages/core/client`, next to `getBaseUrl()`: the app's normalized `basePath`, `''` at the origin root and `/repo` for `basePath: 'repo/'`. It gives the same value on the server and in the browser, and throws when called before `createApp()` finalized the config, as `getBaseUrl()` does.
+
+- [#1460](https://github.com/ecopages/ecopages/pull/1460) [`8583087`](https://github.com/ecopages/ecopages/commit/85830879363ecf0bcf313be75ee484de1dddc231) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `build.pageFormat: 'directory' | 'file'`, which sets both the output file and the URL of every Page whose route has no file extension. The default, `'directory'`, writes `<route>/index.html` and addresses the Page as `/<route>/`; `'file'` writes `<route>.html` and addresses it as `/<route>`. The source file name no longer matters, so `about.tsx` and `about/index.tsx` both write `about/index.html`.
+
+    This changes the URLs of existing sites: `/about` is now `/about/`, and a Page from a file such as `about.tsx` is written as `about/index.html` instead of `about.html`. The sitemap lists the new URL, and `ecopages dev`, `preview` and `start` redirect the other spelling to it with a 308 that keeps the query, also under a `basePath`. Routes that end in an extension (`llms.txt`, `feed.xml`, `*.md`, Generated Files) keep their names, and so do `404.html` and `500.html`. To keep the URLs without a trailing slash and the `<route>.html` files, set `build: { pageFormat: 'file' }` in `eco.config.ts`.
+
+    `toPagePath(path)`, exported from `@ecopages/core` and `@ecopages/core/client` next to `withBasePath()`, spells a Page path in the app's format; link to a Page with `withBasePath(toPagePath('/about'))`, and build a canonical URL your HTML template writes with `toAbsoluteUrl(toPagePath(path))`. The public `EcoPagesAppConfig` carries `build.pageFormat`, and `@ecopages/core/integration` exports `formatPagePath()` for Integrations that spell a Page path from the config. The page cache keys a Page without its trailing slash, so `invalidateByPaths()` finds it from either spelling.
+
+### Patch Changes
+
+- [#1473](https://github.com/ecopages/ecopages/pull/1473) [`27a441b`](https://github.com/ecopages/ecopages/commit/27a441bb459062d76509674c24c39b24717f0884) Thanks [@andeeplus](https://github.com/andeeplus)! - Merge a Page's `metadata.robots` over `defaultMetadata.robots` one directive at a time. A Page that sets `robots: { follow: false }` under a default `robots: { index: false }`, such as a docs snapshot's, now renders `noindex, nofollow` instead of dropping `noindex`, and so does an HTML Page whose `<meta name="robots">` says only `nofollow`: the tag sets the directives it names. A Page that returns `robots: undefined` keeps the default.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.13.0
+    - @ecopages/file-system@0.13.0
+
 ## 0.12.3
 
 ### Patch Changes

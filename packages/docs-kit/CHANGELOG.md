@@ -1,5 +1,25 @@
 # @ecopages/docs-kit
 
+## 0.13.0
+
+### Minor Changes
+
+- [#1460](https://github.com/ecopages/ecopages/pull/1460) [`8583087`](https://github.com/ecopages/ecopages/commit/85830879363ecf0bcf313be75ee484de1dddc231) Thanks [@andeeplus](https://github.com/andeeplus)! - Spell every docs page URL in the app's `build.pageFormat`. `docs.urls.page()` now returns `/docs/guides/intro/` by default, and the sidebar, breadcrumbs, previous and next links, search records, the `llms.txt` links of a site without Markdown twins and the 404 page's link to the first page use it, so each links to the URL the build writes without a redirect. Markdown twins stay at `/docs/guides/intro.md`. To keep URLs without a trailing slash, set `build: { pageFormat: 'file' }` in `eco.config.ts`.
+
+- [#1461](https://github.com/ecopages/ecopages/pull/1461) [`a1cdb77`](https://github.com/ecopages/ecopages/commit/a1cdb77628012404731c3ea135fca47c219a03ce) Thanks [@andeeplus](https://github.com/andeeplus)! - Add `features.versions` to `defineDocs()`, off unless set: it keeps snapshots of earlier releases online beside the current docs. A build run with `ECOPAGES_DOCS_VERSION` set to a version id, or to `package` for the site's `package.json` version cut to its minor (or its major with `versions: { per: 'major' }`), is a snapshot served under `<basePath>/<id>`. A snapshot carries `noindex`, points its canonical links to the same page on the current docs and writes no sitemap, while its search index, `llms.txt` and Markdown twins link within it. Every page shows a version picker in the header, and an older snapshot shows a banner linking the current docs; both read `versions.json`, which the release workflow writes, in the browser, so a snapshot lists the releases made after it. `parseVersionsManifest()` validates that file, and the docs describe the release workflow. The canonical links, the links to the current docs and the picker's links are spelled in the app's `build.pageFormat`.
+
+- [#1468](https://github.com/ecopages/ecopages/pull/1468) [`2a2b756`](https://github.com/ecopages/ecopages/commit/2a2b75699d0cd6492d0a479cd0dca7082481f49d) Thanks [@andeeplus](https://github.com/andeeplus)! - Spell root-relative Page links in MDX content in the app's `build.pageFormat`, as well as under its `basePath`. A Markdown link, link definition or literal JSX `<a href>` whose last path segment has no file extension, such as `[Routing](/docs/core/routing#paths)`, is written `/docs/core/routing/#paths` by default and `/docs/core/routing#paths` with `pageFormat: 'file'`, so it links the URL the build writes instead of one the server redirects. Images, links with a file extension (`/llms.txt`), absolute URLs, relative paths, fragments, JSX expressions and Component props are written as before. docs-kit Markdown twins and the Markdown its search index reads follow the same rule. `remarkBasePathLinks` from `@ecopages/mdx/core/base-path-links` applies the rule and takes an optional `pageFormat` beside `basePath`, `'directory'` when omitted; `contentLinkUrl()` there gives the URL it writes.
+
+### Patch Changes
+
+- Updated dependencies [[`4924107`](https://github.com/ecopages/ecopages/commit/4924107282d34ddb3c292762bc6834470898eb35), [`8583087`](https://github.com/ecopages/ecopages/commit/85830879363ecf0bcf313be75ee484de1dddc231), [`27a441b`](https://github.com/ecopages/ecopages/commit/27a441bb459062d76509674c24c39b24717f0884), [`2a2b756`](https://github.com/ecopages/ecopages/commit/2a2b75699d0cd6492d0a479cd0dca7082481f49d)]:
+    - @ecopages/core@0.13.0
+    - @ecopages/mdx@0.13.0
+    - @ecopages/ecopages-jsx@0.13.0
+    - @ecopages/browser-router@0.13.0
+    - @ecopages/content-processor@0.13.0
+    - @ecopages/file-system@0.13.0
+
 ## 0.12.3
 
 ### Patch Changes

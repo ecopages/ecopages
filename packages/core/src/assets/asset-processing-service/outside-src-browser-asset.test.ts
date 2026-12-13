@@ -38,6 +38,7 @@ function createApp(workspace: string): { config: EcoPagesAppConfig; srcDir: stri
 		distDir: 'dist',
 		baseUrl: 'http://localhost:3000',
 		basePath: '',
+		build: { standalone: false, output: 'auto', pageFormat: 'directory' },
 		absolutePaths: {
 			srcDir,
 			distDir,

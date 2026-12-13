@@ -17,7 +17,7 @@ export default eco.page<{}, JsxRenderable>({
 				The demo catalog has no checkout. Connect a Shopify store and the cart sends shoppers to Shopify
 				checkout, where payment, shipping and taxes are handled.
 			</p>
-			<RuiButton href={storePaths.cart} variant="outline">
+			<RuiButton href={storePaths.cart()} variant="outline">
 				Back to cart
 			</RuiButton>
 		</div>

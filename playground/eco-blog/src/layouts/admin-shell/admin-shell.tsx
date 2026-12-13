@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import './admin-shell.css';
 
@@ -11,8 +11,8 @@ type AdminShellProps = {
 };
 
 const links: { section: AdminSection; href: string; label: string }[] = [
-	{ section: 'posts', href: '/admin', label: 'All posts' },
-	{ section: 'new', href: '/admin/new', label: 'New post' },
+	{ section: 'posts', href: toPagePath('/admin'), label: 'All posts' },
+	{ section: 'new', href: toPagePath('/admin/new'), label: 'New post' },
 ];
 
 /** The author area's page frame; each admin Page renders it with the section it shows. */
@@ -23,7 +23,7 @@ export const AdminShell = eco.component<AdminShellProps, JsxRenderable>({
 				Skip to content
 			</a>
 			<header class="admin-header">
-				<a class="admin-brand" href="/admin">
+				<a class="admin-brand" href={toPagePath('/admin')}>
 					EcoBlog <span>Author</span>
 				</a>
 				<div class="admin-header__meta">

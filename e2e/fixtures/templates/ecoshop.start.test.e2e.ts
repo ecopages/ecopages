@@ -132,7 +132,7 @@ test('llms.txt lists the store, its collections and the MCP endpoint', async ({ 
 	expect(response.headers()['content-type']).toContain('text/plain');
 	const text = await response.text();
 	expect(text).toMatch(/^# Ecoshop/u);
-	expect(text).toMatch(/\[Apparel\]\(.+\/collections\/apparel\)/u);
+	expect(text).toMatch(/\[Apparel\]\(.+\/collections\/apparel\/\)/u);
 	expect(text).toMatch(/\[MCP server\]\(.+\/mcp\)/u);
 	expect(text).toMatch(/\]\(.+\/products\/[a-z0-9-]+\.md\)/u);
 });
@@ -143,7 +143,7 @@ test('a product answers as Markdown at <handle>.md and as a page at <handle>', a
 	expect(markdown.headers()['content-type']).toContain('text/markdown');
 	expect(await markdown.text()).toContain('Field Shirt');
 
-	const page = await request.get(`/products/${fieldShirtHandle}`);
+	const page = await request.get(`/products/${fieldShirtHandle}/`);
 	expect(page.status()).toBe(200);
 	expect(page.headers()['content-type']).toContain('text/html');
 });
@@ -157,7 +157,7 @@ test('the cart answers a form post with a redirect, and an invalid one with a re
 		maxRedirects: 0,
 	});
 	expect(form.status()).toBe(303);
-	expect(form.headers().location).toBe('/cart');
+	expect(form.headers().location).toBe('/cart/');
 	expect(form.headers()['set-cookie']).toMatch(/^ecoshop_cart=.+HttpOnly/u);
 
 	const second = await request.post('/api/cart', {
@@ -173,12 +173,12 @@ test('the cart answers a form post with a redirect, and an invalid one with a re
 		maxRedirects: 0,
 	});
 	expect(invalid.status()).toBe(303);
-	expect(invalid.headers().location).toBe('/cart?notice=invalid');
+	expect(invalid.headers().location).toBe('/cart/?notice=invalid');
 
 	const totals = await request.get('/api/cart');
 	expect(await totals.json()).toEqual({ totalQuantity: 3, subtotal: '$204.00' });
 
-	const page = await request.get('/cart');
+	const page = await request.get('/cart/');
 	expect(await page.text()).toContain('$204.00');
 
 	const repeated = await request.post('/api/cart', {
@@ -187,7 +187,7 @@ test('the cart answers a form post with a redirect, and an invalid one with a re
 		maxRedirects: 0,
 	});
 	expect(repeated.status()).toBe(303);
-	expect(repeated.headers().location).toBe('/cart?notice=invalid');
+	expect(repeated.headers().location).toBe('/cart/?notice=invalid');
 	expect(await (await request.get('/api/cart')).json()).toEqual({ totalQuantity: 3, subtotal: '$204.00' });
 });
 

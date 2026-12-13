@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/html';
 import { kitaKamakuraPng } from 'ecopages:images';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -79,14 +79,17 @@ export default eco.page({
 					</li>
 					<li>
 						Open the{' '}
-						<a class="underline underline-offset-2 text-sky-600" href="/transitions">
+						<a class="underline underline-offset-2 text-sky-600" href={toPagePath('/transitions')}>
 							transition lab
 						</a>{' '}
 						to see this image animate between a compact card and a wide hero layout.
 					</li>
 					<li>
 						Open{' '}
-						<a class="underline underline-offset-2 text-sky-600" href="/integration-matrix/react-entry">
+						<a
+							class="underline underline-offset-2 text-sky-600"
+							href={toPagePath('/integration-matrix/react-entry')}
+						>
 							the React entry
 						</a>{' '}
 						to see the same asset handled through the React integration.

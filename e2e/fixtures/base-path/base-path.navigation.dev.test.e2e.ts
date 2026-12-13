@@ -17,7 +17,7 @@ test.describe("browser-router navigation under basePath '/sub'", () => {
 
 		await page.getByTestId('link-about').click();
 		await expect(page.getByTestId('about-page')).toBeVisible();
-		await expect(page).toHaveURL(/\/sub\/about$/u);
+		await expect(page).toHaveURL(/\/sub\/about\/$/u);
 		expect(await page.evaluate(() => (window as Window & { __sameDocument?: boolean }).__sameDocument)).toBe(true);
 
 		await page.getByTestId('link-outside').hover();

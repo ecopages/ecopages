@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout/base-layout.kita';
 import { liveAnnouncements, releaseNotes, showcasePatterns } from '@/data/demo-data';
 import { getPageTestId } from '@/data/primary-links';
@@ -7,7 +7,7 @@ const featureMatrix = [
 	{
 		title: 'Browser router',
 		description: 'Client-side page transitions now run across the same file-system and explicit routes.',
-		href: '/integration-matrix',
+		href: toPagePath('/integration-matrix'),
 	},
 	{
 		title: 'Image processor',
@@ -17,17 +17,17 @@ const featureMatrix = [
 	{
 		title: 'Cross integration matrix',
 		description: 'Kita, Lit, React, and MDX are nested through each other to cover mixed rendering boundaries.',
-		href: '/integration-matrix',
+		href: toPagePath('/integration-matrix'),
 	},
 	{
 		title: 'File-system routing',
 		description: 'Pages, layouts, metadata, 404 handling, and static paths remain convention-driven.',
-		href: '/catalog/semantic-html',
+		href: toPagePath('/catalog/semantic-html'),
 	},
 	{
 		title: 'Page middleware + locals',
 		description: 'Request-scoped data flows into pages and layouts without adding bespoke plumbing.',
-		href: '/patterns/middleware',
+		href: toPagePath('/patterns/middleware'),
 	},
 	{
 		title: 'Explicit routes',
@@ -42,24 +42,24 @@ const featureMatrix = [
 	{
 		title: 'JSON APIs + grouped handlers',
 		description: 'Dedicated API endpoints coexist alongside pages and share the same middleware contracts.',
-		href: '/api-lab',
+		href: toPagePath('/api-lab'),
 	},
 	{
 		title: 'MDX content',
 		description: 'Narrative documentation sits beside runtime pages while using the same shell and layout.',
-		href: '/docs',
+		href: toPagePath('/docs'),
 	},
 	{
 		title: 'Server-only filesystem props',
 		description:
 			'A React route reads the pages tree through a .server helper and ships only the serialized result to the browser.',
-		href: '/react-server-files',
+		href: toPagePath('/react-server-files'),
 	},
 	{
 		title: 'Server-only metadata',
 		description:
 			'A second React route imports the filesystem directly in metadata so the server can compute the document title without shipping the dependency client-side.',
-		href: '/react-server-metadata',
+		href: toPagePath('/react-server-metadata'),
 	},
 ];
 
@@ -86,7 +86,7 @@ export default eco.page({
 							and imperative rendering.
 						</p>
 						<div class="flex flex-wrap gap-3">
-							<a href="/integration-matrix" class="button button--primary">
+							<a href={toPagePath('/integration-matrix')} class="button button--primary">
 								Open the matrix
 							</a>
 							<a href="/images" class="button button--secondary">
@@ -128,7 +128,10 @@ export default eco.page({
 						<div class="mt-4 space-y-4 text-sm leading-7 text-muted">
 							<p>
 								Open{' '}
-								<a class="text-sky-600 underline underline-offset-2" href="/integration-matrix">
+								<a
+									class="text-sky-600 underline underline-offset-2"
+									href={toPagePath('/integration-matrix')}
+								>
 									/integration-matrix
 								</a>{' '}
 								and then hop to the Lit and React entries to verify browser-router transitions while
@@ -146,7 +149,7 @@ export default eco.page({
 								Visit{' '}
 								<a
 									class="text-sky-600 underline underline-offset-2"
-									href="/patterns/middleware?flag=locals&flag=dynamic"
+									href={toPagePath('/patterns/middleware?flag=locals&flag=dynamic')}
 								>
 									/patterns/middleware?flag=locals&flag=dynamic
 								</a>{' '}
@@ -163,7 +166,10 @@ export default eco.page({
 							</p>
 							<p>
 								Open{' '}
-								<a class="text-sky-600 underline underline-offset-2" href="/react-server-files">
+								<a
+									class="text-sky-600 underline underline-offset-2"
+									href={toPagePath('/react-server-files')}
+								>
 									/react-server-files
 								</a>{' '}
 								to inspect a page tree built by a <span class="font-mono">.server.ts</span> helper using{' '}
@@ -172,7 +178,10 @@ export default eco.page({
 							</p>
 							<p>
 								Open{' '}
-								<a class="text-sky-600 underline underline-offset-2" href="/react-server-metadata">
+								<a
+									class="text-sky-600 underline underline-offset-2"
+									href={toPagePath('/react-server-metadata')}
+								>
 									/react-server-metadata
 								</a>{' '}
 								to inspect a second server-only pattern where page{' '}
@@ -192,7 +201,7 @@ export default eco.page({
 						</p>
 						<div class="mt-4 grid gap-4 md:grid-cols-2">
 							{showcasePatterns.map((pattern) => (
-								<a href={`/catalog/${pattern.slug}`} class="card card--accent">
+								<a href={toPagePath(`/catalog/${pattern.slug}`)} class="card card--accent">
 									<p class="text-xs uppercase tracking-[0.24em] text-muted">{pattern.stage}</p>
 									<h3 class="mt-2 font-display text-2xl font-semibold tracking-tight text-on-background-accent">
 										{pattern.title}

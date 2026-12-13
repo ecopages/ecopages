@@ -40,7 +40,7 @@ test.describe('Docs search', () => {
 			.first()
 			.click();
 
-		await expect(page).toHaveURL(/\/docs\/ecosystem\/file-system#watching-paths$/);
+		await expect(page).toHaveURL(/\/docs\/ecosystem\/file-system\/?#watching-paths$/);
 		await expect(page.locator('rui-sidebar#docs-sidebar')).toBeVisible();
 	});
 
@@ -70,7 +70,7 @@ test.describe('Docs search', () => {
 			.first()
 			.click();
 
-		await expect(page).toHaveURL(/\/dev\/hmr-strategies$/);
+		await expect(page).toHaveURL(/\/dev\/hmr-strategies\/?$/);
 		expect(requested).toContain('/dev/search-index.json');
 		expect(requested).not.toContain('/search-index.json');
 	});
@@ -94,7 +94,7 @@ test.describe('Docs search', () => {
 			.first()
 			.click();
 
-		await expect(page).toHaveURL(/\/dev\/hmr-strategies$/);
+		await expect(page).toHaveURL(/\/dev\/hmr-strategies\/?$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Strategies' })).toBeVisible();
 		await openSearch(page);
 		await page.keyboard.type('watching paths');

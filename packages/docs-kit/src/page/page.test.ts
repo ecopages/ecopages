@@ -46,11 +46,11 @@ describe('docsPage', () => {
 		]);
 		const props = await withLanding.props!({ params: { slug: ['guides'] } } as never);
 		expect(withLanding.metadata!({ props, appConfig } as never)).toMatchObject({
-			url: '/docs/guides',
+			url: '/docs/guides/',
 			markdownTwin: '/docs/guides.md',
 			breadcrumbs: [
-				{ label: 'Docs', href: '/docs/guides' },
-				{ label: 'Guides overview', href: '/docs/guides' },
+				{ label: 'Docs', href: '/docs/guides/' },
+				{ label: 'Guides overview', href: '/docs/guides/' },
 			],
 		});
 	});
@@ -67,13 +67,13 @@ describe('docsPage', () => {
 		});
 		expect(metadata).toMatchObject({
 			title: 'Intro | Example',
-			url: '/docs/guides/intro',
+			url: '/docs/guides/intro/',
 			markdownTwin: '/docs/guides/intro.md',
 			ogType: 'article',
 			breadcrumbs: [
-				{ label: 'Docs', href: '/docs/guides/intro' },
-				{ label: 'Guides', href: '/docs/guides/intro' },
-				{ label: 'Intro', href: '/docs/guides/intro' },
+				{ label: 'Docs', href: '/docs/guides/intro/' },
+				{ label: 'Guides', href: '/docs/guides/intro/' },
+				{ label: 'Intro', href: '/docs/guides/intro/' },
 			],
 		});
 		await expect(page.props!({ params: { slug: ['guides', 'missing'] } } as never)).rejects.toMatchObject({
@@ -88,12 +88,12 @@ describe('docsPage', () => {
 
 		expect(await rootPage.paths?.({} as never)).toEqual(await page.paths?.({} as never));
 		expect(rootPage.metadata!({ props, appConfig } as never)).toMatchObject({
-			url: '/guides/intro',
+			url: '/guides/intro/',
 			markdownTwin: '/guides/intro.md',
 			breadcrumbs: [
-				{ label: 'Wiki', href: '/guides/intro' },
-				{ label: 'Guides', href: '/guides/intro' },
-				{ label: 'Intro', href: '/guides/intro' },
+				{ label: 'Wiki', href: '/guides/intro/' },
+				{ label: 'Guides', href: '/guides/intro/' },
+				{ label: 'Intro', href: '/guides/intro/' },
 			],
 		});
 	});
@@ -113,7 +113,7 @@ describe('docsPage', () => {
 		const layout = page.layout as { props: (context: unknown) => Record<string, unknown> };
 		const props = layout.props({ params: { slug: ['guides', 'intro'] } });
 
-		expect(props).toEqual({ currentPath: '/docs/guides/intro', markdownTwin: '/docs/guides/intro.md' });
+		expect(props).toEqual({ currentPath: '/docs/guides/intro/', markdownTwin: '/docs/guides/intro.md' });
 		expect(JSON.parse(JSON.stringify(props))).toEqual(props);
 		expect(layout.props({ params: { slug: ['nope'] } })).toEqual({});
 	});
@@ -178,32 +178,39 @@ describe('docsPage for a section without a landing page', () => {
 		{ slug: 'reference/cli', segments: ['reference', 'cli'], title: 'CLI', badge: 'beta' },
 	];
 
-	it('serves a generated landing page at the section URL, with its twin, title and breadcrumb trail', async () => {
-		const page = docsPage(badged, { entries: sectionEntries }, server);
-		const props = await page.props!({ params: { slug: ['guides'] } } as never);
-		const layout = page.layout as { props: (context: unknown) => Record<string, unknown> };
+	it.each([
+		['directory', '/'],
+		['file', ''],
+	] as const)(
+		'serves a generated landing page at the section URL, with its twin, title and breadcrumb trail, in the %s page format',
+		async (pageFormat, slash) => {
+			vi.stubEnv('__ECOPAGES_PAGE_FORMAT__', pageFormat);
+			const page = docsPage(badged, { entries: [...sectionEntries] }, server);
+			const props = await page.props!({ params: { slug: ['guides'] } } as never);
+			const layout = page.layout as { props: (context: unknown) => Record<string, unknown> };
 
-		expect(props).toEqual({
-			slug: 'guides/index',
-			title: 'Guides | Example',
-			description: undefined,
-			markdownTwin: '/docs/guides.md',
-		});
-		expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
-			title: 'Guides | Example',
-			description: 'An example product.',
-			url: '/docs/guides',
-			markdownTwin: '/docs/guides.md',
-			breadcrumbs: [
-				{ label: 'Docs', href: '/docs/guides/intro' },
-				{ label: 'Guides', href: '/docs/guides' },
-			],
-		});
-		expect(layout.props({ params: { slug: ['reference'] } })).toEqual({
-			currentPath: '/docs/reference',
-			markdownTwin: '/docs/reference.md',
-		});
-	});
+			expect(props).toEqual({
+				slug: 'guides/index',
+				title: 'Guides | Example',
+				description: undefined,
+				markdownTwin: '/docs/guides.md',
+			});
+			expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
+				title: 'Guides | Example',
+				description: 'An example product.',
+				url: `/docs/guides${slash}`,
+				markdownTwin: '/docs/guides.md',
+				breadcrumbs: [
+					{ label: 'Docs', href: `/docs/guides/intro${slash}` },
+					{ label: 'Guides', href: `/docs/guides${slash}` },
+				],
+			});
+			expect(layout.props({ params: { slug: ['reference'] } })).toEqual({
+				currentPath: `/docs/reference${slash}`,
+				markdownTwin: '/docs/reference.md',
+			});
+		},
+	);
 
 	it("lists the section's pages with their badges and descriptions, and loads no entry module", async () => {
 		const page = docsPage(badged, { entries: sectionEntries }, server, {
@@ -218,9 +225,9 @@ describe('docsPage for a section without a landing page', () => {
 		const reference = await renderToString(await page.render!({ slug: 'reference/index' } as never));
 
 		expect(guides).toContain('<h1>Guides</h1>');
-		expect(guides).toMatch(/<a href="\/docs\/guides\/intro">Intro<\/a>\s*<p>Start here\.<\/p>/u);
-		expect(guides).toContain('<a href="/docs/guides/hidden">Hidden</a>');
-		expect(reference).toContain('<a href="/docs/reference/cli">CLI</a>');
+		expect(guides).toMatch(/<a href="\/docs\/guides\/intro\/">Intro<\/a>\s*<p>Start here\.<\/p>/u);
+		expect(guides).toContain('<a href="/docs/guides/hidden/">Hidden</a>');
+		expect(reference).toContain('<a href="/docs/reference/cli/">CLI</a>');
 		expect(reference).toContain('Beta');
 		expect(await dependencies({ props: { slug: 'guides/index' } } as never)).toEqual({});
 		expect(server.getComponent).not.toHaveBeenCalled();
@@ -234,7 +241,7 @@ describe('docsPage for a section without a landing page', () => {
 
 		expect(props.title).toBe('Docs | Guides');
 		expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
-			url: '/guides',
+			url: '/guides/',
 			markdownTwin: '/guides.md',
 		});
 	});
@@ -247,7 +254,7 @@ describe('docsPage for a section without a landing page', () => {
 		expect(page.metadata!({ props, appConfig } as never)).toMatchObject({
 			breadcrumbs: [{ label: 'Mine', href: '/mine' }],
 		});
-		expect(crumbs).toHaveBeenCalledWith('/docs/guides');
+		expect(crumbs).toHaveBeenCalledWith('/docs/guides/');
 	});
 });
 
@@ -257,7 +264,7 @@ describe('docsErrorPage', () => {
 		const html = await renderToString(await page.render!({ status: 404, sitemapPath: null }));
 
 		expect(html).toContain('Page Not Found');
-		expect(html).toContain('href="/docs/guides/intro"');
+		expect(html).toContain('href="/docs/guides/intro/"');
 		expect(html).toContain('href="/llms.txt"');
 		expect(page.metadata!({ appConfig } as never)).toEqual(appConfig.defaultMetadata);
 	});
@@ -268,7 +275,7 @@ describe('docsErrorPage', () => {
 			await docsErrorPage(wiki, { entries }).render!({ status: 404, sitemapPath: null }),
 		);
 
-		expect(html).toContain('href="/wiki/guides/intro"');
+		expect(html).toContain('href="/wiki/guides/intro/"');
 		expect(html).toMatch(/>\s*Wiki\s*</u);
 		expect(html).toContain('>Wiki index</a>');
 		expect(html).not.toMatch(/>\s*Docs\s*<|Documentation index/u);

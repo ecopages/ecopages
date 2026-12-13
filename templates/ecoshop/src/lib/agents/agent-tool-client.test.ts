@@ -109,18 +109,18 @@ describe('callAgentTool', () => {
 	});
 
 	it('opens the cart page again after a cart change', async () => {
-		stubPage('/cart', {
+		stubPage('/cart/', {
 			result: { content: [{ type: 'text', text: 'ok' }], structuredContent: {} },
 			cart: { totalQuantity: 0, subtotal: null },
 		});
 
 		await callAgentTool('cancel_cart', {}, new AbortController().signal);
 
-		expect(navigate).toHaveBeenCalledWith('https://shop.test/cart', { replace: true });
+		expect(navigate).toHaveBeenCalledWith('https://shop.test/cart/', { replace: true });
 	});
 
 	it('leaves the cart page alone when a call changes nothing', async () => {
-		const page = stubPage('/cart', { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: {} } });
+		const page = stubPage('/cart/', { result: { content: [{ type: 'text', text: 'ok' }], structuredContent: {} } });
 
 		await callAgentTool('get_cart', {}, new AbortController().signal);
 

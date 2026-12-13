@@ -25,7 +25,7 @@ symlinkSync(WORKSPACE_NODE_MODULES, path.join(appDir, 'node_modules'), 'dir');
 let app: EcopagesApp;
 
 async function requestPage(pathname: string): Promise<{ status: number; html: string }> {
-	const response = await app.fetch(new Request(`${ORIGIN}${pathname}`));
+	const response = await app.fetch(new Request(`${ORIGIN}${pathname}/`));
 	return { status: response.status, html: await response.text() };
 }
 

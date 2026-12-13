@@ -8,8 +8,8 @@ import { extractDoc, type ExtractedDoc } from '../extract/extract-doc.ts';
 
 /**
  * Extracts one entry of the site, reading its source through the app's content processor, with the site's component
- * rules and `remarkPlugins`, the content plugins the page compiles with, then the MDX loader's own `basePath` link
- * rewrite, so a Markdown twin links where its page does.
+ * rules and `remarkPlugins`, the content plugins the page compiles with, then the MDX loader's own link rewrite
+ * (`basePath` and page format), so a Markdown twin links where its page does.
  *
  * @param collectionName - The collection the entry is in: the docs collection unless the search index reads another.
  */
@@ -25,7 +25,10 @@ export async function extractEntry(
 		entry,
 		source,
 		filePath,
-		remarkPlugins: [...remarkPlugins, [remarkBasePathLinks, { basePath: appConfig.basePath }]],
+		remarkPlugins: [
+			...remarkPlugins,
+			[remarkBasePathLinks, { basePath: appConfig.basePath, pageFormat: appConfig.build.pageFormat }],
+		],
 		components: docs.components,
 	});
 }

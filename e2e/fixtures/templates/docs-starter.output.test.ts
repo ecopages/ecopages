@@ -173,7 +173,7 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		const index = miniSearchProvider.load(readFileSync(path.join(clientDir, 'search-index.json'), 'utf8'));
 		const [hit] = index.search('Start a project');
 
-		expect(searchHitHref(hit!)).toBe('/docs/getting-started/introduction#start-a-project');
+		expect(searchHitHref(hit!)).toBe('/docs/getting-started/introduction/#start-a-project');
 		const html = readFileSync(path.join(clientDir, 'docs/getting-started/introduction/index.html'), 'utf8');
 		expect(articleHeadingIds(html)).toContain(hit!.anchor);
 		expect(html).toContain(`<docs-search index-url="${docs.urls.searchIndex()}"`);

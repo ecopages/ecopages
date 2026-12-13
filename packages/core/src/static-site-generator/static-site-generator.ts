@@ -54,7 +54,7 @@ import {
 	compileSegmentPattern,
 	hasLiteralRouteExtension,
 } from '../router/server/segment-path-matcher.ts';
-import { normalizePathname } from '../utils/path-pattern.ts';
+import { formatPagePath } from '../utils/page-format.ts';
 import { ErrorPageRenderer } from '../route-renderer/error-pages/error-page-renderer.ts';
 import { isDynamicPage } from '../eco/page-data-hooks.ts';
 import {
@@ -166,6 +166,14 @@ async function runWithConcurrency<T>(
 }
 
 /**
+ * Whether a Page's route pattern claims a literal extension, `/[slug].xml` for a file route or `/feeds/:name.xml` for
+ * an explicit one, so it writes that file as named.
+ */
+function claimsLiteralExtension(routePattern: string, syntax: 'filesystem' | 'explicit'): boolean {
+	return hasLiteralRouteExtension(compileSegmentPattern(routePattern, syntax), 'page');
+}
+
+/**
  * Generates static output files from the finalized app config and route graph.
  *
  * @remarks
@@ -232,16 +240,23 @@ export class StaticSiteGenerator {
 		fileSystem.write(path.join(this.getExportDir(), resolveSitemapFile(sitemap)), renderSitemap(locations));
 	}
 
+	/**
+	 * @remarks
+	 * A Page whose route claims a literal extension (`[slug].xml.tsx`) writes that file, and `outputFile`, a Site Path
+	 * such as `/404.html`, names the file outright; every other Page writes the file of its page format
+	 * ({@link getOutputPath}).
+	 */
 	private writeStaticOutput(
 		routePath: string,
 		contents: string | Buffer,
-		sourceFile?: string,
-		templatePathname?: string,
+		claimsFileExtension = false,
+		outputFile?: string,
 	): string {
-		const outputPath =
-			templatePathname && hasLiteralRouteExtension(compileSegmentPattern(templatePathname, 'filesystem'), 'page')
+		const outputPath = outputFile
+			? path.join(this.getExportDir(), outputFile)
+			: claimsFileExtension
 				? path.join(this.getExportDir(), routePath)
-				: this.getOutputPath(routePath, sourceFile);
+				: this.getOutputPath(routePath);
 		fileSystem.ensureDir(path.dirname(outputPath));
 		fileSystem.write(outputPath, contents);
 		return outputPath;
@@ -249,8 +264,9 @@ export class StaticSiteGenerator {
 
 	private async writeStaticPageArtifact(options: {
 		pathname: string;
-		sourceFile?: string;
-		templatePathname?: string;
+		/** Whether the Page's route claims a literal extension, so it writes the file its path names. */
+		claimsFileExtension?: boolean;
+		outputFile?: string;
 		createContents: () => Promise<string | Buffer | null>;
 		activeStaticPathnames?: Set<string>;
 		onSuccessfulExport?: () => Promise<void>;
@@ -260,15 +276,24 @@ export class StaticSiteGenerator {
 			return;
 		}
 
-		this.writeStaticOutput(options.pathname, contents, options.sourceFile, options.templatePathname);
-		options.activeStaticPathnames?.add(options.pathname);
+		this.writeStaticOutput(options.pathname, contents, options.claimsFileExtension, options.outputFile);
+		options.activeStaticPathnames?.add(options.pathname.replace(/(?<=.)\/+$/u, ''));
 		await options.onSuccessfulExport?.();
 	}
 
 	/**
-	 * Marks a successfully exported pathname as sitemap-eligible when robots allow indexing.
+	 * The path a Page is addressed at: its route in the app's page format, or the route itself when it claims a
+	 * literal extension, as the file it writes is named.
+	 */
+	private toPageUrlPath(pathname: string, claimsFileExtension = false): string {
+		return claimsFileExtension ? pathname : formatPagePath(this.appConfig.build.pageFormat, pathname);
+	}
+
+	/**
+	 * Marks a successfully exported Page as sitemap-eligible when robots allow indexing.
 	 *
 	 * @remarks
+	 * `pathname` is the path the Page is addressed at ({@link toPageUrlPath}), which the sitemap lists as it is.
 	 * Fail-closed: metadata resolution errors omit the URL. `robots.index === false`
 	 * also omits it. Eligibility is decided during generation, not by reloading modules
 	 * after the pages are written.
@@ -287,7 +312,7 @@ export class StaticSiteGenerator {
 			if (metadata.robots?.index === false) {
 				return;
 			}
-			input.sitemapEligiblePathnames.add(normalizePathname(input.pathname));
+			input.sitemapEligiblePathnames.add(input.pathname);
 		} catch (error) {
 			appLogger.debug(
 				`Sitemap eligibility skipped for ${input.pathname}; metadata resolution failed`,
@@ -379,14 +404,14 @@ export class StaticSiteGenerator {
 		await runWithConcurrency(routes, resolveBuildParallelism(), async (route) => {
 			try {
 				let renderedMetadata: PageMetadataProps | undefined;
+				const claimsFileExtension = claimsLiteralExtension(route.templateRoute.pathname, 'filesystem');
 				await this.writeStaticPageArtifact({
 					pathname: route.pathname,
-					sourceFile: route.templateRoute.filePath,
-					templatePathname: route.templateRoute.pathname,
+					claimsFileExtension,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({
-							pathname: route.pathname,
+							pathname: this.toPageUrlPath(route.pathname, claimsFileExtension),
 							sitemapEligiblePathnames,
 							resolveMetadata: async () => {
 								if (!renderedMetadata) {
@@ -614,7 +639,8 @@ export class StaticSiteGenerator {
 		});
 		await new SemanticErrorPageExporter({
 			errorPageRenderer,
-			writeArtifact: async (artifact) => await this.writeStaticPageArtifact(artifact),
+			writeArtifact: async (artifact) =>
+				await this.writeStaticPageArtifact({ ...artifact, outputFile: `${artifact.pathname}.html` }),
 		}).export(input.activeStaticPathnames);
 	}
 
@@ -876,15 +902,17 @@ export class StaticSiteGenerator {
 			activeStaticPathnames,
 			sitemapEligiblePathnames,
 		} = input;
+		const claimsFileExtension = claimsLiteralExtension(routePath, 'explicit');
 		for (const { pathname, params } of routeEntries) {
 			try {
 				let renderedMetadata: PageMetadataProps | undefined;
 				await this.writeStaticPageArtifact({
 					pathname,
+					claimsFileExtension,
 					activeStaticPathnames,
 					onSuccessfulExport: () =>
 						this.considerSitemapEligibility({
-							pathname,
+							pathname: this.toPageUrlPath(pathname, claimsFileExtension),
 							sitemapEligiblePathnames,
 							resolveMetadata: async () => {
 								if (!renderedMetadata) {
@@ -959,28 +987,17 @@ export class StaticSiteGenerator {
 	}
 
 	/**
-	 * Get the output file path for a given route.
+	 * The file a Page writes, from its route and the app's `build.pageFormat` alone: `index.html` for `/`, then
+	 * `<route>/index.html` under `'directory'` and `<route>.html` under `'file'`.
 	 *
 	 * @remarks
-	 * The path depends only on the route and its own source file, never on sibling Pages. `/` is `index.html`
-	 * and a trailing-slash route is `<route>index.html`. Otherwise a Page whose source file is named `index`
-	 * (`pages/blog/index.tsx`, also for a dynamic `[slug]/index.tsx`) writes `<route>/index.html`, and any other
-	 * Page (`pages/blog.tsx`, `[slug].tsx`) writes `<route>.html`. Explicit static routes and semantic error
-	 * pages have no filesystem source, so they write `<route>.html`. Static serving resolves both layouts.
+	 * The source file's name plays no part, so `[slug].tsx` and `[slug]/index.tsx` write the same file, and a rename
+	 * cannot change what a static host serves. Explicit static routes follow the same rule.
 	 */
-	private getOutputPath(routePath: string, sourceFile?: string): string {
-		let outputName: string;
-
-		if (routePath === '/') {
-			outputName = 'index.html';
-		} else if (routePath.endsWith('/')) {
-			outputName = `${routePath}index.html`;
-		} else if (sourceFile && path.basename(sourceFile).split('.')[0] === 'index') {
-			outputName = `${routePath}/index.html`;
-		} else {
-			outputName = `${routePath}.html`;
-		}
-
+	private getOutputPath(routePath: string): string {
+		const pagePath = formatPagePath(this.appConfig.build.pageFormat, routePath);
+		const outputName =
+			pagePath === '/' ? 'index.html' : pagePath.endsWith('/') ? `${pagePath}index.html` : `${pagePath}.html`;
 		return path.join(this.getExportDir(), outputName);
 	}
 }

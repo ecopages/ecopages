@@ -55,7 +55,7 @@ export async function callAgentTool(
 		window.dispatchEvent(new CustomEvent<CartTotals>(CART_CHANGE_EVENT, { detail: cart }));
 		hooks.onCartChange?.(cart, result);
 	}
-	const refreshCart = Boolean(cart) && location.pathname === storePaths.cart;
+	const refreshCart = Boolean(cart) && location.pathname === storePaths.cart();
 	if (navigateTo) {
 		if (!hooks.showsPage?.(navigateTo)) void createRouter().navigate(navigateTo);
 	} else if (refreshCart) void createRouter().navigate(location.href, { replace: true });

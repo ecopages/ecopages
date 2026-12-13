@@ -37,3 +37,4 @@ export {
 	type DocsSlot,
 } from './docs-layouts.tsx';
 export { DocsErrorView, type DocsErrorViewProps } from './docs-error-view.tsx';
+export { DocsVersionBanner, DocsVersionPicker } from './versions.tsx';

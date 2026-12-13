@@ -71,8 +71,8 @@ describe('agent tools endpoint', () => {
 		const response = await call('browse_store', { collection: 'home', navigate: true });
 
 		const body = (await response.json()) as { navigateTo: string; result: { structuredContent: unknown } };
-		expect(body.navigateTo).toBe('https://shop.test/collections/home');
-		expect(body.result.structuredContent).toMatchObject({ url: 'https://shop.test/collections/home' });
+		expect(body.navigateTo).toBe('https://shop.test/collections/home/');
+		expect(body.result.structuredContent).toMatchObject({ url: 'https://shop.test/collections/home/' });
 	});
 
 	it("sends the page to the cart page and keeps the provider's checkout URL out of the result", async () => {
@@ -97,7 +97,7 @@ describe('agent tools endpoint', () => {
 		);
 
 		const body = await response.json();
-		expect(body.navigateTo).toBe('https://shop.test/cart');
+		expect(body.navigateTo).toBe('https://shop.test/cart/');
 		expect(JSON.stringify(body)).not.toContain(checkoutUrl);
 	});
 

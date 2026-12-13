@@ -1,4 +1,4 @@
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import type { ReactNode } from 'react';
 import { Counter } from '@/components/counter';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -19,7 +19,7 @@ export default eco.page<{}, ReactNode>({
 		return (
 			<BaseLayout className="main-content">
 				<h1 className="main-title">Ecopages</h1>
-				<a href="/about" className="text-blue-700 underline">
+				<a href={toPagePath('/about')} className="text-blue-700 underline">
 					Mdx
 				</a>
 				<a href="/" className="text-blue-700 underline">

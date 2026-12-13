@@ -68,7 +68,7 @@ describe('cart HTTP', () => {
 		const response = await add({ variantId });
 
 		expect(response.status).toBe(303);
-		expect(response.headers.get('location')).toBe('/order');
+		expect(response.headers.get('location')).toBe('/order/');
 		const cart = await backend.cart.getCart(
 			readCartToken(new Request(origin, { headers: { cookie: nextCookie(response) } })),
 		);
@@ -181,7 +181,7 @@ describe('cart HTTP', () => {
 
 		expect(response.headers.get('cache-control')).toBe('no-store');
 		expect(summary.lines[0]).toMatchObject({ variantId, quantity: 2 });
-		expect(summary.lines[0]?.url).toBe(`/products/${summary.lines[0]?.handle}`);
+		expect(summary.lines[0]?.url).toBe(`/products/${summary.lines[0]?.handle}/`);
 		expect(summary.lines[0]?.variantTitle.length).toBeGreaterThan(0);
 		expect(summary.subtotal).toBe(summary.lines[0]?.subtotal);
 	});

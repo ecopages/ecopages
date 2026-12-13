@@ -29,7 +29,7 @@ test.describe('Browser Router Prefetch', () => {
 			}
 		});
 
-		await gotoAndWait(page, '/prefetch');
+		await gotoAndWait(page, '/prefetch/');
 		await expect.poll(() => prefetchedStylesheets.size).toBe(destinationStylesheets.length);
 	});
 
@@ -42,7 +42,7 @@ test.describe('Browser Router Prefetch', () => {
 		const stylesheetRequest = page.waitForRequest(
 			(request) => new URL(request.url()).pathname === destinationStylesheet,
 		);
-		await gotoAndWait(page, '/prefetch');
+		await gotoAndWait(page, '/prefetch/');
 		await stylesheetRequest;
 
 		await expect(page.locator('link[rel="preload"]')).toHaveCount(0);
@@ -58,16 +58,16 @@ test.describe('Browser Router Prefetch', () => {
 			const pathname = new URL(request.url()).pathname;
 			if (pathname.startsWith('/prefetch-images/')) requested.push(pathname);
 		});
-		await gotoAndWait(page, '/prefetch');
+		await gotoAndWait(page, '/prefetch/');
 		const productDocument = page.waitForRequest(
-			(request) => new URL(request.url()).pathname === '/prefetch/product',
+			(request) => new URL(request.url()).pathname === '/prefetch/product/',
 		);
 
 		await page.locator('#link-product').hover();
 		await productDocument;
 
 		await expect.poll(() => requested).toEqual(['/prefetch-images/chair.svg']);
-		await expect(page).toHaveURL(/\/prefetch$/);
+		await expect(page).toHaveURL(/\/prefetch\/?$/);
 		await expect(page.locator('link[rel="preload"]')).toHaveCount(0);
 		expect(preloadWarnings).toEqual([]);
 		expect(requested).toEqual(['/prefetch-images/chair.svg']);
@@ -78,7 +78,7 @@ test.describe('Browser Router Prefetch', () => {
 		page.on('request', (request) => {
 			if (new URL(request.url()).pathname === '/prefetch-images/chair.svg') imageRequests.push(request.url());
 		});
-		await gotoAndWait(page, '/prefetch');
+		await gotoAndWait(page, '/prefetch/');
 
 		await page.locator('#link-product').hover();
 		await expect.poll(() => imageRequests.length).toBe(1);

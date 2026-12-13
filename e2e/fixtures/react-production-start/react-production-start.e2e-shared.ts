@@ -92,7 +92,7 @@ export function registerReactAppTests<T extends { page: Page }, W extends object
 		const count = await layoutCounter.textContent();
 
 		await page.locator('[data-link-second]').click();
-		await page.waitForURL('**/router/second');
+		await page.waitForURL('**/router/second/');
 		await expect(page.locator('h1')).toHaveText('router-second');
 		await expect(layoutCounter).toHaveText(count!);
 		expect(await readReactModules()).toHaveLength(1);

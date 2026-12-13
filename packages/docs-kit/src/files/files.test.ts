@@ -43,6 +43,8 @@ afterEach(() => vi.unstubAllEnvs());
 
 const appConfig = {
 	absolutePaths: { srcDir },
+	basePath: '',
+	build: { pageFormat: 'directory' },
 	processors: new Map([[CONTENT_PROCESSOR_NAME, contentProcessor]]),
 } as unknown as EcoPagesAppConfig;
 
@@ -126,7 +128,7 @@ describe('llmsTxtFile', () => {
 		const docs = defineDocs({ ...base, features: { markdownTwin: false } });
 
 		expect(await llmsTxtFile(docs, entries).content({ params: {}, appConfig })).toContain(
-			'- [Intro](https://docs.example.test/docs/guides/intro)\n',
+			'- [Intro](https://docs.example.test/docs/guides/intro/)\n',
 		);
 	});
 
@@ -188,7 +190,7 @@ describe('markdownTwinFile', () => {
 				'# Guides',
 				'',
 				'- [Intro](https://docs.example.test/docs/guides/intro.md): Start here.',
-				'- [Hidden (Beta)](https://docs.example.test/docs/guides/hidden)',
+				'- [Hidden (Beta)](https://docs.example.test/docs/guides/hidden/)',
 				'',
 			].join('\n'),
 		);
@@ -239,34 +241,42 @@ describe('markdownTwinFile', () => {
 
 		expect(await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig })).toContain('## Rewritten');
 	});
-	it('puts root-relative links under the app basePath, as the page renders them', async () => {
-		const linkingConfig = {
-			...appConfig,
-			basePath: '/handbook',
-			processors: new Map([
-				[
-					CONTENT_PROCESSOR_NAME,
-					{
-						...contentProcessor,
-						readEntrySource: async () => ({
-							filePath: '/content/guides/intro.mdx',
-							source: 'See [llms.txt](/llms.txt), [served](/handbook/x), [site](https://example.com/) and [top](#top).\n',
-						}),
-					},
-				],
-			]),
-		} as unknown as EcoPagesAppConfig;
+	it.each([
+		['directory', '/handbook/docs/start/', '/handbook/x/'],
+		['file', '/handbook/docs/start', '/handbook/x'],
+	] as const)(
+		'links as the page renders them: under the app basePath, Page links in the %s format',
+		async (pageFormat, start, served) => {
+			const linkingConfig = {
+				...appConfig,
+				basePath: '/handbook',
+				build: { pageFormat },
+				processors: new Map([
+					[
+						CONTENT_PROCESSOR_NAME,
+						{
+							...contentProcessor,
+							readEntrySource: async () => ({
+								filePath: '/content/guides/intro.mdx',
+								source: 'See [llms.txt](/llms.txt), [start](/docs/start), [served](/handbook/x), [site](https://example.com/) and [top](#top).\n',
+							}),
+						},
+					],
+				]),
+			} as unknown as EcoPagesAppConfig;
 
-		const markdown = await markdownTwinFile(defineDocs(base), entries).content({
-			params: { slug: ['guides', 'intro'] },
-			appConfig: linkingConfig,
-		});
+			const markdown = await markdownTwinFile(defineDocs(base), entries).content({
+				params: { slug: ['guides', 'intro'] },
+				appConfig: linkingConfig,
+			});
 
-		expect(markdown).toContain('[llms.txt](/handbook/llms.txt)');
-		expect(markdown).toContain('[served](/handbook/x)');
-		expect(markdown).toContain('[site](https://example.com/)');
-		expect(markdown).toContain('[top](#top)');
-	});
+			expect(markdown).toContain('[llms.txt](/handbook/llms.txt)');
+			expect(markdown).toContain(`[start](${start})`);
+			expect(markdown).toContain(`[served](${served})`);
+			expect(markdown).toContain('[site](https://example.com/)');
+			expect(markdown).toContain('[top](#top)');
+		},
+	);
 });
 
 describe('searchIndexFile', () => {
@@ -286,7 +296,7 @@ describe('searchIndexFile', () => {
 
 		expect(hits[0]).toMatchObject({
 			id: 'guides/intro#from-handbookguidesintro',
-			url: '/docs/guides/intro',
+			url: '/docs/guides/intro/',
 			anchor: 'from-handbookguidesintro',
 			page: 'Intro',
 			heading: 'From handbook/guides/intro',
@@ -301,10 +311,10 @@ describe('searchIndexFile', () => {
 
 		await searchIndexFile(docs, searchEntries, { provider }).content({ params: {}, appConfig });
 
-		expect(write.mock.calls[0]![0].filter((record) => record.url === '/docs/guides')).toEqual([
+		expect(write.mock.calls[0]![0].filter((record) => record.url === '/docs/guides/')).toEqual([
 			{
 				id: 'guides/index',
-				url: '/docs/guides',
+				url: '/docs/guides/',
 				anchor: '',
 				page: 'Guides',
 				heading: 'Guides',
@@ -317,9 +327,9 @@ describe('searchIndexFile', () => {
 	it('indexes a page with llms: false, and leaves out a page with search: false', async () => {
 		const pages = new Set((await search('hello')).map((hit) => hit.url));
 
-		expect(pages).toContain('/docs/guides/hidden');
-		expect(pages).toContain('/docs/extras/faq');
-		expect(pages).not.toContain('/docs/guides/unlisted');
+		expect(pages).toContain('/docs/guides/hidden/');
+		expect(pages).toContain('/docs/extras/faq/');
+		expect(pages).not.toContain('/docs/guides/unlisted/');
 	});
 
 	it('fails naming the mismatch when the route file exists but search is off', () => {
@@ -336,8 +346,8 @@ describe('searchIndexFile', () => {
 
 		const urls = new Set(write.mock.calls[0]![0].map((record) => record.url));
 		expect(content).toBe(`${write.mock.calls[0]![0].length} records`);
-		expect(urls).toContain('/docs/guides/intro');
-		expect(urls).not.toContain('/docs/guides/unlisted');
+		expect(urls).toContain('/docs/guides/intro/');
+		expect(urls).not.toContain('/docs/guides/unlisted/');
 	});
 });
 

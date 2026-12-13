@@ -1,4 +1,4 @@
-import { eco, type EcoPagesElement, type LayoutProps } from '@ecopages/core';
+import { eco, type EcoPagesElement, type LayoutProps, toPagePath } from '@ecopages/core';
 import { Navigation } from '@/components/navigation';
 import { RadiantCounter } from '@/components/radiant-counter';
 import './base-layout.css';
@@ -18,14 +18,14 @@ export const BaseLayout = eco.layout<EcoPagesElement, BaseLayoutProps>({
 				<Navigation
 					items={[
 						{ label: 'Home', url: '/' },
-						{ label: 'Tailwind', url: '/labs/tailwind' },
-						{ label: 'Async', url: '/labs/async' },
-						{ label: 'MDX', url: '/test' },
-						{ label: 'Radiant', url: '/labs/radiant' },
-						{ label: 'Images', url: '/labs/images' },
-						{ label: 'Plain Css', url: '/plain-css' },
-						{ label: 'Video', url: '/video' },
-						{ label: 'Video Detail', url: '/video-detail' },
+						{ label: 'Tailwind', url: toPagePath('/labs/tailwind') },
+						{ label: 'Async', url: toPagePath('/labs/async') },
+						{ label: 'MDX', url: toPagePath('/test') },
+						{ label: 'Radiant', url: toPagePath('/labs/radiant') },
+						{ label: 'Images', url: toPagePath('/labs/images') },
+						{ label: 'Plain Css', url: toPagePath('/plain-css') },
+						{ label: 'Video', url: toPagePath('/video') },
+						{ label: 'Video Detail', url: toPagePath('/video-detail') },
 					]}
 				/>
 				<RadiantCounter data-eco-persist="counter" count={5} />

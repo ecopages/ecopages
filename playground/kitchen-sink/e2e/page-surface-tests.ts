@@ -119,7 +119,7 @@ async function followLink(page: Page, href: string): Promise<void> {
 		document.body.append(anchor);
 	}, href);
 	await page.locator('[data-page-surface-link]').click();
-	await expect(page).toHaveURL(new RegExp(`${href.replace(/\//gu, '\\/')}$`, 'u'), { timeout: 30_000 });
+	await expect(page).toHaveURL(new RegExp(`${href.replace(/\//gu, '\\/')}\\/?$`, 'u'), { timeout: 30_000 });
 	await page.evaluate(() => document.querySelectorAll('[data-page-surface-link]').forEach((el) => el.remove()));
 }
 

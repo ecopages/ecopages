@@ -19,6 +19,14 @@ export type DocsLabels = {
 	openNavigation?: string;
 	/** The sidebar toggle that closes it on small screens. */
 	closeNavigation?: string;
+	/** The version picker's accessible name, before the current version. */
+	versionPicker?: string;
+	/** The banner of a snapshot older than the current version. */
+	outdatedVersion?: string;
+	/** The banner of a snapshot ahead of the current version. */
+	unreleasedVersion?: string;
+	/** The banner's link to the same page on the current docs. */
+	currentVersion?: string;
 };
 
 /**
@@ -37,4 +45,8 @@ export const DEFAULT_DOCS_LABELS: Readonly<Required<DocsLabels>> = {
 	navigation: 'Documentation navigation',
 	openNavigation: 'Open documentation navigation',
 	closeNavigation: 'Close documentation navigation',
+	versionPicker: 'Version',
+	outdatedVersion: 'You are reading the docs of an older version.',
+	unreleasedVersion: 'You are reading the docs of an unreleased version.',
+	currentVersion: 'Read the current version',
 };

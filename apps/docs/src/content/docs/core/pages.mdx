@@ -125,7 +125,7 @@ See [Components](/docs/core/components) for more patterns.
 
 ## HTML Pages
 
-A plain `.html` file under `src/pages` is an HTML Page. It needs no Integration, plugin, or config field: `src/pages/about.html` becomes `/about`, rendered inside your HTML template with the app's default Cache Strategy (`'static'` unless `cache.defaultStrategy` says otherwise).
+A plain `.html` file under `src/pages` is an HTML Page. It needs no Integration, plugin, or config field: `src/pages/about.html` becomes `/about/` (`/about` with [`build.pageFormat: 'file'`](/docs/getting-started/configuration)), rendered inside your HTML template with the app's default Cache Strategy (`'static'` unless `cache.defaultStrategy` says otherwise).
 
 An HTML Page has no props, template expressions, Layout, data hooks, or hydration. Use an `eco.page()` Page when a route needs any of those.
 
@@ -252,7 +252,7 @@ Core also reads these Page head tags into the page metadata, merged over `defaul
 | `<meta name="keywords">`     | `keywords`, split on commas                            |
 | `<meta property="og:image">` | `image`                                                |
 | `<link rel="canonical">`     | `url`                                                  |
-| `<meta name="robots">`       | `robots`; `noindex` removes the route from the Sitemap |
+| `<meta name="robots">`       | `robots`, the directives the tag names merged over `defaultMetadata.robots`; `noindex` removes the route from the Sitemap |
 
 Core also derives social tags from a Page's own head: when a Page sets a `<title>` or description, it gets matching `og:title`, `og:description`, `twitter:title`, and `twitter:description` tags, which replace the shell's tag with the same value, whichever attribute it uses, or are added before `</head>`. A tag the Page writes itself wins, whichever attribute it uses. Other social tags, such as `og:image`, `og:type`, or `twitter:card`, are written by hand, usually as site defaults in `html.html`. Core also adds a robots `<meta>` from `metadata.robots` (see [Plain HTML template](/docs/core/includes#plain-html-template)).
 

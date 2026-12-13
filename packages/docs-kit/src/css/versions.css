@@ -1,0 +1,19 @@
+/** The version picker beside the header's brand, and the banner above a snapshot's header. */
+docs-version-picker {
+	display: inline-flex;
+	flex-shrink: 0;
+}
+
+docs-version-banner {
+	display: block;
+}
+
+docs-version-banner .docs-version-banner {
+	border-radius: 0;
+	margin: 0;
+}
+
+docs-version-banner .docs-version-banner a {
+	font-weight: 600;
+	text-decoration: underline;
+}

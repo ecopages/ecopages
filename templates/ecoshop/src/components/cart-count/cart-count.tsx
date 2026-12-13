@@ -11,7 +11,7 @@ export const CartLink = eco.component<{}, JsxRenderable>({
 		scripts: ['./cart-count.script.ts'],
 	},
 	render: () => (
-		<a href={storePaths.cart} class="cart-link">
+		<a href={storePaths.cart()} class="cart-link">
 			Cart
 			<cart-count hidden data-eco-persist="cart-count" class="cart-count">
 				<span class="sr-only">, items: </span>

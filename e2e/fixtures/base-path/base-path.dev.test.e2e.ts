@@ -16,13 +16,13 @@ test.describe("basePath '/sub' under ecopages dev", () => {
 		const pageFile = path.join(app.dir, 'src/pages/about.kita.tsx');
 		const original = await readFile(pageFile, 'utf8');
 		try {
-			await page.goto('/sub/about');
+			await page.goto('/sub/about/');
 			await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
 
 			await writeFile(pageFile, original.replace('<h1>About</h1>', '<h1>About, edited</h1>'), { flush: true });
 
 			await expect(page.getByRole('heading', { name: 'About, edited' })).toBeVisible({ timeout: 15_000 });
-			await expect(page).toHaveURL(/\/sub\/about$/u);
+			await expect(page).toHaveURL(/\/sub\/about\/$/u);
 		} finally {
 			await writeFile(pageFile, original, { flush: true });
 		}

@@ -9,6 +9,7 @@
 @import './site-header.css';
 @import './site-footer.css';
 @import './theme-toggle.css';
+@import './versions.css';
 @import './docs-layout.css';
 @import './code-tabs.css';
 @import './heading-anchor.css';

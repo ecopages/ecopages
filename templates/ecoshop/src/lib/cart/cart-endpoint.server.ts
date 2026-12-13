@@ -42,7 +42,7 @@ const totals = (cart: Cart | null): CartTotals => ({
  * without JavaScript shows a message instead of a JSON error.
  */
 export function redirectInvalidPost(): Response {
-	return new Response(null, { status: 303, headers: { Location: `${storePaths.cart}?${noticeQuery('invalid')}` } });
+	return new Response(null, { status: 303, headers: { Location: `${storePaths.cart()}?${noticeQuery('invalid')}` } });
 }
 
 /**
@@ -70,7 +70,7 @@ export async function handleCartPost(
 		if (!(error instanceof CartInputError)) throw error;
 		return new Response(null, {
 			status: 303,
-			headers: { Location: `${storePaths.cart}?${noticeQuery('refused')}` },
+			headers: { Location: `${storePaths.cart()}?${noticeQuery('refused')}` },
 		});
 	}
 
@@ -79,8 +79,8 @@ export async function handleCartPost(
 	headers.set(
 		'Location',
 		shortage?.variantId && shortage.wanted
-			? `${storePaths.cart}?${shortageQuery(shortage.variantId, shortage.wanted)}`
-			: storePaths.cart,
+			? `${storePaths.cart()}?${shortageQuery(shortage.variantId, shortage.wanted)}`
+			: storePaths.cart(),
 	);
 	return new Response(null, { status: 303, headers });
 }

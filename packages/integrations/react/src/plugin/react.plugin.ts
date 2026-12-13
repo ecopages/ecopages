@@ -184,6 +184,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			requestPipelineMetrics,
 			stylesheets: getStylesheetKinds(appConfig),
 			basePath: appConfig.basePath,
+			pageFormat: appConfig.build.pageFormat,
 		});
 	}
 

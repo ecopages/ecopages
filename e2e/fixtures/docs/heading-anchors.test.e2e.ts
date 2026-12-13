@@ -5,7 +5,7 @@ import { gotoAndWait } from '../../utils/test-helpers';
  * E2E tests for the heading anchors `rehypeHeadingAnchors` adds and `registerHeadingAnchors()` makes copy.
  */
 test.describe('Docs heading anchors', () => {
-	const PAGE = '/docs/core/request-locals';
+	const PAGE = '/docs/core/request-locals/';
 	const HEADING = 'h2#where-the-types-come-from';
 
 	test.use({ permissions: ['clipboard-read', 'clipboard-write'] });

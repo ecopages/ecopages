@@ -48,6 +48,11 @@ function readPropsHook(
  * rules between component statics and module exports, and the normalization of
  * page props and metadata into one renderer-facing shape.
  */
+/** The entries of `value` whose value is set, so a directive given as `undefined` keeps the default's. */
+function definedEntries<T extends object>(value: T): Partial<T> {
+	return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;
+}
+
 export class PageModuleLoaderService {
 	private appConfig: EcoPagesAppConfig;
 
@@ -143,6 +148,8 @@ export class PageModuleLoaderService {
 	 * @remarks
 	 * App-level default metadata forms the baseline, then page-level metadata is
 	 * overlaid so route-specific fields win without dropping global defaults.
+	 * `robots` merges per directive, so a page that sets `follow: false` keeps a
+	 * default `index: false`, such as the one a docs snapshot sets.
 	 */
 	async getMetadataPropsForPage(options: {
 		getMetadata: GetMetadata | undefined;
@@ -157,7 +164,10 @@ export class PageModuleLoaderService {
 				props: context.props,
 				appConfig: this.appConfig,
 			});
-			metadata = { ...metadata, ...dynamicMetadata };
+			const robots = dynamicMetadata.robots
+				? { ...metadata.robots, ...definedEntries(dynamicMetadata.robots) }
+				: metadata.robots;
+			metadata = { ...metadata, ...dynamicMetadata, robots };
 		}
 		return metadata;
 	}

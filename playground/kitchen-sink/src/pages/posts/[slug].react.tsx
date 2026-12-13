@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { Suspense, type ReactNode } from 'react';
 import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
 import { entries, getEntry } from 'ecopages:content/posts';
@@ -38,14 +38,18 @@ export default eco.page<PostPageProps, ReactNode>({
 		return (
 			<div className="space-y-6" data-testid="page-post">
 				<div className="flex items-center justify-between">
-					<a href="/react-content" className="text-sm text-sky-600 hover:underline" data-testid="back-link">
+					<a
+						href={toPagePath('/react-content')}
+						className="text-sm text-sky-600 hover:underline"
+						data-testid="back-link"
+					>
 						← Back to React Content
 					</a>
 					<nav className="flex gap-3 text-sm" data-testid="posts-nav">
 						{entries.map((item) => (
 							<a
 								key={item.slug}
-								href={`/posts/${item.slug}`}
+								href={toPagePath(`/posts/${item.slug}`)}
 								className={
 									item.slug === entry.slug
 										? 'font-bold underline text-on-background'

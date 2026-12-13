@@ -1,5 +1,5 @@
 import type { ContentEntry } from '@ecopages/content-processor/types';
-import type { PageRobotsMetadata } from '@ecopages/core';
+import { toPagePath, type PageRobotsMetadata } from '@ecopages/core';
 import { z } from 'zod';
 
 /**
@@ -43,8 +43,9 @@ export const DEV_SECTION_TITLES: Record<DevSectionId, string> = {
 	packages: 'Packages',
 };
 
+/** The Site Path of a developer page, in the app's `build.pageFormat`: `/dev/<slug>/`, or `/dev/` for the overview. */
 export function devEntryHref(slug: string): string {
-	return slug === DEV_INDEX_SLUG ? DEV_ROOT : `${DEV_ROOT}/${slug}`;
+	return toPagePath(slug === DEV_INDEX_SLUG ? DEV_ROOT : `${DEV_ROOT}/${slug}`);
 }
 
 export const devFrontmatterSchema = z.object({

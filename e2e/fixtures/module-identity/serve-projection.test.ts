@@ -166,8 +166,8 @@ describe('the serve projection eco.serve.mjs', () => {
 				processors: 0,
 				loaders: 0,
 			});
-			expect((await get(port, '/other', 'shop.example')).status).toBe(200);
-			expect((await get(port, '/other', 'localhost')).status).not.toBe(200);
+			expect((await get(port, '/other/', 'shop.example')).status).toBe(200);
+			expect((await get(port, '/other/', 'localhost')).status).not.toBe(200);
 		},
 	);
 });

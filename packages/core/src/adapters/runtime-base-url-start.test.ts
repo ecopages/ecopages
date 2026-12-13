@@ -62,17 +62,17 @@ const sources: Record<string, string> = {
 		'});',
 	].join('\n'),
 	'src/pages/index.tsx': [
-		"import { eco, toAbsoluteUrl } from '@ecopages/core';",
-		"export default eco.page({ render: () => <main data-link={toAbsoluteUrl('/guide')}>home</main> });",
+		"import { eco, toAbsoluteUrl, toPagePath } from '@ecopages/core';",
+		"export default eco.page({ render: () => <main data-link={toAbsoluteUrl(toPagePath('/guide'))}>home</main> });",
 	].join('\n'),
 	'src/pages/guide.tsx': [
-		"import { eco, toAbsoluteUrl } from '@ecopages/core';",
-		"export default eco.page({ render: () => <main data-link={toAbsoluteUrl('/guide')}>guide</main> });",
+		"import { eco, toAbsoluteUrl, toPagePath } from '@ecopages/core';",
+		"export default eco.page({ render: () => <main data-link={toAbsoluteUrl(toPagePath('/guide'))}>guide</main> });",
 	].join('\n'),
 	'src/pages/llms.txt.file.ts': [
-		"import { eco, toAbsoluteUrl } from '@ecopages/core';",
+		"import { eco, toAbsoluteUrl, toPagePath } from '@ecopages/core';",
 		'export default eco.file({',
-		"\tcontent: ({ appConfig }) => `# Site\\n- [Guide](${toAbsoluteUrl('/guide')})\\n- origin ${appConfig.baseUrl}\\n`,",
+		"\tcontent: ({ appConfig }) => `# Site\\n- [Guide](${toAbsoluteUrl(toPagePath('/guide'))})\\n- origin ${appConfig.baseUrl}\\n`,",
 		'});',
 	].join('\n'),
 	'src/pages/stamp.txt.file.ts': [
@@ -173,8 +173,8 @@ describe('ecopages start with another ECOPAGES_BASE_URL than the build', () => {
 	});
 
 	it('writes the build origin into the static output', () => {
-		expect(written('llms.txt')).toBe(`# Site\n- [Guide](${BUILD_ORIGIN}/site/guide)\n- origin ${BUILD_ORIGIN}\n`);
-		expect(written('sitemap.xml')).toContain(`<loc>${BUILD_ORIGIN}/site/guide</loc>`);
+		expect(written('llms.txt')).toBe(`# Site\n- [Guide](${BUILD_ORIGIN}/site/guide/)\n- origin ${BUILD_ORIGIN}\n`);
+		expect(written('sitemap.xml')).toContain(`<loc>${BUILD_ORIGIN}/site/guide/</loc>`);
 		expect(written('sitemap.xml')).not.toContain(RUNTIME_ORIGIN);
 	});
 
@@ -183,19 +183,21 @@ describe('ecopages start with another ECOPAGES_BASE_URL than the build', () => {
 		const stamp = written('stamp.txt');
 
 		const answered = await fetchStarted(appDir, { ECOPAGES_BASE_URL: RUNTIME_ORIGIN }, [
-			'/site/guide',
+			'/site/guide/',
 			'/site/llms.txt',
 			'/site/sitemap.xml',
 			'/site/stamp.txt',
 		]);
 
-		expect(answered['/site/guide']).toContain(`data-link="${RUNTIME_ORIGIN}/site/guide"`);
+		expect(answered['/site/guide/']).toContain(`data-link="${RUNTIME_ORIGIN}/site/guide/"`);
 		expect(answered['/site/llms.txt']).toBe(
-			`# Site\n- [Guide](${RUNTIME_ORIGIN}/site/guide)\n- origin ${RUNTIME_ORIGIN}\n`,
+			`# Site\n- [Guide](${RUNTIME_ORIGIN}/site/guide/)\n- origin ${RUNTIME_ORIGIN}\n`,
 		);
 		expect(answered['/site/sitemap.xml']).toBe(
 			sitemap.replaceAll(`<loc>${BUILD_ORIGIN}/`, `<loc>${RUNTIME_ORIGIN}/`),
 		);
+		expect(answered['/site/sitemap.xml']).toContain(`<loc>${RUNTIME_ORIGIN}/site/</loc>`);
+		expect(answered['/site/sitemap.xml']).toContain(`<loc>${RUNTIME_ORIGIN}/site/guide/</loc>`);
 		expect(answered['/site/sitemap.xml']).toContain(`<loc>${RUNTIME_ORIGIN}/site/extra</loc>`);
 		expect(answered['/site/sitemap.xml']).toContain('<loc>https://elsewhere.test/page</loc>');
 		expect(answered['/site/stamp.txt'], 'a file that holds no origin is not run again').toBe(stamp);

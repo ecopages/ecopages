@@ -23,9 +23,9 @@ describe('catalog API', () => {
 
 		expect(body.level).toBe('store');
 		expect(body.level === 'store' && body.collections.map((item) => item.url)).toEqual([
-			'/collections/living',
-			'/collections/workspace',
-			'/collections/kitchen',
+			'/collections/living/',
+			'/collections/workspace/',
+			'/collections/kitchen/',
 		]);
 	});
 
@@ -33,7 +33,7 @@ describe('catalog API', () => {
 		const body = await browse({ collection: 'living' });
 
 		expect(body.level === 'collection' && body.categories[0]?.subcategories[0]?.url).toBe(
-			'/collections/living/seating/lounge-chairs',
+			'/collections/living/seating/lounge-chairs/',
 		);
 	});
 
@@ -43,7 +43,7 @@ describe('catalog API', () => {
 		expect(body.level).toBe('category');
 		if (body.level !== 'category') return;
 		expect(body.subcategories[0]?.name).toBe('Lounge chairs');
-		expect(body.subcategories[0]?.products[0]?.url).toMatch(/^\/products\/[a-z0-9-]+$/u);
+		expect(body.subcategories[0]?.products[0]?.url).toMatch(/^\/products\/[a-z0-9-]+\/$/u);
 		expect(body.subcategories[0]?.products[0]?.price).toMatch(/^\$\d/u);
 	});
 
@@ -60,7 +60,7 @@ describe('catalog API', () => {
 
 		const body = (await (await productDetailsAction(backend.catalog, handle)).json()) as ProductDetailsJson;
 
-		expect(body).toMatchObject({ handle, url: `/products/${handle}`, category: 'Seating' });
+		expect(body).toMatchObject({ handle, url: `/products/${handle}/`, category: 'Seating' });
 		expect(body.variants.length).toBe(3);
 		expect(body).not.toHaveProperty('priceCents');
 	});

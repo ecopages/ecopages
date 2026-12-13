@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { eco } from '@ecopages/core';
+import { eco, toPagePath } from '@ecopages/core';
 import { ReactCounter } from '@/components/react-counter.react';
 import { getRouteLinkTestId } from '@/data/primary-links';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
@@ -45,32 +45,41 @@ export default eco.page<{}, ReactNode>({
 					<p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">Route checks</p>
 					<ul className="space-y-3 text-sm leading-7 text-muted">
 						<li>
-							<a href="/react-content" data-testid={getRouteLinkTestId('/react-content')}>
+							<a href={toPagePath('/react-content')} data-testid={getRouteLinkTestId('/react-content')}>
 								Open the React MDX companion route
 							</a>
 						</li>
 						<li>
-							<a href="/react-notes" data-testid={getRouteLinkTestId('/react-notes')}>
+							<a href={toPagePath('/react-notes')} data-testid={getRouteLinkTestId('/react-notes')}>
 								Open a second React page in the same layout set
 							</a>
 						</li>
 						<li>
-							<a href="/react-server-files" data-testid={getRouteLinkTestId('/react-server-files')}>
+							<a
+								href={toPagePath('/react-server-files')}
+								data-testid={getRouteLinkTestId('/react-server-files')}
+							>
 								Open the server-only filesystem tree route
 							</a>
 						</li>
 						<li>
-							<a href="/react-server-metadata" data-testid={getRouteLinkTestId('/react-server-metadata')}>
+							<a
+								href={toPagePath('/react-server-metadata')}
+								data-testid={getRouteLinkTestId('/react-server-metadata')}
+							>
 								Open the server-only metadata route
 							</a>
 						</li>
 						<li>
-							<a href="/docs" data-testid={getRouteLinkTestId('/docs')}>
+							<a href={toPagePath('/docs')} data-testid={getRouteLinkTestId('/docs')}>
 								Return to the standalone Kita MDX page
 							</a>
 						</li>
 						<li>
-							<a href="/integration-matrix" data-testid={getRouteLinkTestId('/integration-matrix')}>
+							<a
+								href={toPagePath('/integration-matrix')}
+								data-testid={getRouteLinkTestId('/integration-matrix')}
+							>
 								Return to the integration matrix
 							</a>
 						</li>

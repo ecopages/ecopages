@@ -40,7 +40,7 @@ describe('DocsSeo', () => {
 			ogType: 'article',
 		});
 
-		expect(html).toContain(`<link rel="canonical" href="${origin}/docs/guides/intro"`);
+		expect(html).toContain(`<link rel="canonical" href="${origin}/docs/guides/intro/"`);
 		expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/docs/guides/intro.md"`);
 		expect(html).toContain('<meta property="og:type" content="article"');
 	});

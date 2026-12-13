@@ -18,7 +18,7 @@ test.describe('Dev toolbar @content', () => {
 		});
 
 		await page.getByTestId('primary-link-images').click();
-		await expect(page).toHaveURL(/\/images$/);
+		await expect(page).toHaveURL(/\/images\/?$/);
 		await expect
 			.poll(() =>
 				page.evaluate(

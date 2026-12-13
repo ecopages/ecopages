@@ -109,6 +109,20 @@ describe('defineDocs', () => {
 		]);
 	});
 
+	it('encodes each decoded slug segment in Page and Markdown twin links', () => {
+		const { urls } = defineDocs(base);
+		const entry = { slug: 'café/100% #?' };
+		expect(urls.page(entry)).toBe('/docs/caf%C3%A9/100%25%20%23%3F/');
+		expect(urls.markdownTwin(entry)).toBe('/docs/caf%C3%A9/100%25%20%23%3F.md');
+		expect(urls.page({ slug: '100%/index' })).toBe('/docs/100%25/');
+	});
+
+	it('links a nav item of a slug with a # or a % by its encoded path', () => {
+		const nav = defineDocs(base).nav([entry('guides/c# and 100%', 'Sharp')]);
+
+		expect(nav.sections[0]?.items.map((item) => item.href)).toEqual(['/docs/guides/c%23%20and%20100%25/']);
+	});
+
 	it('serves only a section index at its folder, so a deeper index keeps its slug', () => {
 		const { urls } = defineDocs(base);
 

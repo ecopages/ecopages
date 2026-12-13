@@ -11,7 +11,7 @@ npm run dev
 
 The template runs without external services. Posts live in `src/content/posts` and double as guides to Ecopages, the content processor, RSS, and sitemap generation. Each MDX file uses `title`, `description`, `excerpt`, ISO `date` (`YYYY-MM-DD`), and an `image` import name from `ecopages:images`. Posts are sorted newest-first by `date`. Pages call `resolvePostImage()` to map frontmatter to explicit named imports for `EcoImage`. Allowed import names live in `src/content/post-image-imports.ts` so config can validate the schema without loading the virtual module.
 
-On startup, `app.ts` writes an RSS feed to `src/public/rss.xml`; restart dev or run a build after changing posts to regenerate it. Production builds also emit `sitemap.xml` (error pages excluded; `/rss.xml` listed via `extraUrls`). Set `ECOPAGES_BASE_URL` to your production origin before `ecopages build` so both files use absolute URLs.
+The Generated File in `src/pages/rss.xml.file.ts` renders the sorted posts at `/rss.xml` on each development request. A build writes `dist/client/rss.xml` and lists it in `sitemap.xml` through `extraUrls`. Set `ECOPAGES_BASE_URL` to your production origin before building so both files link to the deployed site.
 
 The content processor validates that frontmatter at scan time. `reactPlugin` also needs `withContentMdxPlugins()` so MDX compile strips the `---` block instead of rendering it as content. See `src/lib/mdx-plugin-options.ts`.
 

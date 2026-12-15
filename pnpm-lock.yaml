@@ -315,6 +315,21 @@ importers:
         specifier: ^4.2.13
         version: 4.2.13
 
+  e2e/fixtures/lazy-custom-element:
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/ecopages-jsx
+      '@ecopages/jsx':
+        specifier: ^0.15.2
+        version: 0.15.2(@ecopages/signals@0.15.2)
+      '@ecopages/radiant':
+        specifier: ^0.15.0
+        version: 0.15.2(@ecopages/jsx@0.15.2(@ecopages/signals@0.15.2))(@ecopages/signals@0.15.2)
+
   e2e/fixtures/lightningcss:
     devDependencies:
       '@ecopages/core':

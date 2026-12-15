@@ -152,6 +152,40 @@ describe('addTriggerAttribute', () => {
 			]);
 		});
 
+		test('adds the trigger to the props a custom element root is server-rendered from', () => {
+			const props = { class: 'radiant-switch', children: 'x' };
+			const template = {
+				_$rType$: 1,
+				rootLocalName: 'theme-toggle',
+				parts: [{ kind: 'attr', name: 'class', type: 'attribute' }],
+				ssrIntrinsicProps: props,
+				strings: ['<theme-toggle', '></theme-toggle>'],
+				values: ['radiant-switch'],
+			};
+
+			const result = addTriggerAttribute(template, TRIGGER_ID) as unknown as {
+				ssrIntrinsicProps: Record<string, unknown>;
+			};
+
+			expect(result.ssrIntrinsicProps).toEqual({ ...props, 'data-eco-trigger': TRIGGER_ID });
+			expect(props).not.toHaveProperty('data-eco-trigger');
+		});
+
+		test('keeps a trigger the custom element root props already carry', () => {
+			const template = {
+				rootLocalName: 'theme-toggle',
+				ssrIntrinsicProps: { 'data-eco-trigger': 'eco-trigger-other' },
+				strings: ['<theme-toggle data-eco-trigger=', '></theme-toggle>'],
+				values: ['eco-trigger-other'],
+			};
+
+			const result = addTriggerAttribute(template, TRIGGER_ID) as unknown as {
+				ssrIntrinsicProps: Record<string, unknown>;
+			};
+
+			expect(result.ssrIntrinsicProps).toEqual({ 'data-eco-trigger': 'eco-trigger-other' });
+		});
+
 		test('preserves SSR markup node output while injecting into outerHTML', () => {
 			const markupNode = {
 				nodeType: 1,

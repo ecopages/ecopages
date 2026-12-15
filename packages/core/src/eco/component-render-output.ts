@@ -1,6 +1,11 @@
 type TemplateContentShape = {
 	strings: readonly string[];
 	values?: readonly unknown[];
+	/**
+	 * The JSX props of a custom element root, which `@ecopages/jsx` renders a registered element from on the server
+	 * in place of `strings`.
+	 */
+	ssrIntrinsicProps?: Record<string, unknown>;
 	[key: string]: unknown;
 };
 
@@ -29,13 +34,32 @@ function cloneTemplateStrings(strings: readonly string[], firstString: string): 
 	return nextStrings;
 }
 
-function cloneTemplateContentWithUpdatedFirstString<T extends TemplateContentShape>(
+/**
+ * Adds the trigger to the props of a custom element root, so the attribute survives when the element is rendered
+ * from its props.
+ *
+ * @remarks
+ * `@ecopages/jsx` serializes a template whose root is a registered custom element from `ssrIntrinsicProps`, not from
+ * `strings`, so an attribute added to `strings[0]` alone never reaches the HTML.
+ */
+function withTriggerProp(
+	props: Record<string, unknown> | undefined,
+	triggerId: string,
+): Record<string, unknown> | undefined {
+	if (typeof props !== 'object' || props === null || 'data-eco-trigger' in props) return props;
+	return { ...props, 'data-eco-trigger': triggerId };
+}
+
+function cloneStampedTemplateContent<T extends TemplateContentShape>(
 	content: T,
 	firstString: string,
+	triggerId: string,
+	stampsRoot: boolean,
 ): T {
 	const descriptors = Object.getOwnPropertyDescriptors(content);
 	const clonedContent = Object.create(Object.getPrototypeOf(content)) as T;
 	const stringsDescriptor = descriptors.strings;
+	const propsDescriptor = descriptors.ssrIntrinsicProps;
 
 	Object.defineProperties(clonedContent, {
 		...descriptors,
@@ -43,6 +67,14 @@ function cloneTemplateContentWithUpdatedFirstString<T extends TemplateContentSha
 			...stringsDescriptor,
 			value: cloneTemplateStrings(content.strings, firstString),
 		},
+		...(stampsRoot && propsDescriptor && 'value' in propsDescriptor
+			? {
+					ssrIntrinsicProps: {
+						...propsDescriptor,
+						value: withTriggerProp(content.ssrIntrinsicProps, triggerId),
+					},
+				}
+			: {}),
 	});
 
 	return clonedContent;
@@ -180,7 +212,7 @@ function stampContent(content: unknown, triggerId: string): StampedContent<unkno
 
 		const first = injectTriggerAttributeIntoString(content.strings[0] ?? '', triggerId);
 		return {
-			content: cloneTemplateContentWithUpdatedFirstString(content, first.content),
+			content: cloneStampedTemplateContent(content, first.content, triggerId, first.reachedElement),
 			reachedElement: first.reachedElement,
 		};
 	}

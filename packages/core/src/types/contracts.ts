@@ -734,6 +734,11 @@ export type EcoFunctionComponent<P, R> = {
  * }: SelectProps<T>) => {
  *   return <select>...</select>;
  * };
+ *
+ * @remarks
+ * The function-signature test is non-distributive, so a union `P` stays one
+ * component that accepts every member of the union. Distributing would give a
+ * union of components, which no call can satisfy.
  */
 /**
  * A function component type that is framework-agnostic.
@@ -742,7 +747,7 @@ export type EcoFunctionComponent<P, R> = {
 export type EcoComponent<P = any, R = any> =
 	IsAny<P> extends true
 		? EcoFunctionComponent<any, any> | EcoComponentBase
-		: P extends (props: infer Props, ...args: any[]) => infer Return
+		: [P] extends [(props: infer Props, ...args: any[]) => infer Return]
 			? EcoFunctionComponent<Props, Return>
 			: EcoFunctionComponent<P, R>;
 

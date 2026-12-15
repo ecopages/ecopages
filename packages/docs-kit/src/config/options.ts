@@ -132,6 +132,18 @@ export type DocsFeatures = {
 	 */
 	notFoundTwin?: boolean;
 	/**
+	 * Writes `/index.md`, the home page's Markdown twin: the site's title and description over the same page index as
+	 * `/llms.txt`, linked from the home page's head as a `rel="alternate"` Markdown link.
+	 *
+	 * @remarks
+	 * `ecopages dev` and `ecopages start` answer `/` with it when the request prefers `text/markdown`. A static host
+	 * serves the file at `/index.md` but does not negotiate.
+	 *
+	 * It needs the route file `src/pages/index.md.file.ts`, `export default homeTwinFile(docs, entries)`: the build and
+	 * the dev server's start fail, naming it, while it is missing.
+	 */
+	homeTwin?: boolean;
+	/**
 	 * Publishes the site's agent skills at `/.well-known/agent-skills/`, with the discovery index
 	 * `/.well-known/agent-skills/index.json`. Off unless set: the skills are the site's own content.
 	 */
@@ -172,6 +184,7 @@ export type ResolvedDocsFeatures = {
 	readonly search: Readonly<Required<DocsSearchOptions>> | false;
 	readonly headingAnchors: boolean;
 	readonly notFoundTwin: boolean;
+	readonly homeTwin: boolean;
 	readonly agentSkills: Readonly<AgentSkillsOptions> | false;
 	readonly versions: Readonly<Required<DocsVersionsOptions>> | false;
 };
@@ -317,6 +330,29 @@ export type DocsOrganization = {
 	sameAs?: readonly string[];
 	/** An address agents and people can write to, rendered as the organization's `email`. */
 	email?: string;
+	/** A telephone number, rendered as the organization's `telephone`. */
+	telephone?: string;
+	/** A postal address, rendered as a `PostalAddress`. Optional: a project with no address leaves it out. */
+	address?: DocsPostalAddress;
+	/** A named way to reach the organization, rendered as a `ContactPoint`. */
+	contactPoint?: DocsContactPoint;
+};
+
+/** The fields of a schema.org `PostalAddress`; at least one is required. */
+export type DocsPostalAddress = {
+	streetAddress?: string;
+	addressLocality?: string;
+	addressRegion?: string;
+	postalCode?: string;
+	addressCountry?: string;
+};
+
+/** A schema.org `ContactPoint`: what it is for, and an `email` or a `telephone`. */
+export type DocsContactPoint = {
+	/** What the contact point is for, such as `customer support`. */
+	contactType: string;
+	email?: string;
+	telephone?: string;
 };
 
 /** The trust pages of a docs site; each is a Site Path or an absolute `http(s)` URL. */
@@ -410,6 +446,7 @@ const FEATURE_KEYS = keysOf<DocsFeatures>({
 	search: true,
 	headingAnchors: true,
 	notFoundTwin: true,
+	homeTwin: true,
 	agentSkills: true,
 	versions: true,
 });
@@ -432,7 +469,24 @@ const SITE_KEYS = keysOf<DocsSite>({
 	organization: true,
 	trust: true,
 });
-const ORGANIZATION_KEYS = keysOf<DocsOrganization>({ name: true, url: true, logo: true, sameAs: true, email: true });
+const ORGANIZATION_KEYS = keysOf<DocsOrganization>({
+	name: true,
+	url: true,
+	logo: true,
+	sameAs: true,
+	email: true,
+	telephone: true,
+	address: true,
+	contactPoint: true,
+});
+const POSTAL_ADDRESS_KEYS = keysOf<DocsPostalAddress>({
+	streetAddress: true,
+	addressLocality: true,
+	addressRegion: true,
+	postalCode: true,
+	addressCountry: true,
+});
+const CONTACT_POINT_KEYS = keysOf<DocsContactPoint>({ contactType: true, email: true, telephone: true });
 const AGENTIC_SITE_TYPES = keysOf<Record<DocsAgenticSiteType, true>>({
 	content: true,
 	business: true,
@@ -630,6 +684,25 @@ function checkOrganization(value: unknown) {
 	checkLinkTarget(organization.url, 'site.organization.url');
 	if (organization.logo !== undefined) checkLinkTarget(organization.logo, 'site.organization.logo');
 	checkOptional(organization, 'site.organization', 'email', 'string');
+	checkOptional(organization, 'site.organization', 'telephone', 'string');
+	if (organization.address !== undefined) {
+		const address = checkObject(organization.address, 'site.organization.address', POSTAL_ADDRESS_KEYS);
+		for (const name of POSTAL_ADDRESS_KEYS) checkOptional(address, 'site.organization.address', name, 'string');
+		if (Object.keys(address).length === 0) fail('site.organization.address', 'must set at least one field.');
+	}
+	if (organization.contactPoint !== undefined) {
+		const contactPoint = checkObject(
+			organization.contactPoint,
+			'site.organization.contactPoint',
+			CONTACT_POINT_KEYS,
+		);
+		checkNonEmptyString(contactPoint.contactType, 'site.organization.contactPoint.contactType');
+		checkOptional(contactPoint, 'site.organization.contactPoint', 'email', 'string');
+		checkOptional(contactPoint, 'site.organization.contactPoint', 'telephone', 'string');
+		if (contactPoint.email === undefined && contactPoint.telephone === undefined) {
+			fail('site.organization.contactPoint', 'must set an email or a telephone.');
+		}
+	}
 	const { sameAs } = organization;
 	if (sameAs === undefined) return;
 	if (!Array.isArray(sameAs)) fail('site.organization.sameAs', 'must be an array.');
@@ -697,6 +770,7 @@ function checkFeatures(value: unknown) {
 	checkOptional(features, 'features', 'markdownTwin', 'boolean');
 	checkOptional(features, 'features', 'headingAnchors', 'boolean');
 	checkOptional(features, 'features', 'notFoundTwin', 'boolean');
+	checkOptional(features, 'features', 'homeTwin', 'boolean');
 	if (features.versions !== undefined && typeof features.versions !== 'boolean') {
 		const { per } = checkObject(features.versions, 'features.versions', VERSIONS_KEYS);
 		if (per !== undefined && !VERSIONS_PER.includes(per as DocsVersionsPer)) {

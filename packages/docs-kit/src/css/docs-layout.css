@@ -5,6 +5,7 @@
 	min-height: 100svh;
 	min-width: 0;
 	--rui-sidebar-background: var(--color-background);
+	--rui-sidebar-container: var(--docs-container, 90rem);
 
 	/** The site header draws the bar; the provider's wrapper only places it. */
 	.rui-sidebar-provider__site-header {

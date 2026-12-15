@@ -122,6 +122,7 @@ Every feature is on unless set to `false`, except `mermaid`, `agentSkills` and `
 | `search`         | The search palette in the header and the index it reads. `groupBy: 'section'` groups results by sidebar section; `recentStorageKey` names the storage key of recent results. |
 | `headingAnchors` | A link icon after each section heading, shown on hover and keyboard focus and always on touch screens. A click copies the heading's URL and puts its hash in the address bar. |
 | `mermaid`        | Off unless `true`. Renders ` ```mermaid ` fences to SVG at build. |
+| `homeTwin`       | `/index.md`, the home page's twin: the site's title and description over the same page index as `llms.txt`, linked from the home page's head, and sent to a request for `/` that prefers `text/markdown` by `ecopages dev` and `start`. |
 | `notFoundTwin`   | `/404.md`, which `ecopages dev` and `start` send, with status 404, to a request for a missing page that prefers `text/markdown`. It links the first docs page, `/llms.txt` when `llmsTxt` is on, the sitemap when the app writes one, and the home page. |
 | `versions`       | Off unless set. `true`, or `{ per: 'major' }`, keeps snapshots of earlier releases beside the current docs, with a version picker in the header and a banner on older snapshots. See [Versions](#versions). |
 | `agentSkills`    | Off unless set. `{ skills: ['skills/my-skill'] }` serves each skill folder's Markdown (a folder is named after its skill's `name`) under `/.well-known/agent-skills/<name>/` and writes the discovery index `/.well-known/agent-skills/index.json`. |
@@ -250,7 +251,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 ## Route files
 
-Each feature that writes a file, `llmsTxt`, `markdownTwin`, `search`, `notFoundTwin` and `agentSkills`, has a route that is a [Generated File](/docs/core/generated-files): a `*.<ext>.file.ts` module under `src/pages` that exports a factory from the build-only `@ecopages/docs-kit/files`. It answers in `ecopages dev` and is written to `dist/` by `ecopages build`.
+Each feature that writes a file, `llmsTxt`, `markdownTwin`, `search`, `notFoundTwin`, `homeTwin` and `agentSkills`, has a route that is a [Generated File](/docs/core/generated-files): a `*.<ext>.file.ts` module under `src/pages` that exports a factory from the build-only `@ecopages/docs-kit/files`. It answers in `ecopages dev` and is written to `dist/` by `ecopages build`.
 
 ```ts
 // src/pages/llms.txt.file.ts
@@ -279,6 +280,15 @@ import { entries } from 'ecopages:content/docs';
 import { docs } from '@/docs.config';
 
 export default notFoundTwinFile(docs, entries);
+```
+
+```ts
+// src/pages/index.md.file.ts
+import { homeTwinFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default homeTwinFile(docs, entries);
 ```
 
 `agentSkills` takes `src/pages/.well-known/agent-skills/index.json.file.ts` (`agentSkillsIndexFile(docs)`) and `[...path].md.file.ts` (`agentSkillFiles(docs)`) beside it; see [Agent readiness](/docs/ecosystem/agent-readiness).
@@ -451,7 +461,7 @@ A production start loads every module app code imports, so the kit splits its en
 | `@ecopages/docs-kit/search/minisearch`  | `miniSearchProvider`, which writes and loads the index. Safe for Pages and the server. |
 | `@ecopages/docs-kit/search/docs-search` | `<docs-search>`, for a Browser Script without SSR; `/client` imports it. |
 | `@ecopages/docs-kit/mdx`                | `docsMdx()`, the remark and rehype plugins of the preset, and `slugifyHeadingText()`, the heading id rule. Build only. |
-| `@ecopages/docs-kit/files`              | `llmsTxtFile()`, `markdownTwinFile()`, `notFoundTwinFile()`, `searchIndexFile()`, `collectionSearchIndexFile()`, `agentSkillsIndexFile()` and `agentSkillFiles()`. Generated Files only. |
+| `@ecopages/docs-kit/files`              | `llmsTxtFile()`, `markdownTwinFile()`, `notFoundTwinFile()`, `homeTwinFile()`, `searchIndexFile()`, `collectionSearchIndexFile()`, `agentSkillsIndexFile()` and `agentSkillFiles()`. Generated Files only. |
 | `@ecopages/docs-kit/extract`            | `extractDoc()`. Build only. |
 | `@ecopages/docs-kit/fonts`              | `copyFontAssets()`, for a script that copies font files into `public/`. |
 | `@ecopages/docs-kit/css/*`              | `index.css`, every kit stylesheet, for your stylesheet; each one is also importable alone. |

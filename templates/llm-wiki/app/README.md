@@ -27,6 +27,7 @@ Framework skill packs live in the vault root at [`../.agents`](../.agents). See 
 | `src/pages/wiki/[...slug].md.file.ts` | The kit's Markdown twin of each page, `/wiki/<category>/<page>.md`                               |
 | `src/pages/404.tsx`, `500.tsx`        | The kit's `docsErrorPage()` with the wiki sidebar                                                |
 | `src/pages/404.md.file.ts`            | The kit's `/404.md`, the not-found page for agents                                               |
+| `src/pages/index.md.file.ts`          | The kit's `/index.md`, the home page for agents                                                  |
 | `src/pages/llms.txt.file.ts`          | The kit's `/llms.txt`, every page's twin by category                                             |
 | `src/pages/search-index.json.file.ts` | The browser search index, which `/api/search` also ranks with                                    |
 

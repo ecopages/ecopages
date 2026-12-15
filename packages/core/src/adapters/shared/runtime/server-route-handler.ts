@@ -12,6 +12,9 @@ import { joinBasePath } from '../../../utils/base-path.ts';
 import { routePagePath } from '../../../utils/page-format.ts';
 import { prefersMarkdown, withVaryAccept } from '../http/markdown-negotiation.ts';
 
+/** The Site Path of the home page's Markdown twin, since `/` plus `.md` names no file. */
+const HOME_TWIN_PATH = '/index.md';
+
 /** The Site Path of the not-found page's Markdown twin. */
 const NOT_FOUND_TWIN_PATH = '/404.md';
 
@@ -225,12 +228,12 @@ export class ServerRouteHandler {
 
 	/**
 	 * @remarks
-	 * The twin's Site Path is the matched pathname plus `.md`, and its public URL puts the Base Path before it, so
-	 * the twin's handler sees a URL under the prefix, as the Page's does.
+	 * The twin's Site Path is the matched pathname plus `.md`, `/index.md` for the home page, and its public URL puts
+	 * the Base Path before it, so the twin's handler sees a URL under the prefix, as the Page's does.
 	 */
 	private matchMarkdownTwin(pathname: string, request: Request) {
 		if ((request.method !== 'GET' && request.method !== 'HEAD') || pathname.endsWith('.md')) return null;
-		const path = createRequestPath(`${pathname}.md`);
+		const path = createRequestPath(pathname === '/' ? HOME_TWIN_PATH : `${pathname}.md`);
 		const url = new URL(request.url);
 		url.pathname = joinBasePath(this.router.appConfig.basePath, path.pathname);
 		const match = this.router.matchPath(path, url.searchParams);

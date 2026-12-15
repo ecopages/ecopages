@@ -153,6 +153,56 @@ describe('DocsSeo agent and trust metadata', () => {
 		expect(html).toContain('<link rel="terms-of-service" href="https://example.test/terms"');
 	});
 
+	it('renders the organization telephone, PostalAddress and ContactPoint when the site gives them', () => {
+		const site = defineDocs({
+			...options,
+			site: {
+				...options.site,
+				organization: {
+					name: 'Example Inc.',
+					url: '/',
+					telephone: '+1 555 0100',
+					address: { streetAddress: '1 Main St', addressLocality: 'Springfield', addressCountry: 'US' },
+					contactPoint: { contactType: 'customer support', email: 'support@example.test' },
+				},
+			},
+		});
+
+		const [organization] = jsonLdBlocks(
+			renderToString(DocsSeo({ docs: site, metadata: { title: 'T', description: 'D' } })),
+		);
+
+		expect(organization).toMatchObject({
+			'@type': 'Organization',
+			telephone: '+1 555 0100',
+			address: {
+				'@type': 'PostalAddress',
+				streetAddress: '1 Main St',
+				addressLocality: 'Springfield',
+				addressCountry: 'US',
+			},
+			contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: 'support@example.test' },
+		});
+	});
+
+	it('advertises /index.md as the Markdown alternate of the home page, and of no other page', () => {
+		const home = seo({ title: 'T', description: 'D', url: '/' });
+
+		expect(home).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/index.md"`);
+		expect(seo({ title: 'T', description: 'D', url: '/about' })).not.toContain('text/markdown');
+		expect(seo({ title: 'T', description: 'D', url: '/', markdownTwin: '/start.md' })).toContain(
+			`href="${origin}/start.md"`,
+		);
+		expect(
+			renderToString(
+				DocsSeo({
+					docs: defineDocs({ ...options, features: { homeTwin: false } }),
+					metadata: { title: 'T', description: 'D', url: '/' },
+				}),
+			),
+		).not.toContain('text/markdown');
+	});
+
 	it('renders no organization or trust links when the site gives none', () => {
 		const html = seo({ title: 'T', description: 'D' });
 

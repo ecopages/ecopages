@@ -27,7 +27,13 @@ function addRouteFile(file: string) {
 beforeEach(() => {
 	vi.stubEnv('ECOPAGES_DOCS_VERSION', '');
 	rootDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-app-'));
-	for (const file of ['llms.txt.file.ts', 'search-index.json.file.ts', 'docs/[...slug].md.file.ts', '404.md.file.ts'])
+	for (const file of [
+		'llms.txt.file.ts',
+		'search-index.json.file.ts',
+		'docs/[...slug].md.file.ts',
+		'404.md.file.ts',
+		'index.md.file.ts',
+	])
 		addRouteFile(file);
 });
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
@@ -102,6 +108,7 @@ describe('withDocs', () => {
 			{ file: 'search-index.json.file', feature: 'search' },
 			{ file: 'docs/[...slug].md.file', feature: 'markdownTwin' },
 			{ file: '404.md.file', feature: 'notFoundTwin' },
+			{ file: 'index.md.file', feature: 'homeTwin' },
 		])(
 			'fails setup naming $file.ts when $feature is on and needs none when it is off',
 			async ({ file, feature }) => {

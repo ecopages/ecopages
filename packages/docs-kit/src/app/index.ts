@@ -36,6 +36,7 @@ function featureRouteFiles(docs: Docs): string[] {
 		...(features.llmsTxt ? [routeFileOf(urls.llmsTxt())] : []),
 		...(features.search ? [routeFileOf(SEARCH_INDEX_PATH)] : []),
 		...(features.notFoundTwin ? [routeFileOf(urls.notFoundTwin())] : []),
+		...(features.homeTwin ? [routeFileOf(urls.homeTwin())] : []),
 		...(features.agentSkills
 			? [routeFileOf(urls.agentSkillsIndex()), routeFileOf(`${AGENT_SKILLS_ROOT}/[...path].md`)]
 			: []),

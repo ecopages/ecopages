@@ -70,6 +70,8 @@ export type DocsUrls = {
 	llmsTxt(): string;
 	/** The Site Path of the not-found page's Markdown twin, `/404.md`. */
 	notFoundTwin(): string;
+	/** The Site Path of the home page's Markdown twin, `/index.md`. */
+	homeTwin(): string;
 	/** The Site Path of the agent skills discovery index, `/.well-known/agent-skills/index.json`. */
 	agentSkillsIndex(): string;
 	/**
@@ -122,6 +124,7 @@ export function createDocsUrls(root: string, markdownTwin: boolean, versions = f
 			markdownTwin && llms !== false ? underDocsRoot(root, `${entryPath(slug)}.md`) : null,
 		llmsTxt: () => '/llms.txt',
 		notFoundTwin: () => '/404.md',
+		homeTwin: () => '/index.md',
 		agentSkillsIndex: () => `${AGENT_SKILLS_ROOT}/index.json`,
 		searchIndex: () => withBasePath(SEARCH_INDEX_PATH),
 		href: (target) => (isAbsolute(target) ? target : withBasePath(target)),

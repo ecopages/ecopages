@@ -184,7 +184,7 @@ test('EcopagesJsxPlugin supports direct construction with MDX public options', (
 	assert.deepEqual(plugin.extensions, ['.eco.tsx', '.guide.mdx']);
 });
 
-test('EcopagesJsxPlugin installs the explicit Radiant hydrator bootstrap when Radiant SSR is enabled', () => {
+test('EcopagesJsxPlugin declares a head hydrator for documents with server-rendered Radiant hosts', () => {
 	const plugin = new ExposedEcopagesJsxPlugin();
 	const dependency = plugin.bootstrapDependencies.find(
 		(asset) => 'importPath' in asset && asset.importPath === RADIANT_INSTALL_HYDRATOR_FILEPATH,
@@ -194,6 +194,7 @@ test('EcopagesJsxPlugin installs the explicit Radiant hydrator bootstrap when Ra
 		kind: 'script',
 		source: 'node-module',
 		position: 'head',
+		requiredElementAttribute: 'data-radiant-ssr',
 		importPath: RADIANT_INSTALL_HYDRATOR_FILEPATH,
 		bundle: true,
 		attributes: {

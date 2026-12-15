@@ -1,6 +1,7 @@
 import type { AssetPosition, ProcessedAsset, ScriptAsset } from '../assets/asset-processing-service/assets.types.ts';
 import type { PagePackageResult } from '../types/contracts.ts';
 import { escapeHtmlAttribute } from '../utils/html-escaping.ts';
+import { parseHtml, walkElements } from './html-source-parser.ts';
 import { HtmlRewriter, rewriteFirstElement, rewriteLeadingElement } from './html-rewriter.ts';
 import { buildProcessedAssetDedupeKey, dedupeProcessedAssets } from '../assets/processed-asset-dedupe.ts';
 
@@ -88,7 +89,15 @@ export class HtmlTransformerService {
 	 * Injects page assets and document contributions into rendered HTML.
 	 */
 	transform(html: string, input: PageAssetInjection = {}): string {
-		return this.createRewriter(input.contributions ?? [], input.pagePackage).transform(html);
+		const dependencies = input.pagePackage ? this.resolvePagePackageHtmlDependencies(input.pagePackage) : [];
+		const preloadDependencies =
+			input.pagePackage?.assets.filter((asset) => asset.excludeFromHtml && asset.preload) ?? [];
+		const matches = matchDocumentRequirements(html, [...dependencies, ...preloadDependencies]);
+		return this.createRewriter(
+			input.contributions ?? [],
+			dependencies.filter(matches),
+			preloadDependencies.filter(matches),
+		).transform(html);
 	}
 
 	/**
@@ -98,9 +107,13 @@ export class HtmlTransformerService {
 	 * Documents without a `<head>` or `<body>` element, or whose element never
 	 * closes, skip the matching head or body injections (lol-html semantics).
 	 */
-	private createRewriter(contributions: HtmlDocumentContribution[], pagePackage?: PagePackageResult) {
-		const { head, body } = this.groupDependenciesByPosition(pagePackage);
-		const preloads = this.buildPreloadTags(pagePackage?.assets ?? []);
+	private createRewriter(
+		contributions: HtmlDocumentContribution[],
+		dependencies: ProcessedAsset[],
+		preloadDependencies: ProcessedAsset[],
+	) {
+		const { head, body } = this.groupDependenciesByPosition(dependencies);
+		const preloads = this.buildPreloadTags(preloadDependencies);
 		const slots = {
 			head: {
 				prepend: this.joinContributions(contributions, 'head-prepend'),
@@ -128,9 +141,7 @@ export class HtmlTransformerService {
 	/**
 	 * Splits processed assets into head and body injection groups.
 	 */
-	private groupDependenciesByPosition(pagePackage?: PagePackageResult) {
-		const dependencies = pagePackage ? this.resolvePagePackageHtmlDependencies(pagePackage) : [];
-
+	private groupDependenciesByPosition(dependencies: ProcessedAsset[]) {
 		return dependencies.reduce(
 			(acc, dep) => {
 				if (dep.kind === 'script') {
@@ -195,4 +206,22 @@ export function applyAttributesToFirstElement(html: string, attributes: Record<s
  */
 function stampableEntries(attributes: Record<string, string>): Array<[string, string]> {
 	return Object.entries(attributes).filter(([name]) => name.length > 0);
+}
+
+/** @remarks The text check avoids parsing documents that cannot contain any required attribute. */
+function matchDocumentRequirements(html: string, assets: ProcessedAsset[]): (asset: ProcessedAsset) => boolean {
+	const required = new Set(assets.flatMap((asset) => asset.requiredElementAttribute?.toLowerCase() ?? []));
+	const present = new Set<string>();
+	if (required.size > 0) {
+		const source = html.toLowerCase();
+		if ([...required].some((attribute) => source.includes(attribute))) {
+			walkElements(parseHtml(html), (element) => {
+				for (const { name } of element.attributes) {
+					if (required.has(name)) present.add(name);
+				}
+			});
+		}
+	}
+	return (asset) =>
+		asset.requiredElementAttribute === undefined || present.has(asset.requiredElementAttribute.toLowerCase());
 }

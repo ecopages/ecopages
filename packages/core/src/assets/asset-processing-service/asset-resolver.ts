@@ -74,6 +74,9 @@ export function toContentProcessedAsset(dep: ContentScriptAsset | JsonScriptAsse
 		content: dep.attributes?.type === undefined ? escapeInlineScript(dep.content) : escapeScriptEnd(dep.content),
 		position: dep.position,
 		attributes: dep.attributes,
+		...(dep.requiredElementAttribute !== undefined
+			? { requiredElementAttribute: dep.requiredElementAttribute }
+			: {}),
 		packageRole: dep.packageRole,
 	};
 }

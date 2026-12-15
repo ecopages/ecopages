@@ -428,7 +428,12 @@ export class SessionPageBrowserGraphCache {
  */
 export function createPageBrowserGraphEntryFingerprint(contribution: PageBrowserGraphContribution): string {
 	const descriptors = [
-		...(contribution.dependencies ?? []).map((dependency) => describeAssetDependency(dependency)),
+		...(contribution.dependencies ?? []).map((dependency) =>
+			JSON.stringify([
+				describeAssetDependency(dependency),
+				dependency.kind === 'script' ? dependency.requiredElementAttribute : undefined,
+			]),
+		),
 		...(contribution.assets ?? []).map((asset) => describeProcessedAsset(asset)),
 	].sort((left, right) => left.localeCompare(right));
 
@@ -495,6 +500,7 @@ function describeProcessedAsset(asset: ProcessedAsset): string {
 		attributes,
 		asset.inline ?? false,
 		asset.excludeFromHtml ?? false,
+		asset.requiredElementAttribute ?? null,
 		asset.packageRole ?? '',
 		groupedBundle,
 		bundledSourceKeys,

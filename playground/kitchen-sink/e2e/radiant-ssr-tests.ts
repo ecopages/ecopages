@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { integrationMatrixHostPages } from '../src/data/integration-matrix';
+import { getPrimaryLinkTestId } from '../src/data/primary-links';
+import { assertRadiantCounterInteractivity } from './helpers';
 
 /**
  * Registers the server-render checks for the Radiant counter, whose `ssr: true` script Ecopages JSX evaluates.
@@ -26,25 +28,22 @@ export function registerRadiantSsrTests() {
 	});
 }
 
-/**
- * Registers the check that the Ecopages JSX head bootstrap installs the Radiant hydrator in the browser.
- *
- * @remarks
- * The Script HMR page loads no element script that imports `@ecopages/radiant/client/install-hydrator` itself, so
- * the hydrator can only come from the integration's head script. A classic script holding the module's `import`
- * statements throws on parse and leaves the hydrator gate closed, and Radiant hosts then re-render instead of
- * hydrating in place.
- */
+/** Registers browser checks for the Ecopages JSX hydrator and client-only Radiant elements. */
 export function registerRadiantHydratorTests() {
 	test.describe('Radiant hydrator bootstrap @parity', () => {
-		test('the head script loads as a module and installs the hydrator', async ({ page }) => {
+		test('loads the head module on navigation to a page with a server-rendered host', async ({ page }) => {
 			const pageErrors: string[] = [];
 			page.on('pageerror', (error) => pageErrors.push(error.message));
-
 			await page.goto('/script-hmr');
+			await expect(page.getByTestId('script-hmr-widget')).toHaveText('SCRIPT_WIDGET_BASELINE');
 
 			const hydratorScript = page.locator('head script[data-eco-script-id="ecopages-jsx-radiant-hydrator"]');
+			await expect(hydratorScript).toHaveCount(0);
+			const initialDocument = await page.evaluateHandle(() => document);
+
+			await page.getByTestId(getPrimaryLinkTestId('/integration-matrix/ecopages-jsx-entry')).click();
 			await expect(hydratorScript).toHaveAttribute('type', 'module');
+			expect(await initialDocument.evaluate((initial) => initial === document)).toBe(true);
 			await expect
 				.poll(() =>
 					page.evaluate(
@@ -55,6 +54,7 @@ export function registerRadiantHydratorTests() {
 					),
 				)
 				.toBe(true);
+			await assertRadiantCounterInteractivity(page.locator('#ecopages-jsx-entry-radiant'), '0');
 			expect(pageErrors).toEqual([]);
 		});
 	});

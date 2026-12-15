@@ -93,6 +93,38 @@ describe('HtmlTransformerService', () => {
 		expect(await injectPageAssets(html, { pagePackage: createPagePackage(dependencies) })).toBe(expected);
 	});
 
+	it.each([
+		['<demo-host data-needs-runtime=""></demo-host>', true],
+		['<demo-host DATA-NEEDS-RUNTIME></demo-host>', true],
+		['<demo-host title="data-needs-runtime"></demo-host>', false],
+		['<!-- <demo-host data-needs-runtime> --><script>"<demo-host data-needs-runtime>"</script>', false],
+	])(
+		'injects a conditional script and its preload according to element attributes in %s',
+		async (markup, expected) => {
+			const pagePackage = createPagePackage([
+				{
+					kind: 'script',
+					position: 'head',
+					srcUrl: '/runtime.js',
+					requiredElementAttribute: 'data-needs-runtime',
+				},
+				{
+					kind: 'script',
+					srcUrl: '/runtime-dependency.js',
+					excludeFromHtml: true,
+					preload: true,
+					requiredElementAttribute: 'data-needs-runtime',
+				},
+				{ kind: 'script', srcUrl: '/page.js' },
+			]);
+			const html = await injectPageAssets(`<html><head></head><body>${markup}</body></html>`, { pagePackage });
+
+			expect(html.includes('<script src="/runtime.js"></script>')).toBe(expected);
+			expect(html.includes('<link rel="modulepreload" href="/runtime-dependency.js">')).toBe(expected);
+			expect(html).toContain('<script src="/page.js"></script>');
+		},
+	);
+
 	it('injects html contributions into explicit document slots in array order', async () => {
 		const html = await injectPageAssets(
 			'<html><head><title>Base</title></head><body><main>Page</main></body></html>',

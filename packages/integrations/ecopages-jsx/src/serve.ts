@@ -5,6 +5,7 @@ import {
 	type ServeIntegration,
 } from '@ecopages/core/integration';
 import type { JsxRenderable } from '@ecopages/jsx';
+import type { SERVER_RENDERED_HOST_ATTRIBUTE } from '@ecopages/radiant/server/radiant-element-ssr';
 import { ECOPAGES_JSX_PLUGIN_NAME } from './ecopages-jsx.constants.ts';
 import { installRadiantServerDom } from './ecopages-jsx-radiant-light-dom.ts';
 import { createEcopagesJsxRenderer } from './ecopages-jsx-renderer.ts';
@@ -30,6 +31,9 @@ export type EcopagesJsxBuildHooks = {
 };
 
 const RADIANT_HYDRATOR_SCRIPT_ID = 'ecopages-jsx-radiant-hydrator';
+
+/** @remarks Importing Radiant's marker as a value would install its server DOM before Integration setup. */
+const RADIANT_SSR_MARKER: typeof SERVER_RENDERED_HOST_ATTRIBUTE = 'data-radiant-ssr';
 
 /**
  * The serve half of the Ecopages JSX Integration: the renderer, the Radiant SSR policy and server DOM, and the
@@ -61,6 +65,7 @@ export function createServeIntegration(
 				? [
 						AssetFactory.createNodeModuleScript({
 							position: 'head',
+							requiredElementAttribute: RADIANT_SSR_MARKER,
 							importPath: RADIANT_INSTALL_HYDRATOR_FILEPATH,
 							bundle: true,
 							attributes: {

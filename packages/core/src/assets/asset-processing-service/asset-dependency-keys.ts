@@ -33,6 +33,7 @@ function getScriptDependencyBuildSignature(dep: AssetDefinition): string | undef
 		bundle: dep.bundle,
 		classic: dep.classic,
 		excludeFromHtml: dep.excludeFromHtml,
+		requiredElementAttribute: dep.requiredElementAttribute,
 		groupedBundle: dep.groupedBundle,
 		naming: bundleOptions?.naming,
 		external: bundleOptions?.external,

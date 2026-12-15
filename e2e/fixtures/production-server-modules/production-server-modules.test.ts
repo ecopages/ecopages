@@ -32,6 +32,7 @@ import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } f
 import { clearEvaluations } from './src/lib/evaluation-log.ts';
 
 const ORIGIN = 'http://localhost:3000';
+const RADIANT_HYDRATOR = 'data-eco-script-id="ecopages-jsx-radiant-hydrator"';
 const MAX_PRODUCTION_SERVER_START_ATTEMPTS = 3;
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
@@ -178,17 +179,23 @@ async function expectEveryRouteServes(
 	}
 
 	expect(await (await request(`${origin}/lit/`)).text()).toContain('<span>hello-ssr</span>');
+	expect(await (await request(`${origin}/jsx-view/`)).text()).not.toContain(RADIANT_HYDRATOR);
 	const jsxBody = await (await request(`${origin}/jsx/`)).text();
+	expect(jsxBody).toContain(RADIANT_HYDRATOR);
 	expect(jsxBody).toContain('<radiant-production-probe data-radiant-ssr>');
 	expect(jsxBody).toContain('data-radiant-production-probe="true"');
 	expect(jsxBody).toContain('radiant-production-probe</span>');
 	expect(jsxBody).toContain('<package-probe data-radiant-ssr>');
 	expect(jsxBody).toContain('data-package-probe="true"');
 	const dynamicBody = await (await request(`${origin}/jsx-dynamic/alpha/`)).text();
+	expect(dynamicBody).toContain(RADIANT_HYDRATOR);
 	expect(dynamicBody).toContain('<package-probe data-radiant-ssr>');
 	expect(dynamicBody).toContain('data-package-probe="true"');
 	expect(dynamicBody).toContain('<dynamic-probe data-radiant-ssr>');
 	expect(dynamicBody).toContain('data-dynamic-probe="true"');
+	const plainBody = await (await request(`${origin}/jsx-dynamic/plain/`)).text();
+	expect(plainBody).toContain('jsx-dynamic plain');
+	expect(plainBody).not.toContain(RADIANT_HYDRATOR);
 
 	const notFound = await request(`${origin}/missing-page`);
 	expect(await notFound.text()).toContain('html-404');

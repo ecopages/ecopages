@@ -9,6 +9,7 @@ export function buildProcessedAssetDedupeKey(asset: ProcessedAsset): string {
 		asset.content ?? '',
 		asset.inline ? 'inline' : 'external',
 		asset.excludeFromHtml ? 'excluded' : 'included',
+		asset.requiredElementAttribute ?? '',
 		asset.packageRole ?? '',
 		JSON.stringify(asset.attributes ?? {}),
 		JSON.stringify(asset.bundledSourceKeys ?? []),

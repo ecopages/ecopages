@@ -41,6 +41,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 			position: dep.position,
 			attributes: dep.attributes,
 			excludeFromHtml: dep.excludeFromHtml,
+			requiredElementAttribute: dep.requiredElementAttribute,
 			packageRole: dep.packageRole,
 			groupedBundle: dep.groupedBundle,
 			resolvedByDevServer: true,
@@ -75,6 +76,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 				attributes: dep.attributes,
 				inline: dep.inline,
 				excludeFromHtml: dep.excludeFromHtml,
+				requiredElementAttribute: dep.requiredElementAttribute,
 				packageRole: dep.packageRole,
 				bundledSourceKeys: this.getBundledSourceKeys(dep),
 			};
@@ -99,6 +101,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 			attributes: dep.attributes,
 			inline: dep.inline,
 			excludeFromHtml: dep.excludeFromHtml,
+			requiredElementAttribute: dep.requiredElementAttribute,
 			packageRole: dep.packageRole,
 			bundledSourceKeys: this.getBundledSourceKeys(dep, bundledOutput.inputPaths),
 		};

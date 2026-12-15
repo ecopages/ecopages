@@ -27,7 +27,10 @@ export class AssetFactory {
 	 * when the asset is processed, not here.
 	 */
 	static createInlineScript(
-		options: Pick<ContentScriptAsset, 'content' | 'attributes' | 'name' | 'packageRole'> & {
+		options: Pick<
+			ContentScriptAsset,
+			'content' | 'attributes' | 'name' | 'packageRole' | 'requiredElementAttribute'
+		> & {
 			position?: ContentScriptAsset['position'];
 		},
 	): ContentScriptAsset {

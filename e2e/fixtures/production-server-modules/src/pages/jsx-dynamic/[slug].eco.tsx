@@ -17,8 +17,12 @@ export default eco.page({
 	render: ({ params }) => (
 		<>
 			<h1>jsx-dynamic {String(params.slug)}</h1>
-			<package-probe />
-			<dynamic-probe />
+			{params.slug === 'plain' ? null : (
+				<>
+					<package-probe />
+					<dynamic-probe />
+				</>
+			)}
 		</>
 	),
 });

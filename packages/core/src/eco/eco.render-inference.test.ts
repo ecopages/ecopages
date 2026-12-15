@@ -124,3 +124,26 @@ describe('eco.embed on components inferred from render', () => {
 		expectTypeOf(eco.embed(Card, {}, 'inner')).toEqualTypeOf<string>();
 	});
 });
+
+describe('eco.component over union props', () => {
+	type ControlProps = { type?: 'button' | 'submit'; href?: never };
+	type LinkProps = { href: string };
+	type ButtonProps = ControlProps | LinkProps;
+
+	function createButton() {
+		return eco.component<ButtonProps, string>({ render: (props) => JSON.stringify(props) });
+	}
+
+	it('accepts the props of every member of the union', () => {
+		const Button = createButton();
+		expectTypeOf(Button).parameter(0).toEqualTypeOf<ButtonProps>();
+		Button({ type: 'submit' });
+		Button({ href: '/docs' });
+	});
+
+	it('rejects a prop object that matches no member', () => {
+		const Button = createButton();
+		// @ts-expect-error control props and link props cannot mix
+		Button({ type: 'submit', href: '/docs' });
+	});
+});

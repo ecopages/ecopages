@@ -200,3 +200,35 @@ describe('render-based type inference for Radiant hosts (Ecopages JSX)', () => {
 		void [ok, bad];
 	});
 });
+
+describe('render-based type inference for union props (Ecopages JSX)', () => {
+	type ButtonControlProps = { type?: 'button' | 'submit'; href?: never; children?: JsxRenderable };
+	type ButtonLinkProps = { href: string; children?: JsxRenderable };
+	type ButtonProps = ButtonControlProps | ButtonLinkProps;
+
+	function createButton() {
+		return eco.component<ButtonProps, JsxRenderable>({
+			render: (props) =>
+				typeof props.href === 'string' ? (
+					<a href={props.href}>{props.children}</a>
+				) : (
+					<button type={props.type}>{props.children}</button>
+				),
+		});
+	}
+
+	it('keeps one JSX component that accepts every member of the union', () => {
+		const Button = createButton();
+		expectTypeOf(Button).parameter(0).toEqualTypeOf<ButtonProps>();
+		const control = () => <Button type="submit">Docs</Button>;
+		const link = () => <Button href="/docs">Docs</Button>;
+		void [control, link];
+	});
+
+	it('rejects a JSX usage that matches no member', () => {
+		const Button = createButton();
+		// @ts-expect-error control props and link props cannot mix
+		const mixed = () => <Button type="submit" href="/docs" />;
+		void mixed;
+	});
+});

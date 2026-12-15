@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import * as nodeModule from 'node:module';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
@@ -223,7 +224,37 @@ function linkServerGraphEntry(entryPath: string, serverDir: string): void {
 	const entryDir = path.dirname(entryPath);
 	if (fileSystem.exists(entryDir)) fileSystem.remove(entryDir);
 	fileSystem.linkDirectory(serverDir, entryDir);
-	process.argv[1] = path.toNative(fileSystem.realpath(path.join(serverDir, SERVER_BUNDLE_FILENAME)));
+	const graphEntry = fileSystem.realpath(path.join(serverDir, SERVER_BUNDLE_FILENAME));
+	process.argv[1] = path.toNative(graphEntry);
+	if (!process.versions.bun) resolveEntryToGraph(entryPath, graphEntry);
+}
+
+/**
+ * Makes Node resolve the placeholder entry to the graph's `app.mjs` by its real path.
+ *
+ * @remarks
+ * Node 26 resolves the main module before the `--import` preloads run, and Node caches the real path of each folder
+ * it resolves through. The placeholder's folder was then a folder of its own, so after the link Node would still
+ * load the entry from the temporary folder, where the graph's bare imports, such as `@ecopages/core`, find no
+ * `node_modules`. The hook resolves the entry, in the spelling given and in its real spelling, to the graph's real
+ * path, as Node 24 does when it resolves the main module after the preloads, and then removes itself.
+ */
+function resolveEntryToGraph(entryPath: string, graphEntry: string): void {
+	const entryDir = path.dirname(entryPath);
+	const realEntry = path.join(
+		fileSystem.realpath(path.dirname(entryDir)),
+		path.basename(entryDir),
+		path.basename(entryPath),
+	);
+	const entryUrls = new Set([path.toFileUrl(entryPath).href, path.toFileUrl(realEntry).href]);
+	const graphUrl = path.toFileUrl(graphEntry).href;
+	const hooks = nodeModule.registerHooks({
+		resolve(specifier, context, nextResolve) {
+			if (!entryUrls.has(specifier)) return nextResolve(specifier, context);
+			hooks.deregister();
+			return { url: graphUrl, shortCircuit: true };
+		},
+	});
 }
 
 /**

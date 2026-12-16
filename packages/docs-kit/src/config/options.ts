@@ -133,14 +133,15 @@ export type DocsFeatures = {
 	notFoundTwin?: boolean;
 	/**
 	 * Writes `/index.md`, the home page's Markdown twin: the site's title and description over the same page index as
-	 * `/llms.txt`, linked from the home page's head as a `rel="alternate"` Markdown link.
+	 * `/llms.txt`, linked from the home page's head as a `rel="alternate"` Markdown link. Off unless `true`.
 	 *
 	 * @remarks
 	 * `ecopages dev` and `ecopages start` answer `/` with it when the request prefers `text/markdown`. A static host
 	 * serves the file at `/index.md` but does not negotiate.
 	 *
 	 * It needs the route file `src/pages/index.md.file.ts`, `export default homeTwinFile(docs, entries)`: the build and
-	 * the dev server's start fail, naming it, while it is missing.
+	 * the dev server's start fail, naming it, while it is missing. That is why it is off by default: a site that
+	 * upgrades keeps building as it is.
 	 */
 	homeTwin?: boolean;
 	/**

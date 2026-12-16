@@ -141,7 +141,10 @@ describe('notFoundTwinFile', () => {
 
 describe('homeTwinFile', () => {
 	it('starts with the site title and description, lists the pages as llms.txt does, then links llms.txt', async () => {
-		const body = await homeTwinFile(defineDocs(base), entries).content({ params: {}, appConfig: appConfig() });
+		const body = await homeTwinFile(defineDocs({ ...base, features: { homeTwin: true } }), entries).content({
+			params: {},
+			appConfig: appConfig(),
+		});
 
 		expect(body).toBe(
 			[
@@ -164,7 +167,7 @@ describe('homeTwinFile', () => {
 	});
 
 	it('leaves the llms.txt link out when that feature is off', async () => {
-		const docs = defineDocs({ ...base, features: { llmsTxt: false } });
+		const docs = defineDocs({ ...base, features: { homeTwin: true, llmsTxt: false } });
 
 		const body = await homeTwinFile(docs, entries).content({ params: {}, appConfig: appConfig() });
 
@@ -173,9 +176,7 @@ describe('homeTwinFile', () => {
 	});
 
 	it('fails naming the mismatch when the route file exists but homeTwin is off', () => {
-		expect(() => homeTwinFile(defineDocs({ ...base, features: { homeTwin: false } }), entries)).toThrow(
-			'features.homeTwin is off',
-		);
+		expect(() => homeTwinFile(defineDocs(base), entries)).toThrow('features.homeTwin is off');
 	});
 });
 

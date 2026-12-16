@@ -53,6 +53,7 @@ export const docs = defineDocs({
 	},
 	features: {
 		mermaid: true,
+		homeTwin: true,
 		llmsTxt: {
 			title: 'Ecopages Documentation',
 			preambleFile: 'content/llms-preamble.md',

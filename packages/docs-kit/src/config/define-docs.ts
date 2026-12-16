@@ -107,7 +107,7 @@ function resolveFeatures(options: DefineDocsOptions<Record<string, unknown>>): R
 		search: search === false ? false : { ...DOCS_SEARCH_DEFAULTS, ...(search === true ? {} : search) },
 		headingAnchors: features.headingAnchors !== false,
 		notFoundTwin: features.notFoundTwin !== false,
-		homeTwin: features.homeTwin !== false,
+		homeTwin: features.homeTwin === true,
 		agentSkills: features.agentSkills ?? false,
 		versions: !features.versions
 			? false

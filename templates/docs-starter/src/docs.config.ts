@@ -35,6 +35,7 @@ export const docs = defineDocs({
 		guides: { title: 'Guides', icon: guidesIcon },
 	},
 	features: {
+		homeTwin: true,
 		llmsTxt: { preambleFile: 'content/llms-preamble.md' },
 		search: { recentStorageKey: 'docs-starter:search' },
 		// Publish skill folders at /.well-known/agent-skills/ with the two route files under src/pages/.well-known/:

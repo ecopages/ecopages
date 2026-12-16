@@ -15,7 +15,6 @@ A site built on the [docs kit](/docs/ecosystem/docs-kit) is readable by AI agent
 | A Markdown twin of each page, `<root>/<section>/<slug>.md`, or `<root>/<section>.md` for a section's landing page, where `<root>` is the site's [docs root](/docs/ecosystem/docs-kit#docs-root) (`/docs/<section>/<slug>.md` by default), advertised as `<link rel="alternate" type="text/markdown">` | An agent reads the page without parsing HTML. | `features.markdownTwin: false`, or `llms: false` on one page |
 | Markdown content negotiation, with `ecopages start`: a page requested with `Accept: text/markdown` answers with its twin, and every response for a page that has a twin carries `Vary: Accept`, as does every 404 when `/404.md` exists | An agent that asks for Markdown at the page's own URL gets it, and a cache never mixes the two. | Turn off `markdownTwin` |
 | `/llms.txt`, listing every page in sidebar order, a section's landing page first and a page's badge label after its title | One index an agent can read first. | `features.llmsTxt: false` |
-| `/index.md`, the home page's twin: the site's title and description over the page index `llms.txt` holds, advertised as `<link rel="alternate" type="text/markdown">` in the home page's head and answered for `/` with `Accept: text/markdown` under `ecopages start` | The home page is the first thing an agent fetches, and it is a Page of your own that has no `.md` twin to extract. | `features.homeTwin: false`, and delete `src/pages/index.md.file.ts` |
 | `/404.md`, the not-found page's twin, served with status 404 to a request that prefers Markdown | A missing page still points to the docs index, `/llms.txt` and the sitemap, instead of returning an HTML page an agent cannot use. | `features.notFoundTwin: false`, and delete `src/pages/404.md.file.ts` |
 | Links from the HTML not-found page to the docs index, `/llms.txt` and, when the app writes one, the sitemap (`/sitemap.xml` unless `sitemap.fileName` names another file) | An agent that reads the HTML can recover the same way. | Always on |
 | A sitemap with every docs page and `/llms.txt` | Crawlers find every URL. | `sitemap: { enabled: false }` in `withDocs()`'s config |
@@ -33,7 +32,22 @@ import { docs } from '@/docs.config';
 export default notFoundTwinFile(docs, entries);
 ```
 
-To go without it, set `features.notFoundTwin: false` and delete the file. The home twin works the same way, with `src/pages/index.md.file.ts`, `homeTwinFile(docs, entries)` and `features.homeTwin`.
+To go without it, set `features.notFoundTwin: false` and delete the file.
+
+## Opt-in: a Markdown home page
+
+Docs pages have twins because the kit reads their MDX. The home page is a Page of your own, so the kit writes a twin for it only when you ask: `/index.md`, with the site's title and description over the page index `llms.txt` holds. The home page's head then advertises it as `<link rel="alternate" type="text/markdown">`, and `ecopages start` answers `/` with it when a request has `Accept: text/markdown`.
+
+Set `features.homeTwin: true` and add its route file. The docs-starter and llm-wiki templates have both:
+
+```ts
+// src/pages/index.md.file.ts
+import { homeTwinFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default homeTwinFile(docs, entries);
+```
 
 ## Opt-in, because the content is yours
 

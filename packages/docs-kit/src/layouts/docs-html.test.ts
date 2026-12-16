@@ -185,22 +185,15 @@ describe('DocsSeo agent and trust metadata', () => {
 		});
 	});
 
-	it('advertises /index.md as the Markdown alternate of the home page, and of no other page', () => {
-		const home = seo({ title: 'T', description: 'D', url: '/' });
+	it('with homeTwin on, advertises /index.md as the Markdown alternate of the home page and of no other', () => {
+		const withTwin = defineDocs({ ...options, features: { homeTwin: true } });
+		const head = (metadata: { url: string; markdownTwin?: string }) =>
+			renderToString(DocsSeo({ docs: withTwin, metadata: { title: 'T', description: 'D', ...metadata } }));
 
-		expect(home).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/index.md"`);
-		expect(seo({ title: 'T', description: 'D', url: '/about' })).not.toContain('text/markdown');
-		expect(seo({ title: 'T', description: 'D', url: '/', markdownTwin: '/start.md' })).toContain(
-			`href="${origin}/start.md"`,
-		);
-		expect(
-			renderToString(
-				DocsSeo({
-					docs: defineDocs({ ...options, features: { homeTwin: false } }),
-					metadata: { title: 'T', description: 'D', url: '/' },
-				}),
-			),
-		).not.toContain('text/markdown');
+		expect(head({ url: '/' })).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/index.md"`);
+		expect(head({ url: '/about' })).not.toContain('text/markdown');
+		expect(head({ url: '/', markdownTwin: '/start.md' })).toContain(`href="${origin}/start.md"`);
+		expect(seo({ title: 'T', description: 'D', url: '/' })).not.toContain('text/markdown');
 	});
 
 	it('renders no organization or trust links when the site gives none', () => {

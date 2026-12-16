@@ -108,7 +108,6 @@ describe('withDocs', () => {
 			{ file: 'search-index.json.file', feature: 'search' },
 			{ file: 'docs/[...slug].md.file', feature: 'markdownTwin' },
 			{ file: '404.md.file', feature: 'notFoundTwin' },
-			{ file: 'index.md.file', feature: 'homeTwin' },
 		])(
 			'fails setup naming $file.ts when $feature is on and needs none when it is off',
 			async ({ file, feature }) => {
@@ -151,6 +150,15 @@ describe('withDocs', () => {
 				`${path.join(rootDir, `src/pages/${file}.ts`)} is missing`,
 			);
 			await expect(setUp(withDocs(defineDocs(base), { rootDir }))).resolves.toBeUndefined();
+		});
+
+		it('builds a site without index.md.file.ts, and requires it once homeTwin is on', async () => {
+			rmSync(path.join(rootDir, 'src/pages/index.md.file.ts'));
+
+			await expect(setUp(withDocs(defineDocs(base), { rootDir }))).resolves.toBeUndefined();
+			await expect(
+				setUp(withDocs(defineDocs({ ...base, features: { homeTwin: true } }), { rootDir })),
+			).rejects.toThrow(`${path.join(rootDir, 'src/pages/index.md.file.ts')} is missing`);
 		});
 
 		it('accepts a route file with a .js extension', async () => {

@@ -26,7 +26,7 @@ function entry(slug: string, title: string, order?: number) {
 describe('defineDocs', () => {
 	afterEach(() => vi.unstubAllEnvs());
 
-	it('turns on every feature but mermaid by default, with llms.txt titled and summarized by the site', () => {
+	it('turns on every feature but mermaid and the home twin by default, with llms.txt titled and summarized by the site', () => {
 		const docs = defineDocs(base);
 
 		expect(docs.features).toEqual({
@@ -36,7 +36,7 @@ describe('defineDocs', () => {
 			search: { groupBy: 'page', recentStorageKey: 'docs-search' },
 			headingAnchors: true,
 			notFoundTwin: true,
-			homeTwin: true,
+			homeTwin: false,
 			agentSkills: false,
 			versions: false,
 		});

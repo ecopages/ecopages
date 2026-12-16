@@ -26,10 +26,10 @@ export default eco.page<{}, JsxRenderable>({
 				follow you across other sites. The analytics only runs on ecopages.app.
 			</p>
 			<p>
-				Your colour-scheme choice is saved in your browser's local storage and never sent to us. Search runs
-				entirely in your browser against a file the site serves, so your queries are not transmitted. The site
-				is delivered through Cloudflare, which processes request data such as your IP address to serve and
-				protect the site under its own privacy policy.
+				Your colour-scheme choice and the search results you recently opened are saved in your browser's local
+				storage and never sent to us. Search runs entirely in your browser against a file the site serves, so
+				your queries are not transmitted. The site is delivered through Cloudflare, which processes request data
+				such as your IP address to serve and protect the site under its own privacy policy.
 			</p>
 			<p>
 				To ask about or request removal of data, email <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.

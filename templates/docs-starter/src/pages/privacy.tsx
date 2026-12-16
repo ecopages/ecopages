@@ -19,9 +19,10 @@ export default eco.page<{}, JsxRenderable>({
 				advertising, and the starter it was created from runs no analytics or tracking scripts.
 			</p>
 			<p>
-				Your colour-scheme choice is saved in your browser's local storage and never sent to the site. Search
-				runs in your browser against a file the site serves, so your queries are not transmitted. Whoever hosts
-				the site processes request data such as your IP address to deliver it, under their own privacy policy.
+				Your colour-scheme choice and the search results you recently opened are saved in your browser's local
+				storage and never sent to the site. Search runs in your browser against a file the site serves, so your
+				queries are not transmitted. Whoever hosts the site processes request data such as your IP address to
+				deliver it, under their own privacy policy.
 			</p>
 			<p>
 				If you add analytics, a comment system or any other third-party script, list it here, with what it

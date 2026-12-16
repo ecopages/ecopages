@@ -21,8 +21,9 @@ export default eco.page<{}, JsxRenderable>({
 				accounts, forms or advertising.
 			</p>
 			<p>
-				The site measures page views with a self-hosted Umami analytics instance. It records the pages you
-				visit, your referrer, browser, operating system and country. Umami does not set cookies and does not
+				The site measures page views with a self-hosted Umami analytics instance, loaded from
+				analytics.andeeplus.com. It records the address and title of the pages you visit, your referrer,
+				browser, operating system, language, screen size and country. Umami does not set cookies and does not
 				follow you across other sites. The analytics only runs on ecopages.app.
 			</p>
 			<p>

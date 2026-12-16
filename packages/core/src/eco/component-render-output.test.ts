@@ -186,6 +186,21 @@ describe('addTriggerAttribute', () => {
 			expect(result.ssrIntrinsicProps).toEqual({ 'data-eco-trigger': 'eco-trigger-other' });
 		});
 
+		test.each([undefined, null])('adds the trigger when the custom element root props carry %s for it', (empty) => {
+			const template = {
+				rootLocalName: 'theme-toggle',
+				ssrIntrinsicProps: { class: 'radiant-switch', 'data-eco-trigger': empty },
+				strings: ['<theme-toggle', '></theme-toggle>'],
+				values: ['radiant-switch'],
+			};
+
+			const result = addTriggerAttribute(template, TRIGGER_ID) as unknown as {
+				ssrIntrinsicProps: Record<string, unknown>;
+			};
+
+			expect(result.ssrIntrinsicProps).toEqual({ class: 'radiant-switch', 'data-eco-trigger': TRIGGER_ID });
+		});
+
 		test('preserves SSR markup node output while injecting into outerHTML', () => {
 			const markupNode = {
 				nodeType: 1,

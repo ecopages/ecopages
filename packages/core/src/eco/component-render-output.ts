@@ -9,6 +9,12 @@ type TemplateContentShape = {
 	[key: string]: unknown;
 };
 
+/** What `@ecopages/jsx` wraps an element in when it has a `key`. */
+type KeyedValueShape = {
+	key: string | number;
+	value: unknown;
+};
+
 type MarkupNodeLikeShape = {
 	nodeType: number;
 	outerHTML?: string;
@@ -46,7 +52,8 @@ function withTriggerProp(
 	props: Record<string, unknown> | undefined,
 	triggerId: string,
 ): Record<string, unknown> | undefined {
-	if (typeof props !== 'object' || props === null || 'data-eco-trigger' in props) return props;
+	if (typeof props !== 'object' || props === null) return props;
+	if (props['data-eco-trigger'] !== undefined && props['data-eco-trigger'] !== null) return props;
 	return { ...props, 'data-eco-trigger': triggerId };
 }
 
@@ -123,6 +130,11 @@ function isTemplateContentShape(value: unknown): value is TemplateContentShape {
 		(((value as { values?: unknown }).values ?? undefined) === undefined ||
 			Array.isArray((value as { values?: unknown }).values))
 	);
+}
+
+function isKeyedValueShape(value: unknown): value is KeyedValueShape {
+	if (typeof value !== 'object' || value === null || !('value' in value) || !('key' in value)) return false;
+	return typeof value.key === 'string' || typeof value.key === 'number';
 }
 
 function isMarkupNodeLikeShape(value: unknown): value is MarkupNodeLikeShape {
@@ -225,6 +237,14 @@ function stampContent(content: unknown, triggerId: string): StampedContent<unkno
 		};
 	}
 
+	if (isKeyedValueShape(content)) {
+		const keyed = stampContent(content.value, triggerId);
+		return {
+			content: keyed.reachedElement ? { ...content, value: keyed.content } : content,
+			reachedElement: keyed.reachedElement,
+		};
+	}
+
 	return injectTriggerAttributeIntoString(String(content), triggerId);
 }
 
@@ -248,7 +268,8 @@ function stampContent(content: unknown, triggerId: string): StampedContent<unkno
  *
  * An array (a JSX fragment) keeps its shape: the trigger goes on the first
  * element found in document order, skipping text, `null`, booleans and nested
- * arrays that hold no element, and later siblings are returned untouched.
+ * arrays that hold no element, and later siblings are returned untouched. An
+ * element with a `key` keeps its key, and the trigger goes on the element itself.
  *
  * @remarks
  * `@ecopages/jsx` beta.8+ keeps attribute names in `parts`, so template

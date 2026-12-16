@@ -37,7 +37,6 @@ export const docs = defineDocs({
 			name: 'Ecopages',
 			url: '/',
 			logo: '/favicon/apple-touch-icon.png',
-			email: 'andrea.zanenghi@gmail.com',
 			sameAs: [ECOPAGES_GITHUB],
 		},
 		trust: { about: '/about', contact: '/contact', privacy: '/privacy' },

@@ -2,10 +2,8 @@ import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import { docsBaseLayout } from '@ecopages/docs-kit/layouts';
 import { TextPage } from '@/components/text-page';
-import { docs } from '@/docs.config';
+import { docs, ECOPAGES_GITHUB } from '@/docs.config';
 import { siteLayout } from '@/layouts/site-layout';
-
-const EMAIL = 'andrea.zanenghi@gmail.com';
 
 export default eco.page<{}, JsxRenderable>({
 	layout: docsBaseLayout(docs, { slots: siteLayout.slots }),
@@ -33,7 +31,9 @@ export default eco.page<{}, JsxRenderable>({
 				such as your IP address to serve and protect the site under its own privacy policy.
 			</p>
 			<p>
-				To ask about or request removal of data, email <a href={`mailto:${EMAIL}`}>{EMAIL}</a>.
+				To ask about or request removal of data, open an issue at{' '}
+				<a href={`${ECOPAGES_GITHUB}/issues`}>github.com/ecopages/ecopages/issues</a>. Issues are public, so
+				leave personal details out of it.
 			</p>
 		</TextPage>
 	),

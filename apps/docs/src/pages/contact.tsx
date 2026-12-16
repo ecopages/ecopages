@@ -5,8 +5,6 @@ import { TextPage } from '@/components/text-page';
 import { docs, ECOPAGES_GITHUB } from '@/docs.config';
 import { siteLayout } from '@/layouts/site-layout';
 
-const EMAIL = 'andrea.zanenghi@gmail.com';
-
 export default eco.page<{}, JsxRenderable>({
 	layout: docsBaseLayout(docs, { slots: siteLayout.slots }),
 	metadata: () => ({
@@ -31,13 +29,12 @@ export default eco.page<{}, JsxRenderable>({
 					are reading.
 				</li>
 				<li>
-					<strong>Security reports:</strong> do not open a public issue. Email{' '}
-					<a href={`mailto:${EMAIL}`}>{EMAIL}</a> with the affected version and the steps to reproduce, and
-					you will get a reply and a disclosure date.
+					<strong>Security reports:</strong> do not put the details in a public issue. Open one that only asks
+					for a private channel, and the maintainer will arrange how to send them.
 				</li>
 				<li>
-					<strong>Anything else:</strong> email <a href={`mailto:${EMAIL}`}>{EMAIL}</a>. This is a small
-					open-source project, so replies can take a few days.
+					<strong>Anything else:</strong> open an issue too. This is a small open-source project, so replies
+					can take a few days.
 				</li>
 			</ul>
 		</TextPage>

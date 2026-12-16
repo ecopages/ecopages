@@ -35,9 +35,9 @@ export const docs = defineDocs({
 		guides: { title: 'Guides', icon: guidesIcon },
 	},
 	features: {
-		homeTwin: true,
 		llmsTxt: { preambleFile: 'content/llms-preamble.md' },
 		search: { recentStorageKey: 'docs-starter:search' },
+		homeTwin: true,
 		// Publish skill folders at /.well-known/agent-skills/ with the two route files under src/pages/.well-known/:
 		// agentSkills: { skills: ['skills/my-skill'] },
 		// Keep a snapshot of each minor beside the current docs, built with ECOPAGES_DOCS_VERSION set;

@@ -218,7 +218,7 @@ An endpoint does not export `paths`: loading one that does fails with a message 
 
 ### Content negotiation
 
-In server deployments (`ecopages start`) and dev, a request for `/x` whose `Accept` prefers `text/markdown` over `text/html`, respecting q-values, gets the response of the matching `/x.md` route when one exists (a Generated File twin only for a path its `paths` lists); a browser's usual `Accept` keeps the HTML. Every response for a path a `.md` route matches carries `Vary: Accept`, so caches never mix the two. Static hosting keeps serving the `.md` URLs directly.
+In server deployments (`ecopages start`) and dev, a request for `/x` whose `Accept` prefers `text/markdown` over `text/html`, respecting q-values, gets the response of the matching `/x.md` route when one exists (a Generated File twin only for a path its `paths` lists); the home page `/` gets `/index.md`. A browser's usual `Accept` keeps the HTML. Every response for a path a `.md` route matches carries `Vary: Accept`, so caches never mix the two. Static hosting keeps serving the `.md` URLs directly.
 
 ## Limits
 

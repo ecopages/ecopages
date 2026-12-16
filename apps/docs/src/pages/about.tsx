@@ -27,7 +27,7 @@ export default eco.page<{}, JsxRenderable>({
 			</p>
 			<p>
 				This site, ecopages.app, is the project's documentation. It is built with Ecopages and its docs kit, and
-				every page is also available as Markdown through{' '}
+				every docs page is also available as Markdown through{' '}
 				<a href={docs.urls.href(docs.urls.llmsTxt())}>/llms.txt</a>. Ecopages is an open-source project: nothing
 				on this site is for sale.
 			</p>

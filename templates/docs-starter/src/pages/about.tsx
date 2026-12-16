@@ -27,9 +27,9 @@ export default eco.page<{}, JsxRenderable>({
 				real place to check.
 			</p>
 			<p>
-				This site is built with Ecopages and its docs kit, and every page is also available as Markdown through
-				the <a href={docs.urls.href(docs.urls.llmsTxt())}>llms.txt</a> index. Delete this paragraph if that is
-				no longer true.
+				This site is built with Ecopages and its docs kit, and every docs page is also available as Markdown
+				through the <a href={docs.urls.href(docs.urls.llmsTxt())}>llms.txt</a> index. Delete this paragraph if
+				that is no longer true.
 			</p>
 		</TextPage>
 	),

@@ -127,7 +127,7 @@ curl -s -o /dev/null -D - https://docs.example.com/docs/getting-started/introduc
 
 The first prints the alternate link; the second answers `200` with the Markdown.
 
-Two things need a server, and a static host cannot give them. A request for `/` with `Accept: text/markdown` gets the HTML page, not `/index.md`, and a missing path answers status 404 with the HTML not-found page, not the Markdown body of `/404.md`, which is a file that answers `200`. A scanner that checks Markdown negotiation on the home page, or asks for Markdown at a missing path, therefore scores a static deployment on the file checks only. Serve the site with `ecopages start` to answer both, as the first example of this page shows.
+Two things need a server, and a static host cannot give them. A request for `/` with `Accept: text/markdown` gets the HTML page, not `/index.md`, and a missing path answers status 404 with the HTML not-found page, not the Markdown body of `/404.md`, which is a file that answers `200`. A scanner that checks Markdown negotiation on the home page, or asks for Markdown at a missing path, therefore scores a static deployment on the file checks only. `ecopages start` answers both, as [Markdown with `ecopages start`](#markdown-with-ecopages-start) shows, but it needs a build with a server bundle: a docs site with no API handler, endpoint file or request-time Page is a [static-only build](/docs/reference/deployment#static-only-builds), which `ecopages start` refuses to run.
 
 ## Not covered
 

@@ -158,6 +158,29 @@ describe('the docs starter built on @ecopages/docs-kit', () => {
 		]);
 	});
 
+	it('writes /index.md for the home page and advertises it from the home page head', () => {
+		const home = readFileSync(path.join(clientDir, 'index.md'), 'utf8');
+		const html = readFileSync(path.join(clientDir, 'index.html'), 'utf8');
+
+		expect(home.startsWith(`# ${docs.site.title}\n`)).toBe(true);
+		expect(home).toContain(`(${origin}/docs/getting-started/introduction.md)`);
+		expect(html).toContain(`<link rel="alternate" type="text/markdown" href="${origin}/index.md"`);
+	});
+
+	it('publishes /about, /contact and /privacy with at least 500 characters each and the Organization JSON-LD', () => {
+		for (const page of ['about', 'contact', 'privacy']) {
+			const html = readFileSync(path.join(clientDir, page, 'index.html'), 'utf8');
+			const text = (/<article[^>]*>([\s\S]*?)<\/article>/u.exec(html)?.[1] ?? '').replace(/<[^>]+>/gu, '');
+
+			expect(text.length, page).toBeGreaterThanOrEqual(500);
+			expect(html, page).toContain('"@type":"Organization"');
+		}
+		const home = readFileSync(path.join(clientDir, 'index.html'), 'utf8');
+		expect(home).toContain('<a href="/about/">');
+		expect(home).toContain('<a href="/contact/">');
+		expect(home).toContain('<a href="/privacy/">');
+	});
+
 	it('extracts sections whose ids are the heading ids of the built article', async () => {
 		for (const entry of entries) {
 			const html = readFileSync(path.join(clientDir, `${docs.urls.page(entry)}/index.html`), 'utf8');

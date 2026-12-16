@@ -34,6 +34,21 @@ export default notFoundTwinFile(docs, entries);
 
 To go without it, set `features.notFoundTwin: false` and delete the file.
 
+## Opt-in: a Markdown home page
+
+Docs pages have twins because the kit reads their MDX. The home page is a Page of your own, so the kit writes a twin for it only when you ask: `/index.md`, with the site's title and description over the page index `llms.txt` holds. The home page's head then advertises it as `<link rel="alternate" type="text/markdown">`, and `ecopages start` answers `/` with it when a request has `Accept: text/markdown`.
+
+Set `features.homeTwin: true` and add its route file. The docs-starter and llm-wiki templates have both:
+
+```ts
+// src/pages/index.md.file.ts
+import { homeTwinFile } from '@ecopages/docs-kit/files';
+import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
+
+export default homeTwinFile(docs, entries);
+```
+
 ## Opt-in, because the content is yours
 
 These are off until you set them, since only you know what they should say.
@@ -50,6 +65,9 @@ export const docs = defineDocs({
 			url: '/',
 			logo: '/logo.png',
 			email: 'hello@example.com',
+			telephone: '+1 555 0100',
+			address: { streetAddress: '1 Main St', addressLocality: 'Springfield', postalCode: '12345', addressCountry: 'US' },
+			contactPoint: { contactType: 'customer support', email: 'support@example.com' },
 			sameAs: ['https://github.com/example'],
 		},
 		trust: { about: '/about', contact: '/contact', privacy: '/privacy', terms: '/terms' },
@@ -58,7 +76,7 @@ export const docs = defineDocs({
 });
 ```
 
-`organization` adds an `Organization` JSON-LD block to the head of every page, with `url` and `logo` made absolute on the app's `baseUrl`. `trust` adds a footer to both layouts that links each page you list, in the order About, Contact, Privacy, Terms, and the head links `privacy` as `<link rel="privacy-policy">` and `terms` as `<link rel="terms-of-service">`. Each link is a Site Path or an absolute URL; the pages themselves are yours to write.
+`organization` adds an `Organization` JSON-LD block to the head of every page, with `url` and `logo` made absolute on the app's `baseUrl`. `email`, `telephone`, `address` (a `PostalAddress`) and `contactPoint` are all optional: a project with no postal address leaves it out. A scanner that checks the organization looks for contact details and an address together, so add the ones you have. `trust` adds a footer to both layouts that links each page you list, in the order About, Contact, Privacy, Terms, and the head links `privacy` as `<link rel="privacy-policy">` and `terms` as `<link rel="terms-of-service">`. Each link is a Site Path or an absolute URL; the pages themselves are yours to write.
 
 ### Agent skills
 
@@ -112,8 +130,9 @@ vary: Accept
 Deployed as the files of `dist/client/`, on Cloudflare Pages, Netlify, Vercel, GitHub Pages or behind nginx, the site is served by something that does not read `Accept`, so the page URL always answers HTML. The kit adds no host config or edge code for that. Agents get the same Markdown through links instead:
 
 - every docs page head carries `<link rel="alternate" type="text/markdown" href="<root>/<section>/<slug>.md">`, or `<root>/<section>.md` on a section's landing page, under the [docs root](/docs/ecosystem/docs-kit#docs-root) (`/docs` by default);
+- the home page head carries the same link to `/index.md`;
 - `/llms.txt` lists every page, linking its twin;
-- each twin is a file at its `.md` URL under the docs root, and `/404.md` is a file too, at the site root whatever the docs root.
+- each twin is a file at its `.md` URL under the docs root, and `/index.md` and `/404.md` are files too, at the site root whatever the docs root.
 
 ```bash
 curl -s https://docs.example.com/docs/getting-started/introduction | grep 'rel="alternate"'
@@ -121,6 +140,8 @@ curl -s -o /dev/null -D - https://docs.example.com/docs/getting-started/introduc
 ```
 
 The first prints the alternate link; the second answers `200` with the Markdown.
+
+Two things need a server, and a static host cannot give them. A request for `/` with `Accept: text/markdown` gets the HTML page, not `/index.md`, and a missing path answers status 404 with the HTML not-found page, not the Markdown body of `/404.md`, which is a file that answers `200`. A scanner that checks Markdown negotiation on the home page, or asks for Markdown at a missing path, therefore scores a static deployment on the file checks only. `ecopages start` answers both, as [Markdown with `ecopages start`](#markdown-with-ecopages-start) shows, but it needs a build with a server bundle: a docs site with no API handler, endpoint file or request-time Page is a [static-only build](/docs/reference/deployment#static-only-builds), which `ecopages start` refuses to run.
 
 ## Not covered
 

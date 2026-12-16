@@ -56,6 +56,7 @@ export const docs = defineDocs({
 	),
 	features: {
 		mermaid: true,
+		homeTwin: true,
 		search: { groupBy: 'section', recentStorageKey: 'llm-wiki:search' },
 	},
 });

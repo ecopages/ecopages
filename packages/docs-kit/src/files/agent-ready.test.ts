@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
-import { agentSkillFiles, agentSkillsIndexFile, notFoundTwinFile } from './index.ts';
+import { agentSkillFiles, agentSkillsIndexFile, homeTwinFile, notFoundTwinFile } from './index.ts';
 
 const base = {
 	site: { title: 'Example', description: 'An example product.' },
@@ -136,6 +136,47 @@ describe('notFoundTwinFile', () => {
 		expect(() => notFoundTwinFile(defineDocs({ ...base, features: { notFoundTwin: false } }), entries)).toThrow(
 			'features.notFoundTwin is off',
 		);
+	});
+});
+
+describe('homeTwinFile', () => {
+	it('starts with the site title and description, lists the pages as llms.txt does, then links llms.txt', async () => {
+		const body = await homeTwinFile(defineDocs({ ...base, features: { homeTwin: true } }), entries).content({
+			params: {},
+			appConfig: appConfig(),
+		});
+
+		expect(body).toBe(
+			[
+				'# Example',
+				'',
+				'> An example product.',
+				'',
+				'## Guides',
+				'',
+				'- [Guides](https://docs.example.test/docs/guides.md)',
+				'- [Intro](https://docs.example.test/docs/guides/intro.md)',
+				'- [More](https://docs.example.test/docs/guides/more.md)',
+				'',
+				'## Full index',
+				'',
+				'- [llms.txt](https://docs.example.test/llms.txt)',
+				'',
+			].join('\n'),
+		);
+	});
+
+	it('leaves the llms.txt link out when that feature is off', async () => {
+		const docs = defineDocs({ ...base, features: { homeTwin: true, llmsTxt: false } });
+
+		const body = await homeTwinFile(docs, entries).content({ params: {}, appConfig: appConfig() });
+
+		expect(body).toMatch(/^# Example\n\n> An example product\.\n/u);
+		expect(body).not.toContain('llms.txt');
+	});
+
+	it('fails naming the mismatch when the route file exists but homeTwin is off', () => {
+		expect(() => homeTwinFile(defineDocs(base), entries)).toThrow('features.homeTwin is off');
 	});
 });
 

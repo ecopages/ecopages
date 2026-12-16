@@ -389,6 +389,44 @@ describe('ServerRouteHandler', () => {
 			);
 		});
 
+		it.each([
+			['text/markdown', 'Endpoint Content'],
+			['text/html', 'Matched Content'],
+		])('negotiates the home page with /index.md for Accept %s', async (accept, expected) => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
+			const handler = new ServerRouteHandler({
+				router: Router,
+				fileSystemResponseMatcher: FileSystemResponseMatcher,
+				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
+			});
+			vi.spyOn(Router, 'matchPath').mockImplementation(({ pathname }) => {
+				if (pathname !== '/' && pathname !== '/index.md') return null;
+				const role = pathname === '/' ? 'page' : 'endpoint';
+				return {
+					...endpointMatch,
+					requestedPathname: pathname,
+					templateRoute: { ...endpointMatch.templateRoute, role, pathname },
+				};
+			});
+			vi.spyOn(FileSystemResponseMatcher, 'handleMatch').mockImplementation(() =>
+				Promise.resolve(new Response('Matched Content')),
+			);
+			vi.spyOn(EndpointRouteHandler, 'handleMatch').mockImplementation(() =>
+				Promise.resolve(new Response('Endpoint Content')),
+			);
+
+			const response = await respond(
+				handler,
+				new Request('http://localhost/', { headers: { Accept: accept } }),
+				{},
+			);
+
+			expect(await response.text()).toBe(expected);
+			expect(response.headers.get('Vary')).toBe('Accept');
+		});
+
 		it('keeps Vary: Accept on the error response of a path that has a Markdown twin', async () => {
 			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
 				createMockDependencies();

@@ -184,7 +184,9 @@ describe('the docs starter with the docs root / under ecopages dev', () => {
 		expect(await page.text()).toContain('<html');
 		expect(await twin.text()).not.toContain('<html');
 		expect(negotiated.headers.get('content-type')).toContain('text/markdown');
-		expect(await (await fetch(`${base}/`, { headers: markdown })).text()).toContain('home-hero');
+		const home = await fetch(`${base}/`, { headers: markdown });
+		expect(home.headers.get('content-type')).toContain('text/markdown');
+		expect(await home.text()).toMatch(/^# Docs starter\n/u);
 	});
 
 	it('answers a section without index.mdx with its generated landing page, and its twin', async () => {

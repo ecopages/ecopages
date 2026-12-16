@@ -20,9 +20,15 @@ export const docs = defineDocs({
 		appleTouchIcon: '/favicon/apple-touch-icon.png',
 		manifest: '/favicon/site.webmanifest',
 		image: '/assets/images/default-og.png',
-		// Agent readiness, all opt-in since the content is yours:
-		// organization: { name: 'Example Inc.', url: '/', sameAs: ['https://github.com/example'] },
-		// trust: { about: '/about', contact: '/contact', privacy: '/privacy' },
+		// Agent readiness, since the content is yours: edit the three pages under src/pages and the organization.
+		// Add `telephone`, `address` (a PostalAddress) or `contactPoint` when you have them.
+		organization: {
+			name: 'Docs starter',
+			url: '/',
+			email: 'hello@example.com',
+			sameAs: ['https://github.com/ecopages/ecopages'],
+		},
+		trust: { about: '/about', contact: '/contact', privacy: '/privacy' },
 	},
 	sections: {
 		'getting-started': { title: 'Getting Started', icon: gettingStartedIcon },
@@ -31,6 +37,7 @@ export const docs = defineDocs({
 	features: {
 		llmsTxt: { preambleFile: 'content/llms-preamble.md' },
 		search: { recentStorageKey: 'docs-starter:search' },
+		homeTwin: true,
 		// Publish skill folders at /.well-known/agent-skills/ with the two route files under src/pages/.well-known/:
 		// agentSkills: { skills: ['skills/my-skill'] },
 		// Keep a snapshot of each minor beside the current docs, built with ECOPAGES_DOCS_VERSION set;

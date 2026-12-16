@@ -16,6 +16,7 @@ const allOff = {
 	search: false,
 	headingAnchors: false,
 	notFoundTwin: false,
+	homeTwin: false,
 } as const;
 
 function entry(slug: string, title: string, order?: number) {
@@ -25,7 +26,7 @@ function entry(slug: string, title: string, order?: number) {
 describe('defineDocs', () => {
 	afterEach(() => vi.unstubAllEnvs());
 
-	it('turns on every feature but mermaid by default, with llms.txt titled and summarized by the site', () => {
+	it('turns on every feature but mermaid and the home twin by default, with llms.txt titled and summarized by the site', () => {
 		const docs = defineDocs(base);
 
 		expect(docs.features).toEqual({
@@ -35,12 +36,14 @@ describe('defineDocs', () => {
 			search: { groupBy: 'page', recentStorageKey: 'docs-search' },
 			headingAnchors: true,
 			notFoundTwin: true,
+			homeTwin: false,
 			agentSkills: false,
 			versions: false,
 		});
 		expect(docs.sitemap.extraUrls).toEqual(['/llms.txt']);
 		expect(docs.urls.markdownTwin({ slug: 'guides/intro' })).toBe('/docs/guides/intro.md');
 		expect(docs.urls.markdownTwin({ slug: 'guides/hidden', llms: false })).toBeNull();
+		expect(docs.urls.homeTwin()).toBe('/index.md');
 	});
 
 	it('with every feature off, adds no sitemap URL and gives pages no Markdown twin', () => {
@@ -330,6 +333,24 @@ describe('defineDocs', () => {
 		});
 	});
 
+	it('keeps an organization address, telephone and contact point as the site gives them', () => {
+		const organization = {
+			name: 'Example Inc.',
+			url: '/',
+			email: 'hello@example.test',
+			telephone: '+1 555 0100',
+			address: {
+				streetAddress: '1 Main St',
+				addressLocality: 'Springfield',
+				postalCode: '12345',
+				addressCountry: 'US',
+			},
+			contactPoint: { contactType: 'customer support', email: 'support@example.test' },
+		};
+
+		expect(defineDocs({ ...base, site: { ...base.site, organization } }).site.organization).toEqual(organization);
+	});
+
 	it('spells a root-relative config link to a Page as the Page is addressed, and keeps a file or an absolute URL', () => {
 		const { site } = defineDocs({
 			...base,
@@ -518,6 +539,7 @@ describe('defineDocs options', () => {
 		],
 		[{ ...base, sections: { guides: {} } }, 'sections.guides.title must be a string'],
 		[{ ...base, features: { notFoundTwin: 'yes' } }, 'features.notFoundTwin must be a boolean'],
+		[{ ...base, features: { homeTwin: 'yes' } }, 'features.homeTwin must be a boolean'],
 		[{ ...base, features: { versions: { per: 'patch' } } }, 'features.versions.per must be one of: minor, major'],
 		[{ ...base, features: { versions: { current: '0.12' } } }, 'features.versions.current is not an option'],
 		[
@@ -536,6 +558,39 @@ describe('defineDocs options', () => {
 		[
 			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', sameAs: ['/gh'] } } },
 			'site.organization.sameAs[0] must be an absolute http(s) URL',
+		],
+		[
+			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', address: { street: 'x' } } } },
+			'site.organization.address.street is not an option',
+		],
+		[
+			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', address: {} } } },
+			'site.organization.address must set at least one field',
+		],
+		[
+			{
+				...base,
+				site: { ...base.site, organization: { name: 'E', url: '/', address: { streetAddress: undefined } } },
+			},
+			'site.organization.address must set at least one field',
+		],
+		[
+			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', address: { postalCode: 1 } } } },
+			'site.organization.address.postalCode must be a string',
+		],
+		[
+			{
+				...base,
+				site: { ...base.site, organization: { name: 'E', url: '/', contactPoint: { contactType: 'support' } } },
+			},
+			'site.organization.contactPoint must set an email or a telephone',
+		],
+		[
+			{
+				...base,
+				site: { ...base.site, organization: { name: 'E', url: '/', contactPoint: { email: 'a@b.test' } } },
+			},
+			'site.organization.contactPoint.contactType must be a non-empty string',
 		],
 		[{ ...base, site: { ...base.site, trust: { privacy: 'privacy' } } }, 'site.trust.privacy must be a Site Path'],
 		[{ ...base, site: { ...base.site, trust: { imprint: '/imprint' } } }, 'site.trust.imprint is not an option'],

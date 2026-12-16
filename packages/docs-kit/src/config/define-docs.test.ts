@@ -568,6 +568,13 @@ describe('defineDocs options', () => {
 			'site.organization.address must set at least one field',
 		],
 		[
+			{
+				...base,
+				site: { ...base.site, organization: { name: 'E', url: '/', address: { streetAddress: undefined } } },
+			},
+			'site.organization.address must set at least one field',
+		],
+		[
 			{ ...base, site: { ...base.site, organization: { name: 'E', url: '/', address: { postalCode: 1 } } } },
 			'site.organization.address.postalCode must be a string',
 		],

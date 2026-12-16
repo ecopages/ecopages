@@ -688,7 +688,9 @@ function checkOrganization(value: unknown) {
 	if (organization.address !== undefined) {
 		const address = checkObject(organization.address, 'site.organization.address', POSTAL_ADDRESS_KEYS);
 		for (const name of POSTAL_ADDRESS_KEYS) checkOptional(address, 'site.organization.address', name, 'string');
-		if (Object.keys(address).length === 0) fail('site.organization.address', 'must set at least one field.');
+		if (POSTAL_ADDRESS_KEYS.every((name) => address[name] === undefined)) {
+			fail('site.organization.address', 'must set at least one field.');
+		}
 	}
 	if (organization.contactPoint !== undefined) {
 		const contactPoint = checkObject(

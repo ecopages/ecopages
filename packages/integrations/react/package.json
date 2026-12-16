@@ -76,7 +76,7 @@
 		"magic-string": "^1.4.3",
 		"oxc-parser": "^0.141.0",
 		"react-refresh": "^0.18.0",
-		"rolldown": "^1.3.2"
+		"rolldown": "^1.5.0"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",

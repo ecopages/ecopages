@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.14.0
+
+### Minor Changes
+
+- [#1501](https://github.com/ecopages/ecopages/pull/1501) [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01) Thanks [@andeeplus](https://github.com/andeeplus)! - A docs-kit site can write a Markdown twin of its home page at `/index.md`, for agents: set `features.homeTwin: true` and add the route file `src/pages/index.md.file.ts` with `export default homeTwinFile(docs, entries)`. `ecopages dev` and `ecopages start` then answer a request for `/` that prefers `text/markdown` with it, and the home page's head advertises it as the Markdown alternate. It is off by default, so an existing site needs no change; the docs-starter and llm-wiki templates turn it on.
+
+    `site.organization` also takes `telephone`, `address` (a `PostalAddress`) and `contactPoint`, rendered in the `Organization` JSON-LD. The docs layout and the header are 90rem wide by default; set `--docs-container` to change it. The docs-starter ships `/about`, `/contact` and `/privacy` pages to edit.
+
+### Patch Changes
+
+- [#1501](https://github.com/ecopages/ecopages/pull/1501) [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01) Thanks [@andeeplus](https://github.com/andeeplus)! - `eco.component<A | B>` is now one component that accepts the props of `A` or of `B`. Before, a union of props, such as Radiant UI's `RuiButtonProps`, made JSX reject every use of the component.
+
+- [#1501](https://github.com/ecopages/ecopages/pull/1501) [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01) Thanks [@andeeplus](https://github.com/andeeplus)! - A Component whose root is a Radiant custom element, rendered by Ecopages JSX with `radiant: true`, gets its `data-eco-trigger`, so its lazy scripts load. The attribute was dropped when the custom element was server-rendered, whether the Component rendered the element itself or through a nested component. The same holds for a root with a `key`, which rendered as `[object Object]`, and for a fragment whose first element has one.
+
+- [#1501](https://github.com/ecopages/ecopages/pull/1501) [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01) Thanks [@andeeplus](https://github.com/andeeplus)! - `ecopages build`, `ecopages dev` and `ecopages preview` run on Node 26. They failed with `ERR_MODULE_NOT_FOUND` for `@ecopages/core`, imported from a file of the server graph in the OS temporary folder, because Node 26 resolves the main module before the CLI's preload links its folder to the graph.
+
+- [#1501](https://github.com/ecopages/ecopages/pull/1501) [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01) Thanks [@andeeplus](https://github.com/andeeplus)! - Load the Radiant hydrator only on pages that contain a server-rendered Radiant element.
+
+- [#1501](https://github.com/ecopages/ecopages/pull/1501) [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01) Thanks [@andeeplus](https://github.com/andeeplus)! - Builds no longer print `Invalid input options` for `experimental.nativeMagicString`. Rolldown 1.4 removed the option and made native MagicString the default, so Ecopages no longer sets it and now requires `rolldown` 1.5.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.14.0
+    - @ecopages/file-system@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes

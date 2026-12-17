@@ -64,6 +64,11 @@ function organizationJsonLd(docs: Docs): object | null {
 		url: docs.urls.absolute(organization.url),
 		...(organization.logo ? { logo: docs.urls.absolute(organization.logo) } : {}),
 		...(organization.email ? { email: organization.email } : {}),
+		...(organization.telephone ? { telephone: organization.telephone } : {}),
+		...(organization.address ? { address: { '@type': 'PostalAddress', ...organization.address } } : {}),
+		...(organization.contactPoint
+			? { contactPoint: { '@type': 'ContactPoint', ...organization.contactPoint } }
+			: {}),
 		...(organization.sameAs?.length ? { sameAs: organization.sameAs } : {}),
 	};
 }
@@ -108,6 +113,12 @@ function SocialTags({
 	);
 }
 
+/** The Site Path of the page's Markdown alternate: the one it names, or `/index.md` for the home page. */
+function markdownTwinOf(docs: Docs, { markdownTwin, url }: DocsPageMetadata): string | null {
+	if (markdownTwin !== undefined) return markdownTwin;
+	return url === '/' && docs.features.homeTwin ? docs.urls.homeTwin() : null;
+}
+
 export type DocsSeoProps = {
 	docs: Docs;
 	metadata: DocsPageMetadata;
@@ -118,15 +129,17 @@ export type DocsSeoProps = {
  * agent and trust metadata, and JSON-LD.
  *
  * @remarks
- * Absolute URLs are built with `docs.urls.absolute()`, on the app's `baseUrl`. The canonical URL needs the page's
- * `url`, so a page without one, such as an error page, has none; on a snapshot of the `versions` feature it is the
+ * Absolute URLs are built with `docs.urls.absolute()`, on the app's `baseUrl`. The home page, whose `url` is `/`,
+ * advertises its Markdown twin `/index.md` unless it names another or `features.homeTwin` is off. The canonical URL
+ * needs the page's `url`, so a page without one, such as an error page, has none; on a snapshot of the `versions` feature it is the
  * same page on the current docs (`docs.urls.canonical()`). The image is `metadata.image`, or `site.image`.
  * Every page carries the `is-agentic-site-type` meta tag unless `site.agenticSiteType` is `false`, the trust links
  * that have a registered relation (`privacy-policy`, `terms-of-service`), and the site's `Organization` JSON-LD
  * before the breadcrumb list.
  */
 export function DocsSeo({ docs, metadata }: DocsSeoProps): JsxRenderable {
-	const { title, description, url, keywords, markdownTwin, breadcrumbs, ogType = 'website', jsonLd } = metadata;
+	const { title, description, url, keywords, breadcrumbs, ogType = 'website', jsonLd } = metadata;
+	const markdownTwin = markdownTwinOf(docs, metadata);
 	const image = metadata.image ?? docs.site.image;
 	const ogImage = image ? docs.urls.absolute(image) : null;
 	const { appleTouchIcon, manifest } = docs.site;

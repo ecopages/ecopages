@@ -7,5 +7,5 @@ export default defineConfig({
 	rootDir: import.meta.dirname,
 	distDir: artifactScope ? `dist-${artifactScope}` : 'dist',
 	workDir: artifactScope ? `.eco-${artifactScope}` : '.eco',
-	integrations: [ecopagesJsxPlugin({ extensions: ['.eco.tsx'] })],
+	integrations: [ecopagesJsxPlugin({ extensions: ['.eco.tsx'], radiant: false })],
 });

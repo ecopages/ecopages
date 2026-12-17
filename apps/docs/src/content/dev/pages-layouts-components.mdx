@@ -9,6 +9,7 @@ sources:
   - packages/core/src/eco/eco.ts
   - packages/core/src/eco/migration-docs.ts
   - packages/core/src/types/eco-api-types.ts
+  - packages/core/src/types/contracts.ts
   - packages/core/src/eco/component-identity.ts
   - packages/core/src/eco/discovered-dependencies.ts
   - packages/core/src/eco/discovered-dependency-paths.ts
@@ -155,7 +156,7 @@ A Page declares its data only through the `paths`, `props` and `metadata` option
 
 ## Render-based type inference
 
-`eco.component`, `eco.layout`, `eco.html` and `eco.page` are generic over the props and the element type (`E`). With no type arguments TypeScript infers `P` and `E` from `render`, and `eco.page` infers its props `T` from `props` or the annotated `render`. The behavior is pinned per Integration by `render-type-inference.test.ts(x)` in each Integration package (typechecked, since `@ts-expect-error` and `expectTypeOf` only run under `tsc`) and by `eco.render-inference.test.ts` in core.
+`eco.component`, `eco.layout`, `eco.html` and `eco.page` are generic over the props and the element type (`E`). With no type arguments TypeScript infers `P` and `E` from `render`, and `eco.page` infers its props `T` from `props` or the annotated `render`. The behavior is pinned per Integration by `render-type-inference.test.ts(x)` in each Integration package (typechecked, since `@ts-expect-error` and `expectTypeOf` only run under `tsc`) and by `eco.render-inference.test.ts` in core. A union of props stays one component: `eco.component<A | B>` accepts the props of `A` and of `B` and rejects an object that matches neither, because `EcoComponent` (`types/contracts.ts`) tests `P` without distributing over it.
 
 Three limits come from TypeScript, not from the typing:
 

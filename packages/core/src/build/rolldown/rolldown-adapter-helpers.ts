@@ -802,7 +802,6 @@ async function buildRolldownInputOptions(
 			...(isEcopagesEnvEnabled('ECOPAGES_PROFILE_BUILD') ? {} : { pluginTimings: false }),
 		},
 		experimental: {
-			nativeMagicString: true,
 			importAttributes: options.importAttributes,
 			...(getServerOutputRoot(options) ? { attachDebugInfo: 'none' as const } : {}),
 		},
@@ -1100,9 +1099,8 @@ function buildRolldownOutputOptions(options: BuildOptions, outdir: string): Outp
 
 /**
  * Translates a {@link BuildOptions} into Rolldown's `InputOptions` and
- * `OutputOptions`. Always sets `experimental.nativeMagicString: true`
- * and always maps eco plugins via the bridge, which runs every plugin
- * `setup`. `records` receives what those plugins declare about the modules.
+ * `OutputOptions`. Always maps eco plugins via the bridge, which runs every
+ * plugin `setup`. `records` receives what those plugins declare about the modules.
  */
 export async function resolveRolldownOptions(
 	options: BuildOptions,

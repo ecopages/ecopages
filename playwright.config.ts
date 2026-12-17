@@ -245,6 +245,17 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4627' },
 	},
 	{
+		name: 'lazy-custom-element-dev-e2e',
+		testMatch: 'e2e/fixtures/lazy-custom-element/lazy-custom-element.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/lazy-custom-element' } },
+	},
+	{
+		name: 'lazy-custom-element-preview-e2e',
+		testMatch: 'e2e/fixtures/lazy-custom-element/lazy-custom-element.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4644' },
+	},
+	{
 		name: 'recipe-wasm-threads-dev-e2e',
 		testMatch: 'e2e/fixtures/recipes/wasm-threads.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -619,6 +630,15 @@ const projectWebServers: ProjectWebServer[] = [
 			ECOPAGES_PORT: '4628',
 			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-production-start-preview-e2e',
 		},
+	},
+	{
+		projects: ['lazy-custom-element-preview-e2e'],
+		command: 'node ../../../packages/ecopages/bin/cli.js preview --runtime node --port 4644',
+		cwd: 'e2e/fixtures/lazy-custom-element',
+		url: 'http://localhost:4644',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: { NODE_ENV: 'production', ECOPAGES_PORT: '4644' },
 	},
 	{
 		projects: ['web-workers-preview-e2e'],

@@ -30,6 +30,7 @@ function callResolveId(plugin: Plugin, source: string, importer?: string): Promi
 		attributes: {},
 		importerRawId: importer,
 		importerAttributes: {},
+		importerPhase: 'evaluation',
 	});
 }
 

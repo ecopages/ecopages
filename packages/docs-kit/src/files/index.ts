@@ -12,6 +12,7 @@ import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
 import { findAgentSkillFile, readAgentSkills, renderAgentSkillsIndex } from './agent-skills.ts';
+import { renderHomeMarkdown } from './home-markdown.ts';
 import { renderLlmsTxt } from './llms-txt.ts';
 import { renderNotFoundMarkdown, type NotFoundLink } from './not-found-markdown.ts';
 import { badgeOf, docsSearchPage, searchRecordsOf, type SearchPage } from './search-records.ts';
@@ -142,6 +143,42 @@ export function notFoundTwinFile(docs: Docs, entries: readonly DocsEntry[]): Gen
 			links.push({ title: 'Home', url: urls.absolute('/') });
 			return renderNotFoundMarkdown(docs.site.title, links);
 		},
+	});
+}
+
+/**
+ * `/index.md`, the home page's Markdown twin, for `src/pages/index.md.file.ts`:
+ * `export default homeTwinFile(docs, entries)`.
+ *
+ * @remarks
+ * The home page is the site's own Page, so the twin is built from the config and not read from it: the site's title
+ * and description over the same page index as `llms.txt`, each link absolute on the app's `baseUrl`, then a link to
+ * `llms.txt` itself when that feature is on. Core answers `/` with it when the request prefers Markdown.
+ *
+ * @throws When `features.homeTwin` is off, as {@link llmsTxtFile} does for its feature.
+ */
+export function homeTwinFile(docs: Docs, entries: readonly DocsEntry[]): GeneratedFile {
+	if (!docs.features.homeTwin) {
+		throw new Error(
+			'[@ecopages/docs-kit] A route file exports homeTwinFile(), but features.homeTwin is off in defineDocs(). Turn the feature on, or delete the route file.',
+		);
+	}
+	const listed = [
+		...sectionIndexes(docs, entries)
+			.filter((index) => index.pages.some((page) => page.llms !== false))
+			.map((index) => index.entry),
+		...entries,
+	];
+	return eco.file({
+		content: () =>
+			renderHomeMarkdown(listed, {
+				title: docs.site.title,
+				description: docs.site.description,
+				sections: docs.sections,
+				badge: (key) => docs.badge(key),
+				urls: docs.urls,
+				llmsTxt: docs.features.llmsTxt !== false,
+			}),
 	});
 }
 

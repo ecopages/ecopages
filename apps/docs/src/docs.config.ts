@@ -39,6 +39,7 @@ export const docs = defineDocs({
 			logo: '/favicon/apple-touch-icon.png',
 			sameAs: [ECOPAGES_GITHUB],
 		},
+		trust: { about: '/about', contact: '/contact', privacy: '/privacy' },
 	},
 	sections: {
 		'getting-started': { title: 'Getting Started', icon: gettingStartedIcon },
@@ -52,6 +53,7 @@ export const docs = defineDocs({
 	},
 	features: {
 		mermaid: true,
+		homeTwin: true,
 		llmsTxt: {
 			title: 'Ecopages Documentation',
 			preambleFile: 'content/llms-preamble.md',

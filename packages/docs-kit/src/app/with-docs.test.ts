@@ -27,7 +27,13 @@ function addRouteFile(file: string) {
 beforeEach(() => {
 	vi.stubEnv('ECOPAGES_DOCS_VERSION', '');
 	rootDir = mkdtempSync(path.join(tmpdir(), 'docs-kit-app-'));
-	for (const file of ['llms.txt.file.ts', 'search-index.json.file.ts', 'docs/[...slug].md.file.ts', '404.md.file.ts'])
+	for (const file of [
+		'llms.txt.file.ts',
+		'search-index.json.file.ts',
+		'docs/[...slug].md.file.ts',
+		'404.md.file.ts',
+		'index.md.file.ts',
+	])
 		addRouteFile(file);
 });
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
@@ -144,6 +150,15 @@ describe('withDocs', () => {
 				`${path.join(rootDir, `src/pages/${file}.ts`)} is missing`,
 			);
 			await expect(setUp(withDocs(defineDocs(base), { rootDir }))).resolves.toBeUndefined();
+		});
+
+		it('builds a site without index.md.file.ts, and requires it once homeTwin is on', async () => {
+			rmSync(path.join(rootDir, 'src/pages/index.md.file.ts'));
+
+			await expect(setUp(withDocs(defineDocs(base), { rootDir }))).resolves.toBeUndefined();
+			await expect(
+				setUp(withDocs(defineDocs({ ...base, features: { homeTwin: true } }), { rootDir })),
+			).rejects.toThrow(`${path.join(rootDir, 'src/pages/index.md.file.ts')} is missing`);
 		});
 
 		it('accepts a route file with a .js extension', async () => {

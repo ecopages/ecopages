@@ -70,6 +70,8 @@ export interface ScriptAsset extends BaseAsset {
 	 * @default false
 	 */
 	excludeFromHtml?: boolean;
+	/** Emit this script or its preload only if the rendered document has an element with this attribute. */
+	requiredElementAttribute?: string;
 	/**
 	 * Preloads the output with `<link rel="modulepreload">` instead of a `<script>` tag, when it is excluded from the HTML.
 	 *
@@ -204,6 +206,8 @@ export type ProcessedAsset = {
 	attributes?: Record<string, string>;
 	inline?: boolean;
 	excludeFromHtml?: boolean;
+	/** See {@link ScriptAsset.requiredElementAttribute}. */
+	requiredElementAttribute?: string;
 	/** See {@link ScriptAsset.preload}. */
 	preload?: boolean;
 	/** The public URLs of the static chunks the app-wide build recorded for a preloaded entry. */

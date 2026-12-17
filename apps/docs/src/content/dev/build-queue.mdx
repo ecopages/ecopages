@@ -100,7 +100,7 @@ flowchart TD
 
 The first layer is an Integration's: React's client-graph boundary removes server-only imports before resolution, fails when the render function reaches one, and fails with the stripped-binding error when kept browser code still uses one ([React](/dev/react#client-graph-boundary)). The guard is the backstop for every other path into the browser graph, a package that imports a builtin included. A package's own modules are not what the author wrote, so the chain walks each module's first importer until it leaves `node_modules`: `imported from src/app.ts > node_modules/pg/lib/x.js > fs`. Rolldown ids are native paths on Windows, so each link is converted with `fromRolldownModuleId` before the `node_modules` test.
 
-Core's own hooks declare native filters, so Rolldown calls them only for the modules they handle: by id, or by code for the stylesheet module plugin's `transform`. The adapter enables `experimental.nativeMagicString` and closes its Rolldown bundle in a `finally`.
+Core's own hooks declare native filters, so Rolldown calls them only for the modules they handle: by id, or by code for the stylesheet module plugin's `transform`. The adapter closes its Rolldown bundle in a `finally`.
 
 ## Results
 

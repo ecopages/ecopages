@@ -22,7 +22,7 @@ describe('base-layout.css', () => {
 	it("leaves the base layout's main without padding, so the page sets its own spacing", () => {
 		const main = ruleBody('.docs-base-layout__main');
 
-		expect(main).toContain('max-width: 80rem');
+		expect(main).toContain('max-width: var(--docs-container, 90rem)');
 		expect(main).not.toMatch(/padding/u);
 	});
 });

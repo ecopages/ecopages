@@ -1,5 +1,18 @@
 # @ecopages/docs-kit
 
+## 0.14.1
+
+### Patch Changes
+
+- [#1505](https://github.com/ecopages/ecopages/pull/1505) [`7ee05c9`](https://github.com/ecopages/ecopages/commit/7ee05c91d5938502fc8ea5c8408d96eac45dec74) Thanks [@andeeplus](https://github.com/andeeplus)! - The base layout's `<main>` and the site footer are now as wide as the header (`--docs-container`, 90rem by default) instead of 80rem, and the footer takes the header's 2rem side padding from 48rem up.
+- Updated dependencies [[`e84cde4`](https://github.com/ecopages/ecopages/commit/e84cde43d269c3cdd57185e29591ef83098377ee)]:
+    - @ecopages/core@0.14.1
+    - @ecopages/browser-router@0.14.1
+    - @ecopages/ecopages-jsx@0.14.1
+    - @ecopages/mdx@0.14.1
+    - @ecopages/content-processor@0.14.1
+    - @ecopages/file-system@0.14.1
+
 ## 0.14.0
 
 ### Minor Changes

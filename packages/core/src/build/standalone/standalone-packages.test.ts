@@ -755,6 +755,27 @@ describe('writeStandaloneServer', () => {
 		);
 	});
 
+	it('copies what a package imports on a Bun with module-sync and on one without it', async () => {
+		const app = write(tempDir(), {
+			...pkg(
+				'dual',
+				'1.0.0',
+				{ exports: { bun: { 'module-sync': './sync.js', default: './plain.js' }, default: './index.js' } },
+				{ 'sync.js': "require('for-sync');", 'plain.js': "require('for-plain');" },
+			),
+			...pkg('for-sync', '1.0.0'),
+			...pkg('for-plain', '1.0.0'),
+			'dist/server/app.mjs': "import 'dual';",
+		});
+
+		const standalone = await writeStandaloneServer(
+			appConfigWith(app, [{ specifier: 'dual', emittedAs: 'dual' }]),
+			path.join(app, 'dist/server'),
+		);
+
+		expect(standalone?.packages.map(({ name }) => name).sort()).toEqual(['dual', 'for-plain', 'for-sync']);
+	});
+
 	/**
 	 * @remarks
 	 * The build runs with `--conditions=edge-light`, through `NODE_OPTIONS`, and the graph imports `cond-pkg` by its

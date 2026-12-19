@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultResolveConditions, parseNodeOptions } from './resolve-conditions.ts';
+import { bunEnablesModuleSync, defaultResolveConditions, parseNodeOptions } from './resolve-conditions.ts';
 
 const CANDIDATES = [
 	'bun',
@@ -26,7 +26,7 @@ afterEach(() => {
 	for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-type Probe = { imported: string[]; required: string[]; runtimeResolveConditions: string[] };
+type Probe = { bun?: string; imported: string[]; required: string[]; runtimeResolveConditions: string[] };
 
 /**
  * The candidate conditions `runtime`, launched with `flags` and `env`, enables for an `import` and for a `require()`,
@@ -54,7 +54,8 @@ function probe(runtime: 'node' | 'bun', flags: string[], env: Record<string, str
 		'\tif ((await import(`probe-${condition}`)).default) imported.push(condition);',
 		'\tif (require(`probe-${condition}`)) required.push(condition);',
 		'}',
-		'console.log(JSON.stringify({ imported, required, runtimeResolveConditions: runtimeResolveConditions() }));',
+		'const { bun } = process.versions;',
+		'console.log(JSON.stringify({ bun, imported, required, runtimeResolveConditions: runtimeResolveConditions() }));',
 	].join('\n');
 	fs.writeFileSync(path.join(root, 'probe.mjs'), script);
 	const result = spawnSync(runtime === 'node' ? process.execPath : 'bun', [...flags, 'probe.mjs'], {
@@ -77,11 +78,23 @@ describe('defaultResolveConditions', () => {
 		['bun', []],
 		['bun', ['--no-addons']],
 		['bun', ['--conditions=edge-light']],
+		['bun', ['--no-require-module']],
 	] as const)('names the conditions %s enables with %j, for an import and a require()', (runtime, flags) => {
 		const enabled = probe(runtime, [...flags]);
+		const moduleSync = enabled.bun === undefined ? undefined : bunEnablesModuleSync(enabled.bun);
+		const named = new Set(defaultResolveConditions(runtime, flags, moduleSync));
 
-		expect(new Set(defaultResolveConditions(runtime, flags))).toEqual(new Set(enabled.imported));
-		expect(new Set(defaultResolveConditions(runtime, flags))).toEqual(new Set(enabled.required));
+		expect(named).toEqual(new Set(enabled.imported));
+		expect(named).toEqual(new Set(enabled.required));
+	});
+
+	it.each([
+		['1.3.8', false],
+		['1.4.5', false],
+		['1.5.0', true],
+		['2.0.0', true],
+	])('knows whether Bun %s enables module-sync', (version, expected) => {
+		expect(bunEnablesModuleSync(version)).toBe(expected);
 	});
 });
 

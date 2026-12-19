@@ -81,26 +81,39 @@ function readUserConditions(flags: readonly string[]): string[] {
 export type ResolveRuntime = 'bun' | 'node';
 
 /**
+ * Whether Bun `version` enables the `module-sync` condition.
+ *
+ * @remarks
+ * Bun enables it from 1.5.0, for an `import` and for a `require()`, and no flag turns it off.
+ */
+export function bunEnablesModuleSync(version: string): boolean {
+	const [major, minor] = version.split('.').map(Number) as [number, number];
+	return major > 1 || (major === 1 && minor >= 5);
+}
+
+/**
  * The conditions `runtime`, run with `flags`, resolves a package import with, besides the import kind's own (`import`
  * or `require`) and `default`.
  *
  * @remarks
  * Node 24 adds `node`, `node-addons` unless `--no-addons`, and `module-sync` while `require(esm)` is on
- * (`lib/internal/modules/esm/utils.js`): `requireModule`, which defaults to what `flags` say, `--no-require-module` or
- * its earlier spelling `--no-experimental-require-module` turning it off. Bun adds `bun`, `node`, and `node-addons` unless `--no-addons`, and no
- * `module-sync`, which Bun 1.3 and 1.4 enable neither for an `import` nor for a `require()`. Both add each
- * `--conditions` the user gives. `flags` are in the order the runtime applies them, so of `--no-addons` and `--addons`
- * the last one counts.
+ * (`lib/internal/modules/esm/utils.js`). Bun adds `bun`, `node`, `node-addons` unless `--no-addons`, and `module-sync`
+ * from 1.5.0 ({@link bunEnablesModuleSync}). Both add each `--conditions` the user gives. `flags` are in the order the
+ * runtime applies them, so of `--no-addons` and `--addons` the last one counts.
+ *
+ * `moduleSync` says whether the runtime enables `module-sync`. It defaults to true on Bun, as from 1.5.0, and on Node
+ * to what `flags` say, `--no-require-module` or its earlier spelling `--no-experimental-require-module` turning it off.
  */
 export function defaultResolveConditions(
 	runtime: ResolveRuntime,
 	flags: readonly string[],
-	requireModule = isFlagOn(flags, REQUIRE_MODULE_FLAGS),
+	moduleSync = runtime === 'bun' || isFlagOn(flags, REQUIRE_MODULE_FLAGS),
 ): string[] {
 	const user = readUserConditions(flags);
 	const addons = isFlagOn(flags, ['addons']) ? ['node-addons'] : [];
-	if (runtime === 'bun') return ['bun', ...user, 'node', ...addons];
-	return [...user, 'node', ...addons, ...(requireModule ? ['module-sync'] : [])];
+	const sync = moduleSync ? ['module-sync'] : [];
+	if (runtime === 'bun') return ['bun', ...user, 'node', ...addons, ...sync];
+	return [...user, 'node', ...addons, ...sync];
 }
 
 /**
@@ -110,10 +123,12 @@ export function defaultResolveConditions(
  * @remarks
  * `ecopages start` runs the built graph with the same runtime and flags, so a condition the app resolves with at build
  * is the one it resolves with at run time. On Node, whether `require(esm)` is on is the process's own answer
- * (`process.features.require_module`), whichever flag or spelling set it.
+ * (`process.features.require_module`), whichever flag or spelling set it. Bun reports `require_module` as on also in
+ * versions without `module-sync`, so on Bun the version decides.
  */
 export function runtimeResolveConditions(): string[] {
-	if (process.versions.bun) return defaultResolveConditions('bun', runtimeFlags('bun'));
+	const { bun } = process.versions;
+	if (bun) return defaultResolveConditions('bun', runtimeFlags('bun'), bunEnablesModuleSync(bun));
 	return defaultResolveConditions('node', runtimeFlags('node'), process.features.require_module);
 }
 

@@ -1,7 +1,7 @@
 /** The page's own markup sets its spacing, so a full-height or edge-to-edge section needs no override. */
 .docs-base-layout__main {
 	width: 100%;
-	max-width: 80rem;
+	max-width: var(--docs-container, 90rem);
 	margin-inline: auto;
 }
 

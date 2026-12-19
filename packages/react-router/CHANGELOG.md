@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`e84cde4`](https://github.com/ecopages/ecopages/commit/e84cde43d269c3cdd57185e29591ef83098377ee)]:
+    - @ecopages/core@0.14.1
+    - @ecopages/react@0.14.1
+
 ## 0.14.0
 
 ### Patch Changes

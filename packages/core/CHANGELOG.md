@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.1
+
+### Patch Changes
+
+- [#1506](https://github.com/ecopages/ecopages/pull/1506) [`e84cde4`](https://github.com/ecopages/ecopages/commit/e84cde43d269c3cdd57185e29591ef83098377ee) Thanks [@andeeplus](https://github.com/andeeplus)! - Server builds that run on Bun 1.5.0 or later now resolve packages with the `module-sync` export condition, as that Bun does at run time. A standalone `dist/` also copies what Bun loads with and without it, so it runs on Bun 1.5 and on earlier versions.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.14.1
+    - @ecopages/file-system@0.14.1
+
 ## 0.14.0
 
 ### Minor Changes

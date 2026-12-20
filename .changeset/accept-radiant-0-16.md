@@ -5,4 +5,4 @@
 '@ecopages/dev-toolbar': patch
 ---
 
-Accept `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` 0.16 and `@ecopages/radiant-ui` 0.9. The JSX integration, the image processor and the docs kit still accept the 0.15 and 0.8.7 lines; upgrade those Radiant packages together. The dev toolbar now depends on 0.16, so an app that stays on 0.15 installs a second copy for it.
+Accept `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` 0.16 and `@ecopages/radiant-ui` 0.9, and keep accepting 0.15 and radiant-ui 0.8.7. Upgrade jsx, radiant and radiant-ui together: jsx or radiant 0.16 with radiant-ui 0.8 is not supported. An app that stays on 0.15 must list both `@ecopages/jsx` and `@ecopages/radiant` at `^0.15.2` in its own `package.json`: without the radiant entry, npm fails with `ERESOLVE` and a fresh pnpm install picks radiant 0.16.

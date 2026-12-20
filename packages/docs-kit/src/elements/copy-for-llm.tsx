@@ -48,6 +48,9 @@ const checkIcon = (
  * The result shows on the button as `data-copied` or `data-copy-error` for `copy-for-llm.css`, and in its own live
  * region, for `COPY_FEEDBACK_MS`. A client navigation resets it, since `data-eco-persist` is not set and the router
  * may keep the element when the next page renders the same button.
+ *
+ * While it copies the button is `aria-disabled`, not `disabled`: a browser drops focus from a button that becomes
+ * `disabled`, so a keyboard user would lose their place. `handleCopy` ignores a second activation.
  */
 @customElement('docs-copy-for-llm')
 export class DocsCopyForLlmElement extends RadiantElement {
@@ -110,7 +113,7 @@ export class DocsCopyForLlmElement extends RadiantElement {
 					data-testid="copy-for-llm"
 					data-copied={this.copyState === 'copied' ? 'true' : 'false'}
 					data-copy-error={this.copyState === 'error' ? 'true' : 'false'}
-					disabled={this.copying}
+					aria-disabled={this.copying ? 'true' : undefined}
 					on:click={this.handleCopy}
 				>
 					<span class="docs-copy-for-llm__icon docs-copy-for-llm__icon--sparkle" aria-hidden="true">

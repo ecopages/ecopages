@@ -85,6 +85,37 @@ describe('DocsCopyForLlmElement', () => {
 		expect(button.dataset.copyError).toBe('false');
 	});
 
+	it.each(['Clipboard API', 'execCommand fallback'])(
+		'keeps focus on the button while it copies through the %s',
+		async (path) => {
+			if (path === 'execCommand fallback') {
+				vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+				vi.spyOn(document, 'execCommand').mockReturnValue(true);
+			}
+			let respond: (response: Response) => void = () => {};
+			vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (respond = resolve)));
+			const { button } = await createCopyForLlm();
+			button.focus();
+			await userEvent.keyboard('{Enter}');
+
+			await vi.waitFor(() => {
+				expect(button.getAttribute('aria-disabled')).toBe('true');
+			});
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			expect(document.activeElement).toBe(button);
+
+			await userEvent.keyboard('{Enter}');
+			expect(fetch).toHaveBeenCalledTimes(1);
+
+			respond(new Response('# Docs page'));
+			await vi.waitFor(() => {
+				expect(button.dataset.copied).toBe('true');
+			});
+			expect(document.activeElement).toBe(button);
+			expect(button.hasAttribute('aria-disabled')).toBe(false);
+		},
+	);
+
 	it('shows an error state when the fetch fails', async () => {
 		vi.mocked(fetch).mockResolvedValueOnce({
 			ok: false,

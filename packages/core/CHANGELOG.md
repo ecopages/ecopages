@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies [[`4d5ca28`](https://github.com/ecopages/ecopages/commit/4d5ca28d437ecfe302298356088a565a0ba5b496)]:
+    - @ecopages/dev-toolbar@0.15.0
+    - @ecopages/file-system@0.15.0
+
 ## 0.14.1
 
 ### Patch Changes

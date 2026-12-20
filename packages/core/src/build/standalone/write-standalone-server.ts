@@ -20,7 +20,8 @@ import type { StandaloneManifest } from '../../deployment/standalone-manifest.ts
  * `node_modules` would be a second core in this process. An import of a package the app does not declare names the
  * installed file by a path that leaves the graph's folder (`createInstalledPackageExternalPlugin`); here it becomes
  * the bare specifier the module wrote, which resolves in the copied `node_modules`. The scan covers Node's and Bun's
- * conditions, plus the `--conditions` the build ran with, which the copied export maps are pinned to.
+ * conditions, Bun's both with and without `module-sync` since the copy may run on a Bun before 1.5.0, plus the
+ * `--conditions` the build ran with, which the copied export maps are pinned to.
  */
 export async function writeStandaloneServer(
 	appConfig: EcoPagesAppConfig,
@@ -36,7 +37,11 @@ export async function writeStandaloneServer(
 		roots: imports.map(({ specifier, importer }) => ({ specifier, importer: importer ?? appImporter })),
 		include: standalone.include,
 		rootDir: appConfig.rootDir,
-		conditionSets: [defaultResolveConditions('node', flags), defaultResolveConditions('bun', flags)],
+		conditionSets: [
+			defaultResolveConditions('node', flags),
+			defaultResolveConditions('bun', flags),
+			defaultResolveConditions('bun', flags, false),
+		],
 	});
 	const copied = await copyStandalonePackages(plan.placements, serverDir, {
 		pinnedConditions,

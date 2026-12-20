@@ -23,7 +23,7 @@ function onHeadingAnchorClick(event: MouseEvent): void {
 	const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 	heading.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
 
-	void copyTextToClipboard(url, anchor)
+	void copyTextToClipboard(url)
 		.then(() => showCopyFeedback(anchor, false, 'Link copied to clipboard'))
 		.catch(() => showCopyFeedback(anchor, true, 'Could not copy link'));
 }

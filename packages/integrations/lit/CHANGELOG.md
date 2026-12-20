@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.15.0
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @ecopages/core@0.15.0
+    - @ecopages/file-system@0.15.0
+
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`e84cde4`](https://github.com/ecopages/ecopages/commit/e84cde43d269c3cdd57185e29591ef83098377ee)]:
+    - @ecopages/core@0.14.1
+    - @ecopages/file-system@0.14.1
+
+## 0.14.0
+
+### Patch Changes
+
+- Updated dependencies [[`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01), [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01), [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01), [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01), [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01), [`ec67446`](https://github.com/ecopages/ecopages/commit/ec6744685a3315bb7a47deaca31498ce7ded4b01)]:
+    - @ecopages/core@0.14.0
+    - @ecopages/file-system@0.14.0
+
 ## 0.13.1
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/image-processor",
-	"version": "0.13.1",
+	"version": "0.15.0",
 	"description": "Image processor, transform and optimize images for web",
 	"keywords": [
 		"image",
@@ -28,7 +28,7 @@
 	},
 	"peerDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@ecopages/jsx": "^0.15.2"
+		"@ecopages/jsx": "^0.16.0"
 	},
 	"peerDependenciesMeta": {
 		"@ecopages/jsx": {
@@ -43,7 +43,7 @@
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@ecopages/jsx": "^0.15.2",
+		"@ecopages/jsx": "^0.16.0",
 		"@types/react": "^19.2.14",
 		"@types/react-dom": "^19.2.3"
 	},

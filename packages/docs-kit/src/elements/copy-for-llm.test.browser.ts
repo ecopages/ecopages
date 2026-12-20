@@ -116,6 +116,32 @@ describe('DocsCopyForLlmElement', () => {
 		},
 	);
 
+	it.each(['another control', 'nowhere'])(
+		'leaves focus where the user moved it during the fetch: %s',
+		async (destination) => {
+			vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+			const execCommand = vi.spyOn(document, 'execCommand').mockReturnValue(true);
+			let respond: (response: Response) => void = () => {};
+			vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (respond = resolve)));
+			const { button } = await createCopyForLlm();
+			const other = document.body.appendChild(document.createElement('button'));
+			button.focus();
+			await userEvent.keyboard('{Enter}');
+			await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+
+			if (destination === 'another control') other.focus();
+			else button.blur();
+			const movedTo = document.activeElement;
+			respond(new Response('# Docs page'));
+
+			await vi.waitFor(() => {
+				expect(button.dataset.copied).toBe('true');
+			});
+			expect(execCommand).toHaveBeenCalledWith('copy');
+			expect(document.activeElement).toBe(movedTo);
+		},
+	);
+
 	it('shows an error state when the fetch fails', async () => {
 		vi.mocked(fetch).mockResolvedValueOnce({
 			ok: false,

@@ -17,14 +17,18 @@ let statusTimer: number | undefined;
  * @remarks
  * `execCommand('copy')` is the fallback for browsers without the async Clipboard API. It reports
  * failure by returning `false`, not by throwing. Selecting the textarea moves focus, so focus goes
- * back to the element that started the copy.
+ * back to the element that had it just before, which is not always the one that started the copy:
+ * a caller may await something first, and the user may move on meanwhile.
+ *
+ * `_trigger` is no longer read. It stays so that existing calls still type-check.
  */
-export async function copyTextToClipboard(text: string, trigger: HTMLElement): Promise<void> {
+export async function copyTextToClipboard(text: string, _trigger?: HTMLElement): Promise<void> {
 	if (navigator.clipboard?.writeText) {
 		await navigator.clipboard.writeText(text);
 		return;
 	}
 
+	const focused = document.activeElement;
 	const textarea = document.createElement('textarea');
 	textarea.value = text;
 	textarea.setAttribute('readonly', '');
@@ -38,7 +42,7 @@ export async function copyTextToClipboard(text: string, trigger: HTMLElement): P
 		}
 	} finally {
 		textarea.remove();
-		trigger.focus({ preventScroll: true });
+		(focused as HTMLElement | null)?.focus({ preventScroll: true });
 	}
 }
 

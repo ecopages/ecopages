@@ -9,7 +9,7 @@ function onCodeCopyClick(event: MouseEvent): void {
 	const source = target.dataset.rehypePrettyCopy;
 	if (!source) return;
 
-	void copyTextToClipboard(source, target)
+	void copyTextToClipboard(source)
 		.then(() => showCopyFeedback(target, false, 'Code copied to clipboard'))
 		.catch(() => showCopyFeedback(target, true, 'Could not copy code'));
 }

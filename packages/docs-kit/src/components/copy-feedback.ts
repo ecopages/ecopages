@@ -15,20 +15,29 @@ let statusTimer: number | undefined;
 
 /**
  * @remarks
+ * `document.activeElement` names the shadow host when focus is inside a shadow root, and focusing the host does not
+ * give focus back, so each open shadow root is followed down to the focused element.
+ */
+function deepActiveElement(): HTMLElement | null {
+	let element = document.activeElement as HTMLElement | null;
+	while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement as HTMLElement;
+	return element;
+}
+
+/**
+ * @remarks
  * `execCommand('copy')` is the fallback for browsers without the async Clipboard API. It reports
  * failure by returning `false`, not by throwing. Selecting the textarea moves focus, so focus goes
  * back to the element that had it just before, which is not always the one that started the copy:
  * a caller may await something first, and the user may move on meanwhile.
- *
- * `_trigger` is no longer read. It stays so that existing calls still type-check.
  */
-export async function copyTextToClipboard(text: string, _trigger?: HTMLElement): Promise<void> {
+export async function copyTextToClipboard(text: string): Promise<void> {
 	if (navigator.clipboard?.writeText) {
 		await navigator.clipboard.writeText(text);
 		return;
 	}
 
-	const focused = document.activeElement;
+	const focused = deepActiveElement();
 	const textarea = document.createElement('textarea');
 	textarea.value = text;
 	textarea.setAttribute('readonly', '');
@@ -42,7 +51,7 @@ export async function copyTextToClipboard(text: string, _trigger?: HTMLElement):
 		}
 	} finally {
 		textarea.remove();
-		(focused as HTMLElement | null)?.focus({ preventScroll: true });
+		focused?.focus({ preventScroll: true });
 	}
 }
 

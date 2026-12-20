@@ -8,6 +8,7 @@ import { ProjectWatcher } from './project-watcher.ts';
 import { resolveWorkspacePackageWatchRoots } from './workspace-package-watch-roots.ts';
 import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import { createMockBridge, createMockHmrManager, installFakeFileSystemWatch } from './project-watcher.test-helpers.ts';
+import { startHmrManager } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 
 /**
  * Longest a test waits for the watcher to report a change.
@@ -218,6 +219,42 @@ test('restarts for a linked package file the app read or its manifest, and for n
 	restart.mockClear();
 	await fake.emit('change', packageSource);
 	await vi.waitFor(() => expect(restart).toHaveBeenCalledWith(packageSource));
+});
+
+test.each([
+	['an edited file server code reads from disk', 'change', 'src/copy.json'],
+	['a new file a failing import waits for', 'add', 'src/missing.ts'],
+])('reloads the browser for %s in a linked package, though no build read it', async (_case, event, relativePath) => {
+	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-reload-'))));
+	roots.push(root);
+	const rootDir = path.join(root, 'app');
+	const packageDir = path.join(root, 'ui');
+	const packageSource = path.join(packageDir, 'src/index.ts');
+	mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
+	mkdirSync(path.dirname(packageSource), { recursive: true });
+	writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+	writeFileSync(packageSource, "import './missing.ts';");
+	writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'ui', module: 'src/index.ts' }));
+	symlinkSync(packageDir, path.join(rootDir, 'node_modules/ui'), 'dir');
+	const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+	const fake = installFakeFileSystemWatch();
+	const { manager, broadcasts } = startHmrManager(config, 1);
+	const watcher = new ProjectWatcher({
+		config,
+		hmrManager: manager,
+		bridge: createMockBridge(),
+		refreshRouterRoutesCallback: async () => {},
+		changeDebounceMs: 0,
+	});
+	watchers.push(watcher);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(packageSource);
+	await watcher.createWatcherSubscription();
+	const changedPath = path.join(packageDir, relativePath);
+	writeFileSync(changedPath, '{}');
+
+	await fake.emit(event, changedPath);
+
+	await eventually(() => expect(broadcasts).toContainEqual(expect.objectContaining({ type: 'reload' })));
 });
 
 test('activates a linked package root when a build input is recorded after startup', async () => {

@@ -22,7 +22,7 @@ import {
 	DEV_BUILD_VERSION_URL,
 	DEV_RECOVERY_SCRIPT_URL,
 } from '../../hmr/dev-recovery-script.ts';
-import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
+import { BUILD_ERROR_PROBE_HEADER, GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
@@ -36,7 +36,7 @@ import {
 	type BrowserModule,
 	type BrowserModuleRef,
 } from './dev-browser-module-graph.ts';
-import { DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
+import { canonicalPath, DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import type { VendorSnapshot } from '../../types/dev-transform-types.ts';
@@ -104,6 +104,21 @@ export class DevTransformServer {
 	 * an earlier revision: the module's version moves on again, and the next compile records it if it fails.
 	 */
 	private readonly failedRevisions = new Map<string, string | undefined>();
+	/**
+	 * The build error each module last answered a request with `500` for, by the module's resolved source path, with the
+	 * variant and the module version the request named; see {@link probeAnswer}.
+	 *
+	 * @remarks
+	 * Unlike {@link failedRevisions} it outlives a change of the source, so a probe sent after the fix still finds the
+	 * answer the failed import got. It holds only an error a request was answered with, never a failure answered with
+	 * the last good bytes. It has one entry per source the server may read, whatever the variants requests name, so a
+	 * request cannot grow it. The next `500` of the module replaces it, and a build of the same variant and version that
+	 * serves, a reset or the removal of the module drops it.
+	 */
+	private readonly buildErrorAnswers = new Map<
+		string,
+		{ variant: string | undefined; version: string; message: string }
+	>();
 	/**
 	 * The module each source last compiled to, by cache key, with the vendor graph version and the module version the
 	 * bytes were written for.
@@ -438,6 +453,7 @@ export class DevTransformServer {
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
 		for (const key of keysOfModule(this.lastCompiled.keys(), sourcePath)) this.lastCompiled.delete(key);
+		this.buildErrorAnswers.delete(canonicalPath(sourcePath));
 	}
 
 	/**
@@ -464,6 +480,7 @@ export class DevTransformServer {
 		this.vendorRegistry.invalidateAll();
 		this.failedSources.clear();
 		this.failedRevisions.clear();
+		this.buildErrorAnswers.clear();
 		this.graph.unpinAllModuleVersions();
 	}
 
@@ -525,6 +542,10 @@ export class DevTransformServer {
 		if (!sourcePath) return null;
 		const denied = this.deniedResponse(sourcePath);
 		if (denied !== undefined) return denied;
+		if (request.headers.has(BUILD_ERROR_PROBE_HEADER)) {
+			const answer = this.probeAnswer(url, sourcePath);
+			if (answer !== undefined) return answer;
+		}
 		return this.serveModule(url, sourcePath, version);
 	}
 
@@ -557,6 +578,34 @@ export class DevTransformServer {
 			this.recordFailure(pathname, failure);
 		}
 		return response;
+	}
+
+	/**
+	 * The build error the module answered the request that named the same version, or `undefined` when the URL names
+	 * another version or no build of it failed.
+	 *
+	 * @remarks
+	 * The HMR client sends the probe after an import of a module failed, to tell a build error, which the page already
+	 * shows, from a page that is stale and reloads. It asks about the URL it imported, so the answer is the one that
+	 * import got, not a build of what the source holds now: a fix saved in between is not yet the module the URL
+	 * names, and answering with it, or with the refusal of the version the fix moved the module to, would reload a page
+	 * whose update of the fix is on its way. The answer is not reported to the page again, since the update of the
+	 * fix has cleared the error it showed.
+	 */
+	private probeAnswer(url: URL, sourcePath: string): Response | undefined {
+		const variant = url.searchParams.get('eco-variant') ?? undefined;
+		const answered = this.buildErrorAnswers.get(canonicalPath(sourcePath));
+		if (
+			answered === undefined ||
+			answered.variant !== variant ||
+			answered.version !== this.answeredVersion(sourcePath, variant, url.searchParams.get(MODULE_VERSION_PARAM))
+		) {
+			return undefined;
+		}
+		return new Response(answered.message, {
+			status: 500,
+			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+		});
 	}
 
 	/**
@@ -634,6 +683,7 @@ export class DevTransformServer {
 		if (outcome.kind === 'served') {
 			this.failedSources.delete(path.resolve(sourcePath));
 			this.failedRevisions.delete(key);
+			this.forgetBuildError(sourcePath, variant, requestedModuleVersion);
 			this.graph.unpinModuleVersion(key);
 			if (outcome.dependencies) this.onModuleDependencies?.(path.resolve(sourcePath), outcome.dependencies);
 			this.lastCompiled.set(key, {
@@ -650,7 +700,8 @@ export class DevTransformServer {
 			return this.createJavaScriptResponse(outcome.code);
 		}
 		this.recordFailure(path.resolve(sourcePath), outcome.message);
-		this.failedRevisions.set(key, requestedModuleVersion ?? this.moduleVersion(sourcePath, variant));
+		const failedVersion = this.answeredVersion(sourcePath, variant, requestedModuleVersion);
+		this.failedRevisions.set(key, failedVersion);
 		const lastCompiled = this.lastCompiledOf(sourcePath, key);
 		if (lastCompiled?.version === version && lastCompiled.moduleVersion !== undefined) {
 			this.graph.pinModuleVersion(key, Number(lastCompiled.moduleVersion));
@@ -661,10 +712,46 @@ export class DevTransformServer {
 		) {
 			return this.createJavaScriptResponse(lastCompiled.code);
 		}
+		this.rememberBuildError(sourcePath, variant, failedVersion, outcome.message);
 		return new Response(outcome.message, {
 			status: 500,
 			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
 		});
+	}
+
+	/** Records the build error a request was answered `500` for; see {@link buildErrorAnswers}. */
+	private rememberBuildError(
+		sourcePath: string,
+		variant: string | undefined,
+		version: string | undefined,
+		message: string,
+	): void {
+		if (version !== undefined) this.buildErrorAnswers.set(canonicalPath(sourcePath), { variant, version, message });
+	}
+
+	/** Drops the recorded build error when a build of the version and variant it names serves; see {@link buildErrorAnswers}. */
+	private forgetBuildError(sourcePath: string, variant: string | undefined, requestedVersion: string | null): void {
+		const key = canonicalPath(sourcePath);
+		const answered = this.buildErrorAnswers.get(key);
+		if (
+			answered !== undefined &&
+			answered.variant === variant &&
+			answered.version === this.answeredVersion(sourcePath, variant, requestedVersion)
+		) {
+			this.buildErrorAnswers.delete(key);
+		}
+	}
+
+	/**
+	 * The version a request for a module effectively named: the one in its URL, or the module's current one when the
+	 * URL names none. Recording, probing and dropping a build error all compare by it; see {@link buildErrorAnswers}.
+	 */
+	private answeredVersion(
+		sourcePath: string,
+		variant: string | undefined,
+		requested: string | null,
+	): string | undefined {
+		return requested ?? this.moduleVersion(sourcePath, variant);
 	}
 
 	/** The last module `sourcePath` compiled to, while it still authorizes to the file that module was compiled from. */

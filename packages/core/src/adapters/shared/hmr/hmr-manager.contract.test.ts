@@ -243,6 +243,22 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		]);
 	});
 
+	test('binds a registered entrypoint in the build input index before the browser requests it', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-registered-binding');
+		const entrypointPath = writeSourceFile(rootDir, 'src/pages/react-content.tsx', PAGE_SOURCE);
+		const { manager } = await createAt(rootDir);
+
+		await manager.registerEntrypoint(entrypointPath);
+
+		assert.deepEqual(
+			requireBuildRuntime(manager.appConfig).buildInputIndex.sourcePaths({
+				consumer: 'entrypoint',
+				key: path.resolve(entrypointPath),
+			}),
+			[path.resolve(entrypointPath)],
+		);
+	});
+
 	test('records HMR dependencies in the app build input index', async () => {
 		const rootDir = createTempRoot('ecopages-hmr-contract-shared-build-index');
 		const entrypointPath = writeSourceFile(

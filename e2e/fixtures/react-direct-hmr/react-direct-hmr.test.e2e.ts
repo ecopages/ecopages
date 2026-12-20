@@ -155,6 +155,19 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expectSameDocument(page);
 	});
 
+	test('keeps applying edits in place after a Page that shares the component was only prefetched', async ({
+		page,
+		app,
+	}) => {
+		const button = await openWithClicks(page, 'clicker', 'Clicks');
+		expect((await page.request.get('/prefetched')).ok()).toBe(true);
+
+		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
+
+		await expect(button).toHaveText('Taps 2', { timeout: HMR_TIMEOUT_MS });
+		await expectSameDocument(page);
+	});
+
 	test('applies the last of two saves within one debounce window in place, and keeps the state', async ({
 		page,
 		app,

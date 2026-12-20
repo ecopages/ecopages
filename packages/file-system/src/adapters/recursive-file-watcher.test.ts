@@ -157,7 +157,38 @@ test('reconciles a watched root when native events omit the filename', async () 
 	}
 }, 20_000);
 
-test('reports native change events when file metadata is unchanged', async () => {
+test('ignores a native change for a known file version stamped long before the event, as a clone of the file sends', async () => {
+	const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-clone-event-'))));
+	const clonedFile = path.join(rootDir, 'cloned.ts');
+	const editedFile = path.join(rootDir, 'edited.ts');
+	writeFileSync(clonedFile, 'export const value = 1;', 'utf8');
+	writeFileSync(editedFile, 'export const value = 1;', 'utf8');
+	nativeWatchers.watchers.length = 0;
+	const changes: Array<{ type: string; path: string }> = [];
+	const watcher = new NodeFileSystem().watch([rootDir], {
+		onChange: (change) => changes.push(change),
+		onError: (error) => {
+			throw error;
+		},
+	});
+
+	try {
+		await watcher.ready;
+		const recursiveWatcher = nativeWatchers.watchers.find(({ recursive }) => recursive);
+		writeFileSync(editedFile, 'export const value = 22;', 'utf8');
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+		recursiveWatcher?.notify('change', 'cloned.ts');
+		recursiveWatcher?.notify('change', 'edited.ts');
+		await vi.waitFor(() => expect(changes).toContainEqual({ type: 'change', path: editedFile }));
+		expect(changes).toEqual([{ type: 'change', path: editedFile }]);
+	} finally {
+		vi.useRealTimers();
+		await watcher.close();
+		rmSync(rootDir, { recursive: true, force: true });
+	}
+}, 20_000);
+
+test('reports a native change for a freshly stamped file whose metadata is unchanged', async () => {
 	const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-change-event-'))));
 	const changedFile = path.join(rootDir, 'entry.ts');
 	writeFileSync(changedFile, 'export const value = 1;', 'utf8');

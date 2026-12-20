@@ -62,7 +62,8 @@ type RootReconcileRequest = {
 
 type PendingPathChange = {
 	timer: ReturnType<typeof setTimeout>;
-	forceChange: boolean;
+	/** When the last native `change` for the path arrived, in milliseconds since the epoch. */
+	changedAt: number | undefined;
 };
 
 /**
@@ -75,6 +76,8 @@ type PendingPathChange = {
 type NativeWatchOptions = WatchOptionsWithStringEncoding & { ignore?: (relativePath: string) => boolean };
 
 const CHANGE_COALESCING_MS = 50;
+/** The coarsest step of a file system's timestamps, that of FAT volumes. */
+const TIMESTAMP_RESOLUTION_MS = 2_000;
 
 /**
  * Where a change came from: a native event, or a safety rescan that found what the native watcher dropped.
@@ -129,7 +132,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 	private readonly activeRootReconciles = new Map<string, Promise<void>>();
 	private readonly rootsToReconcileAgain = new Map<string, RootReconcileRequest>();
 	private readonly rootsToReconcileAfterIndex = new Map<string, RootReconcileRequest>();
-	private readonly changesDuringIndex = new Map<string, boolean>();
+	private readonly changesDuringIndex = new Map<string, number | undefined>();
 	private readonly modifiedDuringIndex = new Map<string, readonly string[]>();
 	private pathUpdates: Promise<void> = Promise.resolve();
 	private indexing = false;
@@ -237,7 +240,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			this.indexing = false;
 			this.indexingInitialPaths = false;
 			this.modifiedDuringIndex.clear();
-			for (const [changePath, forceChange] of this.changesDuringIndex) this.queueChange(changePath, forceChange);
+			for (const [changePath, changedAt] of this.changesDuringIndex) this.queueChange(changePath, changedAt);
 			this.changesDuringIndex.clear();
 			for (const { root, notifyRescan } of this.rootsToReconcileAfterIndex.values())
 				this.scheduleRootReconcile(root, notifyRescan);
@@ -468,15 +471,12 @@ export class RecursiveFileWatcher implements FileWatcher {
 				return;
 			}
 			const changedPath = path.resolve(root.path, filename.toString());
-			const forceChange = eventType === 'change';
+			const changedAt = eventType === 'change' ? Date.now() : undefined;
 			if (this.indexing) {
-				this.changesDuringIndex.set(
-					changedPath,
-					this.changesDuringIndex.get(changedPath) === true || forceChange,
-				);
+				this.changesDuringIndex.set(changedPath, changedAt ?? this.changesDuringIndex.get(changedPath));
 				return;
 			}
-			this.queueChange(changedPath, forceChange);
+			this.queueChange(changedPath, changedAt);
 		});
 		watcher.on('error', (error) => this.handleError(error));
 		this.watchers.set(watcher, root);
@@ -655,7 +655,14 @@ export class RecursiveFileWatcher implements FileWatcher {
 		if (stats) {
 			const mappedPaths = this.getMappedPaths(entryPath, stats);
 			if (mappedPaths.length) {
-				this.flushPresentPath(entryPath, stats, this.knownEntries.get(entryPath), mappedPaths, false, origin);
+				this.flushPresentPath(
+					entryPath,
+					stats,
+					this.knownEntries.get(entryPath),
+					mappedPaths,
+					undefined,
+					origin,
+				);
 				return;
 			}
 		}
@@ -681,7 +688,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			this.flushRemovedPath(entryPath, this.knownEntries.get(entryPath), mappedPaths);
 			return;
 		}
-		this.flushPresentPath(entryPath, stats, this.knownEntries.get(entryPath), mappedPaths, false, origin);
+		this.flushPresentPath(entryPath, stats, this.knownEntries.get(entryPath), mappedPaths, undefined, origin);
 	}
 
 	private async collectReconciliationChildren(
@@ -722,7 +729,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 	}
 
 	private deferIndexedChange(entryPath: string): void {
-		this.changesDuringIndex.set(entryPath, this.changesDuringIndex.get(entryPath) === true);
+		this.changesDuringIndex.set(entryPath, this.changesDuringIndex.get(entryPath));
 	}
 
 	private collectReconciliationEntry(entryPath: string, stats: Stats, scan: RootScan): boolean {
@@ -886,7 +893,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 		this.modifiedDuringIndex.set(entryPath, this.getMappedPaths(entryPath, stats));
 	}
 
-	private queueChange(canonicalPath: string, forceChange = false): void {
+	private queueChange(canonicalPath: string, changedAt?: number): void {
 		if (this.closed) return;
 		try {
 			const stats = tryLstat(canonicalPath);
@@ -902,10 +909,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 					this.handleError(error);
 				}
 			}, CHANGE_COALESCING_MS);
-			this.pendingChanges.set(canonicalPath, {
-				timer,
-				forceChange: existing?.forceChange === true || forceChange,
-			});
+			this.pendingChanges.set(canonicalPath, { timer, changedAt: changedAt ?? existing?.changedAt });
 		} catch (error) {
 			this.handleError(error);
 		}
@@ -918,7 +922,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 	 * and `addDir` always precedes the entries the directory holds.
 	 */
 	private flushPendingChange(canonicalPath: string): void {
-		const forceChange = this.pendingChanges.get(canonicalPath)?.forceChange === true;
+		const changedAt = this.pendingChanges.get(canonicalPath)?.changedAt;
 		this.cancelPendingChange(canonicalPath);
 		const newParents: string[] = [];
 		for (
@@ -929,14 +933,14 @@ export class RecursiveFileWatcher implements FileWatcher {
 			newParents.unshift(parent);
 		}
 		for (const parent of newParents) {
-			const parentForceChange = this.pendingChanges.get(parent)?.forceChange === true;
+			const parentChangedAt = this.pendingChanges.get(parent)?.changedAt;
 			this.cancelPendingChange(parent);
-			this.flushChange(parent, parentForceChange);
+			this.flushChange(parent, parentChangedAt);
 		}
-		this.flushChange(canonicalPath, forceChange);
+		this.flushChange(canonicalPath, changedAt);
 	}
 
-	private flushChange(canonicalPath: string, forceChange: boolean): void {
+	private flushChange(canonicalPath: string, changedAt: number | undefined): void {
 		if (this.closed) return;
 		const previousKind = this.knownEntries.get(canonicalPath);
 		const stats = tryLstat(canonicalPath);
@@ -948,7 +952,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			return;
 		}
 
-		this.flushPresentPath(canonicalPath, stats, previousKind, mappedPaths, forceChange);
+		this.flushPresentPath(canonicalPath, stats, previousKind, mappedPaths, changedAt);
 	}
 
 	private flushRemovedPath(canonicalPath: string, previousKind: EntryKind | undefined, mappedPaths: string[]): void {
@@ -968,13 +972,13 @@ export class RecursiveFileWatcher implements FileWatcher {
 		stats: Stats,
 		previousKind: EntryKind | undefined,
 		mappedPaths: string[],
-		forceChange = false,
+		changedAt?: number,
 		origin: ChangeOrigin = 'native',
 	): void {
 		const nextKind = getEntryKind(stats);
 		const previousStats = this.knownStats.get(canonicalPath);
-		if (isUnchangedFile(previousKind, nextKind, previousStats, stats, forceChange)) return;
-		if (this.isLateNativeChange(canonicalPath, previousKind, nextKind, stats, forceChange)) return;
+		if (isUnchangedFile(previousKind, nextKind, previousStats, stats, changedAt)) return;
+		if (this.isLateNativeChange(canonicalPath, previousKind, nextKind, stats, changedAt)) return;
 		if (previousKind && previousKind !== nextKind)
 			this.removeReplacedEntry(canonicalPath, previousKind, mappedPaths);
 		this.knownEntries.set(canonicalPath, nextKind);
@@ -1004,10 +1008,10 @@ export class RecursiveFileWatcher implements FileWatcher {
 		previousKind: EntryKind | undefined,
 		nextKind: EntryKind,
 		stats: Stats,
-		forceChange: boolean,
+		changedAt: number | undefined,
 	): boolean {
 		return (
-			forceChange &&
+			changedAt !== undefined &&
 			previousKind === 'file' &&
 			nextKind === 'file' &&
 			this.rescanReports.consumeIfRepeat(canonicalPath, stats)
@@ -1290,19 +1294,25 @@ function getEntryKind(stats: Stats): EntryKind {
 	return stats.isDirectory() ? 'directory' : 'file';
 }
 
+/**
+ * Whether a file still is the version the watcher knows, so there is nothing to report.
+ *
+ * @remarks
+ * A native `change` is not proof of a write: on macOS, cloning a file, as a Bun copy of a large file does, sends one
+ * for the source and leaves its timestamps alone. A write stamps the file with the time it happens, so only a `change`
+ * that arrives within one timestamp step of the known stamp can be a second write that carries the same one.
+ */
 function isUnchangedFile(
 	previousKind: EntryKind | undefined,
 	nextKind: EntryKind,
 	previousStats: Stats | undefined,
 	nextStats: Stats,
-	forceChange: boolean,
+	changedAt: number | undefined,
 ): boolean {
+	if (previousKind !== 'file' || nextKind !== 'file' || previousStats === undefined) return false;
+	if (!hasSameEntryVersion(previousStats, nextStats)) return false;
 	return (
-		previousKind === 'file' &&
-		nextKind === 'file' &&
-		previousStats !== undefined &&
-		!forceChange &&
-		hasSameEntryVersion(previousStats, nextStats)
+		changedAt === undefined || changedAt - Math.max(nextStats.mtimeMs, nextStats.ctimeMs) >= TIMESTAMP_RESOLUTION_MS
 	);
 }
 

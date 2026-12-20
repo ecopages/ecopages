@@ -156,7 +156,13 @@ How versioning works: [`.changeset/README.md`](.changeset/README.md).
 
 ### Canary builds
 
-A push to `next` that has a pending changeset and a passing CI run publishes all public packages under the `canary` dist-tag, built by CI with provenance. The version is the next version the pending changesets calculate, then `-canary-`, the UTC date and time, and the short commit, for example `0.11.0-canary-20261204221742-f6ee2ce`. `latest` is never touched. A push with no pending changeset publishes nothing.
+A canary is published on demand only. No merge or push publishes one. Dispatch the publish workflow on `next`:
+
+```bash
+gh workflow run publish.yml --ref next
+```
+
+`--ref next` is required: the default branch is `main`, where a dispatch runs the release job instead. When the head of `next` has a pending changeset and a passing CI run, the dispatch publishes all public packages under the `canary` dist-tag, built by CI with provenance. The version is the next version the pending changesets calculate, then `-canary-`, the UTC date and time, and the short commit, for example `0.11.0-canary-20261204221742-f6ee2ce`. `latest` is never touched. A commit with no pending changeset publishes nothing.
 
 Install one, and pin the exact version when you need a reproducible result:
 
@@ -167,7 +173,7 @@ pnpm add ecopages@0.11.0-canary-20261204221742-f6ee2ce
 
 Add the other `@ecopages/*` packages you use at `@canary` too, so they resolve to one build. To start a project on a canary, run `init` from it: `pnpm dlx ecopages@canary init my-app` downloads the template at the canary's commit and pins the project to that canary. Peer ranges on `@ecopages/jsx` and `@ecopages/radiant` do not accept a prerelease of those packages, so a Radiant canary next to an ecopages canary needs an override or an exact version. A canary of the next release sorts below that release, so after a release publishes, canaries from `next` stay below it until the `sync/main-into-next` pull request has merged.
 
-The canary of the release commit is the release candidate. Before opening the release PR from `next` into `main`, merge the `sync/main-into-next` pull request, so the release adds nothing the canary did not carry, then verify that commit's canary, not local tarballs:
+The canary of the release commit is the release candidate; dispatch it while that commit is the head of `next`. Before opening the release PR from `next` into `main`, merge the `sync/main-into-next` pull request, so the release adds nothing the canary did not carry, then verify that commit's canary, not local tarballs:
 
 - `pnpm dlx ecopages@<canary> init` for each official template, then install and build it;
 - schema-engine installs the canary and its tests pass;

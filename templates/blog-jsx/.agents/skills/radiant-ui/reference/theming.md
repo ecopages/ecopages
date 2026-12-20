@@ -8,6 +8,12 @@ Radiant UI ships one accessible default theme, Radiant Default. Components consu
 @import '@ecopages/radiant-ui/styles.css';
 ```
 
+An app that runs Tailwind CSS v4 puts `@import 'tailwindcss'` first. One that does not puts
+`@import '@ecopages/radiant-ui/radiant-ui-core.css'` first instead: Tailwind's base styles and theme variables and the
+utility classes Radiant UI's components use, compiled, with no theme and no component styles.
+`@ecopages/radiant-ui/radiant-ui.css` is that core with Radiant Default included, so it replaces both the core and
+`themes/default`. Import the core or `tailwindcss`, never both; the core lacks the utilities an app's own markup uses.
+
 ## Radiant Themes
 
 Optional complete themes are published from `@ecopages/radiant-themes`, a separate package installed next to a

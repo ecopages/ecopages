@@ -17,11 +17,11 @@
 		}
 	},
 	"peerDependencies": {
-		"@ecopages/jsx": "^0.15.2",
-		"@ecopages/radiant": "^0.15.0"
+		"@ecopages/jsx": "^0.16.0",
+		"@ecopages/radiant": "^0.16.0"
 	},
 	"devDependencies": {
-		"@ecopages/jsx": "^0.15.2",
-		"@ecopages/radiant": "^0.15.0"
+		"@ecopages/jsx": "^0.16.0",
+		"@ecopages/radiant": "^0.16.0"
 	}
 }

@@ -5,6 +5,7 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { BUILD_ERROR_PROBE_HEADER } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -743,12 +744,16 @@ describe('DevTransformServer', () => {
 	});
 
 	describe('the version a module URL names', () => {
-		async function createGraph(prefix: string, files: Record<string, string>) {
+		async function createGraph(
+			prefix: string,
+			files: Record<string, string>,
+			onTransformError?: (message: string) => void,
+		) {
 			const rootDir = createTempRoot(prefix);
 			for (const [name, content] of Object.entries(files))
 				fileSystem.write(path.join(rootDir, 'src', name), content);
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-			const server = new DevTransformServer({ appConfig: config });
+			const server = new DevTransformServer({ appConfig: config, onTransformError });
 			const at = (name: string) => path.join(rootDir, 'src', name);
 			const get = async (url: string) =>
 				(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
@@ -933,6 +938,138 @@ describe('DevTransformServer', () => {
 			expect(named.status).toBe(500);
 			expect(await named.text()).toContain('page.ts');
 			expect(again.status).toBe(500);
+		});
+
+		describe('a probe of a URL whose build failed', () => {
+			const probe = (server: DevTransformServer, url: string) =>
+				server.tryHandleRequest(
+					new Request(new URL(url, 'http://localhost'), { headers: { [BUILD_ERROR_PROBE_HEADER]: '1' } }),
+				);
+
+			async function failAfterLoading(name: string, onTransformError?: (message: string) => void) {
+				const graph = await createGraph(name, { 'page.ts': 'export const page = 1;\n' }, onTransformError);
+				const entry = graph.server.registerModule(graph.at('page.ts'));
+				expect((await graph.get(entry)).status).toBe(200);
+				fileSystem.write(graph.at('page.ts'), 'export const page = ;\n');
+				graph.server.invalidateSource(graph.at('page.ts'));
+				const failedUrl = (await graph.server.getCurrentModuleUrl(entry))!;
+				expect((await graph.get(failedUrl)).status).toBe(500);
+				return { ...graph, entry, failedUrl };
+			}
+
+			it('answers the build error when the fix is saved before the watcher reports it', async () => {
+				const { server, at, failedUrl } = await failAfterLoading('dev-transform-probe-unreported-fix');
+				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
+
+				const answer = (await probe(server, failedUrl))!;
+
+				expect(answer.status).toBe(500);
+				expect(await answer.text()).toContain('page.ts');
+			});
+
+			it('answers the build error when the fix was reported and the module moved on to a new version', async () => {
+				const { server, at, entry, failedUrl } = await failAfterLoading('dev-transform-probe-reported-fix');
+				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
+				server.invalidateSource(at('page.ts'));
+				const fixed = (await server.getCurrentModuleUrl(entry))!;
+				expect((await server.tryHandleRequest(new Request(new URL(fixed, 'http://localhost'))))!.status).toBe(
+					200,
+				);
+
+				const answer = (await probe(server, failedUrl))!;
+
+				expect(answer.status).toBe(500);
+			});
+
+			it('stops answering the build error once the version it named is served again', async () => {
+				const { server, get, at, failedUrl } = await failAfterLoading('dev-transform-probe-served-again');
+				fileSystem.write(at('page.ts'), 'export const page = 1;\n');
+				expect((await get(failedUrl)).status).toBe(200);
+
+				expect((await probe(server, failedUrl))!.status).not.toBe(500);
+			});
+
+			it('keeps the error of the failed version when a cold tab is answered the last good bytes of another one', async () => {
+				const { server, get, at } = await createGraph('dev-transform-probe-cold-tab', {
+					'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
+					'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
+				});
+				const entry = server.registerModule(at('page.ts'));
+				expect((await get(entry)).status).toBe(200);
+				const good = fs.readFileSync(at('page.ts'), 'utf8');
+				fileSystem.write(at('page.ts'), 'export const page = ;\n');
+				server.invalidateSource(at('page.ts'));
+				const failedUrl = (await server.getCurrentModuleUrl(entry))!;
+				expect((await get(failedUrl)).status).toBe(500);
+				const coldTab = await get(entry);
+				expect(coldTab.status).toBe(200);
+
+				fileSystem.write(at('page.ts'), good);
+				server.invalidateSource(at('page.ts'));
+
+				expect((await probe(server, failedUrl))!.status).toBe(500);
+				expect((await probe(server, entry))!.status).not.toBe(500);
+			});
+
+			it('drops the answer of a module that was removed, whatever variant the request named', async () => {
+				const { server, get, at, entry } = await failAfterLoading('dev-transform-probe-removed');
+				const variantUrl = `${(await server.getCurrentModuleUrl(entry))!}&eco-variant=a/b`;
+				expect((await get(variantUrl)).status).toBe(500);
+
+				fs.rmSync(at('page.ts'));
+				server.invalidateSource(at('page.ts'));
+				fileSystem.write(at('page.ts'), 'export const page = 1;\n');
+
+				expect((await probe(server, variantUrl))!.status).not.toBe(500);
+			});
+
+			it('answers a probe that names no version with the build error a request that named none got', async () => {
+				const { server, get, at } = await createGraph('dev-transform-probe-no-version', {
+					'page.ts': 'export const page = ;\n',
+				});
+				const bare = server.registerModule(at('page.ts'));
+				expect((await get(bare)).status).toBe(500);
+				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
+
+				expect((await probe(server, bare))!.status).toBe(500);
+			});
+
+			it('drops the answer when a request that names no version is served', async () => {
+				const { server, get, at, failedUrl } = await failAfterLoading('dev-transform-probe-served-no-version');
+				fileSystem.write(at('page.ts'), 'export const page = 1;\n');
+				expect((await get(failedUrl.split('?')[0]!)).status).toBe(200);
+
+				expect((await probe(server, failedUrl))!.status).not.toBe(500);
+			});
+
+			it('does not repeat the error to the page, which the next update has cleared', async () => {
+				const messages: string[] = [];
+				const { server, at, failedUrl } = await failAfterLoading('dev-transform-probe-silent', (message) =>
+					messages.push(message),
+				);
+				messages.length = 0;
+				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
+
+				await probe(server, failedUrl);
+
+				expect(messages).toEqual([]);
+			});
+
+			it('does not answer a request that is not a probe from what the first one found', async () => {
+				const { get, at, failedUrl } = await failAfterLoading('dev-transform-probe-plain-request');
+				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
+
+				expect((await get(failedUrl)).status).toBe(200);
+			});
+
+			it('answers an outdated version as before when no build of it failed', async () => {
+				const { server, at } = await createGraph('dev-transform-probe-outdated', {
+					'page.ts': 'export const page = 1;\n',
+				});
+				const entry = server.registerModule(at('page.ts'));
+
+				expect((await probe(server, `${entry}?v=9999`))!.status).toBe(409);
+			});
 		});
 
 		describe('an import whose resolution changes', () => {

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.0
+
+### Minor Changes
+
+- [#1508](https://github.com/ecopages/ecopages/pull/1508) [`4d5ca28`](https://github.com/ecopages/ecopages/commit/4d5ca28d437ecfe302298356088a565a0ba5b496) Thanks [@andeeplus](https://github.com/andeeplus)! - Breaking, acceptable before 1.0: `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` 0.16 are required, and `@ecopages/radiant-ui` 0.9 with docs-kit. Upgrade them, `@ecopages/radiant-themes` (0.9) and the Ecopages packages in one install (with npm, delete `node_modules` and `package-lock.json` first), and check Radiant's 0.16 release notes: an `on:*` handler now listens on its own element.
+
+### Patch Changes
+
+- Updated dependencies []:
+    - @ecopages/core@0.15.0
+    - @ecopages/file-system@0.15.0
+
 ## 0.14.1
 
 ### Patch Changes

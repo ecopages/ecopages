@@ -1,5 +1,23 @@
 # @ecopages/docs-kit
 
+## 0.15.0
+
+### Minor Changes
+
+- [#1508](https://github.com/ecopages/ecopages/pull/1508) [`4d5ca28`](https://github.com/ecopages/ecopages/commit/4d5ca28d437ecfe302298356088a565a0ba5b496) Thanks [@andeeplus](https://github.com/andeeplus)! - Breaking, acceptable before 1.0: `@ecopages/jsx`, `@ecopages/radiant` and `@ecopages/signals` 0.16 are required, and `@ecopages/radiant-ui` 0.9 with docs-kit. Upgrade them, `@ecopages/radiant-themes` (0.9) and the Ecopages packages in one install (with npm, delete `node_modules` and `package-lock.json` first), and check Radiant's 0.16 release notes: an `on:*` handler now listens on its own element.
+
+- [#1508](https://github.com/ecopages/ecopages/pull/1508) [`8b961a2`](https://github.com/ecopages/ecopages/commit/8b961a2acadeaf81a73f9f2277d6deba6af6fb38) Thanks [@andeeplus](https://github.com/andeeplus)! - Breaking, acceptable before 1.0: `copyTextToClipboard` takes only the text, so drop its second argument; without the Clipboard API it now gives focus back to whatever had it just before the copy, including an element in an open shadow root. Copy for LLM keeps keyboard focus while it copies: its button is `aria-disabled` instead of `disabled` meanwhile.
+
+### Patch Changes
+
+- Updated dependencies [[`4d5ca28`](https://github.com/ecopages/ecopages/commit/4d5ca28d437ecfe302298356088a565a0ba5b496)]:
+    - @ecopages/ecopages-jsx@0.15.0
+    - @ecopages/core@0.15.0
+    - @ecopages/browser-router@0.15.0
+    - @ecopages/mdx@0.15.0
+    - @ecopages/content-processor@0.15.0
+    - @ecopages/file-system@0.15.0
+
 ## 0.14.1
 
 ### Patch Changes

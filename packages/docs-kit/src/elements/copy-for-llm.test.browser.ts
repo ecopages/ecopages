@@ -69,6 +69,22 @@ describe('DocsCopyForLlmElement', () => {
 		expect(document.querySelector('.docs-copy-for-llm__status')?.textContent).toBe('Page copied for LLM');
 	});
 
+	it('copies without the Clipboard API when the twin arrives after the click has dispatched', async () => {
+		vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+		const execCommand = vi.spyOn(document, 'execCommand').mockReturnValue(true);
+		vi.mocked(fetch).mockImplementationOnce(
+			() => new Promise((resolve) => setTimeout(() => resolve(new Response('# Docs page')), 0)),
+		);
+		const { button } = await createCopyForLlm();
+		await userEvent.click(button);
+
+		await vi.waitFor(() => {
+			expect(execCommand).toHaveBeenCalledWith('copy');
+			expect(button.dataset.copied).toBe('true');
+		});
+		expect(button.dataset.copyError).toBe('false');
+	});
+
 	it('shows an error state when the fetch fails', async () => {
 		vi.mocked(fetch).mockResolvedValueOnce({
 			ok: false,

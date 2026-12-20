@@ -71,6 +71,7 @@ export class DocsCopyForLlmElement extends RadiantElement {
 
 	handleCopy = async (event: Event): Promise<void> => {
 		if (!this.llmUrl || this.copying) return;
+		const trigger = event.currentTarget as HTMLElement;
 		this.copying = true;
 		this.copyState = 'idle';
 		try {
@@ -79,7 +80,7 @@ export class DocsCopyForLlmElement extends RadiantElement {
 				this.copyState = 'error';
 				return;
 			}
-			await copyTextToClipboard(await response.text(), event.currentTarget as HTMLElement);
+			await copyTextToClipboard(await response.text(), trigger);
 			this.copyState = 'copied';
 		} catch {
 			this.copyState = 'error';

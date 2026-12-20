@@ -23,7 +23,7 @@ import { RadiantElement, customElement, onEvent, prop, query } from '@ecopages/r
 export class RadiantCounter extends RadiantElement {
 	@prop({ type: Number, defaultValue: 0 }) value!: number;
 
-	@query<HTMLSpanElement>({ selector: 'span' }) display!: HTMLSpanElement | null;
+	@query<HTMLSpanElement>('span') display!: HTMLSpanElement | null;
 
 	@onEvent({ type: 'click', selector: 'button.increment' })
 	inc() {

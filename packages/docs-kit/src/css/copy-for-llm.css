@@ -2,6 +2,11 @@ docs-copy-for-llm {
 	display: contents;
 }
 
+.docs-copy-for-llm[aria-disabled='true'] {
+	cursor: progress;
+	opacity: 50%;
+}
+
 .docs-copy-for-llm[data-copied='true'] {
 	color: var(--color-primary);
 }

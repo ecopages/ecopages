@@ -69,6 +69,79 @@ describe('DocsCopyForLlmElement', () => {
 		expect(document.querySelector('.docs-copy-for-llm__status')?.textContent).toBe('Page copied for LLM');
 	});
 
+	it('copies without the Clipboard API when the twin arrives after the click has dispatched', async () => {
+		vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+		const execCommand = vi.spyOn(document, 'execCommand').mockReturnValue(true);
+		vi.mocked(fetch).mockImplementationOnce(
+			() => new Promise((resolve) => setTimeout(() => resolve(new Response('# Docs page')), 0)),
+		);
+		const { button } = await createCopyForLlm();
+		await userEvent.click(button);
+
+		await vi.waitFor(() => {
+			expect(execCommand).toHaveBeenCalledWith('copy');
+			expect(button.dataset.copied).toBe('true');
+		});
+		expect(button.dataset.copyError).toBe('false');
+	});
+
+	it.each(['Clipboard API', 'execCommand fallback'])(
+		'keeps focus on the button while it copies through the %s',
+		async (path) => {
+			if (path === 'execCommand fallback') {
+				vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+				vi.spyOn(document, 'execCommand').mockReturnValue(true);
+			}
+			let respond: (response: Response) => void = () => {};
+			vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (respond = resolve)));
+			const { button } = await createCopyForLlm();
+			button.focus();
+			await userEvent.keyboard('{Enter}');
+
+			await vi.waitFor(() => {
+				expect(button.getAttribute('aria-disabled')).toBe('true');
+			});
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			expect(document.activeElement).toBe(button);
+
+			await userEvent.keyboard('{Enter}');
+			expect(fetch).toHaveBeenCalledTimes(1);
+
+			respond(new Response('# Docs page'));
+			await vi.waitFor(() => {
+				expect(button.dataset.copied).toBe('true');
+			});
+			expect(document.activeElement).toBe(button);
+			expect(button.hasAttribute('aria-disabled')).toBe(false);
+		},
+	);
+
+	it.each(['another control', 'nowhere'])(
+		'leaves focus where the user moved it during the fetch: %s',
+		async (destination) => {
+			vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+			const execCommand = vi.spyOn(document, 'execCommand').mockReturnValue(true);
+			let respond: (response: Response) => void = () => {};
+			vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => (respond = resolve)));
+			const { button } = await createCopyForLlm();
+			const other = document.body.appendChild(document.createElement('button'));
+			button.focus();
+			await userEvent.keyboard('{Enter}');
+			await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+
+			if (destination === 'another control') other.focus();
+			else button.blur();
+			const movedTo = document.activeElement;
+			respond(new Response('# Docs page'));
+
+			await vi.waitFor(() => {
+				expect(button.dataset.copied).toBe('true');
+			});
+			expect(execCommand).toHaveBeenCalledWith('copy');
+			expect(document.activeElement).toBe(movedTo);
+		},
+	);
+
 	it('shows an error state when the fetch fails', async () => {
 		vi.mocked(fetch).mockResolvedValueOnce({
 			ok: false,

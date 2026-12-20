@@ -2,7 +2,12 @@ import { customElement } from '@ecopages/radiant';
 
 const COPY_LABEL = 'Copy error';
 
+/**
+ * @remarks
+ * Selecting the textarea moves focus, so focus goes back to the element that had it.
+ */
 function fallbackCopy(value: string): void {
+	const focused = document.activeElement;
 	const area = document.createElement('textarea');
 	area.value = value;
 	area.setAttribute('readonly', '');
@@ -16,6 +21,7 @@ function fallbackCopy(value: string): void {
 		}
 	} finally {
 		document.body.removeChild(area);
+		(focused as HTMLElement | null)?.focus({ preventScroll: true });
 	}
 }
 

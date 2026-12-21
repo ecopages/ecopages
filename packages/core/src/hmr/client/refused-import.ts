@@ -1,5 +1,5 @@
 import { DEV_RECOVER_EVENT } from '../dev-recovery-events.ts';
-import { GRAPH_VERSION_PARAM } from '../hmr-asset-paths.ts';
+import { BUILD_ERROR_PROBE_HEADER, GRAPH_VERSION_PARAM } from '../hmr-asset-paths.ts';
 
 /**
  * Recovers the page when the dev server refused a module a dynamic import asked for.
@@ -30,12 +30,16 @@ export async function recoverRefusedImport(url: string): Promise<boolean> {
  * Whether the dev server answers `url` with the build error of its module.
  *
  * @remarks
- * A failed `import()` carries no status, so the URL is asked for again. The server answers a module it cannot build
- * with `500` and reports the error to the page, so the failure is already shown and the page has nothing to recover.
+ * A failed `import()` carries no status, so the URL is asked for again, as a probe. A probe asks what the URL
+ * answered the import, not what the module would answer now: the server answers a module it cannot build with `500`
+ * and reports the error to the page, and it keeps answering the probe of that URL with the same `500` after the
+ * source is fixed, so a fix saved between the import and the probe does not turn the failure into a reason to
+ * reload. The fix arrives as an update of its own. Any other answer is a failure of another kind, a stale page for
+ * one, which the caller recovers from.
  */
 export async function isBuildErrorImport(url: string): Promise<boolean> {
 	try {
-		return (await fetch(url, { cache: 'no-store' })).status === 500;
+		return (await fetch(url, { cache: 'no-store', headers: { [BUILD_ERROR_PROBE_HEADER]: '1' } })).status === 500;
 	} catch {
 		return false;
 	}

@@ -764,6 +764,12 @@ export class HmrManager implements IHmrManager {
 		};
 	}
 
+	/**
+	 * @remarks
+	 * The entrypoint is bound in the build input index here, and its closure when the browser first requests it. A Page
+	 * the server rendered but no browser has loaded yet, such as a prefetched one, would otherwise count as a
+	 * server-only reader of the modules it shares, and an edit to one would reload every tab.
+	 */
 	private registerDevTransformEntrypoint(
 		entrypointPath: string,
 		role: ResolvedHmrEntrypoint['role'],
@@ -775,6 +781,7 @@ export class HmrManager implements IHmrManager {
 
 		const outputUrl = this.devTransformServer.registerModule(entrypointPath);
 		this.entrypointRegistry.registerTransformModule(entrypointPath, outputUrl, { role });
+		this.buildInputIndex.add({ consumer: 'entrypoint', key: normalized }, [normalized]);
 		return { normalized, outputUrl, role };
 	}
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.1
+
+### Patch Changes
+
+- [#1510](https://github.com/ecopages/ecopages/pull/1510) [`11dea2e`](https://github.com/ecopages/ecopages/commit/11dea2e32828f8efa582c78133bfb4e096befbc1) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix full page reloads in `ecopages dev` that no edit called for: when a file was only cloned (as a Bun build does on macOS), when a Page sharing the edited module had been prefetched but never opened, and when a syntax error was fixed right after it appeared, which lost the state of the page.
+- Updated dependencies [[`11dea2e`](https://github.com/ecopages/ecopages/commit/11dea2e32828f8efa582c78133bfb4e096befbc1)]:
+    - @ecopages/file-system@0.15.1
+    - @ecopages/dev-toolbar@0.15.1
+
 ## 0.15.0
 
 ### Patch Changes

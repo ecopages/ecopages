@@ -1,5 +1,17 @@
 # @ecopages/docs-kit
 
+## 0.15.1
+
+### Patch Changes
+
+- Updated dependencies [[`11dea2e`](https://github.com/ecopages/ecopages/commit/11dea2e32828f8efa582c78133bfb4e096befbc1)]:
+    - @ecopages/core@0.15.1
+    - @ecopages/file-system@0.15.1
+    - @ecopages/browser-router@0.15.1
+    - @ecopages/ecopages-jsx@0.15.1
+    - @ecopages/mdx@0.15.1
+    - @ecopages/content-processor@0.15.1
+
 ## 0.15.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1
+
+### Patch Changes
+
+- Updated dependencies [[`11dea2e`](https://github.com/ecopages/ecopages/commit/11dea2e32828f8efa582c78133bfb4e096befbc1)]:
+    - @ecopages/core@0.15.1
+    - @ecopages/react@0.15.1
+
 ## 0.15.0
 
 ### Patch Changes

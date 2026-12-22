@@ -1,11 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eco, type EcoComponent, type EcoPageFile, type HtmlTemplateProps } from '@ecopages/core';
 import type { ComponentRenderInput, ComponentRenderResult, RenderDelivery } from '@ecopages/core/integration';
 import { createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { AutoSuspense, SuspenseRoot } from '@kitajs/html/suspense';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
-import { RENDER_TIME_LIMIT_MS } from '../../../../core/src/route-renderer/orchestration/streaming/render-lifetime.ts';
+import {
+	CLOSING_FRAMES_MS,
+	ClientDisconnectedError,
+	RENDER_TIME_LIMIT_MS,
+	RenderTimeLimitError,
+} from '../../../../core/src/route-renderer/orchestration/streaming/render-lifetime.ts';
 import { KitaRenderer, kitaRendererHooks } from '../kitajs-renderer.ts';
 
 const { rootDir } = await createTestAppConfig();
@@ -431,6 +436,165 @@ describe('a streamed Kita Page', () => {
 
 		expect(frames.match(/<script/g)).toHaveLength(2);
 		expect(frames.match(/<script nonce="n0nce"/g)).toHaveLength(2);
+	});
+});
+
+describe('Kita content outside every boundary that is not ready at the end of a streamed render', () => {
+	const unhandled = vi.fn();
+
+	beforeEach(() => {
+		process.on('unhandledRejection', unhandled);
+	});
+
+	afterEach(() => {
+		process.off('unhandledRejection', unhandled);
+		unhandled.mockReset();
+	});
+
+	/** Waits past the point where Node reports a rejection nobody handled. */
+	const settle = async () => {
+		vi.useRealTimers();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	};
+
+	/** A component of another Integration that waits for `content`. */
+	const waitingCard = (content: Promise<string>) =>
+		eco.component({
+			integration: 'other',
+			identity: identity('waiting-card', 'other'),
+			render: (() => content) as never,
+		}) as unknown as (props: object) => string;
+
+	it('fails the shell of its Page at the time limit', async () => {
+		vi.useFakeTimers();
+		spyOnLogger();
+		const content = gate();
+		const rendering = execute(page(() => content.promise));
+		const failure = expect(rendering).rejects.toMatchObject({ cause: expect.any(RenderTimeLimitError) });
+
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+		await failure;
+
+		expect(SuspenseRoot.requests.size).toBe(1);
+		content.resolve('late');
+		await settle();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
+	it('fails the shell of the Page it is a Foreign Child of', async () => {
+		vi.useFakeTimers();
+		spyOnLogger();
+		const content = gate();
+		const card = waitingCard(content.promise);
+		const rendering = execute(page(() => card({}), { dependencies: { components: [card] } }));
+		const failure = expect(rendering).rejects.toMatchObject({ cause: expect.any(RenderTimeLimitError) });
+
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);
+		await failure;
+
+		content.resolve('late');
+		await settle();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
+	it('loses only its boundary as a Foreign Child in late content', async () => {
+		vi.useFakeTimers();
+		spyOnLogger();
+		const content = gate();
+		const card = waitingCard(content.promise);
+		const response = await stream(
+			page(
+				() =>
+					`${suspense(
+						'Loading',
+						ready('').then(() => card({})),
+					)}${suspense('Loading', ready('next'))}`,
+				{ dependencies: { components: [card] } },
+			),
+		);
+		const rest = response.rest();
+
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS - 100);
+
+		expect(await rest).toMatch(/data-sr>next<\/template>.*<\/body><\/html>$/s);
+		content.resolve('late');
+		await settle();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
+	/** Renders the shell of `content` with a signal the test aborts. */
+	const renderShell = (content: () => string | Promise<string>) => {
+		const controller = new AbortController();
+		const { signal } = controller;
+		const listeners = {
+			added: vi.spyOn(signal, 'addEventListener'),
+			removed: vi.spyOn(signal, 'removeEventListener'),
+		};
+		const onError = vi.fn();
+		const delivery: RenderDelivery = { renderId: 'eco-1', streams: true, signal, onError };
+		const rendering = kitaRendererHooks.streamComponent!({ component: content as never, props: {} }, delivery);
+		return { controller, rendering, listeners, onError };
+	};
+
+	it('stops waiting when the render is aborted by a disconnect, and leaves no listener', async () => {
+		const content = gate();
+		const { controller, rendering, listeners } = renderShell(() => content.promise);
+		const reason = new ClientDisconnectedError();
+		controller.abort(reason);
+
+		await expect(rendering).rejects.toBe(reason);
+
+		expect(listeners.removed.mock.calls).toHaveLength(listeners.added.mock.calls.length);
+		expect(listeners.added).toHaveBeenCalled();
+		content.resolve('late');
+		await settle();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
+	it.each([
+		[
+			'rejects',
+			(): string => {
+				throw new Error('content failed');
+			},
+		],
+		[
+			'creates a boundary that fails',
+			() =>
+				suspense(
+					'Loading',
+					ready('').then(() => Promise.reject(new Error('late'))),
+				),
+		],
+	])('is not an unhandled rejection when it %s later', async (_name, after) => {
+		const content = gate();
+		const { controller, rendering, onError } = renderShell(async () => {
+			await content.promise;
+			return after();
+		});
+		controller.abort(new Error('limit'));
+		await expect(rendering).rejects.toThrow('limit');
+
+		content.resolve('');
+		await settle();
+
+		expect(unhandled).not.toHaveBeenCalled();
+		expect(onError).not.toHaveBeenCalled();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
+	it('still renders content that needs no waiting after the time limit', async () => {
+		const controller = new AbortController();
+		controller.abort(new Error('limit'));
+		const delivery = { renderId: 'eco-1', streams: true, signal: controller.signal, onError: vi.fn() };
+		const component = async () => `<p>${await ready('at once')}</p>`;
+
+		const { shell } = await kitaRendererHooks.streamComponent!(
+			{ component: component as never, props: {} },
+			delivery,
+		);
+
+		expect(shell).toBe('<p>at once</p>');
 	});
 });
 

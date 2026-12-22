@@ -15,24 +15,25 @@ export default eco.page<LatestReleaseViewProps>({
 	}),
 	render: ({ release }) => {
 		return (
-			<section
-				class="grid gap-6 rounded-[1.75rem] border border-border bg-background p-8 lg:grid-cols-[1.1fr_0.9fr]"
-				data-testid={getPageTestId('/latest')}
-			>
-				<div>
-					<p class="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">ctx.render()</p>
-					<h1 class="mt-3 font-display text-4xl font-semibold tracking-tight">{release.title}</h1>
-					<p class="mt-4 text-base leading-8 text-muted">{release.body}</p>
-				</div>
-				<aside class="rounded-2xl border border-border bg-background-accent p-6 text-on-background-accent">
-					<p class="text-xs uppercase tracking-[0.24em] text-muted">Release {release.version}</p>
-					<ul class="mt-4 space-y-3 text-sm leading-7">
+			<div class="page" data-testid={getPageTestId('/latest')}>
+				<header class="page-header">
+					<h1 class="page-title">ctx.render()</h1>
+					<p class="page-lead">
+						A handler in <span class="font-mono">app.ts</span> renders this view with the newest release
+						note as its props.
+					</p>
+				</header>
+				<section class="page-section max-w-2xl text-sm leading-6">
+					<p class="label">Release {release.version}</p>
+					<h2 class="section-title">{release.title}</h2>
+					<p class="text-muted">{release.body}</p>
+					<ul class="list-disc pl-5 text-muted">
 						{release.highlights.map((highlight) => (
 							<li>{highlight}</li>
 						))}
 					</ul>
-				</aside>
-			</section>
+				</section>
+			</div>
 		);
 	},
 });

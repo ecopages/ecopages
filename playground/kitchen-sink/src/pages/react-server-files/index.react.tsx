@@ -27,7 +27,7 @@ export default eco.page<ReactServerFilesPageProps, ReactNode>({
 			'React route proving that .server.ts helpers and @ecopages/file-system stay on the server while the browser receives serialized props.',
 	}),
 	render: ({ fileCount, routeFiles, scannedDir, tree }) => (
-		<div className="space-y-8" data-testid={getPageTestId('/react-server-files')}>
+		<div className="page" data-testid={getPageTestId('/react-server-files')}>
 			<section className="docs-page__prose">
 				<h1>Server-only file tree</h1>
 				<p>
@@ -40,53 +40,32 @@ export default eco.page<ReactServerFilesPageProps, ReactNode>({
 				</p>
 			</section>
 
-			<div className="grid gap-6 lg:grid-cols-[0.78fr_1.22fr]">
-				<section className="card space-y-5">
-					<div>
-						<p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">Server checks</p>
-						<h2 className="mt-3 font-display text-2xl font-semibold tracking-tight">Filesystem snapshot</h2>
-					</div>
-					<dl className="space-y-4 text-sm leading-7 text-muted">
+			<div className="grid gap-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+				<section className="page-section">
+					<h2 className="section-title">Filesystem snapshot</h2>
+					<dl className="space-y-3 text-sm leading-6">
 						<div>
-							<dt className="text-xs uppercase tracking-[0.24em] text-muted">Scanned directory</dt>
-							<dd className="font-mono text-on-background">{scannedDir}</dd>
+							<dt className="label">Scanned directory</dt>
+							<dd className="font-mono break-all">{scannedDir}</dd>
 						</div>
 						<div>
-							<dt className="text-xs uppercase tracking-[0.24em] text-muted">File count</dt>
-							<dd className="font-mono text-on-background">{fileCount}</dd>
+							<dt className="label">File count</dt>
+							<dd className="font-mono">{fileCount}</dd>
 						</div>
 					</dl>
-
-					<div>
-						<p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted">Route files</p>
-						<ul className="mt-3 space-y-2 text-sm leading-7 text-muted">
-							{routeFiles.map((file) => (
-								<li key={file} className="font-mono text-xs text-on-background">
-									{file}
-								</li>
-							))}
-						</ul>
-					</div>
-
-					<div className="text-sm leading-7 text-muted">
-						<a href="/react-lab/">React Lab</a>
-						{' · '}
-						<a href="/react-server-metadata/">Server-only metadata</a>
-						{' · '}
-						<a href="/react-notes/">React Notes</a>
-						{' · '}
-						<a href="/docs/">Kita MDX route</a>
-					</div>
+					<p className="label">Route files</p>
+					<ul className="space-y-1">
+						{routeFiles.map((file) => (
+							<li key={file} className="font-mono text-xs break-all">
+								{file}
+							</li>
+						))}
+					</ul>
 				</section>
 
-				<section className="card space-y-4">
-					<div>
-						<p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">Generated tree</p>
-						<h2 className="mt-3 font-display text-2xl font-semibold tracking-tight">
-							Server-derived page inventory
-						</h2>
-					</div>
-					<pre className="overflow-x-auto rounded-lg bg-background-accent p-4 text-xs leading-6 text-on-background-accent">
+				<section className="page-section min-w-0">
+					<h2 className="section-title">Generated tree</h2>
+					<pre className="overflow-x-auto rounded-md bg-background-accent p-4 text-xs leading-5 text-on-background-accent">
 						<code>{tree}</code>
 					</pre>
 				</section>

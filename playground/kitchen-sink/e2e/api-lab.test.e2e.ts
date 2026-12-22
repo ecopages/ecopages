@@ -41,6 +41,9 @@ test.describe('API handlers @content', () => {
 
 		await runApiCommand(page, 'Echo payload', '201');
 		await expect(body).toContainText('hello kitchen sink');
+		await expect(page.locator('[data-response-request]')).toContainText(
+			`curl -X POST ${new URL(page.url()).origin}/api/v1/echo`,
+		);
 
 		await gotoPathSimple(page, '/integration-matrix');
 		await expect(page.getByTestId(getPageTestId('/integration-matrix'))).toBeVisible();
@@ -49,7 +52,7 @@ test.describe('API handlers @content', () => {
 		await expect(page.getByTestId(getPageTestId('/api-lab'))).toBeVisible();
 		await waitForApiLabMounted(page);
 		await expect(status).toContainText('Ready');
-		await expect(body).toContainText('Click Run to execute the selected command.');
+		await expect(body).toContainText('Select a request to send it.');
 
 		await runApiCommand(page, 'Admin list', '200');
 		await expect(body).toContainText('Semantic shells are active');

@@ -14,10 +14,10 @@ type IntegrationCounterGroupProps = {
 export const IntegrationCounterGroup = eco.component<IntegrationCounterGroupProps, EcoPagesElement>({
 	render: ({ testId, radiantId }) => (
 		<div class="flex flex-wrap gap-3" data-testid={testId}>
+			<RadiantCounterComponent id={radiantId} />
 			<KitaCounter />
 			<LitCounter />
 			<ReactCounter />
-			<RadiantCounterComponent id={radiantId} />
 		</div>
 	),
 });

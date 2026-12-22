@@ -11,14 +11,13 @@ export default eco.page({
 
 	render: () => {
 		return (
-			<section class="card text-center border-dashed" data-testid={getPageTestId('/does-not-exist')}>
-				<p class="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">Custom 404</p>
-				<h1 class="font-display text-5xl font-semibold tracking-tight">The route exists in neither router.</h1>
-				<p class="mx-auto max-w-2xl text-lg leading-8 text-muted">
-					This is the semantic <span class="font-mono">404.kita.tsx</span> page discovered automatically from
-					the pages directory.
+			<section class="page" data-testid={getPageTestId('/does-not-exist')}>
+				<h1 class="page-title">Page not found</h1>
+				<p class="page-lead max-w-2xl">
+					Neither router has this route. This is <span class="font-mono">404.kita.tsx</span> from the pages
+					folder.
 				</p>
-				<div class="flex flex-wrap justify-center gap-3">
+				<div class="flex flex-wrap gap-3">
 					<a href="/" class="button button--primary">
 						Go back home
 					</a>

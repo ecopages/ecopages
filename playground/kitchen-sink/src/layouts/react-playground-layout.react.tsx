@@ -2,62 +2,87 @@
 import { eco } from '@ecopages/core';
 import type { LayoutProps } from '@ecopages/core';
 import { ThemeToggleReact } from '@/components/theme-toggle.react';
-import { getPrimaryLinkTestId, kitchenSinkShell, kitchenSinkShellTestId, primaryLinks } from '@/data/primary-links';
+import {
+	getPrimaryGroupId,
+	getPrimaryLinkTestId,
+	kitchenSinkShell,
+	kitchenSinkShellTestId,
+	mainContentId,
+	primaryLinkGroups,
+} from '@/data/primary-links';
 import type { ReactNode } from 'react';
 import type { RequestLayoutProps } from './request-layout-props';
 
+/**
+ * @remarks
+ * `shell-nav.ts` marks the current link and may run before hydration, so the elements it writes to suppress the
+ * mismatch.
+ */
 export const ReactPlaygroundLayout = eco.layout<ReactNode>({
 	dependencies: {
 		scripts: ['./base-layout/base-layout.script.ts'],
 	},
 	render: ({ children, requestInfo, viewerRole }: LayoutProps<ReactNode> & RequestLayoutProps) => {
 		return (
-			<div
-				className="min-h-dvh flex flex-col bg-background text-on-background"
-				data-testid={kitchenSinkShellTestId}
-			>
-				<header className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-md">
-					<div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
-						<div className="space-y-1">
-							<p className="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">
-								{kitchenSinkShell.eyebrow}
-							</p>
-							<h1 className="font-display text-2xl font-semibold tracking-tight">
-								{kitchenSinkShell.title}
-							</h1>
-						</div>
-						<div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-							{requestInfo ? (
-								<span className="badge badge--mono">
-									{requestInfo.requestId} {requestInfo.method} {requestInfo.pathname}
-								</span>
-							) : (
-								<span className="badge">Static request context</span>
-							)}
-							<span className="badge">role: {viewerRole ?? 'viewer'}</span>
-							<ThemeToggleReact />
-						</div>
+			<div className="shell" data-testid={kitchenSinkShellTestId}>
+				<a href={`#${mainContentId}`} className="shell-skip">
+					Skip to content
+				</a>
+				<header className="shell-header">
+					<p className="shell-name">{kitchenSinkShell.name}</p>
+					<div className="shell-meta">
+						{requestInfo ? (
+							<span className="badge badge--mono shell-request">
+								{requestInfo.requestId} {requestInfo.method} {requestInfo.pathname}
+							</span>
+						) : (
+							<span className="badge">Static request context</span>
+						)}
+						<span className="badge">role: {viewerRole ?? 'viewer'}</span>
+						<ThemeToggleReact />
 					</div>
-					<nav
-						data-eco-persist="primary-nav"
-						className="mx-auto flex max-w-6xl flex-wrap gap-2 px-6 pb-5 text-sm"
-					>
-						{primaryLinks.map((link) => (
-							<a
-								key={link.href}
-								href={link.href}
-								data-testid={getPrimaryLinkTestId(link.href)}
-								className="button text-on-background"
-							>
-								{link.label}
-							</a>
-						))}
-					</nav>
 				</header>
-				<main className="mx-auto w-full max-w-6xl px-6 py-10">{children}</main>
-				<footer className="mx-auto flex max-w-6xl flex-col gap-2 px-6 pb-10 text-sm text-muted lg:items-center lg:justify-between">
-					<p>{kitchenSinkShell.footerLead}</p>
-					<p>{kitchenSinkShell.footerTrail}</p>
+				<div className="shell-body">
+					<nav aria-label="Primary" className="shell-nav">
+						<details className="shell-menu" suppressHydrationWarning>
+							<summary>Menu</summary>
+							<div className="shell-groups">
+								{primaryLinkGroups.map((group) => {
+									const labelId = group.label && getPrimaryGroupId(group.label);
+
+									return (
+										<div key={labelId ?? 'top'}>
+											{group.label && (
+												<p id={labelId} className="shell-label">
+													{group.label}
+												</p>
+											)}
+											<ul aria-labelledby={labelId}>
+												{group.links.map((link) => (
+													<li key={link.href}>
+														<a
+															href={link.href}
+															data-testid={getPrimaryLinkTestId(link.href)}
+															className="shell-link"
+															suppressHydrationWarning
+														>
+															{link.label}
+														</a>
+													</li>
+												))}
+											</ul>
+										</div>
+									);
+								})}
+							</div>
+						</details>
+					</nav>
+					<main id={mainContentId} tabIndex={-1} className="shell-main">
+						{children}
+					</main>
+				</div>
+				<footer className="shell-footer">
+					<p>{kitchenSinkShell.footer}</p>
 				</footer>
 			</div>
 		);

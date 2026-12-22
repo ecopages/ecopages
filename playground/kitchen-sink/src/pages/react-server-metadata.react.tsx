@@ -21,7 +21,7 @@ export default eco.page<{}, ReactNode>({
 		};
 	},
 	render: () => (
-		<div className="space-y-8">
+		<div className="page">
 			<section className="docs-page__prose">
 				<h1>Server-only metadata</h1>
 				<p>
@@ -34,20 +34,13 @@ export default eco.page<{}, ReactNode>({
 				</p>
 			</section>
 
-			<section className="card space-y-4">
-				<p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">What this proves</p>
-				<ul className="list-disc space-y-2 pl-5 text-sm leading-7 text-muted">
+			<section className="page-section">
+				<h2 className="section-title">What this proves</h2>
+				<ul className="max-w-2xl list-disc space-y-1 pl-5 text-sm leading-6 text-muted">
 					<li>Metadata can do server-only work without leaking its helper into the browser page module.</li>
 					<li>The rendered document still gets the computed metadata output.</li>
 					<li>The browser bundle should not keep the metadata helper or its filesystem dependency.</li>
 				</ul>
-				<div className="text-sm leading-7 text-muted">
-					<a href="/react-server-files/">Open the server tree route</a>
-					{' · '}
-					<a href="/react-lab/">React Lab</a>
-					{' · '}
-					<a href="/docs/">Kita MDX route</a>
-				</div>
 			</section>
 		</div>
 	),

@@ -19,10 +19,7 @@ function patchSeoTitle(content: string, suffix: string) {
 }
 
 function patchExplicitRouteHeading(content: string, suffix: string) {
-	return content.replace(
-		'Explicit routes can still feel native.',
-		`Explicit routes can still feel native. ${suffix}`,
-	);
+	return content.replace('>Explicit route</h1>', `>Explicit route ${suffix}</h1>`);
 }
 
 test.describe('Source mutation HMR @hmr', () => {
@@ -86,7 +83,7 @@ test.describe('Source mutation HMR @hmr', () => {
 		timer.mark('navigation-ready');
 		await hmrReady;
 		timer.mark('hmr-connected');
-		await expect(page.getByRole('heading', { name: 'Explicit routes can still feel native.' })).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Explicit route' })).toBeVisible();
 
 		fs.writeFileSync(
 			explicitTeamViewFile,
@@ -94,9 +91,9 @@ test.describe('Source mutation HMR @hmr', () => {
 			'utf-8',
 		);
 		timer.mark('mutation-applied');
-		await expect(
-			page.getByRole('heading', { name: `Explicit routes can still feel native. ${EXPLICIT_TEAM_SUFFIX}` }),
-		).toBeVisible({ timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS });
+		await expect(page.getByRole('heading', { name: `Explicit route ${EXPLICIT_TEAM_SUFFIX}` })).toBeVisible({
+			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
+		});
 		timer.mark('heading-updated');
 		await assertNoMainFrameNavigationAfterHmr(page);
 

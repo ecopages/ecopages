@@ -22,17 +22,21 @@ export default eco.page({
 	dependencies: { components: [ReactCounter] },
 	metadata: () => ({ title: 'Mixed streaming', description: 'A React Component inside late Kita content.' }),
 	render: ({ query }) => (
-		<div class="space-y-6" data-testid="page-streaming-mixed">
-			<h1 class="font-display text-4xl font-semibold tracking-tight">Mixed streaming</h1>
-			<AutoSuspense
-				fallback={
-					<p class="card animate-pulse text-muted" data-testid="stream-island-fallback">
-						Loading the React counter
-					</p>
-				}
-			>
-				<LateIsland query={query} />
-			</AutoSuspense>
+		<div class="page" data-testid="page-streaming-mixed">
+			<h1 class="page-title">Mixed streaming</h1>
+			<section class="page-section">
+				<h2 class="section-title">A React island in late Kita content</h2>
+				<p class="page-lead">The counter arrives with the late content and then hydrates.</p>
+				<AutoSuspense
+					fallback={
+						<p class="card animate-pulse text-muted" data-testid="stream-island-fallback">
+							Loading the React counter
+						</p>
+					}
+				>
+					<LateIsland query={query} />
+				</AutoSuspense>
+			</section>
 		</div>
 	),
 });

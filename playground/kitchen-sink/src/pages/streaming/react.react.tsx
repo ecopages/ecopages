@@ -21,26 +21,33 @@ export default eco.page<object, ReactNode>({
 	dependencies: { components: [ReactCounter] },
 	metadata: () => ({ title: 'React streaming', description: 'Suspense on a streamed React Page.' }),
 	render: ({ query }) => (
-		<div className="space-y-6" data-testid="page-streaming-react">
-			<h1 className="font-display text-4xl font-semibold tracking-tight">React streaming</h1>
-			<section className="card space-y-3" data-testid="stream-shell">
-				<p>This counter is in the first bytes and works once the Page hydrates.</p>
-				<ReactCounter />
+		<div className="page" data-testid="page-streaming-react">
+			<h1 className="page-title">React streaming</h1>
+			<section className="page-section">
+				<h2 className="section-title">In the first bytes</h2>
+				<p className="page-lead">This counter is sent with the shell and works once the Page hydrates.</p>
+				<div className="card" data-testid="stream-shell">
+					<ReactCounter />
+				</div>
 			</section>
-			<Suspense
-				fallback={
-					<p className="card animate-pulse text-muted" data-testid="stream-report-fallback">
-						Loading the report
-					</p>
-				}
-			>
-				<WhenReady after={holdContent(query, 'report', 1200)}>
-					<section className="card space-y-3" data-testid="stream-report">
-						<p>Report: all stations answered</p>
-						<ReactCounter />
-					</section>
-				</WhenReady>
-			</Suspense>
+			<section className="page-section">
+				<h2 className="section-title">Inside Suspense</h2>
+				<p className="page-lead">The report and its counter arrive late. The Page hydrates after them.</p>
+				<Suspense
+					fallback={
+						<p className="card animate-pulse text-muted" data-testid="stream-report-fallback">
+							Loading the report
+						</p>
+					}
+				>
+					<WhenReady after={holdContent(query, 'report', 1200)}>
+						<section className="card space-y-3" data-testid="stream-report">
+							<p>Report: all stations answered</p>
+							<ReactCounter />
+						</section>
+					</WhenReady>
+				</Suspense>
+			</section>
 		</div>
 	),
 });

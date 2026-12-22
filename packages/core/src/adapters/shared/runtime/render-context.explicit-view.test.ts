@@ -302,4 +302,37 @@ describe('explicit views rendered through real renderers', () => {
 		expect(planFiles[1]).not.toContain(path.join(rootDir, 'src', 'components', 'route-child.kita.tsx'));
 		buildAssets.mockRestore();
 	});
+
+	it('hands the request to the render of a handler and of app.static(), so a view can stream', async () => {
+		const { plugin, appConfig } = await createPlugin();
+		const renderer = plugin.getRenderer();
+		const renderExplicitView = vi.spyOn(renderer, 'renderExplicitView');
+		const view = createView(() => '<p></p>', {});
+		const request = new Request('http://localhost:3000/report');
+
+		await { ...createRenderContext({ integrations: [plugin] }), request }.render(view);
+		const matcher = new ExplicitStaticRouteMatcher({
+			appConfig,
+			routeRendererFactory: { getExplicitViewRenderer: () => renderer },
+			staticRoutes: [{ path: '/report', loader: async () => ({ default: view }) }],
+		});
+		await matcher.handleMatch(matcher.match(['report'])!, request);
+
+		expect(renderExplicitView.mock.calls.map(([, , ctx]) => ctx.request)).toEqual([request, request]);
+	});
+
+	it('refuses app.static() of a streaming view that is not a Dynamic Page', async () => {
+		const { plugin, appConfig } = await createPlugin();
+		const view = Object.assign(
+			createView(() => '<p></p>'),
+			{ stream: true },
+		);
+		const matcher = new ExplicitStaticRouteMatcher({
+			appConfig,
+			routeRendererFactory: { getExplicitViewRenderer: () => plugin.getRenderer() },
+			staticRoutes: [{ path: '/report', loader: async () => ({ default: view }) }],
+		});
+
+		await expect(matcher.handleMatch(matcher.match(['report'])!)).rejects.toThrow(/view\.kita\.tsx.*stream: true/);
+	});
 });

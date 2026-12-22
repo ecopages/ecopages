@@ -135,6 +135,14 @@ export interface PageOptionsBase<T, E = EcoPagesElement> {
 	integration?: string;
 
 	/**
+	 * Sends the Page as a shell, then its late content as it settles.
+	 *
+	 * @remarks
+	 * Only a Dynamic Page, or a view a full `ctx.render()` answers, can stream; on any other Page it is an error.
+	 */
+	stream?: boolean;
+
+	/**
 	 * Lists the Params a dynamic route (e.g. `[slug].tsx`) is known for at build time, as `[{ params }]`.
 	 *
 	 * @remarks

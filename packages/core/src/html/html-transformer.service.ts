@@ -15,6 +15,8 @@ export type HtmlDocumentContribution = {
 export type PageAssetInjection = {
 	pagePackage?: PagePackageResult;
 	contributions?: HtmlDocumentContribution[];
+	/** Set when content follows that this HTML does not hold, so every asset an attribute requires is injected. */
+	hasLateContent?: boolean;
 };
 
 /**
@@ -92,7 +94,9 @@ export class HtmlTransformerService {
 		const dependencies = input.pagePackage ? this.resolvePagePackageHtmlDependencies(input.pagePackage) : [];
 		const preloadDependencies =
 			input.pagePackage?.assets.filter((asset) => asset.excludeFromHtml && asset.preload) ?? [];
-		const matches = matchDocumentRequirements(html, [...dependencies, ...preloadDependencies]);
+		const matches = input.hasLateContent
+			? () => true
+			: matchDocumentRequirements(html, [...dependencies, ...preloadDependencies]);
 		return this.createRewriter(
 			input.contributions ?? [],
 			dependencies.filter(matches),

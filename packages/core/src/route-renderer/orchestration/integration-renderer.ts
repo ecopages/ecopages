@@ -4,6 +4,7 @@
  * @module
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig, IHmrManager, InternalComponentRenderInput } from '../../config/internal-types.ts';
 import type {
@@ -25,6 +26,11 @@ import type {
 	RouteRendererOptions,
 	RouteRenderResult,
 } from '../../types/contracts.ts';
+import type { EcoPageComponent } from '../../types/eco-api-types.ts';
+import { getRouteDelivery, RouteDelivery } from './streaming/route-delivery.ts';
+import type { LateStream } from './streaming/late-stream.ts';
+import type { RenderDelivery, StreamedRender } from '../../types/streamed-render.ts';
+import { FINISHED_HTML_HEADER } from './streaming/finished-html-header.ts';
 import {
 	type AssetDefinition,
 	type AssetResolver,
@@ -48,7 +54,8 @@ import { DependencyResolverService } from '../page-loading/dependency-resolver.t
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
-import { isDynamicPage } from '../../eco/page-data-hooks.ts';
+import { addVaryField } from '../../utils/vary-header.ts';
+import { assertStreamingPageIsDynamic, isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
 import { OwnershipValidationService } from './ownership-graph/ownership-validation.service.ts';
@@ -167,7 +174,7 @@ export interface ExplicitViewResponseOptions {
  * Request data an explicit view render forwards to the route pipeline.
  */
 export type ExplicitViewRenderContext = ExplicitViewResponseOptions &
-	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file'>>;
+	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file' | 'request'>>;
 
 export type HtmlDocumentContributionContext<C = EcoPagesElement> = {
 	renderOptions?: IntegrationRendererRenderOptions<C>;
@@ -187,8 +194,22 @@ export {
 } from './ownership-graph/page-client-plan.ts';
 export type { HtmlDocumentContribution } from '../../html/html-transformer.service.ts';
 
+export type { LateFrame, RenderDelivery, StreamedRender } from '../../types/streamed-render.ts';
+
 export type IntegrationRendererHooks = {
 	renderComponent?: (input: ComponentRenderInput) => Promise<ComponentRenderResult>;
+	/**
+	 * Renders a Page, Layout or Html template of a streamed Page: its shell now, and its late content as it settles.
+	 *
+	 * @remarks
+	 * Core completes the shell and each frame's `html` as it does a finished render. Foreign Subtrees always render
+	 * finished. When a `composeChildren` hook composes the Page and Layouts itself, they cannot stream yet, and core
+	 * calls this hook only for the Html template.
+	 */
+	streamComponent?: (
+		input: ComponentRenderInput,
+		delivery: RenderDelivery,
+	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
 	normalizeForeignChildProps?: (input: ForeignChildInterceptionInput) => Record<string, unknown>;
 	composeChildren?: (input: {
@@ -309,6 +330,8 @@ export type PlannedRouteInstance = {
 	query?: RouteRendererOptions['query'];
 	skipPropsHook?: RouteRendererOptions['skipPropsHook'];
 	isRouteTemplate?: boolean;
+	/** A view a route handler may pass to `ctx.render()`, which can stream without being a Dynamic Page. */
+	isView?: boolean;
 };
 
 /** One renderer's production routes: what they need from the app-wide browser build, and how to prepare them. */
@@ -491,10 +514,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * that were never resolved. Planning does not read metadata, and static export never renders from such a plan.
 	 */
 	private async planRouteInstance(routeInstance: PlannedRouteInstance): Promise<PlannedRoute> {
-		const pageModule = await this.loadPageModule(routeInstance.routeFile);
+		const pageModule = routeInstance.isView
+			? await this.importDeclaredPage(routeInstance.routeFile)
+			: await this.loadPageModule(routeInstance.routeFile);
 		const skipPropsHook = routeInstance.skipPropsHook || isDynamicPage(pageModule.default);
 		const routeOptions: RouteRendererOptions = {
 			file: routeInstance.routeFile,
+			...(routeInstance.isView ? { pageModule } : {}),
 			params: routeInstance.params,
 			query: routeInstance.query,
 			skipPropsHook,
@@ -591,13 +617,20 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return this.importRouteModule(file);
 	}
 
+	/** Imports a route module and fails unless it is a Page this Integration accepts and can serve as a route. */
+	protected async importRouteModule(file: string): Promise<EcoPageFile> {
+		const pageModule = await this.importDeclaredPage(file);
+		assertStreamingPageIsDynamic(pageModule.default, file);
+		return pageModule;
+	}
+
 	/**
-	 * Imports a route module and fails unless it is a Page this Integration accepts.
+	 * Imports a module that declares a Page, whether it is served as a route or as a view.
 	 *
 	 * @remarks
 	 * The legacy-export check runs first, so a module that still exports `getStaticProps` gets the codemod message.
 	 */
-	protected async importRouteModule(file: string): Promise<EcoPageFile> {
+	private async importDeclaredPage(file: string): Promise<EcoPageFile> {
 		const pageModule = await this.importPageFile(file);
 		this.pageModuleLoaderService.assertNoLegacyPageExports(file, pageModule);
 		this.assertPageModule(file, pageModule);
@@ -1104,6 +1137,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const body = this.htmlTransformer.transform(html, {
 			contributions: htmlContributions,
 			pagePackage: renderOptions.pagePackage,
+			hasLateContent: getRouteDelivery()?.hasLateContent,
 		});
 		const browserBuildId = requireAppRuntime(this.appConfig).processedAssets.browserBuildId;
 		if (browserBuildId === undefined) return this.finalizeDocument(body, renderOptions);
@@ -1245,9 +1279,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @param options Route renderer options.
 	 * @param planned The preparation `planProductionRoutes` returned for this route, which static export passes so
 	 * the route's data hooks run once per build. A remote render ignores it.
+	 * @param isExplicitView Whether `options` renders an explicit view, which is never cached.
 	 * @returns Rendered route body plus effective cache strategy.
 	 */
-	public async execute(options: RouteRendererOptions, planned?: PlannedRoutePreparation): Promise<RouteRenderResult> {
+	public async execute(
+		options: RouteRendererOptions,
+		planned?: PlannedRoutePreparation,
+		isExplicitView = false,
+	): Promise<RouteRenderResult> {
 		await this.ensureIntegrationRuntimeActivated();
 		const remoteResult = await this.renderRemote(options);
 		if (remoteResult) {
@@ -1262,9 +1301,47 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				renderState.pageClientPlan = renderOptions.pageClientPlan;
 				renderState.preparedGraphComponents = renderOptions.preparedGraphComponents;
 			}
-			const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
-			if (session.staticRenders) this.recordStaticComponentRenders(options.file, session.staticRenders);
-			return result;
+			const delivery = this.createRouteDelivery(options, renderOptions, isExplicitView);
+			session.delivery = delivery;
+			try {
+				const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
+				delivery.assertNoFailedBoundaries();
+				if (!result.streamed) delivery.finish();
+				if (session.staticRenders) this.recordStaticComponentRenders(options.file, session.staticRenders);
+				return result;
+			} catch (error) {
+				delivery.abandon(error);
+				throw error;
+			}
+		});
+	}
+
+	/**
+	 * Decides how one route render delivers content that is not ready with its markup.
+	 *
+	 * @remarks
+	 * A Page streams only to a request that can take it: not to a `HEAD`, whose body nobody reads, not to one with
+	 * {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the whole
+	 * document. A failed boundary fails a build and a render whose result is cached; any other render logs it and
+	 * serves the fallback.
+	 */
+	private createRouteDelivery(
+		options: RouteRendererOptions,
+		renderOptions: InternalIntegrationRendererRenderOptions<C>,
+		isExplicitView: boolean,
+	): RouteDelivery {
+		const { staticGenerationActive } = requireAppRuntime(this.appConfig);
+		const cacheStrategy = renderOptions.cacheStrategy ?? this.appConfig.cache?.defaultStrategy ?? 'static';
+		const { request } = options;
+		const canTakeStream =
+			request !== undefined && request.method !== 'HEAD' && !request.headers.has(FINISHED_HTML_HEADER);
+		return new RouteDelivery({
+			pageName: toRootRelativePath(this.appConfig.rootDir, options.file),
+			streams:
+				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
+				canTakeStream &&
+				this.getActiveHmrManager()?.isEnabled() !== true,
+			rejectsFailedBoundaries: staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic'),
 		});
 	}
 
@@ -1313,6 +1390,12 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		if (ctx.partial) {
 			await this.ensureIntegrationRuntimeActivated();
 			const session = createRenderSession(this.recordsStaticRenders());
+			const delivery = new RouteDelivery({
+				pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
+				streams: false,
+				rejectsFailedBoundaries: false,
+			});
+			session.delivery = delivery;
 			const plan = collectPageClientPlan([{ component: view }], this.name);
 			const rendererCache = session.rendererCache as BaseIntegrationContext['rendererCache'];
 			const { value } = await runWithComponentRenderContext(
@@ -1334,12 +1417,18 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 					}
 					return this.createHtmlResponse(rendered.html, ctx);
 				},
-			);
+			).catch((error: unknown) => {
+				delivery.abandon(error);
+				throw error;
+			});
+			delivery.finish();
 			return value;
 		}
 
 		const result = await this.executeExplicitView(view, props, ctx);
-		return this.createHtmlResponse(result.body as BodyInit, ctx);
+		const response = this.createHtmlResponse(result.body as BodyInit, ctx);
+		if ((view as Partial<EcoPageComponent<unknown>>).stream) addVaryField(response.headers, FINISHED_HTML_HEADER);
+		return response;
 	}
 
 	/**
@@ -1370,15 +1459,20 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		props: P,
 		ctx: Omit<ExplicitViewRenderContext, 'partial'> = {},
 	): Promise<RouteRenderResult> {
-		return this.execute({
-			file: this.resolveExplicitViewFile(view, ctx),
-			pageModule: { default: view },
-			params: ctx.params,
-			query: ctx.query,
-			locals: ctx.locals,
-			props: (props ?? {}) as Record<string, unknown>,
-			skipPropsHook: true,
-		});
+		return this.execute(
+			{
+				file: this.resolveExplicitViewFile(view, ctx),
+				pageModule: { default: view },
+				params: ctx.params,
+				query: ctx.query,
+				locals: ctx.locals,
+				request: ctx.request,
+				props: (props ?? {}) as Record<string, unknown>,
+				skipPropsHook: true,
+			},
+			undefined,
+			true,
+		);
 	}
 
 	/**
@@ -1420,6 +1514,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const renderRoute = () => this.renderRouteDocument(options);
 		try {
 			const assignedRenderers = await this.preloadPageSsrScripts(options);
+			const delivery = getRouteDelivery();
+			if (delivery) delivery.customElementRenderers = assignedRenderers;
 			const body = await (this.integrationHooks.renderRoute?.(options, renderRoute) ?? renderRoute());
 			return await this.renderAssignedCustomElements(body, assignedRenderers);
 		} catch (error) {
@@ -1442,12 +1538,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			return body;
 		}
 
-		let html = body;
-		for (const renderer of renderers) {
-			html = await renderer.renderCustomElements(html);
-		}
-
-		return html;
+		return renderCustomElementsWith(renderers, body);
 	}
 
 	/**
@@ -1764,7 +1855,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return recordStaticRender(input, await this.renderComponentOutput(input));
 	}
 
-	private async renderComponentOutput(input: ComponentRenderInput): Promise<ComponentRenderResult> {
+	private async renderComponentOutput(componentInput: ComponentRenderInput): Promise<ComponentRenderResult> {
+		const routeDelivery = getRouteDelivery();
+		const delivery = routeDelivery?.createRenderDelivery();
+		const input: InternalComponentRenderInput = delivery ? { ...componentInput, delivery } : componentInput;
+
+		const streamHook = this.integrationHooks.streamComponent;
+		if (streamHook && delivery && routeDelivery?.streams && input.documentShell) {
+			return this.renderStreamedComponent(input, streamHook, delivery, routeDelivery);
+		}
+
 		const renderHook = this.integrationHooks.renderComponent;
 		if (renderHook) {
 			const resolvedRender = await this.resolveQueuedForeignChildren(input, await renderHook(input));
@@ -1778,6 +1878,42 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			input,
 			input.component as EcoFunctionComponent<Record<string, unknown>, EcoPagesElement>,
 		);
+	}
+
+	/**
+	 * Renders the shell of a streaming render and keeps its late frames on the route's delivery.
+	 *
+	 * @remarks
+	 * The frames are read after this render returned, by the response, so they are produced and completed in a
+	 * snapshot of the render's async context: a Foreign Child in late content still queues on this render.
+	 */
+	private async renderStreamedComponent(
+		input: ComponentRenderInput,
+		streamHook: NonNullable<IntegrationRendererHooks['streamComponent']>,
+		delivery: RenderDelivery,
+		routeDelivery: RouteDelivery,
+	): Promise<ComponentRenderResult & { lateStream: LateStream }> {
+		const inRenderContext = AsyncLocalStorage.snapshot();
+		const { shell, frames, ...result } = await streamHook(input, delivery);
+		const render = await this.resolveQueuedForeignChildren(input, { ...result, html: shell });
+		const lateStream = routeDelivery.addLateStream(
+			{
+				[Symbol.asyncIterator]() {
+					const iterator = inRenderContext(() => frames[Symbol.asyncIterator]());
+					return {
+						next: () => inRenderContext(() => iterator.next()),
+						return: async () =>
+							(await inRenderContext(() => iterator.return?.())) ?? { done: true, value: undefined },
+					};
+				},
+			},
+			(html) =>
+				inRenderContext(async () => {
+					const resolved = await this.resolveQueuedForeignChildren(input, { ...result, html });
+					return renderCustomElementsWith(routeDelivery.customElementRenderers, resolved.html);
+				}),
+		);
+		return { ...this.finalizeIslandComponentRender(input, render), lateStream };
 	}
 
 	/**
@@ -1845,6 +1981,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				: undefined,
 		};
 	}
+}
+
+/** Passes `html` through each renderer, so the custom elements they registered are server-rendered in it. */
+async function renderCustomElementsWith(
+	renderers: ReadonlyArray<{ renderCustomElements(html: string): Promise<string> }>,
+	html: string,
+): Promise<string> {
+	let completed = html;
+	for (const renderer of renderers) completed = await renderer.renderCustomElements(completed);
+	return completed;
 }
 
 /**

@@ -11,6 +11,8 @@ import {
 	LayoutChildrenNotRenderedError,
 	type LayoutChildrenNotRenderedHandler,
 } from './layout-children-not-rendered-error.ts';
+import { getRouteDelivery } from '../streaming/route-delivery.ts';
+import type { LateStream } from '../streaming/late-stream.ts';
 
 export type DocumentShellLayoutInput = {
 	component: EcoComponent;
@@ -73,7 +75,9 @@ export type DocumentShellPageRenderInput = {
 };
 
 export type DocumentShellRenderDependencies = {
-	renderComponentWithForeignChildren(input: InternalComponentRenderInput): Promise<ComponentRenderResult>;
+	renderComponentWithForeignChildren(
+		input: InternalComponentRenderInput,
+	): Promise<ComponentRenderResult & { lateStream?: LateStream }>;
 	/** Reports a layout that rendered without its children. Throws when omitted. */
 	onLayoutChildrenNotRendered?: LayoutChildrenNotRenderedHandler;
 };
@@ -88,15 +92,43 @@ function resolveDocumentShellLayouts(
 	return input.layout ? [input.layout] : [];
 }
 
-/** Marks where a layout's `children` start, so composition can tell whether the layout rendered them. */
+/**
+ * Marks where the `children` of a layout, or of the Html template of a streamed Page, start, so composition can tell
+ * whether and when they are rendered.
+ */
 const LAYOUT_CHILDREN_MARKER = '<!--eco-layout-children-->';
+
+/**
+ * Keeps the late content of the renders inside `render` behind the markup that holds it, and returns that markup
+ * without {@link LAYOUT_CHILDREN_MARKER}.
+ *
+ * @remarks
+ * Late content of a render the document leaves out is dropped. `onMissing` runs once that is known: at once for
+ * finished markup, and when the frames end for a streaming one.
+ */
+function placeInnerRenders(
+	render: ComponentRenderResult & { lateStream?: LateStream },
+	inner: readonly LateStream[],
+	onMissing: () => void,
+): string {
+	const renderedInShell = render.html.includes(LAYOUT_CHILDREN_MARKER);
+	if (render.lateStream) {
+		render.lateStream.wrapChildren({ marker: LAYOUT_CHILDREN_MARKER, renderedInShell, inner, onMissing });
+	} else if (!renderedInShell) {
+		for (const stream of inner) stream.discard();
+		onMissing();
+	}
+	return render.html.replaceAll(LAYOUT_CHILDREN_MARKER, '');
+}
 
 /**
  * Default sequential string-child composition for document shell layers.
  *
  * @remarks
  * A layout whose output does not contain its children goes to `onLayoutChildrenNotRendered`, which throws by
- * default; when the handler returns, the layout's output is kept as it is.
+ * default; when the handler returns, the layout's output is kept as it is and the late content of the renders
+ * inside it is dropped. A streaming Layout may render its children in late content, so it is reported only once its
+ * frames end without them.
  */
 export async function composeSequentialLayoutChildren(
 	context: DocumentShellComposeChildrenContext,
@@ -105,18 +137,19 @@ export async function composeSequentialLayoutChildren(
 	let children = primaryHtml;
 
 	for (const layout of [...context.layouts].reverse()) {
+		const inner = [...(getRouteDelivery()?.lateStreams ?? [])];
 		const layoutRender = await context.renderComponentWithForeignChildren({
 			component: layout.component,
 			props: layout.props ?? {},
 			children: `${LAYOUT_CHILDREN_MARKER}${children}`,
 			integrationContext: { rendererCache: context.rendererCache },
+			documentShell: true,
 		});
-		if (!layoutRender.html.includes(LAYOUT_CHILDREN_MARKER)) {
+		children = placeInnerRenders(layoutRender, inner, () => {
 			const error = LayoutChildrenNotRenderedError.forLayout(layout.component, context.primaryComponent);
 			if (!context.onLayoutChildrenNotRendered) throw error;
 			context.onLayoutChildrenNotRendered(error);
-		}
-		children = layoutRender.html.replaceAll(LAYOUT_CHILDREN_MARKER, '');
+		});
 	}
 
 	return { children };
@@ -152,18 +185,23 @@ export async function composeDocumentShell(
 			props: input.primaryProps,
 			foreignChildRoots: input.foreignChildRoots,
 			integrationContext: { rendererCache },
+			documentShell: true,
 		});
 		({ children } = await composeSequentialLayoutChildren(composeContext, primaryRender.html));
 	}
+	const delivery = getRouteDelivery();
+	const inner = [...(delivery?.lateStreams ?? [])];
+	const marksChildren = delivery?.streams === true && typeof children === 'string';
 	const documentRender = await dependencies.renderComponentWithForeignChildren({
 		component: input.htmlTemplate,
 		props: input.documentProps,
-		children,
+		children: marksChildren ? `${LAYOUT_CHILDREN_MARKER}${children}` : children,
 		integrationContext: { rendererCache },
+		documentShell: true,
 	});
 
 	return {
-		documentHtml: documentRender.html,
+		documentHtml: marksChildren ? placeInnerRenders(documentRender, inner, () => {}) : documentRender.html,
 	};
 }
 

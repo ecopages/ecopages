@@ -1,3 +1,4 @@
+import type { RenderDelivery } from './streamed-render.ts';
 import type { Readable } from 'node:stream';
 import type { ComponentIdentity } from './component-identity.ts';
 import type { ApiMiddlewareEntry, ListLocals, PageMiddlewareEntry } from './middleware-types.ts';
@@ -1092,6 +1093,7 @@ export type PagePropsFor<T> =
 type PageRenderComponent<T> = EcoComponent<PagePropsFor<T>>;
 
 type PageStaticsBase<T> = {
+	stream?: boolean;
 	paths?: GetPaths;
 	metadata?: GetMetadata<T>;
 	middleware?: readonly PageMiddlewareEntry[];
@@ -1305,6 +1307,8 @@ export type RouteRenderResult = {
 	sourceDependencyPaths?: readonly string[];
 	/** Page metadata the document was rendered with. */
 	metadata?: PageMetadataProps;
+	/** Set when `body` is a stream that sends late content after its shell, so it must not be buffered or cached. */
+	streamed?: true;
 };
 
 export type PageClientPlanIslandEntry = {
@@ -1493,6 +1497,8 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
 	props: Record<string, unknown>;
 	children?: unknown;
 	integrationContext?: TIntegrationContext;
+	/** Present while a route or view renders, for a render that waits for content of its own. */
+	delivery?: RenderDelivery;
 }
 
 /**

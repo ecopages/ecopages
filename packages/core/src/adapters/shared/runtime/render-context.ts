@@ -43,6 +43,7 @@ function createExplicitViewContext(
 		partial,
 		status: renderOptions?.status,
 		headers: renderOptions?.headers,
+		request: scope?.request,
 		locals: scope?.locals,
 		params: scope?.params,
 		query: scope?.request ? Object.fromEntries(new URL(scope.request.url).searchParams) : undefined,

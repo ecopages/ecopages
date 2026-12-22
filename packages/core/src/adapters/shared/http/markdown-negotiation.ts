@@ -1,3 +1,4 @@
+import { addVaryField } from '../../../utils/vary-header.ts';
 import { isFileResponse, markFileResponse } from './dist-file-handler.ts';
 
 const QUALITY = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/u;
@@ -38,12 +39,7 @@ export function prefersMarkdown(accept: string | null): boolean {
 
 export function withVaryAccept(response: Response): Response {
 	const headers = new Headers(response.headers);
-	const vary = headers
-		.get('Vary')
-		?.split(',')
-		.map((field) => field.trim().toLowerCase());
-	if (vary?.includes('*') || vary?.includes('accept')) return response;
-	headers.append('Vary', 'Accept');
+	if (!addVaryField(headers, 'Accept')) return response;
 	const varied = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 	return isFileResponse(response) ? markFileResponse(varied) : varied;
 }

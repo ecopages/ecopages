@@ -157,6 +157,7 @@ describe('document-shell-render.service', () => {
 			props: { section: 'docs' },
 			children: expect.stringContaining('<page />'),
 			integrationContext: { rendererCache },
+			documentShell: true,
 		});
 	});
 

@@ -219,6 +219,36 @@ describe('FileSystemResponseMatcher', () => {
 			fileSystemResponseFactory,
 		});
 
+		it('sends a streamed render as it arrives', async () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start: (controller) => controller.enqueue(new TextEncoder().encode('<main>shell')),
+			});
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory: {
+					getPageRenderer: () => ({
+						execute: async () => ({ body: stream, streamed: true, cacheStrategy: 'dynamic' }),
+						loadPageModule: async () => ({ default: Object.assign(() => '', { cache: 'dynamic' }) }),
+					}),
+					getExplicitViewRenderer: () => null,
+				} as unknown as StaticGenerationRendererResolver,
+				fileSystemResponseFactory,
+			});
+
+			const response = await matcher.handleMatch({
+				requestedPathname: '/report',
+				templateRoute: { role: 'page', kind: 'exact', pathname: '/report', filePath: INDEX_TEMPLATE_FILE },
+				params: {},
+				query: {},
+			});
+			const reader = response.body!.getReader();
+
+			expect(new TextDecoder().decode((await reader.read()).value)).toBe('<main>shell');
+			await reader.cancel();
+		});
+
 		it('should return custom 404 page for unmatched request URL', async () => {
 			const requestUrl = `/${APP_TEST_ROUTES.nonExistentFile}`;
 			const response = await matcherWithoutCache.handleNoMatch(requestUrl);

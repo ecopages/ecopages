@@ -10,6 +10,9 @@ import type { RequestPipelineMetricsState } from '../diagnostics/request-pipelin
 import type { PageQuery } from '../types/contracts.ts';
 import { normalizePathname } from '../utils/path-pattern.ts';
 
+/** A render whose body is still being produced; only a request that bypasses the cache can get one. */
+export type StreamedRenderResult = Omit<RenderResult, 'html'> & { html: ReadableStream };
+
 type CacheStatus = 'hit' | 'miss' | 'stale' | 'expired' | 'disabled';
 
 /** The search string of a request's parsed query, `?a=1&b=2`, or `''` when it has none. */
@@ -74,7 +77,7 @@ export class PageRequestCacheCoordinator {
 	async render(options: {
 		cacheKey: string;
 		bypassCache: boolean;
-		renderFn: () => Promise<RenderResult>;
+		renderFn: () => Promise<RenderResult | StreamedRenderResult>;
 		ifNoneMatch?: string | null;
 	}): Promise<Response> {
 		if (!this.cacheService || options.bypassCache) {
@@ -82,7 +85,10 @@ export class PageRequestCacheCoordinator {
 			return this.createCachedResponse(html, strategy, 'disabled', options.ifNoneMatch);
 		}
 
-		const result = await this.cacheService.getOrCreate(options.cacheKey, options.renderFn);
+		const result = await this.cacheService.getOrCreate(options.cacheKey, async () => {
+			const rendered = await options.renderFn();
+			return { ...rendered, html: await this.bodyToString(rendered.html) };
+		});
 
 		return this.createCachedResponse(result.html, result.strategy, result.status, options.ifNoneMatch);
 	}
@@ -142,7 +148,7 @@ export class PageRequestCacheCoordinator {
 	 * @returns HTTP response ready to send to the client.
 	 */
 	private createCachedResponse(
-		html: string,
+		html: string | ReadableStream,
 		strategy: CacheStrategy,
 		cacheStatus: CacheStatus,
 		ifNoneMatch?: string | null,
@@ -159,7 +165,7 @@ export class PageRequestCacheCoordinator {
 			);
 		}
 
-		if (strategy === 'static' && cacheStatus !== 'disabled') {
+		if (typeof html === 'string' && strategy === 'static' && cacheStatus !== 'disabled') {
 			const etag = `"${contentHash(html, 16)}"`;
 			headers.ETag = etag;
 			if (ifNoneMatchSatisfied(ifNoneMatch, etag)) {

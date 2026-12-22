@@ -4,6 +4,7 @@ export { IS_PRODUCTION_BUILD } from './browser-env.ts';
 export { getBasePath, getBaseUrl, isWithinBasePath, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
 export { toPagePath } from './utils/page-format.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
+export { FINISHED_HTML_HEADER } from './route-renderer/orchestration/streaming/finished-html-header.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
 	applyViewTransitionNames,

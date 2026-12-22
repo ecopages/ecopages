@@ -10,6 +10,7 @@ import type { EcoPageFile } from '../../../types/contracts.ts';
 import {
 	formatPageQuery,
 	PageRequestCacheCoordinator,
+	type StreamedRenderResult,
 } from '../../../page-cache/page-request-cache-coordinator.service.ts';
 import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
@@ -192,7 +193,7 @@ export class FileSystemResponseMatcher {
 				locals: executionPlan.localsStore,
 			});
 
-			const renderFn = async (): Promise<RenderResult> => {
+			const renderFn = async (): Promise<RenderResult | StreamedRenderResult> => {
 				const result = await routeRenderer.execute({
 					file: executionPlan.pageFilePath,
 					pageModule: executionPlan.pageModule,
@@ -201,13 +202,14 @@ export class FileSystemResponseMatcher {
 					locals: executionPlan.localsForRender,
 					request: executionPlan.requestForRender,
 				});
-				const html = await this.pageRequestCacheCoordinator.bodyToString(result.body);
-				const strategy = result.cacheStrategy ?? this.pageRequestCacheCoordinator.getDefaultCacheStrategy();
-				return {
-					html,
-					strategy,
+				const rendered = {
+					strategy: result.cacheStrategy ?? this.pageRequestCacheCoordinator.getDefaultCacheStrategy(),
 					sourceDependencyPaths: result.sourceDependencyPaths,
 				};
+				if (result.streamed && result.body instanceof ReadableStream) {
+					return { ...rendered, html: result.body };
+				}
+				return { ...rendered, html: await this.pageRequestCacheCoordinator.bodyToString(result.body) };
 			};
 			const renderResponse = async (): Promise<Response> => {
 				return this.pageRequestCacheCoordinator.render({

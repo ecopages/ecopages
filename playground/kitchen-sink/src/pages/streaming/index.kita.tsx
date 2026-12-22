@@ -42,7 +42,8 @@ export default eco.page({
 				<p class="page-lead">
 					It streams under <span class="font-mono">ecopages start</span>. Under{' '}
 					<span class="font-mono">ecopages dev</span>, and when you follow a link, it arrives as one finished
-					document, so you see no fallback. Reload a demo to see its fallbacks.
+					document, so you see no fallback. The slow versions load the whole Page and hold each part for 3 to
+					6 seconds, so you can watch the fallbacks.
 				</p>
 			</header>
 			<ul class="max-w-2xl divide-y divide-border border-y border-border">
@@ -54,6 +55,14 @@ export default eco.page({
 							</a>
 						</h2>
 						<p class="text-muted">{demo.description}</p>
+						<a
+							href={`${demo.href}?slow`}
+							aria-label={`Slow version of the ${demo.title} demo`}
+							class="text-link"
+							data-eco-reload
+						>
+							Slow version
+						</a>
 					</li>
 				))}
 			</ul>

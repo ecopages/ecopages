@@ -41,16 +41,23 @@ export function hasGate(gate: string, part: string): boolean {
 	return gates.has(`${gate}:${part}`);
 }
 
+/** Turns the shortest delay of the demos, 800 ms, into 3 seconds. */
+const SLOW_FACTOR = 3.75;
+
 /**
  * Holds the late content `part` of a streaming demo page.
  *
  * @remarks
  * A request with a `gate` query waits until a test releases that part, so no test depends on a delay. Any other
- * request waits `delayMs`. The browser has the content at once, as a React Page that hydrates loads it there too.
+ * request waits `delayMs`, or longer with a `slow` query, so a visitor can watch the fallbacks. The browser has the
+ * content at once, as a React Page that hydrates loads it there too.
  */
 export function holdContent(query: PageQuery | undefined, part: string, delayMs: number): Promise<void> {
 	if (!isServer) return Promise.resolve();
 	const gate = query?.gate;
-	if (typeof gate !== 'string') return new Promise((resolve) => setTimeout(resolve, delayMs));
+	if (typeof gate !== 'string') {
+		const delay = query?.slow === undefined ? delayMs : delayMs * SLOW_FACTOR;
+		return new Promise((resolve) => setTimeout(resolve, delay));
+	}
 	return findGate(`${gate}:${part}`).promise;
 }

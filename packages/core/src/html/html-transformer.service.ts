@@ -17,6 +17,8 @@ export type PageAssetInjection = {
 	contributions?: HtmlDocumentContribution[];
 	/** Set when content follows that this HTML does not hold, so every asset an attribute requires is injected. */
 	hasLateContent?: boolean;
+	/** The CSP nonce of the request, set on every inline script of the assets. */
+	nonce?: string;
 };
 
 /**
@@ -34,9 +36,9 @@ export class HtmlTransformerService {
 			.join(' ')}`;
 	}
 
-	private generateScriptTag(dep: ProcessedAsset & { kind: 'script' }): string {
+	private generateScriptTag(dep: ProcessedAsset & { kind: 'script' }, nonce: string | undefined): string {
 		return dep.inline
-			? `<script${this.formatAttributes(dep.attributes)}>${dep.content}</script>`
+			? `<script${this.formatAttributes(nonce === undefined ? dep.attributes : { ...dep.attributes, nonce })}>${dep.content}</script>`
 			: `<script src="${escapeHtmlAttribute(String(dep.srcUrl))}"${this.formatAttributes(dep.attributes)}></script>`;
 	}
 
@@ -57,10 +59,12 @@ export class HtmlTransformerService {
 		return [...urls].map((url) => `<link rel="modulepreload" href="${escapeHtmlAttribute(url)}">`).join('');
 	}
 
-	private buildDependencyTags(dependencies: ProcessedAsset[]): string {
+	private buildDependencyTags(dependencies: ProcessedAsset[], nonce: string | undefined): string {
 		return dependencies
 			.map((dep) =>
-				dep.kind === 'script' ? this.generateScriptTag(dep as ScriptAsset) : this.generateStylesheetTag(dep),
+				dep.kind === 'script'
+					? this.generateScriptTag(dep as ScriptAsset, nonce)
+					: this.generateStylesheetTag(dep),
 			)
 			.join('');
 	}
@@ -101,6 +105,7 @@ export class HtmlTransformerService {
 			input.contributions ?? [],
 			dependencies.filter(matches),
 			preloadDependencies.filter(matches),
+			input.nonce,
 		).transform(html);
 	}
 
@@ -115,17 +120,18 @@ export class HtmlTransformerService {
 		contributions: HtmlDocumentContribution[],
 		dependencies: ProcessedAsset[],
 		preloadDependencies: ProcessedAsset[],
+		nonce: string | undefined,
 	) {
 		const { head, body } = this.groupDependenciesByPosition(dependencies);
 		const preloads = this.buildPreloadTags(preloadDependencies);
 		const slots = {
 			head: {
 				prepend: this.joinContributions(contributions, 'head-prepend'),
-				append: `${preloads}${this.buildDependencyTags(head)}${this.joinContributions(contributions, 'head-append')}`,
+				append: `${preloads}${this.buildDependencyTags(head, nonce)}${this.joinContributions(contributions, 'head-append')}`,
 			},
 			body: {
 				prepend: this.joinContributions(contributions, 'body-prepend'),
-				append: `${this.buildDependencyTags(body)}${this.joinContributions(contributions, 'body-append')}`,
+				append: `${this.buildDependencyTags(body, nonce)}${this.joinContributions(contributions, 'body-append')}`,
 			},
 		};
 

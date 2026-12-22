@@ -4,7 +4,7 @@ import type {
 	WithMiddlewareLocals,
 	MiddlewareList,
 	NoMiddlewareList,
-	RenderOptions,
+	ResponseOptions,
 	RouteHandlerContext,
 	RouteSchema,
 } from '../../../types/contracts.ts';
@@ -86,14 +86,14 @@ export const defineHead: EndpointMethod = defineApiMethod<UniversalContext, true
 /** Defines a handler for the QUERY method, a safe, idempotent read whose request body carries the query. */
 export const defineQuery: EndpointMethod = defineApiMethod<UniversalContext, true>('QUERY');
 
-export function json(data: unknown, options?: RenderOptions): Response {
+export function json(data: unknown, options?: ResponseOptions): Response {
 	return createBodyResponse('json', data, {
 		status: options?.status,
 		headers: options?.headers,
 	});
 }
 
-export function html(content: string, options?: RenderOptions): Response {
+export function html(content: string, options?: ResponseOptions): Response {
 	return createBodyResponse('html', content, {
 		status: options?.status,
 		headers: options?.headers,

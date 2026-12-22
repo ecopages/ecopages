@@ -82,6 +82,27 @@ describe('explicit views rendered through real renderers', () => {
 		expect(html).not.toContain('secret');
 	});
 
+	it.each(['render', 'renderPartial'] as const)(
+		'renders ctx.%s() with the nonce middleware set on the context, or the one in its options',
+		async (method) => {
+			const { plugin } = await createPlugin();
+			const renderExplicitView = vi.fn(async (_view: unknown, _props: unknown, _context: { nonce?: string }) => {
+				return new Response('view');
+			});
+			vi.spyOn(plugin, 'getRenderer').mockReturnValue({ renderExplicitView } as never);
+			const handler = { ...createRenderContext({ integrations: [plugin] }), nonce: 'fromMiddleware' };
+			const view = createView(() => 'view');
+
+			await handler[method](view, {});
+			await handler[method](view, {}, { nonce: 'fromOptions' });
+
+			expect(renderExplicitView.mock.calls.map(([, , context]) => context.nonce)).toEqual([
+				'fromMiddleware',
+				'fromOptions',
+			]);
+		},
+	);
+
 	it('runs the view metadata with the render props, params and no hook props', async () => {
 		const { plugin } = await createPlugin();
 		const props = vi.fn(async () => ({ fromHook: true }));

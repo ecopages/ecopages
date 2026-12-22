@@ -5,11 +5,11 @@ import { miniSearchProvider } from './minisearch.ts';
 
 /**
  * @remarks
- * Measured at 86.2 KiB brotli for the docs and 71.8 KiB for the developer pages, which are two indexes: a search
+ * Measured at 86.2 KiB brotli for the docs and 72.1 KiB for the developer pages, which are two indexes: a search
  * loads only its own collection's. The size follows the pages' content, so a failure here means the content grew:
  * trim that collection's index (body text, snippets) or split it further, or raise the budget on purpose.
  */
-const INDEX_BROTLI_BUDGET = { docs: 87 * 1024, dev: 72 * 1024 };
+const INDEX_BROTLI_BUDGET = { docs: 87 * 1024, dev: 74 * 1024 };
 
 describe.each([
 	['docs', 'the Ecopages docs', ecopagesDocsRecords],

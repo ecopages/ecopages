@@ -7,7 +7,7 @@ import {
 	isEmittableReferenceFile,
 	PLAIN_CSS_KINDS,
 } from './stylesheet-kinds.ts';
-import { serializeStylesheetModuleDeclarations } from './processor.ts';
+import { serializeStylesheetModuleDeclarations } from './stylesheet-module-declarations.ts';
 
 class FixtureProcessor extends Processor {
 	constructor(name: string, capabilities: ProcessorAssetCapability[]) {

@@ -3,12 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../config/internal-types';
-import {
-	Processor,
-	type ProcessorConfig,
-	serializeGeneratedTypesPackage,
-	writeGeneratedTypesPackage,
-} from './processor.ts';
+import { Processor, type ProcessorConfig } from './processor.ts';
 
 class TestProcessor extends Processor {
 	override async setup(): Promise<void> {}
@@ -159,29 +154,5 @@ describe('Processor capability matching', () => {
 		expect(processor.canProcessAsset('stylesheet', '/src/theme.css')).toBe(true);
 		expect(processor.canProcessAsset('stylesheet', '/src/theme.css')).toBe(true);
 		expect(processor.canProcessAsset('stylesheet', '/src/other.css')).toBe(false);
-	});
-});
-
-describe('generated types package', () => {
-	test('serializes a TypeScript auto-loadable @types manifest', () => {
-		expect(JSON.parse(serializeGeneratedTypesPackage('@types/ecopages-image-processor'))).toEqual({
-			name: '@types/ecopages-image-processor',
-			version: '0.0.0',
-			types: './index.d.ts',
-		});
-	});
-
-	test('writes the manifest under the generated types directory', () => {
-		const written = new Map<string, string>();
-		writeGeneratedTypesPackage({
-			root: '/app',
-			module: 'ecopages-image-processor',
-			packageName: '@types/ecopages-image-processor',
-			writeFile: (filePath, content) => written.set(filePath, content),
-		});
-
-		expect([...written.keys()]).toEqual([
-			path.join('/app', 'node_modules/@types/ecopages-image-processor', 'package.json'),
-		]);
 	});
 });

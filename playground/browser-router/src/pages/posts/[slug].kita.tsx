@@ -1,5 +1,6 @@
 import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout/base-layout.kita';
+import type { ImageSpecifications } from '@ecopages/image-processor';
 import { EcoImage } from '@ecopages/image-processor/component/html';
 import {
 	ezi76Gu53NklsuUnsplashJpg,

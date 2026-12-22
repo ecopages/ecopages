@@ -13,5 +13,5 @@
 			"@/*": ["./src/*", "./node_modules/@types/ecopages-css-modules/*"]
 		}
 	},
-	"exclude": [".eco"]
+	"include": [".eco/types.d.ts", "**/*"]
 }

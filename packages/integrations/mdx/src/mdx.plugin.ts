@@ -1,6 +1,11 @@
 import type { EcoPagesElement } from '@ecopages/core';
 import { isDevelopmentRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
-import { IntegrationPlugin, mergeIntegrationOptions, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import {
+	IntegrationPlugin,
+	mergeIntegrationOptions,
+	type AppTypes,
+	type EcoBuildPlugin,
+} from '@ecopages/core/integration/build';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
 import { createMdxLoaderPlugin } from './mdx-loader-plugin.ts';
@@ -111,6 +116,11 @@ export class MDXPlugin extends IntegrationPlugin<EcoPagesElement> {
 		this.compilerOptions = finalCompilerOptions;
 
 		appLogger.debug(`MDX plugin configured with jsxImportSource: ${jsxImportSource}`);
+	}
+
+	/** Types `.mdx` imports as Components. */
+	override appTypes(): AppTypes {
+		return { references: ['@ecopages/mdx/declarations'] };
 	}
 
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {

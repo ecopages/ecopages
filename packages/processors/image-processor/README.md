@@ -68,14 +68,15 @@ import { heroImage, profilePicture } from 'ecopages:images';
 
 ## TypeScript Setup
 
-Add one import to the app `modules.d.ts`:
+The types come from the app's types entry, `.eco/types.d.ts`, which your `tsconfig.json` includes:
 
-```typescript
-import '@ecopages/image-processor/types';
+```json
+{
+	"include": [".eco/types.d.ts", "**/*"]
+}
 ```
 
-That declares `ecopages:images`. Named exports are generated at dev/build time into
-`node_modules/@types/ecopages-image-processor`, which TypeScript loads automatically.
+`ecopages dev`, `ecopages build` and `ecopages types` write it from `eco.config.ts`, with one named export of `ecopages:images` per image. Run `ecopages types` before the type checker on a fresh checkout.
 
 ### Components
 

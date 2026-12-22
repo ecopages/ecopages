@@ -1,4 +1,5 @@
 import { path } from '@ecopages/file-system/path';
+import type { AppTypesContext } from '@ecopages/core/processor';
 import type { ContentEntry } from './types.ts';
 
 function serializeEntry(entry: ContentEntry): string {
@@ -286,56 +287,29 @@ export const loadComponent = Object.assign(loadEntry, { collection: ${JSON.strin
 }
 
 /**
- * Resolves an app-owned frontmatter type to the specifier used in generated
- * virtual-module declarations.
+ * Renders the declaration of one collection's metadata module.
  *
  * @remarks
- * Types inside `src` use the app's `@/` alias. Types outside it use a relative
- * path from the generated declaration file so TypeScript can resolve both
- * forms without depending on the processor's own location. A bare package
- * specifier, such as `@scope/pkg/config#Type`, is kept as written, so a package
- * can supply the type.
+ * The frontmatter type is named through an import type: TypeScript ignores a relative `import` statement inside
+ * `declare module`, which would leave every entry `any`. A bare package specifier, such as `@scope/pkg/config#Type`,
+ * is kept as written, so a package can supply the type.
  */
-function resolveEntryTypeImport(
-	entryType: string,
-	rootDir: string,
-	typesOutputFile: string,
-): { module: string; name: string } {
-	const { module, name } = parseEntryTypeImport(entryType);
-	if (!module.startsWith('.') && !path.isAbsolute(module)) {
-		return { module, name };
-	}
-	const absoluteModule = path.resolve(rootDir, module);
-	const srcDir = path.join(rootDir, 'src');
-	const relativeToSrc = path.relative(srcDir, absoluteModule);
-
-	if (!relativeToSrc.startsWith('..') && !relativeToSrc.startsWith('/')) {
-		return { module: `@/${relativeToSrc}`, name };
-	}
-
-	let relativeModule = path.relative(path.dirname(typesOutputFile), absoluteModule);
-	if (!relativeModule.startsWith('.')) {
-		relativeModule = `./${relativeModule}`;
-	}
-	return { module: relativeModule, name };
-}
-
 function renderCollectionEntriesTypesModule(
 	collectionName: string,
-	entryType?: string,
-	typeResolution?: { rootDir: string; typesOutputFile: string },
+	entryType: string | undefined,
+	{ specifierOf }: AppTypesContext,
 ): string {
-	const entryDeclaration = entryType
-		? (() => {
-				const { module, name } = typeResolution
-					? resolveEntryTypeImport(entryType, typeResolution.rootDir, typeResolution.typesOutputFile)
-					: parseEntryTypeImport(entryType);
-				return `import type { ContentEntry } from '@ecopages/content-processor/types';\n\timport type { ${name} } from '${module}';\n\texport type Entry = ContentEntry<${name}>;`;
-			})()
-		: `import type { ContentEntry } from '@ecopages/content-processor/types';\n\n\texport type Entry = ContentEntry<Record<string, unknown>>;`;
+	let frontmatter = 'Record<string, unknown>';
+	if (entryType) {
+		const { module, name } = parseEntryTypeImport(entryType);
+		const isAppFile = module.startsWith('.') || path.isAbsolute(module);
+		frontmatter = `import('${isAppFile ? specifierOf(module) : module}').${name}`;
+	}
 
 	return `declare module "ecopages:content/${collectionName}" {
-	${entryDeclaration}
+	import type { ContentEntry } from '@ecopages/content-processor/types';
+
+	export type Entry = ContentEntry<${frontmatter}>;
 
 	export const entries: readonly Entry[];
 	/** @throws HttpError 404 when the slug is not in the collection. */
@@ -375,30 +349,19 @@ function renderCollectionLoaderTypesModule(collectionName: string): string {
 }`;
 }
 
-/** Generates the ambient virtual-module declarations for one collection. */
-export function renderCollectionTypesModule(
-	collectionName: string,
-	entryType?: string,
-	typeResolution?: { rootDir: string; typesOutputFile: string },
-): string {
-	return `${renderCollectionEntriesTypesModule(collectionName, entryType, typeResolution)}\n\n${renderCollectionComponentsTypesModule(collectionName)}\n\n${renderCollectionLoaderTypesModule(collectionName)}`;
-}
-
 /**
- * Generates the declaration file that gives TypeScript types for every
- * configured `ecopages:content/*` virtual module.
+ * Generates the ambient declarations of every configured `ecopages:content/*` virtual module, for the app's types
+ * entry.
  */
 export function renderVirtualModuleTypes(
 	collections: Record<string, { entryType?: string }>,
-	typeResolution?: { rootDir: string; typesOutputFile: string },
+	context: AppTypesContext,
 ): string {
-	return `/**
- * Do not edit manually. This file is auto-generated.
- * Virtual module types for ecopages:content/* imports.
- */
-
-${Object.entries(collections)
-	.map(([name, definition]) => renderCollectionTypesModule(name, definition.entryType, typeResolution))
-	.join('\n\n')}
-`;
+	return Object.entries(collections)
+		.flatMap(([name, { entryType }]) => [
+			renderCollectionEntriesTypesModule(name, entryType, context),
+			renderCollectionComponentsTypesModule(name),
+			renderCollectionLoaderTypesModule(name),
+		])
+		.join('\n\n');
 }

@@ -34,7 +34,7 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 | `ecopages build`      | Creates a production build                              | Emits the server graph from `[entry]`, then builds from it           |
 | `ecopages start`      | Starts the production server from the built output      | Runs the emitted server graph in `dist/server/`                      |
 | `ecopages preview`    | Previews the production build locally                   | Builds as `ecopages build` does, then serves the output              |
-| `ecopages types`      | Writes virtual-module types for `tsc`, then exits       | Loads `eco.config.ts` and sets processors up; the entry does not run |
+| `ecopages types`      | Writes the app's types entry for `tsc`, then exits      | Loads `eco.config.ts` and sets processors up; the entry does not run |
 
 > [!NOTE]
 > The entry file defaults to `app.ts`. Override it with `--entry-file`.

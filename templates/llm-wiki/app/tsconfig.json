@@ -21,5 +21,6 @@
 		"verbatimModuleSyntax": true,
 		"allowImportingTsExtensions": true,
 		"noEmit": true
-	}
+	},
+	"include": [".eco/types.d.ts", "**/*"]
 }

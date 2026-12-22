@@ -8,7 +8,7 @@ import {
 	type BundleProfile,
 	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
-import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
@@ -159,6 +159,11 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
 		});
 		return this.bundleService.createProfilePlugins(profile);
+	}
+
+	/** Types `.mdx` imports as React components when MDX is enabled. */
+	override appTypes(): AppTypes {
+		return this.mdxCompilerOptions ? { references: ['@ecopages/react/declarations'] } : {};
 	}
 
 	/**

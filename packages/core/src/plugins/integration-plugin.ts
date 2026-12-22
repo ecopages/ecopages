@@ -15,6 +15,7 @@ import type {
 } from '../assets/asset-processing-service/assets.types.ts';
 import { deepMerge } from '../utils/deep-merge.ts';
 import type { StaticExportContext, StaticExportRelease } from '../static-site-generator/static-export-context.ts';
+import type { AppTypes, AppTypesContext } from './app-types.ts';
 import { installConfiguredServerDom, type ServerDomInstaller } from './server-dom.ts';
 import type { SsrScriptPreload } from '../route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 
@@ -206,6 +207,16 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 */
 	plugins(_app: EcoPagesAppConfig): EcoBuildPlugin[] {
 		return [];
+	}
+
+	/**
+	 * Declares the types this Integration gives the app, such as those of the modules its loaders compile.
+	 *
+	 * @remarks
+	 * Core writes the result into the app's types entry, before {@link setup} runs.
+	 */
+	appTypes(_context: AppTypesContext): AppTypes {
+		return {};
 	}
 
 	/**

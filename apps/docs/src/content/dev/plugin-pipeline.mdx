@@ -13,6 +13,9 @@ sources:
   - packages/core/src/css-imports.d.ts
   - packages/core/src/plugins/tsconfig-import-resolver.ts
   - packages/core/src/config/write-types.ts
+  - packages/core/src/plugins/types-entry.ts
+  - packages/core/src/plugins/app-types.ts
+  - packages/core/src/plugins/stylesheet-module-declarations.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/css-module-types.ts
   - packages/core/src/dev/stylesheets/development-stylesheet.service.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/processed-stylesheet-cache.ts
@@ -216,7 +219,7 @@ These sites ask the module, so they cannot disagree:
 - The dev transform server: it serves a stylesheet import as the same compiled module.
 - The stylesheet pipeline (`applyStylesheetProcessors`) and the copy list of files a stylesheet `url()` may emit (`isEmittableReferenceFile`).
 
-At most one Processor may declare a `stylesheet` capability. Config finalization fails when two do, naming both, so `transformStylesheet` has one owner and there is no chain. When that Processor declares `*.scss`, `import './card.scss'` is discovered and kept out of every build, and `import styles from './card.scss'` compiles to the Processor's output. When none does, both are left alone. The ambient `*.css` and `*.module.css` declarations are the ones core ships. A Processor that declares another extension writes its own from `setup()`: `serializeStylesheetModuleDeclarations(capabilities)` in `plugins/processor.ts` builds the `declare module '*.<ext>'` text, with `*.module.<ext>` first when the capability sets `cssModules`, and the Processor writes it with `writeGeneratedTypesPackage` and `resolveGeneratedPath`, as the content and image Processors do. Core writes nothing for an extension itself.
+At most one Processor may declare a `stylesheet` capability. Config finalization fails when two do, naming both, so `transformStylesheet` has one owner and there is no chain. When that Processor declares `*.scss`, `import './card.scss'` is discovered and kept out of every build, and `import styles from './card.scss'` compiles to the Processor's output. When none does, both are left alone. The ambient `*.css` and `*.module.css` declarations are the ones core ships. Core declares any other extension itself, in the [types entry](#types-entry), from the Processor's capabilities.
 
 ## Stylesheet Processors
 
@@ -255,3 +258,14 @@ Ownership is by extension. `findIntegrationForFile()` returns the Integration wi
 - **Host-scoped overrides.** An Integration that bundles foreign files into its own client graph uses `getHostScopedJsxOwnershipPlugins()`, which compiles other Integrations' JSX extensions with the host's runtime. Its `scope` option narrows that per build: React's scope claims a foreign file only when a React entry reaches it, and fails the build when entries of both Integrations reach it. The override is a `transform`, not an `onLoad`, so it composes with an earlier loader such as React's client-graph boundary instead of replacing its output.
 
 A file bundled into another Integration's client graph must compile with the runtime that renders it, not the project default; deriving every filter from the owning Integration's extensions keeps it so.
+
+## Types entry
+
+An app's `tsconfig.json` includes one generated file, `<rootDir>/.eco/types.d.ts`. `writeTypesEntry` in `plugins/types-entry.ts` builds it from core's own ambient modules and what each Integration and Processor returns from `appTypes()`: `references`, written as `/// <reference types>`, and `declarations`, text the Processor built from the data it loaded. It adds the declarations of stylesheet extensions from the Processors' capabilities. Plugins return data and never see the path.
+
+- **When:** `setupAppRuntimePlugins` writes it after the Processors' `setup()`, so `dev`, `build` and `ecopages types` all do. `ProjectWatcher` writes it again after a batch a Processor handled. The Lit static-render worker and the scan of the server entry do not write it.
+- **Path:** it ignores `workDir`, because the `include` of a `tsconfig.json` is static.
+- **Script, not module:** the file has no top-level import or export, which would turn each `declare module` into an augmentation.
+- **Rewrites:** unchanged content is left alone.
+
+TypeScript 7 loads an `@types` package only when `types` names it, so nothing generated relies on automatic loading.

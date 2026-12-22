@@ -2,7 +2,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types.ts';
 import { appLogger } from '../../../../global/app-logger.ts';
-import { resolveGeneratedPath, writeGeneratedTypesPackage } from '../../../../plugins/processor.ts';
+import { resolveGeneratedPath } from '../../../../plugins/processor.ts';
 import { findStylesheetProcessor, getStylesheetKinds } from '../../../../plugins/stylesheet-kinds.ts';
 import { loadTsconfigResolutionOptions } from '../../../../plugins/tsconfig-import-resolver.ts';
 import { isPathInside } from '../../../../utils/path-containment.ts';
@@ -53,12 +53,8 @@ function declarationPath(appConfig: EcoPagesAppConfig, file: string): string | u
 
 /** Writes the manifest and the entry of the generated `@types` package, so TypeScript does not report it empty. */
 function writeTypesPackage(appConfig: EcoPagesAppConfig): void {
-	writeGeneratedTypesPackage({
-		root: appConfig.rootDir,
-		module: CSS_MODULE_TYPES_MODULE,
-		packageName: `@types/${CSS_MODULE_TYPES_MODULE}`,
-		writeFile: writeGeneratedFile,
-	});
+	const manifest = { name: `@types/${CSS_MODULE_TYPES_MODULE}`, version: '0.0.0', types: './index.d.ts' };
+	writeGeneratedFile(path.join(typesRoot(appConfig), 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 	writeGeneratedFile(path.join(typesRoot(appConfig), 'index.d.ts'), 'export {};\n');
 }
 

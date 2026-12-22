@@ -1,6 +1,6 @@
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { getStylesheetKinds } from '@ecopages/core/integration';
-import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import type { JsxRenderable } from '@ecopages/jsx';
 import {
 	appendMdxExtensions,
@@ -69,6 +69,11 @@ export class EcopagesJsxPlugin extends IntegrationPlugin<JsxRenderable> {
 		this.includeRadiant = serve.radiant ?? true;
 		this.mdxExtensions = serve.mdxExtensions ?? ['.mdx'];
 		this.mdxCompilerOptions = mdxCompilerOptions;
+	}
+
+	/** Types `.mdx` imports as Components when MDX is enabled. */
+	override appTypes(): AppTypes {
+		return this.mdxCompilerOptions ? { references: ['@ecopages/ecopages-jsx/declarations'] } : {};
 	}
 
 	/**

@@ -1,10 +1,9 @@
 /**
- * Entry that `ecopages types` runs: it loads `eco.config.ts` and sets the processors up, so they write the
- * types for their virtual modules (such as `ecopages:images` and `ecopages:content/*`), then declares the CSS
- * Modules of the app, then exits.
+ * Entry that `ecopages types` runs: it loads `eco.config.ts` and sets the processors up, which writes the
+ * app's types entry (see `plugins/types-entry.ts`), then declares the CSS Modules of the app, then exits.
  *
  * @remarks
- * Config finalization runs no processor code, so the types come from each processor's `setup()`, with
+ * Config finalization runs no processor code, so the types come from what each processor's `setup()` loads, with
  * everything else it does there, such as optimizing images. The app entry (`app.ts`) never runs. The explicit
  * exit ends any handles a processor opened while setting up.
  *

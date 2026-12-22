@@ -201,6 +201,7 @@ export class FileSystemResponseMatcher {
 					query: match.query,
 					locals: executionPlan.localsForRender,
 					request: executionPlan.requestForRender,
+					nonce: middlewareContext.nonce,
 				});
 				const rendered = {
 					strategy: result.cacheStrategy ?? this.pageRequestCacheCoordinator.getDefaultCacheStrategy(),

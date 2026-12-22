@@ -55,6 +55,7 @@ import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
 import { getComponentIdentity } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
 import { addVaryField } from '../../utils/vary-header.ts';
+import { getCacheControlHeader } from '../../page-cache/page-cache-service.ts';
 import { assertStreamingPageIsDynamic, isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
@@ -168,6 +169,7 @@ export interface ExplicitViewResponseOptions {
 	partial?: boolean;
 	status?: number;
 	headers?: HeadersInit;
+	nonce?: string;
 }
 
 /**
@@ -1138,6 +1140,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			contributions: htmlContributions,
 			pagePackage: renderOptions.pagePackage,
 			hasLateContent: getRouteDelivery()?.hasLateContent,
+			nonce: renderOptions.nonce,
 		});
 		const browserBuildId = requireAppRuntime(this.appConfig).processedAssets.browserBuildId;
 		if (browserBuildId === undefined) return this.finalizeDocument(body, renderOptions);
@@ -1324,6 +1327,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the whole
 	 * document. A failed boundary fails a build and a render whose result is cached; any other render logs it and
 	 * serves the fallback.
+	 *
+	 * @throws When a Page whose HTML is stored is given a nonce, or the nonce is not valid.
 	 */
 	private createRouteDelivery(
 		options: RouteRendererOptions,
@@ -1335,8 +1340,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const { request } = options;
 		const canTakeStream =
 			request !== undefined && request.method !== 'HEAD' && !request.headers.has(FINISHED_HTML_HEADER);
+		const pageName = toRootRelativePath(this.appConfig.rootDir, options.file);
+		const isStored = staticGenerationActive || (!isExplicitView && !isDynamicPage(renderOptions.Page));
+		if (options.nonce !== undefined && isStored) {
+			throw new Error(
+				`[ecopages] ${pageName} was given a CSP nonce, but its HTML is stored and would repeat the nonce. Set no nonce, or serve it per request: a Page with cache: 'dynamic', a view from a route handler.`,
+			);
+		}
 		return new RouteDelivery({
-			pageName: toRootRelativePath(this.appConfig.rootDir, options.file),
+			pageName,
+			nonce: options.nonce,
 			streams:
 				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
 				canTakeStream &&
@@ -1394,6 +1407,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
 				streams: false,
 				rejectsFailedBoundaries: false,
+				nonce: ctx.nonce,
 			});
 			session.delivery = delivery;
 			const plan = collectPageClientPlan([{ component: view }], this.name);
@@ -1415,7 +1429,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 							session.staticRenders,
 						);
 					}
-					return this.createHtmlResponse(rendered.html, ctx);
+					return this.createExplicitViewResponse(rendered.html, ctx);
 				},
 			).catch((error: unknown) => {
 				delivery.abandon(error);
@@ -1426,8 +1440,17 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		}
 
 		const result = await this.executeExplicitView(view, props, ctx);
-		const response = this.createHtmlResponse(result.body as BodyInit, ctx);
+		const response = this.createExplicitViewResponse(result.body as BodyInit, ctx);
 		if ((view as Partial<EcoPageComponent<unknown>>).stream) addVaryField(response.headers, FINISHED_HTML_HEADER);
+		return response;
+	}
+
+	/** A response with a nonce is made for one request, so no cache may store it unless the caller says otherwise. */
+	private createExplicitViewResponse(body: BodyInit, ctx: ExplicitViewRenderContext): Response {
+		const response = this.createHtmlResponse(body, ctx);
+		if (ctx.nonce !== undefined && !response.headers.has('Cache-Control')) {
+			response.headers.set('Cache-Control', getCacheControlHeader('dynamic'));
+		}
 		return response;
 	}
 
@@ -1467,6 +1490,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				query: ctx.query,
 				locals: ctx.locals,
 				request: ctx.request,
+				nonce: ctx.nonce,
 				props: (props ?? {}) as Record<string, unknown>,
 				skipPropsHook: true,
 			},

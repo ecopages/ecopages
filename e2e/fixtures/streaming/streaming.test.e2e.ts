@@ -90,6 +90,51 @@ test.describe('Streamed Pages', () => {
 		expect(errors).toEqual([]);
 	});
 
+	test('reveals late content under a policy that allows scripts by nonce', async ({ page, request }) => {
+		const errors = collectPageErrors(page);
+		await page.addInitScript(() => {
+			const violations: string[] = [];
+			Object.assign(window, { violations });
+			document.addEventListener('securitypolicyviolation', (event) => violations.push(event.violatedDirective));
+		});
+		const gate = createGate();
+		const response = await page.goto(`/nonce/?gate=${gate}`, { waitUntil: 'commit' });
+
+		expect(response!.headers()['content-security-policy']).toContain("'nonce-");
+		await expect(page.getByText('Loading')).toBeVisible();
+		await request.get(`/release?gate=${gate}&name=nonce`);
+
+		await expect(page.getByTestId('nonce-content')).toBeVisible();
+		await expect(page.getByText('Loading')).toHaveCount(0);
+		await page.waitForLoadState('load');
+		expect(await page.evaluate(() => (window as unknown as { violations: string[] }).violations)).toEqual([]);
+		expect(errors).toEqual([]);
+	});
+
+	for (const [kind, url] of [
+		['a Page', '/nonce/'],
+		['a view a route handler renders', '/summary-nonce'],
+	]) {
+		test(`gives the inline scripts of each response of ${kind} the nonce of its own header`, async ({
+			request,
+		}) => {
+			const read = async () => {
+				const response = await request.get(url);
+				const header = response.headers()['content-security-policy']!.match(/'nonce-([^']+)'/)![1];
+				const inline = [...(await response.text()).matchAll(/<script(?![^>]*\ssrc=)([^>]*)>/g)];
+				return { header, nonces: inline.map(([, attributes]) => attributes.match(/nonce="([^"]*)"/)?.[1]) };
+			};
+
+			const first = await read();
+			const second = await read();
+
+			expect(first.nonces.length).toBeGreaterThan(0);
+			expect(new Set(first.nonces)).toEqual(new Set([first.header]));
+			expect(new Set(second.nonces)).toEqual(new Set([second.header]));
+			expect(second.header).not.toBe(first.header);
+		});
+	}
+
 	test('sends one finished document to a request for finished HTML', async ({ request }) => {
 		const response = await request.get('/report/', { headers: { 'x-ecopages-finished-html': '1' } });
 		const html = await response.text();

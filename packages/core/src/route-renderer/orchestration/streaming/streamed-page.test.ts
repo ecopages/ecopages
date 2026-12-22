@@ -53,7 +53,7 @@ const foreignChild = eco.component({
 
 const request = (headers?: Record<string, string>) => new Request('http://localhost/report', { headers });
 
-type ExecuteOptions = { app?: ReturnType<typeof createStreamingApp>; request?: Request };
+type ExecuteOptions = { app?: ReturnType<typeof createStreamingApp>; request?: Request; nonce?: string };
 
 async function execute(Page: EcoComponent, options: ExecuteOptions = {}) {
 	const { app = createStreamingApp(), ...routeOptions } = options;
@@ -523,6 +523,120 @@ describe('finished HTML', () => {
 			body: expect.stringContaining('Loading'),
 		});
 	});
+});
+
+describe('a CSP nonce', () => {
+	const Page = () => page(({ boundary }) => `<main>${boundary(() => 'ready')}</main>`);
+	const inlineAsset = { kind: 'script', inline: true, content: 'boot()' } as const;
+
+	const scriptNonces = (html: string) =>
+		Array.from(html.matchAll(/<script([^>]*)>/g), ([, attributes]) => attributes.match(/ nonce="([^"]*)"/)?.[1]);
+
+	const render = async (nonce: string | undefined, headers?: Record<string, string>) => {
+		const contexts: (string | undefined)[] = [];
+		const app = createStreamingApp({
+			globalAssets: [inlineAsset],
+			documentContributions: (context) => {
+				contexts.push(context.renderOptions?.nonce);
+				return undefined;
+			},
+		});
+		const { body } = await app.renderer().execute({
+			file: FILE,
+			pageModule: { default: Page() } as unknown as EcoPageFile,
+			request: request(headers),
+			nonce,
+		});
+		return { html: await new Response(body as BodyInit).text(), contexts };
+	};
+
+	it.each([
+		['streamed', undefined],
+		['finished', { [FINISHED_HTML_HEADER]: '1' }],
+	])('goes on every inline script of a %s render and to the document contributions', async (kind, headers) => {
+		const { html, contexts } = await render('abc123', headers);
+
+		expect(scriptNonces(html)).toEqual(Array(kind === 'streamed' ? 2 : 1).fill('abc123'));
+		expect(contexts).toEqual(['abc123']);
+	});
+
+	it('reaches the finished renders of a Page', async () => {
+		const Finished = page(({ nonce }) => `<b>${nonce}</b>`, { stream: undefined, integration: 'finished-only' });
+		const { body } = await createStreamingApp()
+			.renderer('finished-only')
+			.execute({
+				file: FILE,
+				pageModule: { default: Finished } as unknown as EcoPageFile,
+				request: request(),
+				nonce: 'abc123',
+			});
+
+		expect(body).toContain('<b>abc123</b>');
+	});
+
+	it('is the one of each request', async () => {
+		expect((await render('first0')).html).toContain('<script nonce="first0">$reveal');
+		expect((await render('second')).html).toContain('<script nonce="second">$reveal');
+	});
+
+	it.each(['static', { revalidate: 60 }])('fails a Page with cache %j, naming its file', async (cache) => {
+		const Static = page(() => 'ready', { stream: undefined, cache });
+
+		await expect(execute(Static, { nonce: 'abc123' })).rejects.toThrow(
+			/pages\/report\.tsx was given a CSP nonce.*is stored and would repeat/,
+		);
+	});
+
+	it.each(['', 'a b', 'a"><script>', "a' 'unsafe-inline", 'abc===', 'a=b'])(
+		'rejects %j in a Page render and in a partial view',
+		async (nonce) => {
+			await expect(execute(Page(), { nonce })).rejects.toThrow('invalid CSP nonce');
+			await expect(
+				createStreamingApp()
+					.renderer()
+					.renderExplicitView(Page() as EcoComponent<object>, {}, { partial: true, nonce }),
+			).rejects.toThrow('invalid CSP nonce');
+		},
+	);
+
+	it.each(['abc123', 'a+/b==', 'a-_b='])('accepts %j', async (nonce) => {
+		await expect(execute(Page(), { nonce })).resolves.toMatchObject({ streamed: true });
+	});
+
+	it('fails while static generation runs, for a view too', async () => {
+		const app = createStreamingApp();
+		requireAppRuntime(app.appConfig).staticGenerationActive = true;
+		const view = Page() as EcoComponent<object>;
+
+		await expect(app.renderer().renderExplicitView(view, {}, { nonce: 'abc123' })).rejects.toThrow('would repeat');
+	});
+
+	it.each([
+		['full', false, ['abc123']],
+		['partial', true, []],
+	])(
+		'reaches a %s view, whatever its cache, and keeps its response out of caches',
+		async (_kind, partial, scripts) => {
+			const view = page(({ nonce }) => `<b>${nonce}</b>`, { cache: 'static', stream: undefined });
+			const renderer = createStreamingApp({ globalAssets: [inlineAsset] }).renderer();
+			const render = (options: { nonce?: string; headers?: HeadersInit }) =>
+				renderer.renderExplicitView(
+					view as EcoComponent<object>,
+					{},
+					{ request: request(), partial, ...options },
+				);
+
+			const response = await render({ nonce: 'abc123' });
+			const html = await response.text();
+
+			expect(html).toContain('<b>abc123</b>');
+			expect(scriptNonces(html)).toEqual(scripts);
+			expect(response.headers.get('Cache-Control')).toBe('no-store, must-revalidate');
+			const chosen = await render({ nonce: 'abc123', headers: { 'Cache-Control': 'private' } });
+			expect(chosen.headers.get('Cache-Control')).toBe('private');
+			expect((await render({})).headers.has('Cache-Control')).toBe(false);
+		},
+	);
 });
 
 describe('a streamed Page over the Node server', () => {

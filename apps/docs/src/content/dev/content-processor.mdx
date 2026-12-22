@@ -34,7 +34,7 @@ A rejected scan is not cached, so fixing the file and saving recovers without a 
 
 ## Generated modules
 
-Per collection, `regenerateCollectionModule` writes three files under the Processor's cache directory (`<workDir>/cache/ecopages-content-processor/`) and mirrors them into `.d.ts` files under `node_modules/@types/ecopages-content-processor`:
+Per collection, `regenerateCollectionModule` writes three files under the Processor's cache directory (`<workDir>/cache/ecopages-content-processor/`). `appTypes()` declares the same modules for the app's [types entry](/dev/plugin-pipeline#types-entry), and names each `entryType` through an import type, because TypeScript ignores a relative `import` inside `declare module`:
 
 | Specifier | Generated file | Contents |
 | --- | --- | --- |

@@ -11,6 +11,9 @@ export interface PriorityImageSource {
 	type?: string;
 }
 
+/** The cross-origin mode of a request; `null` when the element asks for none. */
+type CrossOriginMode = 'anonymous' | 'use-credentials' | null;
+
 /**
  * An image to warm, with every URL resolved against the document it came from.
  *
@@ -23,7 +26,7 @@ export interface PriorityImage {
 	srcset?: string;
 	sizes?: string;
 	sources: PriorityImageSource[];
-	crossOrigin: string | null;
+	crossOrigin: CrossOriginMode;
 	/**
 	 * Identity of the request the image makes, used to warm it once.
 	 *
@@ -98,6 +101,16 @@ function readAttribute(element: Element, name: string): string | undefined {
 	return element.getAttribute(name) ?? undefined;
 }
 
+/**
+ * Reads the `crossorigin` attribute as the browser does: every value but `use-credentials`, the empty one included,
+ * means `anonymous`.
+ */
+function readCrossOrigin(element: Element): CrossOriginMode {
+	const value = element.getAttribute('crossorigin');
+	if (value === null) return null;
+	return value.toLowerCase() === 'use-credentials' ? 'use-credentials' : 'anonymous';
+}
+
 function describeImage(image: Omit<PriorityImage, 'key'>): PriorityImage | null {
 	const hasCandidates = Boolean(image.src || image.srcset || image.sources.some((source) => source.srcset));
 	if (!hasCandidates) return null;
@@ -142,7 +155,7 @@ function describePreload(link: HTMLLinkElement): PriorityImage | null {
 	const sizes = readAttribute(link, 'imagesizes');
 	const media = readAttribute(link, 'media');
 	const type = readAttribute(link, 'type');
-	const crossOrigin = link.getAttribute('crossorigin');
+	const crossOrigin = readCrossOrigin(link);
 
 	if (media || type) {
 		const candidates = srcset || src;
@@ -187,7 +200,7 @@ export function discoverPriorityImages(doc: Document, limit: number): PriorityIm
 				srcset: srcset || undefined,
 				sizes: readAttribute(image, 'sizes'),
 				sources: readPictureSources(image),
-				crossOrigin: image.getAttribute('crossorigin'),
+				crossOrigin: readCrossOrigin(image),
 			}),
 		);
 	}
@@ -207,7 +220,7 @@ export function discoverPriorityImages(doc: Document, limit: number): PriorityIm
 export function warmPriorityImage(image: PriorityImage): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const element = new Image();
-		if (image.crossOrigin !== null) element.crossOrigin = image.crossOrigin;
+		element.crossOrigin = image.crossOrigin;
 		element.fetchPriority = 'low';
 		element.decoding = 'async';
 		element.onload = () => resolve();

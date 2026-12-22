@@ -16,10 +16,10 @@ importers:
         version: 3.0.2
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       '@ecopages/scripts-injector':
         specifier: ^0.1.5
-        version: 0.1.5(typescript@5.9.3)
+        version: 0.1.5(typescript@7.1.2)
       '@manypkg/get-packages':
         specifier: ^3.1.0
         version: 3.1.0
@@ -57,8 +57,8 @@ importers:
         specifier: ^3.8.3
         version: 3.9.6
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^4.1.6
         version: 4.1.11(@types/node@24.13.3)(@vitest/browser-playwright@4.1.11)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
@@ -694,9 +694,6 @@ importers:
       jscodeshift:
         specifier: ^17.3.0
         version: 17.4.0(supports-color@7.2.0)
-      typescript:
-        specifier: ^5.0.0
-        version: 5.9.3
     devDependencies:
       '@types/jscodeshift':
         specifier: ^17.3.0
@@ -712,10 +709,10 @@ importers:
         version: link:../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       '@ecopages/scripts-injector':
         specifier: ^0.1.5
-        version: 0.1.5(typescript@5.9.3)
+        version: 0.1.5(typescript@7.1.2)
       '@jridgewell/remapping':
         specifier: ^2.3.5
         version: 2.3.5
@@ -764,7 +761,7 @@ importers:
         version: 3.4.19(tsx@4.23.13)(yaml@2.9.0)
       valibot:
         specifier: ^1.4.0
-        version: 1.4.2(typescript@5.9.3)
+        version: 1.4.2(typescript@7.1.2)
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -888,8 +885,8 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0(supports-color@7.2.0)
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^4.1.6
         version: 4.1.11(@types/node@24.13.3)(@vitest/browser-playwright@4.1.11)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
@@ -910,7 +907,7 @@ importers:
         version: link:../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       giget:
         specifier: ^2.0.0
         version: 2.0.0
@@ -918,8 +915,8 @@ importers:
         specifier: ^4.22.3
         version: 4.23.13
       typescript:
-        specifier: ^5
-        version: 5.9.3
+        specifier: ^7.1.0
+        version: 7.1.2
 
   packages/file-system:
     devDependencies:
@@ -1015,7 +1012,7 @@ importers:
         version: link:../../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       '@mdx-js/mdx':
         specifier: ^3.1.0
         version: 3.1.1(supports-color@7.2.0)
@@ -1058,7 +1055,7 @@ importers:
         version: link:../../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../mdx
@@ -1104,7 +1101,7 @@ importers:
         version: link:../../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       remark-frontmatter:
         specifier: ^5.0.0
         version: 5.0.0(supports-color@7.2.0)
@@ -1132,7 +1129,7 @@ importers:
         version: link:../../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       react:
         specifier: ^19.2.6
         version: 19.2.8
@@ -1160,7 +1157,7 @@ importers:
         version: link:../../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       browserslist:
         specifier: ^4.28.2
         version: 4.28.8
@@ -1194,7 +1191,7 @@ importers:
         version: link:../../file-system
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       autoprefixer:
         specifier: ^10.5.0
         version: 10.5.4(postcss@8.5.33)
@@ -1454,7 +1451,7 @@ importers:
         version: link:../../packages/integrations/react
       '@ecopages/scripts-injector':
         specifier: ^0.1.5
-        version: 0.1.5(typescript@5.9.3)
+        version: 0.1.5(typescript@7.1.2)
       '@faker-js/faker':
         specifier: 9.7.0
         version: 9.7.0
@@ -1551,7 +1548,7 @@ importers:
         version: link:../../packages/react-router
       '@ecopages/scripts-injector':
         specifier: ^0.1.5
-        version: 0.1.5(typescript@5.9.3)
+        version: 0.1.5(typescript@7.1.2)
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../packages/__internals/testing
@@ -1774,8 +1771,8 @@ importers:
         specifier: ^4.3.0
         version: 4.3.3
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
 
   playground/react-router:
     devDependencies:
@@ -1920,6 +1917,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.1.18
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -1929,6 +1929,9 @@ importers:
       tailwindcss:
         specifier: ^4.1.18
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -1969,6 +1972,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.1.18
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -1984,6 +1990,9 @@ importers:
       tailwindcss:
         specifier: ^4.1.18
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -2035,6 +2044,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -2044,6 +2056,9 @@ importers:
       tsx:
         specifier: ^4.22.3
         version: 4.23.13
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
       vfile:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2109,8 +2124,8 @@ importers:
         specifier: ^4.0.0
         version: 4.3.3
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^4.1.10
         version: 4.1.11(@types/node@24.13.3)(@vitest/browser-playwright@4.1.11)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
@@ -2164,8 +2179,8 @@ importers:
         specifier: ^4.0.0
         version: 4.3.3
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: ^4.1.10
         version: 4.1.11(@types/node@24.13.3)(@vitest/browser-playwright@4.1.11)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
@@ -2198,10 +2213,10 @@ importers:
         version: 0.9.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/radiant@0.16.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0)
       better-auth:
         specifier: 1.7.19
-        version: 1.7.19(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.1.0)
+        version: 1.7.19(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.1.0)
       drizzle-orm:
         specifier: 1.0.0-rc.5
-        version: 1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
+        version: 1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7)
       effect:
         specifier: ^4.1.2
         version: 4.1.4
@@ -2228,8 +2243,8 @@ importers:
         specifier: 1.62.1
         version: 1.62.1
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
       vitest:
         specifier: 5.1.0
         version: 5.1.0(@types/node@24.13.3)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
@@ -2251,12 +2266,18 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/jsx:
     devDependencies:
@@ -2290,12 +2311,18 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/jsx-css-modules:
     devDependencies:
@@ -2323,9 +2350,15 @@ importers:
       '@ecopages/radiant':
         specifier: ^0.16.0
         version: 0.16.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0)
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/jsx-postcss:
     devDependencies:
@@ -2356,12 +2389,18 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/lit-jsx:
     devDependencies:
@@ -2388,7 +2427,7 @@ importers:
         version: link:../../packages/integrations/mdx
       '@ecopages/scripts-injector':
         specifier: ^0.1.5
-        version: 0.1.5(typescript@5.9.3)
+        version: 0.1.5(typescript@7.1.2)
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
@@ -2398,6 +2437,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -2407,6 +2449,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/llm-wiki/app:
     devDependencies:
@@ -2436,7 +2481,7 @@ importers:
         version: link:../../../packages/processors/lightningcss-processor
       '@ecopages/logger':
         specifier: ^0.2.3
-        version: 0.2.3(typescript@5.9.3)
+        version: 0.2.3(typescript@7.1.2)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
@@ -2477,8 +2522,8 @@ importers:
         specifier: ^4.22.3
         version: 4.23.13
       typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
       unist-util-visit:
         specifier: ^5.1.0
         version: 5.1.0
@@ -2533,12 +2578,18 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react:
     dependencies:
@@ -2576,6 +2627,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -2588,6 +2642,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react-better-auth:
     dependencies:
@@ -2634,6 +2691,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.1.18
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.18
@@ -2656,8 +2716,8 @@ importers:
         specifier: ^4.1.18
         version: 4.3.3
       typescript:
-        specifier: ^5.7.2
-        version: 5.9.3
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react-postcss:
     dependencies:
@@ -2692,6 +2752,9 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -2704,6 +2767,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react-shadcn:
     dependencies:
@@ -2727,7 +2793,7 @@ importers:
         version: 19.2.8(react@19.2.8)
       shadcn:
         specifier: ^4.21.0
-        version: 4.21.0(supports-color@7.2.0)(typescript@5.9.3)
+        version: 4.21.0(supports-color@7.2.0)(typescript@7.1.2)
       tw-animate-css:
         specifier: ^1.4.0
         version: 1.4.0
@@ -2753,6 +2819,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -2765,6 +2834,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
 packages:
 
@@ -5147,6 +5219,132 @@ packages:
 
   '@types/ws@8.18.1':
     resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
+
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [ppc64]
+    os: [aix]
+
+  '@typescript/typescript-android-arm64@7.1.2':
+    resolution: {integrity: sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [android]
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    resolution: {integrity: sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@typescript/typescript-darwin-x64@7.1.2':
+    resolution: {integrity: sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    resolution: {integrity: sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [freebsd]
+
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    resolution: {integrity: sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@typescript/typescript-linux-arm64@7.1.2':
+    resolution: {integrity: sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@typescript/typescript-linux-arm@7.1.2':
+    resolution: {integrity: sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm]
+    os: [linux]
+
+  '@typescript/typescript-linux-loong64@7.1.2':
+    resolution: {integrity: sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [loong64]
+    os: [linux]
+
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    resolution: {integrity: sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [mips64el]
+    os: [linux]
+
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    resolution: {integrity: sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==}
+    engines: {node: '>=16.20.0'}
+    cpu: [ppc64]
+    os: [linux]
+
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    resolution: {integrity: sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [riscv64]
+    os: [linux]
+
+  '@typescript/typescript-linux-s390x@7.1.2':
+    resolution: {integrity: sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [s390x]
+    os: [linux]
+
+  '@typescript/typescript-linux-x64@7.1.2':
+    resolution: {integrity: sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [netbsd]
+
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    resolution: {integrity: sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [netbsd]
+
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [openbsd]
+
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    resolution: {integrity: sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [openbsd]
+
+  '@typescript/typescript-sunos-x64@7.1.2':
+    resolution: {integrity: sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [sunos]
+
+  '@typescript/typescript-win32-arm64@7.1.2':
+    resolution: {integrity: sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@typescript/typescript-win32-x64@7.1.2':
+    resolution: {integrity: sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [win32]
 
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
@@ -8328,9 +8526,9 @@ packages:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
 
-  typescript@5.9.3:
-    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
-    engines: {node: '>=14.17'}
+  typescript@7.1.2:
+    resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
+    engines: {node: '>=16.20.0'}
     hasBin: true
 
   uc.micro@2.1.0:
@@ -8950,12 +9148,12 @@ snapshots:
     optionalDependencies:
       drizzle-orm: 0.45.2(@libsql/client@0.17.4)(bun-types@1.4.2)(kysely@0.29.5)
 
-  '@better-auth/drizzle-adapter@1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7))':
+  '@better-auth/drizzle-adapter@1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7))':
     dependencies:
       '@better-auth/core': 1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3)
       '@better-auth/utils': 0.5.1
     optionalDependencies:
-      drizzle-orm: 1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7)
 
   '@better-auth/drizzle-adapter@1.7.2(@better-auth/core@1.7.2(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.1)(better-call@1.4.0(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.4.2)(drizzle-orm@0.45.2(@libsql/client@0.17.4)(bun-types@1.4.2)(kysely@0.29.5))':
     dependencies:
@@ -9233,9 +9431,9 @@ snapshots:
     dependencies:
       '@ecopages/signals': 0.16.0
 
-  '@ecopages/logger@0.2.3(typescript@5.9.3)':
+  '@ecopages/logger@0.2.3(typescript@7.1.2)':
     dependencies:
-      typescript: 5.9.3
+      typescript: 7.1.2
 
   '@ecopages/radiant-themes@0.9.0(@ecopages/radiant-ui@0.9.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/radiant@0.16.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0))':
     dependencies:
@@ -9252,9 +9450,9 @@ snapshots:
       '@ecopages/jsx': 0.16.0(@ecopages/signals@0.16.0)
       '@ecopages/signals': 0.16.0
 
-  '@ecopages/scripts-injector@0.1.5(typescript@5.9.3)':
+  '@ecopages/scripts-injector@0.1.5(typescript@7.1.2)':
     dependencies:
-      typescript: 5.9.3
+      typescript: 7.1.2
 
   '@ecopages/signals@0.16.0': {}
 
@@ -10599,6 +10797,69 @@ snapshots:
     dependencies:
       '@types/node': 24.13.3
 
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-android-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-darwin-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-loong64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-s390x@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-sunos-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-x64@7.1.2':
+    optional: true
+
   '@ungap/structured-clone@1.4.0': {}
 
   '@vitest/browser-playwright@4.1.11(playwright@1.62.1)(vite@8.2.2(@types/node@22.19.9)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))(vitest@4.1.11)':
@@ -10938,10 +11199,10 @@ snapshots:
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  better-auth@1.7.19(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.1.0):
+  better-auth@1.7.19(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(vitest@5.1.0):
     dependencies:
       '@better-auth/core': 1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3)
-      '@better-auth/drizzle-adapter': 1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7))
+      '@better-auth/drizzle-adapter': 1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7))
       '@better-auth/kysely-adapter': 1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)(kysely@0.29.5)
       '@better-auth/memory-adapter': 1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)
       '@better-auth/mongo-adapter': 1.7.19(@better-auth/core@1.7.19(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.3))(@better-auth/utils@0.5.1)
@@ -10959,7 +11220,7 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       drizzle-kit: 1.0.0-rc.5-ab785fc
-      drizzle-orm: 1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7)
+      drizzle-orm: 1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
       vitest: 5.1.0(@types/node@24.13.3)(@vitest/browser-playwright@5.1.0)(@vitest/ui@5.1.0)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
@@ -11276,14 +11537,14 @@ snapshots:
       object-assign: 4.1.1
       vary: 1.1.2
 
-  cosmiconfig@9.0.2(typescript@5.9.3):
+  cosmiconfig@9.0.2(typescript@7.1.2):
     dependencies:
       env-paths: 2.2.1
       import-fresh: 3.3.1
       js-yaml: 4.3.2
       parse-json: 5.2.0
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 7.1.2
 
   cross-argv@2.0.0: {}
 
@@ -11392,13 +11653,13 @@ snapshots:
       bun-types: 1.4.2
       kysely: 0.29.5
 
-  drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@5.9.3))(zod@4.6.7):
+  drizzle-orm@1.0.0-rc.5(@libsql/client@0.17.4)(arktype@2.2.3)(bun-types@1.4.2)(effect@4.1.4)(valibot@1.4.2(typescript@7.1.2))(zod@4.6.7):
     optionalDependencies:
       '@libsql/client': 0.17.4
       arktype: 2.2.3
       bun-types: 1.4.2
       effect: 4.1.4
-      valibot: 1.4.2(typescript@5.9.3)
+      valibot: 1.4.2(typescript@7.1.2)
       zod: 4.6.7
 
   dunder-proto@1.0.1:
@@ -13745,7 +14006,7 @@ snapshots:
 
   setprototypeof@1.2.0: {}
 
-  shadcn@4.21.0(supports-color@7.2.0)(typescript@5.9.3):
+  shadcn@4.21.0(supports-color@7.2.0)(typescript@7.1.2):
     dependencies:
       '@babel/core': 7.29.7(supports-color@7.2.0)
       '@babel/parser': 7.29.8
@@ -13757,7 +14018,7 @@ snapshots:
       browserslist: 4.28.8
       cn: 0.2.6
       commander: 14.0.3
-      cosmiconfig: 9.0.2(typescript@5.9.3)
+      cosmiconfig: 9.0.2(typescript@7.1.2)
       dedent: 1.7.2
       deepmerge: 4.3.1
       diff: 8.0.4
@@ -14116,7 +14377,29 @@ snapshots:
       media-typer: 1.1.1
       mime-types: 3.0.2
 
-  typescript@5.9.3: {}
+  typescript@7.1.2:
+    optionalDependencies:
+      '@typescript/typescript-aix-ppc64': 7.1.2
+      '@typescript/typescript-android-arm64': 7.1.2
+      '@typescript/typescript-darwin-arm64': 7.1.2
+      '@typescript/typescript-darwin-x64': 7.1.2
+      '@typescript/typescript-freebsd-arm64': 7.1.2
+      '@typescript/typescript-freebsd-x64': 7.1.2
+      '@typescript/typescript-linux-arm': 7.1.2
+      '@typescript/typescript-linux-arm64': 7.1.2
+      '@typescript/typescript-linux-loong64': 7.1.2
+      '@typescript/typescript-linux-mips64el': 7.1.2
+      '@typescript/typescript-linux-ppc64': 7.1.2
+      '@typescript/typescript-linux-riscv64': 7.1.2
+      '@typescript/typescript-linux-s390x': 7.1.2
+      '@typescript/typescript-linux-x64': 7.1.2
+      '@typescript/typescript-netbsd-arm64': 7.1.2
+      '@typescript/typescript-netbsd-x64': 7.1.2
+      '@typescript/typescript-openbsd-arm64': 7.1.2
+      '@typescript/typescript-openbsd-x64': 7.1.2
+      '@typescript/typescript-sunos-x64': 7.1.2
+      '@typescript/typescript-win32-arm64': 7.1.2
+      '@typescript/typescript-win32-x64': 7.1.2
 
   uc.micro@2.1.0: {}
 
@@ -14187,9 +14470,9 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  valibot@1.4.2(typescript@5.9.3):
+  valibot@1.4.2(typescript@7.1.2):
     optionalDependencies:
-      typescript: 5.9.3
+      typescript: 7.1.2
 
   validate-npm-package-name@7.0.2: {}
 

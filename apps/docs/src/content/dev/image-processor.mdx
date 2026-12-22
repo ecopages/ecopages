@@ -63,10 +63,10 @@ flowchart TD
   A["setup() or first ecopages:images load"] --> B["initializeProcessor: merge options, create the sharp-backed ImageProcessor"]
   B --> C{"syncProcessedImagesFromDisk"}
   C -->|"every source has an export and its files exist"| D["restore image map, regenerate types"]
-  C -->|"missing export or file"| E["processDirectory, then generateTypes"]
+  C -->|"missing export or file"| E["processDirectory, then writeRuntimeModule"]
 ```
 
-`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `generateTypes` writes, and requires one export per current source image. The plugin does not override `restoreBuildOutputs`.
+`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `writeRuntimeModule` writes, and requires one export per current source image. The plugin does not override `restoreBuildOutputs`.
 
 ## Watch
 
@@ -74,7 +74,4 @@ The watch paths are set to `sourceDir` once the config resolves, and watch exten
 
 ## Generated types
 
-`generateTypes()` runs after every prepare and change. It writes:
-
-- The runtime module above, only when its content changed.
-- Under `<rootDir>/node_modules/@types/ecopages-image-processor/`: `virtual-module.d.ts` (a `declare module "ecopages:images"` with one `ImageSpecifications` export per image), `index.d.ts`, and a `package.json`, so TypeScript loads it with no `tsconfig` entry. The app still imports `@ecopages/image-processor/types` once from `modules.d.ts`.
+`writeRuntimeModule()` runs after every prepare and change, and writes the runtime module above only when its content changed. `appTypes()` returns a `declare module 'ecopages:images'` with one `ImageSpecifications` export per image, and core writes it into the app's [types entry](/dev/plugin-pipeline#types-entry).

@@ -27,7 +27,7 @@ This ordering is core-owned because processors often provide generic asset capab
 
 ## Phase 2: Processor Setup and Integration Activation
 
-Runtime setup happens after the build manifest has already been sealed. Development, build, and regular preview prepare Processors by calling `setup()`. The `ecopages types` command also calls `setup()` to let Processors write virtual-module declarations.
+Runtime setup happens after the build manifest has already been sealed. Development, build, and regular preview prepare Processors by calling `setup()`. The `ecopages types` command also calls `setup()`, then writes the app's types entry, `.eco/types.d.ts`, from what each Integration and Processor returns from `appTypes()`.
 
 Production `ecopages start` follows the emitted build instead:
 

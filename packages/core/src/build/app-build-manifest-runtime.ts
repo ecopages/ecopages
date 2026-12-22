@@ -8,6 +8,7 @@ import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { appLogger } from '../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { AppRuntime } from '../config/assembly/app-runtime.ts';
+import { writeTypesEntry } from '../plugins/types-entry.ts';
 import { startupTrace } from '../diagnostics/startup-trace.ts';
 import { isLitStaticRenderWorkerThread } from './browser/lit-static-render-worker-context.ts';
 import { installConfiguredServerDom } from '../plugins/server-dom.ts';
@@ -42,7 +43,7 @@ export function sealAppBuildManifest(appConfig: EcoPagesAppConfig): AppBuildMani
 }
 
 /**
- * Gives each Processor its app config and calls `setup()`.
+ * Gives each Processor its app config and calls `setup()`, then writes the app's types entry.
  *
  * @remarks
  * In the Lit static-render worker, a build worker, each Processor restores what the main thread's `setup()` wrote
@@ -75,6 +76,7 @@ export async function setupAppRuntimePlugins(options: { appConfig: EcoPagesAppCo
 			}
 		}
 
+		if (!restoresBuildOutputs) writeTypesEntry(options.appConfig);
 		if (runtime.build) seedProcessorWatchPaths(options.appConfig, runtime.build.buildInputIndex);
 		runtime.runtimeAssetsPrepared = true;
 	} finally {

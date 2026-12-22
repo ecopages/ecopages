@@ -56,7 +56,7 @@ export function createDocumentStream(
 }
 
 /** A `</body>`, or text that may hold one without closing the document: a comment, a script or another raw text element. */
-const BODY_END_OR_RAW_TEXT = /<!--[\s\S]*?-->|<(script|style|textarea|title)\b[\s\S]*?<\/\1\s*>|<\/body\s*>/gi;
+const BODY_END_OR_RAW_TEXT = /<!--[\s\S]*?-->|<(script|style|textarea|title)(?=[\s/>])[\s\S]*?<\/\1\s*>|<\/body\s*>/gi;
 
 /** Late content has to land inside `<body>`, so the tags that close the document, and any comment after them, wait. */
 function splitClosingTags(shell: string): { opening: string; closing: string } {

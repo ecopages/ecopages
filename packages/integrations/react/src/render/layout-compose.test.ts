@@ -4,7 +4,6 @@ import { eco, type LayoutProps } from '@ecopages/core';
 import {
 	composeLayoutPageTree,
 	composeLayoutPageTreeFromShell,
-	normalizePageLayoutComponents,
 	resolveLayoutEntryProps,
 	type ComposablePage,
 } from './layout-compose.ts';
@@ -67,17 +66,6 @@ describe('layout-compose', () => {
 
 		const tree = composeLayoutPageTree(pageComponent(Page), { params: { slug: 'docs' } });
 		expect(tree.props).toEqual({ section: 'docs', children: expect.any(Object) });
-	});
-
-	it('should normalize layout arrays from page config', () => {
-		const Outer = () => null;
-		const Inner = () => null;
-		const Page = eco.page<{}, ReactNode>({
-			layout: [Outer, Inner],
-			render: () => null,
-		});
-
-		expect(normalizePageLayoutComponents(Page.config?.layouts)).toEqual([Outer, Inner]);
 	});
 
 	it('should compose explicit shell layouts outer to inner', () => {

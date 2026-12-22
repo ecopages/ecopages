@@ -14,11 +14,6 @@ export { parseCollectionSpecifier } from './constants.ts';
 /** Resolves once the generated collection modules exist. */
 export type EnsureCollectionsGenerated = () => Promise<void>;
 
-export function parseCollectionName(specifier: string): string | null {
-	const parsed = parseCollectionSpecifier(specifier);
-	return parsed?.collectionName ?? null;
-}
-
 /**
  * Resolves a collection specifier to its generated module path.
  *

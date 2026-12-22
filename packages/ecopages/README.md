@@ -75,7 +75,6 @@ Boolean environment settings accept `true` or `1` to enable, and `false` or `0` 
 | `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS=<milliseconds>` | Set the quiet period used to batch development file changes.                |
 | `ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM`   | Limit concurrent development prewarm renders to this positive integer.      |
 | `ECOPAGES_REQUEST_PIPELINE_METRICS=1`              | Add request-pipeline measurements to development responses.                 |
-| `ECOPAGES_ROLLDOWN_BUILD_METRICS=1`                | Log Rolldown build invocation counts.                                       |
 | `ECOPAGES_PROFILE_BUILD=1`                         | Include build profiling data in debug output.                               |
 | `ECOPAGES_STARTUP_TRACE_JSON=<path>`               | Write the startup trace report to this JSON file.                           |
 | `ECOPAGES_DEBUG=1`                                 | Log when SSR skips a browser-only custom-element script preload.            |

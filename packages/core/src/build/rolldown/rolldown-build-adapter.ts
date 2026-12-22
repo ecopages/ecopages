@@ -20,7 +20,6 @@ import {
 	toBuildLog,
 	toBuildLogs,
 } from './rolldown-adapter-helpers.ts';
-import { recordRolldownBuildInvocation } from './rolldown-build-invocation-metrics.ts';
 import { createEntryModuleClosuresPlugin } from './entry-module-closures.ts';
 import type { BuildDependencyGraph } from '../build-adapter.ts';
 import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
@@ -57,7 +56,6 @@ export class RolldownBuildAdapter implements BuildAdapter {
 		if (options.environment !== 'server' && options.environment !== 'browser') {
 			throw new Error('Build requests require environment: "server" or "browser".');
 		}
-		recordRolldownBuildInvocation();
 		const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
 		const outdir = path.resolve(options.outdir ?? 'dist/client/assets');
 		const records = createBuildModuleRecords();

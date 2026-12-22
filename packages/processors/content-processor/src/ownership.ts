@@ -1,29 +1,6 @@
 import { getComponentRenderContext, type ForeignChildInterceptionResult } from '@ecopages/core/integration';
 import type { EcoComponent } from '@ecopages/core';
 
-/**
- * Throws when an MDX content entry is invoked under a different integration
- * than the one that compiled it.
- *
- * @remarks
- * Call this before invoking the entry component. Checking after render misses
- * async components and lets an incompatible renderer throw first. No-ops when
- * no render context is active so loaders and tests can call the component
- * outside a render lane.
- */
-export function assertContentEntryOwnerLane(sourceFile: string, integration: string | undefined): void {
-	if (!integration) {
-		return;
-	}
-
-	const context = getComponentRenderContext();
-	if (!context || context.currentIntegration === integration) {
-		return;
-	}
-
-	throw ownershipError(sourceFile, integration, context.currentIntegration);
-}
-
 function ownershipError(sourceFile: string, integration: string, currentIntegration: string): Error {
 	return new Error(
 		`[ecopages] MDX content entry "${sourceFile}" is owned by the "${integration}" integration and cannot be rendered inside a ${currentIntegration} render tree. Embed it through its owning renderer (for example eco.embed() / EcoEmbed) or render it from a route owned by "${integration}".`,

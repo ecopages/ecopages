@@ -137,7 +137,10 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'cross-integration-moved-start-e2e',
-		testMatch: 'playground/kitchen-sink/e2e/moved-build.start.test.e2e.ts',
+		testMatch: [
+			'playground/kitchen-sink/e2e/moved-build.start.test.e2e.ts',
+			'playground/kitchen-sink/e2e/streaming.start.test.e2e.ts',
+		],
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'playground/kitchen-sink', serve: 'moved-start' } },
 	},

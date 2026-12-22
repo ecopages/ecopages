@@ -45,6 +45,7 @@ export const primaryLinks: PrimaryLink[] = [
 	...integrationMatrixEntryRoutes.map((route) => ({ href: toPagePath(route.href), label: route.label })),
 	{ href: '/images/', label: 'Images' },
 	{ href: '/transitions/', label: 'Transitions' },
+	{ href: '/streaming/', label: 'Streaming' },
 	{ href: '/patterns/middleware/', label: 'Middleware' },
 	{ href: '/catalog/semantic-html/', label: 'Catalog route' },
 	{ href: '/explicit/team', label: 'Explicit route' },

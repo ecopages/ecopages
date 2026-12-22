@@ -50,6 +50,11 @@ const featureMatrix = [
 		href: '/docs/',
 	},
 	{
+		title: 'Streaming',
+		description: 'Dynamic Pages send their fallbacks first, then each slow part as it becomes ready.',
+		href: '/streaming/',
+	},
+	{
 		title: 'Server-only filesystem props',
 		description:
 			'A React route reads the pages tree through a .server helper and ships only the serialized result to the browser.',

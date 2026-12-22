@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import { toSourceKey } from '../../utils/source-key.ts';
-import { isViewReference, VIEW_REFERENCE, type ViewReference } from '../../types/view-reference.ts';
+import { VIEW_REFERENCE, type ViewReference } from '../../types/view-reference.ts';
 
 export { isViewReference, VIEW_REFERENCE, type ViewReference } from '../../types/view-reference.ts';
 
@@ -141,10 +141,4 @@ export function viewReferenceModuleSource(filePath: string, integrationName?: st
 	return `import { createViewReference } from '@ecopages/core/view-reference';
 export default createViewReference(${pathLiteral}, ${integrationLiteral});
 `;
-}
-
-export function assertIsViewReference(value: unknown): asserts value is ViewReference {
-	if (!isViewReference(value)) {
-		throw new Error('Expected an imported view reference.');
-	}
 }

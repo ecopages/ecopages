@@ -4,7 +4,6 @@ import type { EcoComponent } from '../../types/contracts.ts';
 import {
 	attachEcoFileMetadataToConfig,
 	collectComponentConfigFilePaths,
-	collectDependencyWatchPaths,
 	collectFileScopedDependencyComponents,
 	collectPageDependencyComponents,
 	createFileScopedDependencyComponent,
@@ -138,30 +137,5 @@ describe('collectComponentConfigFilePaths', () => {
 			includeLayouts: true,
 		});
 		expect(withLayouts.has(path.resolve('/app/layouts/docs.tsx'))).toBe(true);
-	});
-});
-
-describe('collectDependencyWatchPaths', () => {
-	test('includes owner file and nested dependency component files', () => {
-		const watchPaths = collectDependencyWatchPaths(
-			path.resolve('/app/content/demo.mdx'),
-			[
-				{
-					config: {
-						identity: {
-							id: 'demo-component',
-							file: path.resolve('/app/components/demo.tsx'),
-							integration: 'ecopages-jsx',
-						},
-					},
-				},
-			],
-			new SourceKeys(path.resolve('/app')),
-		);
-
-		expect(watchPaths).toEqual(
-			expect.arrayContaining([path.resolve('/app/content/demo.mdx'), path.resolve('/app/components/demo.tsx')]),
-		);
-		expect(watchPaths).toHaveLength(2);
 	});
 });

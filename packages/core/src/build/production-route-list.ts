@@ -5,7 +5,6 @@ import type { RouteKind, RouteRole, TemplateRoute } from '../router/server/route
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { toRootRelativePath } from '../utils/root-relative-path.ts';
 import { ensureProductionBuildId } from './production-build-id.ts';
-import { SERVER_BUNDLE_DIR } from '../utils/resolve-entry-file.ts';
 import { getServerBundleOutputPaths } from './server-bundle-deploy-manifest.ts';
 
 export const PRODUCTION_ROUTES_FILENAME = 'routes.json';
@@ -27,10 +26,6 @@ export type ProductionRouteList = {
 
 export function getProductionRouteListPath(appConfig: EcoPagesAppConfig): string {
 	return path.join(getServerBundleOutputPaths(appConfig).serverOutdir, PRODUCTION_ROUTES_FILENAME);
-}
-
-function getProductionRouteListPathFromDist(rootDir: string, distDir: string): string {
-	return path.join(path.resolve(rootDir, distDir), SERVER_BUNDLE_DIR, PRODUCTION_ROUTES_FILENAME);
 }
 
 /**
@@ -96,14 +91,6 @@ export function recordedRouteSourceKeys(list: ProductionRouteList): Record<strin
 
 export function readProductionRouteList(appConfig: EcoPagesAppConfig): ProductionRouteList | undefined {
 	const listPath = getProductionRouteListPath(appConfig);
-	if (!fileSystem.exists(listPath)) {
-		return undefined;
-	}
-	return parseProductionRouteList(fileSystem.readFileSync(listPath));
-}
-
-export function readProductionRouteListFromDist(rootDir: string, distDir: string): ProductionRouteList | undefined {
-	const listPath = getProductionRouteListPathFromDist(rootDir, distDir);
 	if (!fileSystem.exists(listPath)) {
 		return undefined;
 	}

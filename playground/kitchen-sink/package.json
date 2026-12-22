@@ -37,7 +37,7 @@
 		"@ecopages/scripts-injector": "^0.1.5",
 		"@ecopages/testing": "workspace:*",
 		"@fontsource-variable/jetbrains-mono": "^5.2.8",
-		"@kitajs/html": "^4.2.13",
+		"@kitajs/html": "^5.0.1",
 		"@playwright/test": "^1.60.0",
 		"@tailwindcss/node": "^4.3.0",
 		"@tailwindcss/oxide": "^4.3.0",

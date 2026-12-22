@@ -153,6 +153,7 @@ test('reconciles a watched root when native events omit the filename', async () 
 		);
 	} finally {
 		await watcher.close();
+		rmSync(requestedRoot, { force: true });
 		rmSync(rootDir, { recursive: true, force: true });
 	}
 }, 20_000);

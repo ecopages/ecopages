@@ -691,7 +691,7 @@ describe('ProjectWatcher - Integration Tests', () => {
 					onChanges,
 				})),
 			} as never);
-			const { emit, bridge, hmrManager } = await startWatcherWithFakeFileEvents(config);
+			const { emit, hmrManager } = await startWatcherWithFakeFileEvents(config);
 
 			const mdxPath = path.join(config.absolutePaths.srcDir, 'content', 'docs', 'intro.mdx');
 			writeTestFile(mdxPath, '---\ntitle: Intro\n---\n# Intro\n');

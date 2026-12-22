@@ -84,7 +84,6 @@ describe('codegen', () => {
 		expect(output).not.toContain('bindComponentIdentity');
 		expect(output).not.toContain('getEntryDependencies');
 		expect(output).not.toContain('getComponentRenderContext');
-		expect(output).not.toContain('assertContentEntryOwnerLane');
 		expect(output).not.toContain('$$typeof');
 	});
 

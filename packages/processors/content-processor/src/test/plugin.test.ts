@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 describe('ContentProcessorPlugin', () => {
-	test('setup generates virtual modules and types, and finalization generates none', async () => {
+	test('setup generates virtual modules, and finalization generates none', async () => {
 		const rootDir = createTempRoot('ecopages-content-processor-');
 		tempRoots.push(rootDir);
 
@@ -97,10 +97,8 @@ order: 1
 
 		const workDir = appConfig.absolutePaths.workDir;
 		const cacheFile = path.join(workDir, GENERATED_BASE_PATHS.cache, plugin.name, 'docs.ts');
-		const typesFile = path.join(rootDir, GENERATED_BASE_PATHS.types, plugin.name, 'virtual-module.d.ts');
 
 		expect(fileSystem.exists(cacheFile)).toBe(false);
-		expect(fileSystem.exists(typesFile)).toBe(false);
 
 		await setupContentProcessor(plugin, appConfig);
 
@@ -111,14 +109,6 @@ order: 1
 		expect(fileSystem.exists(serverCacheFile)).toBe(true);
 		expect(fileSystem.readFileSync(serverCacheFile)).toContain('export async function getComponent');
 		expect(fileSystem.readFileSync(serverCacheFile)).toContain('export async function getEntryDependencies');
-		const typesDir = path.join(rootDir, GENERATED_BASE_PATHS.types, plugin.name);
-		expect(fileSystem.exists(typesFile)).toBe(true);
-		expect(fileSystem.readFileSync(typesFile)).toContain('declare module "ecopages:content/docs"');
-		expect(fileSystem.readFileSync(typesFile)).toContain('declare module "ecopages:content/docs/server"');
-		expect(JSON.parse(fileSystem.readFileSync(path.join(typesDir, 'package.json')))).toMatchObject({
-			name: '@types/ecopages-content-processor',
-			types: './index.d.ts',
-		});
 		expect(plugin.collectionModules.docs).toBe(cacheFile);
 		expect(plugin.collectionServerModules.docs).toBe(serverCacheFile);
 		expect(plugin.listProductionServerModuleEntries().sort()).toEqual([cacheFile, serverCacheFile].sort());
@@ -264,10 +254,8 @@ order: 1
 			plugin.name,
 			'docs.server.ts',
 		);
-		const typesFile = path.join(rootDir, GENERATED_BASE_PATHS.types, plugin.name, 'virtual-module.d.ts');
 		const entriesBefore = fileSystem.readFileSync(cacheFile);
 		const serverBefore = fileSystem.readFileSync(serverCacheFile);
-		const typesBefore = fileSystem.readFileSync(typesFile);
 
 		fileSystem.write(helperPath, 'export const surveyId = "updated";\n');
 
@@ -276,7 +264,6 @@ order: 1
 
 		expect(fileSystem.readFileSync(cacheFile)).toBe(entriesBefore);
 		expect(fileSystem.readFileSync(serverCacheFile)).toBe(serverBefore);
-		expect(fileSystem.readFileSync(typesFile)).toBe(typesBefore);
 	});
 
 	test('body-only MDX edits do not rewrite generated collection modules', async () => {
@@ -320,10 +307,8 @@ order: 1
 			plugin.name,
 			'docs.server.ts',
 		);
-		const typesFile = path.join(rootDir, GENERATED_BASE_PATHS.types, plugin.name, 'virtual-module.d.ts');
 		const entriesBefore = fileSystem.readFileSync(cacheFile);
 		const serverBefore = fileSystem.readFileSync(serverCacheFile);
-		const typesBefore = fileSystem.readFileSync(typesFile);
 
 		fileSystem.write(
 			introPath,
@@ -341,7 +326,6 @@ order: 1
 
 		expect(fileSystem.readFileSync(cacheFile)).toBe(entriesBefore);
 		expect(fileSystem.readFileSync(serverCacheFile)).toBe(serverBefore);
-		expect(fileSystem.readFileSync(typesFile)).toBe(typesBefore);
 	});
 
 	test('frontmatter edits rewrite the entries module but not the server barrel', async () => {

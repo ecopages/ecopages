@@ -58,6 +58,7 @@ function createMockDependencies() {
 	const mockIntegration = {
 		extensions: ['.tsx'],
 		plugins: [],
+		appTypes: () => ({}),
 		setup: async () => {
 			calls.integrationSetup += 1;
 		},
@@ -65,6 +66,8 @@ function createMockDependencies() {
 
 	const mockProcessor = {
 		plugins: [],
+		appTypes: () => ({}),
+		getAssetCapabilities: () => [],
 		canProcessAsset: () => false,
 		setContext: () => {},
 		setup: async () => {

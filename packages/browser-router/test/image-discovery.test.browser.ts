@@ -185,6 +185,14 @@ describe('discoverPriorityImages', () => {
 		expect(images).toHaveLength(1);
 	});
 
+	it('counts an image and its preload once when they spell the same cross-origin mode differently', () => {
+		const images = discover(`<html><head>
+			<link rel="preload" as="image" href="/c.webp" crossorigin>
+		</head><body><img fetchpriority="high" src="/c.webp" crossorigin="anonymous"></body></html>`);
+
+		expect(images).toHaveLength(1);
+	});
+
 	it('keeps apart images that differ in sizes or in cross-origin mode', () => {
 		const images = discover(`<html><head></head><body>
 			<img fetchpriority="high" src="/c.webp" srcset="/c-1.webp 100w, /c-2.webp 200w" sizes="100px">
@@ -195,14 +203,15 @@ describe('discoverPriorityImages', () => {
 		expect(images).toHaveLength(3);
 	});
 
-	it('keeps the cross-origin mode of the image', () => {
+	it('reads the cross-origin mode of the image as the browser does', () => {
 		const images = discover(`<html><head></head><body>
 			<img fetchpriority="high" src="/1.webp">
 			<img fetchpriority="high" src="/2.webp" crossorigin>
-			<img fetchpriority="high" src="/3.webp" crossorigin="use-credentials">
+			<img fetchpriority="high" src="/3.webp" crossorigin="USE-CREDENTIALS">
+			<img fetchpriority="high" src="/4.webp" crossorigin="unknown">
 		</body></html>`);
 
-		expect(images.map((image) => image.crossOrigin)).toEqual([null, '', 'use-credentials']);
+		expect(images.map((image) => image.crossOrigin)).toEqual([null, 'anonymous', 'use-credentials', 'anonymous']);
 	});
 
 	it('returns at most the limit', () => {

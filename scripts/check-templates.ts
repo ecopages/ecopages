@@ -88,9 +88,9 @@ for (const template of manifest.templates) {
 
 	const tsconfigPath = path.join(templateRoot, template.packageDirectory, 'tsconfig.json');
 	if (statSync(tsconfigPath).isFile()) {
-		const tsconfig = readJson<{ compilerOptions?: { types?: unknown } }>(tsconfigPath);
-		if (tsconfig.compilerOptions?.types) {
-			throw new Error(`${template.id}: tsconfig compilerOptions.types opts out of generated @types packages.`);
+		const { include = [], exclude = [] } = readJson<{ include?: string[]; exclude?: string[] }>(tsconfigPath);
+		if (!include.includes('.eco/types.d.ts') || exclude.includes('.eco')) {
+			throw new Error(`${template.id}: tsconfig must include .eco/types.d.ts, the app's types entry.`);
 		}
 	}
 

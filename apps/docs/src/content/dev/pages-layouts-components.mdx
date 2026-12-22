@@ -96,7 +96,7 @@ flowchart TD
   M --> M2["Browser bundle"]
   M --> M3["Dev transform server"]
   A --> P["File stylesheet processor: scoped CSS as a Page Dependency"]
-  A --> T["Declaration in @types/ecopages-css-modules"]
+  A --> T["Content mapper: types in tsc and the editor"]
   P --> R{"Production browser build: a planned Page delivers it? Otherwise: some declaration reached it?"}
   R -- "yes" --> OK["CSS delivered with the Page"]
   R -- "no" --> U["Production build fails, dev warns once"]

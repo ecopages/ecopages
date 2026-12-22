@@ -6,7 +6,8 @@ import { ProjectWatcher } from './project-watcher';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { startHmrManager } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types';
-import type { ProcessorWatchConfig } from '../plugins/processor.ts';
+import { Processor, type ProcessorWatchConfig } from '../plugins/processor.ts';
+import { TYPES_ENTRY_PATH } from '../plugins/types-entry.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import {
 	createMockHmrManager,
@@ -248,6 +249,34 @@ describe('ProjectWatcher - Integration Tests', () => {
 	});
 
 	describe('File Change Detection Integration', () => {
+		test('writes the types a Processor declares from a changed file into the types entry', async () => {
+			const names: string[] = [];
+			class DeclaringNames extends Processor {
+				override async setup(): Promise<void> {}
+				override appTypes() {
+					return { declarations: `declare module 'app:names' { export type Name = '${names.join()}'; }` };
+				}
+			}
+			const config = await createIntegrationConfig('types-entry');
+			const processor = new DeclaringNames({
+				name: 'names',
+				watch: {
+					paths: [],
+					extensions: ['.names'],
+					onChanges: async ({ created }) => void names.push(...created.map((file) => path.basename(file))),
+				},
+			});
+			config.processors.set(processor.name, processor);
+			const { emit } = await startWatcherWithFakeFileEvents(config);
+
+			const file = path.join(config.absolutePaths.srcDir, 'first.names');
+			writeTestFile(file, '');
+			await emit('add', file);
+
+			const entry = path.join(config.rootDir, TYPES_ENTRY_PATH);
+			await vi.waitFor(() => expect(readFileSync(entry, 'utf8')).toContain(`type Name = 'first.names'`));
+		});
+
 		test('notifies a processor once with created and changed paths in the debounce window', async () => {
 			const testId = 'processor-watch-batch';
 			const config = await createIntegrationConfig(testId);

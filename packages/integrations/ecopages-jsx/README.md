@@ -45,7 +45,7 @@ In development, editing a registered Ecopages JSX page refreshes the current pag
 
 Radiant support is enabled by default. When `radiant: true`, the plugin keeps the ownership split explicit:
 
-- Ecopages JSX owns page-level JSX SSR and container hydration.
+- Ecopages JSX renders Page and Layout JSX on the server. That JSX does not hydrate in the browser; Radiant hosts and declared client scripts add interactivity.
 - Radiant SSR is activated on the server through `@ecopages/radiant/server/render-component`.
 - Core installs Radiant's complete light-DOM surface at Integration setup, before any Page renders or defines an element, so production emit can import Radiant element modules. Lit's repairs run after that complete surface. The JSX Integration does not install DOM globals as an import side effect or on first render.
 - When a page contains a server-rendered Radiant host, its head bootstrap imports `@ecopages/radiant/client/install-hydrator` before intrinsic custom-element modules load.

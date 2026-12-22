@@ -222,21 +222,20 @@ describe('a streamed Ecopages JSX Page', () => {
 	});
 
 	it('gives the boundaries of the Page, the Layout and the Html template their own ids', async () => {
+		const content = gate();
+		const late = (name: string) => (
+			<Loading fallback={name}>
+				<Late content={content.promise.then(() => `from ${name}`)} />
+			</Loading>
+		);
 		template = htmlComponent(({ children }) => (
 			<html>
 				<body>
 					{children as JsxRenderable}
-					<Loading fallback="html">
-						<Late content={new Promise<string>((resolve) => setTimeout(() => resolve('from html'), 5))} />
-					</Loading>
+					{late('html')}
 				</body>
 			</html>
 		));
-		const late = (text: string) => (
-			<Loading fallback={text}>
-				<Late content={new Promise<string>((resolve) => setTimeout(() => resolve(`from ${text}`), 5))} />
-			</Loading>
-		);
 		const response = await stream(
 			page(() => late('page'), {
 				layout: layout(({ children }) => (
@@ -248,6 +247,8 @@ describe('a streamed Ecopages JSX Page', () => {
 			}),
 		);
 
+		await response.next();
+		content.resolve('');
 		const frames = lateContent(await response.rest());
 
 		expect(frames.map(([, content]) => content).sort()).toEqual([

@@ -456,6 +456,43 @@ describe('React Page bootstrap', () => {
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 	});
 
+	it('does not start a Page whose module arrives after a navigation left it', async () => {
+		const testWindow = setUp();
+		const url = pageModule('LeftPage');
+		writePageData(url, {});
+		const { options, createTree } = createBootstrapOptions(testWindow);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		bootPage(options);
+		document.getElementById('__ECO_PAGE_DATA__')?.remove();
+		document.body.innerHTML = '<h1>Next Page</h1>';
+		await import(/* @vite-ignore */ url);
+		await flushTasks();
+
+		expect(createTree).not.toHaveBeenCalled();
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
+		expect(document.body.innerHTML).toBe('<h1>Next Page</h1>');
+		expect(getActivePageModule()).toBeUndefined();
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('starts only the last of two Pages when a navigation comes before the first module', async () => {
+		const testWindow = setUp();
+		const firstUrl = pageModule('OvertakenPage');
+		writePageData(firstUrl, { slug: 'first' });
+		const { options, createTree } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		writePageData(pageModule('CurrentPage'), { slug: 'current' });
+		getRegisteredRerunScript('ecopages-react-page')?.();
+		await import(/* @vite-ignore */ firstUrl);
+		await vi.waitFor(() => expect(getActivePageModule()).toBe(pageModule('CurrentPage')), { interval: 1 });
+		await flushTasks();
+
+		expect(createTree.mock.calls.map(([Page]) => (Page as { name: string }).name)).toEqual(['CurrentPage']);
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
+	});
+
 	it('attaches the config an MDX module exports to its component', async () => {
 		const testWindow = setUp();
 		writePageData(pageModule('MdxPage', true), {});

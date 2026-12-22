@@ -97,13 +97,6 @@ eco.page({
 	render: () => '',
 });
 
+const passThrough = async (_ctx: FileRouteMiddlewareContext, next: () => Promise<Response>) => next();
 // @ts-expect-error middleware with cache: 'static' should error
-eco.page({
-	cache: 'static',
-	middleware: [
-		async (_ctx: FileRouteMiddlewareContext, next: () => Promise<Response>) => {
-			return next();
-		},
-	],
-	render: () => '',
-});
+eco.page({ cache: 'static', middleware: [passThrough], render: () => '' });

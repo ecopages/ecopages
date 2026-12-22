@@ -82,11 +82,7 @@ describe('page props inference from props and render', () => {
 			render: ({ title }) => title,
 		});
 		// @ts-expect-error middleware requires a dynamic cache
-		eco.page({
-			cache: 'static',
-			middleware: [],
-			render: () => '',
-		});
+		eco.page({ cache: 'static', middleware: [], render: () => '' });
 	});
 
 	it('infers extra layout props from an annotated render', () => {

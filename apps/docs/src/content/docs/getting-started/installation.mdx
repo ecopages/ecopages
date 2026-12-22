@@ -12,6 +12,8 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 Ecopages needs Node.js `^24.22.0 || >=26.0.0`: Node 24.22 or later in the 24 line, or Node 26 and later. Earlier Node 24 releases and Node 25 are not supported. Bun is optional. The `ecopages` command stops with a clear error when it starts on an unsupported Node.js.
 
+Type checking needs TypeScript 7.1 or later. Use an editor that runs the TypeScript 7 language server, so it reports the same errors as `tsc`.
+
 ## Install
 
 To create a new Ecopages project, install the core package plus the rendering integration you want to start with. The example below uses Ecopages JSX for standard `.tsx` routes.

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { API, FileInfo, Options } from 'jscodeshift';
-import ts from 'typescript';
+import type { API, ASTNode, FileInfo, Options } from 'jscodeshift';
+import jscodeshift from 'jscodeshift';
 import { printOptions } from './print-options.ts';
 
 export const parser = 'tsx';
@@ -113,87 +113,56 @@ function resolveCoreModule(sourceRoot: string, fromFile: string, moduleSpecifier
 	);
 }
 
-function namesFromExportDeclaration(
-	statement: ts.ExportDeclaration,
+function namesFromExportStatement(
+	statement: ASTNode,
 	sourceFile: string,
 	sourceRoot: string,
 	visited: Set<string>,
-): Set<string> {
-	const names = new Set<string>();
-	if (!statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) {
-		if (statement.exportClause && ts.isNamedExports(statement.exportClause)) {
-			for (const specifier of statement.exportClause.elements) {
-				names.add(specifier.name.text);
-			}
-		}
-		return names;
+): Iterable<string> {
+	if (statement.type === 'ExportDefaultDeclaration') {
+		return ['default'];
+	}
+	if (statement.type !== 'ExportNamedDeclaration' && statement.type !== 'ExportAllDeclaration') {
+		return [];
 	}
 
-	const target = resolveCoreModule(sourceRoot, sourceFile, statement.moduleSpecifier.text);
-	if (!target) {
-		return names;
+	const moduleSpecifier = literalValue(statement.source);
+	const target = moduleSpecifier ? resolveCoreModule(sourceRoot, sourceFile, moduleSpecifier) : undefined;
+	if (moduleSpecifier && !target) {
+		return [];
 	}
-
-	if (!statement.exportClause) {
-		return exportedNames(target, sourceRoot, visited);
+	if (statement.type === 'ExportAllDeclaration') {
+		return target ? exportedNames(target, sourceRoot, visited) : [];
 	}
-
-	if (ts.isNamedExports(statement.exportClause)) {
-		for (const specifier of statement.exportClause.elements) {
-			names.add(specifier.name.text);
-		}
-	} else {
-		names.add(statement.exportClause.name.text);
-	}
-	return names;
+	return [...namesFromDeclaration(statement.declaration), ...(statement.specifiers ?? []).flatMap(exportedName)];
 }
 
-function namesFromDeclaredExport(statement: ts.Statement): Set<string> {
-	const names = new Set<string>();
-	const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined;
-	if (!modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
-		return names;
-	}
-	if (modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
-		names.add('default');
-	} else if (ts.isVariableStatement(statement)) {
-		for (const declaration of statement.declarationList.declarations) {
-			if (ts.isIdentifier(declaration.name)) {
-				names.add(declaration.name.text);
-			}
-		}
-	} else if (
-		ts.isFunctionDeclaration(statement) ||
-		ts.isClassDeclaration(statement) ||
-		ts.isInterfaceDeclaration(statement) ||
-		ts.isTypeAliasDeclaration(statement) ||
-		ts.isEnumDeclaration(statement)
-	) {
-		if (statement.name) {
-			names.add(statement.name.text);
-		}
-	}
-	return names;
+function exportedName(specifier: unknown): string[] {
+	const { exported } = specifier as { exported?: { name?: string; value?: string } };
+	const name = exported?.name ?? exported?.value;
+	return name ? [name] : [];
+}
+
+function namesFromDeclaration(declaration: unknown): string[] {
+	const { id, declarations } = (declaration ?? {}) as { id?: { name?: string }; declarations?: unknown[] };
+	return id?.name ? [id.name] : (declarations ?? []).flatMap(namesFromDeclaration);
 }
 
 function exportedNames(sourceFile: string, sourceRoot: string, visited = new Set<string>()): Set<string> {
+	const names = new Set<string>();
 	if (visited.has(sourceFile)) {
-		return new Set();
+		return names;
 	}
 	visited.add(sourceFile);
 
-	const source = readFileSync(sourceFile, 'utf8');
-	const parsed = ts.createSourceFile(sourceFile, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-	const names = new Set<string>();
-	for (const statement of parsed.statements) {
-		const statementNames = ts.isExportDeclaration(statement)
-			? namesFromExportDeclaration(statement, sourceFile, sourceRoot, visited)
-			: namesFromDeclaredExport(statement);
-		for (const name of statementNames) {
-			names.add(name);
+	const root = jscodeshift.withParser(sourceFile.endsWith('.tsx') ? 'tsx' : 'ts')(readFileSync(sourceFile, 'utf8'));
+	root.find(jscodeshift.Program).forEach(({ node }) => {
+		for (const statement of node.body) {
+			for (const name of namesFromExportStatement(statement, sourceFile, sourceRoot, visited)) {
+				names.add(name);
+			}
 		}
-	}
-
+	});
 	return names;
 }
 

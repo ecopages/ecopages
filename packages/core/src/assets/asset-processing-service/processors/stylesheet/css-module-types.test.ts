@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import ts from 'typescript';
+import { API, flattenDiagnosticMessage } from 'typescript/sync';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { finalizeEcoPagesConfig } from '../../../../config/assembly/finalize-config.ts';
@@ -44,7 +44,8 @@ const declarationOf = (relativeToSrc: string) =>
 
 /** The messages of the errors `tsc` reports for the app, as an app's `tsconfig.json` would configure it. */
 function typeErrors(): string[] {
-	const options = ts.parseJsonConfigFileContent(
+	using compiler = new API({ cwd: rootDir });
+	const { fileNames, options } = compiler.parseJsonConfigFileContent(
 		{
 			compilerOptions: {
 				strict: true,
@@ -58,18 +59,17 @@ function typeErrors(): string[] {
 			},
 			include: ['src'],
 		},
-		ts.sys,
-		rootDir,
+		{ configDirectory: rootDir },
 	);
 	// An app declares the default export of every CSS Module in the ambient declaration core ships.
 	const ambient = path.join(rootDir, 'src/ambient.d.ts');
-	const program = ts.createProgram({ rootNames: [...options.fileNames, ambient], options: options.options });
-	return ts
-		.getPreEmitDiagnostics(program)
-		.map(
-			(diagnostic) =>
-				`${path.basename(diagnostic.file?.fileName ?? '')}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`,
-		);
+	using program = compiler.createProgram([...fileNames, ambient], options);
+	return [
+		...program.getProgramDiagnostics(),
+		...program.getSyntacticDiagnostics(),
+		...program.getGlobalDiagnostics(),
+		...program.getSemanticDiagnostics(),
+	].map((diagnostic) => `${path.basename(diagnostic.fileName ?? '')}: ${flattenDiagnosticMessage(diagnostic, '\n')}`);
 }
 
 describe('CSS Module declarations', () => {

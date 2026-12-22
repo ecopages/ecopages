@@ -75,7 +75,7 @@
 		"oxlint": "^1.64.0",
 		"playwright": "^1.60.0",
 		"prettier": "^3.8.3",
-		"typescript": "^5.9.3",
+		"typescript": "^7.1.2",
 		"vitest": "^4.1.6"
 	},
 	"module": "src/index.js",

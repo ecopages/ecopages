@@ -8,7 +8,7 @@ The [JSX template](../jsx) restyled with plain CSS Modules on [`@ecopages/lightn
 - Components import the class map and its named exports, `import styles, { step } from './counter.module.css'`. A name that is a valid identifier is a named export; any name, such as `is-plain`, is on `styles`.
 - Classes combine through the `@ecopages/jsx` `classes` attribute: `classes={[panel, { [styles['is-plain']]: card.demo === null }]}`. `class` stays for a plain string.
 - `src/styles/global.css` holds the reset and the design tokens as custom properties, with the dark theme in `[data-theme='dark']`. `src/styles/prose.module.css` is a CSS Module shared by the layout and the home page.
-- `tsconfig.json` lists `rootDirs` and an `@/*` path candidate for `node_modules/@types/ecopages-css-modules`. `ecopages types` writes a declaration for each CSS Module there, so named imports type-check, and nothing generated lands in `src`. The `typecheck` script runs it first.
+- `tsconfig.json` turns on the content mapper of `@ecopages/core`, which types each class name, so a missing class is a type error. The mapper runs `eco.config.ts`, so `tsc` needs `--runExternalCode`, which the `typecheck` script passes, and [your editor may need a setting](https://ecopages.app/docs/ecosystem/lightningcss-processor#type-the-class-names).
 - `eco.config.ts` sets `targets`, so nesting and `color-mix()` are lowered for those browsers and production CSS is minified.
 
 ## When to pick it

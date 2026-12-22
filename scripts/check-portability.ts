@@ -126,6 +126,7 @@ const coreFolderLayers = new Map<string, string>([
 	['watchers', 'development'],
 	['adapters', 'assembly'],
 	['config', 'assembly'],
+	['content-mapper', 'assembly'],
 	['integration', 'assembly'],
 ]);
 

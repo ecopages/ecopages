@@ -45,6 +45,8 @@ type PackageManifest = WorkspaceDependencyManifest & {
 	module?: string;
 	types?: string;
 	exports?: unknown;
+	/** `exec` runs the package's content mapper from its folder, so it may name a source file. */
+	typescript?: { contentMapper?: { exec: string[]; [key: string]: unknown } };
 	scripts?: Record<string, string>;
 	peerDependenciesMeta?: Record<string, unknown>;
 	overrides?: Record<string, string>;
@@ -268,6 +270,11 @@ function rewriteManifestRuntimePath(value: string): string {
 	}
 
 	return value;
+}
+
+/** Points an argument of a content mapper's command that names a file of the package at the emitted file. */
+function rewriteContentMapperArgument(argument: string): string {
+	return argument.startsWith('./') ? rewriteManifestRuntimePath(argument) : argument;
 }
 
 function rewriteManifestTypesPath(value: string): string {
@@ -513,6 +520,14 @@ function inspectConditionalExportEntry(
 	return { hasRuntime, hasTypes };
 }
 
+function validateContentMapper(distManifest: PackageManifest, distDir: string): void {
+	for (const argument of distManifest.typescript?.contentMapper?.exec ?? []) {
+		if (argument.startsWith('./')) {
+			ensureManifestPathExists(distDir, argument, 'typescript.contentMapper.exec', false);
+		}
+	}
+}
+
 /**
  * Validates the final `dist/package.json` against the files that were actually emitted.
  *
@@ -529,6 +544,8 @@ function validateDistManifest(distManifest: PackageManifest, distDir: string): v
 	if (typeof distManifest.types === 'string') {
 		ensureManifestPathExists(distDir, distManifest.types, 'types', true);
 	}
+
+	validateContentMapper(distManifest, distDir);
 
 	if (distManifest.exports === undefined) {
 		return;
@@ -867,6 +884,14 @@ export function createDistManifest(manifest: PackageManifest, version: string): 
 		if (typeof distManifest[field] === 'string') {
 			distManifest[field] = rewriteManifestRuntimePath(distManifest[field] as string);
 		}
+	}
+
+	const contentMapper = distManifest.typescript?.contentMapper;
+	if (contentMapper) {
+		distManifest.typescript = {
+			...distManifest.typescript,
+			contentMapper: { ...contentMapper, exec: contentMapper.exec.map(rewriteContentMapperArgument) },
+		};
 	}
 
 	if (typeof distManifest.types === 'string') {

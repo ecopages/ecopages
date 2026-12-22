@@ -11,9 +11,8 @@
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"noImplicitOverride": true,
-		"rootDirs": ["./src", "./node_modules/@types/ecopages-css-modules"],
 		"paths": {
-			"@/*": ["./src/*", "./node_modules/@types/ecopages-css-modules/*"]
+			"@/*": ["./src/*"]
 		},
 		"resolveJsonModule": true,
 		"skipLibCheck": true,

@@ -1,6 +1,6 @@
 /**
  * Entry that `ecopages types` runs: it loads `eco.config.ts` and sets the processors up, which writes the
- * app's types entry (see `plugins/types-entry.ts`), then declares the CSS Modules of the app, then exits.
+ * app's types entry (see `plugins/types-entry.ts`), then exits.
  *
  * @remarks
  * Config finalization runs no processor code, so the types come from what each processor's `setup()` loads, with
@@ -9,13 +9,11 @@
  *
  * @module
  */
-import { writeCssModuleDeclarations } from '../assets/asset-processing-service/processors/stylesheet/css-module-types.ts';
 import { setupAppRuntimePlugins } from '../build/build-adapter.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { loadEcoPagesConfig } from './load-eco-config.ts';
 
 const appConfig = await loadEcoPagesConfig();
 await setupAppRuntimePlugins({ appConfig });
-await writeCssModuleDeclarations(appConfig);
 appLogger.info('Wrote the generated types for the virtual modules in eco.config.ts.');
 process.exit(0);

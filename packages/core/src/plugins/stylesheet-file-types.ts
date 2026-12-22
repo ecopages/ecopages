@@ -14,7 +14,7 @@ export function stylesheetFileTypes(capabilities: readonly ProcessorAssetCapabil
 		if (kind !== 'stylesheet') continue;
 		for (const extension of extensions.flatMap(extensionsOfPattern)) {
 			if (extension === '.css') continue;
-			types[extension] = 'const styles: string;\nexport default styles;';
+			types[extension] ??= 'const styles: string;\nexport default styles;';
 			if (!cssModules) continue;
 			types[`.module${extension}`] =
 				'const classes: { readonly [key: string]: string };\nexport default classes;';

@@ -83,7 +83,7 @@ beforeAll(async () => {
 	write('src/a.scss', '');
 	write('src/a.module.scss', '');
 	write('src/a.mdx', '# A\n');
-	write('src/a.react.mdx', '# A\n');
+	write("src/a.author's.mdx", '# A\n');
 	mkdirSync(path.join(rootDir, 'src/images'), { recursive: true });
 	copyFileSync(
 		path.join(repoRoot, 'templates/react/src/public/favicon/apple-touch-icon.png'),
@@ -93,7 +93,7 @@ beforeAll(async () => {
 		rootDir,
 		integrations: [
 			ecopagesJsxPlugin({ mdx: {} }),
-			reactPlugin({ extensions: ['.react.tsx'], mdx: { extensions: ['.react.mdx'] } }),
+			reactPlugin({ extensions: ['.react.tsx'], mdx: { extensions: [".author's.mdx"] } }),
 		],
 		processors: [
 			new DeclaringProcessor(),
@@ -129,7 +129,7 @@ import scssClasses from './a.module.scss';
 import type { EcoComponent } from '@ecopages/core';
 import type { ComponentType } from 'react';
 import Mdx from './a.mdx';
-import ReactMdx from './a.react.mdx';
+import ReactMdx from "./a.author's.mdx";
 import { heroPng } from 'ecopages:images';
 import { entries as docs } from 'ecopages:content/docs';
 import { entries as notes } from 'ecopages:content/notes';
@@ -143,7 +143,7 @@ export { getComponent };
 	);
 	write(
 		'src/wrong.ts',
-		`import ReactMdx from './a.react.mdx';
+		`import ReactMdx from "./a.author's.mdx";
 import styles from './a.scss';
 import { missingPng } from 'ecopages:images';
 import { entries as docs } from 'ecopages:content/docs';

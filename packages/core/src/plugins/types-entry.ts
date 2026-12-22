@@ -23,7 +23,10 @@ const CORE_TYPES: AppTypes = { references: ['@ecopages/core/declarations', '@eco
 function renderFileTypes(fileTypes: Readonly<Record<string, string>>): string[] {
 	return Object.entries(fileTypes)
 		.sort(([a], [b]) => b.length - a.length)
-		.map(([extension, body]) => `declare module '*${extension}' {\n\t${body.replaceAll('\n', '\n\t')}\n}`);
+		.map(
+			([extension, body]) =>
+				`declare module ${JSON.stringify(`*${extension}`)} {\n\t${body.replaceAll('\n', '\n\t')}\n}`,
+		);
 }
 
 /** Builds the types entry from core's types and those of each configured Integration and Processor. */

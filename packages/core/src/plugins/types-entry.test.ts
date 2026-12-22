@@ -98,9 +98,9 @@ describe('the types entry', () => {
 
 	it('declares the longest of two overlapping extensions first, since TypeScript takes the first match', async () => {
 		await setUp({ integrations: [typedIntegration()] });
-		expect(readEntry().match(/declare module '[^']+'/gu)).toEqual([
-			`declare module '*.docs.mdx'`,
-			`declare module '*.mdx'`,
+		expect(readEntry().match(/declare module "[^"]+"/gu)).toEqual([
+			`declare module "*.docs.mdx"`,
+			`declare module "*.mdx"`,
 		]);
 	});
 
@@ -117,9 +117,9 @@ describe('the types entry', () => {
 
 	it('declares the stylesheet extensions of a Processor from its capabilities', async () => {
 		await setUp({ processors: [new DeclaringProcessor()] });
-		expect(readEntry().match(/declare module '[^']+'/gu)).toEqual([
-			`declare module '*.module.scss'`,
-			`declare module '*.scss'`,
+		expect(readEntry().match(/declare module "[^"]+"/gu)).toEqual([
+			`declare module "*.module.scss"`,
+			`declare module "*.scss"`,
 		]);
 	});
 

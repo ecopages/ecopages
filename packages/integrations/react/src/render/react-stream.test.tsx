@@ -152,6 +152,60 @@ describe('streamReactHtml', () => {
 		expect(frames.filter(({ after }) => after !== '')).toHaveLength(1);
 	});
 
+	const rawScriptText = <style dangerouslySetInnerHTML={{ __html: '.a::before { content: "<script>" }' }} />;
+
+	it('completes content behind raw text that looks like the start of a script', async () => {
+		const { Gated, open } = gate();
+		open();
+
+		const { frames } = await stream(
+			<main>
+				<Late Gated={Gated}>
+					{rawScriptText}
+					<p>foreign token</p>
+				</Late>
+			</main>,
+		);
+
+		const frame = frames.find(({ html }) => html.includes('content: "<script>"'));
+		expect(frame?.html).toContain('<p>foreign token</p>');
+		expect(frame?.after).toMatch(/^<script>(?:(?!<script)[\s\S])*\$RC\("eco-7B:0","eco-7S:0"\)<\/script>$/);
+	});
+
+	it('takes no element for an instruction behind such text', async () => {
+		const [outer, inner] = [gate(), gate()];
+		outer.open();
+		setTimeout(inner.open, 15);
+
+		const { late } = await stream(
+			<main>
+				<Late Gated={outer.Gated}>
+					{rawScriptText}
+					<p>outer</p>
+					<inner.Gated>
+						<p>second part</p>
+					</inner.Gated>
+					<Late Gated={inner.Gated}>
+						<p>nested</p>
+					</Late>
+				</Late>
+				<Suspense fallback="waiting">
+					{rawScriptText}
+					<p>sent in parts</p>
+					<div>
+						<inner.Gated>
+							<p>last part</p>
+						</inner.Gated>
+					</div>
+				</Suspense>
+			</main>,
+		);
+
+		for (const text of ['outer', 'second part', 'nested', 'sent in parts', 'last part']) {
+			expect(late).toContain(`<p>${text}</p>`);
+		}
+	});
+
 	it('decodes characters that are split across writes', async () => {
 		const bytes = Buffer.from('<p>caffè 🎉</p>');
 		const { shell, sent } = await stream(
@@ -370,6 +424,33 @@ describe('streamReactHtml', () => {
 		expect(resent).not.toMatch(/lost|author|eco-7[BS]:0/);
 		expect(resent).toContain('<div hidden id="eco-7S:none"></div>');
 		expect(sent.match(/<link rel="preload"[^>]*href="\/shared\.css"/g)).toHaveLength(1);
+	});
+
+	it('sends a hoisted style again whose text holds a style tag', async () => {
+		const css = '.shared::before { content: "<style>" }';
+		const [first, last] = [gate(), gate()];
+		first.open();
+		setTimeout(last.open, 20);
+		const style = <style href="shared" precedence="high" dangerouslySetInnerHTML={{ __html: css }} />;
+
+		const { sent } = await stream(
+			<main>
+				<Late Gated={first.Gated}>
+					{style}
+					<p>lost</p>
+				</Late>
+				<Late Gated={last.Gated}>
+					{style}
+					<p>last</p>
+				</Late>
+			</main>,
+			undefined,
+			undefined,
+			(html) => html.includes('lost'),
+		);
+
+		expect(sent).toContain('<p>last</p>');
+		expect(sent.slice(0, sent.indexOf('<p>last'))).toContain(`data-href="shared">${css}</style>`);
 	});
 
 	it('sends the styles React hoisted between the segments of a dropped frame', async () => {

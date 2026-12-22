@@ -24,6 +24,21 @@ const DOCUMENT_END = /(?:<\/body>)?<\/html>$/;
  */
 const IN_SCRIPT = String.raw`(?:(?!<\/script>)[\s\S])*`;
 
+/**
+ * The rest of an inline script React wrote.
+ *
+ * @remarks
+ * React escapes the tag inside its own scripts, so an opening tag in between shows that the first one is raw text,
+ * such as `content: "<script>"` in a stylesheet.
+ */
+const IN_REACT_SCRIPT = String.raw`(?:(?!<\/?script)[\s\S])*`;
+
+/** The opening tag of a style React hoisted, up to its precedence. */
+const HOISTED_STYLE = String.raw`<style(?: nonce="[^"]*")? media="not all" data-precedence="`;
+
+/** A style React hoisted. Its text may show a plain `<style>`, which React leaves as it is. */
+const WHOLE_HOISTED_STYLE = String.raw`${HOISTED_STYLE}[^"]*" data-href="[^"]*">(?:(?!<\/style>|${HOISTED_STYLE})[\s\S])*<\/style>`;
+
 /** The scripts a batch starts with, which React wrote: content only starts inside the element of its segment. */
 const LEADING_SCRIPTS = new RegExp(String.raw`^(?:<script[^>]*>${IN_SCRIPT}<\/script>)+`);
 
@@ -33,7 +48,8 @@ const LEADING_SCRIPTS = new RegExp(String.raw`^(?:<script[^>]*>${IN_SCRIPT}<\/sc
  * @remarks
  * An instruction is an inline script that calls a `$R` function with the id of a boundary (`B:`) or segment (`S:`)
  * of this render, so text that shows one, whose quotes React escapes, is never taken for it. `leftover` finds any
- * inline script that names such an id, which only React writes: `useId` values have another shape. `element` finds
+ * inline script that names such an id, except as the id of an element behind raw text that looks like a script. Only
+ * React writes such ids: `useId` values have another shape. `element` finds
  * the boundaries, placeholders (`P:`) and segments in markup, `segment` the start of the element around a segment.
  * `styles` finds what React hoists behind a segment: such a run of tags ends the markup or meets the next segment,
  * while a tag inside a segment is followed by the end of that segment.
@@ -42,16 +58,15 @@ function createInstructionPatterns(renderId: string) {
 	const segment = String.raw`<(?:div|svg|math|table)[^<>]*(?:><(?:tbody|tr|colgroup))? id="${renderId}S:[0-9a-f]+">`;
 	return {
 		segment: new RegExp(segment),
-		styles: new RegExp(
-			String.raw`(?:<style(?: nonce="[^"]*")? media="not all" data-precedence="[^"]*" data-href="[^"]*">(?:(?!<\/style>)[\s\S])*<\/style>)+(?=$|${segment})`,
-			'g',
-		),
+		styles: new RegExp(String.raw`(?:${WHOLE_HOISTED_STYLE})+(?=$|${segment})`, 'g'),
 		instruction: new RegExp(
-			String.raw`(<script(?: nonce="[^"]*")?>)(${IN_SCRIPT}?)\$R[A-Z]\("${renderId}[BS]:[0-9a-f]+"${IN_SCRIPT}<\/script>`,
+			String.raw`(<script(?: nonce="[^"]*")?>)(${IN_REACT_SCRIPT}?)\$R[A-Z]\("${renderId}[BS]:[0-9a-f]+"${IN_REACT_SCRIPT}<\/script>`,
 			'g',
 		),
-		leftover: new RegExp(String.raw`<script(?: nonce="[^"]*")?>${IN_SCRIPT}["']${renderId}[BPS]:[0-9a-f]+["']`),
-		element: new RegExp(String.raw`\bid="${renderId}([BPS]:[0-9a-f]+)"`, 'g'),
+		leftover: new RegExp(
+			String.raw`<script(?: nonce="[^"]*")?>${IN_REACT_SCRIPT}(?<! id=)["']${renderId}[BPS]:[0-9a-f]+["']`,
+		),
+		element: new RegExp(String.raw` id="${renderId}([BPS]:[0-9a-f]+)"`, 'g'),
 		argument: new RegExp(String.raw`"${renderId}([BPS]:[0-9a-f]+)"`, 'g'),
 	};
 }
@@ -60,8 +75,8 @@ function createInstructionPatterns(renderId: string) {
  * Keeps React's instructions valid after core dropped a frame.
  *
  * @remarks
- * React writes each function, hoisted script and shared style once, in the frame that needs it first, and may send a boundary in
- * several segments. An instruction whose segment or placeholder is missing throws in the browser, or reveals a
+ * React writes each function, hoisted script and shared style once, in the frame that needs it first, and may send a
+ * boundary in several segments. An instruction whose segment or placeholder is missing throws in the browser, or reveals a
  * boundary with a hole in it. So a boundary with a lost part keeps its fallback, and what other frames need is sent
  * on its own.
  */

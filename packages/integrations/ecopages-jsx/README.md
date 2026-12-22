@@ -37,6 +37,10 @@ ecopagesJsxPlugin({
 });
 ```
 
+## Async Components and Streaming
+
+A component can be async, and `<Loading>` from `@ecopages/jsx` marks content that may arrive late. A Dynamic Page with `stream: true` sends the fallback first; every other render waits for the content. See [the Ecopages JSX docs](https://ecopages.app/docs/integrations/ecopages-jsx) for the limits.
+
 ## Development HMR
 
 In development, editing a registered Ecopages JSX page refreshes the current page through the navigation runtime. The shared Layout stays mounted where the router can preserve it; elements marked with `data-eco-persist` retain their DOM state. Declared client scripts continue to use script HMR.

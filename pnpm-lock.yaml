@@ -563,12 +563,21 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/file-system':
         specifier: workspace:*
         version: link:../../../packages/file-system
+      '@ecopages/jsx':
+        specifier: ^0.16.1
+        version: 0.16.1(@ecopages/signals@0.16.1)
       '@ecopages/lit':
         specifier: workspace:*
         version: link:../../../packages/integrations/lit
+      '@ecopages/radiant':
+        specifier: ^0.16.1
+        version: 0.16.1(@ecopages/jsx@0.16.1(@ecopages/signals@0.16.1))(@ecopages/signals@0.16.1)
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../../packages/integrations/react

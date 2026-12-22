@@ -228,3 +228,74 @@ test.describe('Streamed Pages', () => {
 		expect(errors).toEqual([]);
 	});
 });
+
+test.describe('Streamed Ecopages JSX Pages', () => {
+	const releaseAll = async (release: (name: string) => Promise<unknown>) => {
+		for (const name of ['element', 'island', 'child']) await release(name);
+	};
+
+	test('replaces each Loading fallback, then hydrates the Radiant elements and the React Island', async ({
+		page,
+		request,
+	}) => {
+		const errors = collectPageErrors(page);
+		const gate = createGate();
+		const release = (name: string) => request.get(`/release?gate=${gate}&name=${name}`);
+		await page.goto(`/jsx/?gate=${gate}&visitor=Ada`, { waitUntil: 'commit' });
+
+		await expect(page.getByTestId('element-fallback')).toBeVisible();
+		await expect(page.getByTestId('child-fallback')).toBeVisible();
+		await expect(page.getByTestId('element')).toHaveCount(0);
+
+		await release('element');
+		const serverButton = page.getByTestId('element').getByRole('button');
+		await expect(serverButton).toHaveText('Tally 0');
+		const serverNode = await serverButton.elementHandle();
+
+		await release('island');
+		await release('child');
+		await page.waitForLoadState('load');
+
+		await serverButton.click();
+		await expect(serverButton).toHaveText('Tally 1');
+		expect(await serverNode!.evaluate((node) => node.isConnected)).toBe(true);
+		await expect(page.getByTestId('element').locator('tally-box')).toContainText('Ada');
+
+		const host = page.locator('tally-box', { has: page.getByTestId('child') });
+		await expect(host.getByTestId('child')).toHaveText('Late child');
+		await host.getByRole('button').click();
+		await expect(host.getByRole('button')).toHaveText('Tally 1');
+
+		await page.getByTestId('island').getByRole('button', { name: 'React 0' }).click();
+		await expect(page.getByTestId('island').getByRole('button', { name: 'React 1' })).toHaveCount(1);
+
+		await expect(page.locator('[data-testid$="-fallback"]')).toHaveCount(0);
+		await expect(page.locator('template[data-for]')).toHaveCount(0);
+		expect(errors).toEqual([]);
+	});
+
+	test('keeps two visitors apart when their content settles in the opposite order', async ({ request, baseURL }) => {
+		const gates = [createGate(), createGate()];
+		const streams = await Promise.all(
+			gates.map((gate, index) => openStream(`${baseURL}/jsx/?gate=${gate}&visitor=visitor-${index}`)),
+		);
+		await Promise.all(streams.map((stream) => stream.until('data-testid="child-fallback"')));
+
+		const settle = async (index: number) => {
+			await releaseAll((name) => request.get(`/release?gate=${gates[index]}&name=${name}`));
+			return await streams[index]!.rest();
+		};
+		const second = await settle(1);
+		const first = await settle(0);
+
+		expect(first).toContain('visitor-0');
+		expect(first).not.toContain('visitor-1');
+		expect(second).toContain('visitor-1');
+		expect(second).not.toContain('visitor-0');
+		for (const html of [first, second]) {
+			expect(html).toMatch(
+				/<template data-for="eco-\d+b0"><div data-testid="element"><tally-box[^>]*data-radiant-ssr/,
+			);
+		}
+	});
+});

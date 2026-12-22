@@ -32,18 +32,36 @@ function createDelivery(overrides: Partial<ReactStreamOptions> = {}): ReactStrea
 	return { renderId: 'eco-7', signal: new AbortController().signal, onError: vi.fn(), ...overrides };
 }
 
-/** Reads a stream as core does, and drops the frames whose markup `fails`. */
+/** Opens a gate once `after` was received: the shell for an empty text, or else the markup that holds it. */
+type Step = [after: string, open: () => void];
+
+/** Runs each step of `steps` when its turn comes, so no test depends on how long a render takes. */
+function follow(steps: readonly Step[]) {
+	const waiting = new Set(steps);
+	return (received: string) => {
+		for (const step of waiting) {
+			if (!received.includes(step[0])) continue;
+			waiting.delete(step);
+			step[1]();
+		}
+	};
+}
+
+/** Reads a stream as core does, follows `steps`, and drops the frames whose markup `fails`. */
 async function stream(
 	element: ReactNode,
 	delivery = createDelivery(),
 	modules = runtime,
-	fails: (html: string) => boolean = () => false,
+	{ steps = [], fails = () => false }: { steps?: Step[]; fails?: (html: string) => boolean } = {},
 ) {
 	const { shell, frames } = await streamReactHtml(modules, element, delivery);
+	const next = follow(steps);
+	next('');
 	const received: LateFrame[] = [];
 	for await (const { before, html, after, onDropped } of frames) {
 		if (html && fails(html)) onDropped?.();
 		else received.push({ before, html, after });
+		next(html);
 	}
 	const sent = received.map(({ before, html, after }) => before + html + after).join('');
 	return { shell, frames: received, sent, late: received.map(({ html }) => html).join('') };
@@ -56,7 +74,7 @@ function gate() {
 		use(promise);
 		return children;
 	};
-	return { Gated, open: () => setTimeout(resolve, 5), fail: (error: Error) => setTimeout(() => reject(error), 5) };
+	return { Gated, open: resolve, fail: reject };
 }
 
 const Late = ({ Gated, children }: { Gated: ReturnType<typeof gate>['Gated']; children?: ReactNode }) => (
@@ -132,7 +150,6 @@ describe('streamReactHtml', () => {
 				<b>end</b>
 			</article>
 		);
-		open();
 
 		const { shell, frames, late } = await stream(
 			<main>
@@ -141,6 +158,9 @@ describe('streamReactHtml', () => {
 					<Content />
 				</Late>
 			</main>,
+			undefined,
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		for (const html of [shell, late]) {
@@ -156,7 +176,6 @@ describe('streamReactHtml', () => {
 
 	it('completes content behind raw text that looks like the start of a script', async () => {
 		const { Gated, open } = gate();
-		open();
 
 		const { frames } = await stream(
 			<main>
@@ -165,6 +184,9 @@ describe('streamReactHtml', () => {
 					<p>foreign token</p>
 				</Late>
 			</main>,
+			undefined,
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		const frame = frames.find(({ html }) => html.includes('content: "<script>"'));
@@ -174,8 +196,6 @@ describe('streamReactHtml', () => {
 
 	it('takes no element for an instruction behind such text', async () => {
 		const [outer, inner] = [gate(), gate()];
-		outer.open();
-		setTimeout(inner.open, 15);
 
 		const { late } = await stream(
 			<main>
@@ -199,6 +219,14 @@ describe('streamReactHtml', () => {
 					</div>
 				</Suspense>
 			</main>,
+			undefined,
+			undefined,
+			{
+				steps: [
+					['', outer.open],
+					['<p>outer</p>', inner.open],
+				],
+			},
 		);
 
 		for (const text of ['outer', 'second part', 'nested', 'sent in parts', 'last part']) {
@@ -273,7 +301,6 @@ describe('streamReactHtml', () => {
 
 	it('moves a boundary React had ready behind the shell, and its nonce is on every script', async () => {
 		const { Gated, open } = gate();
-		open();
 		const { shell, frames, sent } = await stream(
 			<main>
 				<form action={() => {}} />
@@ -284,6 +311,8 @@ describe('streamReactHtml', () => {
 				<Late Gated={Gated}>late</Late>
 			</main>,
 			createDelivery({ nonce: 'abc' }),
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		expect(shell).toMatch(/<\/main>$/);
@@ -298,11 +327,13 @@ describe('streamReactHtml', () => {
 
 	it('keeps the form replay script of a form in late content out of the content', async () => {
 		const { Gated, open } = gate();
-		open();
 		const { frames, sent } = await stream(
 			<Late Gated={Gated}>
 				<form action={() => {}} />
 			</Late>,
+			undefined,
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		expect(sent).toContain('$$reactFormReplay');
@@ -319,7 +350,6 @@ describe('streamReactHtml', () => {
 
 	it('keeps author scripts that start like the setup scripts of React where the author put them', async () => {
 		const { Gated, open } = gate();
-		open();
 		const { shell, late } = await stream(
 			<main>
 				<p>before</p>
@@ -330,6 +360,9 @@ describe('streamReactHtml', () => {
 					<p>late</p>
 				</Late>
 			</main>,
+			undefined,
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		expect(shell).toMatch(/^<main>.*<\/main>$/);
@@ -339,7 +372,6 @@ describe('streamReactHtml', () => {
 
 	it('keeps them in a document too, in the body and at its end', async () => {
 		const { Gated, open } = gate();
-		open();
 		const { shell, sent } = await stream(
 			<html>
 				<head />
@@ -352,6 +384,8 @@ describe('streamReactHtml', () => {
 				</body>
 			</html>,
 			createDelivery({ isDocument: true }),
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		expect(shell).toMatch(/^<html>.*<\/body><\/html>$/);
@@ -362,9 +396,6 @@ describe('streamReactHtml', () => {
 
 	it('sends the function a dropped frame defined, and no boundary whose fallback was in it', async () => {
 		const [first, nested, last] = [gate(), gate(), gate()];
-		first.open();
-		setTimeout(nested.open, 15);
-		setTimeout(last.open, 30);
 
 		const { sent } = await stream(
 			<main>
@@ -378,7 +409,14 @@ describe('streamReactHtml', () => {
 			</main>,
 			createDelivery({ nonce: 'abc' }),
 			undefined,
-			(html) => html.includes('first'),
+			{
+				steps: [
+					['', first.open],
+					['first', nested.open],
+					['first', last.open],
+				],
+				fails: (html) => html.includes('first'),
+			},
 		);
 
 		expect(sent).not.toContain('nested');
@@ -390,8 +428,6 @@ describe('streamReactHtml', () => {
 
 	it('sends the styles React hoisted into a dropped frame, for a later boundary that shares them', async () => {
 		const [first, last] = [gate(), gate()];
-		first.open();
-		setTimeout(last.open, 20);
 		const styles = (
 			<>
 				<link rel="stylesheet" href="/shared.css" precedence="low" />
@@ -413,7 +449,13 @@ describe('streamReactHtml', () => {
 			</main>,
 			createDelivery({ nonce: 'abc' }),
 			undefined,
-			(html) => html.includes('lost'),
+			{
+				steps: [
+					['', first.open],
+					['lost', last.open],
+				],
+				fails: (html) => html.includes('lost'),
+			},
 		);
 		const resent = sent.slice(0, sent.indexOf('<p>last'));
 
@@ -429,8 +471,6 @@ describe('streamReactHtml', () => {
 	it('sends a hoisted style again whose text holds a style tag', async () => {
 		const css = '.shared::before { content: "<style>" }';
 		const [first, last] = [gate(), gate()];
-		first.open();
-		setTimeout(last.open, 20);
 		const style = <style href="shared" precedence="high" dangerouslySetInnerHTML={{ __html: css }} />;
 
 		const { sent } = await stream(
@@ -446,7 +486,13 @@ describe('streamReactHtml', () => {
 			</main>,
 			undefined,
 			undefined,
-			(html) => html.includes('lost'),
+			{
+				steps: [
+					['', first.open],
+					['lost', last.open],
+				],
+				fails: (html) => html.includes('lost'),
+			},
 		);
 
 		expect(sent).toContain('<p>last</p>');
@@ -466,7 +512,7 @@ describe('streamReactHtml', () => {
 					destination.end();
 				});
 			}),
-			() => true,
+			{ fails: () => true },
 		);
 
 		expect(sent).toBe(`${style('first')}${style('second')}`);
@@ -490,7 +536,7 @@ describe('streamReactHtml', () => {
 					destination.end();
 				});
 			}),
-			(html) => html.includes(`id="eco-7${lost}"`),
+			{ fails: (html) => html.includes(`id="eco-7${lost}"`) },
 		);
 
 		expect(sent).toContain('<script>$RS=function(){};</script><script>$RC=function(){};</script>');
@@ -521,7 +567,6 @@ describe('streamReactHtml', () => {
 
 	it('closes a document in the shell, so late content is not sent after it', async () => {
 		const { Gated, open } = gate();
-		open();
 		const { shell, sent } = await stream(
 			<html>
 				<head>
@@ -532,6 +577,8 @@ describe('streamReactHtml', () => {
 				</body>
 			</html>,
 			createDelivery({ isDocument: true }),
+			undefined,
+			{ steps: [['', open]] },
 		);
 
 		expect(shell).toMatch(/^<html>.*<\/body><\/html>$/);
@@ -554,8 +601,6 @@ describe('streamReactHtml', () => {
 		const [bad, good] = [gate(), gate()];
 		const delivery = createDelivery();
 		const error = new Error('unavailable');
-		bad.fail(error);
-		good.open();
 
 		const { sent } = await stream(
 			<main>
@@ -563,6 +608,13 @@ describe('streamReactHtml', () => {
 				<Late Gated={good.Gated}>good</Late>
 			</main>,
 			delivery,
+			undefined,
+			{
+				steps: [
+					['', () => bad.fail(error)],
+					['', good.open],
+				],
+			},
 		);
 
 		expect(delivery.onError).toHaveBeenCalledExactlyOnceWith(error);
@@ -580,10 +632,12 @@ describe('streamReactHtml', () => {
 					<Late Gated={Gated}>never</Late>
 				</main>
 			);
-			if (early) controller.abort(new Error('time limit'));
-			else setTimeout(() => controller.abort(new Error('time limit')), 5);
+			const abort = () => controller.abort(new Error('time limit'));
+			if (early) abort();
 
-			const { shell, sent } = await stream(element, createDelivery({ signal: controller.signal }));
+			const { shell, sent } = await stream(element, createDelivery({ signal: controller.signal }), undefined, {
+				steps: early ? [] : [['', abort]],
+			});
 
 			expect(shell).toContain('<i>loading</i>');
 			expect(sent).toContain('$RX("eco-7B:0"');

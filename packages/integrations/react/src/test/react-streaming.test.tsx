@@ -107,7 +107,32 @@ async function execute(renderer: ReactRenderer, Page: object, nonce?: string) {
 	return body as BodyInit;
 }
 
-const read = async (body: BodyInit) => await new Response(body).text();
+/** Opens a gate once `after` was received: the shell for an empty text, or else the markup that holds it. */
+type Step = [after: string, open: () => void];
+
+/** Runs each step of `steps` when its turn comes, so no test depends on how long a render takes. */
+function follow(steps: readonly Step[]) {
+	const waiting = new Set(steps);
+	return (received: string) => {
+		for (const step of waiting) {
+			if (!received.includes(step[0])) continue;
+			waiting.delete(step);
+			step[1]();
+		}
+	};
+}
+
+/** Reads a finished body, or a streamed one while it follows `steps`. */
+async function read(body: BodyInit, steps: Step[] = []) {
+	const next = follow(steps);
+	const decoder = new TextDecoder();
+	let html = '';
+	for await (const chunk of new Response(body).body!) {
+		html += decoder.decode(chunk, { stream: true });
+		next(html);
+	}
+	return html;
+}
 
 function slow() {
 	const { promise, resolve } = Promise.withResolvers<void>();
@@ -120,7 +145,7 @@ function slow() {
 		use(promise);
 		return children;
 	};
-	return { Slow, open: () => setTimeout(resolve, 5) };
+	return { Slow, open: resolve };
 }
 
 const ForeignLayout = eco.layout<string>({
@@ -203,11 +228,12 @@ describe('a streamed React Page', () => {
 					<p>content</p>
 				</inPage.Slow>
 			)),
-		).then(read);
-		inPage.open();
-		inDocument.open();
+		);
 
-		const html = await reading;
+		const html = await read(await reading, [
+			['', inPage.open],
+			['', inDocument.open],
+		]);
 
 		expect(html).toMatch(/<div hidden id="eco-1S:0"><p>content<\/p><\/div>/);
 		expect(html).toMatch(/<div hidden id="eco-2S:0"><p>footer<\/p><\/div>/);
@@ -217,7 +243,6 @@ describe('a streamed React Page', () => {
 
 	it('streams in a Layout of another Integration when the Page does not hydrate', async () => {
 		const { Slow, open } = slow();
-		open();
 		const Page = page(
 			() => (
 				<Slow>
@@ -227,7 +252,7 @@ describe('a streamed React Page', () => {
 			{ layout: ForeignLayout },
 		);
 
-		const html = await read(await execute(await createRenderer(), Page));
+		const html = await read(await execute(await createRenderer(), Page), [['', open]]);
 
 		expect(html).toContain('<i>loading</i>');
 		expect(html).toContain('<div hidden id="eco-1S:0"><p>late</p></div>');
@@ -287,6 +312,11 @@ describe.each(['streamed', 'finished', 'static'] as const)('a React Layout aroun
 		return { renderer, missing: collectMissingLayouts(renderer) };
 	};
 	const options = { stream: mode === 'streamed', foreign: true };
+	/** Reads what `Page` renders, and calls `open` behind its shell when it has one, or else before it renders. */
+	const readPage = async (renderer: ReactRenderer, Page: object, open: () => void) => {
+		if (mode !== 'streamed') open();
+		return await read(await execute(renderer, Page), mode === 'streamed' ? [['', open]] : []);
+	};
 
 	it('is not reported when a Foreign Component renders its children', async () => {
 		const { renderer, missing } = await createModeRenderer();
@@ -337,13 +367,11 @@ describe.each(['streamed', 'finished', 'static'] as const)('a React Layout aroun
 				</Slow>
 			</main>
 		));
-		open();
 
-		const html = await read(
-			await execute(
-				renderer,
-				page(() => <p>content</p>, { ...options, layout: Layout }),
-			),
+		const html = await readPage(
+			renderer,
+			page(() => <p>content</p>, { ...options, layout: Layout }),
+			open,
 		);
 
 		expect(html).toContain('<b>frame<p>content</p></b>');
@@ -357,7 +385,7 @@ describe.each(['streamed', 'finished', 'static'] as const)('a React Layout aroun
 		const rendering = execute(
 			renderer,
 			page(() => <p>content</p>, { ...options, layout: [Outer, Dropping] }),
-		).then(read);
+		).then((body) => read(body));
 
 		if (mode === 'static') await expect(rendering).rejects.toThrow(/dropping/);
 		else expect(await rendering).toContain('<main>sign in</main>');
@@ -374,7 +402,6 @@ describe.each(['streamed', 'finished', 'static'] as const)('a React Layout aroun
 				<main>{place === 'late' ? <Slow>{frame(children)}</Slow> : frame(children)}</main>
 			));
 			const Inner = reactLayout('inner', (children) => <section>{children}</section>);
-			open();
 			setTimeout(resolve, 5);
 			const Page = page(
 				() => {
@@ -383,7 +410,7 @@ describe.each(['streamed', 'finished', 'static'] as const)('a React Layout aroun
 				},
 				{ ...options, layout: [Outer, Inner] },
 			);
-			return { rendering: execute(renderer, Page).then(read), missing };
+			return { rendering: readPage(renderer, Page, open), missing };
 		};
 
 		it('is reported when that component drops them, by the Layout around it', async () => {
@@ -407,15 +434,19 @@ describe.each(['streamed', 'finished', 'static'] as const)('a React Layout aroun
 });
 
 describe('a Foreign Component that fails in late content', () => {
-	/** The Page whose first boundary holds `content`, and whose second one settles behind it. */
-	async function renderBeside(content: ReactNode, layout?: object) {
+	type Gates = Record<'first' | 'nested' | 'last', () => void>;
+
+	/** The Page whose first boundary holds `content` and a nested one, and whose last one is behind it. */
+	async function renderBeside(content: ReactNode, order: (open: Gates) => Step[], layout?: object) {
 		const renderer = await createRenderer();
 		const missing = collectMissingLayouts(renderer);
 		const error = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 		const [first, nested, last] = [slow(), slow(), slow()];
-		first.open();
-		setTimeout(nested.open, 15);
-		setTimeout(last.open, 30);
+		const lastRendered = Promise.withResolvers<void>();
+		const Last = () => {
+			lastRendered.resolve();
+			return <p>last</p>;
+		};
 		const Page = page(
 			() => (
 				<main>
@@ -424,17 +455,23 @@ describe('a Foreign Component that fails in late content', () => {
 						<nested.Slow>nested</nested.Slow>
 					</first.Slow>
 					<last.Slow>
-						<p>last</p>
+						<Last />
 					</last.Slow>
 				</main>
 			),
 			{ foreign: true, layout },
 		);
-		return { reading: execute(renderer, Page).then(read), missing, error };
+		const steps = order({ first: first.open, nested: nested.open, last: last.open });
+		const reading = read(await execute(renderer, Page), steps);
+		return { reading, missing, error, lastRendered: lastRendered.promise };
 	}
 
 	it('loses only its own boundary when it throws at once', async () => {
-		const { reading, missing, error } = await renderBeside(<ForeignWidget label="failing" />);
+		const { reading, missing, error } = await renderBeside(<ForeignWidget label="failing" />, (open) => [
+			['', open.first],
+			['$RC=function', open.nested],
+			['$RC=function', open.last],
+		]);
 
 		const html = await reading;
 
@@ -450,17 +487,23 @@ describe('a Foreign Component that fails in late content', () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const never = new Promise<void>(() => {});
+		const waiting = Promise.withResolvers<void>();
 		const Never = () => {
+			waiting.resolve();
 			use(never);
 			return null;
 		};
-		const { reading } = await renderBeside(
+		const { reading, lastRendered } = await renderBeside(
 			<ForeignFrame label="frame">
 				<Never />
 			</ForeignFrame>,
+			(open) => {
+				void waiting.promise.then(open.nested).then(open.last);
+				return [['', open.first]];
+			},
 		);
 
-		await vi.advanceTimersByTimeAsync(50);
+		await lastRendered;
 		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS - 100);
 		const html = await reading;
 
@@ -478,9 +521,8 @@ describe('a Foreign Component that fails in late content', () => {
 				<Slow>{children}</Slow>
 			</main>
 		));
-		const { reading, missing } = await renderBeside(null, Layout);
+		const { reading, missing } = await renderBeside(null, () => [], Layout);
 
-		await vi.advanceTimersByTimeAsync(50);
 		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS);
 
 		expect(await reading).toMatch(/<\/body><\/html>$/);
@@ -496,8 +538,11 @@ describe('a Foreign Component that fails in late content', () => {
 				</Slow>
 			</main>
 		));
-		open();
-		const { reading, missing, error } = await renderBeside(null, Layout);
+		const { reading, missing, error } = await renderBeside(
+			null,
+			(gates) => [open, gates.first, gates.nested, gates.last].map((opens) => ['', opens]),
+			Layout,
+		);
 
 		expect(await reading).toMatch(/<\/body><\/html>$/);
 		expect(missing()).toEqual([]);
@@ -524,19 +569,18 @@ describe('the time limit of React children in a Foreign Component', () => {
 			),
 			{ stream, foreign: true },
 		);
-	/** A boundary that settles later than `renderTimeoutMs`, whose content then waits a little too. */
-	const lateContent = () => {
-		const [outer, inner] = [slow(), slow()];
-		setTimeout(outer.open, 80);
-		setTimeout(inner.open, 100);
-		return { Outer: outer.Slow, content: <inner.Slow>nested content</inner.Slow> };
-	};
-
 	it('is not renderTimeoutMs in a streamed Page', async () => {
-		const { Outer, content } = lateContent();
+		const [outer, inner] = [slow(), slow()];
+		const pastTimeout = (open: () => void) => () => void setTimeout(open, 60);
+		const openInner = vi.fn(pastTimeout(inner.open));
+		const Content = () => {
+			if (openInner.mock.calls.length === 0) openInner();
+			return <inner.Slow>nested content</inner.Slow>;
+		};
 
 		const html = await read(
-			await execute(await createRenderer({ renderTimeoutMs: 40 }), pageAround(Outer, content, true)),
+			await execute(await createRenderer({ renderTimeoutMs: 40 }), pageAround(outer.Slow, <Content />, true)),
+			[['', pastTimeout(outer.open)]],
 		);
 
 		expect(html).toContain('nested content');
@@ -544,19 +588,12 @@ describe('the time limit of React children in a Foreign Component', () => {
 
 	it('is what is left of renderTimeoutMs in a finished Page', async () => {
 		const Direct = ({ children }: { children?: ReactNode }) => children;
-		const { promise, resolve } = Promise.withResolvers<void>();
-		setTimeout(resolve, 100);
-		const Waiting = () => {
-			use(promise);
-			return 'nested content';
-		};
 
 		const html = await read(
-			await execute(await createRenderer({ renderTimeoutMs: 40 }), pageAround(Direct, <Waiting />, false)),
+			await execute(await createRenderer({ renderTimeoutMs: 40 }), pageAround(Direct, <Never />, false)),
 		);
 
 		expect(html).toContain('nested fallback');
-		expect(html).not.toContain('nested content');
 	});
 
 	it.each(['the shell', 'late content'])(
@@ -566,15 +603,20 @@ describe('the time limit of React children in a Foreign Component', () => {
 			const { Slow, open } = slow();
 			const Direct = ({ children }: { children?: ReactNode }) => children;
 			const Outer = place === 'the shell' ? Direct : Slow;
-			open();
+			const waiting = Promise.withResolvers<void>();
+			const NeverReady = () => {
+				waiting.resolve();
+				return <Never />;
+			};
 			let ended = false;
 			const reading = execute(
 				await createRenderer({ renderTimeoutMs: 60_000 }),
-				pageAround(Outer as ComponentType<{ children?: ReactNode }>, <Never />, true),
+				pageAround(Outer as ComponentType<{ children?: ReactNode }>, <NeverReady />, true),
 			)
-				.then(read)
+				.then((body) => read(body, [['', open]]))
 				.finally(() => (ended = true));
 
+			await waiting.promise;
 			await vi.advanceTimersByTimeAsync(9_900);
 			expect(ended).toBe(false);
 			await vi.advanceTimersByTimeAsync(700);

@@ -330,7 +330,7 @@ describe('a streamed Kita Page', () => {
 		await response.next();
 		const rest = response.rest();
 		outer.resolve('');
-		await new Promise((resolve) => setTimeout(resolve, 5));
+		await vi.waitFor(() => expect(error).toHaveBeenCalled());
 		inner.resolve('inner content');
 		wrapped.resolve('wrapped content');
 		await new Promise((resolve) => setTimeout(resolve, 5));

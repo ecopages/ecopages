@@ -256,6 +256,11 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4644' },
 	},
 	{
+		name: 'streaming-start-e2e',
+		testMatch: 'e2e/fixtures/streaming/streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4645' },
+	},
+	{
 		name: 'recipe-wasm-threads-dev-e2e',
 		testMatch: 'e2e/fixtures/recipes/wasm-threads.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -658,6 +663,16 @@ const projectWebServers: ProjectWebServer[] = [
 		timeout: 180_000,
 		reuseExistingServer: !process.env.CI,
 		env: { NODE_ENV: 'production', ECOPAGES_PORT: '4627', ECOPAGES_E2E_ARTIFACT_SCOPE: 'web-workers-start-e2e' },
+	},
+	{
+		projects: ['streaming-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4645 --dist-dir dist-streaming-start-e2e',
+		cwd: 'e2e/fixtures/streaming',
+		url: 'http://localhost:4645',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: { NODE_ENV: 'production', ECOPAGES_PORT: '4645', ECOPAGES_E2E_ARTIFACT_SCOPE: 'streaming-start-e2e' },
 	},
 	{
 		projects: ['recipe-wasm-threads-preview-e2e'],

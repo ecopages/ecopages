@@ -535,7 +535,9 @@ export default eco.page({
 
 See [Layouts](/docs/core/layouts#how-layouts-are-assigned) for what makes a module a Layout.
 
+**Streaming:**
 
+`stream: true` sends the fallbacks first and the slow content as it becomes ready. It is valid on a `cache: 'dynamic'` page and on a view passed to `ctx.render()`; on any other page it is an error. `ctx.renderPartial()` ignores it and sends finished HTML. No released Integration streams yet. See [Streaming](/docs/core/streaming).
 
 ### `eco.file()`
 

@@ -69,6 +69,16 @@ describe('renderLitCustomElementsInMarkup', () => {
 
 	const countShadowRoots = (html: string) => html.match(/<template shadowrootmode="open">/g)?.length ?? 0;
 
+	it.each([
+		['tr', '<tr><td><rendered-probe></rendered-probe></td></tr>', /^<tr><td><rendered-probe>.*<\/td><\/tr>$/s],
+		['option', '<option>One</option><rendered-probe></rendered-probe>', /^<option>One<\/option><rendered-probe>/],
+	])('keeps a fragment that starts with <%s>, as late content can', async (_tag, fragment, expected) => {
+		const html = await renderLitCustomElementsInMarkup(fragment);
+
+		expect(html).toMatch(expected);
+		expect(countShadowRoots(html)).toBe(1);
+	});
+
 	it('gives a registered element in plain markup a declarative shadow root', async () => {
 		const html = await renderLitCustomElementsInMarkup('<div><rendered-probe class="a"></rendered-probe></div>');
 

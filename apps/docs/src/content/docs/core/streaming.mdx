@@ -1,0 +1,48 @@
+---
+title: "Streaming"
+description: "Send a Dynamic Page's layout and fallbacks first, and its slow content as it becomes ready."
+order: 16
+---
+
+# Streaming
+
+A streamed Page sends its head, layout and fallbacks at once, then each slow part as it becomes ready. The visitor does not wait for the slowest part to see the page.
+
+**No released Integration streams yet.** An Integration has to implement the `streamComponent` hook. With any other Integration, `stream: true` changes nothing and the Page is sent as one finished document. Each Integration that streams has its own way to mark the content that can arrive late, and its fallback.
+
+## Opt in
+
+Set `stream: true` on a `cache: 'dynamic'` page:
+
+```ts
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => {
+		// Mark late content as your Integration describes.
+	},
+});
+```
+
+`stream: true` on any other page is an error that names the file. A view passed to `ctx.render()` can stream too, but not one sent with `ctx.renderPartial()`.
+
+## Where it streams
+
+| Request | Response |
+| --- | --- |
+| `ecopages start` | Streamed |
+| `ecopages dev` | One finished document |
+| A link followed with `browser-router` or `react-router` | One finished document |
+| `HEAD` | No body |
+
+`ecopages preview` serves only the static export, so it does not serve Dynamic Pages. To see a Page stream, run `ecopages build` and then `ecopages start`.
+
+Both routers ask for finished HTML, so a followed link shows the content in place, without fallbacks. They wait for all of it.
+
+## What to plan for
+
+- **JavaScript.** A script in the response replaces each fallback. Without JavaScript, the fallbacks stay.
+- **Status and headers.** They are sent with the first bytes. A part that fails later cannot change the status, set a header or redirect. Check what decides these, such as a missing record, in `props` or before the late content.
+- **Failures.** A part that fails keeps its fallback, or shows the Integration's error view. The other parts still arrive, and the server logs the page and the error. `ecopages build` does not render Dynamic Pages, so it does not find a broken part of a streamed page.
+- **Time limit.** A render has 10 seconds. After that, the unfinished parts keep their fallbacks, the document closes and the server logs one warning.
+- **Scripts.** Module and deferred scripts run after the whole response has arrived, so islands become interactive only then. Keep scripts that define Radiant elements deferred: an element defined earlier can upgrade before its content arrives.

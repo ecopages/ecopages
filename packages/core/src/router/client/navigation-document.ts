@@ -1,3 +1,4 @@
+import { FINISHED_HTML_HEADER } from '../../route-renderer/orchestration/streaming/finished-html-header.ts';
 import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isHtmlPageResponse } from './link-navigation-policy.ts';
 
@@ -202,6 +203,9 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * Fetches, validates, caches, and parses an HTML document for client navigation.
  *
  * @remarks
+ * Every request carries {@link FINISHED_HTML_HEADER}, so a streamed Page arrives as one finished document: the router
+ * reads the whole response before a swap and runs no reveal script.
+ *
  * The requested fragment is restored after redirects because fragments are not
  * sent in HTTP requests. Cached HTML is shared by browser-router prefetch and
  * both navigation runtimes. A response with `Cache-Control: no-store` or an unqualified `no-cache` is parsed
@@ -344,7 +348,7 @@ async function loadNavigationPage(
 		const fetchOptions: RequestInit & { priority?: 'high' | 'low' | 'auto' } = {
 			signal: options.signal,
 			cache: 'no-store',
-			headers: { Accept: 'text/html' },
+			headers: { Accept: 'text/html', [FINISHED_HTML_HEADER]: '1' },
 		};
 		if (options.priority) fetchOptions.priority = options.priority;
 		const response = await fetch(requestUrl.href, fetchOptions);

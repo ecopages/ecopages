@@ -2,18 +2,15 @@
  * React component SSR helpers: component HTML, foreign-subtree HTML, island attributes.
  */
 import type { EcoComponent, EcoPagesElement } from '@ecopages/core';
-import type { ComponentRenderInput } from '@ecopages/core/integration';
+import type { ComponentRenderInput, RenderDelivery } from '@ecopages/core/integration';
 import type { IntegrationRenderer } from '@ecopages/core/integration';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { isValidElement } from 'react';
 import { asReactComponent, type SerializableProps } from './component-ownership.ts';
 import { ReactRenderError } from './errors.ts';
-import { renderReactHtml, type ReactRuntimeModules } from './react-runtime.ts';
+import type { LayoutRenderTracker } from './layout-render-tracker.ts';
+import type { ReactRuntimeModules } from './react-runtime.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
-
-export type ReactComponentRenderContext = {
-	componentInstanceId?: string;
-};
 
 export type ReactForeignSubtreeResolutionContext = {
 	rendererCache: Map<string, IntegrationRenderer<any>>;
@@ -27,6 +24,10 @@ export type ReactForeignSubtreeResolutionContext = {
 	}>;
 	rawChildrenToken?: string;
 	rawChildrenHtml?: string;
+	/** The delivery of the render, for the React children of Foreign Subtrees in it. */
+	delivery?: RenderDelivery;
+	/** The tracker of the composed Page, when this is its render. */
+	renderTracker?: LayoutRenderTracker;
 };
 
 /**
@@ -47,50 +48,36 @@ export async function renderNonReactShellComponent<P extends SerializableProps>(
 }
 
 /**
- * Renders one React component while preserving already-resolved child HTML.
+ * Creates the element of one React component while preserving already-resolved child HTML.
  *
  * @remarks
  * When nested foreign-subtree resolution has already produced child HTML, the child
  * payload must remain raw SSR output rather than a React string child, otherwise
- * React would escape it. This helper renders a unique token through React and swaps
- * that token back to the resolved HTML afterward.
+ * React would escape it. The element holds a unique token instead, and `restoreChildren`
+ * swaps that token back to the resolved HTML in what React rendered.
  */
-export async function renderComponentHtml(options: {
+export function createComponentTree(options: {
 	input: ComponentRenderInput;
-	context: ReactComponentRenderContext;
 	runtimeContext?: ReactForeignSubtreeResolutionContext;
-	runtime: ReactRuntimeModules;
-	timeoutMs: number;
-	label: string;
-}): Promise<string> {
-	const { input, context, runtimeContext, runtime, timeoutMs, label } = options;
+	react: ReactRuntimeModules['react'];
+}): { element: ReactElement; restoreChildren: (html: string) => string } {
+	const { input, runtimeContext, react } = options;
 	const component = asReactComponent(input.component);
-	const renderOptions = { timeoutMs, label };
-
-	if (input.children === undefined) {
-		return await renderReactHtml(runtime, runtime.react.createElement(component, input.props), renderOptions);
-	}
-
-	if (isValidElement(input.children)) {
-		return await renderReactHtml(
-			runtime,
-			runtime.react.createElement(component, input.props, input.children),
-			renderOptions,
-		);
+	if (input.children === undefined || isValidElement(input.children)) {
+		const children = input.children === undefined ? [] : [input.children];
+		return { element: react.createElement(component, input.props, ...children), restoreChildren: (html) => html };
 	}
 
 	const resolvedChildHtml = typeof input.children === 'string' ? input.children : String(input.children ?? '');
-	const rawChildrenToken = `__ECO_RAW_HTML_CHILD_${context.componentInstanceId ?? 'component'}__`;
+	const rawChildrenToken = `__ECO_RAW_HTML_CHILD_${input.integrationContext?.componentInstanceId ?? 'component'}__`;
 	if (runtimeContext) {
 		runtimeContext.rawChildrenToken = rawChildrenToken;
 		runtimeContext.rawChildrenHtml = resolvedChildHtml;
 	}
-	const html = await renderReactHtml(
-		runtime,
-		runtime.react.createElement(component, input.props, rawChildrenToken),
-		renderOptions,
-	);
-	return html.split(rawChildrenToken).join(resolvedChildHtml);
+	return {
+		element: react.createElement(component, input.props, rawChildrenToken),
+		restoreChildren: (html) => html.split(rawChildrenToken).join(resolvedChildHtml),
+	};
 }
 
 export function toReactNode(children: unknown, integrationName: string): ReactNode {

@@ -9,7 +9,7 @@
  * @module
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { EcoComponent, EcoComponentConfig, EcoPageFile } from '@ecopages/core';
+import type { EcoComponent, EcoComponentConfig, EcoPageComponent, EcoPageFile } from '@ecopages/core';
 import type {
 	ComponentRenderInput,
 	ComponentRenderResult,
@@ -30,6 +30,7 @@ import {
 	type PageClientBuildEntry,
 	type PageClientPlan,
 } from '@ecopages/core/integration';
+import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
 import {
@@ -49,21 +50,16 @@ import { MdxConfigDependencyService } from '../mdx/mdx-config-dependency.ts';
 import { PageModuleService } from '../page/page-module.ts';
 import { PagePayloadService } from '../hydration/page-payload.ts';
 import { HydrationAssetService } from '../hydration/hydration-asset.ts';
-import {
-	type DocumentShellComposeChildrenContext,
-	type DocumentShellComposeChildrenResult,
-	type DocumentShellLayoutInput,
-} from '@ecopages/core/integration';
+import type { ComposedPage, DocumentShellLayoutInput } from '@ecopages/core/integration';
 import type { QueuedForeignSubtreeResolutionContext, ResolveForeignSubtreeTokens } from '@ecopages/core/integration';
 import { asNonReactShellComponent, isReactManagedComponent } from './component-ownership.ts';
 import {
-	renderComponentHtml,
+	createComponentTree,
 	renderNonReactShellComponent,
 	restoreRuntimeChildHtml,
 	replaceForeignSubtreeTokens,
 	toReactNode,
 	wrapForeignSubtreeTokens,
-	type ReactComponentRenderContext,
 	type ReactForeignSubtreeResolutionContext,
 } from './component-ssr.ts';
 import { BundleError, ReactRenderError } from './errors.ts';
@@ -73,6 +69,8 @@ import {
 	runWithRenderBudget,
 	type ReactRuntimeModules,
 } from './react-runtime.ts';
+import { streamReactHtml } from './react-stream.ts';
+import { serializePageRootId } from '../hydration/page-root-id.ts';
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
 import { LayoutRenderTracker } from './layout-render-tracker.ts';
@@ -110,10 +108,11 @@ type ReactRendererHookTargets = Pick<
 	| 'buildIslandClientAssets'
 	| 'collectAppBrowserClientBuildEntries'
 	| 'renderComponent'
+	| 'streamComponent'
 	| 'renderQueuedChildren'
 	| 'normalizePageModule'
 	| 'collectPageBrowserGraphContribution'
-	| 'composeChildren'
+	| 'composePage'
 	| 'documentContributions'
 	| 'documentAttributes'
 	| 'documentShellProps'
@@ -129,6 +128,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	private reactRuntimeModules?: ReactRuntimeModules;
 	private readonly runtimeStateRef: ReactRendererRuntimeStateRef;
 	private readonly hookTargets: Partial<ReactRendererHookTargets>;
+	/** The tracker of each composed Page, for the children its render passes to a Foreign Component. */
+	private readonly renderTrackers = new WeakMap<EcoComponent, LayoutRenderTracker>();
 
 	constructor(options: ReactRendererOptions) {
 		const { reactConfig, ...rendererOptions } = options;
@@ -153,13 +154,13 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		this.hookTargets.collectAppBrowserClientBuildEntries = (plan) =>
 			this.collectAppBrowserClientBuildEntriesHook(plan);
 		this.hookTargets.renderComponent = (input) => this.renderComponentHook(input);
+		this.hookTargets.streamComponent = (input, delivery) => this.streamComponentHook(input, delivery);
 		this.hookTargets.renderQueuedChildren = (children, runtimeContext, resolveTokens) =>
 			this.renderQueuedChildrenHook(children, runtimeContext, resolveTokens);
 		this.hookTargets.normalizePageModule = (file, module) => this.normalizeImportedPageFileHook(file, module);
 		this.hookTargets.collectPageBrowserGraphContribution = (context) =>
 			this.collectPageBrowserGraphContributionHook(context);
-		this.hookTargets.composeChildren = ({ page, layouts, foreignChildRoots }) =>
-			this.resolveComposeChildren({ page, shellLayouts: layouts, foreignChildRoots });
+		this.hookTargets.composePage = ({ page, layouts }) => this.composePageHook(page, layouts);
 		this.hookTargets.documentShellProps = (renderOptions) => this.buildDocumentShellProps(renderOptions);
 		this.hookTargets.documentContributions = (context) => this.getHtmlDocumentContributionsHook(context);
 		this.hookTargets.documentAttributes = (renderOptions) => this.getDocumentAttributesHook(renderOptions);
@@ -254,17 +255,28 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * Renders the route with the Page's hydration decision available to every Layout and document it composes.
 	 *
 	 * @remarks
-	 * A Layout or document is rendered on its own when the Page has Foreign Children, and its config does not say
-	 * whether the Page hydrates; only the Page's does.
+	 * The Html template, and a Layout around or inside a Layout of another Integration, render on their own, and their
+	 * config does not say whether the Page hydrates; only the Page's does.
 	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
 		return pageTreeHydration.run(this.hydratesPageTree(), () => super.render(options));
 	}
 
-	private renderReactTree(element: ReactNode, label: string): Promise<string> {
+	/**
+	 * Renders a tree to finished HTML, within the time limit of core alone in a document that streams.
+	 *
+	 * @param tree - What the tree renders, named in the timeout warning.
+	 */
+	private renderReactTree(
+		element: ReactNode,
+		tree: EcoComponent | 'queued children',
+		delivery: RenderDelivery | undefined,
+	): Promise<string> {
 		return renderReactHtml(this.getReactRuntimeModules(), element, {
 			timeoutMs: this.getRuntimeState().renderTimeoutMs,
-			label,
+			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
+			nonce: delivery?.nonce,
+			signal: delivery?.streams ? delivery.signal : undefined,
 		});
 	}
 
@@ -309,14 +321,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			return undefined;
 		}
 
-		const runtime = this.getReactRuntimeModules();
-		let html = await this.renderReactTree(
-			runtime.react.createElement(runtime.react.Fragment, null, toReactNode(children, this.name)),
-			'queued children',
-		);
-		html = restoreRuntimeChildHtml(html, runtimeContext);
+		const { react } = this.getReactRuntimeModules();
+		const content = toReactNode(children, this.name);
+		const { element, mark } = runtimeContext.renderTracker?.trackForeignChildren(content) ?? {
+			element: react.createElement(react.Fragment, null, content),
+			mark: (html: string) => html,
+		};
+		const html = await this.renderReactTree(element, 'queued children', runtimeContext.delivery);
 
-		return await resolveTokens(html);
+		return await resolveTokens(mark(restoreRuntimeChildHtml(html, runtimeContext)));
 	}
 
 	private buildPagePayload<C>(renderOptions: IntegrationRendererRenderOptions<C>): {
@@ -364,8 +377,68 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			return await this.renderForeignComponentWithSerializedHtml(input);
 		}
 
-		const runtimeContext = this.getQueuedForeignSubtreeContext<ReactForeignSubtreeResolutionContext>(input);
+		const runtimeContext = this.getReactRuntimeContext(input);
 		return await this.renderReactManagedComponent(input, runtimeContext);
+	}
+
+	private getReactRuntimeContext(input: ComponentRenderInput): ReactForeignSubtreeResolutionContext | undefined {
+		const runtimeContext = this.getQueuedForeignSubtreeContext<ReactForeignSubtreeResolutionContext>(input);
+		if (runtimeContext) {
+			runtimeContext.delivery = input.delivery;
+			runtimeContext.renderTracker = this.renderTrackers.get(input.component);
+		}
+		return runtimeContext;
+	}
+
+	/** Whether the browser hydrates the tree `component` is part of, when it is no island. */
+	private hydratesRenderedTree(): boolean {
+		return pageTreeHydration.getStore() ?? this.hydratesPageTree();
+	}
+
+	/**
+	 * Streams the Page, composed with its Layouts when they are React components, a separate Layout or the Html
+	 * template.
+	 *
+	 * @remarks
+	 * Only a Page hydrates, so only its failed boundaries are retried in the browser, and only its id prefix is sent.
+	 * React's render waits on the time limit of core, so `renderTimeoutMs` does not apply.
+	 */
+	private async streamComponentHook(
+		input: ComponentRenderInput,
+		delivery: RenderDelivery,
+	): Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>> {
+		if (!isReactManagedComponent(input.component, this.name)) {
+			const { html, ...result } = await this.renderForeignComponentWithSerializedHtml(input);
+			return { ...result, shell: html, frames: (async function* () {})() };
+		}
+
+		const runtimeContext = this.getReactRuntimeContext(input);
+		const runtime = this.getReactRuntimeModules();
+		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react: runtime.react });
+		const wrapsForeignSubtrees = this.hydratesRenderedTree();
+		const isHydratingPage = input.documentPart === 'page' && wrapsForeignSubtrees;
+		const complete = (html: string) => {
+			const restored = restoreChildren(html);
+			return wrapsForeignSubtrees ? wrapForeignSubtreeTokens(restored, runtimeContext) : restored;
+		};
+
+		const { shell, frames } = await streamReactHtml(runtime, element, {
+			renderId: delivery.renderId,
+			nonce: delivery.nonce,
+			signal: delivery.signal,
+			onError: (error) => delivery.onError(error, { retriesInBrowser: isHydratingPage }),
+			isDocument: input.documentPart === 'html',
+		});
+		async function* completeFrames(): AsyncGenerator<LateFrame> {
+			if (isHydratingPage) yield { before: serializePageRootId(delivery.renderId), html: '', after: '' };
+			for await (const frame of frames) yield { ...frame, html: complete(frame.html) };
+		}
+		return {
+			shell: complete(shell),
+			frames: completeFrames(),
+			canAttachAttributes: hasSingleRootElement(replaceForeignSubtreeTokens(shell, runtimeContext, '<x></x>')),
+			integrationName: this.name,
+		};
 	}
 
 	private async renderForeignComponentWithSerializedHtml(
@@ -404,34 +477,27 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		runtimeContext: ReactForeignSubtreeResolutionContext | undefined,
 	): Promise<ComponentRenderResult> {
 		const componentConfig = input.component.config;
-		const context: ReactComponentRenderContext = {
-			componentInstanceId: input.integrationContext?.componentInstanceId,
-		};
+		const componentInstanceId = input.integrationContext?.componentInstanceId;
 		const hasResolvedChildHtml = input.children !== undefined;
-		let html = await renderComponentHtml({
-			input,
-			context,
-			runtimeContext,
-			runtime: this.getReactRuntimeModules(),
-			timeoutMs: this.getRuntimeState().renderTimeoutMs,
-			label: getComponentIdentity(input.component)?.file ?? 'component',
-		});
+		const { react } = this.getReactRuntimeModules();
+		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react });
+		let html = restoreChildren(await this.renderReactTree(element, input.component, input.delivery));
 		const componentFile = getComponentIdentity(componentConfig)?.file;
 		const isIslandRoot =
-			Boolean(componentFile && context.componentInstanceId && !hasResolvedChildHtml) &&
+			Boolean(componentFile && componentInstanceId && !hasResolvedChildHtml) &&
 			hasSingleRootElement(replaceForeignSubtreeTokens(html, runtimeContext, '<x></x>'));
 		html = await this.resolveReactQueuedForeignSubtreeHtml(
 			html,
 			runtimeContext,
-			isIslandRoot || (!context.componentInstanceId && (pageTreeHydration.getStore() ?? this.hydratesPageTree())),
+			isIslandRoot || (!componentInstanceId && this.hydratesRenderedTree()),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
 		let rootAttributes: Record<string, string> | undefined;
-		if (canAttachAttributes && isIslandRoot && componentFile && context.componentInstanceId) {
+		if (canAttachAttributes && isIslandRoot && componentFile && componentInstanceId) {
 			rootAttributes = await this.buildIslandRootAttributes({
 				componentFile,
-				componentInstanceId: context.componentInstanceId,
+				componentInstanceId,
 				componentConfig,
 				props: input.props,
 			});
@@ -559,44 +625,32 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		}
 	}
 
-	private async composeReactLayoutPageChildrenForShell(
-		page: { component: EcoComponent; props: Record<string, unknown> },
-		context: DocumentShellComposeChildrenContext,
-	): Promise<DocumentShellComposeChildrenResult> {
-		const pageComponent = assertComposablePage(page.component);
-		const shellEntries = context.layouts.map((layout) => ({
-			component: layout.component,
-			props: layout.props,
-		}));
-		const runtime = this.getReactRuntimeModules();
-		const renderTracker = new LayoutRenderTracker();
-		const tree = composeReactLayoutPageTree(pageComponent, page.props, shellEntries, {
-			react: runtime.react,
-			renderTracker,
-			tierProps: shellEntries.map((entry) => entry.props ?? {}),
-		});
-		const runtimeInput: ComponentRenderInput = {
-			component: page.component,
-			props: page.props,
-			integrationContext: {
-				rendererCache: context.rendererCache as ReactForeignSubtreeResolutionContext['rendererCache'],
-			},
-		};
-		const runtimeContext = this.getQueuedForeignSubtreeContext<ReactForeignSubtreeResolutionContext>(runtimeInput);
-		const html = await this.renderReactTree(tree, getComponentIdentity(page.component)?.file ?? 'page');
-		const layoutWithoutChildren = renderTracker.findLayoutWithoutChildren(page.component);
-		if (layoutWithoutChildren) this.onLayoutChildrenNotRendered(layoutWithoutChildren);
-		return {
-			children: await this.resolveReactQueuedForeignSubtreeHtml(html, runtimeContext, this.hydratesPageTree()),
-		};
+	/**
+	 * @remarks
+	 * React reveals late content before the browser hydrates the Page, and hydration then has to find the tree the
+	 * server rendered. Around a Layout of another Integration it finds that Layout's markup instead.
+	 *
+	 * @throws When a hydrating Page streams inside a Layout of another Integration, on every request, so that
+	 * development, which does not stream, fails too.
+	 */
+	private assertStreamedPageHydrates(page: EcoComponent, shellLayouts: DocumentShellLayoutInput[]): void {
+		if ((page as Partial<EcoPageComponent<unknown>>).stream !== true) return;
+		if (!isReactManagedComponent(page, this.name) || !this.hydratesRenderedTree()) return;
+		const foreign = shellLayouts.find((layout) => !isReactManagedComponent(layout.component, this.name));
+		if (!foreign) return;
+		const layoutFile = getComponentIdentity(foreign.component)?.file ?? 'a Layout with no file';
+		const pageFile = getComponentIdentity(page)?.file ?? 'A React Page';
+		throw new ReactRenderError(
+			`${pageFile} sets "stream: true" and hydrates in the browser, so its Layouts must be React components, but ${layoutFile} is not. Remove "stream: true" from the Page, or use React Layouts.`,
+		);
 	}
 
-	protected resolveComposeChildren(options: {
-		page: { component: EcoComponent; props: Record<string, unknown> };
-		shellLayouts: DocumentShellLayoutInput[];
-		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
-	}): ((context: DocumentShellComposeChildrenContext) => Promise<DocumentShellComposeChildrenResult>) | undefined {
-		const { page, shellLayouts, foreignChildRoots } = options;
+	/** Composes a Page whose Layouts are all React components, so a Layout's context reaches the Page. */
+	private composePageHook(
+		page: { component: EcoComponent; props: Record<string, unknown> },
+		shellLayouts: DocumentShellLayoutInput[],
+	): ComposedPage | undefined {
+		this.assertStreamedPageHydrates(page.component, shellLayouts);
 		if (
 			!shouldUseUnifiedReactLayoutComposition({
 				page: page.component,
@@ -607,14 +661,25 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			return undefined;
 		}
 
-		if (
-			this.hasForeignChildDescendants(page.component, foreignChildRoots) ||
-			shellLayouts.some((layout) => this.hasForeignChildDescendants(layout.component))
-		) {
-			return undefined;
-		}
-
-		return (context) => this.composeReactLayoutPageChildrenForShell(page, context);
+		const pageComponent = assertComposablePage(page.component);
+		const { react } = this.getReactRuntimeModules();
+		const renderTracker = new LayoutRenderTracker(react, page.component);
+		const component: EcoComponent = Object.assign(
+			(props: Record<string, unknown>) =>
+				composeReactLayoutPageTree(pageComponent, props, shellLayouts, {
+					react,
+					renderTracker,
+					tierProps: shellLayouts.map((layout) => layout.props ?? {}),
+				}),
+			{ config: page.component.config },
+		);
+		this.renderTrackers.set(component, renderTracker);
+		return {
+			component,
+			props: page.props,
+			readMarkup: (html) => renderTracker.readMarkup(html),
+			findLayoutWithoutChildren: () => renderTracker.findLayoutWithoutChildren(),
+		};
 	}
 
 	private buildDocumentShellProps<C>(options: IntegrationRendererRenderOptions<C>): {
@@ -730,6 +795,8 @@ function createReactRendererHookFactory(
 			collectAppBrowserClientBuildEntries: (plan) =>
 				requireReactRendererHookTarget(hookTargets, 'collectAppBrowserClientBuildEntries')(plan),
 			renderComponent: (input) => requireReactRendererHookTarget(hookTargets, 'renderComponent')(input),
+			streamComponent: (input, delivery) =>
+				requireReactRendererHookTarget(hookTargets, 'streamComponent')(input, delivery),
 			renderQueuedChildren: (children, runtimeContext, resolveTokens) =>
 				requireReactRendererHookTarget(hookTargets, 'renderQueuedChildren')(
 					children,
@@ -740,7 +807,7 @@ function createReactRendererHookFactory(
 				requireReactRendererHookTarget(hookTargets, 'normalizePageModule')(file, module),
 			collectPageBrowserGraphContribution: (context) =>
 				requireReactRendererHookTarget(hookTargets, 'collectPageBrowserGraphContribution')(context),
-			composeChildren: (input) => requireReactRendererHookTarget(hookTargets, 'composeChildren')(input),
+			composePage: (input) => requireReactRendererHookTarget(hookTargets, 'composePage')(input),
 			documentShellProps: <C>(options: IntegrationRendererRenderOptions<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentShellProps')(options),
 			documentContributions: <C>(context: HtmlDocumentContributionContext<C>) =>

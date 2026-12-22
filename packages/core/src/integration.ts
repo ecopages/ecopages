@@ -74,8 +74,7 @@ export {
 	type SsrScriptPreloaderInit,
 } from './route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 export {
-	type DocumentShellComposeChildrenContext,
-	type DocumentShellComposeChildrenResult,
+	type ComposedPage,
 	type DocumentShellLayoutInput,
 } from './route-renderer/orchestration/document-shell/document-shell-render.service.ts';
 export {

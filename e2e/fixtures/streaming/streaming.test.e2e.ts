@@ -189,6 +189,23 @@ test.describe('Streamed Pages', () => {
 		expect(await response.text()).toContain('eco-error-page__status');
 	});
 
+	test('shows the late content of a React Page inside the Layout of another Integration', async ({
+		page,
+		request,
+	}) => {
+		const errors = collectPageErrors(page);
+		const gate = createGate();
+		await page.goto(`/react/?gate=${gate}`, { waitUntil: 'commit' });
+
+		await expect(page.locator('main').getByTestId('react-fallback')).toBeVisible();
+		await request.get(`/release?gate=${gate}&name=react`);
+
+		await expect(page.locator('main').getByTestId('react-content')).toBeVisible();
+		await expect(page.getByTestId('react-fallback')).toHaveCount(0);
+		await expect(page.getByTestId('nav-home')).toBeVisible();
+		expect(errors).toEqual([]);
+	});
+
 	test('delivers a large late Page whole', async ({ page }) => {
 		await page.goto('/large/');
 

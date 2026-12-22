@@ -8,7 +8,7 @@ order: 16
 
 A streamed Page sends its head, layout and fallbacks at once, then each slow part as it becomes ready. The visitor does not wait for the slowest part to see the page.
 
-**Among the released Integrations, [Kita](/docs/integrations/kitajs) streams.** An Integration has to implement the `streamComponent` hook. With any other Integration, `stream: true` changes nothing and the Page is sent as one finished document. Each Integration that streams has its own way to mark the content that can arrive late, and its fallback.
+**Among the released Integrations, [Kita](/docs/integrations/kitajs) and [React](/docs/integrations/react#streaming) stream.** An Integration has to implement the `streamComponent` hook. With any other Integration, `stream: true` changes nothing and the Page is sent as one finished document. Each Integration that streams has its own way to mark the content that can arrive late, and its fallback.
 
 ## Opt in
 

@@ -91,6 +91,14 @@ const card = eco.component({
 	render: ({ children }: { children?: string }) => `<article>${children ?? 'card'}</article>`,
 }) as unknown as (props: { children?: string }) => string;
 
+const failingCard = eco.component({
+	integration: 'other',
+	identity: identity('failing-card', 'other'),
+	render: () => {
+		throw new Error('card failed');
+	},
+}) as unknown as (props: { children?: string }) => string;
+
 const suspense = (fallback: string, content: Promise<string> | string, catchContent?: string) =>
 	AutoSuspense({
 		fallback: fallback as 'safe',
@@ -298,6 +306,38 @@ describe('a streamed Kita Page', () => {
 		expect(html).toContain('<em>wrapped content</em></template>');
 	});
 
+	it('drops a boundary whose Foreign Child fails with the boundaries in it, and still sends the next', async () => {
+		const { error } = spyOnLogger();
+		const [outer, inner, wrapped, last] = [gate(), gate(), gate(), gate()];
+		const Page = page(
+			() =>
+				`${suspense(
+					'Outer',
+					outer.promise.then(
+						() =>
+							`${suspense('Inner', inner.promise)}${failingCard({ children: suspense('Wrapped', wrapped.promise) })}`,
+					),
+				)}${suspense('Last', last.promise)}`,
+			{ dependencies: { components: [failingCard] } },
+		);
+
+		const response = await stream(Page);
+		await response.next();
+		const rest = response.rest();
+		outer.resolve('');
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		inner.resolve('inner content');
+		wrapped.resolve('wrapped content');
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		last.resolve('last content');
+		const html = await rest;
+
+		expect(html).not.toMatch(/inner content|wrapped content/);
+		expect(html).toMatch(/^<script[^>]*>[\s\S]*<template id="N:[^"]+" data-sr>last content<\/template>/);
+		expect(html).toMatch(/<\/body><\/html>$/);
+		expect(error).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('card failed'));
+	});
+
 	it('releases the request of a disconnected client once nothing is running', async () => {
 		const logger = spyOnLogger();
 		const content = gate();
@@ -376,6 +416,7 @@ describe('a streamed Kita Page', () => {
 	it("puts the nonce on Kita's helper and reveal scripts", async () => {
 		const delivery: RenderDelivery = {
 			renderId: 'eco-1',
+			streams: true,
 			nonce: 'n0nce',
 			signal: new AbortController().signal,
 			onError: vi.fn(),

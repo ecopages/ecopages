@@ -45,6 +45,8 @@ export class KitaSuspenseScope {
 	private readonly unsent: string[] = [];
 	/** The boundaries whose fallback the document or a returned frame holds, with the lazy trigger on each wrapper. */
 	private readonly visible = new Map<string, string | undefined>();
+	/** The boundaries whose fallback the last returned frame holds, itself or in children passed to a Foreign Child. */
+	private inLastFrame: string[] = [];
 	private helperScript = '';
 	private released = false;
 	private streaming = false;
@@ -164,10 +166,17 @@ export class KitaSuspenseScope {
 	private takeFrame(key: string): LateFrame {
 		const frame = this.settled.get(key)!;
 		const html = keepTrigger(frame.html, this.visible.get(key));
+		this.inLastFrame = [];
 		this.see(html);
-		const before = `${this.helperScript}${frame.before}`;
+		const { helperScript } = this;
 		this.helperScript = '';
-		return { ...frame, before, html };
+		return { ...frame, before: `${helperScript}${frame.before}`, html, onDropped: () => this.drop(helperScript) };
+	}
+
+	/** Keeps the boundaries inside a frame core dropped from being sent, and the helper script for the next frame. */
+	private drop(helperScript: string): void {
+		for (const key of this.inLastFrame) this.visible.delete(key);
+		this.helperScript = helperScript;
 	}
 
 	private receive(chunk: string): void {
@@ -198,7 +207,10 @@ export class KitaSuspenseScope {
 	 * trigger on the wrapper later, and streamed content does not receive that one.
 	 */
 	private see(html: string): void {
-		for (const [, trigger, key] of html.matchAll(this.fallbackWrappers())) this.visible.set(key!, trigger);
+		for (const [, trigger, key] of html.matchAll(this.fallbackWrappers())) {
+			if (!this.visible.has(key!)) this.inLastFrame.push(key!);
+			this.visible.set(key!, trigger);
+		}
 		this.notify();
 	}
 

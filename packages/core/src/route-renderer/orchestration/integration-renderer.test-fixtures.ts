@@ -300,6 +300,7 @@ export function createStreamingApp(
 		globalAssets?: ProcessedAsset[];
 		htmlTemplate?: EcoComponent<HtmlTemplateProps>;
 		documentContributions?: IntegrationRendererHooks['documentContributions'];
+		composePage?: IntegrationRendererHooks['composePage'];
 	} = {},
 ) {
 	const renderers = new Map<string, IntegrationRenderer<EcoPagesElement>>();
@@ -324,6 +325,7 @@ export function createStreamingApp(
 			return {
 				...testStreamingHooks,
 				documentContributions: overrides.documentContributions,
+				composePage: overrides.composePage,
 				renderCustomElements: (html) =>
 					html.replaceAll('<x-el></x-el>', '<x-el><template shadowrootmode="open">ssr</template></x-el>'),
 			};

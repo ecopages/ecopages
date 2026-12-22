@@ -261,6 +261,21 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4645' },
 	},
 	{
+		name: 'react-streaming-start-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4650' },
+	},
+	{
+		name: 'react-streaming-router-start-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4651' },
+	},
+	{
+		name: 'react-streaming-bun-start-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4652' },
+	},
+	{
 		name: 'recipe-wasm-threads-dev-e2e',
 		testMatch: 'e2e/fixtures/recipes/wasm-threads.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -673,6 +688,49 @@ const projectWebServers: ProjectWebServer[] = [
 		timeout: 180_000,
 		reuseExistingServer: !process.env.CI,
 		env: { NODE_ENV: 'production', ECOPAGES_PORT: '4645', ECOPAGES_E2E_ARTIFACT_SCOPE: 'streaming-start-e2e' },
+	},
+	{
+		projects: ['react-streaming-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4650 --dist-dir dist-react-streaming-start-e2e',
+		cwd: 'e2e/fixtures/react-streaming',
+		url: 'http://localhost:4650',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: {
+			NODE_ENV: 'production',
+			ECOPAGES_PORT: '4650',
+			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-streaming-start-e2e',
+		},
+	},
+	{
+		projects: ['react-streaming-router-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4651 --dist-dir dist-react-streaming-router-start-e2e',
+		cwd: 'e2e/fixtures/react-streaming',
+		url: 'http://localhost:4651',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: {
+			NODE_ENV: 'production',
+			ECOPAGES_PORT: '4651',
+			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-streaming-router-start-e2e',
+			ECOPAGES_E2E_REACT_ROUTER: 'true',
+		},
+	},
+	{
+		projects: ['react-streaming-bun-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime bun && node ../../../packages/ecopages/bin/cli.js start --runtime bun --port 4652 --dist-dir dist-react-streaming-bun-start-e2e',
+		cwd: 'e2e/fixtures/react-streaming',
+		url: 'http://localhost:4652',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: {
+			NODE_ENV: 'production',
+			ECOPAGES_PORT: '4652',
+			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-streaming-bun-start-e2e',
+		},
 	},
 	{
 		projects: ['recipe-wasm-threads-preview-e2e'],

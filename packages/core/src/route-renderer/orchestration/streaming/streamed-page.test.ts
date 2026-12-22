@@ -176,6 +176,36 @@ describe('a streamed Page', () => {
 		expect(await restB).toContain('"><other-owner><b>b</b></other-owner></template>');
 	});
 
+	it('streams a Page its Integration composes with its Layouts, with the Foreign Children of both', async () => {
+		const app = createStreamingApp({
+			composePage: ({ page, layouts }) => ({
+				component: ((props: TestBoundaryProps) =>
+					layouts.reduceRight(
+						(children, { component }) =>
+							(component as unknown as Render)({ ...props, children } as Parameters<Render>[0]),
+						(page.component as unknown as Render)({ ...page.props, ...props }),
+					)) as unknown as EcoComponent,
+				props: page.props,
+			}),
+		});
+		const Page = page(({ boundary }) => `<main>${boundary(() => 'late')}</main>`, {
+			layout: eco.layout({
+				integration: 'streaming',
+				identity: identity('layout'),
+				dependencies: { components: [foreignChild] },
+				render: (({ children, boundary }: TestBoundaryProps & { children: string }) =>
+					`${foreignChild({ label: 'shell' })}${children}${boundary(() => foreignChild({ label: 'late' }))}`) as never,
+			} as Parameters<typeof eco.layout>[0]),
+		});
+
+		const response = await stream(Page, { app });
+
+		expect(await response.next()).toMatch(/<other-owner><b>shell<\/b><\/other-owner><main>.*Loading/);
+		const late = await response.rest();
+		expect(late).toContain('-eco-1-0">late</template>');
+		expect(late).toContain('-eco-1-1"><other-owner><b>late</b></other-owner></template>');
+	});
+
 	it('gives every render its own id, safe in an attribute or a script', async () => {
 		const Page = page(({ boundary }) => boundary(() => 'page'), {
 			layout: layout('layout', ({ children, boundary }) => `${children}${boundary(() => 'layout')}`),
@@ -322,6 +352,29 @@ describe('a streamed Page that fails', () => {
 		expect(error).toHaveBeenCalledExactlyOnceWith(
 			expect.stringContaining('report.tsx'),
 			expect.stringContaining('database down'),
+		);
+	});
+
+	it('loses only the boundary whose Foreign Child fails', async () => {
+		const { error } = spyOnLogger();
+		const failing = eco.component({
+			integration: 'other',
+			identity: identity('failing', 'other'),
+			render: () => {
+				throw new Error('widget failed');
+			},
+		}) as unknown as () => string;
+		const Page = page(({ boundary }) => `${boundary(() => `lost ${failing()}`)}${boundary(() => 'later')}`, {
+			dependencies: { components: [failing] },
+		});
+
+		const html = await (await stream(Page)).rest();
+
+		expect(html).toMatch(/>later<.*<\/body><\/html>$/s);
+		expect(html).not.toContain('lost');
+		expect(error).toHaveBeenCalledExactlyOnceWith(
+			expect.stringContaining('report.tsx'),
+			expect.stringContaining('widget failed'),
 		);
 	});
 

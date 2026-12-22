@@ -30,31 +30,44 @@ export default eco.page<{}, JsxRenderable>({
 	dependencies: { components: [RadiantCounterComponent] },
 	metadata: () => ({ title: 'Ecopages JSX streaming', description: 'Loading on a streamed Ecopages JSX Page.' }),
 	render: ({ query }) => (
-		<div class="space-y-6" data-testid="page-streaming-ecopages-jsx">
-			<h1 class="font-display text-4xl font-semibold tracking-tight">Ecopages JSX streaming</h1>
-			<Loading
-				fallback={
-					<p class="card animate-pulse text-muted" data-testid="stream-inventory-fallback">
-						Loading the inventory
-					</p>
-				}
-			>
-				<Inventory query={query} />
-			</Loading>
-			<Loading
-				fallback={
-					<p class="card animate-pulse text-muted" data-testid="stream-prices-fallback">
-						Loading the prices
-					</p>
-				}
-				error={
-					<p class="card" data-testid="stream-prices-error">
-						Prices are unavailable
-					</p>
-				}
-			>
-				<Prices query={query} />
-			</Loading>
+		<div class="page" data-testid="page-streaming-ecopages-jsx">
+			<h1 class="page-title">Ecopages JSX streaming</h1>
+			<section class="page-section">
+				<h2 class="section-title">A slow part with a live counter</h2>
+				<p class="page-lead">
+					<code>{'<Loading>'}</code> shows its fallback until the async component is ready.
+				</p>
+				<Loading
+					fallback={
+						<p class="card animate-pulse text-muted" data-testid="stream-inventory-fallback">
+							Loading the inventory
+						</p>
+					}
+				>
+					<Inventory query={query} />
+				</Loading>
+			</section>
+			<section class="page-section">
+				<h2 class="section-title">A part that fails on purpose</h2>
+				<p class="page-lead">
+					This part always throws, to show the <code>error</code> view of <code>{'<Loading>'}</code>. “Prices
+					are unavailable” is the expected result.
+				</p>
+				<Loading
+					fallback={
+						<p class="card animate-pulse text-muted" data-testid="stream-prices-fallback">
+							Loading the prices
+						</p>
+					}
+					error={
+						<p class="card" data-testid="stream-prices-error">
+							Prices are unavailable
+						</p>
+					}
+				>
+					<Prices query={query} />
+				</Loading>
+			</section>
 		</div>
 	),
 });

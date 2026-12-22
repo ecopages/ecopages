@@ -4,6 +4,11 @@ import { BaseLayout } from '@/layouts/base-layout';
 
 const demos = [
 	{
+		title: 'Ecopages JSX',
+		href: '/streaming/ecopages-jsx/',
+		description: 'Loading around async components, with one part that fails.',
+	},
+	{
 		title: 'Kita',
 		href: '/streaming/kita/',
 		description: 'AutoSuspense sends a fallback for each slow part.',
@@ -12,11 +17,6 @@ const demos = [
 		title: 'React',
 		href: '/streaming/react/',
 		description: 'Suspense on a Page that hydrates after its last content arrives.',
-	},
-	{
-		title: 'Ecopages JSX',
-		href: '/streaming/ecopages-jsx/',
-		description: 'Loading around async components, with one part that fails.',
 	},
 	{
 		title: 'Mixed',
@@ -32,25 +32,31 @@ export default eco.page({
 		description: 'Dynamic Pages that send their layout and fallbacks first.',
 	}),
 	render: () => (
-		<div class="space-y-8" data-testid={getPageTestId('/streaming')}>
-			<section class="card space-y-4">
-				<p class="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">Streaming</p>
-				<h1 class="font-display text-4xl font-semibold tracking-tight">Show the page before its slow parts</h1>
-				<p class="max-w-3xl text-base leading-8 text-muted">
+		<div class="page" data-testid={getPageTestId('/streaming')}>
+			<header class="page-header">
+				<h1 class="page-title">Streaming</h1>
+				<p class="page-lead">
 					A streamed Page sends its head, layout and fallbacks at once, then each slow part as it becomes
-					ready. It streams under <span class="font-mono">ecopages start</span>. Under{' '}
-					<span class="font-mono">ecopages dev</span>, and when you follow a link, the Page arrives as one
-					finished document, so you see no fallback. Reload a demo to see its fallbacks.
+					ready.
 				</p>
-			</section>
-			<section class="grid gap-4 md:grid-cols-2">
+				<p class="page-lead">
+					It streams under <span class="font-mono">ecopages start</span>. Under{' '}
+					<span class="font-mono">ecopages dev</span>, and when you follow a link, it arrives as one finished
+					document, so you see no fallback. Reload a demo to see its fallbacks.
+				</p>
+			</header>
+			<ul class="max-w-2xl divide-y divide-border border-y border-border">
 				{demos.map((demo) => (
-					<a href={demo.href} data-testid={getRouteLinkTestId(demo.href)} class="card card--hoverable">
-						<h2 class="font-display text-2xl font-semibold tracking-tight">{demo.title}</h2>
-						<p class="mt-2 text-sm leading-7 text-muted">{demo.description}</p>
-					</a>
+					<li class="py-3 text-sm leading-6">
+						<h2 class="section-title">
+							<a href={demo.href} data-testid={getRouteLinkTestId(demo.href)} class="text-link">
+								{demo.title}
+							</a>
+						</h2>
+						<p class="text-muted">{demo.description}</p>
+					</li>
 				))}
-			</section>
+			</ul>
 		</div>
 	),
 });

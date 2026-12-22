@@ -13,8 +13,8 @@ export function getSectionByText(page: Page, text: string) {
 	return page.locator('section').filter({ hasText: text }).first();
 }
 
-export async function readHeaderNavigation(page: Page) {
-	return page.locator('header nav a').evaluateAll((links) =>
+export async function readPrimaryNavigation(page: Page) {
+	return page.locator('nav[aria-label="Primary"] a').evaluateAll((links) =>
 		links.map((link) => ({
 			href: link.getAttribute('href') ?? '',
 			label: link.textContent?.trim() ?? '',
@@ -27,5 +27,5 @@ export async function assertSingleAppShell(page: Page) {
 	await expect(page.getByTestId(kitchenSinkShellTestId).locator('header')).toHaveCount(1);
 	await expect(page.getByTestId(kitchenSinkShellTestId).locator('main')).toHaveCount(1);
 	await expect(page.getByTestId(kitchenSinkShellTestId).locator('footer')).toHaveCount(1);
-	await expect(page.getByTestId(kitchenSinkShellTestId).locator('header nav')).toHaveCount(1);
+	await expect(page.getByTestId(kitchenSinkShellTestId).locator('nav[aria-label="Primary"]')).toHaveCount(1);
 }

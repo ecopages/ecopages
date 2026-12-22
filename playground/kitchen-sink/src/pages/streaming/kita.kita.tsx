@@ -33,26 +33,36 @@ export default eco.page({
 	dependencies: { components: [KitaCounter] },
 	metadata: () => ({ title: 'Kita streaming', description: 'AutoSuspense on a streamed Kita Page.' }),
 	render: ({ query }) => (
-		<div class="space-y-6" data-testid="page-streaming-kita">
-			<h1 class="font-display text-4xl font-semibold tracking-tight">Kita streaming</h1>
-			<AutoSuspense
-				fallback={
-					<p class="card animate-pulse text-muted" data-testid="stream-forecast-fallback">
-						Loading the forecast
-					</p>
-				}
-			>
-				<Forecast query={query} />
-			</AutoSuspense>
-			<AutoSuspense
-				fallback={
-					<p class="card animate-pulse text-muted" data-testid="stream-tides-fallback">
-						Loading the tides
-					</p>
-				}
-			>
-				<Tides query={query} />
-			</AutoSuspense>
+		<div class="page" data-testid="page-streaming-kita">
+			<h1 class="page-title">Kita streaming</h1>
+			<section class="page-section">
+				<h2 class="section-title">A first boundary, with a client script</h2>
+				<p class="page-lead">
+					<code safe>{'<AutoSuspense>'}</code> sends the fallback, then swaps in the forecast and its counter.
+				</p>
+				<AutoSuspense
+					fallback={
+						<p class="card animate-pulse text-muted" data-testid="stream-forecast-fallback">
+							Loading the forecast
+						</p>
+					}
+				>
+					<Forecast query={query} />
+				</AutoSuspense>
+			</section>
+			<section class="page-section">
+				<h2 class="section-title">A second boundary that settles later</h2>
+				<p class="page-lead">Each boundary arrives on its own.</p>
+				<AutoSuspense
+					fallback={
+						<p class="card animate-pulse text-muted" data-testid="stream-tides-fallback">
+							Loading the tides
+						</p>
+					}
+				>
+					<Tides query={query} />
+				</AutoSuspense>
+			</section>
 		</div>
 	),
 });

@@ -36,7 +36,7 @@ export default eco.page<PostPageProps, ReactNode>({
 	render: ({ entry }) => {
 		const Content = posts.get(entry.slug);
 		return (
-			<div className="space-y-6" data-testid="page-post">
+			<div className="page" data-testid="page-post">
 				<div className="flex items-center justify-between">
 					<a href="/react-content/" className="text-sm text-sky-600 hover:underline" data-testid="back-link">
 						← Back to React Content
@@ -59,10 +59,14 @@ export default eco.page<PostPageProps, ReactNode>({
 					</nav>
 				</div>
 				<article className="docs-page__prose">
-					<h1 data-testid="post-title">{entry.title}</h1>
-					<p className="text-sm text-muted" data-testid="post-description">
-						{entry.description}
-					</p>
+					<header className="page-header mb-6">
+						<h1 className="page-title" data-testid="post-title">
+							{entry.title}
+						</h1>
+						<p className="page-lead" data-testid="post-description">
+							{entry.description}
+						</p>
+					</header>
 					<Suspense fallback={<p data-testid="post-loading">Loading post</p>}>
 						<Content />
 					</Suspense>

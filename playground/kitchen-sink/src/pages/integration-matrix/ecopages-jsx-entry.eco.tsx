@@ -30,20 +30,17 @@ export default eco.page<{}, JsxRenderable>({
 			'Ecopages-JSX-first route that renders the same shared shell stack and counter set as the other hosts.',
 	}),
 	render: () => (
-		<div class="space-y-8">
-			<section class="integration-shell--ecopages-jsx card space-y-4">
-				<p class="text-xs font-semibold uppercase tracking-[0.28em] text-rose-600">Ecopages JSX route entry</p>
-				<h1 class="font-display text-4xl font-semibold tracking-tight">
-					Each host page should expose the same shell stack and the same four counters.
-				</h1>
-				<p class="max-w-3xl text-base leading-8 text-muted">
-					This route keeps Ecopages JSX as the page entry while rendering the same nested shell composition
-					and counter set used by the Kita, Lit, and React host pages.
+		<div class="page">
+			<header class="page-header">
+				<h1 class="page-title">Ecopages JSX host</h1>
+				<p class="page-lead">
+					Ecopages JSX owns this route. It nests the same shells and shows the same four counters as the other
+					hosts.
 				</p>
-			</section>
+			</header>
 
-			<section class="card space-y-4" data-testid={integrationMatrixTestIds.hostShellStack}>
-				<p class="text-xs uppercase tracking-[0.24em] text-muted">Shared host shell stack</p>
+			<section class="page-section" data-testid={integrationMatrixTestIds.hostShellStack}>
+				<h2 class="section-title">Shared host shell stack</h2>
 				<EcoEmbed component={EcopagesJsxShell} props={{ id: integrationMatrixHostShellIds['ecopages-jsx'] }}>
 					<EcoEmbed component={KitaShell} props={{ id: integrationMatrixHostShellIds.kita }}>
 						<EcoEmbed component={LitShell} props={{ id: integrationMatrixHostShellIds.lit }}>
@@ -55,13 +52,13 @@ export default eco.page<{}, JsxRenderable>({
 				</EcoEmbed>
 			</section>
 
-			<section class="card space-y-4">
-				<p class="text-xs uppercase tracking-[0.24em] text-muted">Counters</p>
+			<section class="page-section">
+				<h2 class="section-title">Counters</h2>
 				{renderCounterGroup(integrationMatrixTestIds.ecopagesJsxCounters, 'ecopages-jsx-entry-radiant')}
 			</section>
 
-			<section class="card space-y-4" data-testid={integrationMatrixTestIds.shellCounters}>
-				<p class="text-xs uppercase tracking-[0.24em] text-muted">Every counter inside every shell</p>
+			<section class="page-section" data-testid={integrationMatrixTestIds.shellCounters}>
+				<h2 class="section-title">Every counter inside every shell</h2>
 				<div class="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
 					{integrationMatrixShellCounterCases.map((item) => {
 						const component = {

@@ -24,25 +24,15 @@ export default eco.page({
 		const seedMessages = CHAT_MESSAGES;
 
 		return (
-			<div class="chat-lab" data-testid={getPageTestId('/ws-chat')}>
-				<section class="chat-lab__intro">
-					<p class="chat-lab__eyebrow">WebSocket injection</p>
-					<h1 class="chat-lab__title">Mini Chat — app.websocket() surface test</h1>
-					<p class="chat-lab__summary">
-						This page opens a real WebSocket connection to <code>/ws/chat/lobby</code>. The server handler
-						is defined with <code>defineWebSocket()</code> and registered with{' '}
-						<code>app.websocket(chatRoomWebsocket)</code> in <code>app.ts</code>
-						and works on both Bun and Node without any runtime-specific imports in app code.
+			<div class="chat-lab page" data-testid={getPageTestId('/ws-chat')}>
+				<header class="page-header">
+					<h1 class="page-title">WebSocket chat</h1>
+					<p class="page-lead">
+						A handler from <code>defineWebSocket()</code>, registered with <code>app.websocket()</code>,
+						serves every room at <code>/ws/chat/:roomId</code>. Open a second tab to see messages arrive in
+						both.
 					</p>
-					<ul class="chat-lab__facts">
-						<li>
-							<span class="chat-lab__fact-path">/ws/chat/:roomId</span> is a single registration that
-							matches every room id — <code>:roomId</code> arrives in <code>params</code>.
-						</li>
-						<li>Messages are stored per room in an in-memory map (no DB).</li>
-						<li>Open a second tab and send a message — both tabs receive the broadcast in real time.</li>
-					</ul>
-				</section>
+				</header>
 
 				<section class="chat-lab__workspace">
 					<div class="chat-lab__sidebar">
@@ -53,9 +43,7 @@ export default eco.page({
 								Connecting…
 							</span>
 						</div>
-						<p class="chat-lab__panel-label" style="margin-top:1.5rem">
-							Your username
-						</p>
+						<p class="chat-lab__panel-label">Your username</p>
 						<input
 							id="chat-username"
 							class="chat-lab__input"

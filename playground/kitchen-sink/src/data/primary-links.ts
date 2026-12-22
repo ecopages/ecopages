@@ -33,31 +33,75 @@ export function getPageTestId(href: string): string {
 export const kitchenSinkShellTestId = 'kitchen-sink-shell';
 
 export const kitchenSinkShell = {
-	eyebrow: 'Kitchen sink',
-	title: 'Render layers, routes, middleware, and APIs in one app',
-	footerLead: 'File-system pages and explicit handlers share the same shell, layout, and dependency pipeline.',
-	footerTrail: 'Send the x-kitchen-role: admin header to unlock the admin group endpoints.',
+	name: 'Kitchen sink',
+	footer: 'Ecopages kitchen sink playground',
 } as const;
 
-export const primaryLinks: PrimaryLink[] = [
-	{ href: '/', label: 'Overview' },
-	{ href: '/integration-matrix/', label: 'Matrix' },
-	...integrationMatrixEntryRoutes.map((route) => ({ href: toPagePath(route.href), label: route.label })),
-	{ href: '/images/', label: 'Images' },
-	{ href: '/transitions/', label: 'Transitions' },
-	{ href: '/streaming/', label: 'Streaming' },
-	{ href: '/patterns/middleware/', label: 'Middleware' },
-	{ href: '/catalog/semantic-html/', label: 'Catalog route' },
-	{ href: '/explicit/team', label: 'Explicit route' },
-	{ href: '/latest', label: 'ctx.render()' },
-	{ href: '/api-lab/', label: 'API lab' },
-	{ href: '/docs/', label: 'MDX' },
-	{ href: '/react-content/', label: 'React MDX' },
-	{ href: '/posts/first-post/', label: 'Content Post' },
-	{ href: '/react-lab/', label: 'React page' },
-	{ href: '/react-script-app/', label: 'React script' },
-	{ href: '/react-server-files/', label: 'Server tree' },
-	{ href: '/react-server-metadata/', label: 'Server metadata' },
-	{ href: '/postcss/', label: 'PostCSS test' },
-	{ href: '/ws-chat/', label: 'WS Chat' },
+export const mainContentId = 'main-content';
+
+export type PrimaryLinkGroup = {
+	/** Absent for the links that stand alone at the top of the menu. */
+	label?: string;
+	links: PrimaryLink[];
+};
+
+export const primaryLinkGroups: PrimaryLinkGroup[] = [
+	{ links: [{ href: '/', label: 'Overview' }] },
+	{
+		label: 'Rendering',
+		links: [
+			{ href: '/integration-matrix/', label: 'Matrix' },
+			...integrationMatrixEntryRoutes.map((route) => ({ href: toPagePath(route.href), label: route.label })),
+			{ href: '/react-lab/', label: 'React page' },
+			{ href: '/react-script-app/', label: 'React script' },
+		],
+	},
+	{
+		label: 'Streaming',
+		links: [
+			{ href: '/streaming/', label: 'Overview' },
+			{ href: '/streaming/ecopages-jsx/', label: 'Ecopages JSX' },
+			{ href: '/streaming/kita/', label: 'Kita' },
+			{ href: '/streaming/react/', label: 'React' },
+			{ href: '/streaming/mixed/', label: 'Mixed' },
+		],
+	},
+	{
+		label: 'Routing',
+		links: [
+			{ href: '/catalog/semantic-html/', label: 'Catalog' },
+			{ href: '/explicit/team', label: 'Explicit' },
+			{ href: '/latest', label: 'ctx.render()' },
+		],
+	},
+	{
+		label: 'Server',
+		links: [
+			{ href: '/patterns/middleware/', label: 'Middleware' },
+			{ href: '/api-lab/', label: 'API lab' },
+			{ href: '/ws-chat/', label: 'WS chat' },
+			{ href: '/react-server-files/', label: 'File tree' },
+			{ href: '/react-server-metadata/', label: 'Metadata' },
+		],
+	},
+	{
+		label: 'Content',
+		links: [
+			{ href: '/docs/', label: 'MDX' },
+			{ href: '/react-content/', label: 'React MDX' },
+			{ href: '/posts/first-post/', label: 'Post' },
+		],
+	},
+	{
+		label: 'Styles and assets',
+		links: [
+			{ href: '/images/', label: 'Images' },
+			{ href: '/transitions/', label: 'Transitions' },
+			{ href: '/postcss/', label: 'PostCSS' },
+		],
+	},
 ];
+
+export const primaryLinks: PrimaryLink[] = primaryLinkGroups.flatMap((group) => group.links);
+
+export const getPrimaryGroupId = (label: string): string => `nav-${label.toLowerCase().replace(/\s+/g, '-')}`;

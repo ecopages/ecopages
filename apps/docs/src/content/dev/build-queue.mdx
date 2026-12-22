@@ -80,7 +80,7 @@ Around the bridge's plugins the adapter adds a few native ones:
 
 ### Server-only code in a browser build
 
-`isNodeBuiltinSpecifier(specifier)` (`utils/node-builtin.ts`, exported from `@ecopages/core/build`) is the one answer to whether a specifier is a Node builtin: it starts with `node:`, or `node:module` lists it, subpaths such as `fs/promises` included. Why one owner: a package named like a builtin subpath (`path-browserify`) is not one, and the guard and the React client graph must not disagree. Two layers use it:
+`isNodeBuiltinSpecifier(specifier)` (`utils/node-builtin.ts`, exported from `@ecopages/core/build`) is the one answer to whether a specifier is a Node builtin: it starts with `node:`, or `node:module` lists it, subpaths such as `fs/promises` included. Bun also lists the packages `undici` and `ws`, which are not builtins here, so a build decides the same on either runtime. Why one owner: a package named like a builtin subpath (`path-browserify`) is not one, and the guard and the React client graph must not disagree. Two layers use it:
 
 ```mermaid
 flowchart TD

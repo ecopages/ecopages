@@ -21,5 +21,6 @@
 		"target": "ES2024",
 		"useDefineForClassFields": true,
 		"verbatimModuleSyntax": true
-	}
+	},
+	"include": [".eco/types.d.ts", "**/*"]
 }

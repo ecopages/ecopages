@@ -4,6 +4,7 @@ import { appLogger } from '../global/app-logger.ts';
 import { getEcopagesEnv } from '../env.ts';
 import { isPathInside } from '../utils/path-containment.ts';
 import type { EcoPagesAppConfig, IHmrManager, IClientBridge } from '../config/internal-types.ts';
+import { writeTypesEntry } from '../plugins/types-entry.ts';
 import type { ProcessorWatchChanges } from '../plugins/processor.ts';
 import {
 	getDevelopmentInvalidationService,
@@ -484,7 +485,7 @@ export class ProjectWatcher {
 	/**
 	 * Notifies each Processor of the batch's files its watch `extensions` select, and once one handled them, marks
 	 * stale the dev server graph modules that import a module its plugins provide, and the browser modules whose
-	 * compile inlined one, when a file is one of its inputs.
+	 * compile inlined one, when a file is one of its inputs. Then writes the app's types entry from their new data.
 	 *
 	 * @remarks
 	 * A Processor's watch `paths` say where its inputs live, as the content Processor's collection folders do; a file
@@ -495,6 +496,7 @@ export class ProjectWatcher {
 	 */
 	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<Set<string>> {
 		const createdInputs = new Set<string>();
+		let handled = false;
 		for (const processor of this.appConfig.processors.values()) {
 			const watchConfig = processor.getWatchConfig();
 			if (!watchConfig?.onChanges) continue;
@@ -525,13 +527,24 @@ export class ProjectWatcher {
 					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
 					continue;
 				}
+				handled = true;
 				for (const filePath of this.markProcessorPluginsStale(processor.name, changes, watchConfig.paths)) {
 					createdInputs.add(filePath);
 				}
 				deferred.flush();
 			}
 		}
+		if (handled) this.refreshTypesEntry();
 		return createdInputs;
+	}
+
+	/** Writes the types entry; a failure is reported and does not hold back the browser update of the batch. */
+	private refreshTypesEntry(): void {
+		try {
+			writeTypesEntry(this.appConfig);
+		} catch (error) {
+			this.reportError('Failed to write the types entry', error);
+		}
 	}
 
 	/**

@@ -1,4 +1,7 @@
-import { expect, test, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { GlobalScriptResolution } from '../config/assembly/app-runtime.ts';
 import { HtmlPagesPlugin } from '../html-pages/html-pages.plugin.ts';
@@ -122,8 +125,10 @@ test('a Processor that appends a path to devPrewarmPaths from setup() leaves it 
 			this.context!.config.devPrewarmPaths!.push('/owned-by-processor');
 		}
 	}
+	const rootDir = mkdtempSync(path.join(tmpdir(), 'devprewarm-'));
+	onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
 	const appConfig = await finalizeEcoPagesConfig({
-		rootDir: '/project',
+		rootDir,
 		devPrewarmPaths: ['/'],
 		processors: [new PrewarmingProcessor({ name: 'prewarming', capabilities: [] })],
 	});

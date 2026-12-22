@@ -76,7 +76,7 @@ Route preparation builds one Page Package per render, before any Component rende
 - a `runtime` asset, which modules import by URL;
 - a source file already bundled into the page script or page stylesheet.
 
-The HTML transform emits a script or its preload with `requiredElementAttribute` only when the rendered document has an element with that attribute. This lets the build record the script for every route that could use it while each response includes it only when needed. The transform appends the remaining assets to `<head>` or `<body>` by position; stylesheets always go to `<head>`. It never writes a tag for a Page Browser Graph dynamic chunk: the entry that needs it imports it. Rendering cannot add assets to the package; an HTML Page writes the tags of its own declared assets into its markup instead ([HTML Pages](/dev/html-pages)).
+The HTML transform emits a script or its preload with `requiredElementAttribute` only when the rendered document has an element with that attribute. This lets the build record the script for every route that could use it while each response includes it only when needed. A [streamed Page](/dev/route-rendering#streamed-pages) always includes them (`hasLateContent`), since late content cannot be scanned. The transform appends the remaining assets to `<head>` or `<body>` by position; stylesheets always go to `<head>`. It never writes a tag for a Page Browser Graph dynamic chunk: the entry that needs it imports it. Rendering cannot add assets to the package; an HTML Page writes the tags of its own declared assets into its markup instead ([HTML Pages](/dev/html-pages)).
 
 ## HTML rewriting
 

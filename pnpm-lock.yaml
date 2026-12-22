@@ -531,6 +531,33 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/core
 
+  e2e/fixtures/streaming:
+    devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../../packages/browser-router
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/file-system':
+        specifier: workspace:*
+        version: link:../../../packages/file-system
+      '@ecopages/lit':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/lit
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/react
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
+      react:
+        specifier: ^19.2.6
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.8(react@19.2.8)
+
   e2e/fixtures/web-workers:
     devDependencies:
       '@ecopages/core':

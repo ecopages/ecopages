@@ -99,6 +99,7 @@ export {
 	selectHydrationIslandEntries,
 } from './route-renderer/orchestration/integration-renderer.ts';
 export { StringMarkupRenderer } from './route-renderer/orchestration/string-markup-renderer.ts';
+export type { LateFrame, RenderDelivery, StreamedRender } from './types/streamed-render.ts';
 export {
 	attachEcoFileMetadataToConfig,
 	collectComponentConfigFilePaths,

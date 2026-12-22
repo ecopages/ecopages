@@ -29,14 +29,16 @@ Install the integration package:
 <CodeTabs
 	name="kitajs-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/kitajs' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/kitajs' },
-		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/kitajs' },
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/kitajs @kitajs/html' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/kitajs @kitajs/html' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/kitajs @kitajs/html' },
 	]}
 	defaultSelectedKey="npm"
 />
 
-Also install Kita's required peer packages in your app: `@kitajs/html` and `@kitajs/ts-html-plugin`.
+`@kitajs/html` 5 is a required peer dependency.
+
+Kita does not escape text children unless the element has the `safe` attribute. To find unescaped content, install `@kitajs/html-cli` and TypeScript 7.1 or later as dev dependencies, then run `npx kita-html check`. Upgrading an app from Kita 4? See [Migrating from v4](https://html.kitajs.org/guide/reference/migrating-from-v4).
 
 ## Usage
 

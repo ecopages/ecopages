@@ -165,8 +165,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
 
   e2e/fixtures/browser-identity-package:
     dependencies:
@@ -196,8 +196,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       react:
         specifier: ^19.2.6
         version: 19.2.8
@@ -312,8 +312,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
 
   e2e/fixtures/lazy-custom-element:
     devDependencies:
@@ -348,8 +348,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
 
   e2e/fixtures/package-css-lib: {}
 
@@ -410,8 +410,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/react
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -440,8 +440,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/react
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -485,8 +485,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/react-router
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       react:
         specifier: ^19.2.6
         version: 19.2.8
@@ -667,8 +667,8 @@ importers:
         specifier: ^0.16.0
         version: 0.16.0(@ecopages/signals@0.16.0)
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -958,8 +958,8 @@ importers:
         specifier: workspace:*
         version: link:../../__internals/testing
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -973,11 +973,8 @@ importers:
   packages/integrations/kitajs:
     dependencies:
       '@kitajs/html':
-        specifier: ^4.1.0
-        version: 4.2.13
-      '@kitajs/ts-html-plugin':
-        specifier: ^4.0.1
-        version: 4.1.4(@kitajs/html@4.2.13)(typescript@5.9.3)
+        specifier: ^5.0.1
+        version: 5.0.1
     devDependencies:
       '@ecopages/core':
         specifier: workspace:*
@@ -1279,8 +1276,8 @@ importers:
         specifier: ^0.16.0
         version: 0.16.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0)
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@tailwindcss/node':
         specifier: ^4.3.0
         version: 4.3.3
@@ -1407,8 +1404,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@tailwindcss/node':
         specifier: ^4.3.0
         version: 4.3.3
@@ -1462,8 +1459,8 @@ importers:
         specifier: 9.7.0
         version: 9.7.0
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@types/alpinejs':
         specifier: ^3.13.11
         version: 3.13.11
@@ -1562,8 +1559,8 @@ importers:
         specifier: ^5.2.8
         version: 5.3.0
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.62.1
@@ -1640,8 +1637,8 @@ importers:
         specifier: ^10.4.0
         version: 10.6.0
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@tailwindcss/node':
         specifier: ^4.3.0
         version: 4.3.3
@@ -2393,8 +2390,8 @@ importers:
         specifier: ^0.1.5
         version: 0.1.5(typescript@5.9.3)
       '@kitajs/html':
-        specifier: ^4.2.13
-        version: 4.2.13
+        specifier: ^5.0.1
+        version: 5.0.1
       '@tailwindcss/node':
         specifier: ^4.0.0
         version: 4.3.3
@@ -4025,16 +4022,9 @@ packages:
     resolution: {integrity: sha512-hloP58zRVCRSpgDxmqCWJNlizAlUgJFqG2ypq79DCvyv9tHjRYMDOcPFjzfl/A1/YxDvRCZz8wvZvmapQnKwFQ==}
     engines: {node: '>=12'}
 
-  '@kitajs/html@4.2.13':
-    resolution: {integrity: sha512-o+8e61EsoLDPTP7rsPkYolca1YFybHuxU2Lr5fWDZCUkYT/6uBlVkvnZUdCXMQKentJL9dxwpR8/xK2Q+U4LhA==}
-    engines: {node: '>=12'}
-
-  '@kitajs/ts-html-plugin@4.1.4':
-    resolution: {integrity: sha512-xK5mNrhnIy73kJFKx5yVGChJyWFRGmIaE0sjlVxVYllk5dyaEYVCrIh1N8AfnseEHka8gAqzPGW95HlkhDvnJA==}
-    hasBin: true
-    peerDependencies:
-      '@kitajs/html': ^4.2.10
-      typescript: ^5.9.3
+  '@kitajs/html@5.0.1':
+    resolution: {integrity: sha512-DW/8LCW0CDiJZKXHAOBMyigcn7yWs8R5pCvsy0ZzqYrHCkR8xCBXTrYSjwsrWv6BxDimboi2nwR3C1ROVhvQFA==}
+    engines: {node: '>=20.13'}
 
   '@libsql/client@0.17.4':
     resolution: {integrity: sha512-lYayFWasDV78A+TjlEhr6ubb3odBV6OHjb+wdp8VQcyWWAEIjuwbCHaraEUS4m4yWoo0BvZo96It4VdzZRmRWw==}
@@ -5723,10 +5713,6 @@ packages:
   client-only@0.0.1:
     resolution: {integrity: sha512-IV3Ou0jSMzZrd3pZ48nLkT9DA7Ag1pnPzaiQhpW7c3RbcqqzvzzVu+L8gfqMp/8IM2MQtSiqaCxrrcfu8I8rMA==}
 
-  cliui@9.0.1:
-    resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
-    engines: {node: '>=20'}
-
   clone-deep@4.0.1:
     resolution: {integrity: sha512-neHB9xuzh/wk0dIHweyAXv2aPGZIVk3pLMe+/RNzINf17fe0OG96QroktYAUm7SM1PBnzTabaLboqqxDyMU+SQ==}
     engines: {node: '>=6'}
@@ -5855,6 +5841,9 @@ packages:
 
   csstype@3.2.3:
     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
+
+  csstype@3.2.4:
+    resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
   data-uri-to-buffer@4.0.1:
     resolution: {integrity: sha512-0R9ikRb668HB7QDxT1vkpuUBtqc53YyAwMwGeUFKRojY/NWKvdZ+9UYtRfGmhqNbRkTSVpMbmyhXipFFv2cb/A==}
@@ -6510,10 +6499,6 @@ packages:
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
     engines: {node: '>=6.9.0'}
-
-  get-caller-file@2.0.5:
-    resolution: {integrity: sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==}
-    engines: {node: 6.* || 8.* || >= 10.*}
 
   get-east-asian-width@1.6.0:
     resolution: {integrity: sha512-QRbvDIbx6YklUe6RxeTeleMR0yv3cYH6PsPZHcnVn7xv7zO1BHN8r0XETu8n6Ye3Q+ahtSarc3WgtNWmehIBfA==}
@@ -8181,10 +8166,6 @@ packages:
     resolution: {integrity: sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ==}
     engines: {node: '>=18'}
 
-  string-width@8.2.2:
-    resolution: {integrity: sha512-GaPUh5gfdrYzqeVNZvUfT23vYYxXzKYidUcnMtJg/3rxRV63EFZy3k6xfKlmfeJD0176lnUV/Usr3XcwSvFzpg==}
-    engines: {node: '>=20'}
-
   stringify-entities@4.0.4:
     resolution: {integrity: sha512-IwfBptatlO+QCJUo19AqvrPNqlVMpW9YEL2LIVY+Rpv2qsjCGxaDLNRgeGsQWJhfItebuJhsGSLjaBbNSQ+ieg==}
 
@@ -8640,10 +8621,6 @@ packages:
     resolution: {integrity: sha512-Hl0ZOAs672vg+06kfujwRhoS6/jehvULrlFkuF2dRu6pHgA8U06h3xqNIqNNU1LTXPcedxByAR4GS6pwQK0mgA==}
     engines: {node: '>=20'}
 
-  y18n@5.0.8:
-    resolution: {integrity: sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==}
-    engines: {node: '>=10'}
-
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
@@ -8651,14 +8628,6 @@ packages:
     resolution: {integrity: sha512-2AvhNX3mb8zd6Zy7INTtSpl1F15HW6Wnqj0srWlkKLcpYl/gMIMJiyuGq2KeI2YFxUPjdlB+3Lc10seMLtL4cA==}
     engines: {node: '>= 14.6'}
     hasBin: true
-
-  yargs-parser@22.0.0:
-    resolution: {integrity: sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==}
-    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
-
-  yargs@18.1.0:
-    resolution: {integrity: sha512-2rAgRKu54VsHkqI0/tYkmluGXHD4KW7yZoycuqDQ15QOTnc2VVfy0nN/1eMhnQLO00A+dwtK20xuCnc1YGeUyg==}
-    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
 
   yocto-spinner@1.2.2:
     resolution: {integrity: sha512-DODGl1wJjA/s5pnJFKau9lIYHT81lnhob1i3e1TjxZRxEhWRKl74nTbWE6H5KlkViQQTo/Z29YFdxzTZAMY3ng==}
@@ -9704,17 +9673,9 @@ snapshots:
     dependencies:
       jsbi: 4.3.2
 
-  '@kitajs/html@4.2.13':
+  '@kitajs/html@5.0.1':
     dependencies:
-      csstype: 3.2.3
-
-  '@kitajs/ts-html-plugin@4.1.4(@kitajs/html@4.2.13)(typescript@5.9.3)':
-    dependencies:
-      '@kitajs/html': 4.2.13
-      chalk: 5.6.2
-      tslib: 2.8.1
-      typescript: 5.9.3
-      yargs: 18.1.0
+      csstype: 3.2.4
 
   '@libsql/client@0.17.4':
     dependencies:
@@ -11241,12 +11202,6 @@ snapshots:
 
   client-only@0.0.1: {}
 
-  cliui@9.0.1:
-    dependencies:
-      string-width: 7.2.0
-      strip-ansi: 7.2.0
-      wrap-ansi: 9.0.2
-
   clone-deep@4.0.1:
     dependencies:
       is-plain-object: 2.0.4
@@ -11350,6 +11305,8 @@ snapshots:
       postcss-calc: 11.2.3(postcss@8.5.33)
 
   csstype@3.2.3: {}
+
+  csstype@3.2.4: {}
 
   data-uri-to-buffer@4.0.1: {}
 
@@ -11854,8 +11811,6 @@ snapshots:
   fuzzysort@3.1.0: {}
 
   gensync@1.0.0-beta.2: {}
-
-  get-caller-file@2.0.5: {}
 
   get-east-asian-width@1.6.0: {}
 
@@ -13996,11 +13951,6 @@ snapshots:
       get-east-asian-width: 1.6.0
       strip-ansi: 7.2.0
 
-  string-width@8.2.2:
-    dependencies:
-      get-east-asian-width: 1.6.0
-      strip-ansi: 7.2.0
-
   stringify-entities@4.0.4:
     dependencies:
       character-entities-html4: 2.1.0
@@ -14417,22 +14367,9 @@ snapshots:
       is-wsl: 3.1.1
       powershell-utils: 0.1.0
 
-  y18n@5.0.8: {}
-
   yallist@3.1.1: {}
 
   yaml@2.9.0: {}
-
-  yargs-parser@22.0.0: {}
-
-  yargs@18.1.0:
-    dependencies:
-      cliui: 9.0.1
-      escalade: 3.2.0
-      get-caller-file: 2.0.5
-      string-width: 8.2.2
-      y18n: 5.0.8
-      yargs-parser: 22.0.0
 
   yocto-spinner@1.2.2:
     dependencies:

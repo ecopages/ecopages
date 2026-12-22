@@ -5,10 +5,10 @@ Integration plugin for [KitaJS](https://kitajs.org/html/) HTML in Ecopages. Use 
 ## Installation
 
 ```bash
-bun add @ecopages/kitajs @kitajs/html @kitajs/ts-html-plugin
+bun add @ecopages/kitajs @kitajs/html
 ```
 
-`@kitajs/html` and `@kitajs/ts-html-plugin` are required peer dependencies for this package.
+`@kitajs/html` 5 is a required peer dependency of this package.
 
 ## Usage
 

@@ -19,7 +19,7 @@ sources:
 | Plugin name / extensions     | `kitajs` / `['.kita.tsx']`                                                                        |
 | Declaration                  | `./serve`: `createServeIntegration()` through `defineServeIntegration()`; main entry: `defineIntegration({ module: '@ecopages/kitajs/serve', createServeIntegration, jsxImportSource })` |
 | `jsxImportSource`            | `@kitajs/html`                                                                                    |
-| Renderer                     | `createIntegrationRenderer('kitajs')` with no hooks                                               |
+| Renderer                     | `KitaRenderer`: `createIntegrationRenderer('kitajs')` with `streamComponent` and `renderQueuedChildren` |
 | Build plugins (`plugins()`)  | none                                                                                              |
 | `serverDom`                  | none                                                                                              |
 | `bundlesPageDependencies`    | core default (`false`)                                                                            |
@@ -30,7 +30,17 @@ sources:
 
 ## Renderer
 
-`createIntegrationRenderer` supplies the whole route pipeline, and a renderer adds behavior through hooks. Kita registers none. Hooks are the extension point for a Kita-specific capability; subclass only when a hook cannot express it.
+`createIntegrationRenderer` supplies the whole route pipeline. Kita adds the `AutoSuspense` support of `@kitajs/html/suspense`.
+
+## Suspense
+
+Each render opens a `KitaSuspenseScope`, its own Kita request with a process-wide unique id. One per render, as core reads [streamed Pages](/dev/route-rendering#streamed-pages).
+
+- **State.** The scope registers the request with its root pending, and reads its stream itself, because `resolveHtmlStream` ends at the first rejection. A release with pending boundaries (throw, unread frames, abort) stops reading; Kita deletes the state when the last one settles.
+- **Streaming.** A frame waits until its fallback was sent. An unreadable chunk is an error.
+- **Finished renders.** `KitaRenderer` overrides `renderStringComponentWithSerializedChildren` to put the content in place. A failed boundary leaves its fallback, and fails a static or cached Page.
+- **Lazy triggers** on a wrapper move to the content (`addTriggerAttribute`).
+- **Limits.** A boundary passed to a Foreign Child as a prop other than `children` is not found, and Kita's `<div>` breaks one between table rows or in `<head>`. After a throw, a boundary created outside every other one can reject unhandled, as with `renderToStream`.
 
 ## Mixed rendering
 

@@ -41,6 +41,7 @@ export {
 	getComponentRenderContext,
 	runWithComponentRenderContext,
 } from './eco/component-render-context.ts';
+export { addTriggerAttribute } from './eco/component-render-output.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
 export { moveMdxMetadataOntoPage } from './eco/mdx-page-metadata.ts';
 export {

@@ -61,32 +61,22 @@ describe('createDocumentStream', () => {
 		);
 	});
 
-	it('cuts the shell at its closing tags after a letter whose lower case is longer', async () => {
-		const reader = createDocumentStream(
-			{
-				shell: '<html><body><p>İstanbul</p></BODY></html>',
-				frames: (async function* () {
-					yield frame('late');
-				})(),
-			},
-			{
-				lifetime: new RenderLifetime({
-					pageName: 'page',
-					timeLimitMs: 10_000,
-					logger: { warn: vi.fn(), error: vi.fn() },
-				}),
-			},
-		);
-
-		expect(await new Response(reader).text()).toBe(
-			'<html><body><p>İstanbul</p><template>late</template><script></script></BODY></html>',
-		);
-	});
-
-	it('finds the closing tag beside a script and a comment that hold its text or a comment opener', async () => {
+	it.each([
+		['after a letter that lower-casing makes longer', '<p>İstanbul</p>', '</BODY></html>'],
+		[
+			'beside a script and a comment that hold its text or a comment opener',
+			'<script>a = "<!--" + "</body>"</script>',
+			'</body></html><!-- ends </body> -->',
+		],
+		[
+			'after a custom element named like a raw text element',
+			'<title-bar></title-bar>',
+			'</body></html><!-- </title> -->',
+		],
+	])('finds the closing tag %s', async (_place, body, closing) => {
 		const stream = createDocumentStream(
 			{
-				shell: '<html><body><script>a = "<!--" + "</body>"</script></body></html><!-- ends </body> -->',
+				shell: `<html><body>${body}${closing}`,
 				frames: (async function* () {
 					yield frame('late');
 				})(),
@@ -101,7 +91,7 @@ describe('createDocumentStream', () => {
 		);
 
 		expect(await new Response(stream).text()).toBe(
-			'<html><body><script>a = "<!--" + "</body>"</script><template>late</template><script></script></body></html><!-- ends </body> -->',
+			`<html><body>${body}<template>late</template><script></script>${closing}`,
 		);
 	});
 

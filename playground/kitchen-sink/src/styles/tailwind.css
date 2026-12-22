@@ -27,9 +27,9 @@
 	--color-on-background-accent: var(--color-surface-100);
 	--color-border: var(--theme-border, var(--color-surface-100));
 
-	--font-display: 'JetBrains Mono', 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', sans-serif;
-	--font-body: 'JetBrains Mono', 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', sans-serif;
-	--font-mono: 'JetBrains Mono', 'IBM Plex Sans', ui-monospace, monospace;
+	--font-display: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+	--font-body: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));

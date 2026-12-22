@@ -201,6 +201,8 @@ export type TestBoundaryProps = {
 	boundary: TestBoundary;
 	/** The render's abort signal. */
 	signal: AbortSignal | undefined;
+	/** The render's CSP nonce. */
+	nonce: string | undefined;
 	/** Adds a frame that only carries a script. */
 	script: (code: string) => void;
 };
@@ -227,6 +229,7 @@ async function renderTestComponent(input: ComponentRenderInput, delivery: Render
 		children: input.children,
 		boundary,
 		signal: delivery?.signal,
+		nonce: delivery?.nonce,
 		script: (code: string) => scripts.push(code),
 	});
 
@@ -261,8 +264,9 @@ const testStreamingHooks: IntegrationRendererHooks = {
 	},
 	streamComponent: async (input, delivery) => {
 		const { html, boundaries, scripts, settle } = await renderTestComponent(input, delivery);
+		const nonce = delivery.nonce ? ` nonce="${delivery.nonce}"` : '';
 		async function* frames() {
-			for (const code of scripts) yield { before: `<script>${code}</script>`, html: '', after: '' };
+			for (const code of scripts) yield { before: `<script${nonce}>${code}</script>`, html: '', after: '' };
 			const pending = new Map<string, ReturnType<typeof settle>>();
 			let started = 0;
 			while (true) {
@@ -276,7 +280,7 @@ const testStreamingHooks: IntegrationRendererHooks = {
 				yield {
 					before: `<template data-for="${id}">`,
 					html: content,
-					after: `</template><script>$reveal("${id}")</script>`,
+					after: `</template><script${nonce}>$reveal("${id}")</script>`,
 				};
 			}
 		}
@@ -292,7 +296,11 @@ const testHtmlTemplate = (({ children }: HtmlTemplateProps) =>
  * `finished-only` has no streaming hook.
  */
 export function createStreamingApp(
-	overrides: { globalAssets?: ProcessedAsset[]; htmlTemplate?: EcoComponent<HtmlTemplateProps> } = {},
+	overrides: {
+		globalAssets?: ProcessedAsset[];
+		htmlTemplate?: EcoComponent<HtmlTemplateProps>;
+		documentContributions?: IntegrationRendererHooks['documentContributions'];
+	} = {},
 ) {
 	const renderers = new Map<string, IntegrationRenderer<EcoPagesElement>>();
 	const integrations = ['streaming', 'other', 'finished-only'].map((name) =>
@@ -315,6 +323,7 @@ export function createStreamingApp(
 			createSsrScriptPreloader({ cacheScope: 'streaming', integrationName: 'streaming' });
 			return {
 				...testStreamingHooks,
+				documentContributions: overrides.documentContributions,
 				renderCustomElements: (html) =>
 					html.replaceAll('<x-el></x-el>', '<x-el><template shadowrootmode="open">ssr</template></x-el>'),
 			};

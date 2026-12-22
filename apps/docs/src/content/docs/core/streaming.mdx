@@ -39,6 +39,28 @@ export default eco.page({
 
 Both routers ask for finished HTML, so a followed link shows the content in place, without fallbacks. They wait for all of it.
 
+## Content Security Policy
+
+A script reveals each part, so under `script-src 'self'` the browser blocks it and the fallbacks stay. Allow it with a new nonce per request, set where you write the header:
+
+```ts
+import { randomBytes } from 'node:crypto';
+import { createMiddleware } from '@ecopages/core';
+
+export const contentSecurityPolicy = createMiddleware(async (context, next) => {
+	const nonce = randomBytes(16).toString('base64');
+	context.nonce = nonce;
+	const response = await next();
+	const headers = new Headers(response.headers);
+	headers.set('Content-Security-Policy', `script-src 'self' 'nonce-${nonce}'`);
+	return new Response(response.body, { status: response.status, headers });
+});
+```
+
+List it in the `middleware` of the Page, or of a route handler that calls `ctx.render()` or `ctx.renderPartial()`. A handler can also pass `nonce` in their options. A view rendered with a nonce is sent with `Cache-Control: no-store` unless you set that header.
+
+Core adds the nonce to its own inline scripts and to those you declare in `dependencies.scripts` with `content`, not to those you write in a template. Only HTML made per request can take one, so a nonce on a static or revalidating Page is an error. A link followed with `browser-router` or `react-router` keeps the first document's policy, which blocks the next page's inline scripts.
+
 ## What to plan for
 
 - **JavaScript.** A script in the response replaces each fallback. Without JavaScript, the fallbacks stay.

@@ -17,6 +17,8 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
 import { DEV_PAGE_REFETCH_HEADER } from './dev-html.ts';
+import { createMiddleware } from '../../../middleware/create-middleware.ts';
+import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 
 const appDir = copyFixtureApp();
@@ -1610,7 +1612,7 @@ describe('FileSystemResponseMatcher', () => {
 				cacheService: new PageCacheService({ store: new MemoryCacheStore(), enabled: true }),
 				defaultCacheStrategy,
 			});
-			const execute = vi.fn(async (_options: { locals?: unknown; request?: unknown }) => ({
+			const execute = vi.fn(async (_options: { locals?: unknown; request?: unknown; nonce?: string }) => ({
 				body: '<html></html>',
 				metadata: { title: 'Page', description: 'Page description' },
 			}));
@@ -1622,6 +1624,29 @@ describe('FileSystemResponseMatcher', () => {
 				response: matcher.handleMatch(match, new Request(`http://localhost:3000${match.requestedPathname}`)),
 			};
 		}
+
+		const setNonce = (context: FileRouteMiddlewareContext, next: () => Promise<Response>) => {
+			context.nonce = 'abc123';
+			return next();
+		};
+
+		it.each([
+			['a plain function', setNonce],
+			[
+				'createMiddleware',
+				createMiddleware((context, next) => {
+					context.nonce = 'abc123';
+					return next();
+				}),
+			],
+		])('renders with the nonce that %s set on its context', async (_kind, middleware) => {
+			const { execute, response } = renderWith({
+				default: Object.assign(() => null, { cache: 'dynamic', middleware: [middleware] }),
+			});
+
+			expect((await response).status).toBe(200);
+			expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nonce: 'abc123' }));
+		});
 
 		it('reads only the Page component, not a module-level cache export, to give the request and locals', async () => {
 			const staticPage = Object.assign(() => null, {});

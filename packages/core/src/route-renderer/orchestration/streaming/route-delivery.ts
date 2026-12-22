@@ -14,7 +14,15 @@ export type RouteDeliveryOptions = {
 	streams: boolean;
 	/** Whether a boundary the browser cannot retry fails the render, so a broken Page is never stored. */
 	rejectsFailedBoundaries: boolean;
+	/** The CSP nonce every render puts on its inline scripts. */
+	nonce?: string;
 };
+
+/**
+ * @remarks
+ * The characters of a CSP `base64-value`, so a nonce cannot end the attribute or the header source it is written in.
+ */
+const CSP_NONCE = /^[A-Za-z0-9+/_-]+={0,2}$/;
 
 /**
  * What every render of one route shares to deliver content that is not ready with the markup around it: render ids,
@@ -32,7 +40,13 @@ export class RouteDelivery {
 
 	private readonly options: RouteDeliveryOptions;
 
+	/** @throws When the nonce is not a valid CSP nonce. */
 	constructor(options: RouteDeliveryOptions) {
+		if (options.nonce !== undefined && !CSP_NONCE.test(options.nonce)) {
+			throw new Error(
+				`[ecopages] ${options.pageName} was given an invalid CSP nonce. Use base64 or base64url characters, with optional trailing "=".`,
+			);
+		}
 		this.options = options;
 	}
 
@@ -64,6 +78,7 @@ export class RouteDelivery {
 		const lifetime = () => this.lifetime;
 		return {
 			renderId: `eco-${this.renderCount}`,
+			nonce: this.options.nonce,
 			get signal() {
 				return lifetime().signal;
 			},

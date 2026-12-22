@@ -23,6 +23,7 @@
 		"@ecopages/react-router": "workspace:*",
 		"@tailwindcss/node": "^4.1.18",
 		"@tailwindcss/oxide": "^4.1.18",
+		"@types/node": "^24.12.4",
 		"@types/react": "^19.0.0",
 		"@types/react-dom": "^19.0.0",
 		"drizzle-kit": "^0.31.11",
@@ -30,7 +31,7 @@
 		"rehype-pretty-code": "^0.14.1",
 		"remark-gfm": "^4.0.1",
 		"tailwindcss": "^4.1.18",
-		"typescript": "^5.7.2"
+		"typescript": "^7.1.2"
 	},
 	"dependencies": {
 		"@libsql/client": "^0.17.4",

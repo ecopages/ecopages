@@ -29,11 +29,10 @@ export {
 	type ProcessorWatchChanges,
 	type ProcessorWatchConfig,
 	resolveGeneratedPath,
-	serializeStylesheetModuleDeclarations,
 	type StylesheetInvalidation,
 	type StylesheetTransformResult,
-	writeGeneratedTypesPackage,
 } from './plugins/processor.ts';
+export type { AppTypes, AppTypesContext } from './plugins/app-types.ts';
 export {
 	getEcopagesEnv,
 	isDevelopmentRuntime,

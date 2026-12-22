@@ -192,11 +192,7 @@ eco.page({
 	render: () => '',
 });
 // @ts-expect-error a Static Page provides no locals, even optional ones
-eco.page({
-	cache: 'static',
-	layout: [Plain, optionalSessionLayout],
-	render: () => '',
-});
+eco.page({ cache: 'static', layout: [Plain, optionalSessionLayout], render: () => '' });
 
 // a layout entry cannot wrap a component that does not take children
 const NotALayout = eco.component<{ title: string }, string>({ render: ({ title }) => title });

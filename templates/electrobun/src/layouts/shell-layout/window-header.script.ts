@@ -3,19 +3,19 @@ type WindowWithNavigation = Window & {
 	__electrobunSendToHost?: (message: unknown) => void;
 };
 
-const { navigation, __electrobunSendToHost } = window as WindowWithNavigation;
+const { navigation: sessionHistory, __electrobunSendToHost } = window as WindowWithNavigation;
 const back = document.querySelector<HTMLButtonElement>('[data-history="back"]');
 const forward = document.querySelector<HTMLButtonElement>('[data-history="forward"]');
 
 if (back && forward) {
 	const syncHistory = () => {
-		back.disabled = navigation?.canGoBack === false;
-		forward.disabled = navigation?.canGoForward === false;
+		back.disabled = sessionHistory?.canGoBack === false;
+		forward.disabled = sessionHistory?.canGoForward === false;
 	};
 
 	back.addEventListener('click', () => history.back());
 	forward.addEventListener('click', () => history.forward());
-	navigation?.addEventListener('currententrychange', syncHistory);
+	sessionHistory?.addEventListener('currententrychange', syncHistory);
 	window.addEventListener('pageshow', syncHistory);
 	syncHistory();
 }

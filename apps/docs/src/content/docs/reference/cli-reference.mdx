@@ -91,9 +91,10 @@ Starts the production server using the existing build. It needs a server bundle,
 
 ### `types`
 
-Writes the types for virtual modules such as `ecopages:images` and `ecopages:content/*`, and a declaration for each CSS Module so its classes can be imported by name, then exits.
+Writes the app's types entry, `.eco/types.d.ts`, which types virtual modules such as `ecopages:images` and `ecopages:content/*` and the CSS, MDX and env imports of what `eco.config.ts` lists, and a declaration for each CSS Module so its classes can be imported by name, then exits.
 
-- Processors generate these types in `setup()`. The `types` command runs that setup to write virtual-module declarations; production `start` sets up no Processor, since what a Page needs from one is already in `dist/`.
+- List the entry in `tsconfig.json`: `"include": [".eco/types.d.ts", "**/*"]`. `dev` and `build` write it too.
+- Processors declare their types from what `setup()` loads, so the `types` command runs that setup; production `start` sets up no Processor, since what a Page needs from one is already in `dist/`.
 - It loads `eco.config.ts` (or the file given with `--config`), as `astro sync` does, and sets the processors up, so image optimization and the first stylesheet pass run too. Your entry file (`app.ts`) does not run.
 - Run it before the type checker: `"typecheck": "ecopages types && tsc --noEmit"`. The official templates ship that script.
 

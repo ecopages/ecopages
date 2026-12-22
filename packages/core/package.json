@@ -20,6 +20,18 @@
 		"src"
 	],
 	"sideEffects": false,
+	"typescript": {
+		"contentMapper": {
+			"exec": [
+				"node",
+				"./src/content-mapper/main.ts"
+			],
+			"extensions": [
+				".module.css"
+			],
+			"dynamicConfig": true
+		}
+	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/ecopages/ecopages.git",

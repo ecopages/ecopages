@@ -23,9 +23,6 @@
 			"default": "./src/serve.ts",
 			"types": "./src/serve.ts"
 		},
-		"./declarations": {
-			"types": "./src/declarations.d.ts"
-		},
 		"./mdx-loader-plugin": {
 			"default": "./src/mdx-loader-plugin.ts",
 			"types": "./src/mdx-loader-plugin.ts"

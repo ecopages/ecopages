@@ -38,7 +38,7 @@ sources:
 
 ## SSR policy
 
-JSX is rendered with `renderToString` from `@ecopages/jsx/server`. Radiant lives in `EcopagesJsxRadiantSsrPolicy`, which wraps each render in a server custom-element render hook: a registered intrinsic tag that has an element instance is serialized through Radiant's `renderHostToString`, so framework-specific host rendering stays out of page code.
+A finished render uses `renderToStringAsync` from `@ecopages/jsx/server`, so async components and `<Loading>` are waited for. Radiant lives in `EcopagesJsxRadiantSsrPolicy`, which wraps each render in a server custom-element render hook: a registered intrinsic tag that has an element instance is serialized through Radiant's `renderHostToString`, so framework-specific host rendering stays out of page code.
 
 - Radiant's server bridge is loaded lazily, once per policy instance, because most renders never need it.
 - The DOM constructors are not installed here. Core installs them at Integration setup (`serverDom`), before any element is defined; the policy only fills in when no registry exists.
@@ -55,6 +55,13 @@ flowchart TD
   PL --> RN["renderToString: Radiant renderHostToString serializes registered elements"]
   RN --> HY["Browser: install-hydrator head script, then hosts hydrate in place"]
 ```
+
+## Streaming
+
+`streamComponent` renders with `renderToStream`, using the render id as `idPrefix`. Each chunk is one late frame: its HTML is `html`, and `renderReveal` with the nonce gives `before` and `after`. The custom-element render hook and Radiant's server scope are async-context state that the chunks keep, so late elements render for their own request.
+
+- Both hooks call the component inside the render, and report a failed boundary with `retriesInBrowser: false`.
+- Reading `delivery.signal` starts the time limit, and `@ecopages/jsx` rejects a render given an aborted one. A finished render therefore follows it through its own `AbortController`, only once it has waited a task. A streamed render that starts after the abort renders finished and yields no frames.
 
 ## Hydration story
 
@@ -79,7 +86,7 @@ The dev-transform contributor claims Page and Layout entrypoints and supplies th
 
 ## Mixed rendering
 
-- `normalizeForeignChildProps` serializes JSX `children` to HTML when the target Integration is not `ecopages-jsx` (DOM-like nodes use `outerHTML`; arrays, React-like elements and template results go through `renderToString`).
+- `normalizeForeignChildProps` serializes JSX `children` to HTML when the target Integration is not `ecopages-jsx` (DOM-like nodes use `outerHTML`; iterables, keyed values, React-like elements and template results go through `renderToString`). It runs before the render waits for anything, so an async component or `<Loading>` there throws an error that names the Foreign Child.
 - `renderQueuedChildren` resolves queued foreign tokens in the serialized children.
 - Cross-Integration shell stacks use `EcoEmbed` from `@ecopages/ecopages-jsx/eco-embed`.
 - Components that may render Foreign Children declare them in `config.dependencies.components` ([Integrations and Foreign Children](/dev/integrations-foreign-children)).

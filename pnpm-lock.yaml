@@ -1917,6 +1917,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.1.18
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -1926,6 +1929,9 @@ importers:
       tailwindcss:
         specifier: ^4.1.18
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -1966,6 +1972,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.1.18
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -1981,6 +1990,9 @@ importers:
       tailwindcss:
         specifier: ^4.1.18
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
       zod:
         specifier: ^4.4.3
         version: 4.5.4
@@ -2032,6 +2044,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -2041,6 +2056,9 @@ importers:
       tsx:
         specifier: ^4.22.3
         version: 4.23.13
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
       vfile:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2248,12 +2266,18 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/jsx:
     devDependencies:
@@ -2287,12 +2311,18 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/jsx-css-modules:
     devDependencies:
@@ -2320,9 +2350,15 @@ importers:
       '@ecopages/radiant':
         specifier: ^0.16.0
         version: 0.16.0(@ecopages/jsx@0.16.0(@ecopages/signals@0.16.0))(@ecopages/signals@0.16.0)
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/jsx-postcss:
     devDependencies:
@@ -2353,12 +2389,18 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/lit-jsx:
     devDependencies:
@@ -2395,6 +2437,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -2404,6 +2449,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/llm-wiki/app:
     devDependencies:
@@ -2530,12 +2578,18 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react:
     dependencies:
@@ -2573,6 +2627,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -2585,6 +2642,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react-better-auth:
     dependencies:
@@ -2631,6 +2691,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.1.18
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19.0.0
         version: 19.2.18
@@ -2689,6 +2752,9 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -2701,6 +2767,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
   templates/react-shadcn:
     dependencies:
@@ -2750,6 +2819,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.0.0
         version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       '@types/react':
         specifier: ^19
         version: 19.2.18
@@ -2762,6 +2834,9 @@ importers:
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
 
 packages:
 

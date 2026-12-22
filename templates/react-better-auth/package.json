@@ -23,6 +23,7 @@
 		"@ecopages/react-router": "workspace:*",
 		"@tailwindcss/node": "^4.1.18",
 		"@tailwindcss/oxide": "^4.1.18",
+		"@types/node": "^24.12.4",
 		"@types/react": "^19.0.0",
 		"@types/react-dom": "^19.0.0",
 		"drizzle-kit": "^0.31.11",

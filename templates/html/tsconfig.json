@@ -12,6 +12,7 @@
 		"skipLibCheck": true,
 		"strict": true,
 		"target": "ES2024",
+		"types": ["node"],
 		"useDefineForClassFields": true,
 		"verbatimModuleSyntax": true
 	},

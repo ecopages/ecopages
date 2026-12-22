@@ -12,7 +12,6 @@ sources:
   - packages/core/src/build/runtime/
   - packages/core/src/build/rolldown/rolldown-build-adapter.ts
   - packages/core/src/build/rolldown/rolldown-adapter-helpers.ts
-  - packages/core/src/build/rolldown/rolldown-build-invocation-metrics.ts
   - packages/core/src/build/rolldown/entry-module-closures.ts
   - packages/core/src/build/rolldown/stylesheet-module-plugin.ts
   - packages/core/src/build/rolldown/worker-entries-plugin.ts
@@ -129,5 +128,4 @@ The app-wide browser build records the worker file in the asset ledger like any 
 
 ## Diagnostics
 
-- `ECOPAGES_ROLLDOWN_BUILD_METRICS=1` logs Rolldown invocation counts in development and production builds; bench and parity tests read the same counters.
 - `parseModuleSource()` (`cache/module-parse-cache.ts`) memoizes Oxc parses that several build plugins request for the same source, keyed by path, content and options.

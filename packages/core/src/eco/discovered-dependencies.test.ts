@@ -5,10 +5,11 @@ import { bindComponentIdentity } from './component-identity.ts';
 import { collectComponentDependencies } from '../route-renderer/page-loading/component-dependency-collection.ts';
 import { ComponentDeclarationStore } from '../route-renderer/page-loading/component-declarations.ts';
 import {
-	collectDependencyWatchPaths,
 	collectFileScopedDependencyComponents,
 	collectPageDependencyComponents,
 } from '../route-renderer/page-loading/file-scoped-dependency-components.ts';
+import { collectComponentGraphWatchPaths } from '../route-renderer/orchestration/ownership-graph/component-graph-collectors.ts';
+import { createPreparedComponentGraphBuilder } from '../route-renderer/orchestration/ownership-graph/component-graph.ts';
 import type { EcoComponent } from '../types/contracts.ts';
 import { mergePageDependencies } from './page-dependency-contributions.ts';
 import { SourceKeys } from '../utils/source-key.ts';
@@ -24,6 +25,14 @@ function collect(components: EcoComponent[]) {
 		}),
 	});
 }
+
+/** The files whose edit invalidates what `component` renders, `ownerFile` first. */
+function watchPaths(ownerFile: string, component: EcoComponent): string[] {
+	const graph = createPreparedComponentGraphBuilder('lit');
+	graph.addRoots([{ component }]);
+	return collectComponentGraphWatchPaths(graph.getGraph().nodes, new SourceKeys(path.resolve('/app')), [ownerFile]);
+}
+
 const identity = (file: string) => ({ id: file, file, integration: 'lit' });
 
 describe('discovered dependency graph', () => {
@@ -44,9 +53,11 @@ describe('discovered dependency graph', () => {
 		);
 		expect(first.config?.dependencies?.components).toEqual([second]);
 		expect(collect([first, second]).dependencies.filter((asset) => asset.kind === 'stylesheet')).toHaveLength(2);
-		expect(
-			collectDependencyWatchPaths(path.resolve('/app/shared.ts'), [first], new SourceKeys(path.resolve('/app'))),
-		).toEqual([path.resolve('/app/shared.ts'), path.resolve('/app/first.css'), path.resolve('/app/second.css')]);
+		expect(watchPaths(path.resolve('/app/shared.ts'), first)).toEqual([
+			path.resolve('/app/shared.ts'),
+			path.resolve('/app/first.css'),
+			path.resolve('/app/second.css'),
+		]);
 	});
 	it('preserves explicit stylesheet overrides across roots and appends inferred styles once', () => {
 		const inferred = eco.component(
@@ -85,9 +96,7 @@ describe('discovered dependency graph', () => {
 		);
 		const styles = collect([page]).dependencies.map((asset) => (asset as { sourceKey?: string }).sourceKey);
 		expect(styles).toEqual(['page.css', 'badge.css', 'card.css']);
-		expect(
-			collectDependencyWatchPaths(path.resolve('/app/page.ts'), [page], new SourceKeys(path.resolve('/app'))),
-		).toContain(path.resolve('/app/card.css'));
+		expect(watchPaths(path.resolve('/app/page.ts'), page)).toContain(path.resolve('/app/card.css'));
 	});
 	it('links a package stylesheet once, marked as from a package, where a declaration imports it itself', () => {
 		const packagePath = 'some-lib/dist/style.css';
@@ -126,9 +135,7 @@ describe('discovered dependency graph', () => {
 		expect(styles.filter((asset) => 'fromPackage' in asset && asset.fromPackage)).toEqual([
 			expect.objectContaining({ sourceKey: `package:${packagePath}`, fromPackage: packagePath }),
 		]);
-		expect(
-			collectDependencyWatchPaths(path.resolve('/app/page.ts'), [page], new SourceKeys(path.resolve('/app'))),
-		).not.toContain(pkg);
+		expect(watchPaths(path.resolve('/app/page.ts'), page)).not.toContain(pkg);
 	});
 	it('keeps a plain component stylesheet next to the only declaration importing it', () => {
 		const child = eco.component(
@@ -194,9 +201,11 @@ describe('discovered dependency graph', () => {
 			),
 		);
 		expect(collect([page]).dependencies).toEqual([expect.objectContaining({ sourceKey: 'a.css' })]);
-		expect(
-			collectDependencyWatchPaths(path.resolve('/app/page.ts'), [page], new SourceKeys(path.resolve('/app'))),
-		).toEqual([path.resolve('/app/page.ts'), path.resolve('/app/button-a.ts'), path.resolve('/app/a.css')]);
+		expect(watchPaths(path.resolve('/app/page.ts'), page)).toEqual([
+			path.resolve('/app/page.ts'),
+			path.resolve('/app/button-a.ts'),
+			path.resolve('/app/a.css'),
+		]);
 
 		button = eco.component(
 			bindComponentIdentity(
@@ -206,9 +215,11 @@ describe('discovered dependency graph', () => {
 			),
 		);
 		expect(collect([page]).dependencies).toEqual([expect.objectContaining({ sourceKey: 'b.css' })]);
-		expect(
-			collectDependencyWatchPaths(path.resolve('/app/page.ts'), [page], new SourceKeys(path.resolve('/app'))),
-		).toEqual([path.resolve('/app/page.ts'), path.resolve('/app/button-b.ts'), path.resolve('/app/b.css')]);
+		expect(watchPaths(path.resolve('/app/page.ts'), page)).toEqual([
+			path.resolve('/app/page.ts'),
+			path.resolve('/app/button-b.ts'),
+			path.resolve('/app/b.css'),
+		]);
 	});
 	it('allows dependency replacement while preserving live discovered references', () => {
 		let child: EcoComponent = eco.component(bindComponentIdentity(identity('old.ts'), { render: () => '' }));

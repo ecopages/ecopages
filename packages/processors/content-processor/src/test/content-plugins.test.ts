@@ -3,19 +3,11 @@ import type { EcoBuildPluginBuilder } from '@ecopages/core/processor';
 import {
 	createContentPlugin,
 	createContentPluginBundler,
-	parseCollectionName,
 	parseCollectionSpecifier,
 	resolveCollectionPath,
 } from '../content-plugins.ts';
 
 describe('content-plugins', () => {
-	test('parseCollectionName reads full specifiers only', () => {
-		expect(parseCollectionName('ecopages:content/docs')).toBe('docs');
-		expect(parseCollectionName('content/docs')).toBeNull();
-		expect(parseCollectionName('ecopages:content/blog-posts')).toBe('blog-posts');
-		expect(parseCollectionName('ecopages:content/docs/server')).toBe('docs');
-	});
-
 	test('parseCollectionSpecifier distinguishes entries, server and component variants', () => {
 		expect(parseCollectionSpecifier('ecopages:content/docs')).toEqual({
 			collectionName: 'docs',

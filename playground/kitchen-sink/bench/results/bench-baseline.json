@@ -203,16 +203,6 @@
 			"p99": 26.863,
 			"hz": 42
 		},
-		"kitchen-sink buildStatic cold unified graph (default on, metrics)": {
-			"count": 12,
-			"min": 1316.771,
-			"max": 1502.291,
-			"mean": 1376.049,
-			"median": 1353.376,
-			"p75": 1383.754,
-			"p99": 1476.15,
-			"hz": 1
-		},
 		"kitchen-sink StaticSiteGenerator.run cold unified graph (default on)": {
 			"count": 12,
 			"min": 811.188,

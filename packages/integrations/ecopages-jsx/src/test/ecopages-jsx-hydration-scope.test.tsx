@@ -12,6 +12,7 @@ type IntrinsicContractElement = HTMLElement & { count?: number };
 declare module '@ecopages/jsx' {
 	interface JsxCustomIntrinsicElements {
 		'ecopages-jsx-hydration-scope-probe': JsxCustomElementAttributes<IntrinsicContractElement, { count?: number }>;
+		'ecopages-jsx-layout-host-probe': JsxCustomElementAttributes<HTMLElement>;
 	}
 }
 
@@ -160,5 +161,61 @@ describe('EcopagesJsxRenderer hydration scope', () => {
 		expect(uniqueCustomElementIndexes).toEqual(
 			Array.from({ length: uniqueCustomElementIndexes.length }, (_value, index) => index),
 		);
+	});
+
+	it('composes a Layout whose children sit directly inside a Radiant host with its own view', async () => {
+		installLightDomShim();
+		const [{ RadiantElement }, { customElement }] = await Promise.all([
+			import('@ecopages/radiant/core/radiant-element'),
+			import('@ecopages/radiant/decorators/custom-element'),
+		]);
+
+		@customElement('ecopages-jsx-layout-host-probe')
+		class LayoutHostProbeElement extends RadiantElement {
+			override render() {
+				return <div data-host-frame>{this.slotted}</div>;
+			}
+		}
+		void LayoutHostProbeElement;
+
+		const renderer = new TestEcopagesJsxRenderer({
+			appConfig: TestConfig,
+			assetResolver: {
+				processDependencies: vi.fn(async () => []),
+			} as never,
+			resolvedIntegrationDependencies: [],
+		});
+		const Layout = eco.layout<JsxRenderable>({
+			integration: 'ecopages-jsx',
+			render: ({ children }) => <ecopages-jsx-layout-host-probe>{children}</ecopages-jsx-layout-host-probe>,
+		});
+		const Page = eco.page<{}, JsxRenderable>({
+			integration: 'ecopages-jsx',
+			layout: Layout,
+			render: () => <article>Route page</article>,
+		});
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+		try {
+			const body = await renderer.render({
+				params: {},
+				query: {},
+				props: {},
+				file: '/app/pages/index.tsx',
+				resolvedDependencies: [],
+				metadata: { title: 'Route page', description: 'Route page' },
+				Page: Page as EcoComponent<Record<string, unknown>, JsxRenderable>,
+				Layout: Layout as unknown as EcoComponent<Record<string, unknown>, JsxRenderable>,
+				HtmlTemplate: RouteHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>,
+				pageProps: {},
+			});
+			const html = await new Response(body as BodyInit).text();
+
+			expect(html).toMatch(/<div[^>]*data-host-frame[^>]*>.*<article>Route page<\/article>.*<\/div>/s);
+			expect(html).not.toContain('eco-layout-children');
+			expect(warn.mock.calls.flat().join(' ')).not.toContain('did not render its children');
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

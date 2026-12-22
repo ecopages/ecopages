@@ -90,8 +90,8 @@ The image processor provides several entry points:
 - Ecopages JSX Component: `@ecopages/image-processor/component/jsx`
 - React Component: `@ecopages/image-processor/component/react`
 
-Apps type `ecopages:images` through `import '@ecopages/image-processor/types'` in
-`modules.d.ts`. Named exports are generated at dev/build time.
+The app's types entry, `.eco/types.d.ts`, types `ecopages:images` with one named export per image. Ecopages
+writes it at dev and build time and with `ecopages types`; list it first in the `include` of `tsconfig.json`.
 
 ## Components Usage
 

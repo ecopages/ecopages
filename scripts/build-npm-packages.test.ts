@@ -170,3 +170,19 @@ test('createDistManifest keeps a stylesheet export as a path, with no types', ()
 		'./config.ts': { types: './src/config.d.ts', default: './src/config.js' },
 	});
 });
+
+test('createDistManifest points the content mapper at the emitted file', () => {
+	const distManifest = createDistManifest(
+		{
+			name: '@ecopages/example',
+			typescript: {
+				contentMapper: { exec: ['node', './src/mapper/main.ts'], extensions: ['.module.css'] },
+			},
+		},
+		'1.0.0',
+	);
+
+	assert.deepEqual(distManifest.typescript, {
+		contentMapper: { exec: ['node', './src/mapper/main.js'], extensions: ['.module.css'] },
+	});
+});

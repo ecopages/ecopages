@@ -6,7 +6,7 @@ import { DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
 import { GENERATED_BASE_PATHS } from '../constants.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { deepMerge } from '../utils/deep-merge.ts';
-import { extensionsOfPattern } from './stylesheet-kinds.ts';
+import type { AppTypes, AppTypesContext } from './app-types.ts';
 
 export type {
 	EcoBuildFilter,
@@ -38,67 +38,6 @@ export function resolveGeneratedPath(
 	const { root, module, subPath } = options;
 	const parts = [root, GENERATED_BASE_PATHS[type], module, subPath].filter(Boolean);
 	return path.join(...(parts as string[]));
-}
-
-/**
- * Serializes the TypeScript `@types` package manifest for generated virtual-module declarations.
- */
-export function serializeGeneratedTypesPackage(packageName: string): string {
-	return `${JSON.stringify(
-		{
-			name: packageName,
-			version: '0.0.0',
-			types: './index.d.ts',
-		},
-		null,
-		2,
-	)}\n`;
-}
-
-/**
- * Writes the generated `@types` package manifest that TypeScript auto-loads from `node_modules`.
- */
-export function writeGeneratedTypesPackage(options: {
-	root: string;
-	module: string;
-	packageName: string;
-	writeFile: (filePath: string, content: string) => void;
-}): void {
-	const packageManifestPath = resolveGeneratedPath('types', {
-		root: options.root,
-		module: options.module,
-		subPath: 'package.json',
-	});
-	options.writeFile(packageManifestPath, serializeGeneratedTypesPackage(options.packageName));
-}
-
-/**
- * Builds the ambient module declarations of the stylesheet extensions a Processor declares, for the Processor to write
- * into its generated `@types` package from `setup()`.
- *
- * @remarks
- * Core ships the declarations of `.css` and `.module.css` itself (`css-imports.d.ts`), so they are left out; the
- * result is empty when no stylesheet capability declares another extension. For each extension `*.<ext>` declares
- * the CSS string, and, when the capability sets `cssModules`, `*.module.<ext>` declares the class map. The module
- * pattern comes first because TypeScript takes the first of two patterns that match a specifier alike.
- */
-export function serializeStylesheetModuleDeclarations(capabilities: readonly ProcessorAssetCapability[]): string {
-	const declarations = new Map<string, boolean>();
-	for (const capability of capabilities) {
-		if (capability.kind !== 'stylesheet') continue;
-		for (const extension of (capability.extensions ?? []).flatMap(extensionsOfPattern)) {
-			if (extension === '.css') continue;
-			declarations.set(extension, declarations.get(extension) === true || capability.cssModules === true);
-		}
-	}
-	return [...declarations]
-		.map(([extension, cssModules]) => {
-			const classes = cssModules
-				? `declare module '*.module${extension}' {\n\tconst classes: { readonly [key: string]: string };\n\texport default classes;\n}\n\n`
-				: '';
-			return `${classes}declare module '*${extension}' {\n\tconst styles: string;\n\texport default styles;\n}\n`;
-		})
-		.join('\n');
 }
 
 /**
@@ -283,6 +222,18 @@ export abstract class Processor<TOptions = unknown> {
 	}
 
 	abstract setup(): Promise<void>;
+
+	/**
+	 * Declares the types this Processor gives the app, such as those of its virtual modules.
+	 *
+	 * @remarks
+	 * Core calls it after `setup()`, and in dev after each batch of file changes the Processors handled, then writes
+	 * the result into the app's types entry. It must only read what the Processor already loaded. The types of the
+	 * stylesheet extensions in {@link ProcessorConfig.capabilities} need no entry here: core declares them.
+	 */
+	appTypes(_context: AppTypesContext): AppTypes {
+		return {};
+	}
 
 	/**
 	 * Source files this Processor needs in the production server-modules map.

@@ -64,8 +64,5 @@
 	},
 	"devDependencies": {
 		"@types/jscodeshift": "^17.3.0"
-	},
-	"peerDependencies": {
-		"typescript": "^5.0.0"
 	}
 }

@@ -182,14 +182,15 @@ Keep `Entry` on a separate `import type` line in bundled page files.
 
 ## TypeScript
 
-Add one import to the app `modules.d.ts`:
+The types come from the app's types entry, `.eco/types.d.ts`, which your `tsconfig.json` includes:
 
-```typescript
-import '@ecopages/content-processor/types';
+```json
+{
+	"include": [".eco/types.d.ts", "**/*"]
+}
 ```
 
-The import makes `ecopages:content/*`, `/server`, and `/component` specifiers resolvable immediately.
-Run `ecopages dev` or `ecopages build` to generate precise types for configured collections.
+`ecopages dev`, `ecopages build` and `ecopages types` write it from `eco.config.ts`. It declares each configured collection with the type its `entryType` names. Run `ecopages types` before the type checker on a fresh checkout.
 
 ## Related
 

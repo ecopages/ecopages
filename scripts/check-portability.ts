@@ -1,12 +1,43 @@
+import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import {
+	type CallExpression,
+	type ExportDeclaration,
+	type Expression,
+	type ImportDeclaration,
+	type ImportEqualsDeclaration,
+	isCallExpression,
+	isExportDeclaration,
+	isExternalModuleReference,
+	isIdentifier,
+	isImportDeclaration,
+	isImportEqualsDeclaration,
+	isImportTypeNode,
+	isLiteralTypeNode,
+	isMetaProperty,
+	isPropertyAccessExpression,
+	isStringLiteral,
+	isStringLiteralLikeNode,
+	type Node,
+	SyntaxKind,
+} from 'typescript/ast';
+import { API, ModuleKind, ModuleResolutionKind, type RawCompilerOptions } from 'typescript/sync';
 
 /**
  * Repository root resolved from this script location.
  */
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** One compiler process for every check; it ends with this one. */
+const compiler = new API({ cwd: rootDir });
+
+const resolutionOptions: RawCompilerOptions = {
+	allowImportingTsExtensions: true,
+	module: ModuleKind.ESNext,
+	moduleResolution: ModuleResolutionKind.Bundler,
+};
 
 /**
  * Source file extensions scanned by the portability checks.
@@ -95,6 +126,7 @@ const coreFolderLayers = new Map<string, string>([
 	['watchers', 'development'],
 	['adapters', 'assembly'],
 	['config', 'assembly'],
+	['content-mapper', 'assembly'],
 	['integration', 'assembly'],
 ]);
 
@@ -185,21 +217,22 @@ function shouldSkipCoreLayering(relativePath: string): boolean {
 	);
 }
 
-function valueImportDeclarationSpecifier(node: ts.ImportDeclaration): string | undefined {
-	return node.importClause?.isTypeOnly ? undefined : node.moduleSpecifier.text;
+function valueImportDeclarationSpecifier(node: ImportDeclaration): string | undefined {
+	const isTypeOnly = node.importClause?.phaseModifier === SyntaxKind.TypeKeyword;
+	return !isTypeOnly && isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : undefined;
 }
 
-function valueExportDeclarationSpecifier(node: ts.ExportDeclaration): string | undefined {
-	if (node.isTypeOnly || !node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) {
+function valueExportDeclarationSpecifier(node: ExportDeclaration): string | undefined {
+	if (node.isTypeOnly || !node.moduleSpecifier || !isStringLiteral(node.moduleSpecifier)) {
 		return undefined;
 	}
 
 	return node.moduleSpecifier.text;
 }
 
-function valueImportEqualsSpecifier(node: ts.ImportEqualsDeclaration): string | undefined {
+function valueImportEqualsSpecifier(node: ImportEqualsDeclaration): string | undefined {
 	const reference = node.moduleReference;
-	if (node.isTypeOnly || !ts.isExternalModuleReference(reference) || !ts.isStringLiteral(reference.expression)) {
+	if (node.isTypeOnly || !isExternalModuleReference(reference) || !isStringLiteral(reference.expression)) {
 		return undefined;
 	}
 
@@ -211,31 +244,31 @@ type CoreModuleReference = {
 	containingFile?: string;
 };
 
-function isImportMetaResolve(expression: ts.Expression): boolean {
+function isImportMetaResolve(expression: Expression): boolean {
 	return (
-		ts.isPropertyAccessExpression(expression) &&
+		isPropertyAccessExpression(expression) &&
 		expression.name.text === 'resolve' &&
-		ts.isMetaProperty(expression.expression) &&
-		expression.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+		isMetaProperty(expression.expression) &&
+		expression.expression.keywordToken === SyntaxKind.ImportKeyword &&
 		expression.expression.name.text === 'meta'
 	);
 }
 
-function isRequireResolve(expression: ts.Expression): boolean {
+function isRequireResolve(expression: Expression): boolean {
 	return (
-		ts.isPropertyAccessExpression(expression) &&
+		isPropertyAccessExpression(expression) &&
 		expression.name.text === 'resolve' &&
-		ts.isIdentifier(expression.expression) &&
+		isIdentifier(expression.expression) &&
 		expression.expression.text === 'require'
 	);
 }
 
-function staticStringArgument(node: ts.CallExpression, index: number): string | undefined {
+function staticStringArgument(node: CallExpression, index: number): string | undefined {
 	const argument = node.arguments[index];
-	return argument && ts.isStringLiteralLike(argument) ? argument.text : undefined;
+	return argument && isStringLiteralLikeNode(argument) ? argument.text : undefined;
 }
 
-function importMetaResolveReference(node: ts.CallExpression, specifier: string): CoreModuleReference | undefined {
+function importMetaResolveReference(node: CallExpression, specifier: string): CoreModuleReference | undefined {
 	if (node.arguments.length === 1) return { specifier };
 	const parentUrl = staticStringArgument(node, 1);
 	if (!parentUrl) return undefined;
@@ -249,7 +282,7 @@ function importMetaResolveReference(node: ts.CallExpression, specifier: string):
 	}
 }
 
-function valueCallModuleReference(node: ts.CallExpression): CoreModuleReference | undefined {
+function valueCallModuleReference(node: CallExpression): CoreModuleReference | undefined {
 	const specifier = staticStringArgument(node, 0);
 	if (!specifier) return undefined;
 	if (isImportMetaResolve(node.expression)) return importMetaResolveReference(node, specifier);
@@ -257,20 +290,20 @@ function valueCallModuleReference(node: ts.CallExpression): CoreModuleReference 
 		return node.arguments.length === 1 ? { specifier } : undefined;
 	}
 	if (
-		node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-		(ts.isIdentifier(node.expression) && node.expression.text === 'require')
+		node.expression.kind === SyntaxKind.ImportKeyword ||
+		(isIdentifier(node.expression) && node.expression.text === 'require')
 	) {
 		return { specifier };
 	}
 	return undefined;
 }
 
-function valueImportModuleReference(node: ts.Node): CoreModuleReference | undefined {
-	if (ts.isCallExpression(node)) return valueCallModuleReference(node);
+function valueImportModuleReference(node: Node): CoreModuleReference | undefined {
+	if (isCallExpression(node)) return valueCallModuleReference(node);
 	let specifier: string | undefined;
-	if (ts.isImportDeclaration(node)) specifier = valueImportDeclarationSpecifier(node);
-	if (ts.isExportDeclaration(node)) specifier = valueExportDeclarationSpecifier(node);
-	if (ts.isImportEqualsDeclaration(node)) specifier = valueImportEqualsSpecifier(node);
+	if (isImportDeclaration(node)) specifier = valueImportDeclarationSpecifier(node);
+	if (isExportDeclaration(node)) specifier = valueExportDeclarationSpecifier(node);
+	if (isImportEqualsDeclaration(node)) specifier = valueImportEqualsSpecifier(node);
 	if (specifier) return { specifier };
 	return undefined;
 }
@@ -359,6 +392,7 @@ export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Viola
 		)
 		.map((filePath) => path.resolve(filePath));
 	const sourceFileSet = new Set(sourceFiles);
+	using moduleResolver = compiler.createModuleResolver(resolutionOptions);
 	const upwardEdges = new Map<string, CoreImportEdge>();
 
 	for (const filePath of sourceFiles) {
@@ -376,19 +410,13 @@ export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Viola
 		}
 
 		const content = await readFile(filePath, 'utf8');
-		const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true);
-		const visit = (node: ts.Node): void => {
+		using parsed = compiler.createSourceFile(filePath, content);
+		const visit = (node: Node): void => {
 			const moduleReference = valueImportModuleReference(node);
 			if (moduleReference) {
-				const resolved = ts.resolveModuleName(
+				const resolved = moduleResolver.resolveModuleName(
 					moduleReference.specifier,
-					moduleReference.containingFile ?? filePath,
-					{
-						allowImportingTsExtensions: true,
-						module: ts.ModuleKind.ESNext,
-						moduleResolution: ts.ModuleResolutionKind.Bundler,
-					},
-					ts.sys,
+					path.dirname(moduleReference.containingFile ?? filePath),
 				).resolvedModule?.resolvedFileName;
 				const targetPath = resolved ? path.resolve(resolved) : undefined;
 				if (targetPath && sourceFileSet.has(targetPath)) {
@@ -404,7 +432,9 @@ export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Viola
 						});
 					} else if (fromLayer.order < toLayer.order) {
 						const edgeKey = `${relativePath} -> ${to}`;
-						const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+						const { line } = parsed.sourceFile.getLineAndCharacterOfPosition(
+							node.getStart(parsed.sourceFile),
+						);
 						upwardEdges.set(edgeKey, {
 							from: relativePath,
 							to,
@@ -417,9 +447,9 @@ export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Viola
 				}
 			}
 
-			ts.forEachChild(node, visit);
+			node.forEachChild(visit);
 		};
-		visit(sourceFile);
+		visit(parsed.sourceFile);
 	}
 
 	const allowlist = await readEdgeAllowlist(repositoryRoot, coreLayeringAllowlistPath, 'core-layering');
@@ -455,15 +485,15 @@ export async function checkCoreLayering(repositoryRoot = rootDir): Promise<Viola
 	return violations;
 }
 
-function getModuleSpecifier(node: ts.Node): string | undefined {
+function getModuleSpecifier(node: Node): string | undefined {
 	if (
-		(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+		(isImportDeclaration(node) || isExportDeclaration(node)) &&
 		node.moduleSpecifier &&
-		ts.isStringLiteral(node.moduleSpecifier)
+		isStringLiteral(node.moduleSpecifier)
 	) {
 		return node.moduleSpecifier.text;
 	}
-	if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+	if (isImportTypeNode(node) && isLiteralTypeNode(node.argument) && isStringLiteral(node.argument.literal)) {
 		return node.argument.literal.text;
 	}
 	return undefined;
@@ -474,31 +504,26 @@ function getModuleSpecifier(node: ts.Node): string | undefined {
  */
 export async function checkCoreTypesLeaf(repositoryRoot = rootDir): Promise<Violation[]> {
 	const violations: Violation[] = [];
+	using moduleResolver = compiler.createModuleResolver(resolutionOptions);
 	const typeRoot = path.resolve(repositoryRoot, coreSourceRoot, 'types');
 	const files = await listFiles(typeRoot);
 	for (const filePath of files) {
 		const content = await readFile(filePath, 'utf8');
-		const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true);
-		const visit = (node: ts.Node): void => {
+		using parsed = compiler.createSourceFile(filePath, content);
+		const visit = (node: Node): void => {
 			const specifier = getModuleSpecifier(node);
 			if (specifier) {
-				const resolved = ts.resolveModuleName(
-					specifier,
-					filePath,
-					{
-						allowImportingTsExtensions: true,
-						module: ts.ModuleKind.ESNext,
-						moduleResolution: ts.ModuleResolutionKind.Bundler,
-					},
-					ts.sys,
-				).resolvedModule?.resolvedFileName;
+				const resolved = moduleResolver.resolveModuleName(specifier, path.dirname(filePath)).resolvedModule
+					?.resolvedFileName;
 				if (
 					resolved &&
 					path.resolve(resolved).startsWith(`${path.resolve(repositoryRoot, coreSourceRoot)}${path.sep}`)
 				) {
 					const relativeToTypes = path.relative(typeRoot, path.resolve(resolved));
 					if (relativeToTypes.startsWith('..') || path.isAbsolute(relativeToTypes)) {
-						const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+						const { line } = parsed.sourceFile.getLineAndCharacterOfPosition(
+							node.getStart(parsed.sourceFile),
+						);
 						violations.push({
 							checkId: 'core-types-leaf',
 							message: 'Core type contracts may import other type contracts, not implementation modules.',
@@ -510,9 +535,9 @@ export async function checkCoreTypesLeaf(repositoryRoot = rootDir): Promise<Viol
 				}
 			}
 
-			ts.forEachChild(node, visit);
+			node.forEachChild(visit);
 		};
-		visit(sourceFile);
+		visit(parsed.sourceFile);
 	}
 
 	return violations;
@@ -620,12 +645,6 @@ type ServeBoundaryEdge = {
 
 const runtimeModuleExtensions = new Set([...sourceExtensions, '.mjs', '.cjs']);
 
-const serveResolutionOptions: ts.CompilerOptions = {
-	allowImportingTsExtensions: true,
-	module: ts.ModuleKind.ESNext,
-	moduleResolution: ts.ModuleResolutionKind.Bundler,
-};
-
 function isStringArray(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 }
@@ -649,8 +668,8 @@ function isServeEntries(value: unknown): value is ServeEntries {
  * `import()` of a computed specifier, such as `import(import.meta.resolve(name))`, has no literal to follow, so
  * only the start-closure e2e sees what it loads.
  */
-function loadedModuleSpecifier(node: ts.Node): string | undefined {
-	if (ts.isCallExpression(node) && (isImportMetaResolve(node.expression) || isRequireResolve(node.expression))) {
+function loadedModuleSpecifier(node: Node): string | undefined {
+	if (isCallExpression(node) && (isImportMetaResolve(node.expression) || isRequireResolve(node.expression))) {
 		return undefined;
 	}
 	return valueImportModuleReference(node)?.specifier;
@@ -730,22 +749,13 @@ async function walkServeClosure(
 		}
 	}
 
-	const resolutionCache = ts.createModuleResolutionCache(
-		repositoryRoot,
-		(fileName) => fileName,
-		serveResolutionOptions,
-	);
+	using moduleResolver = compiler.createModuleResolver(resolutionOptions);
 	const resolveFile = (specifier: string, containingFile: string): string | undefined => {
-		const resolved = ts.resolveModuleName(
-			specifier,
-			containingFile,
-			serveResolutionOptions,
-			ts.sys,
-			resolutionCache,
-		).resolvedModule?.resolvedFileName;
+		const resolved = moduleResolver.resolveModuleName(specifier, path.dirname(containingFile)).resolvedModule
+			?.resolvedFileName;
 		if (!resolved) return undefined;
 		const runtimeFile = resolved.replace(/\.d\.([cm]?)ts$/u, '.$1js');
-		return runtimeFile === resolved || ts.sys.fileExists(runtimeFile) ? path.resolve(runtimeFile) : undefined;
+		return runtimeFile === resolved || existsSync(runtimeFile) ? path.resolve(runtimeFile) : undefined;
 	};
 	const resolveWorkspace = (specifier: string): string | undefined => {
 		const packageDir = workspacePackages.get(packageNameOf(specifier));
@@ -771,7 +781,7 @@ async function walkServeClosure(
 	const queue: string[] = [];
 	for (const root of rootsOverride ?? entries.roots) {
 		const rootFile = root.startsWith('packages/')
-			? ts.sys.fileExists(path.join(repositoryRoot, root))
+			? existsSync(path.join(repositoryRoot, root))
 				? path.join(repositoryRoot, root)
 				: undefined
 			: resolveWorkspace(root);
@@ -806,16 +816,11 @@ async function walkServeClosure(
 		const from = queue[index]!;
 		const filePath = path.join(repositoryRoot, from);
 		if (!runtimeModuleExtensions.has(path.extname(filePath))) continue;
-		const sourceFile = ts.createSourceFile(
-			filePath,
-			await readFile(filePath, 'utf8'),
-			ts.ScriptTarget.Latest,
-			true,
-		);
-		const visit = (node: ts.Node): void => {
+		using parsed = compiler.createSourceFile(filePath, await readFile(filePath, 'utf8'));
+		const visit = (node: Node): void => {
 			const specifier = loadedModuleSpecifier(node);
 			if (specifier && !specifier.startsWith('node:')) {
-				const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+				const line = parsed.sourceFile.getLineAndCharacterOfPosition(node.getStart(parsed.sourceFile)).line + 1;
 				const bare = isBareSpecifier(specifier);
 				const packageName = bare ? packageNameOf(specifier) : undefined;
 				const recordEdge = (to: string, message: string) => {
@@ -847,9 +852,9 @@ async function walkServeClosure(
 				}
 			}
 
-			ts.forEachChild(node, visit);
+			node.forEachChild(visit);
 		};
-		visit(sourceFile);
+		visit(parsed.sourceFile);
 	}
 
 	return { violations, boundaryEdges, allowlistClosed: entries.allowlistClosed };

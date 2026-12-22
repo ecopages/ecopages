@@ -79,7 +79,7 @@ describe('ImageProcessorPlugin', () => {
 		expect(deleteSpy).toHaveBeenCalledWith('/images/deleted.png');
 	});
 
-	test('finalization leaves images and generated types alone until setup', async () => {
+	test('finalization leaves images and their types alone until setup', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-prepare-')));
 		tempRoots.push(rootDir);
 
@@ -97,20 +97,12 @@ describe('ImageProcessorPlugin', () => {
 		});
 		plugin.setContext(appConfig);
 
-		const typesDir = path.join(rootDir, GENERATED_BASE_PATHS.types, plugin.name);
-		const typesFile = path.join(typesDir, 'virtual-module.d.ts');
-
-		expect(fs.existsSync(typesFile)).toBe(false);
+		expect(plugin.appTypes().declarations).not.toContain('heroPng');
 		expect(fs.existsSync(outputDir)).toBe(false);
 
 		await plugin.setup();
 
-		expect(fs.readFileSync(typesFile, 'utf8')).toContain('declare module "ecopages:images"');
-		expect(fs.readFileSync(typesFile, 'utf8')).toContain('export const heroPng: ImageSpecifications;');
-		expect(JSON.parse(fs.readFileSync(path.join(typesDir, 'package.json'), 'utf8'))).toMatchObject({
-			name: '@types/ecopages-image-processor',
-			types: './index.d.ts',
-		});
+		expect(plugin.appTypes().declarations).toContain('export const heroPng: ImageSpecifications;');
 		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
 	});
 

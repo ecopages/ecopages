@@ -11,7 +11,8 @@ import {
 	mergeProcessorOptions,
 	Processor,
 	resolveGeneratedPath,
-	writeGeneratedTypesPackage,
+	type AppTypes,
+	type AppTypesContext,
 	type EcoBuildPlugin,
 	type ProcessorConfig,
 	type ProcessorWatchChanges,
@@ -313,7 +314,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		for (const collectionName of collectionNames) {
 			await this.regenerateCollectionModule(collectionName);
 		}
-		this.generateTypes();
 	}
 
 	private async regenerateAllCollections(): Promise<void> {
@@ -338,15 +338,8 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 
 		const collectionChanges = this.collectCollectionWatchChanges({ created, changed, deleted });
 
-		let shouldRegenerateTypes = false;
-
 		for (const [collectionName, changes] of collectionChanges) {
-			const regeneratedTypes = await this.applyCollectionWatchChanges(collectionName, changes);
-			shouldRegenerateTypes ||= regeneratedTypes;
-		}
-
-		if (shouldRegenerateTypes) {
-			this.generateTypes();
+			await this.applyCollectionWatchChanges(collectionName, changes);
 		}
 	}
 
@@ -401,10 +394,10 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 	private async applyCollectionWatchChanges(
 		collectionName: string,
 		changes: ContentCollectionWatchChanges,
-	): Promise<boolean> {
+	): Promise<void> {
 		if (changes.regenerate || this.staleCollections.has(collectionName)) {
 			await this.regenerateCollectionModule(collectionName);
-			return true;
+			return;
 		}
 
 		const updateResult = await this.updateChangedCollectionEntries(collectionName, changes);
@@ -413,8 +406,6 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		} else if (updateResult === 'entries') {
 			await this.regenerateCollectionEntriesModule(collectionName);
 		}
-
-		return updateResult !== 'none';
 	}
 
 	private async updateChangedCollectionEntries(
@@ -444,43 +435,12 @@ export class ContentProcessorPlugin extends Processor<ContentProcessorConfig> {
 		);
 	}
 
-	private generateTypes(): void {
-		if (!this.context) {
-			throw new Error('Content processor requires context to be set');
-		}
-
-		const collectionNames = Object.keys(this.getCollectionsConfig());
-		for (const collectionName of collectionNames) {
-			assertValidCollectionName(collectionName);
-		}
-
-		const typesDir = resolveGeneratedPath('types', {
-			root: this.context.rootDir,
-			module: this.name,
-			subPath: 'virtual-module.d.ts',
-		});
-
-		const content = renderVirtualModuleTypes(this.getCollectionsConfig(), {
-			rootDir: this.context.rootDir,
-			typesOutputFile: typesDir,
-		});
-
-		this.writeGeneratedFile(typesDir, content);
-
-		const indexTypesDir = resolveGeneratedPath('types', {
-			root: this.context.rootDir,
-			module: this.name,
-			subPath: 'index.d.ts',
-		});
-
-		this.writeGeneratedFile(indexTypesDir, 'import "./virtual-module.d.ts";\n');
-
-		writeGeneratedTypesPackage({
-			root: this.context.rootDir,
-			module: this.name,
-			packageName: '@types/ecopages-content-processor',
-			writeFile: (filePath, content) => this.writeGeneratedFile(filePath, content),
-		});
+	/** Types the modules of each configured collection. */
+	override appTypes(context: AppTypesContext): AppTypes {
+		return {
+			references: ['@ecopages/content-processor/types'],
+			declarations: renderVirtualModuleTypes(this.getCollectionsConfig(), context),
+		};
 	}
 
 	/**

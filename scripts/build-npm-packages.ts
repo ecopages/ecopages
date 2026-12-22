@@ -11,7 +11,25 @@ import {
 	statSync,
 	writeFileSync,
 } from 'node:fs';
-import ts from 'typescript';
+import {
+	isCallExpression,
+	isExportDeclaration,
+	isImportDeclaration,
+	isStringLiteral,
+	type Node,
+	SyntaxKind,
+} from 'typescript/ast';
+import {
+	API,
+	type CompilerOptions,
+	type Diagnostic,
+	formatDiagnosticsWithColorAndContext,
+	ModuleKind,
+	type Program,
+	type RawCompilerOptions,
+	ScriptKind,
+	ScriptTarget,
+} from 'typescript/sync';
 import {
 	findPublishablePackageDirs,
 	readJsonFile,
@@ -27,6 +45,8 @@ type PackageManifest = WorkspaceDependencyManifest & {
 	module?: string;
 	types?: string;
 	exports?: unknown;
+	/** `exec` runs the package's content mapper from its folder, so it may name a source file. */
+	typescript?: { contentMapper?: { exec: string[]; [key: string]: unknown } };
 	scripts?: Record<string, string>;
 	peerDependenciesMeta?: Record<string, unknown>;
 	overrides?: Record<string, string>;
@@ -37,6 +57,9 @@ type PackageManifest = WorkspaceDependencyManifest & {
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const packagesRoot = path.join(repoRoot, 'packages');
 const sharedNpmTsconfigPath = path.join(repoRoot, 'tsconfig.npm.json');
+
+/** One compiler process for the whole build; it ends with this one. */
+const compiler = new API({ cwd: repoRoot });
 
 const sourceExtensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts']);
 const tsSourceExtensions = new Set(['.ts', '.tsx', '.mts', '.cts']);
@@ -247,6 +270,11 @@ function rewriteManifestRuntimePath(value: string): string {
 	}
 
 	return value;
+}
+
+/** Points an argument of a content mapper's command that names a file of the package at the emitted file. */
+function rewriteContentMapperArgument(argument: string): string {
+	return argument.startsWith('./') ? rewriteManifestRuntimePath(argument) : argument;
 }
 
 function rewriteManifestTypesPath(value: string): string {
@@ -492,6 +520,14 @@ function inspectConditionalExportEntry(
 	return { hasRuntime, hasTypes };
 }
 
+function validateContentMapper(distManifest: PackageManifest, distDir: string): void {
+	for (const argument of distManifest.typescript?.contentMapper?.exec ?? []) {
+		if (argument.startsWith('./')) {
+			ensureManifestPathExists(distDir, argument, 'typescript.contentMapper.exec', false);
+		}
+	}
+}
+
 /**
  * Validates the final `dist/package.json` against the files that were actually emitted.
  *
@@ -508,6 +544,8 @@ function validateDistManifest(distManifest: PackageManifest, distDir: string): v
 	if (typeof distManifest.types === 'string') {
 		ensureManifestPathExists(distDir, distManifest.types, 'types', true);
 	}
+
+	validateContentMapper(distManifest, distDir);
 
 	if (distManifest.exports === undefined) {
 		return;
@@ -588,18 +626,18 @@ function validatePackedFiles(distDir: string): void {
  */
 function collectModuleSpecifiers(file: string, source: string): string[] {
 	const specifiers = new Set<string>();
-	const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-	const collectSpecifiers = (node: ts.Node): void => {
-		if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
-			if (ts.isStringLiteral(node.moduleSpecifier)) specifiers.add(node.moduleSpecifier.text);
-		} else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+	using parsed = compiler.createSourceFile(file, source, { scriptKind: ScriptKind.JS });
+	const collectSpecifiers = (node: Node): void => {
+		if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier) {
+			if (isStringLiteral(node.moduleSpecifier)) specifiers.add(node.moduleSpecifier.text);
+		} else if (isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword) {
 			const [specifier] = node.arguments;
-			if (specifier && ts.isStringLiteral(specifier)) specifiers.add(specifier.text);
+			if (specifier && isStringLiteral(specifier)) specifiers.add(specifier.text);
 		}
 
-		ts.forEachChild(node, collectSpecifiers);
+		node.forEachChild(collectSpecifiers);
 	};
-	collectSpecifiers(sourceFile);
+	collectSpecifiers(parsed.sourceFile);
 	return [...specifiers];
 }
 
@@ -661,20 +699,29 @@ function copyFileToDist(sourceFile: string, packageDir: string, distDir: string,
 	writeFileSync(destination, rewriteRelativeSpecifiers(content), 'utf-8');
 }
 
-function loadJsonConfig(filePath: string): ts.ParsedCommandLine {
-	const configFile = ts.readConfigFile(filePath, ts.sys.readFile);
-	if (configFile.error) {
-		throw new Error(ts.formatDiagnosticsWithColorAndContext([configFile.error], formatHost));
+function readCompilerOptions(tsconfigPath: string): CompilerOptions {
+	const { options, errors } = compiler.parseConfigFile(tsconfigPath);
+	if (errors.length > 0) {
+		throw new Error(formatDiagnosticsWithColorAndContext(errors, compiler));
 	}
 
-	return ts.parseJsonConfigFileContent(configFile.config, ts.sys, path.dirname(filePath), undefined, filePath);
+	return options;
 }
 
-const formatHost: ts.FormatDiagnosticsHost = {
-	getCanonicalFileName: (fileName) => fileName,
-	getCurrentDirectory: () => repoRoot,
-	getNewLine: () => '\n',
-};
+function readPackageCompilerOptions(packageDir: string): CompilerOptions {
+	const tsconfigPath = path.join(packageDir, 'tsconfig.json');
+	return existsSync(tsconfigPath) ? readCompilerOptions(tsconfigPath) : {};
+}
+
+/** The errors `tsc` reports before it emits; declaration errors come with the emit. */
+function getPreEmitDiagnostics(program: Program): Diagnostic[] {
+	return [
+		...program.getProgramDiagnostics(),
+		...program.getSyntacticDiagnostics(),
+		...program.getGlobalDiagnostics(),
+		...program.getSemanticDiagnostics(),
+	];
+}
 
 /**
  * Emits `.d.ts` files for TypeScript sources and rewrites their relative specifiers to
@@ -684,12 +731,6 @@ const formatHost: ts.FormatDiagnosticsHost = {
  * published declaration output stays consistent across packages.
  */
 function emitDeclarations(packageDir: string, codeFiles: string[], declarationFiles: string[], distDir: string): void {
-	const packageTsconfigPath = path.join(packageDir, 'tsconfig.json');
-	const packageConfig = existsSync(packageTsconfigPath)
-		? loadJsonConfig(packageTsconfigPath)
-		: ts.parseJsonConfigFileContent({}, ts.sys, packageDir);
-	const sharedConfig = loadJsonConfig(sharedNpmTsconfigPath);
-
 	const declarationRootNames = [
 		...codeFiles.filter((filePath) => tsSourceExtensions.has(path.extname(filePath))),
 		...declarationFiles,
@@ -698,10 +739,10 @@ function emitDeclarations(packageDir: string, codeFiles: string[], declarationFi
 		return;
 	}
 
-	const { types: _sharedTypes, ...sharedOptions } = sharedConfig.options;
+	const { types: _sharedTypes, ...sharedOptions } = readCompilerOptions(sharedNpmTsconfigPath);
 
-	const compilerOptions: ts.CompilerOptions = {
-		...packageConfig.options,
+	const compilerOptions: RawCompilerOptions = {
+		...readPackageCompilerOptions(packageDir),
 		...sharedOptions,
 		rootDir: packageDir,
 		outDir: distDir,
@@ -715,17 +756,11 @@ function emitDeclarations(packageDir: string, codeFiles: string[], declarationFi
 		tsBuildInfoFile: undefined,
 	};
 
-	const program = ts.createProgram({
-		rootNames: declarationRootNames,
-		options: compilerOptions,
-	});
-
-	const diagnostics = ts.getPreEmitDiagnostics(program);
-	const emitResult = program.emit();
-	const allDiagnostics = diagnostics.concat(emitResult.diagnostics);
+	using program = compiler.createProgram(declarationRootNames, compilerOptions);
+	const allDiagnostics = [...getPreEmitDiagnostics(program), ...program.emit().diagnostics];
 
 	if (allDiagnostics.length > 0) {
-		throw new Error(ts.formatDiagnosticsWithColorAndContext(allDiagnostics, formatHost));
+		throw new Error(formatDiagnosticsWithColorAndContext(allDiagnostics, compiler));
 	}
 
 	const rewriteDeclarationsInDir = (dirPath: string): void => {
@@ -757,16 +792,11 @@ function emitDeclarations(packageDir: string, codeFiles: string[], declarationFi
  * internally consistent.
  */
 async function buildJavaScript(packageDir: string, codeFiles: string[], distDir: string): Promise<void> {
-	const packageTsconfigPath = path.join(packageDir, 'tsconfig.json');
-	const packageConfig = existsSync(packageTsconfigPath)
-		? loadJsonConfig(packageTsconfigPath)
-		: ts.parseJsonConfigFileContent({}, ts.sys, packageDir);
-	const sharedConfig = loadJsonConfig(sharedNpmTsconfigPath);
-	const compilerOptions: ts.CompilerOptions = {
-		...packageConfig.options,
-		...sharedConfig.options,
-		module: ts.ModuleKind.ESNext,
-		target: ts.ScriptTarget.ES2022,
+	const compilerOptions: RawCompilerOptions = {
+		...readPackageCompilerOptions(packageDir),
+		...readCompilerOptions(sharedNpmTsconfigPath),
+		module: ModuleKind.ESNext,
+		target: ScriptTarget.ES2022,
 	};
 
 	for (const sourceFile of codeFiles) {
@@ -796,19 +826,20 @@ async function buildJavaScript(packageDir: string, codeFiles: string[], distDir:
 	}
 }
 
-function transpileJavaScriptSource(sourceFile: string, source: string, compilerOptions: ts.CompilerOptions): string {
-	const result = ts.transpileModule(source, {
+function transpileJavaScriptSource(sourceFile: string, source: string, compilerOptions: RawCompilerOptions): string {
+	const { outputText, diagnostics = [] } = compiler.transpileModule(source, {
 		compilerOptions,
 		fileName: sourceFile,
+		reportDiagnostics: true,
 	});
 
-	if (result.diagnostics.length > 0) {
+	if (diagnostics.length > 0) {
 		throw new Error(
-			`Failed to transpile ${sourceFile}:\n${ts.formatDiagnosticsWithColorAndContext(result.diagnostics, formatHost)}`,
+			`Failed to transpile ${sourceFile}:\n${formatDiagnosticsWithColorAndContext(diagnostics, compiler)}`,
 		);
 	}
 
-	return result.outputText;
+	return outputText;
 }
 
 /**
@@ -853,6 +884,14 @@ export function createDistManifest(manifest: PackageManifest, version: string): 
 		if (typeof distManifest[field] === 'string') {
 			distManifest[field] = rewriteManifestRuntimePath(distManifest[field] as string);
 		}
+	}
+
+	const contentMapper = distManifest.typescript?.contentMapper;
+	if (contentMapper) {
+		distManifest.typescript = {
+			...distManifest.typescript,
+			contentMapper: { ...contentMapper, exec: contentMapper.exec.map(rewriteContentMapperArgument) },
+		};
 	}
 
 	if (typeof distManifest.types === 'string') {

@@ -2,16 +2,16 @@
 	"compilerOptions": {
 		"allowImportingTsExtensions": true,
 		"target": "ESNext",
+		"types": ["node"],
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"strict": true,
 		"skipLibCheck": true,
 		"noEmit": true,
 		"jsx": "react-jsx",
-		"rootDirs": ["./src", "./node_modules/@types/ecopages-css-modules"],
 		"paths": {
-			"@/*": ["./src/*", "./node_modules/@types/ecopages-css-modules/*"]
+			"@/*": ["./src/*"]
 		}
 	},
-	"exclude": [".eco"]
+	"include": [".eco/types.d.ts", "**/*"]
 }

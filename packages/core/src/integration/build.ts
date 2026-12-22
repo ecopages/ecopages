@@ -21,6 +21,7 @@ export {
 	type DefineIntegrationDefinition,
 	defineIntegration,
 } from '../plugins/define-integration.ts';
+export type { AppTypes, AppTypesContext } from '../plugins/app-types.ts';
 export {
 	type EcoBuildFilter,
 	type EcoBuildOnLoadArgs,

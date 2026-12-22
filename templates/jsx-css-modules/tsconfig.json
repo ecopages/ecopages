@@ -11,15 +11,17 @@
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"noImplicitOverride": true,
-		"rootDirs": ["./src", "./node_modules/@types/ecopages-css-modules"],
 		"paths": {
-			"@/*": ["./src/*", "./node_modules/@types/ecopages-css-modules/*"]
+			"@/*": ["./src/*"]
 		},
 		"resolveJsonModule": true,
 		"skipLibCheck": true,
 		"strict": true,
 		"target": "ES2024",
+		"types": ["node"],
 		"useDefineForClassFields": true,
 		"verbatimModuleSyntax": true
-	}
+	},
+	"contentMappers": [{ "package": "@ecopages/core" }],
+	"include": [".eco/types.d.ts", "**/*"]
 }

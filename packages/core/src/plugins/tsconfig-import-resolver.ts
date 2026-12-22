@@ -113,23 +113,16 @@ export function loadTsconfigPathPrefixes(projectRoot: string): string[] {
 	return resolvedPrefixes;
 }
 
-/** The `compilerOptions` the TypeScript checker reads for module resolution, with every path made absolute. */
-export interface TsconfigResolutionOptions {
-	rootDirs?: string[];
-	paths?: Record<string, string[]>;
-}
-
 /**
- * Loads `compilerOptions.rootDirs` and `compilerOptions.paths` from the tsconfig of `projectRoot`, following `extends`.
+ * Loads `compilerOptions.paths` from the tsconfig of `projectRoot`, following `extends`, with every target absolute.
  *
  * @remarks
- * As in TypeScript, an option set in a config replaces the one it extends, and a relative path is relative to the
- * config that sets it. `baseUrl` is not applied. Returns `undefined` when the project has no readable tsconfig.
+ * As in TypeScript, `paths` set in a config replaces the one it extends, and a relative path is relative to the
+ * config that sets it. `baseUrl` is not applied. Empty when the project has no readable tsconfig or sets no `paths`.
  */
-export function loadTsconfigResolutionOptions(projectRoot: string): TsconfigResolutionOptions | undefined {
+export function loadTsconfigPaths(projectRoot: string): Record<string, string[]> {
 	const tsconfigPath = findTsconfigPath(projectRoot);
-	if (!tsconfigPath) return undefined;
-	const options: TsconfigResolutionOptions = {};
+	let loaded: Record<string, string[]> | undefined;
 	const visited = new Set<string>();
 	const collect = (configPath: string): void => {
 		const normalized = path.resolve(configPath);
@@ -137,7 +130,7 @@ export function loadTsconfigResolutionOptions(projectRoot: string): TsconfigReso
 		visited.add(normalized);
 		let config: {
 			extends?: string;
-			compilerOptions?: { rootDirs?: string[]; paths?: Record<string, string[]> };
+			compilerOptions?: { paths?: Record<string, string[]> };
 		};
 		try {
 			config = readJsonFile(normalized) as typeof config;
@@ -145,10 +138,9 @@ export function loadTsconfigResolutionOptions(projectRoot: string): TsconfigReso
 			return;
 		}
 		const base = path.dirname(normalized);
-		const { rootDirs, paths } = config.compilerOptions ?? {};
-		if (rootDirs && !options.rootDirs) options.rootDirs = rootDirs.map((dir) => path.resolve(base, dir));
-		if (paths && !options.paths) {
-			options.paths = Object.fromEntries(
+		const { paths } = config.compilerOptions ?? {};
+		if (paths && !loaded) {
+			loaded = Object.fromEntries(
 				Object.entries(paths).map(([key, targets]) => [
 					key,
 					targets.map((target) => path.resolve(base, target)),
@@ -160,8 +152,8 @@ export function loadTsconfigResolutionOptions(projectRoot: string): TsconfigReso
 			collect(fileSystem.exists(parent) ? parent : `${parent}.json`);
 		}
 	};
-	collect(tsconfigPath);
-	return options;
+	if (tsconfigPath) collect(tsconfigPath);
+	return loaded ?? {};
 }
 
 export function matchesTsconfigPathPrefix(specifier: string, prefixes: readonly string[]): boolean {
@@ -414,7 +406,7 @@ export function projectModuleCandidates(projectRoot: string, fromFile: string, m
 	if (specifier.startsWith('.') || path.isAbsolute(specifier)) return relativeModuleCandidates(fromFile, specifier);
 	const targets = specifier.startsWith('#')
 		? subpathImportTargets(fromFile, specifier)
-		: aliasTargets(loadTsconfigResolutionOptions(projectRoot)?.paths ?? {}, specifier);
+		: aliasTargets(loadTsconfigPaths(projectRoot), specifier);
 	return targets.flatMap(moduleFileCandidates);
 }
 

@@ -11,5 +11,5 @@
 			"@/*": ["./src/*"]
 		}
 	},
-	"exclude": [".eco"]
+	"include": [".eco/types.d.ts", "**/*"]
 }

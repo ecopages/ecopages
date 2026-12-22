@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { test, vi } from 'vitest';
+import { onTestFinished, test, vi } from 'vitest';
 import {
 	createBuildAdapter,
 	sealAppBuildManifest,
@@ -143,6 +145,8 @@ test('sealAppBuildManifest reports a plugin an integration registers under a loa
 });
 
 test('setupAppRuntimePlugins runs runtime setup without recomposing manifest contributions', async () => {
+	const rootDir = mkdtempSync(path.join(tmpdir(), 'runtime-setup-'));
+	onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
 	const contributionOrder: string[] = [];
 	const watchPaths: string[] = [];
 	const buildInputIndex = new BuildInputDependencyIndex();
@@ -151,6 +155,8 @@ test('setupAppRuntimePlugins runs runtime setup without recomposing manifest con
 	const integrationRuntimePlugin = { name: 'integration-runtime-plugin', setup() {} };
 	const processor = {
 		plugins: [processorRuntimePlugin],
+		appTypes: () => ({}),
+		getAssetCapabilities: () => [],
 		setContext: vi.fn(),
 		getWatchConfig: () => ({ paths: watchPaths }),
 		refreshResolvedIntegrationDependencies: vi.fn(async () => {}),
@@ -161,6 +167,7 @@ test('setupAppRuntimePlugins runs runtime setup without recomposing manifest con
 	};
 	const integration = {
 		plugins: [integrationRuntimePlugin],
+		appTypes: () => ({}),
 		refreshResolvedIntegrationDependencies: vi.fn(async () => {}),
 		setup: vi.fn(async () => {
 			contributionOrder.push('integration-setup');
@@ -169,6 +176,7 @@ test('setupAppRuntimePlugins runs runtime setup without recomposing manifest con
 
 	await setupAppRuntimePlugins({
 		appConfig: {
+			rootDir,
 			loaders: new Map([['loader-plugin', loaderPlugin]]),
 			processors: new Map([['processor', processor]]),
 			integrations: [integration],

@@ -104,7 +104,7 @@ function appFiles(pages) {
 				devDependencies: {
 					'@ecopages/core': 'workspace:*',
 					'@ecopages/kitajs': 'workspace:*',
-					'@kitajs/html': '^4.2.13',
+					'@kitajs/html': '^5.0.1',
 				},
 			},
 			null,

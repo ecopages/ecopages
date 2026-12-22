@@ -24,16 +24,3 @@ export function decodeHtmlEntities(value: string): string {
 		return NAMED_CHARACTER_REFERENCES[body.toLowerCase()] ?? reference;
 	});
 }
-
-/** Decodes common references repeatedly until no encoded reference changes. */
-export function decodeHtmlEntitiesUntilStable(value: string): string {
-	let decoded = value;
-	let previous: string | undefined;
-
-	do {
-		previous = decoded;
-		decoded = decodeHtmlEntities(decoded);
-	} while (decoded !== previous);
-
-	return decoded;
-}

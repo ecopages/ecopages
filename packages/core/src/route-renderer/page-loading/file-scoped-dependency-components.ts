@@ -1,10 +1,9 @@
 import type { EcoComponent, EcoComponentConfig, EcoComponentDependencies } from '../../types/contracts.ts';
 import type { PageDependenciesResult } from '../../types/contracts.ts';
-import { path } from '@ecopages/file-system/path';
 import { contentHash } from '../../utils/content-hash.ts';
-import { sourceKeyDir, type SourceKeys } from '../../utils/source-key.ts';
+import type { SourceKeys } from '../../utils/source-key.ts';
 import { bindComponentIdentity, getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
-import { resolveDiscoveredWatchFiles, resolveInferredStylesheets } from '../../eco/discovered-dependency-paths.ts';
+import { resolveDiscoveredWatchFiles } from '../../eco/discovered-dependency-paths.ts';
 import {
 	assertNoRemovedModules,
 	listFileOwnedDependencyContributions,
@@ -113,30 +112,8 @@ export type CollectComponentConfigFilePathsOptions = {
 	 * which no edit reaches.
 	 */
 	keys: SourceKeys;
-	additionalPaths?: ReadonlyArray<string>;
 	includeLayouts?: boolean;
-	includeStylesheets?: boolean;
 };
-
-/**
- * Walks component configs and collects identity files, stylesheets, and discovered barrel hops.
- */
-function collectStylesheetPathsForConfig(
-	config: EcoComponentConfig,
-	ownerKey: string,
-	keys: SourceKeys,
-	files: Set<string>,
-): void {
-	for (const style of config.dependencies?.stylesheets ?? []) {
-		const src = typeof style === 'string' ? style : style.src;
-		const file = src ? keys.locate(keys.declared(sourceKeyDir(ownerKey), src)) : undefined;
-		if (file !== undefined) files.add(file);
-	}
-
-	for (const file of resolveInferredStylesheets(config, keys)) {
-		files.add(file);
-	}
-}
 
 function visitNestedComponentConfigFilePaths(
 	config: EcoComponentConfig,
@@ -170,13 +147,8 @@ function visitComponentConfigFilePaths(
 
 	visited.add(config);
 	const { keys } = options;
-	const ownerKey = keys.toKey(identityFile);
-	const file = keys.locate(ownerKey);
+	const file = keys.locate(keys.toKey(identityFile));
 	if (file !== undefined) files.add(file);
-
-	if (options.includeStylesheets) {
-		collectStylesheetPathsForConfig(config, ownerKey, keys, files);
-	}
 
 	for (const watchFile of resolveDiscoveredWatchFiles(config, keys)) {
 		files.add(watchFile);
@@ -185,16 +157,13 @@ function visitComponentConfigFilePaths(
 	visitNestedComponentConfigFilePaths(config, options, visit);
 }
 
+/** The identity file and the discovered barrel hops of each component and what it depends on. */
 export function collectComponentConfigFilePaths(
 	components: ReadonlyArray<EcoComponent | Partial<EcoComponent> | undefined>,
 	options: CollectComponentConfigFilePathsOptions,
 ): Set<string> {
 	const files = new Set<string>();
 	const visited = new Set<EcoComponentConfig>();
-
-	for (const additionalPath of options.additionalPaths ?? []) {
-		files.add(path.resolve(options.keys.rootDir, additionalPath));
-	}
 
 	const visit = (config: EcoComponentConfig | undefined) => {
 		visitComponentConfigFilePaths(config, options, files, visited, visit);
@@ -205,21 +174,4 @@ export function collectComponentConfigFilePaths(
 	}
 
 	return files;
-}
-
-/**
- * Collects source files that should invalidate a per-instance browser graph entry.
- */
-export function collectDependencyWatchPaths(
-	ownerFile: string,
-	components: ReadonlyArray<EcoComponent | Partial<EcoComponent>>,
-	keys: SourceKeys,
-): string[] {
-	return Array.from(
-		collectComponentConfigFilePaths(components, {
-			keys,
-			additionalPaths: [ownerFile],
-			includeStylesheets: true,
-		}),
-	);
 }

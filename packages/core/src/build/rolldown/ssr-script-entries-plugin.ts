@@ -144,13 +144,6 @@ function findDeclaredScripts(file: string, code: string, lang: (typeof PARSER_LA
 	return scripts;
 }
 
-/**
- * The parser language for a file name, or `undefined` when it is not a script module.
- */
-function scriptModuleLanguage(file: string): (typeof PARSER_LANGUAGES)[number] | undefined {
-	return PARSER_LANGUAGES.find((language) => file.endsWith(`.${language}`));
-}
-
 /** The start of the id of the module that stands for an `ssr: true` script declared as a package specifier. */
 const SSR_SCRIPT_MODULE_PREFIX = '\0ecopages:ssr-script:';
 

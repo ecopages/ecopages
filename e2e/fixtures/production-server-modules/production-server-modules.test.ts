@@ -7,6 +7,7 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	unlinkSync,
@@ -16,7 +17,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '@ecopages/core/create-app';
 import { loadEcoPagesConfig } from '@ecopages/core/config';
 import { createAppFromServerGraph, loadServeConfigFromServerGraph } from '@ecopages/core/serve';
@@ -28,6 +29,7 @@ import { SERVER_MODULES_MANIFEST_FILENAME } from '../../../packages/core/src/bui
 import { requireAppRuntime, requireBuildRuntime } from '../../../packages/core/src/utils/app-runtime.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
+import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
 import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
 import { clearEvaluations } from './src/lib/evaluation-log.ts';
 
@@ -278,22 +280,11 @@ async function startProductionServer(
 			return { child: server.child, origin, output: server.output };
 		} catch (error) {
 			const portIsInUse = /EADDRINUSE/u.test(server.output());
-			await stopProductionServer(server.child);
+			await stopProcessTree(server.child);
 			if (!portIsInUse || attempt + 1 === MAX_PRODUCTION_SERVER_START_ATTEMPTS) throw error;
 		}
 	}
 	throw new Error('Unable to start the production server after reserving local ports.');
-}
-
-async function stopProductionServer(child: ChildProcess): Promise<void> {
-	if (child.exitCode !== null) return;
-	const exited = waitForProcessExit(child, 5_000);
-	child.kill('SIGTERM');
-	if ((await exited) === null) {
-		const killed = waitForProcessExit(child, 5_000);
-		child.kill('SIGKILL');
-		await killed;
-	}
 }
 
 function clearSsrCustomElementRegistry(): void {
@@ -326,12 +317,43 @@ async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promi
 describe('production server modules', () => {
 	const appDirs: string[] = [];
 	const evaluationLogDir = mkdtempSync(path.join(tmpdir(), 'eco-evaluation-log-'));
+	let builtAppDir: string;
+
+	/**
+	 * Builds the fixture once for every test that starts from a finished build, then moves it.
+	 *
+	 * @remarks
+	 * The folder the build ran in is gone before any test runs, so a build output that names it by its absolute path
+	 * fails every test, whether or not the test removes the source files of its own copy.
+	 */
+	beforeAll(() => {
+		vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', evaluationLogDir);
+		const buildDir = copyFixtureApp(fixtureDir);
+		builtAppDir = `${buildDir}-built`;
+		try {
+			const built = runCliBuild(buildDir);
+			expect(built.error).toBeUndefined();
+			expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+			renameSync(buildDir, builtAppDir);
+		} finally {
+			removeAppDir(buildDir);
+		}
+	}, 180_000);
+
+	/** A private copy of the built fixture, which the test may change; removed after it. */
+	function copyBuiltApp(): string {
+		const appDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-built-app-')));
+		appDirs.push(appDir);
+		cpSync(builtAppDir, appDir, { recursive: true });
+		return appDir;
+	}
 
 	beforeEach(() => {
 		vi.stubEnv('ECOPAGES_EVALUATION_LOG_DIR', evaluationLogDir);
 	});
 
 	afterAll(() => {
+		if (builtAppDir) removeAppDir(builtAppDir);
 		rmSync(evaluationLogDir, { recursive: true, force: true });
 	});
 
@@ -346,12 +368,7 @@ describe('production server modules', () => {
 
 	it('serves every route from the build output without compiling', { timeout: 180_000 }, async () => {
 		vi.stubEnv('NODE_ENV', 'production');
-		const appDir = copyFixtureApp(fixtureDir);
-		appDirs.push(appDir);
-
-		const built = runCliBuild(appDir);
-		expect(built.error).toBeUndefined();
-		expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+		const appDir = copyBuiltApp();
 		expect(existsSync(path.join(appDir, 'dist/client/index.html'))).toBe(true);
 		expect(existsSync(path.join(appDir, 'dist/server/app.mjs'))).toBe(true);
 		expect(existsSync(path.join(appDir, 'dist/client/server'))).toBe(false);
@@ -380,11 +397,7 @@ describe('production server modules', () => {
 		{ timeout: 180_000 },
 		async () => {
 			vi.stubEnv('NODE_ENV', 'production');
-			const appDir = copyFixtureApp(fixtureDir);
-			appDirs.push(appDir);
-
-			const built = runCliBuild(appDir);
-			expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+			const appDir = copyBuiltApp();
 			const wrapperPath = path.join(appDir, 'server.js');
 			writeFileSync(wrapperPath, "await import('./dist/server/app.mjs');\n");
 
@@ -418,7 +431,7 @@ describe('production server modules', () => {
 					expect(response.status, pathname).toBe(404);
 				}
 			} finally {
-				await stopProductionServer(server.child);
+				await stopProcessTree(server.child);
 			}
 
 			rmSync(path.join(appDir, 'dist/server/routes.json'));
@@ -429,7 +442,7 @@ describe('production server modules', () => {
 				expect(exitCode).not.toBe(0);
 				expect(incompleteServer.output()).toContain('production route list');
 			} finally {
-				await stopProductionServer(incompleteServer.child);
+				await stopProcessTree(incompleteServer.child);
 			}
 		},
 	);
@@ -439,18 +452,14 @@ describe('production server modules', () => {
 		{ timeout: 180_000 },
 		async () => {
 			vi.stubEnv('NODE_ENV', 'production');
-			const appDir = copyFixtureApp(fixtureDir);
-			appDirs.push(appDir);
-
-			const built = runCliBuild(appDir);
-			expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+			const appDir = copyBuiltApp();
 			rmSync(path.join(appDir, 'src'), { recursive: true, force: true });
 			rmSync(path.join(appDir, 'eco.config.ts'), { force: true });
 			const server = await startProductionServer(appDir, reservePort, undefined, 'bun');
 			try {
 				await expectEveryRouteServes((url) => fetch(url), server.origin, server.output);
 			} finally {
-				await stopProductionServer(server.child);
+				await stopProcessTree(server.child);
 			}
 
 			rmSync(path.join(appDir, 'dist/server/routes.json'));
@@ -461,7 +470,7 @@ describe('production server modules', () => {
 				expect(exitCode).not.toBe(0);
 				expect(incompleteServer.output()).toContain('production route list');
 			} finally {
-				await stopProductionServer(incompleteServer.child);
+				await stopProcessTree(incompleteServer.child);
 			}
 		},
 	);
@@ -471,11 +480,7 @@ describe('production server modules', () => {
 		{ timeout: 180_000 },
 		async () => {
 			vi.stubEnv('NODE_ENV', 'production');
-			const appDir = copyFixtureApp(fixtureDir);
-			appDirs.push(appDir);
-
-			const built = runCliBuild(appDir);
-			expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+			const appDir = copyBuiltApp();
 
 			const deployDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-dist-deploy-')));
 			appDirs.push(deployDir);
@@ -539,11 +544,7 @@ export default eco.page({
 		{ timeout: 180_000 },
 		async () => {
 			vi.stubEnv('NODE_ENV', 'production');
-			const appDir = copyFixtureApp(fixtureDir);
-			appDirs.push(appDir);
-
-			const built = runCliBuild(appDir);
-			expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
+			const appDir = copyBuiltApp();
 
 			const sourceKey = 'src/pages/kita-dynamic/[slug].kita.tsx';
 			const serverOutdir = path.join(appDir, 'dist/server');

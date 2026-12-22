@@ -62,7 +62,6 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | `package-path` | Names a file inside an installed package as `<name>@<version>/<path>` (`toPackagePath`) and finds the package root from the nearest named `package.json`. Dependency keys for node-module scripts use it. |
 | `file-roles` | Role suffixes `.api`, `.file`, `.server` and `.script` before a script extension; `matchRoleSuffix` reads a file's role and `findMisplacedRole` reports a role segment in the wrong place, which the build rejects. See [Routing](/dev/routing). |
 | `static-file-extensions`, `server-utils.module` | The list of static asset extensions, content types, and `resolveStaticFilePath`, which tries the path, then `<path>/index.html`, then `<path>.html`. |
-| `resolve-work-dir` | `resolveInternalWorkDir` picks the work directory from the resolved absolute path, else the root plus `workDir`, else the default. |
 
 ### Entry and runtime
 
@@ -88,7 +87,7 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | Module | Behavior |
 | --- | --- |
 | `html-escaping` | `escapeHtml` for text, `escapeHtmlAttribute` for a double-quoted attribute, `escapeScriptEnd` for the text between `<script>` tags, `escapeInlineScript` for the text of an inline classic script (it also breaks `<!--`), and `escapeXmlText` for sitemap values. |
-| `html-entities` | `decodeHtmlEntities` decodes numeric references and a short list of named ones in one pass; `decodeHtmlEntitiesUntilStable` repeats until nothing changes. |
+| `html-entities` | `decodeHtmlEntities` decodes numeric references and a short list of named ones in one pass. |
 | `content-hash` | `contentHash` is a SHA-256 hex digest, optionally cut to a prefix of 1 to 64 characters; it throws `RangeError` outside that range. |
 | `deep-merge`, `regex-escaping` | Recursive merge of two objects or arrays into a new value, and a regex escape. |
 | `format-error-chain` | Joins an error's stack with each `cause` as `Caused by:` lines, stopping at a repeated error, because the logger prints only `stack`. |

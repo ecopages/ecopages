@@ -366,8 +366,13 @@ export function startPageHydration<TRouter>(options: PageHydrationOptions<TRoute
  *
  * @remarks
  * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
+ *
+ * @returns `undefined` when a navigation replaced the Page while its module loaded: hydrating it then would put it
+ * over the Page the visitor is on.
  */
-async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promise<PageHydrationOptions<TRouter>> {
+async function loadPage<TRouter>(
+	options: PageBootstrapOptions<TRouter>,
+): Promise<PageHydrationOptions<TRouter> | undefined> {
 	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
@@ -380,6 +385,7 @@ async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promis
 		await recoverRefusedImport(moduleUrl);
 		throw error;
 	})) as Record<string, unknown>;
+	if (readPageDataDocument().moduleUrl !== moduleUrl) return undefined;
 	const Page = resolvePageComponent(module, options.normalizePageConfig);
 	return {
 		pageModuleUrl: moduleUrl,
@@ -408,7 +414,7 @@ export function bootPage<TRouter = unknown>(options: PageBootstrapOptions<TRoute
 
 	const activate = () => {
 		loadPage(options).then((page) => {
-			startPageHydration(page);
+			if (page) startPageHydration(page);
 		}, reportBootstrapFailure);
 	};
 

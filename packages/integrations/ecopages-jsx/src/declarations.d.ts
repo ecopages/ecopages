@@ -1,1 +1,0 @@
-import '@ecopages/mdx/declarations';

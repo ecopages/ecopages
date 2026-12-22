@@ -7,7 +7,7 @@ import {
 	isEmittableReferenceFile,
 	PLAIN_CSS_KINDS,
 } from './stylesheet-kinds.ts';
-import { serializeStylesheetModuleDeclarations } from './stylesheet-module-declarations.ts';
+import { stylesheetFileTypes } from './stylesheet-file-types.ts';
 
 class FixtureProcessor extends Processor {
 	constructor(name: string, capabilities: ProcessorAssetCapability[]) {
@@ -152,8 +152,7 @@ describe('CSS Module detection and generated declarations', () => {
 	it('agrees with the generated declarations for every capability set', () => {
 		for (const [, capabilities] of capabilitySets) {
 			const kinds = createStylesheetKinds([new FixtureProcessor('p', capabilities)]);
-			const declaresClassMap =
-				serializeStylesheetModuleDeclarations(capabilities).includes(`declare module '*.module.scss'`);
+			const declaresClassMap = '.module.scss' in stylesheetFileTypes(capabilities);
 			expect(kinds.isCssModule('./card.module.scss')).toBe(declaresClassMap);
 		}
 	});

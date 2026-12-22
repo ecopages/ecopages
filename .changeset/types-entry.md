@@ -19,5 +19,6 @@ To update an app:
 Other changes:
 
 - A content `entryType` outside `src/` now types its entries, which were `any`. One inside `src/` no longer needs the `@/` alias.
+- An MDX import has the component type of the Integration that owns its extension, `.md` included. `@ecopages/mdx/declarations` and `@ecopages/react/declarations` are removed.
 - `ImageSpecifications` and the other image types are no longer global. Import them from `@ecopages/image-processor`.
 - A Processor or an Integration declares types by returning them from `appTypes()`. `writeGeneratedTypesPackage` and `serializeStylesheetModuleDeclarations` are removed from `@ecopages/core/processor`; core types the stylesheet extensions a Processor's capabilities declare.

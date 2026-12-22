@@ -58,7 +58,10 @@ function typedIntegration(): AnyIntegrationPlugin {
 	});
 	return new (class extends Plugin {
 		override appTypes(): AppTypes {
-			return { references: ['typed/declarations'] };
+			return {
+				references: ['typed/declarations'],
+				fileTypes: { '.mdx': 'export const owner: 1;', '.docs.mdx': 'export const owner: 2;' },
+			};
 		}
 	})();
 }
@@ -91,6 +94,25 @@ describe('the types entry', () => {
 	it('declares what setup loaded and names app files relative to the entry', async () => {
 		await setUp({ processors: [new LoadingProcessor()] });
 		expect(readEntry()).toContain(`export const first: import('../schemas/a').A;`);
+	});
+
+	it('declares the longest of two overlapping extensions first, since TypeScript takes the first match', async () => {
+		await setUp({ integrations: [typedIntegration()] });
+		expect(readEntry().match(/declare module '[^']+'/gu)).toEqual([
+			`declare module '*.docs.mdx'`,
+			`declare module '*.mdx'`,
+		]);
+	});
+
+	it.runIf(process.platform === 'win32')('names a file on another drive by its absolute path', async () => {
+		const appConfig = await setUp();
+		appConfig.integrations.push(
+			Object.assign(typedIntegration(), {
+				appTypes: ({ specifierOf }: AppTypesContext) => ({ declarations: `// ${specifierOf('Q:/shared/a')}` }),
+			}),
+		);
+		writeTypesEntry(appConfig);
+		expect(readEntry()).toContain('// Q:/shared/a');
 	});
 
 	it('declares the stylesheet extensions of a Processor from its capabilities', async () => {

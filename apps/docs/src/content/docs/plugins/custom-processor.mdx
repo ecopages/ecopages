@@ -175,7 +175,7 @@ class ProductsProcessor extends Processor {
 		return {
 			references: ['my-products-processor/types'],
 			declarations: `declare module 'app:products' {
-	export const products: readonly import('${specifierOf('./src/product')}').Product[];
+	export const products: readonly import(${JSON.stringify(specifierOf('./src/product'))}).Product[];
 }`,
 		};
 	}
@@ -183,6 +183,7 @@ class ProductsProcessor extends Processor {
 ```
 
 - `references` names modules of ambient declarations in a package the app installs.
+- `fileTypes` maps each file extension you own to what such a file exports, as the body of its `declare module`.
 - `declarations` is text generated from the data `setup()` loaded. It can hold no top-level import or export.
 - `specifierOf(file)` names an app file from the types entry. Use it in an import type, as above: TypeScript ignores a relative `import` statement inside `declare module`, and the type becomes `any`.
 

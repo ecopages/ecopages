@@ -29,9 +29,6 @@
 			"default": "./src/serve.ts",
 			"types": "./src/serve.ts"
 		},
-		"./declarations": {
-			"types": "./src/declarations.d.ts"
-		},
 		"./eco-embed": {
 			"default": "./src/eco-embed.ts",
 			"types": "./src/eco-embed.ts"

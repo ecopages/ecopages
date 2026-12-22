@@ -15,7 +15,7 @@ sources:
   - packages/core/src/config/write-types.ts
   - packages/core/src/plugins/types-entry.ts
   - packages/core/src/plugins/app-types.ts
-  - packages/core/src/plugins/stylesheet-module-declarations.ts
+  - packages/core/src/plugins/stylesheet-file-types.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/css-module-types.ts
   - packages/core/src/dev/stylesheets/development-stylesheet.service.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/processed-stylesheet-cache.ts
@@ -208,7 +208,7 @@ Core types the default export of every CSS Module in `css-imports.d.ts` as `{ re
 
 ## Stylesheet kinds
 
-One core module, `stylesheet-kinds.ts`, decides which files are stylesheets. A file is a stylesheet when it is `.css` or has an extension the registered stylesheet Processor declares in its `stylesheet` capability (`*.scss`, `.sass`, `*.{less,styl}`; the bare `*` names none). It is a CSS Module when it ends in `.module.css`, or in `.module.<ext>` for an extension declared by a `stylesheet` capability that sets `cssModules`; with the capabilities `{*.css, cssModules}` and `{*.scss}`, `card.module.scss` is a plain stylesheet. `serializeStylesheetModuleDeclarations` follows the same rule, so detection and the generated types agree. Core names no other extension, so an app with no stylesheet Processor handles plain `.css` only.
+One core module, `stylesheet-kinds.ts`, decides which files are stylesheets. A file is a stylesheet when it is `.css` or has an extension the registered stylesheet Processor declares in its `stylesheet` capability (`*.scss`, `.sass`, `*.{less,styl}`; the bare `*` names none). It is a CSS Module when it ends in `.module.css`, or in `.module.<ext>` for an extension declared by a `stylesheet` capability that sets `cssModules`; with the capabilities `{*.css, cssModules}` and `{*.scss}`, `card.module.scss` is a plain stylesheet. `stylesheetFileTypes` follows the same rule, so detection and the generated types agree. Core names no other extension, so an app with no stylesheet Processor handles plain `.css` only.
 
 The answer is a JSON description first (`describeStylesheetKinds()`: the extensions, the CSS Module extensions and `scopesCssModules`), and `stylesheetKindsFrom()` turns it into `StylesheetKinds`. The build records the description in `eco.serve.mjs`, and a production start, which sets up no Processor, answers from it (`recordedStylesheetKinds`), so `getStylesheetKinds()` agrees at build and at start. A sealed start replays the Page stylesheets the build packaged, and the one check it still makes, which unrecorded list of stylesheets it warns about, then classifies a `.module.scss` as the build did.
 
@@ -261,7 +261,7 @@ A file bundled into another Integration's client graph must compile with the run
 
 ## Types entry
 
-An app's `tsconfig.json` includes one generated file, `<rootDir>/.eco/types.d.ts`. `writeTypesEntry` in `plugins/types-entry.ts` builds it from core's own ambient modules and what each Integration and Processor returns from `appTypes()`: `references`, written as `/// <reference types>`, and `declarations`, text the Processor built from the data it loaded. It adds the declarations of stylesheet extensions from the Processors' capabilities. Plugins return data and never see the path.
+An app's `tsconfig.json` includes one generated file, `<rootDir>/.eco/types.d.ts`. `writeTypesEntry` in `plugins/types-entry.ts` builds it from core's own ambient modules and what each Integration and Processor returns from `appTypes()`: `references`, written as `/// <reference types>`; `fileTypes`, what a file of each extension it owns exports; and `declarations`, text the Processor built from the data it loaded. It adds the types of stylesheet extensions from the Processors' capabilities. Among file types, the longest extension comes first: TypeScript takes the first of two wildcards that match alike, so `.docs.mdx` is typed by the Integration that owns it even when another owns `.mdx`. Plugins return data and never see the path.
 
 - **When:** `setupAppRuntimePlugins` writes it after the Processors' `setup()`, so `dev`, `build` and `ecopages types` all do. `ProjectWatcher` writes it again after a batch a Processor handled. The Lit static-render worker and the scan of the server entry do not write it.
 - **Path:** it ignores `workDir`, because the `include` of a `tsconfig.json` is static.

@@ -303,7 +303,7 @@ function renderCollectionEntriesTypesModule(
 	if (entryType) {
 		const { module, name } = parseEntryTypeImport(entryType);
 		const isAppFile = module.startsWith('.') || path.isAbsolute(module);
-		frontmatter = `import('${isAppFile ? specifierOf(module) : module}').${name}`;
+		frontmatter = `import(${JSON.stringify(isAppFile ? specifierOf(module) : module)}).${name}`;
 	}
 
 	return `declare module "ecopages:content/${collectionName}" {

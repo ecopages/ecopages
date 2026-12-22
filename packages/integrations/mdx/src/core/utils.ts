@@ -1,3 +1,4 @@
+export { mdxFileTypes } from './mdx-file-types.ts';
 export {
 	appendMdxExtensions,
 	createMdxExtensionFilter,

@@ -525,11 +525,71 @@ importers:
         specifier: ^19.2.6
         version: 19.2.8(react@19.2.8)
 
+  e2e/fixtures/react-streaming:
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/kitajs':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/kitajs
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/react
+      '@ecopages/react-router':
+        specifier: workspace:*
+        version: link:../../../packages/react-router
+      '@kitajs/html':
+        specifier: ^5.0.1
+        version: 5.0.1
+      react:
+        specifier: ^19.2.6
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.8(react@19.2.8)
+
   e2e/fixtures/static-output:
     devDependencies:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+
+  e2e/fixtures/streaming:
+    devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../../packages/browser-router
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/ecopages-jsx
+      '@ecopages/file-system':
+        specifier: workspace:*
+        version: link:../../../packages/file-system
+      '@ecopages/jsx':
+        specifier: ^0.16.1
+        version: 0.16.1(@ecopages/signals@0.16.1)
+      '@ecopages/lit':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/lit
+      '@ecopages/radiant':
+        specifier: ^0.16.1
+        version: 0.16.1(@ecopages/jsx@0.16.1(@ecopages/signals@0.16.1))(@ecopages/signals@0.16.1)
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/react
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
+      react:
+        specifier: ^19.2.6
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.8(react@19.2.8)
 
   e2e/fixtures/web-workers:
     devDependencies:

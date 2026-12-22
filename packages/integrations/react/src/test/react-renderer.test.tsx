@@ -96,12 +96,6 @@ const renderer = new ReactRenderer({
 	resolvedIntegrationDependencies: [],
 });
 
-type ComposeChildrenRequest = {
-	page: { component: EcoComponent; props: Record<string, unknown> };
-	shellLayouts: Array<{ component: EcoComponent; props?: Record<string, unknown> }>;
-	foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
-};
-
 function createPageClientPlan(currentIntegrationName: string, component: EcoComponent): PageClientPlan {
 	return {
 		currentIntegrationName,
@@ -121,7 +115,6 @@ function createPageClientPlan(currentIntegrationName: string, component: EcoComp
 }
 
 class TestReactRenderer extends ReactRenderer {
-	composeChildrenRequests: ComposeChildrenRequest[] = [];
 	capturedRenderOptions: IntegrationRendererRenderOptions<ReactNode> | undefined;
 	htmlTemplate: EcoComponent<HtmlTemplateProps> = HtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
 	importedPageFileOverride?: EcoPageFile;
@@ -168,15 +161,6 @@ class TestReactRenderer extends ReactRenderer {
 		}
 
 		return await super.importPageFile(file);
-	}
-
-	public resolveComposeChildrenForTest(options: ComposeChildrenRequest) {
-		return this.resolveComposeChildren(options);
-	}
-
-	protected override resolveComposeChildren(options: ComposeChildrenRequest) {
-		this.composeChildrenRequests.push(options);
-		return super.resolveComposeChildren(options);
 	}
 }
 
@@ -918,6 +902,7 @@ describe('ReactRenderer', () => {
 				'react-dom': {
 					'static.js': `module.exports = { marker: '${marker}' };`,
 					'server.js': `module.exports = { marker: '${marker}' };`,
+					'server.node.js': `module.exports = { marker: '${marker}' };`,
 				},
 			})) {
 				const dir = path.join(nodeModules, name);
@@ -938,11 +923,7 @@ describe('ReactRenderer', () => {
 
 		const modules = renderer.reactRuntimeModulesForTest() as unknown as Record<string, { marker: string }>;
 
-		expect([modules.react.marker, modules.reactDomStatic.marker, modules.reactDomServer.marker]).toEqual([
-			'graph',
-			'graph',
-			'graph',
-		]);
+		expect(Object.values(modules).map(({ marker }) => marker)).toEqual(['graph', 'graph', 'graph', 'graph']);
 	});
 
 	it('should render boundaries with the app-scoped React runtime', async () => {
@@ -955,6 +936,7 @@ describe('ReactRenderer', () => {
 			react: appReact,
 			reactDomStatic: appReactDomStatic,
 			reactDomServer: await import('react-dom/server'),
+			reactDomServerNode: await import('react-dom/server.node'),
 		};
 
 		const ForeignSubtree = eco.component<{ label: string }, JSX.Element>({
@@ -1052,74 +1034,6 @@ describe('ReactRenderer', () => {
 			params: { slug: 'route-value' },
 			query: { preview: 'route-value' },
 		});
-	});
-
-	it('passes route-resolved dependency roots into the document shell', async () => {
-		const testRenderer = createRenderer();
-		const resolvedContent = (() => <article>Resolved content</article>) as unknown as EcoComponent;
-
-		await testRenderer.render({
-			params: {},
-			query: {},
-			props: {},
-			resolvedDependencies: [],
-			pageDependencyComponents: [resolvedContent],
-			file: pageFilePath,
-			metadata: { title: 'Test Page', description: 'Test Description' },
-			Page,
-			HtmlTemplate,
-		});
-
-		expect(testRenderer.composeChildrenRequests.map((request) => request.foreignChildRoots)).toEqual([
-			[resolvedContent],
-		]);
-	});
-
-	it('uses sequential shell rendering when a route dependency root is foreign', () => {
-		const testRenderer = createRenderer();
-		const ReactPage = Object.assign(() => <main />, {
-			config: { integration: 'react' },
-		}) as unknown as EcoComponent;
-		const ReactLayout = Object.assign(() => <section />, {
-			config: { integration: 'react' },
-		}) as unknown as EcoComponent;
-		const ForeignRoot = Object.assign(() => '<article />', {
-			config: { integration: 'ecopages-jsx' },
-		}) as unknown as EcoComponent;
-
-		const composeChildren = testRenderer.resolveComposeChildrenForTest({
-			page: { component: ReactPage, props: {} },
-			shellLayouts: [{ component: ReactLayout }],
-			foreignChildRoots: [ForeignRoot],
-		});
-
-		expect(composeChildren).toBeUndefined();
-
-		const NestedForeignPage = Object.assign(() => <main />, {
-			config: {
-				integration: 'react',
-				dependencies: { components: [ForeignRoot] },
-			},
-		}) as unknown as EcoComponent;
-		const nestedComposeChildren = testRenderer.resolveComposeChildrenForTest({
-			page: { component: NestedForeignPage, props: {} },
-			shellLayouts: [{ component: ReactLayout }],
-		});
-
-		expect(nestedComposeChildren).toBeUndefined();
-
-		const NestedForeignLayout = Object.assign(() => <section />, {
-			config: {
-				integration: 'react',
-				dependencies: { components: [ForeignRoot] },
-			},
-		}) as unknown as EcoComponent;
-		const layoutForeignComposeChildren = testRenderer.resolveComposeChildrenForTest({
-			page: { component: ReactPage, props: {} },
-			shellLayouts: [{ component: NestedForeignLayout }],
-		});
-
-		expect(layoutForeignComposeChildren).toBeUndefined();
 	});
 
 	it('should keep emitting route hydration assets in development', async () => {

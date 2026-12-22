@@ -27,10 +27,27 @@ describe('shared navigation document loading', () => {
 
 		expect(fetchMock).toHaveBeenCalledWith(
 			'https://example.test/old/page',
-			expect.objectContaining({ headers: { Accept: 'text/html' } }),
+			expect.objectContaining({ headers: expect.objectContaining({ Accept: 'text/html' }) }),
 		);
 		expect(page?.finalUrl.href).toBe('https://example.test/docs/current/#install');
 		expect(page?.document.querySelector('base')?.href).toBe('https://example.test/docs/assets/');
+	});
+
+	it('asks for finished HTML, on a prefetch as on a navigation', async () => {
+		const fetchMock = vi.fn(
+			async () => new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }),
+		);
+		vi.stubGlobal('fetch', fetchMock);
+
+		await fetchNavigationPage('https://example.test/prefetched', { prefetch: true, priority: 'low' });
+		await fetchNavigationPage('https://example.test/visited');
+
+		for (const url of ['https://example.test/prefetched', 'https://example.test/visited']) {
+			expect(fetchMock).toHaveBeenCalledWith(
+				url,
+				expect.objectContaining({ headers: { Accept: 'text/html', 'x-ecopages-finished-html': '1' } }),
+			);
+		}
 	});
 
 	it('returns null, without caching, for a page that redirects outside the Base Path', async () => {

@@ -22,6 +22,7 @@ export function attachPageOptions<T, E>(
 	options: PageOptions<T, E>,
 ): EcoPageComponent<T> {
 	const statics = options.cache === 'dynamic' ? createDynamicStatics(options) : createStaticStatics(options);
+	if (options.stream) statics.stream = options.stream;
 	if (options.paths) statics.paths = options.paths;
 	if (options.metadata) statics.metadata = options.metadata;
 	if (options.middleware) statics.middleware = options.middleware;
@@ -52,6 +53,21 @@ function createStaticStatics<T, E>(options: StaticPageOptions<T, E>): StaticPage
  */
 export function isDynamicPage(page: unknown): page is DynamicEcoPageComponent<any> {
 	return typeof page === 'function' && 'cache' in page && page.cache === 'dynamic';
+}
+
+/**
+ * Fails for a Page that sets `stream: true` and is not a Dynamic Page.
+ *
+ * @remarks
+ * Any other Page is stored as one finished document. A full `ctx.render()` does not call this, since its response is
+ * never cached.
+ * @throws Naming `file`.
+ */
+export function assertStreamingPageIsDynamic(page: unknown, file: string): void {
+	if (typeof page !== 'function' || !('stream' in page) || page.stream !== true || isDynamicPage(page)) return;
+	throw new Error(
+		`[ecopages] ${file} sets stream: true but is not a Dynamic Page. Add cache: 'dynamic' or remove stream.`,
+	);
 }
 
 /**

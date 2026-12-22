@@ -74,6 +74,31 @@ export default eco.page({
 });
 ```
 
+## Suspense
+
+Wrap slow content in Kita's `AutoSuspense`:
+
+```tsx
+import { AutoSuspense } from '@kitajs/html/suspense';
+
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<AutoSuspense fallback={<p>Loading</p>}>
+			<SlowContent />
+		</AutoSuspense>
+	),
+});
+```
+
+With `stream: true` ([Streaming](/docs/core/streaming)) the fallback is sent first. Otherwise the content is rendered in place, with no script.
+
+- On a Page rendered per request, a boundary that rejects without `catch` keeps its fallback and the error is logged. On a static or cached Page it fails the build or the render.
+- Do not put a boundary between table rows or in the Html template's `<head>`: Kita wraps the fallback in a `<div>`, which the browser moves out of a table and which closes the head. Wrap the whole table.
+- A boundary passed to a component of another Integration in a prop other than `children` is not revealed.
+- MDX Pages have no `AutoSuspense` scope, so `AutoSuspense` throws there.
+
 ## Key Features
 
 - **HTML-first JSX**: Kita renders JSX to HTML strings through `@kitajs/html`.

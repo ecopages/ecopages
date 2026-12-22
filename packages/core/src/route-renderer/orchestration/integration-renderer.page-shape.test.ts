@@ -41,6 +41,19 @@ describe('a route module that is not a Page', () => {
 		await expect(new ShapeRenderer(module).loadPageModule(routeFile)).resolves.toBe(module);
 	});
 
+	it('fails for a streaming Page that is not a Dynamic Page, naming the file', async () => {
+		const page = Object.assign(declaredPage(), { stream: true });
+
+		await expect(new ShapeRenderer({ default: page } as EcoPageFile).loadPageModule(routeFile)).rejects.toThrow(
+			/about\.tsx.*stream: true.*Dynamic Page/,
+		);
+		await expect(
+			new ShapeRenderer({
+				default: Object.assign(page, { cache: 'dynamic' }),
+			} as EcoPageFile).loadPageModule(routeFile),
+		).resolves.toBeDefined();
+	});
+
 	it('fails for a Page its file declares but does not default-export, such as one a wrapper returns', async () => {
 		const page = declaredPage();
 		page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer' } };

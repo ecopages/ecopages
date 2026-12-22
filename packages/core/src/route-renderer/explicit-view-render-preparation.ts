@@ -1,6 +1,6 @@
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { getComponentOwner } from '../eco/component-identity.ts';
-import { assertNoRouteProps, isDynamicPage } from '../eco/page-data-hooks.ts';
+import { assertNoRouteProps, assertStreamingPageIsDynamic, isDynamicPage } from '../eco/page-data-hooks.ts';
 import { ensureIntegrationRuntimeReady } from '../build/app-build-manifest-runtime.ts';
 import type { EcoFunctionComponent, EcoPageComponent } from '../types/contracts.ts';
 import type { ExplicitViewRenderer, ExplicitViewRendererResolver } from './route-renderer.ts';
@@ -32,6 +32,7 @@ export function assertViewRendersWithoutRequest(routePath: string, view: EcoPage
 			`[ecopages] ${routePath} renders ${name} without a request, so it cannot declare middleware: no middleware would run and the view would be served unguarded. Serve it from the pages directory, or render it from a route handler with ctx.render and give the handler the middleware.`,
 		);
 	}
+	assertStreamingPageIsDynamic(view, name);
 	if (isDynamicPage(view) && view.props) {
 		throw new Error(
 			`[ecopages] ${routePath} renders ${name} without a request, so a view with cache: 'dynamic' cannot declare props. Serve it from the pages directory, or render it from a route handler with the props it needs.`,

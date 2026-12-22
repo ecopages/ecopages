@@ -73,7 +73,7 @@ export class ExplicitStaticRouteMatcher {
 	 * Handle a matched explicit static route.
 	 * Resolves the loader and renders the view using the appropriate integration renderer.
 	 */
-	async handleMatch(match: ExplicitRouteMatch): Promise<Response> {
+	async handleMatch(match: ExplicitRouteMatch, request?: Request): Promise<Response> {
 		const { route, params } = match;
 
 		try {
@@ -93,7 +93,7 @@ export class ExplicitStaticRouteMatcher {
 				errors: EXPLICIT_STATIC_ROUTE_MATCHER_ERRORS,
 			});
 
-			return renderer.renderExplicitView(renderableView, props, { params });
+			return renderer.renderExplicitView(renderableView, props, { params, request });
 		} catch (error) {
 			if (shouldLogPageFailure(error)) {
 				appLogger.error(`Error rendering explicit static route ${route.path}:`, formatErrorChain(error));

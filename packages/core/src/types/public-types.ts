@@ -63,6 +63,7 @@ export type {
 	RegisteredProcessor,
 	RenderContext,
 	RenderOptions,
+	ResponseOptions,
 	RequestValidationIssue,
 	RouteGroupBuilder,
 	RouteHandlerContext,

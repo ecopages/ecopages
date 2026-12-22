@@ -1,3 +1,4 @@
+import type { RouteDelivery } from '../streaming/route-delivery.ts';
 import type { PageClientPlan } from '../ownership-graph/page-client-plan.ts';
 import type { StaticComponentRender } from '../static-component-renders.ts';
 
@@ -11,6 +12,7 @@ import type { StaticComponentRender } from '../static-component-renders.ts';
  */
 export type RenderSession = {
 	rendererCache: Map<string, unknown>;
+	delivery?: RouteDelivery;
 	/**
 	 * The Components this render showed as static HTML, outside an Island Host, by Integration and file; present only
 	 * while HMR runs, which reads them (`StaticComponentRenders`).

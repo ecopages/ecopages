@@ -1,0 +1,14 @@
+{
+	"name": "@ecopages/e2e-react-streaming-app",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@ecopages/core": "workspace:*",
+		"@ecopages/kitajs": "workspace:*",
+		"@ecopages/react": "workspace:*",
+		"@ecopages/react-router": "workspace:*",
+		"@kitajs/html": "^5.0.1",
+		"react": "^19.2.6",
+		"react-dom": "^19.2.6"
+	}
+}

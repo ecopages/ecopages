@@ -1,3 +1,4 @@
+import type { RenderDelivery } from './streamed-render.ts';
 import type { Readable } from 'node:stream';
 import type { ComponentIdentity } from './component-identity.ts';
 import type { ApiMiddlewareEntry, ListLocals, PageMiddlewareEntry } from './middleware-types.ts';
@@ -1092,6 +1093,7 @@ export type PagePropsFor<T> =
 type PageRenderComponent<T> = EcoComponent<PagePropsFor<T>>;
 
 type PageStaticsBase<T> = {
+	stream?: boolean;
 	paths?: GetPaths;
 	metadata?: GetMetadata<T>;
 	middleware?: readonly PageMiddlewareEntry[];
@@ -1267,6 +1269,13 @@ export type RouteRendererOptions = {
 	 */
 	request?: Request;
 	/**
+	 * The CSP nonce for the inline scripts of this render.
+	 *
+	 * @remarks
+	 * Only a Dynamic Page or an explicit view can take one; the render of any other Page fails with it.
+	 */
+	nonce?: string;
+	/**
 	 * Preloaded page module from request-time inspection.
 	 *
 	 * @remarks
@@ -1305,6 +1314,8 @@ export type RouteRenderResult = {
 	sourceDependencyPaths?: readonly string[];
 	/** Page metadata the document was rendered with. */
 	metadata?: PageMetadataProps;
+	/** Set when `body` is a stream that sends late content after its shell, so it must not be buffered or cached. */
+	streamed?: true;
 };
 
 export type PageClientPlanIslandEntry = {
@@ -1493,6 +1504,10 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
 	props: Record<string, unknown>;
 	children?: unknown;
 	integrationContext?: TIntegrationContext;
+	/** Present while a route or view renders, for a render that waits for content of its own. */
+	delivery?: RenderDelivery;
+	/** The part of the document this renders, unset for any other Component. Only these parts can stream. */
+	documentPart?: 'page' | 'layout' | 'html';
 }
 
 /**
@@ -1519,11 +1534,22 @@ interface ApiHandlerServices {
 }
 
 /**
- * Options for rendering a view.
+ * Options for a response.
  */
-export interface RenderOptions {
+export interface ResponseOptions {
 	status?: number;
 	headers?: HeadersInit;
+}
+
+/**
+ * Options for rendering a view.
+ */
+export interface RenderOptions extends ResponseOptions {
+	/**
+	 * The CSP nonce of this request, as its `Content-Security-Policy` header names it. It goes on the inline scripts of
+	 * the response, in place of the `nonce` of the handler's context.
+	 */
+	nonce?: string;
 }
 
 /**
@@ -1562,14 +1588,14 @@ export interface RenderContext {
 	 * @param data - Data to serialize as JSON
 	 * @param options - Optional status code and headers
 	 */
-	json(data: unknown, options?: RenderOptions): Response;
+	json(data: unknown, options?: ResponseOptions): Response;
 
 	/**
 	 * Return an HTML response.
 	 * @param content - HTML string content
 	 * @param options - Optional status code and headers
 	 */
-	html(content: string, options?: RenderOptions): Response;
+	html(content: string, options?: ResponseOptions): Response;
 }
 
 /**
@@ -1581,6 +1607,14 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	params: PageParams;
 	response: ApiResponseBuilder;
 	server: TServer;
+	/**
+	 * The CSP nonce of this request.
+	 *
+	 * @remarks
+	 * Middleware sets it, before `next()`, where it writes the `Content-Security-Policy` header that names it. Core puts
+	 * it on the inline scripts of the Page, or of the view a handler renders.
+	 */
+	nonce?: string;
 	/**
 	 * The locals the route's middleware provided, typed from its `middleware` list. Without one it has no keys.
 	 */

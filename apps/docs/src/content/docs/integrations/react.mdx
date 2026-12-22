@@ -129,7 +129,33 @@ With `ssr: true`, `dynamic` returns a `React.lazy()` component, and the server r
 
 ### Suspense on the server
 
-Server rendering waits for every `<Suspense>` boundary before it returns HTML, in Pages, Layouts and every other React component they render, so `React.lazy()` and `<Suspense>` render their content, not their fallback. The document is still sent in one piece, not streamed. Waiting stops after 10 seconds by default. The limit covers the whole Page render, every React tree in it included: unfinished boundaries stay in their fallback for the browser to retry, the rest of the Page is served, and one warning names the Page. A tree that is still waiting outside every boundary has no HTML to serve, so the render fails instead. React components in a Page of another Integration each get the full limit. Pass `reactPlugin({ renderTimeoutMs: 5_000 })` to change the limit, a whole number of milliseconds from 1 to 2147483647. A component that throws, or an import that rejects, inside a boundary is logged on the server and that boundary's fallback is served for the browser to retry; an error outside every boundary fails the render. A boundary that renders a `<link rel="stylesheet" precedence>` also fails the render: declare the stylesheet as a Dependency instead.
+Server rendering waits for every `<Suspense>` boundary before it returns HTML, in Pages, Layouts and every other React component they render, so `React.lazy()` and `<Suspense>` render their content, not their fallback. A streamed Page is the exception: see [Streaming](#streaming). A finished document waits at most 10 seconds by default. The limit covers the whole Page render, every React tree in it included: unfinished boundaries stay in their fallback for the browser to retry, the rest of the Page is served, and one warning names the Page. A tree that is still waiting outside every boundary has no HTML to serve, so the render fails instead. React components in a Page of another Integration each get the full limit. Pass `reactPlugin({ renderTimeoutMs: 5_000 })` to change the limit, a whole number of milliseconds from 1 to 2147483647. A component that throws, or an import that rejects, inside a boundary is logged on the server and that boundary's fallback is served for the browser to retry; an error outside every boundary fails the render. A boundary that renders a `<link rel="stylesheet" precedence>` also fails the render: declare the stylesheet as a Dependency instead.
+
+### Streaming
+
+On a [streamed Page](/docs/core/streaming), each `<Suspense>` fallback is sent at once and its content follows when it is ready:
+
+```tsx
+import { Suspense } from 'react';
+import { eco } from '@ecopages/core';
+import { Report } from '@/components/report';
+
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<Suspense fallback={<p>Loading the report</p>}>
+			<Report />
+		</Suspense>
+	),
+});
+```
+
+- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `explicitGraph`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
+- **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are lost. A form whose `action` is a function is submitted again once the Page hydrates.
+- **Failures.** A Page that hydrates tries a failed boundary again in the browser. A Page that does not keeps the fallback.
+- **Time limit.** Streamed Pages have the 10-second limit of Ecopages. `renderTimeoutMs` applies only when the same Page is sent as one finished document.
+- **Layouts.** A Page that hydrates needs React Layouts: with a Layout of another Integration, `stream: true` is an error that names the Layout. A Page that does not hydrate streams in any Layout. Components of other Integrations work in both.
 
 ### `ClientOnly`
 

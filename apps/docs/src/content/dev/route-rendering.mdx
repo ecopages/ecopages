@@ -1,6 +1,6 @@
 ---
 title: "Route rendering"
-description: "How a matched route becomes HTML: renderer selection, the execute pipeline, render sessions, explicit views, error pages, the page cache and custom-element SSR preloads."
+description: "How a matched route becomes HTML: renderer selection, the execute pipeline, render sessions, streamed Pages, explicit views, error pages, the page cache and custom-element SSR preloads."
 section: rendering
 order: 10
 sources:
@@ -14,6 +14,8 @@ sources:
   - packages/core/src/route-renderer/orchestration/foreign-child/render-session.ts
   - packages/core/src/route-renderer/orchestration/static-component-renders.ts
   - packages/core/src/route-renderer/orchestration/custom-element-scripts/
+  - packages/core/src/route-renderer/orchestration/streaming/
+  - packages/core/src/types/streamed-render.ts
   - packages/core/src/route-renderer/error-pages/
   - packages/core/src/html/browser-build-meta.ts
   - packages/core/src/errors/http-error-page-contract.ts
@@ -66,7 +68,7 @@ flowchart TD
   ST --> RESP["Response"]
 ```
 
-`captureHtmlRender` reads the body once, as a string; a streamed body is the only case that reads a `Response`. The transform takes that string and returns one, so nothing wraps the document in a `Response` between the renderer and the page cache. In production without HMR the shell branch is a ledger read, so `ecopages start` never packages a stylesheet ([Ledger and start](/dev/ledger-and-start#recorded-shells)).
+`captureHtmlRender` reads the shell once, as a string; a `renderRouteBody` result that is a stream is the only case that reads a `Response`. The transform takes that string and returns one, so nothing wraps the document in a `Response` between the renderer and the page cache. In production without HMR the shell branch is a ledger read, so `ecopages start` never packages a stylesheet ([Ledger and start](/dev/ledger-and-start#recorded-shells)).
 
 ## Choosing the renderer
 
@@ -94,7 +96,34 @@ Each `execute()` opens a session that holds the render's cache of owning rendere
 
 ### Document shell
 
-`composeDocumentShell` wraps the Page in its Layouts and the Html template as strings, one tier at a time. An Integration that composes a single tree, such as React, supplies `composeChildren` instead and still delegates Foreign Subtrees through `renderComponentWithForeignChildren`. Sequential wrapping checks that each Layout rendered its `children`; [Pages, layouts and components](/dev/pages-layouts-components#layouts) covers the outcome per mode.
+`composeDocumentShell` wraps the Page in its Layouts and the Html template as strings, one tier at a time. An Integration that renders one tree, such as React, returns the Page inside its Layouts as one component from `composePage`. Core renders it like a Page, with the Foreign Children of the Page and of every Layout, passes the resolved markup through its `readMarkup` and then asks `findLayoutWithoutChildren`. Sequential wrapping checks that each Layout rendered its `children`; [Pages, layouts and components](/dev/pages-layouts-components#layouts) covers the outcome per mode.
+
+## Streamed Pages
+
+A Page with `stream: true` is sent as a **shell**, which holds every fallback, followed by **late frames**. It must be a Dynamic Page: `assertStreamingPageIsDynamic` fails any other one, naming the file. A view a full `ctx.render()` answers can stream whatever its Cache Strategy, so the production build plans the views the server entry imports without that check (`PlannedRouteInstance.isView`). A streaming view's response carries `Vary: x-ecopages-finished-html`, because a handler may let a shared cache store it.
+
+`execute()` puts one `RouteDelivery` on the render session, which every render of the route shares for render ids, failures, late frames and one time limit (`RENDER_TIME_LIMIT_MS`, 10 seconds, started on first use). Its `streams` flag is set only when the Page opted in, there is a request, the request is not a `HEAD`, it lacks `x-ecopages-finished-html` (`FINISHED_HTML_HEADER`, which both routers send) and no development server runs, which checks and stamps the whole document. Every other render returns one finished document.
+
+### The hook
+
+An Integration streams by adding a `streamComponent` hook. Core calls it for the Page, each Layout and the Html template, which `input.documentPart` tells apart; Foreign Children always render finished. It receives the input of `renderComponent` and a `RenderDelivery`: a `renderId` that is safe in an id or a script, `streams`, whether the document is sent while it renders, the `signal` that aborts on a disconnect or the time limit, `onError` for one failed boundary and the render's `nonce`, if any. It returns the `shell` and `frames`, an async iterable of `{ before, html, after }`. Core completes only `html`, by resolving Foreign Subtrees and running the `renderCustomElements` hooks, so `html` must not wrap its content in a `<template>`, which custom-element renderers skip. `before` and `after` hold the Integration's reveal markup and any hydration data. An Integration without the hook renders finished HTML, and its `renderComponent` hook is what waits for late content then.
+
+A hook yields a frame only after the shell or the frame that holds its fallback. A throw from `frames` loses that render's remaining frames, so a failed boundary goes to `onError` instead. When core cannot complete a frame's `html`, for example because a Foreign Child throws, it reports the error, sends no part of that frame and calls its `onDropped`. The Integration then holds back the boundaries inside it, and sends again a helper script it carried.
+
+### CSP nonce
+
+Middleware sets `context.nonce`, for a Page or for the views a handler renders, and `ctx.render()` and `ctx.renderPartial()` take it as an option. Both reach `RouteRendererOptions.nonce`, then the `RouteDelivery`, which rejects a value that is not a CSP nonce and gives it to every `RenderDelivery`. `documentContributions` reads it from `renderOptions`, and `HtmlTransformerService` writes it on inline asset scripts. `createRouteDelivery` fails a nonce during static generation, and on any Page that is not a Dynamic Page, so neither the static export nor the page cache stores one. A view's response with a nonce is `no-store` by default.
+
+### The document stream
+
+The shell goes through the same asset injection as any document. `createDocument` then returns a stream that sends the shell up to `</body>`, each frame whole, and the closing tags.
+
+- **Order.** The frames of one render keep their order. Renders are read and completed independently (`mergeLateStreams`), so a slow one holds back no other. A Layout whose shell lacks its children holds the frames of the renders inside it until the frame with the children is sent, and drops them when its frames end without them (`LateStream.wrapChildren`). It is not reported when one of its own frames was dropped, since that one may have held them. An Html template with the Page in late content holds them the same way.
+- **Time limit.** At the limit the render's signal aborts with `RenderTimeLimitError`, core logs one warning naming the Page, accepts closing frames for `CLOSING_FRAMES_MS` and closes the document. The limit covers rendering, not the transfer. For finished HTML core only aborts the signal and logs the warning, so an Integration's `renderComponent` must stop waiting on it, or the response waits forever.
+- **Disconnect.** Cancelling the stream aborts the signal with `ClientDisconnectedError` and logs nothing.
+- **Failures.** A failed boundary keeps its fallback, or the Integration's error view, and is logged under the Page's name; the status and headers are already sent. In a build and in a render whose result is cached, a failure that the Integration cannot retry in the browser fails the render instead, so a broken Page is never stored.
+
+Only a render that bypasses the page cache can return a stream, so `FileSystemResponseMatcher` passes it through unread and the response carries no ETag. A Page that throws before the shell is ready, such as with `NotFound`, answers with that status as any Page does.
 
 ## Explicit views
 

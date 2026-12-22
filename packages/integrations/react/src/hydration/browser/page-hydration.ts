@@ -13,6 +13,7 @@ export type PageRoot = {
 };
 
 export type PageHydrateRootOptions = {
+	identifierPrefix?: string;
 	onRecoverableError?: (error: unknown) => void;
 	onUncaughtError?: (error: unknown, errorInfo: { componentStack?: string | null }) => void;
 };
@@ -36,6 +37,7 @@ import { registerHmrHandler, recoverRefusedImport } from '@ecopages/core/dev-cli
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
+import { takePageRootId } from '../page-root-id.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import {
 	bumpMountGeneration,
@@ -326,6 +328,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 
 	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target }, children);
 	const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
+		identifierPrefix: takePageRootId(),
 		onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
 		onUncaughtError: (error, errorInfo) => {
 			reportError(error);

@@ -1,0 +1,38 @@
+import { eco } from '@ecopages/core';
+import type { PageQuery } from '@ecopages/core';
+import { AutoSuspense } from '@kitajs/html/suspense';
+import { ReactCounter } from '@/components/react-counter.react';
+import { holdContent } from '@/data/streaming-gates';
+import { BaseLayout } from '@/layouts/base-layout';
+
+async function LateIsland({ query }: { query?: PageQuery }) {
+	await holdContent(query, 'island', 1200);
+	return (
+		<section class="card space-y-3" data-testid="stream-island">
+			<p>This React counter arrived late and hydrates like any other.</p>
+			<ReactCounter />
+		</section>
+	);
+}
+
+export default eco.page({
+	layout: BaseLayout,
+	cache: 'dynamic',
+	stream: true,
+	dependencies: { components: [ReactCounter] },
+	metadata: () => ({ title: 'Mixed streaming', description: 'A React Component inside late Kita content.' }),
+	render: ({ query }) => (
+		<div class="space-y-6" data-testid="page-streaming-mixed">
+			<h1 class="font-display text-4xl font-semibold tracking-tight">Mixed streaming</h1>
+			<AutoSuspense
+				fallback={
+					<p class="card animate-pulse text-muted" data-testid="stream-island-fallback">
+						Loading the React counter
+					</p>
+				}
+			>
+				<LateIsland query={query} />
+			</AutoSuspense>
+		</div>
+	),
+});

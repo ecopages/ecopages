@@ -47,6 +47,7 @@ import type { ResolvedPageDependencies } from '../../page-loading/resolved-page-
 import type { IntegrationRenderer } from '../integration-renderer.ts';
 import { createPageDependencyInstanceKey } from '../page-browser-graph/route-instance-key.ts';
 import { isDynamicPage } from '../../../eco/page-data-hooks.ts';
+import { getRouteDelivery } from '../streaming/route-delivery.ts';
 import { buildPreparedRenderOptions } from './route-prepared-options.builder.ts';
 import { measureRouteRenderPhase } from '../../../diagnostics/request-pipeline-metrics.ts';
 import type { RequestPipelineMetricsState } from '../../../diagnostics/request-pipeline-metrics.ts';
@@ -539,6 +540,9 @@ export class RouteRenderOrchestrator {
 
 	/**
 	 * Executes the route-render finalization path for already prepared render options.
+	 *
+	 * @remarks
+	 * When a render left late content, the body is a stream that sends the finished shell first.
 	 */
 	async executePrepared<C = unknown>(
 		renderOptions: InternalIntegrationRendererRenderOptions<C>,
@@ -555,8 +559,16 @@ export class RouteRenderOrchestrator {
 			renderer.transformRouteHtml(finalHtml, htmlFinalization.htmlContributions, renderOptions),
 		);
 
+		const delivery = getRouteDelivery();
+		const document = delivery?.hasLateContent
+			? {
+					body: delivery.createDocument(await this.captureHtmlRender(async () => body)),
+					streamed: true as const,
+				}
+			: { body };
+
 		return {
-			body,
+			...document,
 			cacheStrategy: renderOptions.cacheStrategy,
 			sourceDependencyPaths,
 			metadata: renderOptions.metadata,

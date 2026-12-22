@@ -100,27 +100,73 @@ describe('mergeLateStreams', () => {
 		expect(sent).toEqual(['second', 'FIRST']);
 	});
 
-	it('loses only the remaining frames of a render that fails, and reports the failure', async () => {
-		const failure = new Error('Foreign Child failed');
-		const broken = controlled();
+	it('loses only the remaining frames of a render whose frames fail, and reports the failure', async () => {
+		const failure = new Error('stream broke');
 		const healthy = controlled();
 		const { sent, done, report } = collect([
-			new LateStream(broken.frames, async () => {
-				throw failure;
-			}),
+			new LateStream(
+				(async function* () {
+					yield frame('sent');
+					throw failure;
+				})(),
+				complete,
+			),
 			new LateStream(healthy.frames, complete),
 		]);
 
-		broken.send('broken');
-		broken.send('nested');
-		broken.end();
 		await settle();
 		healthy.send('healthy');
 		healthy.end();
 		await done;
 
-		expect(sent).toEqual(['healthy']);
+		expect(sent).toEqual(['sent', 'healthy']);
 		expect(report).toHaveBeenCalledExactlyOnceWith(failure);
+	});
+
+	it('drops a frame whose content fails, tells its Integration before the next one, and sends the rest', async () => {
+		const failure = new Error('Foreign Child failed');
+		const steps: string[] = [];
+		const completeHtml = async (html: string) => {
+			if (html === 'broken') throw failure;
+			return html;
+		};
+		async function* frames() {
+			yield { ...frame('first'), onDropped: () => steps.push('first dropped') };
+			yield { ...frame('broken'), onDropped: () => steps.push('broken dropped') };
+			steps.push('next read');
+			yield frame('last');
+		}
+		const { sent, done, report } = collect([new LateStream(frames(), completeHtml)]);
+
+		await done;
+
+		expect(sent).toEqual(['first', 'last']);
+		expect(steps).toEqual(['broken dropped', 'next read']);
+		expect(report).toHaveBeenCalledExactlyOnceWith(failure);
+	});
+
+	it('discards the inner frames of a Layout whose frame with the children failed, without blaming the Layout', async () => {
+		const page = controlled();
+		const layout = controlled();
+		const inner = new LateStream(page.frames, complete);
+		const outer = new LateStream(layout.frames, async (html) => {
+			if (html.includes(MARKER)) throw new Error('Foreign Child failed');
+			return html;
+		});
+		const onMissing = vi.fn();
+		outer.wrapChildren({ marker: MARKER, renderedInShell: false, inner: [inner], onMissing });
+		const { sent, done, report } = collect([inner, outer]);
+
+		page.send('page');
+		page.end();
+		layout.send(`${MARKER}children`);
+		layout.send('aside');
+		layout.end();
+		await done;
+
+		expect(sent).toEqual(['aside']);
+		expect(onMissing).not.toHaveBeenCalled();
+		expect(report).toHaveBeenCalledOnce();
 	});
 
 	it('holds inner frames until the Layout frame with its children is sent, and strips the marker', async () => {

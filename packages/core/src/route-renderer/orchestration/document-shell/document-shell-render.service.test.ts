@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EcoComponent } from '../../../types/contracts.ts';
 import { eco } from '../../../eco/eco.ts';
-import {
-	composeDocumentShell,
-	composeSequentialLayoutChildren,
-	type DocumentShellComposeChildrenContext,
-} from './document-shell-render.service.ts';
+import { composeDocumentShell, composeSequentialLayoutChildren } from './document-shell-render.service.ts';
 import { LayoutChildrenNotRenderedError } from './layout-children-not-rendered-error.ts';
 
 function stubComponent(id: string): EcoComponent {
@@ -92,14 +88,13 @@ describe('document-shell-render.service', () => {
 		expect(documentHtml).toBe('<html><outer><inner><page></page></inner></outer></html>');
 	});
 
-	it('should delegate child composition to composeChildren hook', async () => {
+	it('renders a composed Page once, in place of the Page and its Layouts', async () => {
 		const Layout = stubComponent('layout');
 		const Page = stubComponent('page');
-		const composeChildren = vi.fn(async (_context: DocumentShellComposeChildrenContext) => {
-			return { children: '<hooked />' };
-		});
-		const renderComponentWithForeignChildren = vi.fn(async () => ({
-			html: '<page />',
+		const Dependency = stubComponent('dependency');
+		const composedPage = { component: stubComponent('composed'), props: { title: 'Hello' } };
+		const renderComponentWithForeignChildren = vi.fn(async (input: { component: EcoComponent }) => ({
+			html: `<${input.component.config?.identity?.id} />`,
 			canAttachAttributes: true,
 			integrationName: 'test',
 		}));
@@ -109,25 +104,27 @@ describe('document-shell-render.service', () => {
 			{
 				primaryComponent: Page,
 				primaryProps: {},
+				foreignChildRoots: [Dependency],
 				layout: { component: Layout },
-				composeChildren,
+				composedPage,
 				htmlTemplate: stubComponent('html'),
 				documentProps: {},
 			},
 		);
 
-		expect(composeChildren).toHaveBeenCalledOnce();
-		expect(composeChildren).toHaveBeenCalledWith(
+		expect(renderComponentWithForeignChildren).toHaveBeenCalledTimes(2);
+		expect(renderComponentWithForeignChildren).toHaveBeenNthCalledWith(
+			1,
 			expect.objectContaining({
-				primaryComponent: Page,
-				layouts: [expect.objectContaining({ component: Layout })],
+				...composedPage,
+				composes: [Page, Layout],
+				foreignChildRoots: [Dependency],
+				documentPart: 'page',
 			}),
 		);
-		expect(renderComponentWithForeignChildren).toHaveBeenCalledOnce();
-		expect(renderComponentWithForeignChildren).toHaveBeenCalledWith(
-			expect.objectContaining({
-				children: '<hooked />',
-			}),
+		expect(renderComponentWithForeignChildren).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({ children: '<composed />', documentPart: 'html' }),
 		);
 	});
 
@@ -151,13 +148,13 @@ describe('document-shell-render.service', () => {
 			'<page />',
 		);
 
-		expect(result).toEqual({ children: '<layout><page /></layout>' });
+		expect(result).toBe('<layout><page /></layout>');
 		expect(renderComponentWithForeignChildren).toHaveBeenCalledWith({
 			component: Layout,
 			props: { section: 'docs' },
 			children: expect.stringContaining('<page />'),
 			integrationContext: { rendererCache },
-			documentShell: true,
+			documentPart: 'layout',
 		});
 	});
 
@@ -225,12 +222,12 @@ describe('document-shell-render.service', () => {
 				'<page />',
 			);
 
-			expect(result).toEqual({ children: '<aside />' });
+			expect(result).toBe('<aside />');
 			expect(onLayoutChildrenNotRendered).toHaveBeenCalledWith(expect.any(LayoutChildrenNotRenderedError));
 		});
 
 		it('passes a layout that renders its children and removes the check from the output', async () => {
-			await expect(compose([Outer])).resolves.toEqual({ children: '<main><page /></main>' });
+			await expect(compose([Outer])).resolves.toBe('<main><page /></main>');
 		});
 	});
 });

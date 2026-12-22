@@ -15,8 +15,11 @@ import type {
 /** Internal render input carrying route-resolved dependency roots. */
 export type InternalComponentRenderInput = ComponentRenderInput & {
 	foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
-	/** Set on the Page, Layout and Html renders, the ones that may send late content after the shell. */
-	documentShell?: true;
+	/**
+	 * The declared components `component` renders, for one an Integration composed at render time. Their ownership
+	 * graphs say whether it has Foreign Children, since it is in none itself.
+	 */
+	composes?: readonly EcoComponent[];
 };
 
 export interface RobotsPreference {

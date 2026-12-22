@@ -11,12 +11,28 @@ export type LateFrame = {
 	before: string;
 	html: string;
 	after: string;
+	/**
+	 * Called, before the next frame is read, when core could not complete `html` and so sent no part of this frame.
+	 *
+	 * @remarks
+	 * The Integration must send again what later frames need from this one, such as a helper script. A later frame whose
+	 * fallback was in it must do no harm in the browser: leave that frame out, unless its reveal script does nothing
+	 * when the fallback is missing. Core has already reported the error.
+	 */
+	onDropped?: () => void;
 };
 
 /** What core gives a render whose content may arrive late, or that must wait for that content. */
 export type RenderDelivery = {
 	/** Unique in the document, and made only of letters, digits, `-` and `_`, so it is safe in an id or a script. */
 	renderId: string;
+	/**
+	 * Whether the document is sent while it renders, also for a Foreign Subtree, which itself renders finished.
+	 *
+	 * @remarks
+	 * {@link signal} is then the only time limit. A finished document may end its waiting earlier.
+	 */
+	streams: boolean;
 	/** Goes on every inline script the render emits. */
 	nonce?: string;
 	/**

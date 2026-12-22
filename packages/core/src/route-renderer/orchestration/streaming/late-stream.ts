@@ -2,19 +2,20 @@ import type { LateFrame } from '../../../types/streamed-render.ts';
 
 const STOPPED = Symbol('stopped');
 
-type LayoutChildren = {
-	/** Marks where the children start; it is stripped from every frame. */
-	marker: string;
-	/** Fails or reports a Layout that dropped its children. */
-	onMissing?: () => void;
+/** Reads the completed markup of a render, to tell whether the Layouts in it rendered their children. */
+export type MarkupReader = {
+	/** Returns the `html` to send, without the marks in it. */
+	read(html: string): string;
+	/** Runs once every frame was sent. It is skipped when one was dropped, which may have held the children. */
+	onEnd(): void;
 };
 
 /** The late frames of one render, completed and ordered against the frames of the renders around it. */
 export class LateStream {
 	private readonly holds: Promise<boolean>[] = [];
 	private readonly childrenSent = Promise.withResolvers<boolean>();
-	private children?: LayoutChildren;
-	private childrenFound = false;
+	private reader: MarkupReader = { read: (html) => html, onEnd: () => {} };
+	private hasDroppedFrame = false;
 	private discarded = false;
 	private readonly frames: AsyncIterable<LateFrame>;
 	private readonly completeHtml: (html: string) => Promise<string>;
@@ -39,9 +40,25 @@ export class LateStream {
 		onMissing: () => void;
 	}): void {
 		const { marker, renderedInShell, inner, onMissing } = options;
-		this.children = { marker, onMissing: renderedInShell ? undefined : onMissing };
+		let found = renderedInShell;
+		this.readMarkup({
+			read: (html) => {
+				if (!html.includes(marker)) return html;
+				found = true;
+				this.childrenSent.resolve(true);
+				return html.replaceAll(marker, '');
+			},
+			onEnd: () => {
+				if (!found) onMissing();
+			},
+		});
 		if (renderedInShell) return;
 		for (const stream of inner) stream.holds.push(this.childrenSent.promise);
+	}
+
+	/** Passes the completed markup of every frame through `reader` before it is sent. */
+	readMarkup(reader: MarkupReader): void {
+		this.reader = reader;
 	}
 
 	/** Sends none of this render's frames, for a render whose shell the document does not hold. */
@@ -60,7 +77,7 @@ export class LateStream {
 			iterator = this.frames[Symbol.asyncIterator]();
 			if (this.discarded) return;
 
-			const released = Promise.all(this.holds);
+			const released = Promise.all(this.holds).then((sent) => sent.every(Boolean));
 			const end = this.whenOver(stopped);
 			const unlessOver = <T>(work: T | Promise<T>) => Promise.race([work, end]);
 
@@ -69,16 +86,14 @@ export class LateStream {
 				if (next === STOPPED) return;
 				if (next.done) break;
 
-				const { before, html, after } = next.value;
-				const completed = await unlessOver(html ? this.completeHtml(html) : html);
+				const completed = await unlessOver(this.completeFrame(next.value, onError));
 				if (completed === STOPPED) return;
-				const allowed = await unlessOver(released);
-				if (allowed === STOPPED || !allowed.every(Boolean)) return;
-				this.pushFrame(push, { before, html: completed, after });
+				if (!completed) continue;
+				if ((await unlessOver(released)) !== true) return;
+				push({ ...completed, html: this.reader.read(completed.html) });
 			}
 
-			const allowed = await unlessOver(released);
-			if (allowed !== STOPPED && allowed.every(Boolean)) this.reportMissingChildren();
+			if ((await unlessOver(released)) === true && !this.hasDroppedFrame) this.reader.onEnd();
 		} catch (error) {
 			onError(error);
 		} finally {
@@ -95,19 +110,20 @@ export class LateStream {
 		});
 	}
 
-	private pushFrame(push: (frame: LateFrame) => void, frame: LateFrame): void {
-		const marker = this.children?.marker;
-		if (marker === undefined || !frame.html.includes(marker)) {
-			push(frame);
-			return;
+	/** Drops only the frame whose content fails, so the rest of the render is still sent. */
+	private async completeFrame(
+		{ before, html, after, onDropped }: LateFrame,
+		onError: (error: unknown) => void,
+	): Promise<LateFrame | undefined> {
+		if (!html) return { before, html, after };
+		try {
+			return { before, html: await this.completeHtml(html), after };
+		} catch (error) {
+			this.hasDroppedFrame = true;
+			onError(error);
+			onDropped?.();
+			return undefined;
 		}
-		push({ ...frame, html: frame.html.replaceAll(marker, '') });
-		this.childrenFound = true;
-		this.childrenSent.resolve(true);
-	}
-
-	private reportMissingChildren(): void {
-		if (!this.childrenFound) this.children?.onMissing?.();
 	}
 }
 

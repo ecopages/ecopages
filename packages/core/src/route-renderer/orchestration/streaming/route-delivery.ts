@@ -54,6 +54,11 @@ export class RouteDelivery {
 		return this.options.streams;
 	}
 
+	/** Whether the time limit passed or the client left, so content can be missing that no component dropped. */
+	get aborted(): boolean {
+		return this.activeLifetime?.signal.aborted ?? false;
+	}
+
 	get hasLateContent(): boolean {
 		return this.lateStreams.length > 0;
 	}
@@ -78,6 +83,7 @@ export class RouteDelivery {
 		const lifetime = () => this.lifetime;
 		return {
 			renderId: `eco-${this.renderCount}`,
+			streams: this.options.streams,
 			nonce: this.options.nonce,
 			get signal() {
 				return lifetime().signal;

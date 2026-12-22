@@ -125,7 +125,7 @@ import {
 } from './foreign-child/foreign-subtree-execution.service.ts';
 import {
 	renderPageDocumentShell,
-	type DocumentShellComposeChildrenHook,
+	type ComposedPage,
 	type DocumentShellLayoutInput,
 } from './document-shell/document-shell-render.service.ts';
 import {
@@ -205,8 +205,7 @@ export type IntegrationRendererHooks = {
 	 *
 	 * @remarks
 	 * Core completes the shell and each frame's `html` as it does a finished render. Foreign Subtrees always render
-	 * finished. When a `composeChildren` hook composes the Page and Layouts itself, they cannot stream yet, and core
-	 * calls this hook only for the Html template.
+	 * finished. A Page that `composePage` composed with its Layouts comes as one component.
 	 */
 	streamComponent?: (
 		input: ComponentRenderInput,
@@ -214,11 +213,18 @@ export type IntegrationRendererHooks = {
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
 	normalizeForeignChildProps?: (input: ForeignChildInterceptionInput) => Record<string, unknown>;
-	composeChildren?: (input: {
+	/**
+	 * Composes the Page and its Layouts into one component, so they render as one tree.
+	 *
+	 * @remarks
+	 * Core renders the result as it renders a Page, through `renderComponent` or `streamComponent`, and resolves the
+	 * Foreign Children of the Page and of every Layout. Return `undefined` to have core render each Layout around
+	 * the markup inside it. The Integration checks that each Layout rendered its children.
+	 */
+	composePage?: (input: {
 		page: { component: EcoComponent; props: Record<string, unknown> };
 		layouts: DocumentShellLayoutInput[];
-		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
-	}) => DocumentShellComposeChildrenHook | undefined;
+	}) => ComposedPage | undefined;
 	normalizePageModule?: <TPageModule extends EcoPageFile>(file: string, module: TPageModule) => TPageModule;
 	/**
 	 * Names what one Page adds to its Page Browser Graph.
@@ -738,11 +744,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	}): Promise<string> {
 		const layouts = input.layouts ?? (input.layout ? [input.layout] : []);
-		const composeChildren = this.integrationHooks.composeChildren?.({
-			page: input.page,
-			layouts,
-			foreignChildRoots: input.foreignChildRoots,
-		});
+		const composedPage = this.integrationHooks.composePage?.({ page: input.page, layouts });
 
 		return renderPageDocumentShell(
 			{
@@ -750,7 +752,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 					this.renderComponentWithForeignChildren(renderInput),
 				onLayoutChildrenNotRendered: this.onLayoutChildrenNotRendered,
 			},
-			{ ...input, layouts, composeChildren },
+			{ ...input, layouts, composedPage },
 			this.DOC_TYPE,
 		);
 	}
@@ -1885,7 +1887,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const input: InternalComponentRenderInput = delivery ? { ...componentInput, delivery } : componentInput;
 
 		const streamHook = this.integrationHooks.streamComponent;
-		if (streamHook && delivery && routeDelivery?.streams && input.documentShell) {
+		if (streamHook && delivery && routeDelivery?.streams && input.documentPart) {
 			return this.renderStreamedComponent(input, streamHook, delivery, routeDelivery);
 		}
 

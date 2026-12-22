@@ -525,6 +525,30 @@ importers:
         specifier: ^19.2.6
         version: 19.2.8(react@19.2.8)
 
+  e2e/fixtures/react-streaming:
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/kitajs':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/kitajs
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/react
+      '@ecopages/react-router':
+        specifier: workspace:*
+        version: link:../../../packages/react-router
+      '@kitajs/html':
+        specifier: ^5.0.1
+        version: 5.0.1
+      react:
+        specifier: ^19.2.6
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.8(react@19.2.8)
+
   e2e/fixtures/static-output:
     devDependencies:
       '@ecopages/core':

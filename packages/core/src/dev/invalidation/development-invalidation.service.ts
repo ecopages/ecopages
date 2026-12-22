@@ -330,7 +330,7 @@ export class DevelopmentInvalidationService {
 	 * - the Html template reads the file, since every route renders the template and its own Components show the
 	 *   file as static HTML, or as islands planning cannot tell apart;
 	 * - a route of the owning Integration that reads the file rendered, since all of its HTML is static: a server-only
-	 *   React Page, for one, renders its Layouts in one tree that never reaches `renderComponent`;
+	 *   React Page, for one, composes its Layouts into one component, so its record does not name them;
 	 * - a route that reads the file showed a Component of the owning Integration as static HTML, or rendered where
 	 *   that is unknown. A static Component counts unless it is a module with its own recorded closure that does not
 	 *   read the file, such as the Html template of an app whose Html template is React; other Components have no

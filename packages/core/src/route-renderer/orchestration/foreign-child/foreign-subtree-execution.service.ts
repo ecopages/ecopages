@@ -446,8 +446,9 @@ export async function executeComponentRender(
 		return delegatedForeignChildRender;
 	}
 
+	const { component, composes: [declared = component, ...composed] = [], foreignChildRoots = [] } = options.input;
 	const hasForeignChildren =
-		options.hasForeignChildDescendants(options.input.component, options.input.foreignChildRoots) ||
+		options.hasForeignChildDescendants(declared, [...composed, ...foreignChildRoots]) ||
 		requiresForeignChildRuntime(options.input);
 	const activeRenderContext = getComponentRenderContext();
 

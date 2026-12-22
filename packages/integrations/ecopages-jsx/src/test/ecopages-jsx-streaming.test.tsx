@@ -222,21 +222,20 @@ describe('a streamed Ecopages JSX Page', () => {
 	});
 
 	it('gives the boundaries of the Page, the Layout and the Html template their own ids', async () => {
+		const content = gate();
+		const late = (name: string) => (
+			<Loading fallback={name}>
+				<Late content={content.promise.then(() => `from ${name}`)} />
+			</Loading>
+		);
 		template = htmlComponent(({ children }) => (
 			<html>
 				<body>
 					{children as JsxRenderable}
-					<Loading fallback="html">
-						<Late content={new Promise<string>((resolve) => setTimeout(() => resolve('from html'), 5))} />
-					</Loading>
+					{late('html')}
 				</body>
 			</html>
 		));
-		const late = (text: string) => (
-			<Loading fallback={text}>
-				<Late content={new Promise<string>((resolve) => setTimeout(() => resolve(`from ${text}`), 5))} />
-			</Loading>
-		);
 		const response = await stream(
 			page(() => late('page'), {
 				layout: layout(({ children }) => (
@@ -248,6 +247,8 @@ describe('a streamed Ecopages JSX Page', () => {
 			}),
 		);
 
+		await response.next();
+		content.resolve('');
 		const frames = lateContent(await response.rest());
 
 		expect(frames.map(([, content]) => content).sort()).toEqual([
@@ -806,5 +807,48 @@ describe('children passed to a Foreign Child', () => {
 		content.resolve('inside');
 
 		expect(await response.rest()).toContain('<div><article>inside</article></div>');
+	});
+
+	it('still sends later content when a Foreign Child in late content fails', async () => {
+		const error = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const Failing = eco.component({
+			integration: 'string',
+			identity: identity('failing', 'string'),
+			render: () => {
+				throw new Error('card failed');
+			},
+		}) as unknown as typeof card;
+		const [first, last] = [gate(), gate()];
+		const Lost = async () => (
+			<div>
+				{await first.promise}
+				<Failing />
+			</div>
+		);
+		const response = await stream(
+			page(
+				() => (
+					<main>
+						<Loading fallback="First">
+							<Lost />
+						</Loading>
+						<Loading fallback="Last">
+							<Late content={last.promise} />
+						</Loading>
+					</main>
+				),
+				{ dependencies: { components: [Failing] } },
+			),
+		);
+		await response.next();
+
+		first.resolve('lost');
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		last.resolve('last content');
+		const rest = await response.rest();
+
+		expect(rest).toContain('last content');
+		expect(rest).not.toContain('lost');
+		expect(error).toHaveBeenCalledOnce();
 	});
 });

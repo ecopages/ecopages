@@ -1506,6 +1506,8 @@ export interface ComponentRenderInput<TIntegrationContext extends BaseIntegratio
 	integrationContext?: TIntegrationContext;
 	/** Present while a route or view renders, for a render that waits for content of its own. */
 	delivery?: RenderDelivery;
+	/** The part of the document this renders, unset for any other Component. Only these parts can stream. */
+	documentPart?: 'page' | 'layout' | 'html';
 }
 
 /**

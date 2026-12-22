@@ -45,6 +45,8 @@ export class KitaSuspenseScope {
 	private readonly unsent: string[] = [];
 	/** The boundaries whose fallback the document or a returned frame holds, with the lazy trigger on each wrapper. */
 	private readonly visible = new Map<string, string | undefined>();
+	/** The boundaries whose fallback the last returned frame holds, itself or in children passed to a Foreign Child. */
+	private inLastFrame: string[] = [];
 	private helperScript = '';
 	private released = false;
 	private streaming = false;
@@ -80,12 +82,13 @@ export class KitaSuspenseScope {
 	 * Runs the render that creates the boundaries. A throw releases the request.
 	 *
 	 * @remarks
-	 * Content that is still running after a throw, outside every boundary, can create one in a released request. Kita
+	 * In a document that streams, the render also ends with the signal. A finished render waits for its content
+	 * without a limit. Content that is still running after a throw, outside every boundary, can create one in a released request. Kita
 	 * gives it a new state with no error listener, as `renderToStream` does, so its rejection is unhandled.
 	 */
 	async render<T>(content: () => T | Promise<T>): Promise<T> {
 		try {
-			const result = await runWithAutoSuspense(this.data.rid, content);
+			const result = await this.untilAbort(runWithAutoSuspense(this.data.rid, content));
 			this.keepForQueuedChildren();
 			this.data.pendingRoot = false;
 			if (this.data.running === 0) {
@@ -99,6 +102,51 @@ export class KitaSuspenseScope {
 			this.release();
 			throw error;
 		}
+	}
+
+	/**
+	 * Waits for content outside every boundary, in a document that streams no longer than its signal allows.
+	 *
+	 * @remarks
+	 * A render that starts after the abort, such as the Html template around a Page that used up the time, still returns
+	 * what needs no waiting, so the abort comes after the pending microtasks.
+	 *
+	 * @throws The reason of the abort.
+	 */
+	private async untilAbort<T>(rendering: T | Promise<T>): Promise<T> {
+		const signal = this.delivery?.streams ? this.delivery.signal : undefined;
+		if (!signal) return rendering;
+
+		const aborted = Promise.withResolvers<never>();
+		const abort = () => {
+			this.abandon(rendering);
+			aborted.reject(signal.reason);
+		};
+		const immediate = signal.aborted ? setImmediate(abort) : undefined;
+		signal.addEventListener('abort', abort, { once: true });
+		try {
+			return await Promise.race([rendering, aborted.promise]);
+		} finally {
+			clearImmediate(immediate);
+			signal.removeEventListener('abort', abort);
+		}
+	}
+
+	/**
+	 * Stops reading the request while its content still runs, outside every boundary.
+	 *
+	 * @remarks
+	 * The state stays registered with its root pending until the content settles, so a boundary created until then finds
+	 * it. Kita then deletes it with the last boundary.
+	 */
+	private abandon(rendering: unknown): void {
+		this.released = true;
+		this.stopReading();
+		const settled = () => {
+			this.data.pendingRoot = false;
+			if (this.data.running === 0) abortSuspenseRequest(this.data.rid, this.data);
+		};
+		void Promise.resolve(rendering).then(settled, settled);
 	}
 
 	/**
@@ -164,10 +212,17 @@ export class KitaSuspenseScope {
 	private takeFrame(key: string): LateFrame {
 		const frame = this.settled.get(key)!;
 		const html = keepTrigger(frame.html, this.visible.get(key));
+		this.inLastFrame = [];
 		this.see(html);
-		const before = `${this.helperScript}${frame.before}`;
+		const { helperScript } = this;
 		this.helperScript = '';
-		return { ...frame, before, html };
+		return { ...frame, before: `${helperScript}${frame.before}`, html, onDropped: () => this.drop(helperScript) };
+	}
+
+	/** Keeps the boundaries inside a frame core dropped from being sent, and the helper script for the next frame. */
+	private drop(helperScript: string): void {
+		for (const key of this.inLastFrame) this.visible.delete(key);
+		this.helperScript = helperScript;
 	}
 
 	private receive(chunk: string): void {
@@ -198,7 +253,10 @@ export class KitaSuspenseScope {
 	 * trigger on the wrapper later, and streamed content does not receive that one.
 	 */
 	private see(html: string): void {
-		for (const [, trigger, key] of html.matchAll(this.fallbackWrappers())) this.visible.set(key!, trigger);
+		for (const [, trigger, key] of html.matchAll(this.fallbackWrappers())) {
+			if (!this.visible.has(key!)) this.inLastFrame.push(key!);
+			this.visible.set(key!, trigger);
+		}
 		this.notify();
 	}
 
@@ -265,10 +323,14 @@ export class KitaSuspenseScope {
 		if (this.data.running === 0) {
 			abortSuspenseRequest(this.data.rid, this.data);
 		} else {
-			this.data.stream.removeAllListeners('data').removeAllListeners('end').removeAllListeners('error');
-			this.data.stream.on('error', ignoreError);
+			this.stopReading();
 		}
 		this.notify();
+	}
+
+	private stopReading(): void {
+		this.data.stream.removeAllListeners('data').removeAllListeners('end').removeAllListeners('error');
+		this.data.stream.on('error', ignoreError);
 	}
 
 	private notify(): void {

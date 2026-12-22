@@ -1,6 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import ts from 'typescript';
+import { API, type CompilerOptions, formatDiagnostics } from 'typescript/sync';
 
 /**
  * Compiles the kit's JSX components and custom elements into `lib/`, as JavaScript and declarations Node and a
@@ -17,28 +17,19 @@ const packageDir = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)),
 const sourceDir = path.join(packageDir, 'src');
 const outputDir = path.join(packageDir, 'lib');
 const compiledFolders = ['layouts', 'code-tabs', 'elements', 'client', 'page'];
+const compiler = new API({ cwd: packageDir });
 
-function readCompilerOptions(): ts.CompilerOptions {
-	const configPath = path.join(packageDir, 'tsconfig.json');
-	const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile);
-	if (error) {
-		throw new Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'));
+function readCompilerOptions(): CompilerOptions {
+	const { options, errors } = compiler.parseConfigFile(path.join(packageDir, 'tsconfig.json'));
+	if (errors.length > 0) {
+		throw new Error(formatDiagnostics(errors, compiler));
 	}
-	const { options } = ts.parseJsonConfigFileContent(config, ts.sys, packageDir);
 	return { ...options, noEmit: false, rewriteRelativeImportExtensions: true, sourceMap: false };
 }
 
 /** Points relative `.ts` and `.tsx` specifiers at the emitted `.js` files, which declaration emit leaves as written. */
 function rewriteRelativeSpecifiers(content: string): string {
 	return content.replace(/(["'])(\.{1,2}\/[^"'\n]+?)\.tsx?\1/g, '$1$2.js$1');
-}
-
-function formatDiagnostics(diagnostics: readonly ts.Diagnostic[]): string {
-	return ts.formatDiagnostics(diagnostics, {
-		getCanonicalFileName: (fileName) => fileName,
-		getCurrentDirectory: () => packageDir,
-		getNewLine: () => '\n',
-	});
 }
 
 const files = await fileSystem.glob(
@@ -54,15 +45,12 @@ for (const file of files.sort()) {
 	const sourcePath = path.join(sourceDir, file);
 	const source = fileSystem.readFileSync(sourcePath);
 	const outputBase = path.join(outputDir, file.replace(/\.tsx?$/, ''));
-	const javascript = ts.transpileModule(source, { compilerOptions, fileName: sourcePath, reportDiagnostics: true });
-	const declaration = ts.transpileDeclaration(source, {
-		compilerOptions,
-		fileName: sourcePath,
-		reportDiagnostics: true,
-	});
+	const transpileOptions = { compilerOptions, fileName: sourcePath, reportDiagnostics: true };
+	const javascript = compiler.transpileModule(source, transpileOptions);
+	const declaration = compiler.transpileDeclaration(source, transpileOptions);
 	const diagnostics = [...(javascript.diagnostics ?? []), ...(declaration.diagnostics ?? [])];
 	if (diagnostics.length > 0) {
-		failures.push(formatDiagnostics(diagnostics));
+		failures.push(formatDiagnostics(diagnostics, compiler));
 		continue;
 	}
 	fileSystem.write(`${outputBase}.js`, javascript.outputText);

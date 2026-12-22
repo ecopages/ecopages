@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import ts from 'typescript';
+import { API, ModuleKind, ScriptTarget } from 'typescript/sync';
 import { afterEach, expect, test } from 'vitest';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
@@ -53,6 +53,7 @@ function findPackageDir(fromDir: string, name: string): string | undefined {
  * its relative imports renamed, and the manifest points at the `.js` files.
  */
 function compileLikePublished(packageDir: string): void {
+	using compiler = new API();
 	const compile = (dir: string): void => {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const file = path.join(dir, entry.name);
@@ -61,11 +62,11 @@ function compileLikePublished(packageDir: string): void {
 				continue;
 			}
 			if (!/\.m?ts$/u.test(entry.name) || entry.name.endsWith('.d.ts')) continue;
-			const { outputText } = ts.transpileModule(readFileSync(file, 'utf8'), {
+			const { outputText } = compiler.transpileModule(readFileSync(file, 'utf8'), {
 				fileName: file,
 				compilerOptions: {
-					module: ts.ModuleKind.ESNext,
-					target: ts.ScriptTarget.ES2022,
+					module: ModuleKind.ESNext,
+					target: ScriptTarget.ES2022,
 					verbatimModuleSyntax: true,
 					rewriteRelativeImportExtensions: true,
 				},

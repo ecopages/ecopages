@@ -30,7 +30,7 @@
 		"rehype-pretty-code": "^0.14.1",
 		"remark-gfm": "^4.0.1",
 		"tailwindcss": "^4.1.18",
-		"typescript": "^5.7.2"
+		"typescript": "^7.1.2"
 	},
 	"dependencies": {
 		"@libsql/client": "^0.17.4",

@@ -49,7 +49,6 @@
 	},
 	"peerDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@kitajs/html": "^4.1.0",
-		"@kitajs/ts-html-plugin": "^4.0.1"
+		"@kitajs/html": "^5.0.1"
 	}
 }

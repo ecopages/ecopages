@@ -15,11 +15,6 @@
 		"paths": {
 			"@/*": ["./src/*", "./node_modules/@types/ecopages-css-modules/*"]
 		},
-		"plugins": [
-			{
-				"name": "@kitajs/ts-html-plugin"
-			}
-		],
 		"resolveJsonModule": true,
 		"skipLibCheck": true,
 		"strict": true,

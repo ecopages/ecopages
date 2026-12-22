@@ -11,7 +11,7 @@
 		"@ecopages/dev-toolbar": "workspace:*",
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
-		"@kitajs/html": "^4.2.13",
+		"@kitajs/html": "^5.0.1",
 		"react": "^19.2.6",
 		"react-dom": "^19.2.6"
 	},

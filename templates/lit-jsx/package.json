@@ -19,7 +19,7 @@
 		"@ecopages/lit": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/scripts-injector": "^0.1.5",
-		"@kitajs/html": "^4.2.13",
+		"@kitajs/html": "^5.0.1",
 		"@tailwindcss/node": "^4.0.0",
 		"@tailwindcss/oxide": "^4.0.0",
 		"ecopages": "workspace:*",

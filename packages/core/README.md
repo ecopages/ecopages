@@ -220,8 +220,8 @@ Use these entrypoints when building an Ecopages app:
 - `@ecopages/core/create-app`
 - `@ecopages/core/config`
 - `@ecopages/core/errors`
-- `@ecopages/core/declarations` (types only; also declares side-effect CSS imports, so they typecheck without per-project declarations)
-- `@ecopages/core/env` (types only)
+
+The app's types entry, `.eco/types.d.ts`, loads `@ecopages/core/declarations` and `@ecopages/core/env`, so an app does not import them.
 
 ### Integration Authoring
 

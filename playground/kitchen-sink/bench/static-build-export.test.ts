@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
+import { afterAll, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
 import { fileSystem } from '@ecopages/file-system';
 import { isRolldownServerModuleEntry } from '../../../packages/core/src/build/cache/server-module-entries';
 import { appLogger } from '../../../packages/core/src/global/app-logger';
-import { resetRolldownBuildInvocationCounts } from '../../../packages/core/src/build/rolldown/rolldown-build-invocation-metrics';
 import { KITCHEN_SINK_REPRESENTATIVE_PAGES, loadKitchenSinkConfig } from './lib/kitchen-sink-fixture';
 import {
 	resetBenchBuildState,
@@ -115,10 +114,6 @@ describe('kitchen-sink static export from the server-modules map', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 	});
 
-	afterEach(() => {
-		resetRolldownBuildInvocationCounts();
-	});
-
 	it('marks kitchen-sink template pages as unified-graph eligible', async () => {
 		const appConfig = await loadKitchenSinkConfig();
 
@@ -128,7 +123,6 @@ describe('kitchen-sink static export from the server-modules map', () => {
 	});
 
 	it('renders every Page from the server-modules map without a logged error', async () => {
-		vi.stubEnv('ECOPAGES_ROLLDOWN_BUILD_METRICS', '1');
 		const logError = vi.spyOn(appLogger, 'error');
 		const restoreDefaultLedger = writeStaleDefaultLedger();
 		onTestFinished(restoreDefaultLedger);
@@ -136,7 +130,6 @@ describe('kitchen-sink static export from the server-modules map', () => {
 		const graphConfig = await loadStaticBuildBenchConfigWithScope(EXPORT_SCOPE);
 		resetBenchBuildState();
 		fileSystem.remove(graphConfig.absolutePaths.distDir);
-		resetRolldownBuildInvocationCounts();
 		await runStaticSiteGeneration(graphConfig, { force: true });
 
 		assert.deepEqual(

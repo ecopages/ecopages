@@ -132,7 +132,7 @@ class GeneratedDataProcessor extends Processor {
 export const generatedDataProcessor = new GeneratedDataProcessor({ name: 'generated-data' });
 ```
 
-Keep source generation in `setup()` or in a build-plugin callback. `restoreBuildOutputs()` must restore from the emitted server modules without reading project sources or writing to the work directory. `ecopages types` runs Processor `setup()` to generate virtual-module declarations; it does not run the app entry file.
+Keep source generation in `setup()` or in a build-plugin callback. `restoreBuildOutputs()` must restore from the emitted server modules without reading project sources or writing to the work directory. `ecopages types` runs Processor `setup()` before it reads `appTypes()`; it does not run the app entry file.
 
 ## Asset Capabilities
 
@@ -155,44 +155,39 @@ Supported `kind` values: `script`, `stylesheet`, `image`. Extension patterns sup
 
 `filter` is an optional regular expression tested against the full file path after the extension patterns match. Core clones it for each capability and removes the stateful `g` and `y` flags, so repeated asset checks do not depend on a previous match.
 
-### Declare the module types of your extensions
+### Types of your stylesheet extensions
 
-Core types `import styles from './card.css'` and `./card.module.css` with the declarations it ships. A stylesheet extension you declare, such as `*.scss`, is typed by your processor: write the declaration from `setup()`, into the generated `@types` package TypeScript loads on its own. `serializeStylesheetModuleDeclarations(capabilities)` builds the text from the extensions your `stylesheet` capability declares: `declare module '*.scss'` for the CSS string and, when the capability sets `cssModules: true`, `declare module '*.module.scss'` for the class map. It is empty when you declare only `.css`, so nothing is written then. Core treats `*.module.<ext>` as a CSS Module under the same rule: only when the capability that declares `<ext>` sets `cssModules: true`. Otherwise `card.module.scss` is a plain stylesheet, typed as a `string`.
+Core types the extensions your `stylesheet` capability declares, so you write no declaration for them. For `*.scss`, `import styles from './card.scss'` is a `string`. When the capability sets `cssModules: true`, `*.module.scss` is a CSS Module and its default import is the class map; otherwise `card.module.scss` is a plain stylesheet.
+
+## Declare types
+
+`appTypes()` gives the app the types of your virtual modules. Return data, not files: core writes the types of every Integration and Processor into `.eco/types.d.ts`, the one file an app's `tsconfig.json` includes.
 
 ```typescript
-import { fileSystem } from '@ecopages/file-system';
-import { path } from '@ecopages/file-system/path';
-import {
-	Processor,
-	resolveGeneratedPath,
-	serializeStylesheetModuleDeclarations,
-	writeGeneratedTypesPackage,
-} from '@ecopages/core/processor';
+import { Processor, type AppTypes, type AppTypesContext } from '@ecopages/core/processor';
 
-class SassProcessor extends Processor {
+class ProductsProcessor extends Processor {
 	override async setup(): Promise<void> {
-		const declarations = serializeStylesheetModuleDeclarations(this.getAssetCapabilities());
-		if (!declarations || !this.context) return;
+		// Load the products.
+	}
 
-		const write = (filePath: string, content: string) => {
-			fileSystem.ensureDir(path.dirname(filePath));
-			fileSystem.write(filePath, content);
+	override appTypes({ specifierOf }: AppTypesContext): AppTypes {
+		return {
+			references: ['my-products-processor/types'],
+			declarations: `declare module 'app:products' {
+	export const products: readonly import(${JSON.stringify(specifierOf('./src/product'))}).Product[];
+}`,
 		};
-		writeGeneratedTypesPackage({
-			root: this.context.rootDir,
-			module: this.name,
-			packageName: `@types/ecopages-${this.name}`,
-			writeFile: write,
-		});
-		write(
-			resolveGeneratedPath('types', { root: this.context.rootDir, module: this.name, subPath: 'index.d.ts' }),
-			declarations,
-		);
 	}
 }
 ```
 
-`ecopages types` runs `setup()`, so the declaration exists before the type checker runs, and the app writes no `declare module '*.scss'` of its own.
+- `references` names modules of ambient declarations in a package the app installs.
+- `fileTypes` maps each file extension you own to what such a file exports, as the body of its `declare module`.
+- `declarations` is text generated from the data `setup()` loaded. It can hold no top-level import or export.
+- `specifierOf(file)` names an app file from the types entry. Use it in an import type, as above: TypeScript ignores a relative `import` statement inside `declare module`, and the type becomes `any`.
+
+Core calls `appTypes()` after `setup()`, and in development after your `onChanges` ran.
 
 ## plugins(app)
 

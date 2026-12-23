@@ -2,7 +2,6 @@
 	"compilerOptions": {
 		"allowSyntheticDefaultImports": true,
 		"jsx": "react-jsx",
-		"baseUrl": ".",
 		"esModuleInterop": true,
 		"forceConsistentCasingInFileNames": true,
 		"module": "ESNext",
@@ -17,5 +16,6 @@
 		"target": "ES2024",
 		"useDefineForClassFields": true,
 		"verbatimModuleSyntax": true
-	}
+	},
+	"include": [".eco/types.d.ts", "**/*"]
 }

@@ -5,49 +5,45 @@ import { getPageTestId } from '@/data/primary-links';
 export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
-		title: 'PostCSS Test',
-		description: 'A test page mixing BEM tailwind components with inline tailwind utilities.',
+		title: 'Tailwind CSS',
+		description: 'BEM component classes and inline Tailwind utilities, processed by Lightning CSS.',
 	}),
 	render: () => {
 		return (
-			<div class="space-y-10" data-testid={getPageTestId('/postcss')}>
-				<section class="section--featured border-dashed border-sky-400">
-					<div class="space-y-5">
-						<p class="text-sm font-semibold uppercase tracking-[0.28em] text-fuchsia-500">
-							PostCSS Validation
-						</p>
-						<h2 class="font-display text-4xl font-semibold tracking-tight lg:text-5xl">
-							Testing inline and component BEM classes.
-						</h2>
-						<p class="max-w-2xl text-lg leading-8 text-muted">
-							This page verifies that the updated CSS BEM methodology seamlessly functions alongside raw
-							ad-hoc tailwind utility variations.
-						</p>
-						<div class="flex flex-wrap gap-3">
-							<button class="button button--primary shadow-xl shadow-sky-500/20 hover:scale-105">
-								Primary (inline hover/shadow)
-							</button>
-							<button class="button button--secondary border-fuchsia-500 text-fuchsia-600 hover:bg-fuchsia-50">
-								Secondary (inline colors)
-							</button>
-						</div>
+			<div class="page" data-testid={getPageTestId('/postcss')}>
+				<header class="page-header">
+					<h1 class="page-title">Tailwind CSS</h1>
+					<p class="page-lead">
+						BEM component classes next to inline Tailwind utilities on the same elements. The Lightning CSS
+						Processor builds the stylesheet.
+					</p>
+				</header>
+				<section class="page-section">
+					<h2 class="section-title">Buttons</h2>
+					<div class="flex flex-wrap gap-3">
+						<button class="button button--primary rounded-full">Primary (inline utilities)</button>
+						<button class="button button--secondary border-fuchsia-500 text-fuchsia-600 hover:bg-fuchsia-50">
+							Secondary (inline colors)
+						</button>
 					</div>
-					<div class="mt-8 card card--accent p-5 transform rotate-1 bg-linear-to-br from-background-accent to-sky-50 dark:to-sky-950">
-						<p class="text-xs font-semibold uppercase tracking-[0.28em] text-muted">Inline styled card</p>
-						<div class="mt-4 space-y-3 text-sm text-on-background-accent">
-							<p>This BEM `.card--accent` also leverages:</p>
-							<ul class="list-disc pl-5">
-								<li>
-									<code>transform rotate-1</code>
-								</li>
-								<li>
-									<code>bg-gradient-to-br</code>
-								</li>
-								<li>
-									<code>to-sky-50 dark:to-sky-950</code>
-								</li>
-							</ul>
-						</div>
+				</section>
+				<section class="page-section">
+					<h2 class="section-title">Card</h2>
+					<div class="card max-w-md rotate-1 bg-linear-to-br from-background-accent to-sky-50 text-sm dark:to-sky-950">
+						<p>
+							<code>.card</code> with inline utilities:
+						</p>
+						<ul class="list-disc pl-5">
+							<li>
+								<code>rotate-1</code>
+							</li>
+							<li>
+								<code>bg-linear-to-br</code>
+							</li>
+							<li>
+								<code>to-sky-50 dark:to-sky-950</code>
+							</li>
+						</ul>
 					</div>
 				</section>
 			</div>

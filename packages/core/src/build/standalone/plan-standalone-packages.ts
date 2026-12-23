@@ -392,6 +392,8 @@ class PackageIndex {
 			return this.at(segments.slice(0, last + length).join('/'), false);
 		}
 		for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
+			const known = this.byDir.get(dir);
+			if (known) return known;
 			const manifest = path.join(dir, 'package.json');
 			if (fileSystem.exists(manifest) && typeof readManifest(dir).name === 'string') return this.at(dir, true);
 			if (path.dirname(dir) === dir) {

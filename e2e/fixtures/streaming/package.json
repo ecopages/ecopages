@@ -1,0 +1,21 @@
+{
+	"name": "@ecopages/e2e-streaming-app",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./serve": "./integration/streaming.serve.ts"
+	},
+	"devDependencies": {
+		"@ecopages/browser-router": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
+		"@ecopages/file-system": "workspace:*",
+		"@ecopages/jsx": "^0.16.1",
+		"@ecopages/lit": "workspace:*",
+		"@ecopages/radiant": "^0.16.1",
+		"@ecopages/react": "workspace:*",
+		"lit": "^3.3.3",
+		"react": "^19.2.6",
+		"react-dom": "^19.2.6"
+	}
+}

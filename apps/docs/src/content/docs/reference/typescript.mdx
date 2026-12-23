@@ -6,14 +6,16 @@ order: 1.5
 
 # TypeScript Types
 
-Ecopages ships TypeScript declarations with its packages. Import public types from the package entry point that owns them; do not import from a package's `src/` directory.
+Ecopages ships TypeScript declarations with its packages. Import public types from the package entry point that owns them; do not import from a package's `src/` directory. Type checking needs TypeScript 7.1 or later.
+
+Virtual modules and file imports, such as `ecopages:images`, `.css` and `.mdx`, are typed by the app's types entry, `.eco/types.d.ts`. See [`ecopages types`](/docs/reference/cli-reference#types).
 
 | Import path | Types for |
 | --- | --- |
 | `@ecopages/core` | Pages, components, request context, route handlers, schemas, caching, and WebSockets |
 | `@ecopages/core/config` | User configuration and config-loading options |
-| `@ecopages/core/integration` | Integration hooks, renderers, and build plugins |
-| `@ecopages/core/processor` | Processor lifecycle, capabilities, and watch callbacks |
+| `@ecopages/core/integration` | Integration hooks, renderers, and streaming (`RenderDelivery`, `StreamedRender`, `LateFrame`, `ComposedPage`) |
+| `@ecopages/core/processor` | Processor lifecycle, capabilities, watch callbacks, and app types (`AppTypes`, `AppTypesContext`) |
 | `@ecopages/file-system` | File operations and filesystem watcher handles |
 
 The root `@ecopages/core` entry point exports the main app contracts. This table groups the most-used types by purpose; use your editor's package declarations for the full signatures.
@@ -22,7 +24,7 @@ The root `@ecopages/core` entry point exports the main app contracts. This table
 | --- | --- |
 | Components | `EcoComponent`, `EcoComponentConfig`, `EcoComponentDependencies`, `EcoPageComponent`, `EcoPageFile`, `EcoPageLayouts`, `EcoPageLayoutSpec`, `EcoPageLayoutEntrySpec`, `EcoPageLayoutEntry`, `LayoutPropsContext`, `LayoutRequestContext`, `LayoutBuildContext`, `EcoHtmlComponent`, `EcoLayoutComponent`, `ComponentOptions`, `HtmlOptions`, `LayoutOptions` |
 | Pages and data | `PageOptions`, `PageOptionsBase`, `PageProps`, `PagePropsFor`, `GetPaths`, `GetProps`, `GetRequestProps`, `GetMetadata`, `GetPageDependencies`, `PageDependenciesInput`, `PageDependenciesResult`, `PagePath`, `PageParams`, `PageQuery`, `CacheStrategy` |
-| Request and routes | `createMiddleware`, `composeMiddleware`, `PageRequestContext`, `PageBuildContext`, `StaticPageContext`, `ApiHandler`, `ApiHandlerContext`, `ApiMiddlewareContext`, `EcoMiddleware`, `Middleware`, `FileRouteMiddleware`, `FileRouteMiddlewareContext`, `RouteOptions`, `RouteSchema`, `RouteHandlerContext`, `RouteMethod`, `ErrorHandler` |
+| Request and routes | `createMiddleware`, `composeMiddleware`, `PageRequestContext`, `PageBuildContext`, `StaticPageContext`, `ApiHandler`, `ApiHandlerContext`, `ApiMiddlewareContext`, `EcoMiddleware`, `Middleware`, `FileRouteMiddleware`, `FileRouteMiddlewareContext`, `RouteOptions`, `RouteSchema`, `RouteHandlerContext`, `RouteMethod`, `RenderOptions`, `ResponseOptions`, `ErrorHandler` |
 | Metadata, validation, and sockets | `PageMetadataProps`, `PageHeadProps`, `PageRobotsMetadata`, `SitemapConfig`, `StandardSchema`, `StandardSchemaV1`, `StandardSchemaResult`, `EcopagesSocket`, `EcopagesRouteInfo`, `IncomingWebSocketMessage`, `OutgoingWebSocketMessage`, `WebSocketCloseInfo` |
 
 ## Pages and data

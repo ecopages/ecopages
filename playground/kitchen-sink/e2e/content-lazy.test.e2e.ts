@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from 'playwright-core';
 import { kitchenSinkShellTestId } from '../src/data/primary-links';
 import { gotoPath, requestGetAndWait, trackRuntimeErrors } from './helpers';
-import { watchUncaughtPageErrors } from '../../../e2e/utils/react-hydration';
+import { waitForReactHydration, watchUncaughtPageErrors } from '../../../e2e/utils/react-hydration';
 
 type PostTimeline = {
 	fallbackShown: boolean;
@@ -35,16 +35,6 @@ async function recordPostTimeline(page: Page) {
 
 function readTimeline(page: Page): Promise<PostTimeline> {
 	return page.evaluate(() => (window as TimelineWindow).__postTimeline!);
-}
-
-async function waitForHydratedPost(page: Page, testId: string) {
-	await expect
-		.poll(() =>
-			page
-				.getByTestId(testId)
-				.evaluate((element) => Object.keys(element).some((key) => key.startsWith('__reactFiber'))),
-		)
-		.toBe(true);
 }
 
 /**
@@ -114,7 +104,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 
 		await gotoPath(page, '/posts/first-post/');
 		await expect(page.getByTestId(firstPost)).toBeVisible();
-		await waitForHydratedPost(page, firstPost);
+		await waitForReactHydration(page.getByTestId(firstPost));
 
 		const timeline = await readTimeline(page);
 		expect(timeline.fallbackShown).toBe(false);
@@ -142,7 +132,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		await recordPostTimeline(page);
 
 		await gotoPath(page, '/posts/first-post/');
-		await waitForHydratedPost(page, firstPost);
+		await waitForReactHydration(page.getByTestId(firstPost));
 		await page.getByTestId('next-post-link').click();
 		await secondPostRequest;
 
@@ -179,13 +169,13 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		});
 
 		await gotoPath(page, '/posts/first-post/');
-		await waitForHydratedPost(page, firstPost);
+		await waitForReactHydration(page.getByTestId(firstPost));
 		await page.getByTestId('next-post-link').click();
 
 		await expect(page).toHaveURL(/\/posts\/second-post\/?$/);
 		await expect(page.getByTestId(secondPost)).toBeVisible();
 		await expect(page.getByTestId('post-title')).toHaveText('Second Post');
-		await waitForHydratedPost(page, secondPost);
+		await waitForReactHydration(page.getByTestId(secondPost));
 		expect(chunkRequests).toBe(2);
 		expect(documentRequests).toBe(1);
 	});
@@ -204,7 +194,7 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		});
 
 		await gotoPath(page, '/posts/first-post/');
-		await waitForHydratedPost(page, firstPost);
+		await waitForReactHydration(page.getByTestId(firstPost));
 		await page.getByTestId('next-post-link').click();
 
 		await expect.poll(() => chunkRequests).toBeGreaterThanOrEqual(2);

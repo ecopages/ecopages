@@ -8,7 +8,7 @@
 		"build": "ecopages build",
 		"preview": "ecopages preview",
 		"dev:watch": "ecopages dev:watch",
-		"typecheck": "ecopages types && tsc --noEmit"
+		"typecheck": "ecopages types && tsc --noEmit --runExternalCode"
 	},
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",
@@ -19,6 +19,8 @@
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.16.0",
-		"ecopages": "workspace:*"
+		"@types/node": "^24.12.4",
+		"ecopages": "workspace:*",
+		"typescript": "^7.1.2"
 	}
 }

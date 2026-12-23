@@ -1,0 +1,104 @@
+---
+title: "Streaming"
+description: "Send a Dynamic Page's layout and fallbacks first, and its slow content as it becomes ready."
+order: 16
+---
+
+# Streaming
+
+A streamed Page sends its head, layout and fallbacks at once, then each slow part as it becomes ready. The visitor does not wait for the slowest part to see the page.
+
+Use it when one part of a page is slow, such as a list from another service, and the rest is useful without it. If the whole page needs the slow data, load it in [`props`](/docs/core/data-fetching) instead: nothing can be shown earlier. If the data can be shared between visitors, [caching](/docs/server/caching) the page is faster than streaming it.
+
+## Stream a page
+
+1. Set `cache: 'dynamic'` and `stream: true` on the page.
+2. Load the slow data in a component, not in `props`, which delays the whole page.
+3. Put your Integration's boundary around that component, with a fallback.
+
+With Ecopages JSX, the boundary is `<Loading>`:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { Loading } from '@ecopages/jsx';
+
+const Reviews = async () => {
+	const response = await fetch('https://api.example.com/reviews');
+	const reviews = (await response.json()) as { text: string }[];
+	return (
+		<ul>
+			{reviews.map((review) => (
+				<li>{review.text}</li>
+			))}
+		</ul>
+	);
+};
+
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<main>
+			<h1>Lantern</h1>
+			<Loading fallback={<p>Loading reviews</p>} error={<p>Reviews are unavailable</p>}>
+				<Reviews />
+			</Loading>
+		</main>
+	),
+});
+```
+
+The page options are the same in every Integration. The boundary differs:
+
+| Integration | Boundary | Error view |
+| --- | --- | --- |
+| [Ecopages JSX](/docs/integrations/ecopages-jsx#async-components-and-streaming) | `<Loading fallback>` from `@ecopages/jsx` | `error` |
+| [Kita](/docs/integrations/kitajs#suspense) | `<AutoSuspense fallback>` from `@kitajs/html/suspense` | `catch` |
+| [React](/docs/integrations/react#streaming) | `<Suspense fallback>` from `react` | None: the browser retries a page that hydrates |
+
+With any other Integration, `stream: true` changes nothing and the page is sent as one finished document. To add streaming to your own, see [Stream late content](/docs/plugins/custom-integration#stream-late-content).
+
+`stream: true` on a page that is not `cache: 'dynamic'` is an error that names the file. A view passed to `ctx.render()` can stream too. `ctx.renderPartial()` always sends finished HTML.
+
+## Where it streams
+
+| Request | Response |
+| --- | --- |
+| `ecopages start` | Streamed |
+| `ecopages dev` | One finished document |
+| A link followed with `browser-router` or `react-router` | One finished document |
+| `HEAD` | No body |
+
+A finished document has the content in place and no fallbacks, and is sent when all of it is ready.
+
+To see a page stream, run `ecopages build`, then `ecopages start`, and load the page by its URL. `ecopages build` does not render Dynamic Pages, and `ecopages preview` does not serve them.
+
+## Content Security Policy
+
+A script reveals each part, so under `script-src 'self'` the browser blocks it and the fallbacks stay. Allow it with a new nonce per request, set where you write the header:
+
+```ts
+import { randomBytes } from 'node:crypto';
+import { createMiddleware } from '@ecopages/core';
+
+export const contentSecurityPolicy = createMiddleware(async (context, next) => {
+	const nonce = randomBytes(16).toString('base64');
+	context.nonce = nonce;
+	const response = await next();
+	const headers = new Headers(response.headers);
+	headers.set('Content-Security-Policy', `script-src 'self' 'nonce-${nonce}'`);
+	return new Response(response.body, { status: response.status, headers });
+});
+```
+
+List it in the `middleware` of the Page, or of a route handler that calls `ctx.render()` or `ctx.renderPartial()`. A handler can also pass `nonce` in their options. A view rendered with a nonce is sent with `Cache-Control: no-store` unless you set that header.
+
+Core adds the nonce to its own inline scripts and to those you declare in `dependencies.scripts` with `content`, not to those you write in a template. Only HTML made per request can take one, so a nonce on a static or revalidating Page is an error. A link followed with `browser-router` or `react-router` keeps the first document's policy: a Page with a policy opens without it, and one policy blocks the next page's inline scripts. Put `data-eco-reload` on each link into and out of a Page with a policy, so the browser loads a whole document with its own.
+
+## What to plan for
+
+- **JavaScript.** A script in the response replaces each fallback. Without JavaScript, the fallbacks stay.
+- **Status and headers.** They are sent with the first bytes. A part that fails later cannot change the status, set a header or redirect. Check what decides these, such as a missing record, in `props` or before the late content.
+- **Failures.** A part that fails shows its error view, or keeps its fallback when it has none. The other parts still arrive, and the server logs the page and the error. `ecopages build` does not find a broken part, since it does not render the page.
+- **Time limit.** A render has 10 seconds. After that, an unfinished part keeps its fallback, or shows its `error` view with `<Loading>`. The document closes and the server logs one warning. If content outside every boundary is still not ready, nothing has been sent yet, and the visitor gets an error response.
+- **Scripts.** Module and deferred scripts run after the whole response has arrived, so islands and hydrated pages become interactive only then. Keep scripts that define Radiant elements deferred: an element defined earlier can upgrade before its content arrives.

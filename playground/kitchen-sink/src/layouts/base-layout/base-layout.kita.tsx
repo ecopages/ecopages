@@ -2,54 +2,86 @@ import { eco } from '@ecopages/core';
 import type { LayoutProps } from '@ecopages/core';
 import { ThemeToggle } from '../../components/theme-toggle.kita';
 import { requestLayoutProps, type RequestLayoutProps } from '../request-layout-props';
-import { getPrimaryLinkTestId, kitchenSinkShell, kitchenSinkShellTestId, primaryLinks } from '@/data/primary-links';
+import {
+	getPrimaryGroupId,
+	getPrimaryLinkTestId,
+	kitchenSinkShell,
+	kitchenSinkShellTestId,
+	mainContentId,
+	primaryLinkGroups,
+} from '@/data/primary-links';
 
-export const BaseLayout = eco.layout({
+/**
+ * @remarks
+ * `any` because Pages of several Integrations use this Layout, each with its own element type, and `eco.layout()`
+ * accepts only `children` of the type the Layout renders. Core turns them into HTML before Kita renders them.
+ */
+type BaseLayoutProps = LayoutProps<any> & RequestLayoutProps;
+
+export const BaseLayout = eco.layout<string, BaseLayoutProps>({
 	dependencies: {
 		scripts: ['./base-layout.script.ts'],
 	},
-	render: ({ children, requestInfo, viewerRole }: LayoutProps & RequestLayoutProps) => {
+	render: ({ children, requestInfo, viewerRole }: BaseLayoutProps) => {
 		return (
-			<div class="min-h-dvh flex flex-col bg-background text-on-background" data-testid={kitchenSinkShellTestId}>
-				<header class="border-b border-border bg-background/80 backdrop-blur-md sticky top-0 z-50">
-					<div class="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
-						<div class="space-y-1">
-							<p class="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">
-								{kitchenSinkShell.eyebrow}
-							</p>
-							<h1 class="font-display text-2xl font-semibold tracking-tight">{kitchenSinkShell.title}</h1>
-						</div>
-						<div class="flex flex-wrap items-center gap-2 text-sm text-muted">
-							{requestInfo ? (
-								<span class="badge badge--mono">
-									{requestInfo.requestId} {requestInfo.method} {requestInfo.pathname}
-								</span>
-							) : (
-								<span class="badge">Static request context</span>
-							)}
-							<span class="badge">role: {viewerRole ?? 'viewer'}</span>
-							<ThemeToggle />
-						</div>
+			<div class="shell" data-testid={kitchenSinkShellTestId}>
+				<a href={`#${mainContentId}`} class="shell-skip">
+					Skip to content
+				</a>
+				<header class="shell-header">
+					<p class="shell-name">{kitchenSinkShell.name}</p>
+					<div class="shell-meta">
+						{requestInfo ? (
+							<span class="badge badge--mono shell-request">
+								{requestInfo.requestId} {requestInfo.method} {requestInfo.pathname}
+							</span>
+						) : (
+							<span class="badge">Static request context</span>
+						)}
+						<span class="badge">role: {viewerRole ?? 'viewer'}</span>
+						<ThemeToggle />
 					</div>
-					<nav
-						data-eco-persist="primary-nav"
-						class="mx-auto flex max-w-6xl flex-wrap gap-2 px-6 pb-5 text-sm"
-					>
-						{primaryLinks.map((link) => (
-							<a
-								href={link.href}
-								data-testid={getPrimaryLinkTestId(link.href)}
-								class="button text-on-background"
-							>
-								{link.label}
-							</a>
-						))}
-					</nav>
 				</header>
-				<main class="mx-auto w-full max-w-6xl px-6 py-10">{children}</main>
-				<footer class="mx-auto flex max-w-6xl flex-col gap-2 px-6 pb-10 text-sm text-muted lg:items-center lg:justify-between">
-					<p>{kitchenSinkShell.footerLead}</p>
-					<p>{kitchenSinkShell.footerTrail}</p>
+				<div class="shell-body">
+					<nav aria-label="Primary" class="shell-nav">
+						<details class="shell-menu">
+							<summary>Menu</summary>
+							<div class="shell-groups">
+								{primaryLinkGroups.map((group) => {
+									const labelId = group.label && getPrimaryGroupId(group.label);
+
+									return (
+										<div>
+											{group.label && (
+												<p id={labelId} class="shell-label">
+													{group.label}
+												</p>
+											)}
+											<ul aria-labelledby={labelId}>
+												{group.links.map((link) => (
+													<li>
+														<a
+															href={link.href}
+															data-testid={getPrimaryLinkTestId(link.href)}
+															class="shell-link"
+														>
+															{link.label}
+														</a>
+													</li>
+												))}
+											</ul>
+										</div>
+									);
+								})}
+							</div>
+						</details>
+					</nav>
+					<main id={mainContentId} tabindex="-1" class="shell-main">
+						{children}
+					</main>
+				</div>
+				<footer class="shell-footer">
+					<p>{kitchenSinkShell.footer}</p>
 				</footer>
 			</div>
 		);

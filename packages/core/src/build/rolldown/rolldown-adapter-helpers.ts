@@ -41,7 +41,6 @@ import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
 import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
-import { appLogger } from '../../global/app-logger.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
 import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';

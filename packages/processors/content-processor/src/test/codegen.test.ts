@@ -9,6 +9,8 @@ import {
 	renderVirtualModuleTypes,
 } from '../codegen.ts';
 
+const appTypesContext = { specifierOf: (file: string) => `entry-relative:${file}` };
+
 describe('codegen', () => {
 	test('renderCollectionEntriesModule emits metadata accessors without MDX imports', () => {
 		const output = renderCollectionEntriesModule('docs', [
@@ -82,42 +84,34 @@ describe('codegen', () => {
 		expect(output).not.toContain('bindComponentIdentity');
 		expect(output).not.toContain('getEntryDependencies');
 		expect(output).not.toContain('getComponentRenderContext');
-		expect(output).not.toContain('assertContentEntryOwnerLane');
 		expect(output).not.toContain('$$typeof');
 	});
 
-	test('renderVirtualModuleTypes resolves src entry types through the app alias', () => {
+	test('renderVirtualModuleTypes names an app entry type by the specifier core gives for its file', () => {
 		const output = renderVirtualModuleTypes(
-			{
-				docs: { entryType: './src/content/docs-schema#DocsFrontmatter' },
-			},
-			{
-				rootDir: '/app',
-				typesOutputFile: '/app/node_modules/@types/ecopages-content-processor/virtual-module.d.ts',
-			},
+			{ docs: { entryType: './src/content/docs-schema#DocsFrontmatter' } },
+			appTypesContext,
 		);
 
-		expect(output).toContain("import type { DocsFrontmatter } from '@/content/docs-schema'");
-		expect(output).toContain('export type Entry = ContentEntry<DocsFrontmatter>');
+		expect(output).toContain(
+			'export type Entry = ContentEntry<import("entry-relative:./src/content/docs-schema").DocsFrontmatter>;',
+		);
 	});
 
 	test('renderVirtualModuleTypes keeps a package entry type as written', () => {
 		const output = renderVirtualModuleTypes(
 			{ docs: { entryType: '@ecopages/docs-kit/config#DocsFrontmatter' } },
-			{
-				rootDir: '/app',
-				typesOutputFile: '/app/node_modules/@types/ecopages-content-processor/virtual-module.d.ts',
-			},
+			appTypesContext,
 		);
 
-		expect(output).toContain("import type { DocsFrontmatter } from '@ecopages/docs-kit/config'");
+		expect(output).toContain('ContentEntry<import("@ecopages/docs-kit/config").DocsFrontmatter>');
 	});
 
 	test('renderVirtualModuleTypes declares entries and server modules per collection', () => {
-		const output = renderVirtualModuleTypes({
-			docs: {},
-			blog: { entryType: './src/content/blog-schema#BlogFrontmatter' },
-		});
+		const output = renderVirtualModuleTypes(
+			{ docs: {}, blog: { entryType: './src/content/blog-schema#BlogFrontmatter' } },
+			appTypesContext,
+		);
 		expect(output).toContain('declare module "ecopages:content/docs"');
 		expect(output).toContain('declare module "ecopages:content/docs/server"');
 		expect(output).toContain('declare module "ecopages:content/docs/component"');
@@ -128,8 +122,8 @@ describe('codegen', () => {
 		expect(output).toContain('declare module "ecopages:content/blog"');
 		expect(output).toContain('declare module "ecopages:content/blog/server"');
 		expect(output).toContain("import type { ContentEntry } from '@ecopages/content-processor/types'");
-		expect(output).toContain("import type { BlogFrontmatter } from './src/content/blog-schema'");
-		expect(output).toContain('export type Entry = ContentEntry<BlogFrontmatter>');
+		expect(output).toContain('export type Entry = ContentEntry<Record<string, unknown>>;');
+		expect(output).toContain('ContentEntry<import("entry-relative:./src/content/blog-schema").BlogFrontmatter>');
 	});
 
 	test('fallback content-virtual-modules.d.ts separates server and component wildcards and omits them from catch-all', async () => {

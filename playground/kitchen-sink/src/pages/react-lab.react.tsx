@@ -17,7 +17,7 @@ export default eco.page<{}, ReactNode>({
 		description: 'React page route inside the kitchen sink using a React-owned layout.',
 	}),
 	render: () => (
-		<div className="space-y-8" data-testid="page-react-lab">
+		<div className="page" data-testid="page-react-lab">
 			<section className="docs-page__prose">
 				<h1>React Page Route</h1>
 				<p>
@@ -33,7 +33,7 @@ export default eco.page<{}, ReactNode>({
 			<div className="not-prose grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
 				<ReactShell id="react-lab-counter">
 					<div className="space-y-4">
-						<p className="text-sm leading-7 text-muted">
+						<p className="text-sm leading-6 text-muted">
 							This counter stays inside the React render lane and lets you verify hydration after
 							navigating in from another React page.
 						</p>
@@ -41,9 +41,9 @@ export default eco.page<{}, ReactNode>({
 					</div>
 				</ReactShell>
 
-				<section className="card space-y-4">
-					<p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">Route checks</p>
-					<ul className="space-y-3 text-sm leading-7 text-muted">
+				<section className="space-y-3">
+					<h2 className="section-title">Route checks</h2>
+					<ul className="space-y-1 text-sm leading-6 text-muted [&_a]:underline [&_a]:underline-offset-2">
 						<li>
 							<a href="/react-content/" data-testid={getRouteLinkTestId('/react-content')}>
 								Open the React MDX companion route

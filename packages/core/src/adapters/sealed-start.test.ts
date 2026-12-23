@@ -181,9 +181,10 @@ const installedModules = path.join(repoRoot, 'node_modules/.pnpm/node_modules');
 /**
  * Where the fixture puts its source folder (`srcDir`) and its config file, relative to the root. A config outside the
  * root's top folder is built with `--config` and named by the entry's `createApp({ configFile })`. A source folder
- * beside the root is a named package the root does not install, referenced by path.
+ * beside the root is a named package the root does not install, referenced by path. `runtime` runs the build, Node by
+ * default.
  */
-type Layout = { srcDir: string; configFile: string; standalone?: boolean };
+type Layout = { srcDir: string; configFile: string; standalone?: boolean; runtime?: 'node' | 'bun' };
 
 /**
  * The fixture's config, with `srcDir` set when the source folder is not the default `src`, and opting out of the
@@ -232,7 +233,7 @@ function inSourceFolder(file: string, srcDir: string): string {
 
 /** Writes the fixture in `layout`, builds it, and returns its root. */
 function buildFixture(layout: Layout): string {
-	const { srcDir, configFile } = layout;
+	const { srcDir, configFile, runtime = 'node' } = layout;
 	if (!fileSystem.exists(installedModules)) {
 		throw new Error(`The sealed-start fixture links ${installedModules}, which is missing. Run \`pnpm install\`.`);
 	}
@@ -263,7 +264,7 @@ function buildFixture(layout: Layout): string {
 		symlinkSync(target, linkPath);
 	}
 	const configArgs = configFile === 'eco.config.ts' ? [] : ['--config', configFile];
-	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node', ...configArgs], {
+	const built = spawnSync(process.execPath, [cliPath, 'build', '--runtime', runtime, ...configArgs], {
 		cwd: appDir,
 		env: { ...process.env, VITEST: '', NODE_ENV: 'production' },
 		encoding: 'utf8',
@@ -635,9 +636,10 @@ function deployEnv(extra: Record<string, string> = {}): Record<string, string> {
 }
 
 describe.each<Layout>([
-	{ srcDir: 'src', configFile: 'eco.config.ts', standalone: true },
-	{ srcDir: 'src', configFile: 'src/eco.config.ts', standalone: true },
-])('a standalone build with config $configFile', (layout) => {
+	{ srcDir: 'src', configFile: 'eco.config.ts', standalone: true, runtime: 'node' },
+	{ srcDir: 'src', configFile: 'src/eco.config.ts', standalone: true, runtime: 'node' },
+	{ srcDir: 'src', configFile: 'eco.config.ts', standalone: true, runtime: 'bun' },
+])('a standalone build with config $configFile on $runtime', (layout) => {
 	let appDir: string;
 	const requests = [...Object.keys(pages), ...dynamicPages];
 

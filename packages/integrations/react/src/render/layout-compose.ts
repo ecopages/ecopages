@@ -178,10 +178,3 @@ export function composeLayoutPageTreeFromShell<P extends Record<string, unknown>
 		return createElement(toTrackedReactComponent(entry.component, index, tracker), entry.props ?? {}, children);
 	}, pageElement);
 }
-
-/**
- * Normalizes page config layout metadata to an outer→inner component list.
- */
-export function normalizePageLayoutComponents(layouts?: EcoComponent[]): EcoComponent[] {
-	return layouts && layouts.length > 0 ? layouts : [];
-}

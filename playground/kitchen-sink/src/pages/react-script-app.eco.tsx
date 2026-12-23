@@ -11,12 +11,16 @@ export default eco.page<{}, JsxRenderable>({
 		description: 'A React counter that a client script mounts with createRoot on an Ecopages JSX Page.',
 	}),
 	render: () => (
-		<section class="card space-y-4" data-testid="page-react-script-app">
-			<h1 class="font-display text-3xl font-semibold tracking-tight">React app from a script</h1>
-			<p class="text-muted">
-				No React Page or island: a <code>.script.tsx</code> file mounts the React counter in the browser.
-			</p>
-			<ReactScriptApp />
-		</section>
+		<div class="page" data-testid="page-react-script-app">
+			<header class="page-header">
+				<h1 class="page-title">React script</h1>
+				<p class="page-lead">
+					No React Page or island: a <code>.script.tsx</code> file mounts the React counter in the browser.
+				</p>
+			</header>
+			<section class="card max-w-md">
+				<ReactScriptApp />
+			</section>
+		</div>
 	),
 });

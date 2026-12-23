@@ -13,7 +13,47 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    fast:
+    static:
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Checkout Repo
+              uses: actions/checkout@v6
+
+            - name: Setup pnpm
+              uses: pnpm/action-setup@v6
+
+            - name: Setup Bun
+              uses: oven-sh/setup-bun@v2
+
+            - name: Setup Node
+              uses: actions/setup-node@v6
+              with:
+                  node-version: '24.22'
+                  cache: pnpm
+
+            - name: Get pnpm store directory
+              id: pnpm-cache
+              shell: bash
+              run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+            - name: Setup pnpm cache
+              uses: actions/cache@v6
+              with:
+                  path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+                  key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+                  restore-keys: |
+                      ${{ runner.os }}-pnpm-store-
+
+            - name: Install Dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Static checks
+              run: pnpm run test:ci:static
+
+    unit:
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest
         permissions:
@@ -69,8 +109,8 @@ jobs:
               if: steps.playwright-cache.outputs.cache-hit == 'true'
               run: pnpm exec playwright install-deps chromium
 
-            - name: Fast gate
-              run: pnpm run test:ci:fast
+            - name: Vitest projects
+              run: pnpm run test:vitest
 
             - name: Build every template
               run: pnpm run smoke:templates
@@ -80,6 +120,17 @@ jobs:
 
             - name: Run dist/ alone with Node and Bun
               run: pnpm run smoke:standalone
+
+    fast:
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+        needs: [static, unit]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - name: Fail if the static checks or the unit job failed
+              if: needs.static.result != 'success' || needs.unit.result != 'success'
+              run: exit 1
 
     node-26:
         if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
@@ -154,7 +205,7 @@ jobs:
               run: node --experimental-strip-types scripts/test-vitest-windows.ts
 
     standalone-macos:
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main')
         runs-on: macos-latest
         permissions:
             contents: read

@@ -11,37 +11,33 @@ export default eco.page({
 		description: 'Responsive image variants, layout modes, and view transitions in the kitchen sink.',
 	}),
 	render: () => (
-		<div class="space-y-8" data-testid={getPageTestId('/images')}>
-			<section class="card space-y-4">
-				<p class="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">Image processor</p>
-				<h1 class="font-display text-4xl font-semibold tracking-tight">
-					One local asset, multiple delivery modes.
-				</h1>
-				<p class="max-w-3xl text-base leading-8 text-muted">
-					This route exercises the image processor inside the kitchen sink with static variants, constrained
-					sizing, full-width layouts, and styling overrides against the local{' '}
-					<span class="font-mono">kita-kamakura.png</span> source file.
+		<div class="page" data-testid={getPageTestId('/images')}>
+			<header class="page-header">
+				<h1 class="page-title">Images</h1>
+				<p class="page-lead">
+					The image processor renders one source file, <span class="font-mono">kita-kamakura.png</span>, as
+					static variants and as constrained and full-width layouts.
 				</p>
-			</section>
+			</header>
 
 			<section class="grid gap-6 lg:grid-cols-3">
 				<div class="card space-y-3">
-					<p class="text-xs uppercase tracking-[0.24em] text-muted">Static variant sm</p>
+					<p class="label">Static variant sm</p>
 					<EcoImage {...kitaKamakuraPng} alt="Kita Kamakura small variant" staticVariant="sm" />
 				</div>
 				<div class="card space-y-3">
-					<p class="text-xs uppercase tracking-[0.24em] text-muted">Static variant md</p>
+					<p class="label">Static variant md</p>
 					<EcoImage {...kitaKamakuraPng} alt="Kita Kamakura medium variant" staticVariant="md" />
 				</div>
 				<div class="card space-y-3">
-					<p class="text-xs uppercase tracking-[0.24em] text-muted">Static variant lg</p>
+					<p class="label">Static variant lg</p>
 					<EcoImage {...kitaKamakuraPng} alt="Kita Kamakura large variant" staticVariant="lg" />
 				</div>
 			</section>
 
 			<section class="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
 				<div class="card space-y-3">
-					<p class="text-xs uppercase tracking-[0.24em] text-muted">Constrained layout</p>
+					<p class="label">Constrained layout</p>
 					<EcoImage
 						{...kitaKamakuraPng}
 						alt="Kita Kamakura constrained"
@@ -51,7 +47,7 @@ export default eco.page({
 					/>
 				</div>
 				<div class="card space-y-3">
-					<p class="text-xs uppercase tracking-[0.24em] text-muted">Full-width layout</p>
+					<p class="label">Full-width layout</p>
 					<EcoImage
 						{...kitaKamakuraPng}
 						alt="Kita Kamakura full width"
@@ -59,16 +55,16 @@ export default eco.page({
 						height={420}
 						data-view-transition="kitchen-sink-kamakura"
 					/>
-					<p class="text-sm leading-7 text-muted">
+					<p class="page-lead">
 						This image carries a stable <span class="font-mono">data-view-transition</span> key so the
 						browser router can animate it between routes when another page reuses the same asset.
 					</p>
 				</div>
 			</section>
 
-			<section class="card card--accent space-y-4">
-				<p class="text-xs uppercase tracking-[0.24em] text-muted">Render notes</p>
-				<ul class="space-y-3 text-sm leading-7 text-on-background-accent">
+			<section class="page-section">
+				<h2 class="section-title">Render notes</h2>
+				<ul class="max-w-2xl space-y-2 text-sm leading-6 text-muted">
 					<li>
 						Imports from <span class="font-mono">ecopages:images</span> resolve in each module that imports
 						them.
@@ -79,17 +75,10 @@ export default eco.page({
 					</li>
 					<li>
 						Open the{' '}
-						<a class="underline underline-offset-2 text-sky-600" href="/transitions/">
+						<a class="text-link" href="/transitions/">
 							transition lab
 						</a>{' '}
 						to see this image animate between a compact card and a wide hero layout.
-					</li>
-					<li>
-						Open{' '}
-						<a class="underline underline-offset-2 text-sky-600" href="/integration-matrix/react-entry/">
-							the React entry
-						</a>{' '}
-						to see the same asset handled through the React integration.
 					</li>
 				</ul>
 			</section>

@@ -2,6 +2,7 @@ import { createApp } from '@ecopages/core/create-app';
 import { HttpError } from '@ecopages/core/errors';
 import * as api from './src/handlers/api';
 import { adminGroup } from './src/handlers/admin';
+import * as streaming from './src/handlers/streaming';
 import { releaseNotes } from './src/data/demo-data';
 import { chatRoomWebsocket } from './src/handlers/ws-chat-room';
 import ExplicitTeamView from './src/views/explicit-team-view.kita.tsx';
@@ -51,11 +52,14 @@ app.get('/explicit/team', async (ctx) => {
 	.add(api.ping)
 	.add(api.echo)
 	.add(api.catalog)
+	.add(api.search)
+	.add(streaming.release)
+	.add(streaming.gate)
 	.group(adminGroup);
 
 app.onError((error, ctx) => {
 	if (error instanceof HttpError) {
-		return ctx.json(error.toJSON(), { status: error.status });
+		return ctx.json(error.toJSON(), { status: error.status, headers: { 'x-error-handler': 'app.onError' } });
 	}
 
 	console.error('Unexpected error:', error);

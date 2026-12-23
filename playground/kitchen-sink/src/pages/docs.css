@@ -1,5 +1,5 @@
 .docs-page__prose {
-	@apply leading-relaxed text-zinc-900 dark:text-zinc-100 max-w-none;
+	@apply leading-6 text-on-background max-w-none;
 
 	h1,
 	h2,
@@ -8,19 +8,19 @@
 	}
 
 	h1 {
-		@apply text-3xl;
+		@apply text-2xl leading-8;
 	}
 
 	h2 {
-		@apply text-2xl;
+		@apply mt-6 text-base;
 	}
 
 	h3 {
-		@apply text-xl text-zinc-500 dark:text-zinc-400;
+		@apply text-sm text-muted;
 	}
 
 	p {
-		@apply text-sm my-4;
+		@apply text-sm my-3 max-w-2xl;
 	}
 
 	a {

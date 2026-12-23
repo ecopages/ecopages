@@ -8,7 +8,7 @@ import {
 	type BundleProfile,
 	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
-import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
@@ -21,7 +21,7 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
 import { BundleService } from '../bundling/bundle.ts';
-import { appendMdxExtensions, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
+import { appendMdxExtensions, mdxFileTypes, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
@@ -33,6 +33,12 @@ const appLogger = new Logger('[ReactPlugin]');
  * The name of the React plugin
  */
 export const PLUGIN_NAME = REACT_PLUGIN_NAME;
+
+/** What an MDX file compiled for React exports: the body of its `declare module`. */
+const REACT_MDX_FILE_TYPE = `import type { ComponentType } from 'react';
+
+const MDXComponent: ComponentType<Record<string, unknown>>;
+export default MDXComponent;`;
 
 const resolveReactMdxCompilerOptions = (mdxOptions: ReactMdxOptions): CompileOptions =>
 	resolveMdxCompilerOptions(mdxOptions, { jsxImportSource: 'react' });
@@ -98,6 +104,7 @@ const resolveReactPluginOptions = (
 export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	private readonly routerAdapter: ReactRouterAdapter | undefined;
 	private readonly mdxCompilerOptions: CompileOptions | undefined;
+	private readonly mdxExtensions: string[];
 	private readonly getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	private readonly hmrPageMetadataCache: HmrPageMetadataCache;
 	private bundleService?: BundleService;
@@ -115,6 +122,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		this.routerAdapter = serve.router;
 		this.hmrPageMetadataCache = hmrPageMetadataCache;
 		this.mdxCompilerOptions = mdxCompilerOptions;
+		this.mdxExtensions = serve.mdxExtensions ?? ['.mdx'];
 		this.getMdxLoaderPlugin = mdxCompilerOptions
 			? () => {
 					if (!this.appConfig?.rootDir) {
@@ -159,6 +167,11 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
 		});
 		return this.bundleService.createProfilePlugins(profile);
+	}
+
+	/** Types the imports of MDX files as React components when MDX is enabled. */
+	override appTypes(): AppTypes {
+		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions, REACT_MDX_FILE_TYPE) } : {};
 	}
 
 	/**

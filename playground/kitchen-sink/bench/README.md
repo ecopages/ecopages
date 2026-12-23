@@ -10,7 +10,7 @@ fixture. All benches read from the real `src/` tree and use
 | Layer                                    | Kitchen-sink?    | Notes                                                                                                      |
 | ---------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
 | **Sources**                              | Yes              | `playground/kitchen-sink/src/**` — all pages, layouts, handlers                                            |
-| **Config**                               | Yes              | `createKitchenSinkConfig()` — Kita, React, Lit, Ecopages-JSX, MDX, image processor, PostCSS/Tailwind       |
+| **Config**                               | Yes              | `createKitchenSinkConfig()` — Kita, React, Lit, Ecopages-JSX, MDX, image processor, Lightning CSS/Tailwind |
 | **Server entry**                         | Yes              | Real `app.ts` (API routes, WebSocket handler, explicit views)                                              |
 | **E2E build (`buildStatic`, `SSG.run`)** | Yes              | Full route tree — all static pages, Lit fetch server, image pipeline                                       |
 | **Micro segments**                       | Sample pages     | Per-operation timing on one page per integration (not the full tree)                                       |
@@ -311,7 +311,6 @@ bench/
 - `lib/kitchen-sink-fixture.ts` — builds the kitchen-sink `EcoPagesAppConfig`
   the same way `createApp()` finalizes `eco.config.ts`.
 - `lib/static-build-fixture.ts` — bootstrap for static-build benches.
-- `lib/bench-env.ts` — temporary env overrides for graph on/off scenarios.
 - `lib/startup-bench-process.mjs` — spawns, waits for and stops the dev child of the startup benchmark. A child that dies of a signal counts as exited, so stopping it never waits for the timeout.
 - `scripts/consolidate-baseline.ts` — reads `mitata-bench.json`, writes `bench-baseline.json`.
 - `scripts/compare-baseline.ts` — diffs `mitata-bench.json` against `bench-baseline.json`.

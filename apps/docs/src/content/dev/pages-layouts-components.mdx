@@ -96,7 +96,7 @@ flowchart TD
   M --> M2["Browser bundle"]
   M --> M3["Dev transform server"]
   A --> P["File stylesheet processor: scoped CSS as a Page Dependency"]
-  A --> T["Declaration in @types/ecopages-css-modules"]
+  A --> T["Content mapper: types in tsc and the editor"]
   P --> R{"Production browser build: a planned Page delivers it? Otherwise: some declaration reached it?"}
   R -- "yes" --> OK["CSS delivered with the Page"]
   R -- "no" --> U["Production build fails, dev warns once"]
@@ -172,4 +172,4 @@ Three limits come from TypeScript, not from the typing:
 
 Layouts persist by reference. A Layout module has one URL in the browser, so every Page that imports it gets the same function. With react-router's `persistLayouts` (on by default), a layout tier stays mounted while consecutive Pages pass the same function, and React keeps its state; with it off, each Page's tree is keyed so its layouts remount.
 
-A Layout must render its `children`. The type cannot prove it, since a function with fewer parameters is still assignable, so sequential layout composition passes a marker in `children` and reports a `LayoutChildrenNotRenderedError` when the marker is missing from the output. A static build throws it, so `ecopages build` fails. A development request logs a warning and returns the HTML. A production request returns it silently, because a layout may render a sign-in gate instead of the page on purpose.
+A Layout must render its `children`. The type cannot prove it, since a function with fewer parameters is still assignable, so sequential layout composition passes a marker in `children` and reports a `LayoutChildrenNotRenderedError` when the marker is missing from the output. A static build throws it, so `ecopages build` fails. A development request logs a warning and returns the HTML. A production request returns it silently, because a layout may render a sign-in gate instead of the page on purpose. On a [streamed Page](/dev/route-rendering#streamed-pages), which must be a Dynamic Page or a view `ctx.render()` answers, a Layout can render its `children` in late content, so it is checked only when its late content ends. The late content of a Page its Layout leaves out is never sent.

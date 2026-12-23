@@ -131,6 +131,26 @@ layout: BaseLayout,
 <Card title="Analytics" value="100%" />
 ```
 
+### Middleware
+
+An MDX Page cannot declare middleware, whichever Integration compiles it. Its `config` takes `layout` and `dependencies`, and middleware also needs `cache: 'dynamic'` and a `props` hook to read the [Locals](/docs/core/request-locals). Import the MDX content into an `eco.page()` Page that has them, and pass it what it shows. Keep the MDX file outside `src/pages`, where it would be a route of its own:
+
+```tsx
+import { eco } from '@ecopages/core';
+import RequestNote from '@/components/request-note.mdx';
+import { requestInfo } from '@/lib/request-info.server';
+
+export default eco.page({
+	cache: 'dynamic',
+	middleware: [requestInfo],
+	metadata: () => ({ title: 'Request', description: 'MDX content with a value from the Locals.' }),
+	props: ({ locals }) => ({ requestId: locals.requestId }),
+	render: ({ requestId }) => <RequestNote requestId={requestId} />,
+});
+```
+
+The MDX file reads it as `{props.requestId}`. Kita does not escape a child, so with its JSX runtime put a value from the request in an element with `safe`: `<code safe>{props.requestId}</code>`.
+
 ## Configuration
 
 Pass standard MDX compile options through `compilerOptions`. `jsxImportSource` is required:

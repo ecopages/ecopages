@@ -19,11 +19,13 @@
 		"@ecopages/lit": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/scripts-injector": "^0.1.5",
-		"@kitajs/html": "^4.2.13",
+		"@kitajs/html": "^5.0.1",
 		"@tailwindcss/node": "^4.0.0",
 		"@tailwindcss/oxide": "^4.0.0",
+		"@types/node": "^24.12.4",
 		"ecopages": "workspace:*",
 		"lit": "^3.3.2",
-		"tailwindcss": "^4.0.0"
+		"tailwindcss": "^4.0.0",
+		"typescript": "^7.1.2"
 	}
 }

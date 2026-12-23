@@ -17,6 +17,9 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
 import { DEV_PAGE_REFETCH_HEADER } from './dev-html.ts';
+import { FINISHED_HTML_HEADER } from '../../../route-renderer/orchestration/streaming/finished-html-header.ts';
+import { createMiddleware } from '../../../middleware/create-middleware.ts';
+import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 
 const appDir = copyFixtureApp();
@@ -217,6 +220,66 @@ describe('FileSystemResponseMatcher', () => {
 			router,
 			routeRendererFactory: routeRendererFactoryForNoMatchTests,
 			fileSystemResponseFactory,
+		});
+
+		it('sends a streamed render as it arrives', async () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start: (controller) => controller.enqueue(new TextEncoder().encode('<main>shell')),
+			});
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory: {
+					getPageRenderer: () => ({
+						execute: async () => ({ body: stream, streamed: true, cacheStrategy: 'dynamic' }),
+						loadPageModule: async () => ({ default: Object.assign(() => '', { cache: 'dynamic' }) }),
+					}),
+					getExplicitViewRenderer: () => null,
+				} as unknown as StaticGenerationRendererResolver,
+				fileSystemResponseFactory,
+			});
+
+			const response = await matcher.handleMatch({
+				requestedPathname: '/report',
+				templateRoute: { role: 'page', kind: 'exact', pathname: '/report', filePath: INDEX_TEMPLATE_FILE },
+				params: {},
+				query: {},
+			});
+			const reader = response.body!.getReader();
+
+			expect(new TextDecoder().decode((await reader.read()).value)).toBe('<main>shell');
+			await reader.cancel();
+		});
+
+		it.each([
+			['a Page that streams', true, FINISHED_HTML_HEADER],
+			['any other Dynamic Page', false, null],
+		])('names the header that asks for finished HTML in Vary for %s', async (_name, stream, vary) => {
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory: {
+					getPageRenderer: () => ({
+						execute: async () => ({ body: '<main>finished</main>', cacheStrategy: 'dynamic' }),
+						loadPageModule: async () => ({
+							default: Object.assign(() => '', { cache: 'dynamic', stream }),
+						}),
+					}),
+					getExplicitViewRenderer: () => null,
+				} as unknown as StaticGenerationRendererResolver,
+				fileSystemResponseFactory,
+			});
+
+			const response = await matcher.handleMatch({
+				requestedPathname: '/report',
+				templateRoute: { role: 'page', kind: 'exact', pathname: '/report', filePath: INDEX_TEMPLATE_FILE },
+				params: {},
+				query: {},
+			});
+
+			expect(response.headers.get('Vary')).toBe(vary);
 		});
 
 		it('should return custom 404 page for unmatched request URL', async () => {
@@ -1580,7 +1643,7 @@ describe('FileSystemResponseMatcher', () => {
 				cacheService: new PageCacheService({ store: new MemoryCacheStore(), enabled: true }),
 				defaultCacheStrategy,
 			});
-			const execute = vi.fn(async (_options: { locals?: unknown; request?: unknown }) => ({
+			const execute = vi.fn(async (_options: { locals?: unknown; request?: unknown; nonce?: string }) => ({
 				body: '<html></html>',
 				metadata: { title: 'Page', description: 'Page description' },
 			}));
@@ -1592,6 +1655,29 @@ describe('FileSystemResponseMatcher', () => {
 				response: matcher.handleMatch(match, new Request(`http://localhost:3000${match.requestedPathname}`)),
 			};
 		}
+
+		const setNonce = (context: FileRouteMiddlewareContext, next: () => Promise<Response>) => {
+			context.nonce = 'abc123';
+			return next();
+		};
+
+		it.each([
+			['a plain function', setNonce],
+			[
+				'createMiddleware',
+				createMiddleware((context, next) => {
+					context.nonce = 'abc123';
+					return next();
+				}),
+			],
+		])('renders with the nonce that %s set on its context', async (_kind, middleware) => {
+			const { execute, response } = renderWith({
+				default: Object.assign(() => null, { cache: 'dynamic', middleware: [middleware] }),
+			});
+
+			expect((await response).status).toBe(200);
+			expect(execute).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nonce: 'abc123' }));
+		});
 
 		it('reads only the Page component, not a module-level cache export, to give the request and locals', async () => {
 			const staticPage = Object.assign(() => null, {});

@@ -1,17 +1,23 @@
 import { clearPageState } from '../../integrations/react/src/hydration/browser/page-runtime.ts';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { createElement } from 'react';
+import { createElement, useEffect, useState, type ComponentType } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { cleanupPageRoot, getPageState } from '@ecopages/react/page-runtime';
 import { startPageHydration } from '@ecopages/react/page-hydration';
 import { createRouter } from '../../browser-router/src/client/index.ts';
-import { ECO_DOCUMENT_OWNER_ATTRIBUTE, getEcoDocumentOwner, getEcoNavigationRuntime } from '@ecopages/core/client';
+import {
+	ECO_DOCUMENT_OWNER_ATTRIBUTE,
+	getEcoDocumentOwner,
+	getEcoNavigationRuntime,
+	registerRerunScript,
+} from '@ecopages/core/client';
 import {
 	resetEcoNavigationRuntime,
 	type EcoNavigationHandoffRequest,
 } from '../../core/src/router/client/navigation-coordinator.ts';
 import { EcoRouter, PageContent } from '../src/router.ts';
+import { createDeferred } from './react-router.harness.ts';
 
 /**
  * Black-box cross-runtime navigation handoff tests.
@@ -45,7 +51,7 @@ function createLinkPage(name: string, href: string, label: string) {
 	return Component;
 }
 
-function createRouterTree(Page: ReturnType<typeof createLinkPage>) {
+function createRouterTree(Page: ComponentType) {
 	const props = {
 		page: Page,
 		pageProps: {},
@@ -53,6 +59,78 @@ function createRouterTree(Page: ReturnType<typeof createLinkPage>) {
 		children: createElement(PageContent),
 	};
 	return createElement(EcoRouter, props);
+}
+
+function startRouterPage(Page: ComponentType, moduleUrl: string): void {
+	startPageHydration({
+		pageModuleUrl: moduleUrl,
+		Page,
+		runtime: { hydrateRoot },
+		createTree: () => createRouterTree(Page),
+		hasRouter: true,
+		isMdx: false,
+		hmr: { importPath: moduleUrl },
+	});
+}
+
+/** The second Page: its server HTML says `server`, and only a React tree of its own turns that into `client`. */
+function SecondPage() {
+	const [renderedBy, setRenderedBy] = useState('server');
+	useEffect(() => setRenderedBy('client'), []);
+	return createElement(
+		'div',
+		{ 'data-testid': 'Second-page' },
+		createElement(
+			'p',
+			{ 'data-testid': 'Second-rendered-by', 'data-view-transition': 'second', suppressHydrationWarning: true },
+			renderedBy,
+		),
+		createElement('a', { href: '/browser-page', 'data-testid': 'Second-link' }, 'Outside'),
+	);
+}
+
+const SECOND_PAGE_HTML =
+	'<html data-eco-document-owner="react-router"><body><div data-testid="Second-page"><p data-testid="Second-rendered-by" data-view-transition="second">server</p><a href="/browser-page" data-testid="Second-link">Outside</a></div><script data-eco-rerun data-eco-script-id="react-page"></script></body></html>';
+
+/** Runs `step` where the browser captures the page, after a view transition starts and before its update callback. */
+function duringCapture(step: () => void | Promise<void>): void {
+	vi.spyOn(document, 'startViewTransition').mockImplementation(((update: () => Promise<void>) => {
+		const done = Promise.resolve().then(async () => {
+			await step();
+			await update();
+		});
+		return { ready: done, finished: done, updateCallbackDone: done };
+	}) as unknown as typeof document.startViewTransition);
+}
+
+function Counter() {
+	const [count, setCount] = useState(0);
+	return createElement(
+		'button',
+		{ type: 'button', 'data-testid': 'counter', onClick: () => setCount((value) => value + 1) },
+		String(count),
+	);
+}
+
+/** Starts a Page whose router has not registered yet, so it owns the document but cannot navigate or reload. */
+async function startCounterPage(): Promise<void> {
+	document.documentElement.setAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE, 'react-router');
+	document.body.innerHTML = '<button type="button" data-testid="counter">0</button>';
+	startPageHydration({
+		pageModuleUrl: '/counter.js',
+		Page: Counter,
+		runtime: { hydrateRoot },
+		createTree: () => createElement(Counter),
+		hasRouter: true,
+		isMdx: false,
+		hmr: { importPath: '/counter.js' },
+	});
+	await vi.waitFor(() => expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true));
+}
+
+async function expectCounterWorks(): Promise<void> {
+	document.querySelector<HTMLElement>('[data-testid="counter"]')!.click();
+	await vi.waitFor(() => expect(document.querySelector('[data-testid="counter"]')?.textContent).toBe('1'));
 }
 
 describe('React ↔ browser-router cross-runtime handoff', () => {
@@ -171,6 +249,133 @@ describe('React ↔ browser-router cross-runtime handoff', () => {
 				cleanupPageRoot();
 				browserRouter.stop();
 				window.history.replaceState(null, '', initialUrl);
+				document.documentElement.removeAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE);
+				document.body.innerHTML = '';
+			}
+		});
+	});
+
+	describe('React → React while the first Page hydrates', () => {
+		it.each([
+			{ start: 'while the second document loads', viewTransitions: false },
+			{ start: 'while the browser captures the page for a named view transition', viewTransitions: true },
+		])('starts the second Page when the first starts $start', async ({ viewTransitions }) => {
+			const navigation = getEcoNavigationRuntime();
+			const initialUrl = window.location.href;
+			const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const uncaught: string[] = [];
+			const recordUncaught = (event: ErrorEvent) => {
+				uncaught.push(event.message);
+				event.preventDefault();
+			};
+			window.addEventListener('error', recordUncaught);
+			const First = createLinkPage('First', '/second-react', 'Second');
+			const startFirstPage = async () => {
+				startRouterPage(First, '/first.js');
+				await vi.waitFor(() => expect(navigation.getOwnerState().canHandleSpaNavigation).toBe(true));
+			};
+			document.documentElement.setAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE, 'react-router');
+			document.body.innerHTML =
+				'<div data-testid="First-page"><a href="/second-react" data-testid="First-link">Second</a></div>';
+			const unregisterBootstrap = registerRerunScript('react-page', () =>
+				startRouterPage(SecondPage, '/second.js'),
+			);
+			const secondResponse = createDeferred<Response>();
+			const fetchPage = vi.spyOn(window, 'fetch').mockImplementationOnce(() => secondResponse.promise);
+			const browserRouter = createRouter({ prefetch: false, viewTransitions });
+
+			try {
+				document.querySelector<HTMLElement>('[data-testid="First-link"]')!.click();
+				expect(fetchPage).toHaveBeenCalledOnce();
+
+				if (viewTransitions) duringCapture(startFirstPage);
+				else await startFirstPage();
+				secondResponse.resolve(htmlPageResponse(SECOND_PAGE_HTML));
+				await vi.waitFor(() => {
+					expect(document.querySelector('[data-testid="Second-rendered-by"]')?.textContent).toBe('client');
+					expect(getPageState()?.module).toBe('/second.js');
+					expect(navigation.getOwnerState().canHandleSpaNavigation).toBe(true);
+				});
+
+				fetchPage.mockImplementation(async () =>
+					htmlPageResponse('<html><body><main>Browser Page</main></body></html>'),
+				);
+				if (viewTransitions) duringCapture(() => {});
+				document.querySelector<HTMLElement>('[data-testid="Second-link"]')!.click();
+				await vi.waitFor(() => {
+					expect(document.body.querySelector('main')?.textContent).toBe('Browser Page');
+					expect(navigation.getOwnerState().owner).toBe('browser-router');
+				});
+
+				expect(uncaught).toEqual([]);
+				expect(consoleError).not.toHaveBeenCalled();
+			} finally {
+				unregisterBootstrap();
+				cleanupPageRoot();
+				browserRouter.stop();
+				window.removeEventListener('error', recordUncaught);
+				window.history.replaceState(null, '', initialUrl);
+				document.documentElement.removeAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE);
+				document.body.innerHTML = '';
+			}
+		});
+	});
+
+	describe('a commit that does not replace the React Page', () => {
+		it('leaves the Page working when a newer navigation starts while the browser captures it', async () => {
+			const navigation = getEcoNavigationRuntime();
+			const browserRouter = createRouter({ prefetch: false });
+			const html = '<html><body><main data-view-transition="main">Browser Page</main></body></html>';
+			try {
+				await startCounterPage();
+				const captured = vi.fn(() => {
+					navigation.beginNavigationTransaction();
+				});
+				duringCapture(captured);
+
+				await navigation.requestHandoff({
+					href: '/browser-page',
+					finalHref: '/browser-page',
+					direction: 'forward',
+					source: 'react-router',
+					targetOwner: 'browser-router',
+					document: new DOMParser().parseFromString(html, 'text/html'),
+					html,
+				});
+
+				expect(captured).toHaveBeenCalledOnce();
+				await expectCounterWorks();
+			} finally {
+				navigation.cancelCurrentNavigationTransaction();
+				cleanupPageRoot();
+				browserRouter.stop();
+				document.documentElement.removeAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE);
+				document.body.innerHTML = '';
+			}
+		});
+
+		it('leaves the Page working when a reload in place needs a document load, which it does not allow', async () => {
+			const reloadDocument = vi.fn();
+			const browserRouter = createRouter({ prefetch: false, viewTransitions: false, reloadDocument });
+			const requestReload = vi.fn((event: Event) =>
+				(event as CustomEvent<{ reload: () => void }>).detail.reload(),
+			);
+			document.addEventListener('eco:before-swap', requestReload);
+			vi.spyOn(window, 'fetch').mockImplementation(async () =>
+				htmlPageResponse('<html><body><main>Browser Page</main></body></html>'),
+			);
+			try {
+				await startCounterPage();
+
+				await getEcoNavigationRuntime().reloadCurrentPage();
+
+				expect(requestReload).toHaveBeenCalledOnce();
+				expect(reloadDocument).not.toHaveBeenCalled();
+				await expectCounterWorks();
+			} finally {
+				document.removeEventListener('eco:before-swap', requestReload);
+				cleanupPageRoot();
+				browserRouter.stop();
 				document.documentElement.removeAttribute(ECO_DOCUMENT_OWNER_ATTRIBUTE);
 				document.body.innerHTML = '';
 			}

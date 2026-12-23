@@ -12,6 +12,12 @@ import { DEV_TRANSFORM_URL_PREFIX } from './hmr-asset-paths.ts';
 export const DEV_BUILD_VERSION_URL = `${DEV_TRANSFORM_URL_PREFIX}/@build`;
 
 /**
+ * The query parameter of {@link DEV_BUILD_VERSION_URL} that names a dev module or vendor URL to compare: the answer is
+ * `409` when the URL names a version the server no longer serves. It does not request the module.
+ */
+export const DEV_BUILD_URL_PARAM = 'url';
+
+/**
  * The event the HMR client dispatches on `window` to reload a document the server says holds an outdated build, so
  * that reload counts against the same budget as the ones the recovery script starts.
  */

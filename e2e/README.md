@@ -12,11 +12,13 @@ The config starts only web servers used by the selected projects. With `--shard`
 
 ## Pull requests and docs
 
-CI runs the full Playwright suite on every pull request and on pushes to `next` and `main`. Four shard jobs run in parallel; a final `e2e` check fails if any shard fails. Vitest runs in the `fast` job and does not run again in the E2E shards.
+CI runs the full Playwright suite on every pull request and on pushes to `next` and `main`. Four shard jobs run in parallel; a final `e2e` check fails if any shard fails. Vitest runs in the `unit` job and does not run again in the E2E shards.
 
 Each E2E shard uploads its `test-results/` directory as a GitHub Actions artifact named `playwright-traces-shard-<shard>` for seven days. Download the artifact for the failed shard from the workflow run to inspect its Playwright traces and other test results.
 
-For a smaller local run, `pnpm test:e2e:pr` selects the fixture, preview, HMR and serve-closure projects and filters the canonical kitchen-sink and Bun parity projects to `@content`, `@stress`, and `@parity` tests.
+CI retries a failed test twice, and the run still fails when a test passed only on a retry (`failOnFlakyTests`): the log lists it as flaky with the error of each failed attempt. Find the cause instead of running it again.
+
+For a smaller local run, select the projects a change touches with `--project`, and tests by title or tag with `--grep`.
 
 Docs e2e runs separately:
 
@@ -30,13 +32,13 @@ It builds `apps/docs` and serves that output from its dedicated `playwright.docs
 
 `e2e/app-fixture.ts` exports a `test` fixture for projects that need a private dev app. Set `use.appOptions` with the app source and optional runtime, environment, config file, or readiness timeout. The first test on a worker that needs a page, request, or `app` copies the source into `app` in a folder of its own under the OS temp directory (`eco-e2e-<checkout hash>/<project>-w<workerIndex>`), links `node_modules`, starts `ecopages dev` on an OS-selected port, and points `baseURL` at that server. The server does not inherit `NODE_PATH`, which pnpm's bin shims set to the store's hoisted `node_modules`, so a package resolves only where the app's install puts it. Projects that do not use `appOptions` start no worker app.
 
-With `serve: 'moved-start'` the fixture copies the app into `build/app` in the worker's folder, runs `ecopages build` there, renames that folder to `app`, one level up, and runs `ecopages start` there, so nothing is left at the path the build saw and the app sits at another depth than where it was built, while the workspace packages it links stay put. `app.builtDir` names that path. The `react-production-start-moved-e2e`, `cross-integration-moved-start-e2e` and `template-ecoshop-start-e2e` projects use it. The first two check that the build can move: every page of the React fixture is served and hydrates, every kitchen-sink page answers 200 and the counters of every Integration hydrate, and `findAbsolutePathsInBuildOutput` (`e2e/utils/moved-build.ts`) finds neither the build folder nor the repository path in `dist/`, the server modules and `processed-assets.json` included. The ecoshop project checks the Endpoints and Explicit Routes of a built store.
+With `serve: 'moved-start'` the fixture copies the app into `build/app` in the worker's folder, runs `ecopages build` there, renames that folder to `app`, one level up, and runs `ecopages start` there, so nothing is left at the path the build saw and the app sits at another depth than where it was built, while the workspace packages it links stay put. `app.builtDir` names that path. The `react-production-start-moved-e2e`, `cross-integration-moved-start-e2e`, `template-ecoshop-start-e2e` and `template-eco-commerce-start-e2e` projects use it. The first two check that the build can move: every page of the React fixture is served and hydrates, every kitchen-sink page answers 200 and the counters of every Integration hydrate, and `findAbsolutePathsInBuildOutput` (`e2e/utils/moved-build.ts`) finds neither the build folder nor the repository path in `dist/`, the server modules and `processed-assets.json` included. The kitchen-sink project also runs its middleware, nested Layouts, page cache, streaming and WebSocket specs there. The ecoshop project checks the Endpoints and Explicit Routes of a built store, and the eco-commerce project its cached product pages.
 
 With `linkOutside: ['<package name>']` the fixture copies each named package the app links to `linked/<name>` in the worker's folder, outside both the repository and the app copy, and links it into the copy's `node_modules` in place of the workspace package; `app.linkedPackages` names each copy. The `cross-integration-linked-package-dev-e2e` project uses it to edit a view of `@ecopages/testing` that `app.ts` renders.
 
 Source-mutating specs edit `app.dir`, their worker's private copy. The fixture removes the worker's folder when the worker ends, and empties it before it copies the app, so a folder an interrupted run left behind goes at the next run of its project. The server runs in its own process group so teardown also stops runtime processes started by the CLI.
 
-Kitchen-sink HMR uses one app copy per worker, so source-mutating tests can run in parallel without sharing edits. Shared-server projects do not edit their sources.
+Kitchen-sink HMR uses one app copy per worker, so source-mutating tests can run in parallel without sharing edits. Shared-server projects do not edit their sources. The kitchen-sink rapid navigations change no source either, but have a server of their own (`cross-integration-rapid-navigation-dev-e2e`), so no other spec moves the vendor graph and reloads the tab while it navigates. Set `ECOPAGES_E2E_HOPS=random` to add a random sequence, or to comma-separated paths to repeat one it logged.
 
 ## Add coverage
 
@@ -44,7 +46,7 @@ Add the spec beside its fixture and add the project to the explicit array in `pl
 
 `react-lazy-first-load-e2e` (`explicitGraph`, no router) and kitchen-sink `content-lazy.test.e2e.ts` pin first hydration when a `React.lazy` chunk fails: the server HTML is restored once React drops the page root, and the chunk is not retried; a Page-level error boundary keeps the rest of the Page and shows the fallback.
 
-Vitest covers unit and browser-level behavior through `pnpm test:vitest`. Playwright covers behavior that needs the wired app and a real browser. On pull requests, repository CI runs `test:ci:fast` alongside the four-shard `test:e2e` suite. Pushes to `next` and `main` run the sharded E2E suite. Docs e2e runs separately when a pull request or push changes its selected paths.
+Vitest covers unit and browser-level behavior through `pnpm test:vitest`. Playwright covers behavior that needs the wired app and a real browser. On pull requests, repository CI runs the checks of `test:ci:fast` alongside the four-shard `test:e2e` suite. Pushes to `next` and `main` run the sharded E2E suite. Docs e2e runs separately when a pull request or push changes its selected paths.
 
 `pnpm test:e2e:ui` opens Playwright's UI. Tests run headless by default; use `playwright test --headed` or `--debug` for local inspection. Inherited `PWDEBUG` is stripped unless `--debug` is present.
 

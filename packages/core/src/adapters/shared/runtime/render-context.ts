@@ -1,5 +1,5 @@
 import { assertViewDeclaredIn } from '../../../eco/page-declaration.ts';
-import type { EcoComponent, RenderContext, RenderOptions } from '../../../types/contracts.ts';
+import type { EcoComponent, RenderContext, RenderOptions, ResponseOptions } from '../../../types/contracts.ts';
 import { isViewReference, type ViewReference } from '../../../types/view-reference.ts';
 import { getComponentOwner } from '../../../eco/component-identity.ts';
 import type {
@@ -32,6 +32,7 @@ type HandlerRequestScope = {
 	locals?: Record<string, unknown>;
 	params?: Record<string, string | string[]>;
 	request?: Request;
+	nonce?: string;
 };
 
 function createExplicitViewContext(
@@ -43,6 +44,8 @@ function createExplicitViewContext(
 		partial,
 		status: renderOptions?.status,
 		headers: renderOptions?.headers,
+		nonce: renderOptions?.nonce ?? scope?.nonce,
+		request: scope?.request,
 		locals: scope?.locals,
 		params: scope?.params,
 		query: scope?.request ? Object.fromEntries(new URL(scope.request.url).searchParams) : undefined,
@@ -126,14 +129,14 @@ export function createRenderContext(options: CreateRenderContextOptions): Render
 			);
 		},
 
-		json(data: unknown, responseOptions?: RenderOptions): Response {
+		json(data: unknown, responseOptions?: ResponseOptions): Response {
 			return createBodyResponse('json', data, {
 				status: responseOptions?.status,
 				headers: responseOptions?.headers,
 			});
 		},
 
-		html(content: string, responseOptions?: RenderOptions): Response {
+		html(content: string, responseOptions?: ResponseOptions): Response {
 			return createBodyResponse('html', content, {
 				status: responseOptions?.status,
 				headers: responseOptions?.headers,

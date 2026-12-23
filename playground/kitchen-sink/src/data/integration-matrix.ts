@@ -1,31 +1,31 @@
 export const integrationMatrixEntryRoutes = [
 	{
+		href: '/integration-matrix/ecopages-jsx-entry',
+		label: 'Ecopages JSX host',
+		testId: 'matrix-link-ecopages-jsx',
+		description: 'Ecopages JSX owns the route, with Radiant SSR and hydration.',
+	},
+	{
 		href: '/integration-matrix/kita',
 		label: 'Kita host',
 		testId: 'matrix-link-kita',
-		description: 'Inspect the broad shell matrix under the explicit Kita-owned route.',
+		description: 'Kita owns the route and nests the other shells.',
 	},
 	{
 		href: '/integration-matrix/lit-entry',
 		label: 'Lit host',
 		testId: 'matrix-link-lit',
-		description: 'Validate the Lit-first route with nested Kita, React, and counter coverage.',
+		description: 'Lit owns the route and nests the other shells.',
 	},
 	{
 		href: '/integration-matrix/react-entry',
-		label: 'React host',
+		label: 'React shell',
 		testId: 'matrix-link-react',
-		description: 'Validate the React-owned shell entry plus the nested Kita and Lit content.',
-	},
-	{
-		href: '/integration-matrix/ecopages-jsx-entry',
-		label: 'Ecopages JSX host',
-		testId: 'matrix-link-ecopages-jsx',
-		description: 'Validate the Ecopages JSX entry plus Radiant SSR and hydration behavior.',
+		description: 'Kita owns the route, and a React Component nests the other shells.',
 	},
 ] as const;
 
-export const integrationMatrixShellKinds = ['kita', 'lit', 'react', 'ecopages-jsx'] as const;
+export const integrationMatrixShellKinds = ['ecopages-jsx', 'kita', 'lit', 'react'] as const;
 
 export type IntegrationMatrixShellKind = (typeof integrationMatrixShellKinds)[number];
 

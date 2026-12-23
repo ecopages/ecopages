@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { getPageTestId, getPrimaryLinkTestId, kitchenSinkShellTestId } from '../src/data/primary-links';
+import { getPageTestId, getPrimaryLinkTestId, kitchenSinkShellTestId, primaryLinks } from '../src/data/primary-links';
 import { clickByTestId, gotoPathSimple, trackRuntimeErrors } from './test-support';
 
 test.describe('Shell and navigation @content', () => {
@@ -15,8 +15,9 @@ test.describe('Shell and navigation @content', () => {
 
 		await expect(page.getByTestId(getPageTestId('/'))).toBeVisible();
 		await expect(page.getByTestId(kitchenSinkShellTestId)).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Open the matrix' })).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Inspect images' })).toBeVisible();
+		for (const { href } of primaryLinks.filter((link) => link.href !== '/')) {
+			await expect(page.locator(`main a[href="${href}"]`)).toBeVisible();
+		}
 		await expect(page.getByTestId(getPrimaryLinkTestId('/explicit/team'))).toBeVisible();
 
 		await expect

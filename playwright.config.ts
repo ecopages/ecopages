@@ -14,7 +14,6 @@ import './e2e/playwright/strip-inherited-pwdebug.mjs';
 configurePlaywrightColorEnv(process.env);
 
 const chrome = devices['Desktop Chrome'];
-const prKitchenSinkTests = process.env.ECOPAGES_E2E_PR === 'true' ? /@content|@stress|@parity/ : undefined;
 
 const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>[] = [
 	{
@@ -80,23 +79,34 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 			'playground/kitchen-sink/e2e/*.fresh-dev.test.e2e.ts',
 			'playground/kitchen-sink/e2e/*.start.test.e2e.ts',
 			'playground/kitchen-sink/e2e/*.linked-dev.test.e2e.ts',
+			'playground/kitchen-sink/e2e/rapid-navigation.test.e2e.ts',
 		],
 		timeout: 90_000,
-		grep: prKitchenSinkTests,
 		use: { ...chrome, baseURL: 'http://localhost:4007' },
+	},
+	{
+		name: 'cross-integration-rapid-navigation-dev-e2e',
+		testMatch: 'playground/kitchen-sink/e2e/rapid-navigation.test.e2e.ts',
+		workers: 1,
+		timeout: 90_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'playground/kitchen-sink',
+				env: { ECOPAGES_CROSS_INTEGRATION_E2E: 'true' },
+			},
+		},
 	},
 	{
 		name: 'cross-integration-bun-parity-e2e',
 		testMatch: 'playground/kitchen-sink/e2e/parity.test.e2e.ts',
 		timeout: 60_000,
-		grep: prKitchenSinkTests,
 		use: { ...chrome, baseURL: 'http://localhost:4013' },
 	},
 	{
 		name: 'cross-integration-bun-build-e2e',
 		testMatch: 'playground/kitchen-sink/e2e/dependency-discovery.preview.test.e2e.ts',
 		timeout: 60_000,
-		grep: prKitchenSinkTests,
 		use: { ...chrome, baseURL: 'http://localhost:4011' },
 	},
 	{
@@ -137,7 +147,9 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'cross-integration-moved-start-e2e',
-		testMatch: 'playground/kitchen-sink/e2e/moved-build.start.test.e2e.ts',
+		testMatch: 'playground/kitchen-sink/e2e/*.start.test.e2e.ts',
+		testIgnore: 'playground/kitchen-sink/e2e/start-closure.start.test.e2e.ts',
+		workers: 1,
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'playground/kitchen-sink', serve: 'moved-start' } },
 	},
@@ -204,11 +216,6 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4624' },
 	},
 	{
-		name: 'react-production-start-e2e',
-		testMatch: 'e2e/fixtures/react-production-start/react-production-start.test.e2e.ts',
-		use: { ...chrome, baseURL: 'http://localhost:4623' },
-	},
-	{
 		name: 'react-production-start-preview-e2e',
 		testMatch: 'e2e/fixtures/react-production-start/react-production-start.preview.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4628' },
@@ -254,6 +261,38 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		name: 'lazy-custom-element-preview-e2e',
 		testMatch: 'e2e/fixtures/lazy-custom-element/lazy-custom-element.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4644' },
+	},
+	{
+		name: 'streaming-start-e2e',
+		testMatch: 'e2e/fixtures/streaming/streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4645' },
+	},
+	{
+		name: 'streaming-dev-e2e',
+		testMatch: 'e2e/fixtures/streaming/streaming.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/streaming' } },
+	},
+	{
+		name: 'react-streaming-dev-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-streaming' } },
+	},
+	{
+		name: 'react-streaming-start-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4650' },
+	},
+	{
+		name: 'react-streaming-router-start-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4651' },
+	},
+	{
+		name: 'react-streaming-bun-start-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.test.e2e.ts',
+		use: { ...chrome, baseURL: 'http://localhost:4652' },
 	},
 	{
 		name: 'recipe-wasm-threads-dev-e2e',
@@ -328,6 +367,20 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, appOptions: { source: 'templates/eco-commerce' } },
 	},
 	{
+		name: 'template-eco-commerce-start-e2e',
+		testMatch: 'e2e/fixtures/templates/eco-commerce.start.test.e2e.ts',
+		fullyParallel: false,
+		timeout: 120_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'templates/eco-commerce',
+				serve: 'moved-start',
+				env: { CATALOG_SIZE: 'small', REVALIDATE_TOKEN: 'eco-commerce-e2e' },
+			},
+		},
+	},
+	{
 		name: 'template-docs-starter-dev-e2e',
 		testMatch: 'e2e/fixtures/templates/docs-starter*.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -352,14 +405,25 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'browser-build-reload-dev-e2e',
-		testMatch: 'e2e/fixtures/react-router/browser-build.dev.test.e2e.ts',
-		grep: /reloads on connect/,
+		testMatch: 'e2e/fixtures/react-router/browser-build-reload.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
 	{
-		name: 'browser-build-outdated-dev-e2e',
-		testMatch: 'e2e/fixtures/react-router/browser-build-outdated.dev.test.e2e.ts',
+		name: 'browser-build-outdated-files-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/browser-build-outdated-files.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'browser-build-outdated-entry-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/browser-build-outdated-entry.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'browser-build-outdated-chunk-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/browser-build-outdated-chunk.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
@@ -371,8 +435,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'browser-build-navigation-dev-e2e',
-		testMatch: 'e2e/fixtures/react-router/browser-build.dev.test.e2e.ts',
-		grep: /full navigation/,
+		testMatch: 'e2e/fixtures/react-router/browser-build-navigation.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
@@ -391,7 +454,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		timeout: 90_000,
 		use: {
 			...chrome,
-			appOptions: { source: 'e2e/fixtures/css-modules', env: { ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS: '0' } },
+			appOptions: { source: 'e2e/fixtures/css-modules' },
 		},
 	},
 	{
@@ -605,20 +668,6 @@ const projectWebServers: ProjectWebServer[] = [
 		},
 	},
 	{
-		projects: ['react-production-start-e2e'],
-		command:
-			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4623 --dist-dir dist-react-production-start-e2e',
-		cwd: 'e2e/fixtures/react-production-start',
-		url: 'http://localhost:4623/health',
-		timeout: 180_000,
-		reuseExistingServer: !process.env.CI,
-		env: {
-			NODE_ENV: 'production',
-			ECOPAGES_PORT: '4623',
-			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-production-start-e2e',
-		},
-	},
-	{
 		projects: ['react-production-start-preview-e2e'],
 		command: 'node ../../../packages/ecopages/bin/cli.js preview --runtime node --port 4628',
 		cwd: 'e2e/fixtures/react-production-start',
@@ -658,6 +707,59 @@ const projectWebServers: ProjectWebServer[] = [
 		timeout: 180_000,
 		reuseExistingServer: !process.env.CI,
 		env: { NODE_ENV: 'production', ECOPAGES_PORT: '4627', ECOPAGES_E2E_ARTIFACT_SCOPE: 'web-workers-start-e2e' },
+	},
+	{
+		projects: ['streaming-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4645 --dist-dir dist-streaming-start-e2e',
+		cwd: 'e2e/fixtures/streaming',
+		url: 'http://localhost:4645',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: { NODE_ENV: 'production', ECOPAGES_PORT: '4645', ECOPAGES_E2E_ARTIFACT_SCOPE: 'streaming-start-e2e' },
+	},
+	{
+		projects: ['react-streaming-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4650 --dist-dir dist-react-streaming-start-e2e',
+		cwd: 'e2e/fixtures/react-streaming',
+		url: 'http://localhost:4650',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: {
+			NODE_ENV: 'production',
+			ECOPAGES_PORT: '4650',
+			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-streaming-start-e2e',
+		},
+	},
+	{
+		projects: ['react-streaming-router-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4651 --dist-dir dist-react-streaming-router-start-e2e',
+		cwd: 'e2e/fixtures/react-streaming',
+		url: 'http://localhost:4651',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: {
+			NODE_ENV: 'production',
+			ECOPAGES_PORT: '4651',
+			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-streaming-router-start-e2e',
+			ECOPAGES_E2E_REACT_ROUTER: 'true',
+		},
+	},
+	{
+		projects: ['react-streaming-bun-start-e2e'],
+		command:
+			'node ../../../packages/ecopages/bin/cli.js build --runtime bun && node ../../../packages/ecopages/bin/cli.js start --runtime bun --port 4652 --dist-dir dist-react-streaming-bun-start-e2e',
+		cwd: 'e2e/fixtures/react-streaming',
+		url: 'http://localhost:4652',
+		timeout: 180_000,
+		reuseExistingServer: !process.env.CI,
+		env: {
+			NODE_ENV: 'production',
+			ECOPAGES_PORT: '4652',
+			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-streaming-bun-start-e2e',
+		},
 	},
 	{
 		projects: ['recipe-wasm-threads-preview-e2e'],
@@ -865,6 +967,7 @@ export default defineConfig<object, { appOptions: AppOptions | undefined }>({
 	workers: '100%',
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 2 : 0,
+	failOnFlakyTests: !!process.env.CI,
 	reporter: 'list',
 	use: {
 		headless: true,

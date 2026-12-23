@@ -37,6 +37,10 @@ ecopagesJsxPlugin({
 });
 ```
 
+## Async Components and Streaming
+
+A component can be async, and `<Loading>` from `@ecopages/jsx` marks content that may arrive late. A Dynamic Page with `stream: true` sends the fallback first; every other render waits for the content. See [the Ecopages JSX docs](https://ecopages.app/docs/integrations/ecopages-jsx) for the limits.
+
 ## Development HMR
 
 In development, editing a registered Ecopages JSX page refreshes the current page through the navigation runtime. The shared Layout stays mounted where the router can preserve it; elements marked with `data-eco-persist` retain their DOM state. Declared client scripts continue to use script HMR.
@@ -45,7 +49,7 @@ In development, editing a registered Ecopages JSX page refreshes the current pag
 
 Radiant support is enabled by default. When `radiant: true`, the plugin keeps the ownership split explicit:
 
-- Ecopages JSX owns page-level JSX SSR and container hydration.
+- Ecopages JSX renders Page and Layout JSX on the server. That JSX does not hydrate in the browser; Radiant hosts and declared client scripts add interactivity.
 - Radiant SSR is activated on the server through `@ecopages/radiant/server/render-component`.
 - Core installs Radiant's complete light-DOM surface at Integration setup, before any Page renders or defines an element, so production emit can import Radiant element modules. Lit's repairs run after that complete surface. The JSX Integration does not install DOM globals as an import side effect or on first render.
 - When a page contains a server-rendered Radiant host, its head bootstrap imports `@ecopages/radiant/client/install-hydrator` before intrinsic custom-element modules load.

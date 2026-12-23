@@ -6,7 +6,7 @@ It provides automatic image processing (e.g. converting and compressing to WebP)
 
 ## Features
 
-Build contributions use one `plugins(app)` method with server and browser environment declarations. Image processing, type generation and the cache restore run in `setup()`; `ecopages types` runs it. The virtual image module resolves through the implementation for the requested environment. In a process where `setup()` has not run, such as the Lit static render worker, the first load of `ecopages:images` restores the image map from the outputs already on disk.
+Build contributions use one `plugins(app)` method with server and browser environment declarations. Image processing and the cache restore run in `setup()`. After it, core reads the image types from `appTypes()` into the app's types entry, also in `ecopages types`. The virtual image module resolves through the implementation for the requested environment. In a process where `setup()` has not run, such as the Lit static render worker, the first load of `ecopages:images` restores the image map from the outputs already on disk.
 
 - **Automatic Image Optimization**: Converts and compresses images to modern formats at build time. Each variant is named from a hash of its encoded bytes, so a quality or format change gets a new URL.
 - **Responsive Image Generation**: Creates multiple variants for different screen sizes.
@@ -68,14 +68,15 @@ import { heroImage, profilePicture } from 'ecopages:images';
 
 ## TypeScript Setup
 
-Add one import to the app `modules.d.ts`:
+The types come from the app's types entry, `.eco/types.d.ts`, which your `tsconfig.json` includes:
 
-```typescript
-import '@ecopages/image-processor/types';
+```json
+{
+	"include": [".eco/types.d.ts", "**/*"]
+}
 ```
 
-That declares `ecopages:images`. Named exports are generated at dev/build time into
-`node_modules/@types/ecopages-image-processor`, which TypeScript loads automatically.
+`ecopages dev`, `ecopages build` and `ecopages types` write it from `eco.config.ts`, with one named export of `ecopages:images` per image. Run `ecopages types` before the type checker on a fresh checkout.
 
 ### Components
 

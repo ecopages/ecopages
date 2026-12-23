@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from 'playwright-core';
 import { getPageTestId } from '../src/data/primary-links';
-import { gotoPathSimple, recoverToPath, trackRuntimeErrors } from './test-support';
+import { gotoPathSimple, trackRuntimeErrors } from './test-support';
 
 function apiLabLocators(page: Page) {
 	return {
@@ -41,15 +41,18 @@ test.describe('API handlers @content', () => {
 
 		await runApiCommand(page, 'Echo payload', '201');
 		await expect(body).toContainText('hello kitchen sink');
+		await expect(page.locator('[data-response-request]')).toContainText(
+			`curl -X POST ${new URL(page.url()).origin}/api/v1/echo`,
+		);
 
 		await gotoPathSimple(page, '/integration-matrix');
 		await expect(page.getByTestId(getPageTestId('/integration-matrix'))).toBeVisible();
 
-		await recoverToPath(page, '/api-lab');
+		await gotoPathSimple(page, '/api-lab');
 		await expect(page.getByTestId(getPageTestId('/api-lab'))).toBeVisible();
 		await waitForApiLabMounted(page);
 		await expect(status).toContainText('Ready');
-		await expect(body).toContainText('Click Run to execute the selected command.');
+		await expect(body).toContainText('Select a request to send it.');
 
 		await runApiCommand(page, 'Admin list', '200');
 		await expect(body).toContainText('Semantic shells are active');
@@ -102,5 +105,35 @@ test.describe('API handlers @content', () => {
 			title: uniqueTitle,
 			createdBy: 'admin',
 		});
+	});
+
+	test('refuses the admin group to a viewer', async ({ request }) => {
+		for (const headers of [undefined, { 'x-kitchen-role': 'viewer' }]) {
+			const response = await request.get('/api/v1/admin/announcements', { headers });
+
+			expect(response.status()).toBe(403);
+			expect(await response.json()).toEqual({
+				error: 'Admin access required',
+				hint: expect.stringContaining('x-kitchen-role: admin'),
+			});
+		}
+	});
+
+	test('answers 400 with the issues of a body the schema refuses', async ({ request }) => {
+		const response = await request.post('/api/v1/echo', { data: { message: '   ' } });
+
+		expect(response.status()).toBe(400);
+		expect(await response.json()).toEqual({
+			error: 'Validation failed',
+			issues: [expect.objectContaining({ path: expect.arrayContaining(['message']) })],
+		});
+	});
+
+	test('answers an HttpError a handler throws through app.onError', async ({ request }) => {
+		const response = await request.get('/api/v1/catalog/no-such-pattern');
+
+		expect(response.status()).toBe(404);
+		expect(response.headers()['x-error-handler']).toBe('app.onError');
+		expect(await response.json()).toEqual({ error: 'Pattern not found', status: 404 });
 	});
 });

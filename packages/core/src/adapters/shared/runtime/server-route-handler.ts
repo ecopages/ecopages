@@ -268,7 +268,7 @@ export class ServerRouteHandler {
 			return (
 				this.refuseCrossSite(request) ??
 				this.redirectToPagePath(request, requestPath, pagePath) ??
-				(await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch))
+				(await this.explicitStaticRouteMatcher!.handleMatch(explicitMatch, request))
 			);
 		} catch (error) {
 			if (error instanceof Response) {

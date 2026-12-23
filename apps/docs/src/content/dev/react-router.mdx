@@ -74,7 +74,9 @@ With `persistLayouts: false` (default `true`), `PageContent` wraps the tree in a
 
 ## Handoff to browser-router
 
-A fetched document with no discoverable React page module resolves to `handoff`. The router asks the coordinator to hand the already-fetched document to `browser-router` (`requestHandoff()` with `source: 'react-router'`), so there is no second request. If browser-router is not registered, or declines, it falls back to `location.assign`. Cleanup of the React root is deliberately not part of the handoff request: browser-router's commit calls `cleanupOwner('react-router')` after the head is prepared, so a stale or aborted handoff never blanks the current page. That calls `cleanupBeforeHandoff`, which unregisters the runtime, marks it inactive and unmounts the Page root.
+A fetched document with no discoverable React page module resolves to `handoff`. The router asks the coordinator to hand the already-fetched document to `browser-router` (`requestHandoff()` with `source: 'react-router'`), so there is no second request. If browser-router is not registered, or declines, it falls back to `location.assign`. Cleanup of the React root is deliberately not part of the handoff request: browser-router's commit calls `cleanupOwner('react-router')` in the step that swaps the document, so a stale or aborted handoff never blanks the current page. That calls `cleanupBeforeHandoff`, which unregisters the runtime, marks it inactive and unmounts the Page root.
+
+Browser-router can also commit one React Page over another, when the visitor clicks before `EcoRouter`'s effect registers `navigate`. Its commit runs the same cleanup, so the first root is unmounted before its elements are replaced and the rerun bootstrap mounts the second Page.
 
 The reverse direction needs no code here: browser-router sees that another runtime owns the document and routes clicks to the coordinator. While the React runtime is inactive, react-router's own listeners ignore events and its queued-click replay goes through `requestNavigation()`.
 

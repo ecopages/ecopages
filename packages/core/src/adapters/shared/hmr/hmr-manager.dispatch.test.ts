@@ -412,6 +412,23 @@ describe('handleFileChanges dispatch', () => {
 		);
 	});
 
+	test('a css-update is followed by the errors that still stand, and by none a changed file ended', async () => {
+		const rootDir = createTempRoot('ecopages-bridge-css-errors');
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 1);
+		const file = path.join(rootDir, 'src', 'card.module.css');
+		const errors = () => broadcasts.filter((event) => event.type === 'error').map((event) => event.message);
+		manager.reportBuildError(path.join(rootDir, 'src', 'page.tsx'), 'Unclosed block');
+		broadcasts.length = 0;
+
+		manager.clientBridge.cssUpdate(file);
+		assert.deepEqual(errors(), ['Unclosed block']);
+
+		broadcasts.length = 0;
+		manager.markFilesChanged([file]);
+		manager.clientBridge.cssUpdate(file);
+		assert.deepEqual(errors(), []);
+	});
+
 	test('registered script entrypoints still route through integration strategies', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-script-strategy');
 		const srcDir = path.join(rootDir, 'src');
@@ -587,8 +604,11 @@ describe('handleFileChanges dispatch', () => {
 
 	test.each([
 		{
-			scenario: 'a dependency of another script is saved',
-			change: (scriptPath: string) => path.join(path.dirname(scriptPath), 'dependency.ts'),
+			scenario: 'the failing script is fixed',
+			change: (scriptPath: string) => {
+				fs.writeFileSync(scriptPath, 'export const cleared = 1;\n', 'utf8');
+				return scriptPath;
+			},
 		},
 		{
 			scenario: 'the failing script is removed',
@@ -623,6 +643,174 @@ describe('handleFileChanges dispatch', () => {
 		await manager.handleFileChanges([change(scriptPath)], { broadcast: false });
 
 		assert.deepEqual(collectPendingBuildErrors(manager), []);
+	});
+
+	describe('a broken save of a module an open page runs', () => {
+		async function startWithImport(prefix: string) {
+			const rootDir = createTempRoot(prefix);
+			const srcDir = path.join(rootDir, 'src');
+			fs.mkdirSync(srcDir, { recursive: true });
+			const started = await startHmrManagerAt(rootDir, 1);
+			const { manager, broadcasts } = started;
+			const files = { a: path.join(srcDir, 'a.script.ts'), b: path.join(srcDir, 'b.ts') };
+			const write = (file: 'a' | 'b', source: string) => fs.writeFileSync(files[file], source, 'utf8');
+			write('a', "import { b } from './b.ts';\nexport const a = [b, 1];\n");
+			write('b', 'export const b = 1;\nexport const unused = 1;\n');
+			const { outputUrl } = await manager.registerScriptEntrypoint(files.a);
+			const get = async (url: string) =>
+				(await manager.tryHandleDevClientRequest(new Request(new URL(url, 'http://localhost'))))!;
+			/** Saves `file` as the watcher does, and returns the events the page got. */
+			const save = async (file: 'a' | 'b', source: string) => {
+				broadcasts.length = 0;
+				write(file, source);
+				manager.markFilesChanged([files[file]]);
+				await manager.handleFileChanges([files[file]]);
+				return broadcasts.map((event) => ({ ...event }));
+			};
+			const types = (events: ClientBridgeEvent[]) => events.map((event) => event.type);
+			return { ...started, get, save, types, outputUrl, files };
+		}
+
+		test('sends its error and no update, and an update and no error once it is fixed', async () => {
+			const { manager, get, save, types, outputUrl } = await startWithImport('ecopages-dispatch-broken-save');
+			await get(outputUrl);
+
+			const broken = await save('a', 'export const a = ;\n');
+			assert.deepEqual(types(broken), ['error']);
+			assert.match(broken[0]!.message ?? '', /a\.script\.ts/u);
+			assert.equal((await get(outputUrl)).status, 200);
+
+			const fixed = await save('a', "import { b } from './b.ts';\nexport const a = [b, 2];\n");
+			assert.deepEqual(types(fixed), ['update']);
+			assert.match(await (await get(fixed[0]!.moduleUrl!)).text(), /\[b, 2\]/u);
+			assert.deepEqual(collectPendingBuildErrors(manager), []);
+		});
+
+		test('sends an update for an import that changes while its importer is broken, and the error after it', async () => {
+			const { get, save, types, outputUrl } = await startWithImport('ecopages-dispatch-broken-importer');
+			await get(outputUrl);
+			await save('a', 'export const a = ;\n');
+
+			const events = await save('b', 'export const b = 2;\nexport const unused = 1;\n');
+
+			assert.deepEqual(types(events), ['update', 'error']);
+			const importer = await get(events[0]!.moduleUrl!);
+			assert.equal(importer.status, 200);
+			const imported = /["']([^"']+\/b\.ts\?v=[^"']+)["']/u.exec(await importer.text())?.[1];
+			assert.match(await (await get(imported!)).text(), /b = 2/u);
+		});
+
+		test('keeps the error of the importer when an import drops the name its last good code reads, and recovers with its fix', async () => {
+			const { manager, get, save, types, outputUrl } = await startWithImport('ecopages-dispatch-dropped-export');
+			await get(outputUrl);
+			await save('a', 'export const a = ;\n');
+
+			const dropped = await save('b', 'export const unused = 1;\n');
+			assert.equal(dropped.at(-1)?.type, 'error');
+			assert.match(dropped.at(-1)?.message ?? '', /a\.script\.ts/u);
+			assert.equal(collectPendingBuildErrors(manager).length, 1);
+
+			const fixed = await save('a', "import { unused } from './b.ts';\nexport const a = unused;\n");
+			assert.deepEqual(types(fixed), ['update']);
+			assert.equal((await get(fixed[0]!.moduleUrl!)).status, 200);
+			assert.deepEqual(collectPendingBuildErrors(manager), []);
+		});
+
+		test('sends the error again after an event of another file, which clears the errors a page shows', async () => {
+			const { manager, broadcasts, get, save, types, outputUrl } = await startWithImport(
+				'ecopages-dispatch-error-stands',
+			);
+			await get(outputUrl);
+			await save('a', 'export const a = ;\n');
+			broadcasts.length = 0;
+
+			manager.clientBridge.broadcast({ type: 'css-update', path: '/assets/other.css' });
+			await manager.flushBroadcasts();
+
+			assert.deepEqual(types(broadcasts), ['css-update', 'error']);
+		});
+
+		test('tells the pages which of several errors ended when the save that ends one updates nothing', async () => {
+			const { manager, broadcasts, outputUrl, get } = await startWithImport('ecopages-dispatch-one-of-two');
+			await get(outputUrl);
+			const [first, second] = ['first.ts', 'second.ts'].map((name) => path.join('/', name));
+			manager.reportBuildError(first!, 'first failed');
+			await manager.settleBuildErrors();
+			assert.deepEqual(
+				broadcasts.map(({ type }) => type),
+				['error'],
+			);
+
+			manager.markFilesChanged([first!]);
+			manager.reportBuildError(second!, 'second failed');
+			broadcasts.length = 0;
+			await manager.settleBuildErrors();
+			assert.deepEqual(broadcasts, [{ type: 'errors-changed' }, { type: 'error', message: 'second failed' }]);
+
+			broadcasts.length = 0;
+			manager.markFilesChanged([second!]);
+			await manager.settleBuildErrors();
+			await manager.settleBuildErrors();
+			assert.deepEqual(broadcasts, [{ type: 'errors-changed' }]);
+		});
+
+		test('tells a page that connected after the error when it ends', async () => {
+			const { manager, broadcasts, outputUrl, get, save, files } =
+				await startWithImport('ecopages-dispatch-late');
+			await get(outputUrl);
+			await save('a', 'export const a = ;\n');
+			manager.clientBridge.reload();
+			await manager.flushBroadcasts();
+			assert.equal(collectPendingBuildErrors(manager).length, 1);
+			broadcasts.length = 0;
+
+			await manager.settleBuildErrors();
+			assert.deepEqual(broadcasts, []);
+
+			fs.writeFileSync(files.a, "import { b } from './b.ts';\nexport const a = [b, 1];\n", 'utf8');
+			manager.markFilesChanged([files.a]);
+			await manager.settleBuildErrors();
+			assert.deepEqual(broadcasts, [{ type: 'errors-changed' }]);
+		});
+
+		test('keeps the error of a changed module that still fails, which nothing has read since', async () => {
+			const { manager, broadcasts, outputUrl, get, save, files } =
+				await startWithImport('ecopages-dispatch-unread');
+			await get(outputUrl);
+			await save('a', 'export const a = ;\n');
+			broadcasts.length = 0;
+
+			manager.markFilesChanged([files.a]);
+			await manager.settleBuildErrors();
+
+			assert.deepEqual(broadcasts, []);
+		});
+
+		test('keeps an error a Processor reported through the rest of its batch, and ends it with the next', async () => {
+			const { manager, broadcasts, files } = await startWithImport('ecopages-dispatch-reported');
+			manager.markFilesChanged([files.b]);
+			manager.broadcast({ type: 'error', message: 'Processor failed' });
+			await manager.settleBuildErrors();
+			assert.deepEqual(broadcasts, [{ type: 'error', message: 'Processor failed' }]);
+
+			broadcasts.length = 0;
+			manager.markFilesChanged([files.b]);
+			await manager.settleBuildErrors();
+			assert.deepEqual(broadcasts, [{ type: 'errors-changed' }]);
+		});
+
+		test('sends the error of an imported module no browser requested to a browser that connects', async () => {
+			const { manager, save } = await startWithImport('ecopages-dispatch-unrequested');
+			await save('b', 'export const b = ;\n');
+			await manager.registerScriptEntrypoint(
+				[...manager.getWatchedFiles().keys()].find((file) => file.endsWith('a.script.ts'))!,
+			);
+
+			const errors = collectPendingBuildErrors(manager);
+
+			assert.equal(errors.length, 1);
+			assert.match(errors[0]!.message ?? '', /b\.ts/u);
+		});
 	});
 
 	describe('when a script-change handler throws', () => {

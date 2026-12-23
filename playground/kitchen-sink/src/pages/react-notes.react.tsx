@@ -17,7 +17,7 @@ export default eco.page<{}, ReactNode>({
 		description: 'Second React page for testing React-to-React navigation behavior.',
 	}),
 	render: () => (
-		<div className="space-y-8" data-testid="page-react-notes">
+		<div className="page" data-testid="page-react-notes">
 			<section className="docs-page__prose">
 				<h1>React Notes</h1>
 				<p>
@@ -31,7 +31,7 @@ export default eco.page<{}, ReactNode>({
 
 			<div className="not-prose grid gap-6 lg:grid-cols-2">
 				<ReactShell id="react-notes-links">
-					<div className="space-y-4 text-sm leading-7 text-muted">
+					<div className="space-y-4 text-sm leading-6 text-muted">
 						<p>Expected behavior:</p>
 						<ul className="list-disc space-y-2 pl-5">
 							<li>React layout stays mounted.</li>
@@ -41,34 +41,47 @@ export default eco.page<{}, ReactNode>({
 					</div>
 				</ReactShell>
 
-				<section className="card space-y-4">
-					<p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-600">Interactive state</p>
-					<p className="text-sm leading-7 text-muted">
+				<section className="space-y-3">
+					<h2 className="section-title">Interactive state</h2>
+					<p className="text-sm leading-6 text-muted">
 						Use this counter after navigating in from another React route to confirm the page hydrated
 						cleanly.
 					</p>
 					<ReactCounter />
-					<div className="text-sm leading-7 text-muted">
-						<a href="/react-lab/" data-testid={getRouteLinkTestId('/react-lab')}>
-							Back to React Lab
-						</a>
-						{' · '}
-						<a href="/react-server-files/" data-testid={getRouteLinkTestId('/react-server-files')}>
-							Open the server-only filesystem tree route
-						</a>
-						{' · '}
-						<a href="/react-server-metadata/" data-testid={getRouteLinkTestId('/react-server-metadata')}>
-							Open the server-only metadata route
-						</a>
-						{' · '}
-						<a href="/react-content/" data-testid={getRouteLinkTestId('/react-content')}>
-							Open the React MDX route
-						</a>
-						{' · '}
-						<a href="/docs/" data-testid={getRouteLinkTestId('/docs')}>
-							Exit to the Kita MDX route
-						</a>
-					</div>
+					<ul className="space-y-1 text-sm leading-6">
+						<li>
+							<a
+								className="text-link"
+								href="/react-server-files/"
+								data-testid={getRouteLinkTestId('/react-server-files')}
+							>
+								Open the server-only filesystem tree route
+							</a>
+						</li>
+						<li>
+							<a
+								className="text-link"
+								href="/react-server-metadata/"
+								data-testid={getRouteLinkTestId('/react-server-metadata')}
+							>
+								Open the server-only metadata route
+							</a>
+						</li>
+						<li>
+							<a
+								className="text-link"
+								href="/react-content/"
+								data-testid={getRouteLinkTestId('/react-content')}
+							>
+								Open the React MDX route
+							</a>
+						</li>
+						<li>
+							<a className="text-link" href="/docs/" data-testid={getRouteLinkTestId('/docs')}>
+								Exit to the Kita MDX route
+							</a>
+						</li>
+					</ul>
 				</section>
 			</div>
 		</div>

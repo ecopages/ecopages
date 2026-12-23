@@ -5,7 +5,7 @@ import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { createDevTransformExternalizeImportsPlugin } from './dev-transform-externalize-plugin.ts';
 import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
-import { rewriteModuleImports, type ModuleVersion } from './dev-transform-import-rewriter.ts';
+import { rewriteModuleImports, type BrowserImports, type ModuleVersion } from './dev-transform-import-rewriter.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import type { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
@@ -37,6 +37,17 @@ export type DevTransformBundlerOptions = {
 	/** Which files may be compiled and imported. */
 	access: DevModuleAccess;
 };
+
+/** A module that does not compile, with the files its plugins read before it failed. */
+export class ModuleCompileError extends Error {
+	readonly inputs: readonly string[];
+
+	constructor(cause: unknown, inputs: readonly string[]) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+		this.name = 'ModuleCompileError';
+		this.inputs = inputs;
+	}
+}
 
 /**
  * Compiles one dev client module at a time to browser ESM, and rewrites its imports to URLs.
@@ -75,13 +86,15 @@ export class DevTransformBundler {
 	 * Rewrites the imports of browser ESM `code` whose source is `sourcePath`; see {@link rewriteModuleImports}.
 	 *
 	 * @remarks
-	 * `moduleVersion` names the version of each project module the code imports, which its URL carries.
+	 * `moduleVersion` names the version of each project module the code imports, which its URL carries. `imports` are
+	 * those of `code` when the crawl read them, so both follow one resolution.
 	 */
 	rewriteImports(
 		code: string,
 		sourcePath: string,
 		graphVersion: string,
 		moduleVersion?: ModuleVersion,
+		imports?: BrowserImports,
 	): Promise<{ code: string; dependencies: string[]; moduleVersions: readonly ModuleVersionUse[] }> {
 		return rewriteModuleImports({
 			code,
@@ -91,6 +104,7 @@ export class DevTransformBundler {
 			resolveVendorImport: (specifier) => this.vendorRegistry.resolveVendorImport(specifier, sourcePath),
 			moduleVersion,
 			graphVersion,
+			imports,
 		});
 	}
 
@@ -132,7 +146,12 @@ export class DevTransformBundler {
 			readSource: (file) => this.access.authorize(file)?.read(),
 		});
 
-		assertBuildSucceeded(result, `[dev-transform] Transpile failed for ${normalized}`);
+		try {
+			assertBuildSucceeded(result, `[dev-transform] Transpile failed for ${normalized}`);
+		} catch (error) {
+			if (result.success) throw error;
+			throw new ModuleCompileError(error, result.watchFiles ?? []);
+		}
 
 		const outputPath = getBuildEntryOutput(result, entryKey, this.appConfig.rootDir);
 		const code = result.outputs.find((output) => output.path === outputPath)?.content;
@@ -153,9 +172,10 @@ export class DevTransformBundler {
 		compiled: CompiledDevModule,
 		graphVersion: string,
 		moduleVersion?: ModuleVersion,
+		imports?: BrowserImports,
 	): Promise<DevTransformBundleResult> {
 		const normalized = path.resolve(sourcePath);
-		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion, moduleVersion);
+		const rewritten = await this.rewriteImports(compiled.code, normalized, graphVersion, moduleVersion, imports);
 		return {
 			code: rewritten.code,
 			dependencies: [...new Set([...rewritten.dependencies, ...compiled.inputs.slice(1)])],

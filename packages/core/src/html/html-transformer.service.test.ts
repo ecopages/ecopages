@@ -363,3 +363,23 @@ describe('HtmlTransformerService', () => {
 		);
 	});
 });
+
+describe('HtmlTransformerService with a CSP nonce', () => {
+	it('sets it, escaped, on inline scripts only', () => {
+		const assets: ProcessedAsset[] = [
+			{ kind: 'script', inline: true, content: 'head()', position: 'head', attributes: { id: 'boot' } },
+			{ kind: 'script', inline: true, content: 'body()' },
+			{ kind: 'script', inline: false, srcUrl: '/external.js' },
+			{ kind: 'stylesheet', inline: true, content: 'a{}' },
+		];
+
+		const html = new HtmlTransformerService().transform('<html><head></head><body></body></html>', {
+			pagePackage: createPagePackage(assets),
+			nonce: 'a"<b',
+		});
+
+		expect(html).toBe(
+			'<html><head><script id="boot" nonce="a&quot;&lt;b">head()</script><style>a{}</style></head><body><script nonce="a&quot;&lt;b">body()</script><script src="/external.js"></script></body></html>',
+		);
+	});
+});

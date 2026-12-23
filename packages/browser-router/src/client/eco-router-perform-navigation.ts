@@ -9,6 +9,7 @@ export type PerformNavigationAttemptInput = {
 	allowFullDocumentFallback?: boolean;
 	reload?: boolean;
 	navigationCommit: NavigationCommit;
+	reloadDocument: (url: string) => void;
 	isStaleNavigation: () => boolean;
 	isSupersededNavigation: () => boolean;
 	signal: AbortSignal;
@@ -20,23 +21,28 @@ export type PerformNavigationAttemptInput = {
  * @remarks
  * The shared navigation cache outlives the router, so a router without a prefetch manager must set
  * `bypassPrefetchCache`. Otherwise the first fetched copy of a page is served for the rest of the session, or until its `max-age`.
+ *
+ * An answer that is no page to swap in, such as the 403 of a guard, is no failure of the navigation: the browser loads
+ * that URL itself and shows what the server answers. A request that fails rejects.
  */
 export async function runPerformNavigationAttempt(input: PerformNavigationAttemptInput): Promise<boolean> {
 	const page = await fetchNavigationPage(input.url, {
 		signal: input.signal,
 		bypassCache: input.bypassPrefetchCache,
 	});
-	if (!page) {
-		throw new Error('Navigation response was not a successful HTML page');
-	}
 	if (input.isStaleNavigation()) {
+		return false;
+	}
+	const allowFullDocumentFallback = input.allowFullDocumentFallback ?? true;
+	if (!page) {
+		if (allowFullDocumentFallback) input.reloadDocument(input.url.href);
 		return false;
 	}
 
 	return await input.navigationCommit.commit(page.finalUrl, input.direction, page.document, {
 		isStaleNavigation: input.isStaleNavigation,
 		isSupersededNavigation: input.isSupersededNavigation,
-		allowFullDocumentFallback: input.allowFullDocumentFallback ?? true,
+		allowFullDocumentFallback,
 		reload: input.reload,
 	});
 }

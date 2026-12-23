@@ -4,7 +4,7 @@ Build-time content collections for Ecopages. Scans MDX (or other configured exte
 
 ## Mental model
 
-Build contributions use one `plugins(app)` method. Collection modules and types are generated in `setup()`, and a build that resolves a collection first waits for the same generation. `ecopages build` emits those generated collection manifests and server modules into `dist/server/` and registers them in `server-modules.json`. Production `ecopages start` restores from that map and does not call `setup()`. Development still regenerates collections when an MDX file is edited. The server resolver and browser resolver declare separate environments, so browser compilation cannot select the server implementation by registration order.
+Build contributions use one `plugins(app)` method. Collection modules are generated in `setup()`, and a build that resolves a collection first waits for the same generation. `ecopages build` emits those generated collection manifests and server modules into `dist/server/` and registers them in `server-modules.json`. Production `ecopages start` restores from that map and does not call `setup()`. Development still regenerates collections when an MDX file is edited. The server resolver and browser resolver declare separate environments, so browser compilation cannot select the server implementation by registration order.
 
 1. **Declare collections** in `eco.config.ts` — content directory, frontmatter schema, and sort order.
 2. **Scan at build time** — the processor validates frontmatter and writes generated modules under `.eco/cache/`. Invalid frontmatter fails `ecopages build`, not the first request. Production emit copies the compiled collection modules into `dist/server/`.
@@ -126,17 +126,15 @@ Point `entryType` at the **frontmatter type** (`DocsFrontmatter`), not a hand-ro
 
 ## TypeScript setup
 
-Add one import to the app `modules.d.ts`:
+The types come from the app's types entry, `.eco/types.d.ts`, which your `tsconfig.json` includes:
 
-```typescript
-import '@ecopages/content-processor/types';
+```json
+{
+	"include": [".eco/types.d.ts", "**/*"]
+}
 ```
 
-That makes `ecopages:content/*`, `/server`, and `/component` imports resolvable immediately.
-Collection-specific declarations are generated at dev/build time into
-`node_modules/@types/ecopages-content-processor`, which TypeScript loads automatically.
-
-Run `ecopages dev` or `ecopages build` before expecting precise collection entry types. Restart the TypeScript server if generated types look stale after changing schema or collection config.
+`ecopages dev`, `ecopages build` and `ecopages types` write it from `eco.config.ts`. It declares each configured collection with the type its `entryType` names. Run `ecopages types` before the type checker on a fresh checkout.
 
 ## Virtual module API
 
@@ -318,12 +316,12 @@ export default eco.file({
 
 ## Generated artifacts
 
-| Path                                                                 | Purpose                                                                                                                  |
-| :------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
-| `.eco/cache/ecopages-content-processor/<collection>.ts`              | Generated collection module (manifest + MDX imports).                                                                    |
-| `.eco/cache/ecopages-content-processor/<collection>.browser.ts`      | Browser-safe MDX loaders behind `/component` in the Page Browser Graph. Relative imports resolve from this file on disk. |
-| `.eco/.server-collections/<collection>/<collection>-<identity>.mjs`  | Lazy-built server artifact for one collection, in a dev app the CLI did not launch.                                      |
-| `node_modules/@types/ecopages-content-processor/virtual-module.d.ts` | Generated TypeScript declarations for virtual modules.                                                                   |
+| Path                                                                | Purpose                                                                                                                  |
+| :------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------- |
+| `.eco/cache/ecopages-content-processor/<collection>.ts`             | Generated collection module (manifest + MDX imports).                                                                    |
+| `.eco/cache/ecopages-content-processor/<collection>.browser.ts`     | Browser-safe MDX loaders behind `/component` in the Page Browser Graph. Relative imports resolve from this file on disk. |
+| `.eco/.server-collections/<collection>/<collection>-<identity>.mjs` | Lazy-built server artifact for one collection, in a dev app the CLI did not launch.                                      |
+| `.eco/types.d.ts`                                                   | The app's types entry, written by core, which declares the virtual modules.                                              |
 
 Do not edit generated files manually.
 

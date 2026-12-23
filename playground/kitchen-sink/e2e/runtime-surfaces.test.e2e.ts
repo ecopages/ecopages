@@ -12,9 +12,18 @@ test.describe('Runtime surfaces @content', () => {
 		await expect(page.locator('.badge', { hasText: 'locals' })).toBeVisible();
 		await expect(page.locator('.badge', { hasText: 'dynamic' })).toBeVisible();
 		await expect(page.getByText('viewer', { exact: true })).toBeVisible();
-		await expect(page.locator('dd.text-sm', { hasText: '/patterns/middleware' })).toBeVisible();
-		await expect(page.locator('dd.font-mono.text-lg').first()).toHaveText(/^[a-f0-9]{8}$/i);
+		await expect(page.locator('dd', { hasText: '/patterns/middleware' })).toBeVisible();
+		await expect(page.locator('dd.font-mono').first()).toHaveText(/^[a-f0-9]{8}$/i);
 		runtime.assertClean();
+	});
+
+	test('shows a feature flag from the address as text, not as HTML', async ({ page }) => {
+		const flag = '<img src="/missing.png" alt="injected">';
+
+		await gotoPathSimple(page, `/patterns/middleware?flag=${encodeURIComponent(flag)}`);
+
+		await expect(page.locator('.badge', { hasText: flag })).toBeVisible();
+		await expect(page.getByAltText('injected')).toHaveCount(0);
 	});
 
 	test('covers the image and transition routes through the shared shell', async ({ page }) => {
@@ -36,7 +45,7 @@ test.describe('Runtime surfaces @content', () => {
 		await gotoPathSimple(page, '/postcss');
 
 		await expect(page.getByTestId(getPageTestId('/postcss'))).toBeVisible();
-		await expect(page.getByText('Primary (inline hover/shadow)')).toBeVisible();
+		await expect(page.getByText('Primary (inline utilities)')).toBeVisible();
 		await expect(page.getByText('Secondary (inline colors)')).toBeVisible();
 		runtime.assertClean();
 	});

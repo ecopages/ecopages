@@ -20,7 +20,6 @@ import {
 	toBuildLog,
 	toBuildLogs,
 } from './rolldown-adapter-helpers.ts';
-import { recordRolldownBuildInvocation } from './rolldown-build-invocation-metrics.ts';
 import { createEntryModuleClosuresPlugin } from './entry-module-closures.ts';
 import type { BuildDependencyGraph } from '../build-adapter.ts';
 import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
@@ -53,14 +52,12 @@ export class RolldownBuildAdapter implements BuildAdapter {
 	 * Warnings are collected on the result and still printed by Rolldown's default handler. Rolldown
 	 * reports them only once a build completes, so a failed build has none.
 	 */
-	async buildOrThrow(options: BuildOptions): Promise<BuildSuccess> {
+	async buildOrThrow(options: BuildOptions, records = createBuildModuleRecords()): Promise<BuildSuccess> {
 		if (options.environment !== 'server' && options.environment !== 'browser') {
 			throw new Error('Build requests require environment: "server" or "browser".');
 		}
-		recordRolldownBuildInvocation();
 		const contextRoot = options.root ? path.resolve(options.root) : path.cwd();
 		const outdir = path.resolve(options.outdir ?? 'dist/client/assets');
-		const records = createBuildModuleRecords();
 
 		const { inputOptions, outputOptions } = await resolveRolldownOptions(
 			options,
@@ -109,12 +106,14 @@ export class RolldownBuildAdapter implements BuildAdapter {
 	}
 
 	async build(options: BuildOptions): Promise<BuildResult> {
+		const records = createBuildModuleRecords();
 		try {
-			return await this.buildOrThrow(options);
+			return await this.buildOrThrow(options, records);
 		} catch (error) {
 			return {
 				success: false,
 				logs: toBuildLogs(error),
+				watchFiles: [...new Set([...records.watchFiles.values()].flatMap((files) => [...files]))],
 			};
 		}
 	}

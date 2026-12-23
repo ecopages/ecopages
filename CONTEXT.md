@@ -40,7 +40,7 @@ A page with a static cache strategy (the default). Its HTML is generated at buil
 _Avoid_: Pre-rendered page
 
 **Dynamic Page**:
-A page that opts into dynamic caching (`cache: 'dynamic'`) or uses middleware. Its HTML is generated on every request.
+A page that opts into dynamic caching (`cache: 'dynamic'`). Its HTML is generated on every request. Only a Dynamic Page may list middleware; on any other page it is an error.
 _Avoid_: Runtime page, server page
 
 **Cache Strategy**:

@@ -69,6 +69,39 @@ describe('EcoRouter', () => {
 			consoleSpy.mockRestore();
 		});
 
+		it('should load the document without an error log when the server answers a link with an error status', async () => {
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+			const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			fixtures.fetchSpy?.mockResolvedValueOnce(
+				new Response('<html><body>Forbidden</body></html>', {
+					status: 403,
+					headers: { 'Content-Type': 'text/html; charset=utf-8' },
+				}),
+			);
+
+			await fixtures.router.navigate('/guarded');
+
+			expect(reloadDocument).toHaveBeenCalledExactlyOnceWith(new URL('/guarded', window.location.origin).href);
+			expect(consoleSpy).not.toHaveBeenCalled();
+			expect(document.body.innerHTML).not.toContain('Forbidden');
+		});
+
+		it('should log a failed request and load the document', async () => {
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+			const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+			const failure = new TypeError('Failed to fetch');
+			fixtures.fetchSpy?.mockRejectedValueOnce(failure);
+
+			await fixtures.router.navigate('/unreachable');
+
+			expect(reloadDocument).toHaveBeenCalledExactlyOnceWith(
+				new URL('/unreachable', window.location.origin).href,
+			);
+			expect(consoleSpy).toHaveBeenCalledExactlyOnceWith('[ecopages] Navigation failed:', failure);
+		});
+
 		it('should silently ignore stale navigation failures that surface as generic fetch errors', async () => {
 			fixtures.router = createRouter();
 			const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -186,7 +219,7 @@ describe('EcoRouter', () => {
 
 			const slowNavigation = fixtures.router.navigate('/slow-page');
 			await vi.waitFor(() => expect(fixtures.fetchSpy).toHaveBeenCalledOnce(), { interval: 1 });
-			await getEcoNavigationRuntime().cleanupOwner('browser-router');
+			getEcoNavigationRuntime().cleanupOwner('browser-router');
 			slowPage.resolve();
 			await slowNavigation;
 

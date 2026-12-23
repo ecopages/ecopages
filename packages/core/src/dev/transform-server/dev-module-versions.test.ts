@@ -39,6 +39,20 @@ describe('ModuleVersionIndex', () => {
 		expect(index.version(file('page.ts'))).toBe(state.generation);
 	});
 
+	it('never goes back when a module stops importing the one that changed last', () => {
+		const state = new DevState();
+		const index = new ModuleVersionIndex(state);
+		hold(index, 'page.ts', { children: ['child.ts'] });
+		hold(index, 'child.ts');
+		state.fileChanged('/virtual/page.ts');
+		state.fileChanged('/virtual/child.ts');
+		const importing = index.version(file('page.ts'));
+
+		hold(index, 'page.ts');
+
+		expect(index.version(file('page.ts'))).toBe(importing);
+	});
+
 	it('takes a module that is created again as a new version for the modules that import it', () => {
 		const state = new DevState();
 		const index = new ModuleVersionIndex(state);

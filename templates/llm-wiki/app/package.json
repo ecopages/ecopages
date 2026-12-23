@@ -37,7 +37,7 @@
 		"mdast-util-to-string": "^4.0.0",
 		"tailwindcss": "^4.0.0",
 		"tsx": "^4.22.3",
-		"typescript": "^5.9.3",
+		"typescript": "^7.1.2",
 		"unist-util-visit": "^5.1.0",
 		"vfile": "^6.0.3",
 		"vfile-matter": "^5.0.1",

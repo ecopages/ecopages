@@ -142,6 +142,15 @@ export type FileAssetSource = { filepath: string; sourceKey?: string } | { filep
 export type FileScriptAsset = ScriptAsset & {
 	source: 'file';
 	name?: string;
+	/**
+	 * What the file is to development HMR: `page` for a module an Integration renders, such as a Page or an island,
+	 * whose edits that Integration's strategy applies. A Browser Script, the default, is `script`.
+	 *
+	 * @remarks
+	 * An Integration that registers the file with the HMR manager itself declares the role it registers, so the file has
+	 * one role whether or not its processed asset is cached.
+	 */
+	hmrRole?: 'page' | 'script';
 } & FileAssetSource;
 
 export type InlineFileScriptAsset = FileScriptAsset & { inline: true };

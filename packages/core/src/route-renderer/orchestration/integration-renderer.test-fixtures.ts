@@ -1,6 +1,14 @@
 import { vi } from 'vitest';
 import { createAppRuntime } from '../../config/assembly/app-runtime.ts';
-import { IntegrationRenderer, type HtmlDocumentContribution } from './integration-renderer.ts';
+import {
+	createIntegrationRenderer,
+	IntegrationRenderer,
+	type HtmlDocumentContribution,
+	type IntegrationRendererHooks,
+} from './integration-renderer.ts';
+import type { RenderDelivery } from '../../types/streamed-render.ts';
+import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import type { AppModuleLoaderContract } from '../../build/server/app-module-loader.service.ts';
 import { getComponentRenderContext, type ForeignChildRuntime } from '../../eco/component-render-context.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { AssetResolver, ProcessedAsset } from '../../assets/asset-processing-service/index.ts';
@@ -157,6 +165,7 @@ export function createEnabledHmrManager(): IHmrManager {
 		registerScriptEntrypoint: vi.fn(),
 		invalidateCompiledModules: vi.fn(),
 		markFilesChanged: vi.fn(),
+		settleBuildErrors: vi.fn(async () => {}),
 		markPluginModulesStale: vi.fn(),
 		registerEntrypoints: vi.fn(),
 		resolveModuleUrl: vi.fn(),
@@ -175,4 +184,170 @@ export function createEnabledHmrManager(): IHmrManager {
 		reportBuildError: vi.fn(),
 		appliesInPlaceOnForeignPages: () => false,
 	};
+}
+
+/**
+ * A boundary of the test Integration: returns the placeholder to put in the markup.
+ *
+ * @remarks
+ * `load` receives the render's signal and a `boundary` for content nested in this one.
+ */
+export type TestBoundary = (
+	load: (signal: AbortSignal, boundary: TestBoundary) => string | Promise<string>,
+	options?: { fallback?: string; retriesInBrowser?: boolean },
+) => string;
+
+/** What the test Integration passes a component beside its props. */
+export type TestBoundaryProps = {
+	boundary: TestBoundary;
+	/** The render's abort signal. */
+	signal: AbortSignal | undefined;
+	/** The render's CSP nonce. */
+	nonce: string | undefined;
+	/** Adds a frame that only carries a script. */
+	script: (code: string) => void;
+};
+
+type PendingBoundary = {
+	id: string;
+	load: Parameters<TestBoundary>[0];
+	fallback: string;
+	retriesInBrowser: boolean;
+};
+
+async function renderTestComponent(input: ComponentRenderInput, delivery: RenderDelivery | undefined) {
+	const boundaries: PendingBoundary[] = [];
+	const scripts: string[] = [];
+	const boundary: TestBoundary = (load, options = {}) => {
+		const id = `b-${delivery?.renderId}-${boundaries.length}`;
+		const fallback = options.fallback ?? 'Loading';
+		boundaries.push({ id, load, fallback, retriesInBrowser: options.retriesInBrowser ?? false });
+		return `<!--${id}-->${fallback}<!--/${id}-->`;
+	};
+	const component = input.component as unknown as (props: Record<string, unknown>) => string | Promise<string>;
+	const html = await component({
+		...input.props,
+		children: input.children,
+		boundary,
+		signal: delivery?.signal,
+		nonce: delivery?.nonce,
+		script: (code: string) => scripts.push(code),
+	});
+
+	const settle = async ({ id, load, fallback, retriesInBrowser }: PendingBoundary) => {
+		const { signal, onError } = delivery!;
+		const aborted = new Promise<never>((_resolve, reject) => {
+			if (signal.aborted) reject(signal.reason);
+			signal.addEventListener('abort', () => reject(signal.reason));
+		});
+		try {
+			return { id, fallback, content: await Promise.race([load(signal, boundary), aborted]) };
+		} catch (error) {
+			onError(error, { retriesInBrowser });
+			return { id, fallback, content: undefined };
+		}
+	};
+
+	return { html, boundaries, scripts, settle };
+}
+
+const testComponentResult = { canAttachAttributes: true, integrationName: 'streaming' };
+
+const testStreamingHooks: IntegrationRendererHooks = {
+	renderComponent: async (input) => {
+		const { boundaries, settle, ...render } = await renderTestComponent(input, input.delivery);
+		let html = render.html;
+		for (let index = 0; index < boundaries.length; index += 1) {
+			const { id, fallback, content } = await settle(boundaries[index]);
+			if (content !== undefined) html = html.replace(`<!--${id}-->${fallback}<!--/${id}-->`, () => content);
+		}
+		return { ...testComponentResult, html };
+	},
+	streamComponent: async (input, delivery) => {
+		const { html, boundaries, scripts, settle } = await renderTestComponent(input, delivery);
+		const nonce = delivery.nonce ? ` nonce="${delivery.nonce}"` : '';
+		async function* frames() {
+			for (const code of scripts) yield { before: `<script${nonce}>${code}</script>`, html: '', after: '' };
+			const pending = new Map<string, ReturnType<typeof settle>>();
+			let started = 0;
+			while (true) {
+				for (; started < boundaries.length; started += 1) {
+					pending.set(boundaries[started].id, settle(boundaries[started]));
+				}
+				if (pending.size === 0) return;
+				const { id, content } = await Promise.race(pending.values());
+				pending.delete(id);
+				if (content === undefined) continue;
+				yield {
+					before: `<template data-for="${id}">`,
+					html: content,
+					after: `</template><script${nonce}>$reveal("${id}")</script>`,
+				};
+			}
+		}
+		return { ...testComponentResult, shell: html, frames: frames() };
+	},
+};
+
+const testHtmlTemplate = (({ children }: HtmlTemplateProps) =>
+	`<html><head><title>Test</title></head><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
+
+/**
+ * An app with the test Integrations: `streaming` renders boundaries, `other` owns Foreign Children and
+ * `finished-only` has no streaming hook.
+ */
+export function createStreamingApp(
+	overrides: {
+		globalAssets?: ProcessedAsset[];
+		htmlTemplate?: EcoComponent<HtmlTemplateProps>;
+		documentContributions?: IntegrationRendererHooks['documentContributions'];
+		composePage?: IntegrationRendererHooks['composePage'];
+	} = {},
+) {
+	const renderers = new Map<string, IntegrationRenderer<EcoPagesElement>>();
+	const integrations = ['streaming', 'other', 'finished-only'].map((name) =>
+		createMockIntegrationPlugin({
+			name,
+			getRenderer: () => renderers.get(name),
+			getResolvedIntegrationDependencies: () => (name === 'streaming' ? (overrides.globalAssets ?? []) : []),
+			...(name === 'streaming' ? { ssrScriptPreload: 'own' } : {}),
+		}),
+	);
+	const appConfig = createMockAppConfig({ integrations });
+	const importModule = async () => ({});
+	requireAppRuntime(appConfig).moduleLoader = {
+		importModule,
+		importSourceModule: importModule,
+	} as unknown as AppModuleLoaderContract;
+
+	const hooks: Record<string, Parameters<typeof createIntegrationRenderer>[1]> = {
+		streaming: ({ createSsrScriptPreloader }) => {
+			createSsrScriptPreloader({ cacheScope: 'streaming', integrationName: 'streaming' });
+			return {
+				...testStreamingHooks,
+				documentContributions: overrides.documentContributions,
+				composePage: overrides.composePage,
+				renderCustomElements: (html) =>
+					html.replaceAll('<x-el></x-el>', '<x-el><template shadowrootmode="open">ssr</template></x-el>'),
+			};
+		},
+		other: {
+			renderComponent: async (input) => ({
+				html: `<other-owner>${await (input.component as unknown as (props: unknown) => string)(input.props)}</other-owner>`,
+				canAttachAttributes: false,
+				integrationName: 'other',
+			}),
+		},
+		'finished-only': { renderComponent: testStreamingHooks.renderComponent },
+	};
+	for (const name of Object.keys(hooks)) {
+		class TestAppRenderer extends createIntegrationRenderer(name, hooks[name]) {
+			protected override async getHtmlTemplate() {
+				return overrides.htmlTemplate ?? testHtmlTemplate;
+			}
+		}
+		renderers.set(name, new TestAppRenderer({ appConfig, assetResolver: testAssetService }));
+	}
+
+	return { appConfig, renderer: (name = 'streaming') => renderers.get(name)! };
 }

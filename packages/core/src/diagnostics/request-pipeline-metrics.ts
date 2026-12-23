@@ -53,11 +53,7 @@ export function createRequestPipelineMetricsState(): RequestPipelineMetricsState
 }
 
 export function isRequestPipelineMetricsEnabled(): boolean {
-	return (
-		isEcopagesEnvEnabled('ECOPAGES_REQUEST_PIPELINE_METRICS') ||
-		isEcopagesEnvEnabled('ECOPAGES_ROLLDOWN_BUILD_METRICS') ||
-		isEcopagesEnvEnabled('ECOPAGES_LOGGER_DEBUG')
-	);
+	return isEcopagesEnvEnabled('ECOPAGES_REQUEST_PIPELINE_METRICS') || isEcopagesEnvEnabled('ECOPAGES_LOGGER_DEBUG');
 }
 
 export function getRequestPipelineMetricsHeaderName(): string {

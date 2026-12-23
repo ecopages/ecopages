@@ -41,6 +41,7 @@ export {
 	getComponentRenderContext,
 	runWithComponentRenderContext,
 } from './eco/component-render-context.ts';
+export { addTriggerAttribute } from './eco/component-render-output.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
 export { moveMdxMetadataOntoPage } from './eco/mdx-page-metadata.ts';
 export {
@@ -73,8 +74,7 @@ export {
 	type SsrScriptPreloaderInit,
 } from './route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 export {
-	type DocumentShellComposeChildrenContext,
-	type DocumentShellComposeChildrenResult,
+	type ComposedPage,
 	type DocumentShellLayoutInput,
 } from './route-renderer/orchestration/document-shell/document-shell-render.service.ts';
 export {
@@ -99,6 +99,7 @@ export {
 	selectHydrationIslandEntries,
 } from './route-renderer/orchestration/integration-renderer.ts';
 export { StringMarkupRenderer } from './route-renderer/orchestration/string-markup-renderer.ts';
+export type { LateFrame, RenderDelivery, StreamedRender } from './types/streamed-render.ts';
 export {
 	attachEcoFileMetadataToConfig,
 	collectComponentConfigFilePaths,

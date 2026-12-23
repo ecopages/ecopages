@@ -117,4 +117,27 @@ describe('PageRequestCacheCoordinator', () => {
 		expect(notModified.headers.get('ETag')).toBe(etag);
 		expect(await notModified.text()).toBe('');
 	});
+
+	it('passes a streamed body through without reading it', async () => {
+		const coordinator = new PageRequestCacheCoordinator(null, 'static', createRequestPipelineMetricsState());
+		let cancelled = false;
+		const body = new ReadableStream<Uint8Array>({
+			start: (controller) => controller.enqueue(new TextEncoder().encode('shell')),
+			cancel: () => {
+				cancelled = true;
+			},
+		});
+
+		const response = await coordinator.render({
+			cacheKey: '/report',
+			bypassCache: true,
+			renderFn: async () => ({ html: body, strategy: 'dynamic' }),
+		});
+		const reader = response.body!.getReader();
+
+		expect(new TextDecoder().decode((await reader.read()).value)).toBe('shell');
+		await reader.cancel();
+		expect(cancelled).toBe(true);
+		expect(response.headers.get('ETag')).toBeNull();
+	});
 });

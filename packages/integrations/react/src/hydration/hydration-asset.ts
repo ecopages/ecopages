@@ -227,7 +227,7 @@ export class HydrationAssetService {
 	 * @remarks
 	 * Outside development it is an entry of the app-wide browser build, so React and every other shared module are
 	 * chunks it shares with the other entries. In development the dev transform server serves the file at its own
-	 * URL.
+	 * URL, under the `page` role this service registers it with, so React's HMR strategy takes its edits.
 	 */
 	private createModuleScript(options: {
 		source: FileAssetSource;
@@ -244,7 +244,9 @@ export class HydrationAssetService {
 			preload: true,
 			packageRole,
 			bundle: true,
-			...(this.getHmrManager() ? {} : { groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName } }),
+			...(this.getHmrManager()
+				? { hmrRole: 'page' as const }
+				: { groupedBundle: { id: APP_BROWSER_CLIENT_BUNDLE_ID, entryName } }),
 			bundleOptions,
 			attributes: { type: 'module' },
 		});

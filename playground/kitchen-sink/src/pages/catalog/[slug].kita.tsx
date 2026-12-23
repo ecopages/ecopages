@@ -35,51 +35,51 @@ export default eco.page<CatalogPageProps>({
 	render: ({ params, pattern }) => {
 		if (!pattern) {
 			return (
-				<section class="rounded-[1.75rem] border border-border bg-background p-8">
-					<h1 class="font-display text-4xl font-semibold tracking-tight">Unknown catalog entry</h1>
-					<p class="mt-4 text-muted">
+				<header class="page-header">
+					<h1 class="page-title">Unknown catalog entry</h1>
+					<p class="page-lead">
 						No static props were found for the slug <span class="font-mono">{params?.slug as string}</span>.
 					</p>
-				</section>
+				</header>
 			);
 		}
 
 		return (
-			<div
-				class="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]"
-				data-testid={getPageTestId(`/catalog/${params?.slug as string}`)}
-			>
-				<section class="rounded-[1.75rem] border border-border bg-background p-8">
-					<p class="text-xs font-semibold uppercase tracking-[0.28em] text-sky-600">
-						Static paths + static props
-					</p>
-					<h1 class="mt-3 font-display text-4xl font-semibold tracking-tight">{pattern.title}</h1>
-					<p class="mt-4 text-base leading-8 text-muted">{pattern.summary}</p>
-					<div class="mt-6 flex flex-wrap gap-2">
+			<div class="page" data-testid={getPageTestId(`/catalog/${params?.slug as string}`)}>
+				<header class="page-header">
+					<h1 class="page-title">{pattern.title}</h1>
+					<p class="page-lead">{pattern.summary}</p>
+					<p class="page-lead">A dynamic route: static paths list its entries and static props fill them.</p>
+				</header>
+				<section class="page-section">
+					<dl class="grid max-w-2xl grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm leading-6">
+						<dt class="label leading-6">Slug</dt>
+						<dd class="font-mono">{pattern.slug}</dd>
+						<dt class="label leading-6">Stage</dt>
+						<dd class="capitalize">{pattern.stage}</dd>
+						<dt class="label leading-6">Release lane</dt>
+						<dd>{pattern.release}</dd>
+					</dl>
+					<div class="flex flex-wrap gap-2">
 						{pattern.highlights.map((highlight) => (
-							<span class="rounded-full border border-border bg-background-accent px-3 py-1 text-xs font-semibold text-on-background-accent">
-								{highlight}
-							</span>
+							<span class="badge">{highlight}</span>
 						))}
 					</div>
 				</section>
-				<aside class="rounded-[1.75rem] border border-border bg-background-accent p-8 text-sm text-on-background-accent">
-					<p class="text-xs font-semibold uppercase tracking-[0.28em] text-muted">Entry metadata</p>
-					<dl class="mt-5 space-y-4">
-						<div>
-							<dt class="text-xs uppercase tracking-[0.24em] text-muted">Slug</dt>
-							<dd class="mt-1 font-mono text-base">{pattern.slug}</dd>
-						</div>
-						<div>
-							<dt class="text-xs uppercase tracking-[0.24em] text-muted">Stage</dt>
-							<dd class="mt-1 text-base font-semibold capitalize">{pattern.stage}</dd>
-						</div>
-						<div>
-							<dt class="text-xs uppercase tracking-[0.24em] text-muted">Release lane</dt>
-							<dd class="mt-1 text-base font-semibold">{pattern.release}</dd>
-						</div>
-					</dl>
-				</aside>
+				<section class="page-section">
+					<h2 class="section-title">Other entries</h2>
+					<ul class="space-y-1 text-sm leading-6">
+						{showcasePatterns
+							.filter((entry) => entry !== pattern)
+							.map((entry) => (
+								<li>
+									<a href={`/catalog/${entry.slug}/`} class="text-link">
+										{entry.title}
+									</a>
+								</li>
+							))}
+					</ul>
+				</section>
 			</div>
 		);
 	},

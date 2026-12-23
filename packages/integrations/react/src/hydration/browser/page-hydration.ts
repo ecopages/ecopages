@@ -13,6 +13,7 @@ export type PageRoot = {
 };
 
 export type PageHydrateRootOptions = {
+	identifierPrefix?: string;
 	onRecoverableError?: (error: unknown) => void;
 	onUncaughtError?: (error: unknown, errorInfo: { componentStack?: string | null }) => void;
 };
@@ -36,6 +37,7 @@ import { registerHmrHandler, recoverRefusedImport } from '@ecopages/core/dev-cli
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
+import { takePageRootId } from '../page-root-id.ts';
 import { resolvePageComponent } from './page-hydration-module.ts';
 import {
 	bumpMountGeneration,
@@ -309,6 +311,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	const serverClones = serverNodes.map((node) => node.cloneNode(true));
 	const serverUrl = currentDocumentUrl();
 	let allowRestore = true;
+	let released = false;
 
 	const restoreServerHtml = () => {
 		if (!allowRestore || currentDocumentUrl() !== serverUrl) return;
@@ -326,7 +329,10 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 
 	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target }, children);
 	const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
-		onRecoverableError: (error) => console.warn('[ecopages] Hydration error:', error),
+		identifierPrefix: takePageRootId(),
+		onRecoverableError: (error) => {
+			if (!released) console.warn('[ecopages] Hydration error:', error);
+		},
 		onUncaughtError: (error, errorInfo) => {
 			reportError(error);
 			logUncaughtError(error, errorInfo.componentStack);
@@ -342,6 +348,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		},
 		unmount: () => {
 			allowRestore = false;
+			released = true;
 			unmountPageRoot(root);
 		},
 	});
@@ -363,8 +370,13 @@ export function startPageHydration<TRouter>(options: PageHydrationOptions<TRoute
  *
  * @remarks
  * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
+ *
+ * @returns `undefined` when a navigation replaced the Page while its module loaded: hydrating it then would put it
+ * over the Page the visitor is on, and recovering from a refused module would reload that Page.
  */
-async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promise<PageHydrationOptions<TRouter>> {
+async function loadPage<TRouter>(
+	options: PageBootstrapOptions<TRouter>,
+): Promise<PageHydrationOptions<TRouter> | undefined> {
 	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
@@ -373,10 +385,13 @@ async function loadPage<TRouter>(options: PageBootstrapOptions<TRouter>): Promis
 	}
 
 	const { moduleUrl } = data;
+	const wasLeft = () => readPageDataDocument().moduleUrl !== moduleUrl;
 	const module = (await import(/* @vite-ignore */ moduleUrl).catch(async (error: unknown) => {
+		if (wasLeft()) return undefined;
 		await recoverRefusedImport(moduleUrl);
 		throw error;
-	})) as Record<string, unknown>;
+	})) as Record<string, unknown> | undefined;
+	if (module === undefined || wasLeft()) return undefined;
 	const Page = resolvePageComponent(module, options.normalizePageConfig);
 	return {
 		pageModuleUrl: moduleUrl,
@@ -405,7 +420,7 @@ export function bootPage<TRouter = unknown>(options: PageBootstrapOptions<TRoute
 
 	const activate = () => {
 		loadPage(options).then((page) => {
-			startPageHydration(page);
+			if (page) startPageHydration(page);
 		}, reportBootstrapFailure);
 	};
 

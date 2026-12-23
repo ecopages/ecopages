@@ -18,7 +18,6 @@ interface EcopagesEnv {
 	ECOPAGES_PREVIEW_SERVE_ONLY?: string;
 	ECOPAGES_PROFILE_BUILD?: string;
 	ECOPAGES_REQUEST_PIPELINE_METRICS?: string;
-	ECOPAGES_ROLLDOWN_BUILD_METRICS?: string;
 	/** Emits startup phase timings to stderr. Also enabled by `ECOPAGES_LOGGER_DEBUG`. */
 	ECOPAGES_STARTUP_TRACE?: string;
 	ECOPAGES_STARTUP_TRACE_JSON?: string;

@@ -1,11 +1,5 @@
 import { expect, test } from '@playwright/test';
-import {
-	assertAllCountersInteractivity,
-	gotoPath,
-	recoverToPath,
-	requestGetAndWait,
-	trackRuntimeErrors,
-} from './helpers';
+import { assertAllCountersInteractivity, gotoPath, requestGetAndWait, trackRuntimeErrors } from './helpers';
 import {
 	integrationMatrixEntryRoutes,
 	integrationMatrixHostPages,
@@ -136,7 +130,7 @@ test.describe('Kitchen Sink Integration Matrix @preview', () => {
 		const runtime = trackRuntimeErrors(page);
 
 		await gotoPath(page, '/');
-		await recoverToPath(page, '/integration-matrix/ecopages-jsx-entry');
+		await gotoPath(page, '/integration-matrix/ecopages-jsx-entry');
 		await expect(page.getByTestId(integrationMatrixTestIds.hostShellStack)).toBeVisible();
 		await expect(page.getByTestId('integration-matrix-shell-counters-ecopages-jsx')).toBeVisible();
 

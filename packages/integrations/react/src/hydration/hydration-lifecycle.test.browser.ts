@@ -173,7 +173,7 @@ describe('React page lifecycle', () => {
 
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 		await vi.waitFor(() => expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true));
-		await getEcoNavigationRuntime().cleanupOwner('react-router');
+		getEcoNavigationRuntime().cleanupOwner('react-router');
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 		expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
 	});
@@ -204,7 +204,7 @@ describe('React page lifecycle', () => {
 		const navigation = getEcoNavigationRuntime();
 		expect(navigation.getOwnerState().owner).toBe('react-router');
 
-		await navigation.cleanupOwner('react-router');
+		navigation.cleanupOwner('react-router');
 
 		expect(testState.unmountCount).toBe(1);
 		expect(navigation.getOwnerState().owner).toBe('none');
@@ -456,6 +456,67 @@ describe('React Page bootstrap', () => {
 		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
 	});
 
+	it('does not start a Page whose module arrives after a navigation left it', async () => {
+		const testWindow = setUp();
+		const url = pageModule('LeftPage');
+		writePageData(url, {});
+		const { options, createTree } = createBootstrapOptions(testWindow);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		bootPage(options);
+		document.getElementById('__ECO_PAGE_DATA__')?.remove();
+		document.body.innerHTML = '<h1>Next Page</h1>';
+		await import(/* @vite-ignore */ url);
+		await flushTasks();
+
+		expect(createTree).not.toHaveBeenCalled();
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(0);
+		expect(document.body.innerHTML).toBe('<h1>Next Page</h1>');
+		expect(getActivePageModule()).toBeUndefined();
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('leaves the Page the visitor is on alone when the module of the one they left is refused', async () => {
+		const testWindow = setUp();
+		const { options } = createBootstrapOptions(testWindow);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const fetching = vi.spyOn(window, 'fetch').mockResolvedValue(new Response('', { status: 409 }));
+		const recover = vi.fn((event: Event) => event.stopImmediatePropagation());
+		window.addEventListener('eco:dev-recover', recover, { capture: true });
+		onTestFinished(() => window.removeEventListener('eco:dev-recover', recover, { capture: true }));
+		const refuse = async (leave: boolean) => {
+			writePageData(`/refused-page-${leave}.js?g=outdated`, {});
+			bootPage(options);
+			if (leave) document.getElementById('__ECO_PAGE_DATA__')?.remove();
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		};
+
+		await refuse(true);
+		expect(recover).not.toHaveBeenCalled();
+		expect(fetching).not.toHaveBeenCalled();
+		expect(error).not.toHaveBeenCalled();
+
+		await refuse(false);
+		expect(recover).toHaveBeenCalledOnce();
+	});
+
+	it('starts only the last of two Pages when a navigation comes before the first module', async () => {
+		const testWindow = setUp();
+		const firstUrl = pageModule('OvertakenPage');
+		writePageData(firstUrl, { slug: 'first' });
+		const { options, createTree } = createBootstrapOptions(testWindow);
+
+		bootPage(options);
+		writePageData(pageModule('CurrentPage'), { slug: 'current' });
+		getRegisteredRerunScript('ecopages-react-page')?.();
+		await import(/* @vite-ignore */ firstUrl);
+		await vi.waitFor(() => expect(getActivePageModule()).toBe(pageModule('CurrentPage')), { interval: 1 });
+		await flushTasks();
+
+		expect(createTree.mock.calls.map(([Page]) => (Page as { name: string }).name)).toEqual(['CurrentPage']);
+		expect(testWindow.__ECO_REACT_HYDRATION_TEST__?.hydrateCalls).toHaveLength(1);
+	});
+
 	it('attaches the config an MDX module exports to its component', async () => {
 		const testWindow = setUp();
 		writePageData(pageModule('MdxPage', true), {});
@@ -583,6 +644,23 @@ describe('React page first hydration keeps server HTML', () => {
 		expect(reported).toHaveBeenCalled();
 		expect(consoleError).toHaveBeenCalledWith(
 			expect.stringMatching(/^\[ecopages\] Uncaught error in the React Page: chunk failed\n\s+at /),
+		);
+	});
+
+	it.each([
+		['left before it hydrates', true, 0],
+		['that stays', false, 1],
+	])('reports the hydration errors of a Page %s', async (_name, leaves, reports) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		document.body.innerHTML = '<main>server</main>';
+
+		startPageHydration(createRealPageHydrationOptions(() => createElement('main', null, 'browser')));
+		if (leaves) cleanupPageRoot();
+		await flushTasks();
+		await flushTasks();
+
+		expect(warn.mock.calls.filter(([message]) => String(message).includes('Hydration error'))).toHaveLength(
+			reports,
 		);
 	});
 
@@ -850,6 +928,32 @@ describe('React Island Host lifecycle', () => {
 
 		host.remove();
 		await vi.waitFor(() => expect(calls.unmount).toBe(1), { interval: 1 });
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it.each([
+		['removed before it hydrates', true, 0],
+		['that stays', false, 1],
+	])('reports the hydration errors of an island %s', async (_name, leaves, reports) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		onTestFinished(() => warn.mockRestore());
+		const host = createHost({ key: 'mismatch' });
+		host.innerHTML = '<p>server</p>';
+		document.body.appendChild(host);
+		const options = createOptions(
+			{ hydrateRoot, createElement, useEffect },
+			{ '/assets/island.js': { default: () => createElement('p', null, 'browser') } },
+		);
+
+		await hydrateIslandHosts(options);
+		if (leaves) host.remove();
+		await flushTasks();
+		await flushTasks();
+
+		expect(warn.mock.calls.filter(([message]) => String(message).includes('hydration error'))).toHaveLength(
+			reports,
+		);
+		host.remove();
 		options.runtimeState.observer?.disconnect();
 	});
 

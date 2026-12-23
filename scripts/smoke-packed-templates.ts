@@ -58,7 +58,11 @@ function run(command: string, args: string[], cwd: string): string {
 		return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 	} catch (error) {
 		const { stdout, stderr } = error as { stdout?: string; stderr?: string };
-		const tail = (stderr || stdout || String(error)).trimEnd().split('\n').slice(-25).join('\n');
+		const tail = ([stdout, stderr].filter(Boolean).join('\n') || String(error))
+			.trimEnd()
+			.split('\n')
+			.slice(-25)
+			.join('\n');
 		throw new Error(`${command} ${args.join(' ')} failed, last lines:\n${tail}`);
 	}
 }
@@ -301,6 +305,7 @@ async function smokeTemplate(templateId: string, workDir: string, tarballs: Map<
 		['pnpm install', () => void run('pnpm', ['install', '--no-frozen-lockfile'], projectDir)],
 		['every repository package comes from a tarball', () => assertInstalledFromTarballs(projectDir, tarballs)],
 		['ecopages build', () => void run(build[0], build[1], projectDir)],
+		['typecheck', () => void run('pnpm', ['run', 'typecheck'], projectDir)],
 		...outputs.map((output): [string, () => void] => [
 			`${output} exists`,
 			() => {
@@ -327,7 +332,7 @@ async function smokeTemplate(templateId: string, workDir: string, tarballs: Map<
 
 /**
  * Builds and packs every public package, installs the requested templates from those tarballs, builds
- * them and serves the builds for `html`, `electrobun` and `ecoshop`. Exits non-zero when any step fails.
+ * and type-checks them, and serves the builds for `html`, `electrobun` and `ecoshop`. Exits non-zero when any step fails.
  *
  * @remarks
  * This is the slow, network-using release check, run locally or before a release. CI runs it only for

@@ -27,9 +27,9 @@
 	--color-on-background-accent: var(--color-surface-100);
 	--color-border: var(--theme-border, var(--color-surface-100));
 
-	--font-display: 'JetBrains Mono', 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', sans-serif;
-	--font-body: 'JetBrains Mono', 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', sans-serif;
-	--font-mono: 'JetBrains Mono', 'IBM Plex Sans', ui-monospace, monospace;
+	--font-display: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+	--font-body: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
@@ -68,7 +68,7 @@ body {
 	}
 
 	.button {
-		@apply border border-border bg-background px-3 py-1.5 transition hover:border-sky-300 hover:text-sky-600 outline-none flex items-center justify-center text-sm;
+		@apply border border-border bg-background px-3 py-1.5 transition hover:border-sky-300 hover:text-sky-600 outline-none flex items-center justify-center text-sm focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-sky-600;
 
 		&--primary {
 			@apply bg-sky-600 px-5 py-3 font-semibold text-white transition hover:bg-sky-500 hover:text-white border-transparent hover:border-transparent rounded-md;
@@ -88,14 +88,114 @@ body {
 	}
 
 	.card {
-		@apply rounded-md border border-border bg-background p-5 transition;
+		@apply rounded-md border border-border bg-background p-5;
+	}
 
-		&--hoverable {
-			@apply hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-[0_8px_30px_rgba(14,165,233,0.06)];
+	.page {
+		@apply space-y-8;
+	}
+
+	.page-header {
+		@apply max-w-2xl space-y-2;
+	}
+
+	.page-title {
+		@apply font-display text-2xl leading-8 font-semibold tracking-tight;
+	}
+
+	.page-lead {
+		@apply text-sm leading-6 text-muted;
+	}
+
+	.page-section {
+		@apply space-y-3 border-t border-border pt-6;
+	}
+
+	.section-title {
+		@apply text-sm font-semibold;
+	}
+
+	.label {
+		@apply text-xs text-muted;
+	}
+
+	.text-link {
+		@apply text-sky-600 underline underline-offset-2;
+	}
+
+	.shell {
+		@apply flex min-h-dvh flex-col bg-background text-on-background;
+	}
+
+	.shell-skip {
+		@apply sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-60 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:outline-2 focus:outline-sky-600;
+	}
+
+	.shell-header {
+		@apply flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-4 py-2 lg:sticky lg:top-0 lg:z-50 lg:h-14 lg:flex-nowrap lg:px-6 lg:py-0;
+	}
+
+	.shell-name {
+		@apply font-display text-sm font-semibold tracking-tight;
+	}
+
+	.shell-meta {
+		@apply flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted;
+	}
+
+	.shell-request {
+		@apply max-w-full truncate;
+	}
+
+	.shell-body {
+		@apply flex-1 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)];
+	}
+
+	.shell-nav {
+		@apply border-b border-border text-sm lg:sticky lg:top-14 lg:h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:border-r lg:border-b-0;
+	}
+
+	.shell-menu > summary {
+		@apply cursor-pointer px-4 py-3 font-semibold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600;
+	}
+
+	.shell-groups {
+		@apply flex flex-col gap-4 px-2 pt-1 pb-4 lg:py-4;
+	}
+
+	.shell-label {
+		@apply px-3 pb-1 text-xs text-muted;
+	}
+
+	.shell-link {
+		@apply block rounded-md px-3 py-1 hover:text-sky-600 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600;
+
+		&[aria-current='page'] {
+			@apply bg-background-accent font-semibold dark:bg-border;
+		}
+	}
+
+	.shell-main {
+		@apply mx-auto w-full max-w-6xl min-w-0 px-4 py-8 lg:px-8 lg:py-10;
+	}
+
+	.shell-footer {
+		@apply border-t border-border px-4 py-4 text-xs text-muted lg:px-6;
+	}
+}
+
+/*
+ * A wide screen shows the menu without opening the `<details>`. A browser that cannot style the closed content keeps
+ * the foldable menu.
+ */
+@supports selector(::details-content) {
+	@media (width >= 64rem) {
+		.shell-menu > summary {
+			display: none;
 		}
 
-		&--accent {
-			@apply rounded-md border border-border bg-background-accent p-4 transition hover:border-sky-300;
+		.shell-menu::details-content {
+			content-visibility: visible;
 		}
 	}
 }

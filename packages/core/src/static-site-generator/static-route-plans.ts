@@ -111,6 +111,7 @@ export async function planStaticExportRoutes(
 		routeFile,
 		skipPropsHook: true,
 		isRouteTemplate: true,
+		isView: true,
 	}));
 	const exportedRouteKeys = new Set(
 		input.routes.map((route) =>

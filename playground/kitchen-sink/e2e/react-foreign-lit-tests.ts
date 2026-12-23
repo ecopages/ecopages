@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from 'playwright-core';
-import { assertCounterInteractivity, gotoPath, trackRuntimeErrors } from './helpers';
+import { assertCounterInteractivity, gotoPath, trackRuntimeErrors, watchForDocumentReload } from './helpers';
 
 async function waitForReactPageHydration(page: Page) {
 	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
@@ -38,11 +38,11 @@ export function registerReactForeignLitTests() {
 			const runtime = trackRuntimeErrors(page);
 			await gotoPath(page, '/react-lab');
 			await waitForReactPageHydration(page);
-			await page.evaluate(() => Object.assign(window, { __ecoSameDocument: true }));
+			const expectNoReload = await watchForDocumentReload(page);
 
 			await page.getByTestId('primary-link-react-content').click();
 			await expect(page.getByTestId('page-react-content')).toBeVisible({ timeout: 15_000 });
-			expect(await page.evaluate(() => (window as { __ecoSameDocument?: boolean }).__ecoSameDocument)).toBe(true);
+			await expectNoReload();
 
 			expect(await hasServerRenderedShadowRoot(page)).toBe(true);
 			await assertCounterInteractivity(page.getByTestId('page-react-content'), { kita: false, lit: '1' });

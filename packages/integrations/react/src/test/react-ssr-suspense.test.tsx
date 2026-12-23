@@ -11,8 +11,18 @@ import {
 	type ComponentRenderResult,
 } from '@ecopages/core/integration';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { lazy, Suspense, type ComponentType, type JSX, type ReactNode } from 'react';
+import { renderToStaticMarkup, renderToString } from 'react-dom/server';
+import {
+	createContext,
+	createElement,
+	lazy,
+	Suspense,
+	useContext,
+	useId,
+	type ComponentType,
+	type JSX,
+	type ReactNode,
+} from 'react';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
 import { renderReactHtml, resolveReactRuntimeModules, runWithRenderBudget } from '../render/react-runtime.ts';
@@ -260,6 +270,55 @@ describe('React server rendering waits for Suspense', () => {
 				getForeignSubtreeKey(DeferredWidget, {}),
 				'<button data-testid="deferred-widget">Deferred widget</button>',
 			)}`,
+		);
+	});
+
+	it('renders a Page and a Layout with a foreign child as one tree, with the ids the browser hydrates', async () => {
+		const Name = createContext('missing');
+		const Id = ({ of }: { of: string }) => <i data-of={of}>{useId()}</i>;
+		const compose = (widget: ReactNode) => {
+			const Layout = ({ children }: { children?: ReactNode }) => (
+				<Name.Provider value="from the layout">
+					{widget}
+					<Id of="layout" />
+					{children}
+				</Name.Provider>
+			);
+			const Content = () => (
+				<main>
+					<p>{useContext(Name)}</p>
+					<Id of="page" />
+				</main>
+			);
+			return { Layout, Content };
+		};
+		const ids = (html: string) => html.match(/<i data-of="\w+">[^<]+<\/i>/g);
+		const server = compose(<ForeignWidget />);
+		const browser = compose(createElement('eco-foreign-subtree'));
+		const Layout = eco.layout<JSX.Element>({
+			integration: 'react',
+			dependencies: { components: [DeferredWidget] },
+			render: ({ children }) => server.Layout({ children: children as ReactNode }),
+		});
+		const Page = eco.page<Record<string, unknown>, JSX.Element>({
+			integration: 'react',
+			layout: Layout as never,
+			render: () => <server.Content />,
+		});
+
+		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page, Layout);
+
+		expect(html).toContain('<p>from the layout</p>');
+		expect(html).toContain('<button data-testid="deferred-widget">');
+		expect(ids(html)).toHaveLength(2);
+		expect(ids(html)).toEqual(
+			ids(
+				renderToString(
+					<browser.Layout>
+						<browser.Content />
+					</browser.Layout>,
+				),
+			),
 		);
 	});
 

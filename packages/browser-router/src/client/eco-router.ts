@@ -147,7 +147,7 @@ export class EcoRouter {
 					reload: true,
 				});
 			},
-			cleanupBeforeHandoff: async () => {
+			cleanupBeforeHandoff: () => {
 				this.cancelNavigationTransaction();
 			},
 			enableReloadStatePreservation: () => this.navigationCommit.trackServerMarkup(),
@@ -348,7 +348,8 @@ export class EcoRouter {
 	 * 5. **DOM swap** - Morphs head/body, optionally with View Transition
 	 * 6. **Lifecycle events** - Dispatches `eco:after-swap` and `eco:page-load`
 	 *
-	 * Falls back to full page reload on network errors.
+	 * Falls back to a full page load when the server does not answer with a page it can swap in, and on errors,
+	 * which it also logs.
 	 *
 	 * @param url - The target URL to navigate to
 	 * @param direction - Navigation direction ('forward', 'back', or 'replace')
@@ -372,6 +373,7 @@ export class EcoRouter {
 				allowFullDocumentFallback,
 				reload: options.reload,
 				navigationCommit: this.navigationCommit,
+				reloadDocument: this.options.reloadDocument,
 				isStaleNavigation,
 				isSupersededNavigation,
 				signal,

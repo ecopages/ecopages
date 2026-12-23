@@ -5,10 +5,10 @@ Integration plugin for [KitaJS](https://kitajs.org/html/) HTML in Ecopages. Use 
 ## Installation
 
 ```bash
-bun add @ecopages/kitajs @kitajs/html @kitajs/ts-html-plugin
+bun add @ecopages/kitajs @kitajs/html
 ```
 
-`@kitajs/html` and `@kitajs/ts-html-plugin` are required peer dependencies for this package.
+`@kitajs/html` 5 is a required peer dependency of this package.
 
 ## Usage
 
@@ -27,7 +27,11 @@ export default defineConfig({ integrations: [kitajsPlugin()] });
 - Page, layout, and document shells rendered by `@kitajs/html`.
 - HTML-first outer shells that host nested foreign subtrees from other integrations.
 
-The default renderer uses core's `createIntegrationRenderer()` factory. Core owns the common route and document-shell pipeline; add hooks for Kita-specific behavior, and subclass only when the hook API cannot express a needed capability.
+`KitaRenderer` is built with core's `createIntegrationRenderer()` factory, and core owns the common route and document-shell pipeline.
+
+## Suspense
+
+`AutoSuspense` from `@kitajs/html/suspense` works in Pages, Layouts, the Html template and Components. A Page with `stream: true` sends each fallback first; any other render puts the content in place. See the [Kita docs](https://ecopages.app/docs/integrations/kitajs).
 
 ## Mixed Rendering
 

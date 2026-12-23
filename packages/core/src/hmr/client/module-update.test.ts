@@ -226,44 +226,27 @@ describe('applyModuleUpdate', () => {
 		expect(reloadCurrentPage).toHaveBeenCalledWith({ clearCache: false });
 	});
 
-	describe('an update whose import fails', () => {
-		const run = async (isBuildError: (url: string) => Promise<boolean>) => {
-			const reloadPage = vi.fn(async () => undefined);
-			const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-			await applyModuleUpdate(
-				`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`,
-				{
-					getHandlers: () => [
-						async () => {
-							throw new TypeError('Failed to fetch dynamically imported module');
-						},
-					],
-					reloadCurrentPage: vi.fn(async () => true),
-					importModule: vi.fn(async () => ({})),
-					waitForSettled: async () => undefined,
-					reloadPage,
-					isBuildError,
-				},
-				{ moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8` },
-			);
-			error.mockRestore();
-			return reloadPage;
-		};
+	it('reloads the page when the import of an update fails, such as one of a name its module no longer exports', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+		vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
 
-		it('keeps the page when the server answered it with a build error', async () => {
-			const isBuildError = vi.fn(async () => true);
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`,
+			{
+				getHandlers: () => [
+					async () => {
+						throw new SyntaxError("The requested module does not provide an export named 'count'");
+					},
+				],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage,
+			},
+			{ moduleUrl: `${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8` },
+		);
 
-			const reloadPage = await run(isBuildError);
-
-			expect(isBuildError).toHaveBeenCalledWith(`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8`);
-			expect(reloadPage).not.toHaveBeenCalled();
-		});
-
-		it('reloads the page when the failure is not a build error', async () => {
-			const reloadPage = await run(async () => false);
-
-			expect(reloadPage).toHaveBeenCalledTimes(1);
-		});
+		expect(reloadPage).toHaveBeenCalledTimes(1);
 	});
 
 	it('warns and reloads the page when a module update has no handler and is not dev-transform', async () => {

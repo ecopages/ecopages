@@ -1,5 +1,5 @@
 /**
- * Resolves the React, react-dom/static and react-dom/server modules used for SSR, and renders React trees to HTML with them.
+ * Resolves the React and React DOM modules used for SSR, and renders React trees to HTML with them.
  *
  * @remarks
  * Prefers the app's own React install so SSR identity matches the app bundle.
@@ -20,8 +20,12 @@ const appLogger = new Logger('[ReactSSR]');
 export type RenderReactHtmlOptions = {
 	/** Milliseconds to wait for Suspense when no route render budget is active. */
 	timeoutMs: number;
+	/** Ends the waiting instead of the budget and `timeoutMs`. Its owner reports when it aborts. */
+	signal?: AbortSignal;
 	/** Identity of the tree being rendered, used in timeout messages. */
 	label: string;
+	/** The CSP nonce for the form replay script. */
+	nonce?: string;
 };
 
 /**
@@ -47,7 +51,10 @@ const renderBudgetStorage = new AsyncLocalStorage<RenderBudget>();
  * component). Without a shared deadline each would wait the full limit, so a route could wait a
  * multiple of it.
  */
-export function runWithRenderBudget<T>(options: RenderReactHtmlOptions, render: () => Promise<T>): Promise<T> {
+export function runWithRenderBudget<T>(
+	options: Pick<RenderReactHtmlOptions, 'timeoutMs' | 'label'>,
+	render: () => Promise<T>,
+): Promise<T> {
 	return renderBudgetStorage.run(
 		{ deadline: Date.now() + options.timeoutMs, timeoutMs: options.timeoutMs, label: options.label, warned: false },
 		render,
@@ -58,10 +65,12 @@ export type ReactRuntimeModules = {
 	react: ReactRuntime;
 	reactDomStatic: typeof import('react-dom/static');
 	reactDomServer: Pick<typeof import('react-dom/server'), 'renderToString'>;
+	/** The Node build by its own name: under Bun, `react-dom/server` is a build without `renderToPipeableStream`. */
+	reactDomServerNode: Pick<typeof import('react-dom/server.node'), 'renderToPipeableStream'>;
 };
 
 /**
- * Loads React, `react-dom/static` and `react-dom/server` as a module in `resolveFrom` imports them, so the renderer
+ * Loads React and the server modules of React DOM as a module in `resolveFrom` imports them, so the renderer
  * shares the one React the app's modules import.
  *
  * @param resolveFrom - The folder of the server graph the app runs from, whose `node_modules` a standalone build
@@ -77,6 +86,7 @@ export function resolveReactRuntimeModules(resolveFrom: string | undefined): Rea
 			react: requireFromApp('react') as ReactRuntime,
 			reactDomStatic: requireFromApp('react-dom/static'),
 			reactDomServer: requireFromApp('react-dom/server'),
+			reactDomServerNode: requireFromApp('react-dom/server.node'),
 		};
 	} catch {
 		const requireFromIntegration = createRequire(import.meta.url);
@@ -85,6 +95,7 @@ export function resolveReactRuntimeModules(resolveFrom: string | undefined): Rea
 			react: requireFromIntegration('react') as ReactRuntime,
 			reactDomStatic: requireFromIntegration('react-dom/static'),
 			reactDomServer: requireFromIntegration('react-dom/server'),
+			reactDomServerNode: requireFromIntegration('react-dom/server.node'),
 		};
 	}
 }
@@ -105,6 +116,23 @@ const REVEAL_TIMING_SCRIPT =
 	/<script(?: id="_R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
 
 /**
+ * Puts `nonce` on the script React adds to HTML with a form whose action is a function.
+ *
+ * @remarks
+ * React writes it behind the tree, with the same text each time, so the text is read from a render of a lone form and
+ * its last occurrence is React's. An author's script gets no nonce, even one that starts the same way.
+ */
+function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: string): string {
+	const form = runtime.reactDomServer.renderToString(runtime.react.createElement('form', { action: () => {} }));
+	const [, action, replay] = /action="(javascript:[^"]*)"[\s\S]*?<script>([\s\S]*)<\/script>/.exec(form) ?? [];
+	if (!action || !replay || !html.includes(`"${action}"`)) return html;
+	const contentStart = html.lastIndexOf(`>${replay}</script>`);
+	const tagStart = html.lastIndexOf('<script', contentStart);
+	if (contentStart < 0 || !/^<script(?: id="[^"]*")?$/.test(html.slice(tagStart, contentStart))) return html;
+	return `${html.slice(0, tagStart)}<script nonce="${nonce}"${html.slice(tagStart + '<script'.length)}`;
+}
+
+/**
  * Renders a React tree to complete HTML, waiting for every Suspense boundary to resolve.
  *
  * @remarks
@@ -120,8 +148,8 @@ const REVEAL_TIMING_SCRIPT =
  *   render so the stylesheet is declared as a Dependency instead.
  * - React prefixes an `<html>` root with a doctype; the document shell writes its own, so
  *   the prefix is dropped.
- * - Waiting is bounded by the active {@link runWithRenderBudget} deadline, or by `timeoutMs` from
- *   now outside one. Past the deadline the tree still renders what needs no waiting. When the
+ * - Waiting is bounded by `signal` when it is given, else by the active {@link runWithRenderBudget}
+ *   deadline, or by `timeoutMs` from now outside one. Past the deadline the tree still renders what needs no waiting. When the
  *   signal fires, unfinished boundaries stay in their fallback and the rest of the tree is served,
  *   the same outcome as a boundary that throws.
  * - `prerender` returns no HTML when the abort lands while the tree has no finished host element
@@ -131,6 +159,8 @@ const REVEAL_TIMING_SCRIPT =
  *   throw fails the render. In development React writes into the marked boundary that
  *   `renderToString` does not support Suspense; the browser reports it as a recovered hydration
  *   error.
+ * - The static renderer takes no nonce, so it is added to the one script a finished render keeps, which replays a
+ *   form submitted before hydration.
  * - The Node stream variant is used because the web-stream `prerender` is only in the Node
  *   build from react-dom 19.2, while the peer range allows any React 19.
  */
@@ -146,26 +176,36 @@ export async function renderReactHtml(
 		warned: false,
 	};
 	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), Math.max(0, budget.deadline - Date.now()));
+	const signal = options.signal ?? controller.signal;
+	const timer = options.signal
+		? undefined
+		: setTimeout(() => controller.abort(), Math.max(0, budget.deadline - Date.now()));
 
 	try {
 		const { prelude } = await runtime.reactDomStatic.prerenderToNodeStream(element, {
 			progressiveChunkSize: Number.POSITIVE_INFINITY,
-			signal: controller.signal,
+			signal,
 			onError(error) {
-				if (controller.signal.aborted && isAbortError(error)) {
+				if (signal.aborted && (error === signal.reason || isAbortError(error))) {
 					return;
 				}
 				console.error(error);
 			},
 		});
-		const timedOut = controller.signal.aborted;
+		const timedOut = signal.aborted;
 		clearTimeout(timer);
 
 		const prerendered = await text(prelude);
 		const html =
-			timedOut && prerendered === '' ? renderFallbackHtml(runtime, element, options.label, budget) : prerendered;
-		if (timedOut && !budget.warned) {
+			timedOut && prerendered === ''
+				? renderFallbackHtml(
+						runtime,
+						element,
+						options.label,
+						options.signal ? 'time limit of the streamed Page' : `${budget.timeoutMs}ms render time limit`,
+					)
+				: prerendered;
+		if (timedOut && !options.signal && !budget.warned) {
 			budget.warned = true;
 			appLogger.warn(
 				`React server rendering of ${budget.label} stopped after ${budget.timeoutMs}ms: a Suspense boundary did not settle in time.`,
@@ -173,23 +213,19 @@ export async function renderReactHtml(
 		}
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
-		return markup.replace(REVEAL_TIMING_SCRIPT, '');
+		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
+		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} finally {
 		clearTimeout(timer);
 	}
 }
 
-function renderFallbackHtml(
-	runtime: ReactRuntimeModules,
-	element: ReactNode,
-	label: string,
-	budget: RenderBudget,
-): string {
+function renderFallbackHtml(runtime: ReactRuntimeModules, element: ReactNode, label: string, limit: string): string {
 	try {
 		return runtime.reactDomServer.renderToString(element);
 	} catch (error) {
 		throw new ReactRenderError(
-			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${budget.timeoutMs}ms render time limit.`,
+			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${limit}.`,
 			{ cause: error },
 		);
 	}

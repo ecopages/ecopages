@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
+import { waitForHmrConnected } from '../../utils/hmr';
 
 type Snapshot = {
 	counters: Record<string, string>;
@@ -39,7 +40,9 @@ async function snapshot(page: Page): Promise<Snapshot> {
 }
 
 async function prepare(page: Page, url: string) {
+	const connected = waitForHmrConnected(page);
 	await page.goto(url, { waitUntil: 'load' });
+	await connected;
 	await expect(page.locator('#plain')).toHaveClass(/is-active/);
 	for (const id of ['light', 'shadow', 'persisted']) {
 		const button = page.locator(`#${id} button`);

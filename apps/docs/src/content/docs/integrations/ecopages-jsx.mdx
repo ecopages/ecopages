@@ -75,6 +75,42 @@ export default eco.page({
 });
 ```
 
+## Async components and streaming
+
+A component can be async. Put `<Loading>` from `@ecopages/jsx` around the slow part:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { Loading } from '@ecopages/jsx';
+
+const Reviews = async () => {
+	const response = await fetch('https://api.example.com/reviews/latest');
+	return <p>{await response.text()}</p>;
+};
+
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<Loading fallback={<p>Loading</p>} error={<p>Reviews are unavailable</p>}>
+			<Reviews />
+		</Loading>
+	),
+});
+```
+
+With `stream: true` ([Streaming](/docs/core/streaming)) the fallback is sent first and the content when it is ready. Every other render waits and puts the content in the HTML, with no fallback or script.
+
+A part that fails shows its `error` view, or keeps its fallback. The browser does not retry it, so a failure fails `ecopages build` and a render that would be cached. At the time limit, unfinished `<Loading>` parts fail; async content outside a `<Loading>` fails the render. The limit also applies in `ecopages build`, so an async Page without `<Loading>` that takes more than 10 seconds fails the build.
+
+Limits:
+
+- An async component or `<Loading>` cannot be passed as children to a component of another Integration. Put it around that component. The error names the component.
+- A component with a lazy script cannot have `<Loading>` as its root, or in a root fragment. Put an element around it.
+- The fallback must be markup the browser accepts where it stands. In a table, write `<tbody>` and use a row as the fallback; otherwise the content can be lost. In `<head>`, use only head elements.
+- A view that contains `<Loading>` cannot be hydrated by a client script.
+- Keep scripts that define Radiant elements deferred, as they are by default. With the `async` attribute, an element can hydrate before its late content arrives, and lose it on its next update.
+
 ## Foreign Children and Islands
 
 The right mental model here is renderer-owned foreign children, not blanket client hydration for every JSX component.

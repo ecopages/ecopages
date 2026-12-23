@@ -1,36 +1,34 @@
 import { describe, expect, test } from 'vitest';
 import type { EcoComponent } from '@ecopages/core';
 import { runWithComponentRenderContext } from '@ecopages/core/integration';
-import { assertContentEntryOwnerLane, invokeContentEntry } from '../ownership.ts';
+import { invokeContentEntry } from '../ownership.ts';
 
 type TestContentEntryComponent = EcoComponent & ((props: Record<string, unknown>) => unknown);
 
-describe('assertContentEntryOwnerLane', () => {
-	test('throws when a react-owned entry is invoked in a foreign lane', async () => {
+describe('invokeContentEntry', () => {
+	const invoke = (integration: string | undefined) =>
+		invokeContentEntry(
+			'/app/src/content/docs/intro.mdx',
+			integration,
+			(() => 'content') as unknown as TestContentEntryComponent,
+			() => 'inline',
+		);
+
+	test.each([
+		{ owner: 'react', lane: 'ecopages-jsx' },
+		{ owner: 'ecopages-jsx', lane: 'react' },
+	])('throws for a $owner entry in a $lane lane that cannot hand it off', async ({ owner, lane }) => {
 		await expect(
-			runWithComponentRenderContext({ currentIntegration: 'ecopages-jsx' }, async () => {
-				assertContentEntryOwnerLane('/app/src/content/docs/intro.mdx', 'react');
-			}),
-		).rejects.toThrow(/owned by the "react" integration/);
+			runWithComponentRenderContext({ currentIntegration: lane }, async () => invoke(owner)),
+		).rejects.toThrow(`is owned by the "${owner}" integration`);
 	});
 
-	test('throws when a host-owned entry is invoked in a react lane', async () => {
-		await expect(
-			runWithComponentRenderContext({ currentIntegration: 'react' }, async () => {
-				assertContentEntryOwnerLane('/app/src/content/docs/intro.mdx', 'ecopages-jsx');
-			}),
-		).rejects.toThrow(/owned by the "ecopages-jsx" integration/);
-	});
+	test('renders the entry itself in the owning lane, with no owner and outside any render', async () => {
+		const owned = await runWithComponentRenderContext({ currentIntegration: 'react' }, async () => invoke('react'));
 
-	test('passes in the owning lane and when no render context is active', async () => {
-		await expect(
-			runWithComponentRenderContext({ currentIntegration: 'react' }, async () => {
-				assertContentEntryOwnerLane('/app/src/content/docs/intro.mdx', 'react');
-			}),
-		).resolves.toEqual({ value: undefined });
-
-		expect(() => assertContentEntryOwnerLane('/app/src/content/docs/intro.mdx', 'react')).not.toThrow();
-		expect(() => assertContentEntryOwnerLane('/app/src/content/docs/intro.mdx', undefined)).not.toThrow();
+		expect(owned.value).toBe('inline');
+		expect(invoke('react')).toBe('inline');
+		expect(invoke(undefined)).toBe('inline');
 	});
 
 	test('uses the core interception contract for asynchronous foreign handoff', async () => {

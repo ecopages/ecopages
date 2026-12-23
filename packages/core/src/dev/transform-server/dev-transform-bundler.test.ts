@@ -56,7 +56,7 @@ afterEach(() => {
 
 describe('DevTransformBundler', () => {
 	it('compiles the form of a shared module that an Integration knows by its extensions, as a production build does', async () => {
-		const rootDir = createTempRoot('dev-transform-bundler-variant');
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-bundler-variant')));
 		const barrel = path.join(rootDir, 'src', 'cards.ts');
 		fs.mkdirSync(path.dirname(barrel), { recursive: true });
 		fs.writeFileSync(barrel, "export { Card } from './card.other.tsx';\n");
@@ -94,7 +94,7 @@ describe('DevTransformBundler', () => {
 
 		expect(shared.code).toContain('foreignBoundaryReference');
 		expect(shared.code).not.toContain('./card.other.tsx');
-		expect(shared.inputs).toContain(barrel);
+		expect(shared.inputs).toEqual([barrel, path.join(rootDir, 'src', 'card.other.tsx')]);
 		expect(plain.code).toContain('./card.other.tsx');
 	});
 

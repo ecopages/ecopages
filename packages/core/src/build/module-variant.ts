@@ -9,6 +9,11 @@ export function withModuleVariant(id: string, variant: string | undefined): stri
 	return variant === undefined ? id : `${id}?eco-variant=${variant}`;
 }
 
+/** The file that the module `id` is a compiled form of: `id` without its variant. */
+export function moduleVariantFile(id: string): string {
+	return id.replace(/\?eco-variant=[\w-]+$/, '');
+}
+
 /** The variant that a module id, a specifier or a URL names. */
 export function readModuleVariant(id: string): string | undefined {
 	return VARIANT.exec(id)?.[1];

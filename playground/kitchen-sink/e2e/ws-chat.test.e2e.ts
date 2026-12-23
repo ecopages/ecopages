@@ -2,28 +2,11 @@ import { expect, test, type TestInfo } from '@playwright/test';
 import type { Page } from 'playwright-core';
 import { getPageTestId } from '../src/data/primary-links';
 import { gotoPathSimple, trackRuntimeErrors } from './test-support';
-
-const CONNECT_TIMEOUT = 30_000;
+import { sendChatMessage, waitForChatConnected } from './ws-chat-page';
 
 function wsChatPath(testInfo: TestInfo, room?: string): string {
 	const roomId = room ?? `e2e-w${testInfo.workerIndex}-${testInfo.testId.replace(/[^\w-]/g, '-')}`;
 	return `/ws-chat?room=${encodeURIComponent(roomId)}`;
-}
-
-async function waitForChatConnected(page: Page) {
-	await page.waitForFunction(
-		() => document.querySelector('[data-chat-status]')?.textContent?.trim().toLowerCase() === 'connected',
-		null,
-		{ timeout: CONNECT_TIMEOUT },
-	);
-	await page.waitForFunction(
-		() => {
-			const sendButton = document.querySelector<HTMLButtonElement>('[data-chat-send]');
-			return sendButton !== null && !sendButton.disabled;
-		},
-		null,
-		{ timeout: CONNECT_TIMEOUT },
-	);
 }
 
 async function setChatUsername(page: Page, username: string) {
@@ -34,14 +17,6 @@ async function setChatUsername(page: Page, username: string) {
 
 async function expectConnectedUsername(page: Page, username: string) {
 	await expect(page.locator('[data-chat-status]')).toHaveAttribute('data-chat-connected-username', username);
-}
-
-async function sendChatMessage(page: Page, text: string) {
-	const input = page.locator('[data-chat-input]');
-	await input.fill(text);
-	await page.locator('[data-chat-form]').evaluate((form: HTMLFormElement) => {
-		form.requestSubmit();
-	});
 }
 
 test.describe('WebSocket broadcast @realtime', () => {

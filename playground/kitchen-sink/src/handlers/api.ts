@@ -1,4 +1,4 @@
-import { defineApiHandler } from '@ecopages/core';
+import { defineApiHandler, defineQuery } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { z } from 'zod';
 import { releaseNotes, showcasePatterns } from '@/data/demo-data';
@@ -11,6 +11,10 @@ const viewerHeadersSchema = z.object({
 const echoBodySchema = z.object({
 	message: z.string().trim().min(1),
 	source: z.string().trim().min(1).optional(),
+});
+
+const searchBodySchema = z.object({
+	text: z.string().trim().min(1),
 });
 
 const catalogParamsSchema = z.object({
@@ -72,5 +76,17 @@ export const catalog = defineApiHandler({
 			pattern,
 			relatedRelease,
 		});
+	},
+});
+
+/** A read whose search travels in the request body, through the HTTP QUERY method. */
+export const search = defineQuery({
+	path: '/api/v1/catalog/search',
+	schema: { body: searchBodySchema },
+	handler: async ({ body, response }) => {
+		const text = body.text.toLowerCase();
+		const patterns = showcasePatterns.filter(({ title }) => title.toLowerCase().includes(text));
+
+		return response.headers({ 'Accept-Query': 'application/json' }).json({ patterns });
 	},
 });

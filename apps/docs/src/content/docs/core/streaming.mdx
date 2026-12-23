@@ -93,7 +93,7 @@ export const contentSecurityPolicy = createMiddleware(async (context, next) => {
 
 List it in the `middleware` of the Page, or of a route handler that calls `ctx.render()` or `ctx.renderPartial()`. A handler can also pass `nonce` in their options. A view rendered with a nonce is sent with `Cache-Control: no-store` unless you set that header.
 
-Core adds the nonce to its own inline scripts and to those you declare in `dependencies.scripts` with `content`, not to those you write in a template. Only HTML made per request can take one, so a nonce on a static or revalidating Page is an error. A link followed with `browser-router` or `react-router` keeps the first document's policy, which blocks the next page's inline scripts.
+Core adds the nonce to its own inline scripts and to those you declare in `dependencies.scripts` with `content`, not to those you write in a template. Only HTML made per request can take one, so a nonce on a static or revalidating Page is an error. A link followed with `browser-router` or `react-router` keeps the first document's policy: a Page with a policy opens without it, and one policy blocks the next page's inline scripts. Put `data-eco-reload` on each link into and out of a Page with a policy, so the browser loads a whole document with its own.
 
 ## What to plan for
 

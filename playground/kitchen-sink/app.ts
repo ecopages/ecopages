@@ -52,13 +52,14 @@ app.get('/explicit/team', async (ctx) => {
 	.add(api.ping)
 	.add(api.echo)
 	.add(api.catalog)
+	.add(api.search)
 	.add(streaming.release)
 	.add(streaming.gate)
 	.group(adminGroup);
 
 app.onError((error, ctx) => {
 	if (error instanceof HttpError) {
-		return ctx.json(error.toJSON(), { status: error.status });
+		return ctx.json(error.toJSON(), { status: error.status, headers: { 'x-error-handler': 'app.onError' } });
 	}
 
 	console.error('Unexpected error:', error);

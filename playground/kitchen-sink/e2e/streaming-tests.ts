@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Locator, type Page, type TestType } from '@playwright/test';
+import { collectReports } from '../../../e2e/utils/client-reports.ts';
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration.ts';
 import { getPageTestId, getPrimaryLinkTestId, getRouteLinkTestId } from '../src/data/primary-links';
 
@@ -66,16 +67,6 @@ export const streamingDemos: readonly StreamingDemo[] = [
 		interact: (page) => expectReactCounterToWork(page.getByTestId('stream-island')),
 	},
 ];
-
-/** Collects uncaught errors, and what a client runtime logs, which is where React reports a hydration mismatch. */
-function collectReports(page: Page): string[] {
-	const reports: string[] = [];
-	page.on('pageerror', (error) => reports.push(error.message));
-	page.on('console', (message) => {
-		if (['error', 'warning'].includes(message.type())) reports.push(message.text());
-	});
-	return reports;
-}
 
 const fallbackOf = (page: Page, part: string) => page.getByTestId(`stream-${part}-fallback`);
 

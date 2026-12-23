@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { collectReports } from '../../utils/client-reports.ts';
 
 /** A gate name no other test or retry uses, so each request settles its boundaries when its own test says so. */
 const createGate = () => `gate-${crypto.randomUUID()}`;
@@ -6,16 +7,6 @@ const createGate = () => `gate-${crypto.randomUUID()}`;
 const releaser = (request: APIRequestContext, gate: string) => async (name: string) => {
 	await request.get(`/release?gate=${gate}&name=${name}`);
 };
-
-/** Collects uncaught errors, and what React reports while it hydrates, which the page bootstrap logs as a warning. */
-function collectReports(page: Page): string[] {
-	const reports: string[] = [];
-	page.on('pageerror', (error) => reports.push(error.message));
-	page.on('console', (message) => {
-		if (['error', 'warning'].includes(message.type())) reports.push(message.text());
-	});
-	return reports;
-}
 
 /** The `useId` values of the browser, by the name of the component that asked for them. */
 const browserIds = (page: Page) =>

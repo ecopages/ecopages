@@ -66,6 +66,26 @@ export default eco.page({
 					</li>
 				))}
 			</ul>
+			<p class="page-lead">
+				<a
+					href="/streaming/nonce/"
+					data-testid={getRouteLinkTestId('/streaming/nonce')}
+					class="text-link"
+					data-eco-reload
+				>
+					Streaming with a nonce
+				</a>{' '}
+				shows the same under a Content Security Policy, also{' '}
+				<a
+					href="/streaming/nonce-kita/"
+					data-testid={getRouteLinkTestId('/streaming/nonce-kita')}
+					class="text-link"
+					data-eco-reload
+				>
+					on a Kita Page
+				</a>
+				.
+			</p>
 		</div>
 	),
 });

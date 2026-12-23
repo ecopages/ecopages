@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { watchCspViolations } from '../../utils/csp-violations.ts';
 
 /** A gate name no other test or retry uses, so each request settles its boundaries when its own test says so. */
 const createGate = () => `gate-${crypto.randomUUID()}`;
@@ -92,11 +93,7 @@ test.describe('Streamed Pages', () => {
 
 	test('reveals late content under a policy that allows scripts by nonce', async ({ page, request }) => {
 		const errors = collectPageErrors(page);
-		await page.addInitScript(() => {
-			const violations: string[] = [];
-			Object.assign(window, { violations });
-			document.addEventListener('securitypolicyviolation', (event) => violations.push(event.violatedDirective));
-		});
+		const readViolations = await watchCspViolations(page);
 		const gate = createGate();
 		const response = await page.goto(`/nonce/?gate=${gate}`, { waitUntil: 'commit' });
 
@@ -107,7 +104,7 @@ test.describe('Streamed Pages', () => {
 		await expect(page.getByTestId('nonce-content')).toBeVisible();
 		await expect(page.getByText('Loading')).toHaveCount(0);
 		await page.waitForLoadState('load');
-		expect(await page.evaluate(() => (window as unknown as { violations: string[] }).violations)).toEqual([]);
+		expect(await readViolations()).toEqual([]);
 		expect(errors).toEqual([]);
 	});
 

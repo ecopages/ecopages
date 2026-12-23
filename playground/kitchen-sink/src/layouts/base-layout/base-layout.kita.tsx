@@ -11,11 +11,18 @@ import {
 	primaryLinkGroups,
 } from '@/data/primary-links';
 
-export const BaseLayout = eco.layout({
+/**
+ * @remarks
+ * `any` because Pages of several Integrations use this Layout, each with its own element type, and `eco.layout()`
+ * accepts only `children` of the type the Layout renders. Core turns them into HTML before Kita renders them.
+ */
+type BaseLayoutProps = LayoutProps<any> & RequestLayoutProps;
+
+export const BaseLayout = eco.layout<string, BaseLayoutProps>({
 	dependencies: {
 		scripts: ['./base-layout.script.ts'],
 	},
-	render: ({ children, requestInfo, viewerRole }: LayoutProps & RequestLayoutProps) => {
+	render: ({ children, requestInfo, viewerRole }: BaseLayoutProps) => {
 		return (
 			<div class="shell" data-testid={kitchenSinkShellTestId}>
 				<a href={`#${mainContentId}`} class="shell-skip">

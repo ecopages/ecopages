@@ -107,11 +107,10 @@ export const GET = defineGet({
 });
 
 export const OPTIONS = defineOptions({
-	handler: async () =>
-		new Response(null, {
-			status: 204,
-			headers: { ...cors, 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'Content-Type' },
-		}),
+	handler: async ({ response }) =>
+		response
+			.headers({ ...cors, 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'Content-Type' })
+			.empty(),
 });
 ```
 

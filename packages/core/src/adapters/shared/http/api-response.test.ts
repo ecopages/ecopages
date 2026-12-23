@@ -41,6 +41,32 @@ describe('ApiResponseBuilder', () => {
 		});
 	});
 
+	describe('empty()', () => {
+		it.each([204, 205, 304, 202, 200])('sends a %i without a body and keeps the headers', async (status) => {
+			const response = builder.status(status).headers({ ETag: '"v1"' }).empty();
+
+			expect(response.status).toBe(status);
+			expect(response.body).toBeNull();
+			expect(Object.fromEntries(response.headers)).toEqual({ etag: '"v1"' });
+		});
+
+		it('defaults to 204, and takes an explicit status', () => {
+			expect(builder.empty().status).toBe(204);
+			expect(builder.empty(304).status).toBe(304);
+		});
+	});
+
+	describe('a status that forbids a body', () => {
+		it.each([204, 205, 304])('makes the body methods throw for %i, naming empty()', (status) => {
+			const expected = `Use response.status(${status}).empty() instead.`;
+
+			expect(() => builder.status(status).text('')).toThrow(expected);
+			expect(() => builder.status(status).json({})).toThrow(expected);
+			expect(() => builder.status(status).html('<p></p>')).toThrow(expected);
+			expect(() => builder.error('gone', status)).toThrow(expected);
+		});
+	});
+
 	describe('status()', () => {
 		it('should set custom status code', () => {
 			const response = builder.status(404).json({ message: 'Not Found' });

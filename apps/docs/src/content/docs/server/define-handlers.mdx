@@ -258,7 +258,7 @@ export const adminGroup = defineGroupHandler({
       path: '/posts/:id',
       handler: async (ctx) => {
         await deletePost(ctx.params.id);
-        return new Response(null, { status: 204 });
+        return ctx.response.empty();
       },
     }),
   ],
@@ -460,7 +460,7 @@ export const protectedGroup = defineGroupHandler({
       path: '/:id',
       handler: async (ctx) => {
         await deletePost(ctx.params.id, ctx.locals.session.user.id);
-        return new Response(null, { status: 204 });
+        return ctx.response.empty();
       },
     }),
   ],

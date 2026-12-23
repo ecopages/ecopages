@@ -103,12 +103,13 @@ A Lit element is server-rendered with its shadow DOM wherever it appears, includ
 
 ## Using Lit Components in Pages
 
-Import the wrapper and assign the layout on `eco.page()`. Ecopages discovers the Lit wrapper import automatically.
+Import the wrapper and render it with the `EcoEmbed` of the Page's Integration, since a JSX runtime's types do not accept a Lit template as an element. Ecopages discovers the wrapper import automatically.
 
 ```tsx
+import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
 import { LitCounter } from '@/components/lit-counter';
 import { BaseLayout } from '@/layouts/base-layout';
-import { eco } from '@ecopages/core';
 
 export default eco.page({
 	layout: BaseLayout,
@@ -119,11 +120,49 @@ export default eco.page({
 	render: () => (
 		<>
 			<h1>Home</h1>
-			<LitCounter count={8} />
+			<EcoEmbed component={LitCounter} props={{ count: 8 }} />
 		</>
 	),
 });
 ```
+
+## Streaming
+
+A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async; await the data before the template, since a promise inside `html` is written as `[object Promise]`.
+
+To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own the Page. Load the slow data in a component of that Integration, inside its boundary, and pass the result to the Lit component:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
+import { Loading } from '@ecopages/jsx';
+import { LitCounter } from '@/components/lit-counter';
+
+const Visits = async () => {
+	const response = await fetch('https://api.example.com/visits');
+	const { count } = (await response.json()) as { count: number };
+	return <EcoEmbed component={LitCounter} props={{ count }} />;
+};
+
+export default eco.page({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<Loading fallback={<p>Loading visits</p>} error={<p>Visits are unavailable</p>}>
+			<Visits />
+		</Loading>
+	),
+});
+```
+
+The late content arrives with the element's shadow DOM. The [table in Streaming](/docs/core/streaming#stream-a-page) lists the boundary and the error view of each Integration.
+
+Limits:
+
+- A Lit component that loads its own data delays the document, and a boundary around it shows no fallback.
+- Slow content passed as children to a Lit component depends on the Page. Ecopages JSX throws an error that names the component, Kita streams an `AutoSuspense`, and React waits for the content. In Ecopages JSX and React, put the boundary around the Lit component.
+- A boundary in a Layout of a streaming Integration still sends that Layout's late content after a finished Lit Page.
+- The 10-second time limit does not end a Lit render. Give a slow request its own limit, such as `fetch(url, { signal: AbortSignal.timeout(5_000) })`.
 
 ## Static Export
 

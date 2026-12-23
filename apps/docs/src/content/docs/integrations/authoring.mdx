@@ -79,6 +79,8 @@ export default eco.page({
 });
 ```
 
+This renderer does not stream: a Page with `stream: true` is sent as one finished document. To send slow content late, see [Stream late content](/docs/plugins/custom-integration#stream-late-content).
+
 The same Integration must own the Page, Layout, and Html files it composes. In mixed-integration apps, foreign children must appear in the dependency graph. Direct local imports are discovered automatically; declare `dependencies.components` explicitly for `export *` barrels, packages, or other imports discovery cannot follow.
 
 For a production JSX integration with automatic escaping and optional Radiant hydration, use [Ecopages JSX](/docs/integrations/ecopages-jsx).

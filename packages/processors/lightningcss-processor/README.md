@@ -90,7 +90,6 @@ import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
 import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-nesting';
 
 lightningCssProcessorPlugin({
-	...tailwindV4Preset({ referencePath }),
 	targets: ['chrome >= 112', 'safari >= 16.4'],
 	plugins: [suffixNesting()],
 });

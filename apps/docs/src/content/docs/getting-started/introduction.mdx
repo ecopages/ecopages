@@ -84,7 +84,7 @@ Here's how you can combine static pages with a typed backend:
 
 Use `eco.component` to create reusable components with isolated dependencies.
 
-```typescript
+```tsx
 // src/components/Greeting.tsx
 import { eco } from '@ecopages/core';
 
@@ -99,7 +99,7 @@ export const Greeting = eco.component({
 
 Compose your page using components. Import local components directly — Ecopages discovers them automatically.
 
-```typescript
+```tsx
 // src/pages/index.tsx
 import { eco } from '@ecopages/core';
 import { Greeting } from '../components/Greeting';
@@ -136,6 +136,8 @@ const app = await createApp();
 app.get('/api/hello', async (ctx) => {
 	return ctx.response.json({ message: 'Hello world!' });
 });
+
+await app.start();
 ```
 
 #### Organized & Type-Safe Handlers

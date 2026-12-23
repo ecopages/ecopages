@@ -197,7 +197,7 @@ All patterns can coexist in the same project. Use the right tool for the job.
 
 ## React Support
 
-EcoPages fully supports React components. You can use `eco.component()` with React to managing dependencies and hydration while maintaining type safety.
+EcoPages fully supports React components. You can use `eco.component()` with React to manage dependencies and hydration while maintaining type safety.
 
 React components return `ReactNode` or `JSX.Element`, not `EcoPagesElement`. Annotate the `render` parameter and let the element type be inferred; do not pass only the props type as a type argument, which leaves the element type at `EcoPagesElement`:
 
@@ -669,7 +669,7 @@ The `eco` factories use public types exported by `@ecopages/core`. For page prop
 ```tsx
 import { eco } from '@ecopages/core';
 
-eco. // IDE shows: component, embed, html, layout, page
+eco. // IDE shows: component, embed, file, html, layout, page
 ```
 
 ### 2. Type Safety

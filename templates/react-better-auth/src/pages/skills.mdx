@@ -22,7 +22,8 @@ Ecopages is a TypeScript-first static site generator that runs on Node.js, with 
 **Key Features:**
 - **Node and Bun**: The CLI prefers Bun when you launch from Bun, otherwise it uses Node.
 - **Templating Flexibility**: Choose the best tool for the job:
-  - **KitaJS**: Fast, string-based JSX (Default).
+  - **Ecopages JSX**: The default for new apps.
+  - **KitaJS**: Fast, string-based JSX.
   - **Lit**: Web Components with Server-Side Rendering (SSR).
   - **React 19**: Full React ecosystem support when you need it.
 - **Type-Safe**: First-class TypeScript support throughout.
@@ -593,7 +594,6 @@ export function Seo({
 - `seo.tsx` uses `PageMetadataProps` type from `@ecopages/core`
 - Default metadata from `eco.config.ts` merges with page-specific metadata automatically
 - `toAbsoluteUrl(toPagePath(url))` builds the canonical URL of a Site Path `url`: the config `baseUrl`, the app's `basePath`, then the Page path with its trailing slash. `seo.tsx` keeps an absolute `url` as written. `--base-url` or `ECOPAGES_BASE_URL` feeds `baseUrl` when the config leaves it unset, so import one origin value (`src/lib/site-origin.ts`) in `eco.config.ts` instead of reading the environment in each component
-- Resolve the app root from `process.cwd()`, not `import.meta.dirname`: the production build bundles `eco.config.ts` into `dist/server/`
 
 ## Metadata and SEO
 

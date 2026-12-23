@@ -37,9 +37,9 @@ ecopagesJsxPlugin({
 });
 ```
 
-## Async Components and Streaming
+## Streaming
 
-A component can be async, and `<Loading>` from `@ecopages/jsx` marks content that may arrive late. A Dynamic Page with `stream: true` sends the fallback first; every other render waits for the content. See [the Ecopages JSX docs](https://ecopages.app/docs/integrations/ecopages-jsx) for the limits.
+A component can be async, and `<Loading>` from `@ecopages/jsx` marks content that may arrive late. A Dynamic Page with `stream: true` sends the fallback first; every other render waits for the content. See [the Ecopages JSX docs](https://ecopages.app/docs/integrations/ecopages-jsx#streaming) for the limits.
 
 ## Development HMR
 

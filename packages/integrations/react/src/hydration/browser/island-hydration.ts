@@ -187,7 +187,8 @@ function ensureObserver(runtimeState: IslandHydrationRuntime): void {
  *
  * @remarks
  * The record is attached immediately after `hydrateRoot` returns so
- * duplicate startup and HMR can see the host before React's initial effect runs.
+ * duplicate startup and HMR can see the host before React's initial effect runs. React reports an error for a root
+ * unmounted before it hydrated, which is what leaving the page does, so a host already released reports none.
  */
 function hydrateTarget(
 	target: HTMLElement,
@@ -205,8 +206,10 @@ function hydrateTarget(
 			props: readProps(target),
 		}),
 		{
-			onRecoverableError: (error) =>
-				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error),
+			onRecoverableError: (error) => {
+				if (runtimeState.hosts.has(target))
+					console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
+			},
 		},
 	);
 	runtimeState.hosts.set(target, { root, hydrated: false });

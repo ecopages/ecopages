@@ -1,9 +1,7 @@
-export type ExplicitlyRequestedExports = Set<string> | '*';
+/** The exports of a module its importers use; `'*'` is every one. */
+export type RequestedExports = Set<string> | '*';
 
-export function isExplicitlyRequestedExport(
-	name: string,
-	explicitlyRequestedExports?: ExplicitlyRequestedExports,
-): boolean {
+export function isExplicitlyRequestedExport(name: string, explicitlyRequestedExports?: RequestedExports): boolean {
 	if (explicitlyRequestedExports === '*') return true;
 	return explicitlyRequestedExports?.has(name) ?? false;
 }

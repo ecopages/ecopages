@@ -69,10 +69,10 @@ describe('stub specifiers and source', () => {
 	it('round-trips a file inside and outside the app root', () => {
 		const root = path.resolve('/app');
 		for (const file of [path.resolve('/app/src/card.tsx'), path.resolve('/shared/ui/card.tsx')]) {
-			const specifier = toForeignStubSpecifier(root, file);
-			expect(fromForeignStubSpecifier(root, specifier)).toBe(file);
+			const specifier = toForeignStubSpecifier('react', root, file);
+			expect(fromForeignStubSpecifier('react', root, specifier)).toBe(file);
 		}
-		expect(toForeignStubSpecifier(root, path.resolve('/shared/ui/card.tsx'))).toBe(
+		expect(toForeignStubSpecifier('react', root, path.resolve('/shared/ui/card.tsx'))).toBe(
 			'ecopages-react-foreign-stub:../shared/ui/card.tsx',
 		);
 	});

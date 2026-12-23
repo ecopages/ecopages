@@ -50,7 +50,7 @@ describe('analyzeReachability', () => {
 			});
 		`;
 
-		const result = analyzeReachability(source, 'comp.tsx');
+		const result = analyzeReachability(source, 'comp.tsx', { clientRootCallees: ['dynamic'] });
 
 		expect(result.analyzed).toBe(true);
 		expect(result.isFallbackRoots).toBe(false);
@@ -213,7 +213,7 @@ describe('analyzeReachability', () => {
 			export { db } from './db.server';
 		`;
 
-		const result = analyzeReachability(source, 'barrel.ts', undefined, new Set(['Button']));
+		const result = analyzeReachability(source, 'barrel.ts', { requestedExports: new Set(['Button']) });
 
 		expect(result.analyzed).toBe(true);
 		expect(result.isFallbackRoots).toBe(false);
@@ -227,7 +227,7 @@ describe('analyzeReachability', () => {
 			export * from './shared-utils';
 		`;
 
-		const result = analyzeReachability(source, 'barrel.ts', undefined, '*');
+		const result = analyzeReachability(source, 'barrel.ts', { requestedExports: '*' });
 
 		expect(result.analyzed).toBe(true);
 		expect(result.isFallbackRoots).toBe(false);
@@ -247,7 +247,9 @@ describe('analyzeReachability', () => {
 			export { browserSafe, serverOnly };
 		`;
 
-		const result = analyzeReachability(source, 'component-render-context.js', undefined, new Set(['browserSafe']));
+		const result = analyzeReachability(source, 'component-render-context.js', {
+			requestedExports: new Set(['browserSafe']),
+		});
 
 		expect(result.analyzed).toBe(true);
 		expect(result.isFallbackRoots).toBe(false);

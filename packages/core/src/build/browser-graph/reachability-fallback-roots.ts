@@ -1,15 +1,11 @@
 import type { ParseResult } from 'oxc-parser';
-import {
-	getExportedName,
-	isExplicitlyRequestedExport,
-	type ExplicitlyRequestedExports,
-} from './reachability-export-names.ts';
+import { getExportedName, isExplicitlyRequestedExport, type RequestedExports } from './reachability-export-names.ts';
 
 function pushFunctionOrClassExportRoot(
 	exportNode: any,
 	declaration: any,
 	potentialClientRoots: unknown[],
-	explicitlyRequestedExports: ExplicitlyRequestedExports,
+	explicitlyRequestedExports: RequestedExports,
 ): boolean {
 	if (declaration?.type !== 'FunctionDeclaration' && declaration?.type !== 'ClassDeclaration') {
 		return false;
@@ -21,14 +17,14 @@ function pushFunctionOrClassExportRoot(
 	return true;
 }
 
-function hasRequestedVariableExport(declaration: any, explicitlyRequestedExports: ExplicitlyRequestedExports): boolean {
+function hasRequestedVariableExport(declaration: any, explicitlyRequestedExports: RequestedExports): boolean {
 	return declaration.declarations.some(
 		(decl: any) =>
 			decl.id?.type === 'Identifier' && isExplicitlyRequestedExport(decl.id.name, explicitlyRequestedExports),
 	);
 }
 
-function hasRequestedExportSpecifier(exportNode: any, explicitlyRequestedExports: ExplicitlyRequestedExports): boolean {
+function hasRequestedExportSpecifier(exportNode: any, explicitlyRequestedExports: RequestedExports): boolean {
 	return (
 		exportNode.specifiers?.some((specifier: any) => {
 			const exportedName = getExportedName(specifier);
@@ -40,7 +36,7 @@ function hasRequestedExportSpecifier(exportNode: any, explicitlyRequestedExports
 function pushExportNamedFallbackRoots(
 	exportNode: any,
 	potentialClientRoots: unknown[],
-	explicitlyRequestedExports: ExplicitlyRequestedExports,
+	explicitlyRequestedExports: RequestedExports,
 ): void {
 	if (exportNode.source && exportNode.specifiers?.length) {
 		if (hasRequestedExportSpecifier(exportNode, explicitlyRequestedExports)) {
@@ -70,7 +66,7 @@ function pushExportNamedFallbackRoots(
 export function resolveFallbackClientRoots(
 	program: ParseResult['program'],
 	potentialClientRoots: unknown[],
-	explicitlyRequestedExports?: ExplicitlyRequestedExports,
+	explicitlyRequestedExports?: RequestedExports,
 ): boolean {
 	if (potentialClientRoots.length > 0) {
 		return false;

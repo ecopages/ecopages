@@ -3,7 +3,7 @@ import {
 	getLocalExportName,
 	getReexportedImportName,
 	isExplicitlyRequestedExport,
-	type ExplicitlyRequestedExports,
+	type RequestedExports,
 } from './reachability-export-names.ts';
 import type { TopLevelImportEntry } from './reachability-top-level-index.ts';
 import { walkScopedReferences } from './scope-walk.ts';
@@ -19,7 +19,7 @@ type TraversalContext = {
 	queue: unknown[];
 	visitedNodes: Set<unknown>;
 	checkIdentifier: (name: string) => void;
-	explicitlyRequestedExports?: ExplicitlyRequestedExports;
+	explicitlyRequestedExports?: RequestedExports;
 };
 
 function markImportReachable(
@@ -45,7 +45,7 @@ function markImportReachable(
 function createTraversalContext(
 	topLevelImports: TopLevelImportEntry[],
 	topLevelDeclarations: Map<string, unknown>,
-	explicitlyRequestedExports?: ExplicitlyRequestedExports,
+	explicitlyRequestedExports?: RequestedExports,
 ): TraversalContext {
 	const reachableImports = new Map<string, Set<string> | '*'>();
 	const reachableDeclarations = new Set<unknown>();
@@ -159,7 +159,7 @@ export function runReachabilityTraversal(
 	roots: unknown[],
 	topLevelImports: TopLevelImportEntry[],
 	topLevelDeclarations: Map<string, unknown>,
-	explicitlyRequestedExports?: ExplicitlyRequestedExports,
+	explicitlyRequestedExports?: RequestedExports,
 ): ReachabilityTraversalResult {
 	const ctx = createTraversalContext(topLevelImports, topLevelDeclarations, explicitlyRequestedExports);
 	ctx.queue.push(...roots);

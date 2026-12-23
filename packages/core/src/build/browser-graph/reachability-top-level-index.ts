@@ -41,7 +41,7 @@ function indexImportDeclaration(statement: any, topLevelImports: TopLevelImportE
 	topLevelImports.push({ node: statement, specifier, bindings, isSideEffect: false });
 }
 
-function indexExportNamedDeclaration(statement: any, index: TopLevelIndex): void {
+function indexExportNamedDeclaration(statement: any, index: TopLevelIndex, clientRootCallees: readonly string[]): void {
 	const decl = statement.declaration;
 	if (!decl) {
 		return;
@@ -58,13 +58,16 @@ function indexExportNamedDeclaration(statement: any, index: TopLevelIndex): void
 		for (const v of decl.declarations) {
 			if (v.id.type === 'Identifier') {
 				index.topLevelDeclarations.set(v.id.name, statement);
-				checkPotentialClientRoot(v.init, index.clientRoots);
+				checkPotentialClientRoot(v.init, index.clientRoots, clientRootCallees);
 			}
 		}
 	}
 }
 
-export function buildTopLevelIndex(program: ParseResult['program']): TopLevelIndex {
+export function buildTopLevelIndex(
+	program: ParseResult['program'],
+	clientRootCallees: readonly string[],
+): TopLevelIndex {
 	const index: TopLevelIndex = {
 		topLevelImports: [],
 		topLevelDeclarations: new Map(),
@@ -81,7 +84,7 @@ export function buildTopLevelIndex(program: ParseResult['program']): TopLevelInd
 			for (const decl of statement.declarations) {
 				if (decl.id.type === 'Identifier') {
 					index.topLevelDeclarations.set(decl.id.name, statement);
-					checkPotentialClientRoot(decl.init, index.clientRoots);
+					checkPotentialClientRoot(decl.init, index.clientRoots, clientRootCallees);
 				}
 			}
 			continue;
@@ -95,17 +98,17 @@ export function buildTopLevelIndex(program: ParseResult['program']): TopLevelInd
 		}
 
 		if (statement.type === 'ExportNamedDeclaration') {
-			indexExportNamedDeclaration(statement, index);
+			indexExportNamedDeclaration(statement, index, clientRootCallees);
 			continue;
 		}
 
 		if (statement.type === 'ExportDefaultDeclaration') {
-			checkPotentialClientRoot(statement.declaration, index.clientRoots);
+			checkPotentialClientRoot(statement.declaration, index.clientRoots, clientRootCallees);
 			continue;
 		}
 
 		if (statement.type === 'ExpressionStatement') {
-			checkPotentialClientRoot(statement.expression, index.clientRoots);
+			checkPotentialClientRoot(statement.expression, index.clientRoots, clientRootCallees);
 			continue;
 		}
 

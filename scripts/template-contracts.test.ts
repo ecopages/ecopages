@@ -8,7 +8,6 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
-	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -86,7 +85,8 @@ describe('official template contracts', () => {
 	/**
 	 * @remarks
 	 * `electrobun prepare` downloads the devkit, so the test writes the part of its tsconfig that matters: a `baseUrl`,
-	 * which TypeScript 7 rejects, beside `paths` relative to the devkit.
+	 * which TypeScript 7 rejects, beside `paths` relative to the devkit. An empty `@types/bun` stands in for the one the
+	 * template's `types` names.
 	 */
 	test(
 		'the electrobun desktop code type-checks against the tsconfig Electrobun generates',
@@ -99,7 +99,6 @@ describe('official template contracts', () => {
 					mkdirSync(path.dirname(path.join(projectDir, file)), { recursive: true });
 					writeFileSync(path.join(projectDir, file), contents);
 				};
-				symlinkSync(path.join(templateDir, 'node_modules'), path.join(projectDir, 'node_modules'), 'junction');
 				mkdirSync(path.join(projectDir, 'desktop'));
 				for (const file of ['tsconfig.json', 'desktop/tsconfig.json'])
 					copyFileSync(path.join(templateDir, file), path.join(projectDir, file));
@@ -108,6 +107,7 @@ describe('official template contracts', () => {
 					'{ "compilerOptions": { "baseUrl": ".", "paths": { "electrobun/main": ["./api/main.ts"] } } }',
 				);
 				write('.hutch/devkit/api/main.ts', 'export const title: string = "Workspace";\n');
+				write('node_modules/@types/bun/index.d.ts', 'export {};\n');
 				write('electrobun.config.ts', 'export default {};\n');
 				write(
 					'desktop/main.ts',

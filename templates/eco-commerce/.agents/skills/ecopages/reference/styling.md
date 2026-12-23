@@ -36,6 +36,8 @@ Load the global stylesheet once, with `import '../styles/app.css'` in `src/inclu
 
 Side-effect CSS imports (`import './component.css'`, `import '@/styles/shared.css'`) in `eco.*` modules are discovered and served as `<link rel="stylesheet">`; see [core.md](core.md#components-and-dependency-discovery). Use explicit `dependencies.stylesheets` for custom attributes (such as `media="print"`) or a fixed order.
 
+To type CSS Module class names, add `"contentMappers": [{ "package": "@ecopages/core" }]` to `tsconfig.json` and pass `--runExternalCode` to `tsc`.
+
 With a stylesheet Processor registered, a value import binds the processed CSS as a string, for example to style a shadow root:
 
 ```typescript

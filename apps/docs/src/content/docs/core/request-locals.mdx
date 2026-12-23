@@ -26,7 +26,7 @@ export const authMiddleware = createMiddleware(async (ctx, next) => {
 
 A guard answers by returning a `Response` without calling `next`. Page middleware runs on every request, so the Page must use `cache: 'dynamic'`.
 
-API handlers read the same values from `ctx.locals`. See [Define Handlers](/docs/server/define-handlers#middleware).
+API handlers read the same values from `ctx.locals`. See [Define Handlers](/docs/server/define-handlers#with-middleware).
 
 ## Read locals in `props`
 

@@ -11,4 +11,4 @@ To upgrade an app that uses CSS Modules:
 - Pass `--runExternalCode` to `tsc`, and [allow content mappers in your editor](https://ecopages.app/docs/ecosystem/lightningcss-processor#type-the-class-names).
 - Remove `node_modules/@types/ecopages-css-modules` from `rootDirs` and `paths`. `ecopages types` and the dev server no longer write that folder.
 
-An app without the mapper keeps the loosely typed default export; its named imports no longer type-check.
+An app without the mapper keeps the loosely typed default export; its named imports are type errors.

@@ -2,7 +2,7 @@
 '@ecopages/react': minor
 ---
 
-Stream React Pages. With `cache: 'dynamic'` and `stream: true`, a Page sends each `<Suspense>` fallback first and its content when it is ready, then hydrates. Ecopages does not send the data of a slow component to the browser, so a Page that hydrates must be able to load it there too. `renderTimeoutMs` does not apply while a Page streams, and a streamed Page that hydrates needs React Layouts.
+Stream React Pages. With `cache: 'dynamic'` and `stream: true`, a Page sends each `<Suspense>` fallback first and its content when it is ready, then hydrates. Ecopages does not send the data of a slow component to the browser, so a Page that hydrates must be able to load it there too. A streamed Page has the 10-second limit of Ecopages instead of `renderTimeoutMs`. A streamed Page that hydrates needs React Layouts.
 
 Finished React HTML changes in two ways:
 

@@ -18,4 +18,4 @@ composePage: ({ page, layouts }) => ({
 });
 ```
 
-`composePage` receives no `foreignChildRoots`, and `ComposedPage` replaces the `DocumentShellComposeChildrenContext` and `DocumentShellComposeChildrenResult` types. The input of `renderComponent` and `streamComponent` has a new `documentPart`: `'page'`, `'layout'` or `'html'`. `ComposedPage` can have `readMarkup` and `findLayoutWithoutChildren`, which report a Layout that drops its children. `RenderDelivery` has a new `streams` field, which says whether the document is sent while it renders, and `LateFrame` a new `onDropped`, which core calls when it could not complete a frame and left it out.
+`composePage` can return `undefined` to let core render the Layouts around the Page. It receives no `foreignChildRoots`, and `ComposedPage` replaces the `DocumentShellComposeChildrenContext` and `DocumentShellComposeChildrenResult` types. The input of `renderComponent` and `streamComponent` has a new `documentPart`: `'page'`, `'layout'` or `'html'`. `ComposedPage` can have `readMarkup` and `findLayoutWithoutChildren`, which report a Layout that drops its children.

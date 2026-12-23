@@ -83,7 +83,10 @@ A component can be async. Put `<Loading>` from `@ecopages/jsx` around the slow p
 import { eco } from '@ecopages/core';
 import { Loading } from '@ecopages/jsx';
 
-const Reviews = async () => <p>{await loadReview()}</p>;
+const Reviews = async () => {
+	const response = await fetch('https://api.example.com/reviews/latest');
+	return <p>{await response.text()}</p>;
+};
 
 export default eco.page({
 	cache: 'dynamic',

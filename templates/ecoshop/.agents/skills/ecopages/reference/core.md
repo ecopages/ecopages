@@ -136,9 +136,11 @@ Included URLs: successfully exported static pages whose metadata resolves and `r
 
 **Cache Strategy:** `cache: 'static'` (the default; rendered at build), `cache: 'dynamic'` (rendered per request; `props` receives the request, Params, Query and Locals and returns what `render` receives, `render` never sees Locals, and Page `middleware` needs it), or `cache: { revalidate: seconds, tags }`. On any page other than a `cache: 'dynamic'` one, `cache` can be a function of `{ props, params, query }` that returns `'static'` or `{ revalidate, tags }`, evaluated per render, to tag each page of a dynamic route: ``cache: ({ params }) => ({ revalidate: 3600, tags: [`product:${params.slug}`] })``, so `services.cache.invalidateByTags(['product:a'])` drops only that page.
 
+**Streaming:** `stream: true` on a `cache: 'dynamic'` Page sends its layout and fallbacks first and slow content when it is ready, under `ecopages start` only. Mark slow content with `<Loading fallback error>` from `@ecopages/jsx`, `<AutoSuspense>` from `@kitajs/html/suspense`, or React's `<Suspense>`. Load it in a component, not in `props`. Details: [/docs/core/streaming.md](/docs/core/streaming.md).
+
 **Data fetching:** Prefer direct function calls in `paths` / `props` over HTTP to your own API during static generation.
 
-**Type checking:** `ecopages:images` and `ecopages:content/*` get their types only when the processors set up, so a fresh checkout has none. Run `ecopages types && tsc --noEmit` (the templates' `typecheck` script) instead of bare `tsc`.
+**Type checking:** `ecopages:images` and `ecopages:content/*` get their types only when the processors set up, so a fresh checkout has none. Run `ecopages types && tsc --noEmit` (the templates' `typecheck` script) instead of bare `tsc`. It needs TypeScript 7.1.
 
 ## Best practices
 

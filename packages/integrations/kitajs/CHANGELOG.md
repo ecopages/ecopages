@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- [#1514](https://github.com/ecopages/ecopages/pull/1514) [`b543c19`](https://github.com/ecopages/ecopages/commit/b543c1995e9b542071807972d2afb85c39e11cfd) Thanks [@andeeplus](https://github.com/andeeplus)! - Require `@kitajs/html` 5 and drop the `@kitajs/ts-html-plugin` peer dependency.
+
+    To upgrade an app, install `@kitajs/html@^5`, uninstall `@kitajs/ts-html-plugin`, and remove its entry from `compilerOptions.plugins` in `tsconfig.json`. `kita-html check` from `@kitajs/html-cli` replaces `xss-scan` and needs TypeScript 7.1 or later. Kita 5 also throws on function attribute values, so `onclick` takes a string. See [Migrating from v4](https://html.kitajs.org/guide/reference/migrating-from-v4).
+
+- [#1544](https://github.com/ecopages/ecopages/pull/1544) [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa) Thanks [@andeeplus](https://github.com/andeeplus)! - `AutoSuspense` from `@kitajs/html/suspense` now works in Kita Pages, Layouts, the Html template and Components. A Page with `stream: true` sends each fallback first; any other render waits and puts the content in place.
+
+    Several children that a Kita file passes to a component of another Integration now arrive as markup, as a single child already did. Before, the other Integration received an array of strings and could show the tags as text. Kita does not escape text, so escape user input among those children with Kita's `escapeHtml`, as in the rest of a Kita file.
+
+### Patch Changes
+
+- Updated dependencies [[`69a6d14`](https://github.com/ecopages/ecopages/commit/69a6d1440ebddc137f504a8ddef28e83b8b76b94), [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a), [`5d57318`](https://github.com/ecopages/ecopages/commit/5d57318fc02d2189da9282b2e54ff2836ee4c933), [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900), [`aa33dd2`](https://github.com/ecopages/ecopages/commit/aa33dd2f70770e5d553672fe4078aeef3d38da70), [`0db8e5c`](https://github.com/ecopages/ecopages/commit/0db8e5c5c1e14a6add463f51b1f1626d3e0cc07e), [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea)]:
+    - @ecopages/core@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

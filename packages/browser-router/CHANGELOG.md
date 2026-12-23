@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.0
+
+### Patch Changes
+
+- [#1553](https://github.com/ecopages/ecopages/pull/1553) [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6) Thanks [@andeeplus](https://github.com/andeeplus)! - Following a link to another React Page while the first one hydrates starts the second Page, with or without a view transition. Before, it could stay without its behaviour, and leaving it logged `Failed to execute 'removeChild' on 'Node'`. A navigation that is superseded or refused no longer unmounts the React Page on screen.
+
+    For a custom browser runtime, `commitNavigationPage()` takes `releaseOutgoingPage`, which runs directly before the swap, in place of `beforeTransition`. The `cleanupBeforeHandoff` hook of a registered runtime is now synchronous (`() => void`), and so is `cleanupOwner()`: release what the runtime holds before the hook returns. An error it throws is logged and the navigation goes on.
+
+- [#1521](https://github.com/ecopages/ecopages/pull/1521) [`d576ad0`](https://github.com/ecopages/ecopages/commit/d576ad0784bbfd12f1aff930f10d9058f2a95a2b) Thanks [@andeeplus](https://github.com/andeeplus)! - An image marked `crossorigin` and its preload marked `crossorigin="anonymous"` ask for the same request, so link prefetching now warms that image once instead of twice.
+
+- [#1553](https://github.com/ecopages/ecopages/pull/1553) [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6) Thanks [@andeeplus](https://github.com/andeeplus)! - A link to a page the server answers with an error status, such as the 403 of a guard, loads that page without logging `[ecopages] Navigation failed`. A request that fails is still logged.
+- Updated dependencies [[`69a6d14`](https://github.com/ecopages/ecopages/commit/69a6d1440ebddc137f504a8ddef28e83b8b76b94), [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a), [`5d57318`](https://github.com/ecopages/ecopages/commit/5d57318fc02d2189da9282b2e54ff2836ee4c933), [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900), [`aa33dd2`](https://github.com/ecopages/ecopages/commit/aa33dd2f70770e5d553672fe4078aeef3d38da70), [`0db8e5c`](https://github.com/ecopages/ecopages/commit/0db8e5c5c1e14a6add463f51b1f1626d3e0cc07e), [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea)]:
+    - @ecopages/core@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

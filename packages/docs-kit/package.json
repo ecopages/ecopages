@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/docs-kit",
-	"version": "0.15.1",
+	"version": "0.16.0",
 	"description": "Build an Ecopages docs site from one defineDocs() config: the app config, the docs and error Pages, the layouts, Markdown twins, llms.txt and search",
 	"keywords": [
 		"ecopages",

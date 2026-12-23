@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import { printBrandBanner, withBrandBanner } from './brand.js';
 import { normalizeGitSource, officialTemplateRef } from './git-template-source.js';
+import { approvePnpmBuilds } from './pnpm-build-approvals.js';
 
 const pkg = JSON.parse(fileSystem.readFileSync(path.fromFileUrl(new URL('../package.json', import.meta.url))));
 const templateManifest = JSON.parse(
@@ -158,22 +159,27 @@ function getTemplateSource(templateId, source) {
 	return `github:ecopages/ecopages/templates/${officialTemplate.source}#${officialTemplateRef(pkg.version)}`;
 }
 
-function runChildCommand(command, args, cwd) {
+/**
+ * Runs a package manager command in the created project.
+ *
+ * @param continueCommand What the error of a failed command tells the user to run. The project is theirs by now, so a
+ * failure leaves it in place.
+ */
+function runProjectCommand(command, args, cwd, continueCommand) {
+	const commandLine = [command, ...args].join(' ');
 	return new Promise((resolve, reject) => {
+		const fail = (reason) =>
+			reject(
+				new Error(
+					`${commandLine} ${reason}. The project is kept in ${cwd}. Fix the problem above, then run '${continueCommand}'.`,
+				),
+			);
 		const child = spawn(command, args, { cwd, stdio: 'inherit' });
-		child.on('error', reject);
+		child.on('error', (error) => fail(`could not run: ${error.message}`));
 		child.on('exit', (code, signal) => {
-			if (signal) {
-				reject(new Error(`${command} was terminated by ${signal}.`));
-				return;
-			}
-
-			if (code !== 0) {
-				reject(new Error(`${command} exited with code ${code ?? 1}.`));
-				return;
-			}
-
-			resolve();
+			if (signal) fail(`was terminated by ${signal}`);
+			else if (code !== 0) fail(`exited with code ${code ?? 1}`);
+			else resolve();
 		});
 	});
 }
@@ -362,33 +368,35 @@ export async function runInitCommand(rawArgs, logger) {
 	const officialTemplate = source ? null : findOfficialTemplate(templateId);
 	const templateSource = getTemplateSource(templateId, source);
 	const packageDirectory = officialTemplate?.packageDirectory ?? '.';
-	let targetCreated = false;
+	const packageCwd = path.join(dir, packageDirectory);
 
+	if (!parsed.interactive) prompts.log.step(`Resolved template source: ${templateSource}`);
+	prompts.log.step(`Downloading ${officialTemplate?.displayName ?? 'community template'}...`);
 	try {
-		if (!parsed.interactive) prompts.log.step(`Resolved template source: ${templateSource}`);
-		prompts.log.step(`Downloading ${officialTemplate?.displayName ?? 'community template'}...`);
-		targetCreated = true;
 		await downloadTemplate(templateSource, { dir, force: true });
 		prompts.log.step('Preparing project manifest...');
 		updateProjectManifest(dir, packageDirectory, Boolean(officialTemplate));
-		prompts.log.step(`Project created in ${dir}.`);
-
-		const packageCwd = path.join(dir, packageDirectory);
-		if (install) {
-			prompts.log.step(`Installing dependencies with ${packageManager}...`);
-			await runChildCommand(packageManager, ['install'], packageCwd);
-		}
-		if (start) {
-			prompts.log.step('Starting the development server...');
-			await runChildCommand(packageManager, ['run', 'dev'], packageCwd);
-		}
-
-		const relativeCwd = packageDirectory === '.' ? dir : path.join(dir, packageDirectory);
-		logger.info(
-			`Project initialized. Run 'cd "${relativeCwd}" && ${packageManager} install && ${packageManager} run dev'.`,
-		);
+		approvePnpmBuilds(packageCwd);
 	} catch (error) {
-		if (targetCreated) fileSystem.remove(dir);
+		fileSystem.remove(dir);
 		throw error;
 	}
+	prompts.log.step(`Project created in ${dir}.`);
+
+	const installCommand = `${packageManager} install`;
+	const devCommand = `${packageManager} run dev`;
+	const continueWith = (...commands) => [`cd "${packageCwd}"`, ...commands].join(' && ');
+
+	if (install) {
+		prompts.log.step(`Installing dependencies with ${packageManager}...`);
+		await runProjectCommand(packageManager, ['install'], packageCwd, continueWith(installCommand, devCommand));
+	}
+	if (start) {
+		prompts.log.step('Starting the development server...');
+		await runProjectCommand(packageManager, ['run', 'dev'], packageCwd, continueWith(devCommand));
+		return;
+	}
+
+	const nextSteps = install ? continueWith(devCommand) : continueWith(installCommand, devCommand);
+	logger.info(`Project initialized. Run '${nextSteps}'.`);
 }

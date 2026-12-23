@@ -5,6 +5,7 @@ section: build
 order: 8.3
 sources:
   - packages/ecopages/bin/init.js
+  - packages/ecopages/bin/pnpm-build-approvals.js
   - packages/ecopages/bin/git-template-source.js
   - packages/ecopages/bin/git-template-source-providers.js
   - packages/ecopages/bin/git-template-source-shared.js
@@ -20,7 +21,7 @@ sources:
 
 # Templates and init
 
-`ecopages init` creates a project from a template. It shares the `ecopages` binary with `dev`, `build` and `start`, but takes no part in launching an app: it downloads files, rewrites one `package.json` and optionally runs the package manager. The launch side is in [CLI](/dev/cli).
+`ecopages init` creates a project from a template. It shares the `ecopages` binary with `dev`, `build` and `start`, but takes no part in launching an app: it downloads files, rewrites one `package.json`, approves one install script for pnpm and optionally runs the package manager. The launch side is in [CLI](/dev/cli).
 
 ## Flow
 
@@ -40,13 +41,15 @@ flowchart TD
   N --> G["giget downloadTemplate into dir"]
   T --> G
   G --> W["Rewrite package.json: name, workspace versions"]
-  W --> I{"install?"}
+  W --> B["Write pnpm-workspace.yaml"]
+  B --> I{"install?"}
   I -- "yes" --> PM["Run the package manager install, then dev if start"]
   I -- "no" --> Done["Log the next steps"]
   PM --> Done
-  G -. "any failure after the target is created" .-> R["Remove the target directory"]
-  W -.-> R
-  PM -.-> R
+  G -. "failure" .-> R["Remove the target directory"]
+  W -. "failure" .-> R
+  B -. "failure" .-> R
+  PM -. "failure" .-> K["Keep the project, log the command to continue"]
 ```
 
 ### Arguments
@@ -72,7 +75,13 @@ A community source goes through `normalizeGitSource`. A string that already star
 
 After the download, `updateProjectManifest` reads `<dir>/<packageDirectory>/package.json` and fails if it is missing. It sets `name` to the directory's base name. For an official template it also replaces each `workspace:*` in the four dependency blocks with the CLI's version, because templates live in the monorepo and depend on its packages by workspace link; if any `workspace:` range remains, it fails. A community template's `package.json` is left otherwise as it was.
 
-If anything fails once the target directory exists, including the download, the directory is removed, so a failed `init` leaves nothing behind.
+### Install scripts
+
+pnpm 11 fails an install that meets an install script nobody approved, and the CLI brings in esbuild, which has one, through `tsx`. `approvePnpmBuilds` writes a `pnpm-workspace.yaml` with `allowBuilds: esbuild` beside the project's `package.json`, whichever package manager ran `init`, because npm, Yarn and Bun ignore the file. It approves nothing else. A template that ships its own `pnpm-workspace.yaml` keeps it. A project created inside a workspace gets none: the file would make the project its own workspace, and pnpm reads the approvals from the outer root.
+
+### Failures
+
+A failure up to this point, in the download or in the files `init` writes, removes the target directory, which did not exist before the command. From then on the project belongs to the user: when the install or the dev server fails, `runProjectCommand` keeps the directory, and the error names the command that failed and the one to continue with.
 
 ## Keeping templates valid
 
@@ -83,7 +92,7 @@ A template is a package in the monorepo workspace, so it is built and tested wit
 | `pnpm check:templates` (`scripts/check-templates.ts`) | The manifest and the `templates/` folders list the same ids; `order` values are unique; exactly one default; each entry has its required fields and at least one Integration, and any `buildOutputs` is a non-empty list of paths under `dist/`; each template's package is named `@ecopages/template-<id>`; its `tsconfig.json` includes `.eco/types.d.ts`, the app's types entry; every `@ecopages/*` and `ecopages` dependency on a workspace package is `workspace:*`; a `workspace:` range names a real package; no `latest`, `*`, `workspace:^` or `workspace:~`; no `-alpha.` or `-beta.` Ecopages prerelease; the external packages `@ecopages/jsx`, `@ecopages/radiant`, `@ecopages/radiant-ui` and `@ecopages/signals` are at the ranges the script pins. It then asserts the agent skill packs, and that no template source outside the origin-root templates (`ORIGIN_ROOT_TEMPLATES`) spells a URL the build leaves as written without the app's `basePath` (`BASE_PATH_RULES`): a root-relative JSX `href`, `src` or `action`, a `location.assign()` or `new URL()` of a root-relative string or a bare `toPagePath()`, a fixed image `publicPath`, a root-relative `url()` in a stylesheet and a root-relative manifest icon. | The `static` CI job, as part of `test:ci:static` |
 | Agent skills (`scripts/sync-template-agent-skills.ts`) | The keys of `TEMPLATE_SKILL_PACKS` match the official ids, and each template's `.agents/skills` folder holds exactly the packs it maps to, with a `.agents/README.md`. `pnpm sync:template-skills` writes them. | Inside `check:templates` |
 | `pnpm smoke:templates` (`scripts/smoke-templates.ts`) | Each template builds with `pnpm run build` and emits every file in its `buildOutputs` (`dist/client/index.html` by default); Electrobun also runs its own tests. Pass ids to check a subset. | The `unit` CI job |
-| `pnpm smoke:packed` (`scripts/smoke-packed-templates.ts`) | Builds and packs every publishable package, then for each template creates a project from its folder with the workspace dependencies replaced by the tarballs, runs `pnpm install`, `ecopages build` and the template's `typecheck` script, checks that no repository package was installed from the registry, and checks the files in the template's `buildOutputs`. `html` is also served with `preview` and `electrobun` with `start` after its `src` folder is deleted, each must answer `/` with HTML and stop on `SIGTERM`. Pass template ids to run a subset; the default list is `html`, `jsx`, `jsx-postcss`, `jsx-css-modules`, `react`, `react-postcss`, `lit-jsx`, `electrobun`, `eco-commerce`, `ecoshop` and `docs-starter`. | The Packed templates workflow, only for the `changeset-release/main` pull request and manual dispatch |
+| `pnpm smoke:packed` (`scripts/smoke-packed-templates.ts`) | Builds and packs every publishable package, then for each template creates a project from its folder with the workspace dependencies replaced by the tarballs, approves install scripts with the `approvePnpmBuilds` that `init` runs, runs `pnpm install`, `ecopages build` and the template's `typecheck` script, checks that no repository package was installed from the registry, and checks the files in the template's `buildOutputs`. `html` is also served with `preview` and `electrobun` with `start` after its `src` folder is deleted, each must answer `/` with HTML and stop on `SIGTERM`. Pass template ids to run a subset; the default list is `html`, `jsx`, `jsx-postcss`, `jsx-css-modules`, `react`, `react-postcss`, `lit-jsx`, `electrobun`, `eco-commerce`, `ecoshop` and `docs-starter`. | The Packed templates workflow, only for the `changeset-release/main` pull request and manual dispatch |
 
 `smoke:packed` is the one that proves what a user gets: `check:templates` and `smoke:templates` work inside the workspace, where `workspace:*` always resolves, while the packed run installs the same files the way a published project would. The test layers around it are in [Testing](/dev/testing).
 

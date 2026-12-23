@@ -229,6 +229,89 @@ describe('CLI Commands', () => {
 		exitSpy.mockRestore();
 	});
 
+	describe('a step that fails after the project is written', () => {
+		/** Ends each command init runs with the next of these exit codes. */
+		function exitCommandsWith(...codes: number[]) {
+			for (const code of codes) {
+				vi.mocked(childProcess.spawn).mockImplementationOnce(
+					() =>
+						({
+							on: (event: string, listener: (code: number, signal: null) => void) => {
+								if (event === 'exit') queueMicrotask(() => listener(code, null));
+							},
+						}) as never,
+				);
+			}
+		}
+
+		beforeEach(() => {
+			vi.stubEnv('npm_config_user_agent', 'pnpm/11.25.0 npm/? node/v24.22.0');
+			loggedErrors.length = 0;
+		});
+
+		it('keeps the project when the install fails, and says how to continue', async () => {
+			const exitSpy = mockProcessExit();
+			exitCommandsWith(1);
+
+			await expect(runCli(['init', 'my-app', '--install'])).rejects.toThrow('process.exit:1');
+
+			expect(fs.existsSync('my-app/package.json')).toBe(true);
+			const message = String(loggedErrors.at(-1));
+			expect(message).toContain('pnpm install exited with code 1');
+			expect(message).toContain('cd "my-app" && pnpm install && pnpm run dev');
+
+			exitSpy.mockRestore();
+		});
+
+		it('keeps the project when the dev server fails, and does not ask for a second install', async () => {
+			const exitSpy = mockProcessExit();
+			exitCommandsWith(0, 1);
+
+			await expect(runCli(['init', 'my-app', '--start'])).rejects.toThrow('process.exit:1');
+
+			expect(fs.existsSync('my-app/package.json')).toBe(true);
+			const message = String(loggedErrors.at(-1));
+			expect(message).toContain('pnpm run dev exited with code 1');
+			expect(message).toContain('cd "my-app" && pnpm run dev');
+			expect(message).not.toContain('pnpm install');
+
+			exitSpy.mockRestore();
+		});
+
+		it('names the package folder of a template that keeps its package in one', async () => {
+			const exitSpy = mockProcessExit();
+			vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (_source, options) => {
+				const packageDir = path.join(String(options?.dir), 'app');
+				fs.mkdirSync(packageDir, { recursive: true });
+				fs.writeFileSync(path.join(packageDir, 'package.json'), '{"name":"template"}\n');
+				return {} as never;
+			});
+			exitCommandsWith(1);
+
+			await expect(runCli(['init', 'wiki', '--template', 'llm-wiki', '--install'])).rejects.toThrow(
+				'process.exit:1',
+			);
+
+			expect(String(loggedErrors.at(-1))).toContain('cd "wiki/app" && pnpm install');
+
+			exitSpy.mockRestore();
+		});
+	});
+
+	it('removes the target when the template has no manifest to prepare', async () => {
+		const exitSpy = mockProcessExit();
+		vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (_source, options) => {
+			fs.mkdirSync(String(options?.dir), { recursive: true });
+			return {} as never;
+		});
+		vi.mocked(fileSystem.exists).mockImplementation((filePath) => fs.existsSync(filePath));
+
+		await expect(runCli(['init', 'empty-app', '--from', 'github:owner/repo'])).rejects.toThrow('process.exit:1');
+		expect(fs.existsSync('empty-app')).toBe(false);
+
+		exitSpy.mockRestore();
+	});
+
 	it.each([
 		{
 			name: 'dev defaults',

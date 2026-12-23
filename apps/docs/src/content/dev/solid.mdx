@@ -1,6 +1,6 @@
 ---
 title: "Solid"
-description: "How the Solid Integration compiles Solid 2 for the server and the browser, renders finished Pages, and hydrates every root with one static script."
+description: "How the Solid Integration compiles Solid 2 for the server and the browser, renders finished and streamed Pages, and hydrates every root with one static script."
 section: packages
 order: 24.5
 sources:
@@ -59,6 +59,21 @@ A root is a Page with its Layouts, in an `<eco-solid-root>` with no box of its o
 - **Time limit.** The view renders again without waiting. Each `<Loading>` that still waits shows its fallback, the browser renders its content, and the error is reported once. Content outside every `<Loading>` that is still pending fails the Page.
 - **The visitor left.** The render rejects with the reason of `delivery.clientSignal`, and nothing renders again.
 - **An error.** Outside every boundary it fails the Page with the error as thrown, so an `HttpError` keeps its status. Inside one, Solid renders the fallback and core gets the error.
+
+## Streamed renders
+
+`streamView` turns what Solid's `pipe` writes into the shell and late frames ([streamed Pages](/dev/route-rendering#streamed-pages)).
+
+- **The end of the shell.** Solid joins writes that follow each other closely, so its first write can hold late content too. A random mark, written in `onCompleteShell`, ends the shell.
+- **Frames.** Solid sends the content of each `<Loading>` as `<template id="KEY">`, where `KEY` starts with the render id, and a script that puts it in place. `readFragments` makes each one a frame: core completes the content as `html`, and the template tags and the script stay around it. Any other markup between fragments is an error, so an update of Solid cannot corrupt a Page silently.
+- **Dropped frames.** Solid writes its functions once, in the first script. When core drops a frame, its script is still sent. The call for the lost content finds no template and does nothing.
+- **Documents.** Solid holds `</body></html>` back until the stream ends. The shell gets it at once, so core can place late content before it.
+- **Time limit.** After the shell, a `<Loading>` that still waits keeps its fallback in the browser too, because the stream that would complete it has ended. Before the shell, the view renders as a finished one does at its limit.
+- **The visitor left.** Solid's render is aborted, the frames end and nothing is logged.
+
+Solid also offers an `options.sink` that hands over fragments as data. Its types do not list it and it changes how Solid batches its output, so the text route is used.
+
+## The time limit
 
 Reading `delivery.signal` starts the time limit, so `watchDelivery` reads it only when Solid has something to wait for.
 

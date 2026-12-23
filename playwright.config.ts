@@ -296,7 +296,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'solid-start-e2e',
-		testMatch: 'e2e/fixtures/solid/solid.test.e2e.ts',
+		testMatch: ['e2e/fixtures/solid/solid.test.e2e.ts', 'e2e/fixtures/solid/solid.streaming.test.e2e.ts'],
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start' } },
 	},

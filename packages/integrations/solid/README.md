@@ -47,6 +47,25 @@ export default eco.page<object, JSX.Element>({
 });
 ```
 
+## Streaming
+
+A Page with `stream: true` sends its shell at once, with the fallback of each `<Loading>`, and then each content as it is ready:
+
+```tsx
+export default eco.page<object, JSX.Element>({
+	cache: 'dynamic',
+	stream: true,
+	metadata: () => ({ title: 'Report', description: 'Streams its rows' }),
+	render: () => (
+		<Loading fallback={<p>Loading the report</p>}>
+			<Report />
+		</Loading>
+	),
+});
+```
+
+A render may take 10 seconds. In a streamed Page, a `<Loading>` that takes longer keeps its fallback. In any other Page the browser renders its content. The Page fails when content outside every `<Loading>` takes longer.
+
 ## What a Page sends to the browser
 
 - What the `props` of the Page returned, its Params and Query, and the props of its Layouts. Request `locals` never leave the server.

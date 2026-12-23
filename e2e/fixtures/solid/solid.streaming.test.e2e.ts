@@ -1,0 +1,88 @@
+import type { APIRequestContext, Page } from '@playwright/test';
+import { expect, test } from '../../app-fixture.ts';
+import { collectReports } from '../../utils/client-reports.ts';
+import { watchCspViolations } from '../../utils/csp-violations.ts';
+
+/** A gate name no other test or retry uses, so each request settles its boundaries when its own test says so. */
+const createGate = () => `gate-${crypto.randomUUID()}`;
+
+const releaser = (request: APIRequestContext, gate: string) => async (name: string) => {
+	await request.get(`/release?gate=${gate}&name=${name}`);
+};
+
+const hydrated = (page: Page) => expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(1);
+
+async function expectCounter(page: Page, name: string, from: number): Promise<void> {
+	await expect(page.getByTestId(name)).toHaveText(`${name}: ${from}`);
+	await page.getByTestId(name).click();
+	await expect(page.getByTestId(name)).toHaveText(`${name}: ${from + 1}`);
+}
+
+test.describe('Streamed Solid Pages', () => {
+	test('shows each fallback until its content settles, then hydrates and answers the clicks made meanwhile', async ({
+		page,
+		request,
+	}) => {
+		const reports = collectReports(page);
+		const gate = createGate();
+		const release = releaser(request, gate);
+		await page.goto(`/report/?gate=${gate}`, { waitUntil: 'commit' });
+
+		await expect(page.getByTestId('first-fallback')).toBeVisible();
+		await expect(page.getByTestId('outer-fallback')).toBeVisible();
+		await page.getByTestId('page-counter').click();
+		await release('outer');
+		await expect(page.getByTestId('outer')).toBeVisible();
+		await expect(page.getByTestId('inner-fallback')).toBeVisible();
+		await release('inner');
+		await expect(page.getByTestId('outer').getByTestId('inner')).toBeVisible();
+		await expect(page.getByTestId('first-fallback')).toBeVisible();
+		await release('first');
+
+		await expect(page.getByTestId('first')).toContainText('first from server </script>');
+		await hydrated(page);
+		await expectCounter(page, 'page-counter', 4);
+		for (const name of ['layout-counter', 'first-counter', 'inner-counter']) await expectCounter(page, name, 0);
+		await expect(page.getByTestId('first')).toContainText('from server');
+		expect(reports).toEqual([]);
+	});
+
+	test('shows the error content of a boundary that fails late', async ({ page }) => {
+		const response = await page.goto('/report/?failing=1');
+		await hydrated(page);
+
+		await expect(page.getByTestId('failing-error')).toBeVisible();
+		await expectCounter(page, 'first-counter', 0);
+		expect(await response!.text()).not.toContain('service is down');
+	});
+
+	test('streams under a policy that allows scripts by nonce', async ({ page, request }) => {
+		const readViolations = await watchCspViolations(page);
+		const gate = createGate();
+		await page.goto(`/nonce/?gate=${gate}`, { waitUntil: 'commit' });
+		await expect(page.getByTestId('first-fallback')).toBeVisible();
+		for (const name of ['first', 'outer', 'inner']) await releaser(request, gate)(name);
+
+		await hydrated(page);
+		await expectCounter(page, 'inner-counter', 0);
+		expect(await readViolations()).toEqual([]);
+	});
+
+	test('answers a shell that fails with an error status', async ({ request }) => {
+		expect((await request.get('/broken/')).status()).toBe(500);
+	});
+
+	for (const path of ['report', 'finished']) {
+		test(`leaves the rest of ${path} working when content misses the time limit`, async ({ page, request }) => {
+			const gate = createGate();
+			await releaser(request, gate)('first');
+			await page.goto(`/${path}/?gate=${gate}`);
+
+			await hydrated(page);
+			await expectCounter(page, 'page-counter', 3);
+			await expectCounter(page, 'first-counter', 0);
+			if (path === 'finished') await expect(page.getByTestId('inner')).toContainText('from browser');
+			else await expect(page.getByTestId('outer-fallback')).toBeVisible();
+		});
+	}
+});

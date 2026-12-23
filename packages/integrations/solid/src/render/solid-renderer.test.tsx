@@ -1,0 +1,167 @@
+import { eco, type EcoComponent, type EcoPageFile } from '@ecopages/core';
+import { HttpError } from '@ecopages/core/errors';
+import { requireAppRuntime } from '@ecopages/core/integration';
+import { createTestAppConfig } from '@ecopages/testing';
+import type { JSX } from '@solidjs/web';
+import { createMemo, Loading } from 'solid-js';
+import { describe, expect, it, vi } from 'vitest';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
+import { readRootElement } from '../root/root-element.ts';
+import { SolidRenderer } from './solid-renderer.ts';
+
+const FILE = '/app/src/pages/report.tsx';
+const identity = (name: string) => ({
+	id: name,
+	file: name === 'report' ? FILE : `/app/src/${name}.tsx`,
+	integration: 'solid',
+});
+
+class TestRenderer extends SolidRenderer {
+	protected override async getHtmlTemplate() {
+		return eco.html<JSX.Element>({
+			identity: identity('html'),
+			integration: 'solid',
+			render: (props) => (
+				<html>
+					<body>{props.children}</body>
+				</html>
+			),
+		}) as never;
+	}
+
+	protected override async resolveDependencies() {
+		return [];
+	}
+}
+
+async function createRenderer() {
+	const appConfig = await createTestAppConfig({ rootDir: '/app' });
+	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockImplementation(
+		(key) => ({ srcUrl: `/assets/${key}.js` }) as never,
+	);
+	return new TestRenderer({
+		appConfig,
+		assetResolver: {
+			processDependencies: async (dependencies: { groupedBundle?: object }[]) =>
+				dependencies.map(({ groupedBundle }) => ({ kind: 'script', srcUrl: '/assets/a.js', groupedBundle })),
+		} as never,
+		resolvedIntegrationDependencies: [],
+	});
+}
+
+type PageOptions = { stream?: boolean; layout?: EcoComponent; render: (props: { name?: string }) => JSX.Element };
+
+const createPage = ({ render, stream = false, layout }: PageOptions) =>
+	eco.page<{ name: string }, JSX.Element>({
+		identity: identity('report'),
+		integration: 'solid',
+		cache: 'dynamic',
+		stream,
+		props: async () => ({ name: 'Ada' }),
+		render,
+		...(layout && { layout: layout as never }),
+	});
+
+async function execute(page: object, signal?: AbortSignal): Promise<BodyInit> {
+	const { body } = await (
+		await createRenderer()
+	).execute({
+		file: FILE,
+		pageModule: { default: page } as unknown as EcoPageFile,
+		request: new Request('http://localhost/report'),
+		signal,
+	});
+	return body as BodyInit;
+}
+
+const readHtml = (body: BodyInit) => new Response(body).text();
+
+/** The opening tag of the root, as an element to read. */
+function readRoot(html: string) {
+	const [tag] = /<eco-solid-root[^>]*>/.exec(html)!;
+	return readRootElement({
+		getAttribute: (name: string) => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1] ?? null,
+	} as unknown as Element);
+}
+
+const Pending = (props: { onStart?: () => void }) => {
+	const text = createMemo(() => {
+		props.onStart?.();
+		return new Promise<string>(() => {});
+	});
+	return <p>{text()}</p>;
+};
+
+const logs = () => [vi.spyOn(appLogger, 'warn'), vi.spyOn(appLogger, 'error')];
+
+describe('SolidRenderer', () => {
+	it('puts a Page and its Layout in one root that names the Page and carries their props', async () => {
+		const Layout = eco.layout<JSX.Element>({
+			identity: identity('layout'),
+			integration: 'solid',
+			render: (props) => <main>{props.children}</main>,
+		});
+
+		const html = await readHtml(
+			await execute(createPage({ layout: Layout as never, render: (props) => <h1>{props.name}</h1> })),
+		);
+
+		expect(html).toMatch(/<eco-solid-root[^>]*><main[^>]*>.*<h1[^>]*>Ada<\/h1>.*<\/main><\/eco-solid-root>/);
+		expect(readRoot(html)).toMatchObject({
+			kind: 'page',
+			componentId: 'report',
+			moduleUrl: expect.stringContaining('report'),
+			payload: { props: { name: 'Ada' }, layouts: [{}] },
+		});
+		expect(html).toMatch(/<html><body>/);
+	});
+
+	it('reports a Layout that does not render its children', async () => {
+		const Layout = eco.layout<JSX.Element>({
+			identity: identity('layout'),
+			integration: 'solid',
+			render: () => <aside>Empty</aside>,
+		});
+
+		const [warn] = logs();
+
+		await execute(createPage({ layout: Layout as never, render: () => <h1>Lost</h1> }));
+
+		expect(warn!.mock.calls.flat()).toContainEqual(expect.stringContaining('did not render its children'));
+	});
+
+	it.each([true, false])('keeps the status of an HttpError a Page throws, with stream: %s', async (stream) => {
+		const page = createPage({
+			stream,
+			render: () => {
+				throw HttpError.NotFound('No such report');
+			},
+		});
+
+		await expect(execute(page)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it.each([true, false])('logs nothing for a visitor who leaves, with stream: %s', async (stream) => {
+		const reports = logs();
+		const client = new AbortController();
+		const started = Promise.withResolvers<void>();
+		const page = createPage({
+			stream,
+			render: () => (
+				<Loading fallback={<i>Loading</i>}>
+					<Pending onStart={started.resolve} />
+				</Loading>
+			),
+		});
+
+		const read = execute(page, client.signal)
+			.then(readHtml)
+			.catch(() => 'stopped');
+		await started.promise;
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		client.abort(new Error('client left'));
+		await read;
+
+		for (const report of reports) expect(report).not.toHaveBeenCalled();
+	});
+});

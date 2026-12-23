@@ -1,0 +1,203 @@
+import type { LateFrame } from '@ecopages/core/integration';
+import type { JSX } from '@solidjs/web';
+import { createMemo, Errored, Loading } from 'solid-js';
+import { describe, expect, it, vi } from 'vitest';
+import { createDelivery } from '../test/delivery.ts';
+import { streamView } from './streamed-render.ts';
+
+function Content(props: { name: string; after: Promise<unknown>; children?: JSX.Element }) {
+	const text = createMemo(async () => {
+		await props.after;
+		return `${props.name} content`;
+	});
+	return (
+		<section>
+			{text()}
+			{props.children}
+		</section>
+	);
+}
+
+const Late = (props: { name: string; after: Promise<unknown>; children?: JSX.Element }) => (
+	<Loading fallback={<i>Loading {props.name}</i>}>
+		<Content {...props} />
+	</Loading>
+);
+
+const stream = (
+	view: () => unknown,
+	{ delivery }: Pick<ReturnType<typeof createDelivery>, 'delivery'>,
+	isDocument = false,
+) => streamView({ view, renderId: 'eco-1-', delivery, isDocument });
+
+async function readAll(frames: AsyncIterable<LateFrame>): Promise<LateFrame[]> {
+	const read: LateFrame[] = [];
+	for await (const frame of frames) read.push(frame);
+	return read;
+}
+
+const join = (frames: LateFrame[]) => frames.map(({ before, html, after }) => `${before}${html}${after}`).join('');
+const never = new Promise<never>(() => {});
+
+describe('streamView', () => {
+	it('sends the shell with fallbacks, then each content once it is ready', async () => {
+		const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+		const { shell, frames } = await stream(
+			() => (
+				<main>
+					<Late name="first" after={first.promise} />
+					<Late name="second" after={second.promise} />
+				</main>
+			),
+			createDelivery({ streams: true, nonce: 'n1' }),
+		);
+		const reader = frames[Symbol.asyncIterator]();
+		const readUntilContent = async () => {
+			for (;;) {
+				const { value } = await reader.next();
+				if (value.html) return value as LateFrame;
+			}
+		};
+
+		expect(shell).toMatch(/first(?:<!--.*?-->)?<\/i>/);
+		expect(shell).not.toContain('content');
+		expect(shell).not.toContain('eco-shell-');
+		second.resolve();
+		expect((await readUntilContent()).html).toContain('second content');
+		first.resolve();
+		const frame = await readUntilContent();
+		expect(frame.html).toContain('first content');
+		expect(frame.html).not.toContain('<template');
+		expect(frame.after).toContain('nonce="n1"');
+	});
+
+	it('keeps content that is ready at once out of the shell or in it, never in both', async () => {
+		const { shell, frames } = await stream(
+			() => <Late name="fast" after={Promise.resolve()} />,
+			createDelivery({ streams: true }),
+		);
+
+		expect(
+			`${shell}${join(await readAll(frames))}`.match(/<section[^>]*>(?:<!--.*?-->)?fast content/g),
+		).toHaveLength(1);
+	});
+
+	it('nests a <Loading> in late content', async () => {
+		const { frames } = await stream(
+			() => (
+				<Late name="outer" after={new Promise((resolve) => setTimeout(resolve, 5))}>
+					<Late name="inner" after={new Promise((resolve) => setTimeout(resolve, 20))} />
+				</Late>
+			),
+			createDelivery({ streams: true }),
+		);
+
+		const content = (await readAll(frames)).filter(({ html }) => html);
+
+		expect(content).toHaveLength(2);
+		expect(content[0]!.html).toContain('Loading');
+		expect(content[1]!.html).toContain('inner content');
+	});
+
+	it('sends the script of a frame that core dropped without its content', async () => {
+		const { frames } = await stream(
+			() => <Late name="lost" after={new Promise((resolve) => setTimeout(resolve, 5))} />,
+			createDelivery({ streams: true }),
+		);
+		const sent: string[] = [];
+
+		for await (const frame of frames) {
+			if (frame.html) frame.onDropped!();
+			else sent.push(join([frame]));
+		}
+
+		expect(sent.join('')).toContain('function $df(');
+		expect(sent.join('')).not.toMatch(/<section[^>]*>(?:<!--.*?-->)?lost content/);
+	});
+
+	it('keeps the end of a document in its shell', async () => {
+		const { shell, frames } = await stream(
+			() => (
+				<html>
+					<head>
+						<title>Report</title>
+					</head>
+					<body>
+						<Late name="first" after={new Promise((resolve) => setTimeout(resolve, 5))} />
+					</body>
+				</html>
+			),
+			createDelivery({ streams: true }),
+			true,
+		);
+
+		expect(shell).toMatch(/<\/body><\/html>$/);
+		expect(join(await readAll(frames))).not.toContain('</html>');
+	});
+
+	it('rejects with the error of a shell that fails', async () => {
+		const error = new Error('shell failed');
+		const delivery = createDelivery({ streams: true });
+
+		await expect(
+			stream(() => {
+				throw error;
+			}, delivery),
+		).rejects.toBe(error);
+		expect(delivery.onError).not.toHaveBeenCalled();
+	});
+
+	it('reports a late error and sends the error fallback', async () => {
+		const error = new Error('service down');
+		const delivery = createDelivery({ streams: true });
+		const { frames } = await stream(
+			() => (
+				<Errored fallback={<b>Unavailable</b>}>
+					<Late name="failing" after={new Promise((_, reject) => setTimeout(() => reject(error), 5))} />
+				</Errored>
+			),
+			delivery,
+		);
+
+		expect(join(await readAll(frames))).toContain('Unavailable');
+		expect(delivery.onError.mock.calls.map(([reported]) => reported)).toEqual([error]);
+	});
+
+	it('ends at the time limit with the fallbacks in place', async () => {
+		const delivery = createDelivery({ streams: true });
+		const reason = new Error('time limit');
+		const { shell, frames } = await stream(() => <Late name="slow" after={never} />, delivery);
+		await vi.waitFor(() => expect(delivery.readSignal).toHaveBeenCalled());
+
+		delivery.limit.abort(reason);
+
+		expect(shell).toContain('Loading');
+		expect(join(await readAll(frames))).not.toContain('content');
+		expect(delivery.onError.mock.calls).toEqual([[reason, { retriesInBrowser: false }]]);
+	});
+
+	it('fails at the time limit when the shell itself waits', async () => {
+		const delivery = createDelivery({ streams: true });
+		const rendered = stream(() => <Content name="slow" after={never} />, delivery);
+		await vi.waitFor(() => expect(delivery.readSignal).toHaveBeenCalled());
+
+		delivery.limit.abort(new Error('time limit'));
+
+		await expect(rendered).rejects.toThrow('outside every <Loading>');
+	});
+
+	it.each(['before', 'after'])('stops without a report when the visitor leaves %s the shell', async (when) => {
+		const delivery = createDelivery({ streams: true });
+		const reason = new Error('client left');
+		const Slow = when === 'before' ? Content : Late;
+		const rendered = stream(() => <Slow name="slow" after={never} />, delivery);
+		if (when === 'after') await rendered;
+		await vi.waitFor(() => expect(delivery.readSignal).toHaveBeenCalled());
+
+		delivery.client.abort(reason);
+
+		if (when === 'before') await expect(rendered).rejects.toBe(reason);
+		else expect(join(await readAll((await rendered).frames))).not.toContain('content');
+		expect(delivery.onError).not.toHaveBeenCalled();
+	});
+});

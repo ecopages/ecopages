@@ -10,6 +10,7 @@ import { createRootAssets, type RootBootstrap } from '../root/root-assets.ts';
 import { BOOTSTRAP_PACKAGE, BOOTSTRAP_SCRIPT_ID, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
 import { renderFinished } from './finished-render.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
+import { streamView } from './streamed-render.ts';
 
 const BOOTSTRAP: RootBootstrap = { importPath: BOOTSTRAP_PACKAGE, scriptId: BOOTSTRAP_SCRIPT_ID };
 const RESULT = { canAttachAttributes: true, integrationName: SOLID_PLUGIN_NAME };
@@ -40,6 +41,12 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig }) => {
 			const { view, renderId, open, close } = await prepare(input);
 			const html = await renderFinished({ view, renderId, delivery: input.delivery });
 			return { ...RESULT, html: `${open}${html}${close}` };
+		},
+		streamComponent: async (input, delivery) => {
+			const { view, renderId, open, close } = await prepare({ ...input, delivery });
+			const isDocument = input.documentPart === 'html';
+			const { shell, frames } = await streamView({ view, renderId, delivery, isDocument });
+			return { ...RESULT, shell: `${open}${shell}${close}`, frames };
 		},
 		composePage: ({ page, layouts }) => {
 			if (!isSolid(page.component) || !layouts.every(({ component }) => isSolid(component))) return undefined;

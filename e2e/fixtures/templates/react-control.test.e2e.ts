@@ -10,6 +10,22 @@ async function useCounter(page: Page): Promise<void> {
 	await expect(counter).toContainText('1');
 }
 
+/**
+ * Uses the counter, types in a text field the test adds beside it, and uses the counter again.
+ *
+ * @remarks
+ * A `<body>` in the tree React hydrates freezes the tab on the first `selectionchange` of any text field. The starter
+ * has no field of its own.
+ */
+async function useCounterAndType(page: Page): Promise<void> {
+	await useCounter(page);
+	const counter = page.locator('.counter');
+	await counter.evaluate((element) => element.append(document.createElement('input')));
+	await counter.getByRole('textbox').pressSequentially('Ada');
+	await counter.getByRole('button', { name: 'Increment' }).click();
+	await expect(counter).toContainText('2');
+}
+
 /** Clicks the theme toggle in the header and expects its label to change. */
 async function useThemeToggle(page: Page): Promise<void> {
 	const toggle = page.getByRole('button', { name: /^Theme: / });
@@ -37,7 +53,7 @@ async function useThemeToggleAndSignIn(page: Page): Promise<void> {
 /** What a visitor uses on the home page of each React template, by its folder. */
 const controls: Readonly<Record<string, (page: Page) => Promise<void>>> = {
 	'templates/blog-react': useThemeToggle,
-	'templates/react': useCounter,
+	'templates/react': useCounterAndType,
 	'templates/react-better-auth': useThemeToggleAndSignIn,
 	'templates/react-postcss': useCounter,
 	'templates/react-shadcn': useCounter,

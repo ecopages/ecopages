@@ -63,7 +63,9 @@ export default eco.html<ReactNode>({
 });
 ```
 
-Render `<body>` here and not in a layout. React hydrates the Page inside `<body>`, and a second `<body>` in its tree freezes the browser tab when a visitor types in a text field. `ecopages build` and `ecopages dev` report it as an error that names the layout.
+Render `<html>` and `<body>` here and not in a page or a layout. React hydrates the Page inside `<body>`, and either tag in its tree freezes the browser tab when a visitor types in a text field, so rendering such a page is an error that names the page and its layouts. Classes and other attributes of `<body>` go on the `<body>` of the template, or on an element inside the layout when they differ between layouts.
+
+`ecopages build` reports the error for the pages it renders. It skips pages with `cache: 'dynamic'` and views rendered with `ctx.render`, which fail on request instead, so open those in `ecopages dev`. HTML you insert with `dangerouslySetInnerHTML` counts too: leave `<html>` and `<body>` out of it, since the browser ignores them there.
 
 ## Creating Components
 

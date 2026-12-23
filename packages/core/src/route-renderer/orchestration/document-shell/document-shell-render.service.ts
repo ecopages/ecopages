@@ -72,7 +72,6 @@ export type DocumentShellPageRenderInput = {
 	htmlTemplate: EcoComponent;
 	metadata: PageMetadataProps;
 	pageProps: Record<string, unknown>;
-	documentProps?: Record<string, unknown>;
 	transformDocumentHtml?: (html: string) => string;
 };
 
@@ -249,7 +248,6 @@ export async function renderPageDocumentShell(
 		documentProps: {
 			metadata: input.metadata,
 			pageProps: input.pageProps,
-			...(input.documentProps ?? {}),
 		},
 	});
 

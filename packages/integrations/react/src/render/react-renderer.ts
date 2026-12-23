@@ -39,7 +39,7 @@ import {
 	resolveRenderLayouts,
 } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
-import { hasSingleRootElement, rendersBodyElement } from './html-boundary.ts';
+import { hasSingleRootElement, rendersDocumentElement } from './html-boundary.ts';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -398,7 +398,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			onError: (error) => delivery.onError(error, { retriesInBrowser: isHydratingPage }),
 			isDocument: input.documentPart === 'html',
 		});
-		this.assertLeavesBodyToHtml(shell, input);
+		this.assertLeavesDocumentToHtml(shell, input);
 		async function* completeFrames(): AsyncGenerator<LateFrame> {
 			if (isHydratingPage) yield { before: serializePageRootId(delivery.renderId), html: '', after: '' };
 			for await (const frame of frames) yield { ...frame, html: complete(frame.html) };
@@ -452,7 +452,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const { react } = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react });
 		const rendered = await this.renderReactTree(element, input.component, input.delivery);
-		this.assertLeavesBodyToHtml(rendered, input);
+		this.assertLeavesDocumentToHtml(rendered, input);
 		let html = restoreChildren(rendered);
 		const componentFile = getComponentIdentity(componentConfig)?.file;
 		const isIslandRoot =
@@ -598,23 +598,27 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
-	 * Fails a hydrating Page whose own React tree renders `<body>`.
+	 * Fails a hydrating Page whose own React tree renders `<body>` or `<html>`, at any depth.
 	 *
 	 * @remarks
-	 * The browser hydrates the Page into `document.body`. React then takes a `<body>` in the tree for that same element,
-	 * which makes it its own ancestor: buttons work, and the first `selectionchange` of a text field, which React hears
-	 * on the document, never ends its search for the root and freezes the tab. The tree is checked before its children
-	 * from another render are in it, so the markup of an Html template or another Integration does not count. A React
-	 * Layout around the Page of another Integration is not hydrated, so it may render `<body>`.
+	 * The browser hydrates the Page into `document.body`. React takes a `<body>` or `<html>` in the tree for the element
+	 * of the document, which makes that container its own ancestor: buttons work, and the first `selectionchange` of a
+	 * text field, which React hears on the document, never ends its search for the root and freezes the tab. React 19.0
+	 * and 19.2 both do. A `<head>` alone is left: React hydrates it from 19.1 on, and 19.0 logs a mismatch.
+	 *
+	 * The tree is checked before its children from another render are in it, so the markup of an Html template or
+	 * another Integration does not count. A React Layout around the Page of another Integration is not hydrated, so it
+	 * may render `<body>`. Late content of a streamed Page is not checked; development does not stream, so it checks
+	 * the whole tree.
 	 */
-	private assertLeavesBodyToHtml(html: string, input: ComponentRenderInput): void {
+	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
 		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
-		if (!pageTreeHydration.getStore() || !rendersBodyElement(html)) return;
+		if (!pageTreeHydration.getStore() || !rendersDocumentElement(html)) return;
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);
 		throw new ReactRenderError(
-			`A React Page that hydrates, or one of its Layouts, renders <body>${files.length ? ` (${files.join(', ')})` : ''}. React hydrates the Page inside <body>, so a second one freezes the browser when a visitor types. Render <body>{children}</body> in the Html template (src/includes/html.*) and return a fragment or another element here.`,
+			`A React Page that hydrates, or one of its Layouts, renders <body> or <html>${files.length ? ` (${files.join(', ')})` : ''}. React hydrates the Page inside <body>, so a second one freezes the browser when a visitor types. Render <body>{children}</body> in the Html template (src/includes/html.*) and return a fragment or another element here. Raw markup that holds one of these tags counts too: remove the tag, which the browser ignores there.`,
 		);
 	}
 
@@ -694,7 +698,11 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}: HtmlDocumentContributionContext<C>): HtmlDocumentContribution[] | undefined {
 		if (partial || !renderOptions || !this.hydratesPageTree()) return undefined;
 		const moduleUrl = this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage);
-		if (!moduleUrl) return undefined;
+		if (!moduleUrl) {
+			throw new ReactRenderError(
+				`${renderOptions.file} hydrates in the browser, but its Page Package has no Page module, so nothing on it would respond.`,
+			);
+		}
 		const { params, query, pageProps } = renderOptions;
 		const layoutTiers = renderOptions.layoutEntries?.length
 			? resolveRenderLayouts(renderOptions, {

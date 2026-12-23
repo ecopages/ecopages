@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasSingleRootElement, rendersBodyElement } from './html-boundary.ts';
+import { hasSingleRootElement, rendersDocumentElement } from './html-boundary.ts';
 
 describe('hasSingleRootElement', () => {
 	it('returns true for a single normal root element', () => {
@@ -31,22 +31,48 @@ describe('hasSingleRootElement', () => {
 	});
 });
 
-describe('rendersBodyElement', () => {
+describe('rendersDocumentElement', () => {
 	it.each([
-		['alone', '<body class="site"><p>Hi</p></body>'],
+		['<body> alone', '<body class="site"><p>Hi</p></body>'],
 		[
-			'after hoisted tags',
+			'<body> after hoisted tags',
 			'<link rel="preload" href="/a"/><script async="" src="/s"></script><title>T</title><body></body>',
 		],
-	])('finds a root <body> %s', (_name, html) => {
-		expect(rendersBodyElement(html)).toBe(true);
+		['<body> after <head>', '<head><meta name="a" content="b"/></head><body></body>'],
+		['<html> around <body>', '<html lang="en"><head></head><body></body></html>'],
+		['<html> without <body>', '<html><head></head><main></main></html>'],
+		['<body> in another element', '<div class="root"><body></body></div>'],
+		['<body> after an attribute that holds ">"', '<div title="a > b" data-x=\'"\'><body></body></div>'],
+		['<body> after a closed <template>', '<template><p></p></template><body></body>'],
+	])('finds %s', (_name, html) => {
+		expect(rendersDocumentElement(html)).toBe(true);
 	});
 
 	it.each([
-		['no <body>', '<main>Hi</main>'],
-		['<body> in the text of a script', '<script>const html = "<body>";</script><main></main>'],
-		['<body> in raw markup inside an element', '<div><template><body></body></template></div>'],
-	])('finds none with %s', (_name, html) => {
-		expect(rendersBodyElement(html)).toBe(false);
+		['neither tag', '<main>Hi</main>'],
+		['a tag whose name only starts alike', '<body-text>Hi</body-text><html-view></html-view>'],
+		['escaped text', '<pre><code>&lt;html&gt;&lt;body&gt;</code></pre>'],
+		['an attribute', '<div title="<body>" data-code=\'<html>\'>Hi</div>'],
+		['a script', '<script>const html = "<body>";</script><main></main>'],
+		['a style', '<style>p::after { content: "<body>" }</style>'],
+		['a textarea', '<textarea><html><body></body></html></textarea>'],
+		['a noscript', '<noscript><body></body></noscript>'],
+		['a comment', '<!-- <body> --><p></p>'],
+		['a <template>, nested ones included', '<template><template></template><body></body></template><p></p>'],
+		['a tag that never ends', '<div title="<body>'],
+	])('finds none in %s', (_name, html) => {
+		expect(rendersDocumentElement(html)).toBe(false);
+	});
+
+	it.each([
+		['few enough that an exponential scan ends', 28],
+		['many enough that a quadratic scan is slow', 50_000],
+	])('reads the hoisted scripts of a Page once: %s', (_name, count) => {
+		const html = `${'<script async="" src="/s.js"></script>'.repeat(count)}<main data-code="<body>"></main>`;
+		const start = performance.now();
+
+		expect(rendersDocumentElement(html)).toBe(false);
+
+		expect(performance.now() - start).toBeLessThan(2_000);
 	});
 });

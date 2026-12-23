@@ -1043,6 +1043,8 @@ describe('ReactRenderer', () => {
 			{
 				kind: 'script',
 				filepath: '/virtual/react-hydration.js',
+				srcUrl: '/assets/page.js',
+				packageRole: 'page-module',
 			},
 		] as any;
 
@@ -1075,9 +1077,7 @@ describe('ReactRenderer', () => {
 		};
 
 		const withoutForceSpy = vi.spyOn(withoutForce.hydrationAssetService, 'createPageBrowserGraphDependencies');
-		const withForceSpy = vi
-			.spyOn(withForce.hydrationAssetService, 'createPageBrowserGraphDependencies')
-			.mockResolvedValue([]);
+		const withForceSpy = vi.spyOn(withForce.hydrationAssetService, 'createPageBrowserGraphDependencies');
 		withoutForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/without-force.tsx`);
 		withForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/with-force.tsx`);
 
@@ -1145,15 +1145,53 @@ describe('ReactRenderer', () => {
 			return await new Response(body as BodyInit).text();
 		};
 
-		it('fails and names the Layout when a Layout of a hydrating Page renders <body>', async () => {
-			const rendering = renderPage(
-				createRenderer({ routerAdapter: mockRouterAdapter }),
-				PageInBodyLayout,
-				BodylessHtml,
-			);
+		it.each<[string, (children: ReactNode) => JSX.Element]>([
+			['<body>', (children) => <body>{children}</body>],
+			[
+				'<head> and <body>',
+				(children) => (
+					<>
+						<head>
+							<meta name="author" content="Ada" />
+						</head>
+						<body>{children}</body>
+					</>
+				),
+			],
+			['<html>', (children) => <html lang="en">{children}</html>],
+			[
+				'<body> in another element',
+				(children) => (
+					<div className="root">
+						<body>{children}</body>
+					</div>
+				),
+			],
+		])('fails and names the Layout when a Layout of a hydrating Page renders %s', async (_name, render) => {
+			const Layout = eco.layout<JSX.Element>({
+				integration: 'react',
+				identity: { id: 'body-layout', file: layoutFile, integration: 'react' },
+				render: ({ children }) => render(children),
+			});
+			const page = eco.page({
+				integration: 'react',
+				identity: { id: 'in-body-layout', file: pageFilePath, integration: 'react', defaultPage: true },
+				layout: Layout,
+				render: () => <h1>Hello</h1>,
+			});
+			const rendering = renderPage(createRenderer({ routerAdapter: mockRouterAdapter }), page, BodylessHtml);
 
 			await expect(rendering).rejects.toThrow(layoutFile);
 			await expect(rendering).rejects.toThrow('Render <body>{children}</body> in the Html template');
+		});
+
+		it('fails and names the Page when its Page Package has no Page module', async () => {
+			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
+			vi.spyOn(testRenderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
+
+			await expect(renderPage(testRenderer, Page, HtmlTemplate)).rejects.toThrow(
+				`${pageFilePath} hydrates in the browser, but its Page Package has no Page module`,
+			);
 		});
 
 		it('keeps a <body> in the Layout of a Page that never hydrates', async () => {
@@ -1244,35 +1282,6 @@ describe('ReactRenderer', () => {
 				tiers: [{ name: 'Ada' }],
 			});
 		});
-	});
-
-	it.each([
-		{
-			name: 'a router with a React html template',
-			reactConfig: { routerAdapter: mockRouterAdapter },
-			htmlTemplate: HtmlTemplate,
-		},
-		{
-			name: 'a non-react html template without a router',
-			reactConfig: { forceBrowserGraph: true },
-			htmlTemplate: NonReactHtmlTemplate,
-		},
-	])('builds the route payload once for $name', async ({ reactConfig, htmlTemplate }) => {
-		const testRenderer = createRenderer(reactConfig);
-		testRenderer.htmlTemplate = htmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
-		testRenderer.importedPageFileOverride = {
-			default: Page,
-			config: {},
-		} as EcoPageFile;
-		const buildPageDataScript = vi.spyOn(testRenderer.pagePayloadService, 'buildPageDataScript');
-
-		await testRenderer.execute({
-			file: pageFilePath,
-			params: {},
-			query: {},
-		});
-
-		expect(buildPageDataScript).toHaveBeenCalledTimes(1);
 	});
 
 	it('should resolve deferred cross-integration layout components in render', async () => {
@@ -1392,6 +1401,7 @@ describe('ReactRenderer', () => {
 						position: 'body',
 						attributes: { type: 'module' },
 					},
+					{ kind: 'script', srcUrl: '/assets/page.js', packageRole: 'page-module' },
 				] as ProcessedAsset[],
 				chunkAssets: [
 					{

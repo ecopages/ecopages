@@ -21,72 +21,93 @@ function createPlan(overrides: Partial<PageClientPlan> = {}): PageClientPlan {
 	};
 }
 
+type BuildInput = Parameters<typeof buildPageClientBrowserAssets>[0];
+
+/** Builds `plan` for a Kita Page, with the assets each hydrating Integration in `builders` returns. */
+function buildWith(
+	plan: PageClientPlan,
+	builders: Record<string, (plan: PageClientPlan) => ProcessedAsset[]>,
+	overrides: Partial<BuildInput> = {},
+) {
+	return buildPageClientBrowserAssets({
+		plan,
+		integrationName: 'kitajs',
+		resolveIslandAssetsBuilder: async (name) => {
+			const build = builders[name];
+			return build && (async (built) => ({ processedAssets: build(built) }));
+		},
+		processLazyEntries: async () => [],
+		applyPendingLazyTriggers: () => [],
+		...overrides,
+	});
+}
+
+const filesOf = ({ processedAssets }: { processedAssets: ProcessedAsset[] }) =>
+	processedAssets.map(({ filepath }) => filepath);
+
 describe('buildPageClientBrowserAssets', () => {
-	it('collects the grouped build of another hydrating integration', async () => {
-		const counter = asset('counter');
-		const buildPageClientBrowserAssetsOfReact = vi.fn(async () => ({
-			processedAssets: [counter],
-			lazyTriggers: [],
-		}));
+	it('collects the islands of another hydrating Integration', async () => {
+		const result = await buildWith(createPlan(), { react: () => [asset('counter')] });
 
-		const result = await buildPageClientBrowserAssets({
-			plan: createPlan(),
-			integrationName: 'kitajs',
-			resolveContributor: async () => ({
-				contributesAppBrowserClientBuild: () => true,
-				buildPageClientBrowserAssets: buildPageClientBrowserAssetsOfReact,
-			}),
-			processLazyEntries: async () => [],
-			applyPendingLazyTriggers: () => [],
-		});
-
-		expect(result.processedAssets).toEqual([counter]);
+		expect(filesOf(result)).toEqual(['/dist/counter.js']);
 	});
 
-	it('skips integrations that do not contribute to the app build and the owner itself', async () => {
-		const resolveContributor = vi.fn(async () => ({
-			contributesAppBrowserClientBuild: () => false,
-			buildPageClientBrowserAssets: vi.fn(),
-		}));
-
-		const result = await buildPageClientBrowserAssets({
-			plan: createPlan({
-				islandEntries: [
-					{ component: {} as EcoComponent, file: '/app/a.kita.tsx', integrationName: 'kitajs' },
-					{ component: {} as EcoComponent, file: '/app/b.tsx', integrationName: 'react' },
-				],
-			}),
-			integrationName: 'kitajs',
-			resolveContributor,
-			processLazyEntries: async () => [],
-			applyPendingLazyTriggers: () => [],
+	it('collects the islands of another Integration beside the assets of a Page owner that hydrates', async () => {
+		const result = await buildWith(createPlan(), {
+			kitajs: () => [asset('own')],
+			react: () => [asset('counter')],
 		});
 
-		expect(resolveContributor).toHaveBeenCalledTimes(1);
-		expect(resolveContributor).toHaveBeenCalledWith('react');
-		expect(result.processedAssets).toEqual([]);
+		expect(filesOf(result)).toEqual(['/dist/own.js', '/dist/counter.js']);
 	});
 
-	it('processes lazy entries only when no contributed build already carries them', async () => {
-		const lazyEntries = [{ kind: 'script', source: 'content', content: '1' }] as never;
-		const processLazyEntries = vi.fn(async () => [asset('lazy')]);
-		const run = (contributed: ProcessedAsset[]) =>
-			buildPageClientBrowserAssets({
-				plan: createPlan({ lazyClientEntries: lazyEntries }),
-				integrationName: 'kitajs',
-				resolveContributor: async () => ({
-					contributesAppBrowserClientBuild: () => true,
-					buildPageClientBrowserAssets: async () => ({ processedAssets: contributed, lazyTriggers: [] }),
-				}),
-				processLazyEntries,
-				applyPendingLazyTriggers: () => [],
-			});
+	it('builds the Page owner once when the plan lists islands of its own', async () => {
+		const plan = createPlan({
+			islandEntries: [
+				{ component: {} as EcoComponent, file: '/app/a.kita.tsx', integrationName: 'kitajs' },
+				{ component: {} as EcoComponent, file: '/app/b.tsx', integrationName: 'react' },
+			],
+		});
 
-		const first = await run([asset('island')]);
-		const second = await run([asset('island', { 'data-eco-lazy-key': 'k' })]);
+		expect(filesOf(await buildWith(plan, { kitajs: () => [asset('own')] }))).toEqual(['/dist/own.js']);
+	});
 
-		expect(processLazyEntries).toHaveBeenCalledTimes(1);
-		expect(first.processedAssets.map((entry) => entry.filepath)).toEqual(['/dist/island.js', '/dist/lazy.js']);
-		expect(second.processedAssets.map((entry) => entry.filepath)).toEqual(['/dist/island.js']);
+	describe('lazy entries', () => {
+		const plan = createPlan({ lazyClientEntries: [{ kind: 'script', source: 'content', content: '1' }] as never });
+		const buildLazy = ({ lazyClientEntries }: PageClientPlan) =>
+			lazyClientEntries.map(() => asset('lazy', { 'data-eco-lazy-key': 'k' }));
+
+		it('are processed here when no Integration builds them', async () => {
+			const processLazyEntries = vi.fn(async () => [asset('lazy')]);
+
+			const result = await buildWith(plan, { react: () => [asset('island')] }, { processLazyEntries });
+
+			expect(filesOf(result)).toEqual(['/dist/island.js', '/dist/lazy.js']);
+		});
+
+		it('are built once when several Integrations can include them', async () => {
+			const processLazyEntries = vi.fn(async () => [asset('lazy')]);
+
+			const result = await buildWith(plan, { kitajs: buildLazy, react: buildLazy }, { processLazyEntries });
+
+			expect(filesOf(result)).toEqual(['/dist/lazy.js']);
+			expect(processLazyEntries).not.toHaveBeenCalled();
+		});
+
+		it('resolve their triggers once, from the assets of every Integration', async () => {
+			const config = {};
+			const triggers = [{ triggerId: 'lazy', rules: [] }];
+			const applyPendingLazyTriggers = vi.fn(() => triggers);
+
+			const result = await buildWith(
+				{ ...plan, lazyConfigs: [config] },
+				{ kitajs: buildLazy, react: () => [asset('island')] },
+				{ applyPendingLazyTriggers },
+			);
+
+			expect(result.lazyTriggers).toBe(triggers);
+			expect(applyPendingLazyTriggers.mock.calls).toEqual([[result.processedAssets, [config]]]);
+			expect(filesOf(result)).toEqual(['/dist/lazy.js', '/dist/island.js']);
+		});
 	});
 });

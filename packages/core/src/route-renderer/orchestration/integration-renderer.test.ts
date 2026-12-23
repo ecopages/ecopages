@@ -570,10 +570,7 @@ describe('IntegrationRenderer', () => {
 				appConfig,
 				assetResolver: testAssetService,
 				hooks: {
-					buildIslandClientAssets: async () => ({
-						processedAssets: [integrationBuiltAsset],
-						lazyTriggers: [],
-					}),
+					buildIslandClientAssets: async () => ({ processedAssets: [integrationBuiltAsset] }),
 					collectAppBrowserClientBuildEntries: async (plan) =>
 						plan.sourceComponents.includes(otherComponent)
 							? [{ dependency: otherDependency }]
@@ -605,7 +602,7 @@ describe('IntegrationRenderer', () => {
 			const { renderer } = createBuiltRenderer();
 			const changedPlan = collectPageClientPlan([{ component: otherComponent }], 'test-renderer');
 
-			const fallbackAssets = await renderer.buildPageClientBrowserAssets(changedPlan, true);
+			const fallbackAssets = await renderer.buildPageClientBrowserAssets(changedPlan);
 
 			expect(fallbackAssets.processedAssets).toEqual([integrationBuiltAsset]);
 		});
@@ -640,7 +637,7 @@ describe('IntegrationRenderer', () => {
 			ledger.recordBrowserOutputs([]);
 
 			const pageClientPlan = collectPageClientPlan([{ component: lazyClientComponent }], 'test-renderer');
-			const result = await renderer.buildPageClientBrowserAssets(pageClientPlan, true);
+			const result = await renderer.buildPageClientBrowserAssets(pageClientPlan);
 
 			expect(result.lazyTriggers).toHaveLength(1);
 			expect(result.lazyTriggers[0]?.rules).toEqual([{ 'on:idle': { scripts: ['/assets/lazy-entry-hash.js'] } }]);
@@ -1998,7 +1995,13 @@ describe('IntegrationRenderer', () => {
 		);
 	});
 
-	it('collects grouped island assets from other hydrating integrations on the plan', async () => {
+	it.each([
+		{ owner: 'does not hydrate', ownAssets: undefined },
+		{
+			owner: 'hydrates too',
+			ownAssets: [{ kind: 'script', srcUrl: '/assets/own-island.js' }] as ProcessedAsset[],
+		},
+	])('links the islands of another Integration on a Page whose Integration $owner', async ({ ownAssets }) => {
 		const hydrationAsset = {
 			kind: 'script',
 			srcUrl: '/assets/react-island-hydration.js',
@@ -2006,18 +2009,15 @@ describe('IntegrationRenderer', () => {
 		} as ProcessedAsset;
 		const contributor = new (class extends TestIntegrationRenderer {
 			override name = 'react';
-			protected override contributesAppBrowserClientBuild() {
-				return true;
-			}
-			override async buildPageClientBrowserAssets() {
-				return { processedAssets: [hydrationAsset], lazyTriggers: [] };
-			}
 		})({
 			appConfig: testAppConfig,
 			assetResolver: testAssetService,
+			hooks: {
+				buildIslandClientAssets: async () => ({ processedAssets: [hydrationAsset] }),
+			},
 		});
 		const host = new (class extends TestIntegrationRenderer {
-			override name = 'kitajs';
+			override name = 'custom';
 		})({
 			appConfig: createMockAppConfig({
 				integrations: [
@@ -2029,6 +2029,9 @@ describe('IntegrationRenderer', () => {
 				],
 			}),
 			assetResolver: testAssetService,
+			hooks: ownAssets && {
+				buildIslandClientAssets: async () => ({ processedAssets: ownAssets }),
+			},
 		});
 		const island = eco.component({
 			integration: 'react',
@@ -2036,7 +2039,7 @@ describe('IntegrationRenderer', () => {
 			render: () => '<button>Counter</button>',
 		});
 		const Page = eco.component({
-			integration: 'kitajs',
+			integration: 'custom',
 			dependencies: { components: [island] },
 			render: () => `<main>${String(island({}))}</main>`,
 		});
@@ -2045,11 +2048,12 @@ describe('IntegrationRenderer', () => {
 		host.HtmlTemplate = (({ children }) =>
 			`<html><head></head><body>${String(children ?? '')}</body></html>`) as EcoComponent<HtmlTemplateProps>;
 
-		const result = await host.execute({ file: path.resolve('/app/pages/index.kita.tsx'), params: {}, query: {} });
+		const result = await host.execute({ file: path.resolve('/app/pages/index.tsx'), params: {}, query: {} });
 		const html = await new Response(result.body as BodyInit).text();
 
 		expect(html).toContain('<button>Counter</button>');
 		expect(html).toContain('/assets/react-island-hydration.js');
+		for (const { srcUrl } of ownAssets ?? []) expect(html).toContain(srcUrl);
 	});
 
 	describe('components missing from the prepared graph', () => {

@@ -26,12 +26,11 @@ import {
 	type PageBrowserGraphDeclaration,
 	type PageBrowserGraphContributionContext,
 	selectHydrationIslandEntries,
-	type PageClientBrowserAssets,
+	type IslandClientAssets,
 	type PageClientBuildEntry,
 	type PageClientPlan,
 } from '@ecopages/core/integration';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
-import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
 import {
 	ensurePageConfigLayouts,
@@ -93,10 +92,6 @@ type ReactRendererRuntimeState = {
 	hydrationAssetService: HydrationAssetService;
 	pagePayloadService: PagePayloadService;
 	mdxConfigDependencyService: MdxConfigDependencyService;
-	applyPendingLazyTriggers: (
-		assets: ProcessedAsset[],
-		configs: PageClientPlan['lazyConfigs'],
-	) => PageClientBrowserAssets['lazyTriggers'];
 };
 
 type ReactRendererRuntimeStateRef = {
@@ -209,7 +204,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	/**
 	 * Builds React island and lazy-entry modules in one grouped browser build.
 	 */
-	private async buildPageClientBrowserAssetsHook(plan: PageClientPlan): Promise<PageClientBrowserAssets> {
+	private async buildPageClientBrowserAssetsHook(plan: PageClientPlan): Promise<IslandClientAssets> {
 		const processedAssets = await this.hydrationAssetService.buildPageClientAssets({
 			islands: selectHydrationIslandEntries(plan, this.name).map((entry) => ({
 				file: entry.file,
@@ -217,10 +212,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			})),
 			lazyEntries: plan.lazyClientEntries,
 		});
-		return {
-			processedAssets,
-			lazyTriggers: this.getRuntimeState().applyPendingLazyTriggers(processedAssets, plan.lazyConfigs ?? []),
-		};
+		return { processedAssets };
 	}
 
 	private async collectAppBrowserClientBuildEntriesHook(plan: PageClientPlan): Promise<PageClientBuildEntry[]> {
@@ -751,7 +743,6 @@ function createReactRendererHookFactory(
 		appConfig,
 		assetProcessingIntegration,
 		assetResolver,
-		applyPendingLazyTriggers,
 	}: Parameters<IntegrationRendererHookFactory>[0]) => {
 		const routerAdapter = reactConfig?.routerAdapter;
 		const mdxExtensions = reactConfig?.mdxExtensions ?? ['.mdx'];
@@ -787,7 +778,6 @@ function createReactRendererHookFactory(
 				sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 				pageModuleService,
 			}),
-			applyPendingLazyTriggers,
 		};
 
 		return {

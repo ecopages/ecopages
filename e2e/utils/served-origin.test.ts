@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readServedOrigin } from './served-origin.ts';
+import { readServedOrigin } from '../../packages/core/__fixtures__/served-origin.ts';
 
 describe('readServedOrigin', () => {
 	it('reads the origin from the colored line the server logs once it listens', () => {
@@ -19,5 +19,9 @@ describe('readServedOrigin', () => {
 
 	it('returns undefined until the server has logged it', () => {
 		expect(readServedOrigin('[ecopages:cli] Running: node app.ts --start\n')).toBeUndefined();
+	});
+
+	it('returns nothing while the line is still arriving, when the port could be cut short', () => {
+		expect(readServedOrigin('[@ecopages/core] Node server running at http://localhost:397')).toBeUndefined();
 	});
 });

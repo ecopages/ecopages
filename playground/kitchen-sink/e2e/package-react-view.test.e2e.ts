@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { gotoPath, trackRuntimeErrors } from './test-support';
 

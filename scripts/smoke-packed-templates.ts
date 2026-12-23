@@ -6,7 +6,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findPublishablePackageDirs, readJsonFile, writeJsonFile } from './package-utils.ts';
 import { findTemplate, readTemplateManifest, templateBuildOutputs } from './template-manifest.ts';
-import { readServedOrigin } from './served-origin.ts';
+import { readServedOrigin } from '../packages/core/__fixtures__/served-origin.ts';
 
 type PackageJson = {
 	name: string;

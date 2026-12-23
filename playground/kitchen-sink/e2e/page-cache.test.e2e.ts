@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { pageCacheDemo } from '../src/data/page-cache-demo';
 import { getPageTestId, getPrimaryLinkTestId } from '../src/data/primary-links';
 import { createPageCacheUrl, invalidatePageCache, readPageCacheCopy } from './page-cache-copy';

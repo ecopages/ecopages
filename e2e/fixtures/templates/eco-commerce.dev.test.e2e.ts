@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
@@ -34,7 +35,7 @@ async function waitForIslands(page: Page, ...tags: string[]): Promise<void> {
 async function cartJson(
 	page: Page,
 ): Promise<{ itemCount: number; lines: Array<{ title: string; variantTitle: string; quantity: number }> }> {
-	return (await page.request.get('/api/cart')).json();
+	return (await pageRequest(page).get('/api/cart')).json();
 }
 
 test.beforeAll(async ({ browser, app }) => {
@@ -205,9 +206,9 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('the header count goes up when a visitor adds a product, without a page load', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
-		await page.request.post('/cart/add', {
+		const [first] = (await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
+		const { variants } = await (await pageRequest(page).get(`/api/products/${first.handle}`)).json();
+		await pageRequest(page).post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '2' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },
 		});
@@ -262,9 +263,9 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('the order page saves a quantity from its stepper, with no Update button', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
-		await page.request.post('/cart/add', {
+		const [first] = (await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
+		const { variants } = await (await pageRequest(page).get(`/api/products/${first.handle}`)).json();
+		await pageRequest(page).post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '1' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },
 		});
@@ -346,7 +347,7 @@ test.describe('eco-commerce template', () => {
 				firstIntercepted();
 				await firstReleased;
 			}
-			await route.fulfill({ response: await route.fetch() });
+			await route.fulfill({ response: await fetchRoute(route) });
 		});
 
 		await quantity.fill('2');
@@ -373,9 +374,9 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('a refused addition takes the header count back and says why', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
-		await page.request.post('/cart/add', {
+		const [first] = (await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
+		const { variants } = await (await pageRequest(page).get(`/api/products/${first.handle}`)).json();
+		await pageRequest(page).post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '99' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },
 		});
@@ -392,12 +393,13 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('two tabs that add different products at the same moment both land in the cart', async ({ context }) => {
-		const [chair, lamp] = (await (await context.request.get('/api/products?in=lounge-chairs&pageSize=2')).json())
-			.items;
+		const [chair, lamp] = (
+			await (await pageRequest(context).get('/api/products?in=lounge-chairs&pageSize=2')).json()
+		).items;
 		const variantOf = async (handle: string): Promise<string> =>
-			(await (await context.request.get(`/api/products/${handle}`)).json()).variants[0].id;
+			(await (await pageRequest(context).get(`/api/products/${handle}`)).json()).variants[0].id;
 		const [chairVariant, lampVariant] = await Promise.all([variantOf(chair.handle), variantOf(lamp.handle)]);
-		await context.request.post('/cart/add', {
+		await pageRequest(context).post('/cart/add', {
 			form: { variantId: chairVariant, quantity: '1' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },
 		});

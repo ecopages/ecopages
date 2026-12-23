@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { gotoPath, trackRuntimeErrors } from './helpers';
 
 /** Registers the checks for the plain module that a React Page and a Lit Page both import. */

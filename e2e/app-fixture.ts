@@ -13,14 +13,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test as base } from '@playwright/test';
+import { test as base } from './base-test.ts';
 import { copyFixtureApp } from '../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { ECOPAGES_CONFIG_FILE_ENV } from '../packages/core/src/config/resolve-eco-config-path.ts';
+import { readServedOrigin } from '../packages/core/__fixtures__/served-origin.ts';
 import { reservePort } from './utils/server-process.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const ecopagesCli = path.join(repoRoot, 'packages', 'ecopages', 'bin', 'cli.js');
-const SERVER_READY_LINE = /(?:Bun|Node) server running at/;
 const DEFAULT_READY_TIMEOUT_MS = 120_000;
 const STOP_GRACE_MS = 5_000;
 const OUTPUT_TAIL_CHARS = 8_000;
@@ -74,7 +74,7 @@ function waitForReadyLine(child: ChildProcess, readTail: () => string, timeoutMs
 			reject(new Error(`The server did not print its ready line within ${timeoutMs} ms.\n${readTail()}`));
 		}, timeoutMs);
 		const onData = () => {
-			if (SERVER_READY_LINE.test(readTail())) {
+			if (readServedOrigin(readTail()) !== undefined) {
 				cleanup();
 				resolve();
 			}
@@ -293,4 +293,4 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 	},
 });
 
-export { expect } from '@playwright/test';
+export { expect } from './base-test.ts';

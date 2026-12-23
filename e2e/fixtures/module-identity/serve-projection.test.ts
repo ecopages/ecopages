@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
-import { reservePort, spawnServer, waitUntil, type ServerProcess } from '../../utils/server-process.ts';
+import { anyPortEnv, spawnServer, waitForServedOrigin, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 
@@ -30,10 +30,10 @@ function edit(appDir: string, file: string, replace: (source: string) => string)
 	writeFileSync(filePath, replace(readFileSync(filePath, 'utf8')));
 }
 
-/** A GET to the server on `port` that names `host`, as a request for that site through a proxy does. */
-function get(port: number, pathname: string, host: string): Promise<{ status: number; body: string }> {
+/** A GET to the server at `origin` that names `host`, as a request for that site through a proxy does. */
+function get(origin: string, pathname: string, host: string): Promise<{ status: number; body: string }> {
 	return new Promise((resolve, reject) => {
-		const outgoing = request({ host: '127.0.0.1', port, path: pathname, headers: { host } }, (response) => {
+		const outgoing = request(new URL(pathname, origin), { headers: { host } }, (response) => {
 			let body = '';
 			response.on('data', (chunk: Buffer) => (body += chunk.toString()));
 			response.on('end', () => resolve({ status: response.statusCode ?? 0, body }));
@@ -141,20 +141,17 @@ describe('the serve projection eco.serve.mjs', () => {
 			expect(existsSync(path.join(appDir, 'dist/server/eco.config.mjs'))).toBe(false);
 			edit(appDir, 'eco.config.ts', () => "throw new Error('a start imported the config');\n");
 
-			const port = await reservePort();
 			const server = spawnServer(process.execPath, ['dist/server/app.mjs'], {
 				cwd: appDir,
 				env: productionEnv({
-					ECOPAGES_HOSTNAME: '127.0.0.1',
-					ECOPAGES_PORT: String(port),
+					...anyPortEnv,
 					ECOPAGES_BASE_URL: 'https://shop.example',
 				}),
 			});
 			servers.push(server);
 
-			const answer = await waitUntil(server, '/serve-config to answer', () =>
-				get(port, '/serve-config', 'shop.example').catch(() => undefined),
-			);
+			const origin = await waitForServedOrigin(server);
+			const answer = await get(origin, '/serve-config', 'shop.example');
 
 			expect(answer.status, server.output()).toBe(200);
 			expect(JSON.parse(answer.body)).toEqual({
@@ -166,8 +163,8 @@ describe('the serve projection eco.serve.mjs', () => {
 				processors: 0,
 				loaders: 0,
 			});
-			expect((await get(port, '/other/', 'shop.example')).status).toBe(200);
-			expect((await get(port, '/other/', 'localhost')).status).not.toBe(200);
+			expect((await get(origin, '/other/', 'shop.example')).status).toBe(200);
+			expect((await get(origin, '/other/', 'localhost')).status).not.toBe(200);
 		},
 	);
 });

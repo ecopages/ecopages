@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -211,20 +210,6 @@ async function requestApiAndPageWithBuildScopeCapture(watch: boolean) {
 	}
 }
 
-async function getAvailablePort(): Promise<number> {
-	const server = net.createServer();
-	await new Promise<void>((resolve, reject) => {
-		server.once('error', reject);
-		server.listen(0, '127.0.0.1', () => resolve());
-	});
-	const address = server.address();
-	if (!address || typeof address === 'string') throw new Error('Expected an available TCP port');
-	await new Promise<void>((resolve, reject) => {
-		server.close((error) => (error ? reject(error) : resolve()));
-	});
-	return address.port;
-}
-
 function setTreeMode(root: string, directoryMode: number, fileMode: number): void {
 	for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
 		const fullPath = path.join(root, entry.name);
@@ -339,7 +324,7 @@ describe('NodeServerAdapter', () => {
 		fs.writeFileSync(path.join(appConfig.absolutePaths.distDir, 'about.html'), '<h1>About</h1>');
 		const adapter = makeNodeServerAdapter({
 			appConfig,
-			serveOptions: { hostname: '127.0.0.1', port: await getAvailablePort() },
+			serveOptions: { hostname: '127.0.0.1', port: 0 },
 			options: { watch: false },
 		});
 
@@ -370,7 +355,7 @@ describe('NodeServerAdapter', () => {
 		fs.writeFileSync(path.join(publicDir, 'extra.txt'), 'after-build');
 		const adapter = makeNodeServerAdapter({
 			appConfig,
-			serveOptions: { hostname: '127.0.0.1', port: await getAvailablePort() },
+			serveOptions: { hostname: '127.0.0.1', port: 0 },
 			options: { watch: false },
 			runtimeAssetSetup: 'none',
 		});
@@ -404,7 +389,7 @@ describe('NodeServerAdapter', () => {
 		setTreeMode(distDir, 0o555, 0o444);
 		const adapter = makeNodeServerAdapter({
 			appConfig,
-			serveOptions: { hostname: '127.0.0.1', port: await getAvailablePort() },
+			serveOptions: { hostname: '127.0.0.1', port: 0 },
 			options: { watch: false },
 			runtimeAssetSetup: 'none',
 		});

@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { SELECTORS, PAGE_COLORS, gotoAndWait } from '../../utils/test-helpers';
 
 async function getSharedChunkProbeResourceCount(page: Page, scriptPath: string): Promise<number> {

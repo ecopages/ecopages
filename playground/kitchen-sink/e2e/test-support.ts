@@ -49,7 +49,7 @@ export async function assertRegisteredHmrScript(page: Page, scriptPathFragment: 
 }
 
 /** Makes one GET request and throws with the status and response excerpt for non-2xx results. */
-export async function requestGetAndWait(request: APIRequestContext, href: string, timeout = 30000) {
+export async function requestGetAndWait(request: Pick<APIRequestContext, 'get'>, href: string, timeout = 30000) {
 	const response = await request.get(href, { timeout });
 	if (response.ok()) return response;
 

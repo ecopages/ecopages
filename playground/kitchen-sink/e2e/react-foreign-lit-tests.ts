@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import type { Page } from 'playwright-core';
 import { assertCounterInteractivity, gotoPath, trackRuntimeErrors, watchForDocumentReload } from './helpers';
 

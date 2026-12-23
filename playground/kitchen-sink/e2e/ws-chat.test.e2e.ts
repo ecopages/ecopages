@@ -1,4 +1,5 @@
-import { expect, test, type TestInfo } from '@playwright/test';
+import type { TestInfo } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import type { Page } from 'playwright-core';
 import { getPageTestId } from '../src/data/primary-links';
 import { gotoPathSimple, trackRuntimeErrors } from './test-support';

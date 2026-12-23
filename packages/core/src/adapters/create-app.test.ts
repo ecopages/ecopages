@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { Server as NodeHttpServer } from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
@@ -54,7 +53,7 @@ describe('createApp', () => {
 		fs.writeFileSync(path.join(rootDir, 'dist/client/index.html'), '<h1>Static</h1>');
 		vi.stubEnv('ECOPAGES_MODE', 'preview');
 		vi.stubEnv('ECOPAGES_HOSTNAME', '127.0.0.1');
-		vi.stubEnv('ECOPAGES_PORT', String(await getAvailablePort()));
+		vi.stubEnv('ECOPAGES_PORT', '0');
 		const previousArgv = [...process.argv];
 		process.argv = [...previousArgv, '--serve-only'];
 		try {
@@ -84,7 +83,7 @@ describe('createApp', () => {
 		vi.stubEnv('NODE_ENV', 'production');
 		vi.stubEnv('ECOPAGES_MODE', mode);
 		vi.stubEnv('ECOPAGES_HOSTNAME', '127.0.0.1');
-		vi.stubEnv('ECOPAGES_PORT', String(await getAvailablePort()));
+		vi.stubEnv('ECOPAGES_PORT', '0');
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-source-build-')));
 		fs.mkdirSync(path.join(rootDir, 'src/pages'), { recursive: true });
 		fs.writeFileSync(path.join(rootDir, 'src/pages/index.html'), '<h1>Current</h1>');
@@ -278,15 +277,3 @@ describe('createApp', () => {
 		}
 	});
 });
-
-async function getAvailablePort(): Promise<number> {
-	const server = net.createServer();
-	await new Promise<void>((resolve, reject) => {
-		server.once('error', reject);
-		server.listen(0, '127.0.0.1', () => resolve());
-	});
-	const address = server.address();
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	if (!address || typeof address === 'string') throw new Error('Expected an available TCP port');
-	return address.port;
-}

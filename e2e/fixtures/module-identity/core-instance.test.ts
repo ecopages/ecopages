@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
-import { reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
+import { anyPortEnv, spawnServer, waitForServedOrigin, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const hasBun = spawnSync('bun', ['--version']).status === 0;
@@ -112,15 +112,13 @@ function tally(lines: readonly string[]): Record<string, number> {
 	return counts;
 }
 
-const childEnv = (port: number) => ({
+const childEnv = {
 	...process.env,
 	VITEST: '',
 	NODE_ENV: 'production',
 	ECOPAGES_CONFIG_FILE: '',
-	ECOPAGES_HOSTNAME: '127.0.0.1',
-	ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
-	ECOPAGES_PORT: String(port),
-});
+	...anyPortEnv,
+};
 
 describe('one core instance per process', () => {
 	const appDirs: string[] = [];
@@ -131,16 +129,18 @@ describe('one core instance per process', () => {
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
-	async function serve(appDir: string, command: string[], port: number): Promise<ServerProcess> {
-		const server = spawnServer(process.execPath, [cliPath, ...command], { cwd: appDir, env: childEnv(port) });
+	/** Runs `command` until it answers `/`, and returns its origin. */
+	async function serve(appDir: string, command: string[]): Promise<string> {
+		const server = spawnServer(process.execPath, [cliPath, ...command], { cwd: appDir, env: childEnv });
 		servers.push(server);
-		const response = await waitForResponse(server, `http://127.0.0.1:${port}/`);
+		const origin = await waitForServedOrigin(server);
+		const response = await fetch(`${origin}/`);
 		expect(response.status, server.output()).toBeLessThan(500);
-		return server;
+		return origin;
 	}
 
-	async function expectEndpointOnAppCore(port: number): Promise<void> {
-		const response = await fetch(`http://127.0.0.1:${port}/api/core`);
+	async function expectEndpointOnAppCore(origin: string): Promise<void> {
+		const response = await fetch(`${origin}/api/core`);
 		expect(await response.json()).toEqual({ sameCoreAsApp: true });
 	}
 
@@ -150,11 +150,9 @@ describe('one core instance per process', () => {
 		async (runtime) => {
 			const { appDir, log } = createReportingApp();
 			appDirs.push(appDir);
-			const port = await reservePort();
-
 			const result = spawnSync(process.execPath, [cliPath, 'build', '--runtime', runtime], {
 				cwd: appDir,
-				env: childEnv(port),
+				env: childEnv,
 				encoding: 'utf8',
 				timeout: 180_000,
 			});
@@ -170,14 +168,13 @@ describe('one core instance per process', () => {
 			const graphFiles = readdirSync(path.join(appDir, 'dist/server'));
 			expect(graphFiles.filter((file) => /ecopages-core|packages-core-/u.test(file))).toEqual([]);
 
-			const startPort = await reservePort();
-			await serve(appDir, ['start', '--runtime', runtime], startPort);
+			const origin = await serve(appDir, ['start', '--runtime', runtime]);
 			expect(tally(log().slice(built.length))).toEqual({
 				'eval shared': 1,
 				'eval app-only': 1,
 				'app processors=0 registry=0 reexport=true': 1,
 			});
-			await expectEndpointOnAppCore(startPort);
+			await expectEndpointOnAppCore(origin);
 		},
 	);
 
@@ -187,9 +184,7 @@ describe('one core instance per process', () => {
 		async (runtime) => {
 			const { appDir, log } = createReportingApp();
 			appDirs.push(appDir);
-			const port = await reservePort();
-
-			await serve(appDir, ['preview', '--runtime', runtime, '--port', String(port)], port);
+			await serve(appDir, ['preview', '--runtime', runtime]);
 
 			expect(tally(log())).toEqual({
 				setup: 1,

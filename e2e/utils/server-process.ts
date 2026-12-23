@@ -2,6 +2,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { readServedOrigin } from '../../packages/core/__fixtures__/served-origin.ts';
 
 /** How long a readiness wait polls before it fails, unless the caller gives its own deadline. */
 const DEFAULT_READY_TIMEOUT_MS = 60_000;
@@ -12,11 +13,22 @@ const PROBE_TIMEOUT_MS = 2_000;
 const EXIT_FLUSH_MS = 1_000;
 
 /**
- * Returns a port on 127.0.0.1 that was free a moment ago.
+ * The environment of a server that listens on 127.0.0.1, on a port the OS gives it as it binds, so no other process can
+ * take the port first. {@link waitForServedOrigin} returns the origin.
+ */
+export const anyPortEnv = {
+	ECOPAGES_HOSTNAME: '127.0.0.1',
+	ECOPAGES_PORT: '0',
+	ECOPAGES_BASE_URL: 'http://127.0.0.1',
+} as const;
+
+/**
+ * Returns a port on 127.0.0.1 that was free a moment ago, for a server whose port must be known before it starts, such
+ * as `ecopages dev`, which restarts on the same port. Any other server takes {@link anyPortEnv}.
  *
  * @remarks
- * The OS picks the port and the probe releases it before the server binds it, so another process could take it in
- * between; the server then fails to start, and the readiness wait reports that exit with the server's output.
+ * Another process can take the port before the server binds it. The server then exits, but until it does the other
+ * process answers, so wait with {@link waitForServedOrigin} before the first request.
  */
 export async function reservePort(): Promise<number> {
 	const probe = createServer();
@@ -107,6 +119,15 @@ export async function waitUntil<T>(
 	}
 }
 
+/**
+ * Waits until the server logs the origin it listens on, and returns that origin.
+ *
+ * @throws When `server` ends first, or the deadline passes, with the server's output.
+ */
+export function waitForServedOrigin(server: ServerProcess, options?: WaitOptions): Promise<string> {
+	return waitUntil(server, 'the server to log its origin', () => readServedOrigin(server.output()), options);
+}
+
 export type WaitForResponseOptions = WaitOptions & {
 	/** Whether a response means the server is ready; any response by default. */
 	ready?: (response: Response) => boolean;
@@ -118,6 +139,9 @@ export type WaitForResponseOptions = WaitOptions & {
  *
  * @throws When `server` ends first, or the deadline passes, with the server's output.
  * @remarks
+ * Any process that listens on the port of `url` can answer, so `url` comes from {@link waitForServedOrigin}, or `ready`
+ * accepts only what this server answers.
+ *
  * A request that cannot connect, or whose headers take longer than two seconds, counts as not ready yet; the limit
  * ends once the headers arrive, so the returned body can be read at any time. A response `ready` rejects has its
  * body discarded.

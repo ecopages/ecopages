@@ -8,7 +8,7 @@
  */
 
 import { walkAstNodes } from './ast-walk.ts';
-import type { SourceEdit } from './ast-transform-import-edits.ts';
+import type { SourceEdit } from './source-edits.ts';
 
 const SERVER_ONLY_ECO_PAGE_OPTION_KEYS = new Set(['cache', 'middleware', 'dependencies', 'metadata', 'props', 'paths']);
 

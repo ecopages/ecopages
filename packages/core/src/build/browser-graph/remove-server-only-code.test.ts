@@ -1,22 +1,22 @@
+import { SourceMap, type SourceMapPayload } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { transformModuleImports } from './ast-transform.ts';
-import { normalizeRequestedExportsKey, type RequestedExportRules } from './specifier-classification.ts';
+import type { RequestedExports } from './reachability-export-names.ts';
+import { removeServerOnlyCode } from './remove-server-only-code.ts';
 
 function transform(
 	source: string,
 	filename = '/app/component.tsx',
 	options?: {
-		requestedExports?: Map<string, RequestedExportRules>;
+		requestedExports?: Map<string, RequestedExports>;
 	},
 ) {
-	return transformModuleImports(
-		source,
-		filename,
-		options?.requestedExports?.get(normalizeRequestedExportsKey(filename)),
-	);
+	const result = removeServerOnlyCode(source, filename, {
+		requestedExports: options?.requestedExports?.get(filename.replace(/\.tsx?$/, '')),
+	});
+	return { transformed: result?.code ?? source, modified: result !== undefined };
 }
 
-describe('transformModuleImports', () => {
+describe('removeServerOnlyCode', () => {
 	it('fails with the binding, its specifier and its position when a requested export uses a stripped import', () => {
 		const source = [
 			"import { authMiddleware } from './auth.server';",
@@ -24,7 +24,7 @@ describe('transformModuleImports', () => {
 			'export default eco.page({ middleware: [authMiddleware], render: () => null });',
 		].join('\n');
 
-		const requestedExports = new Map<string, RequestedExportRules>([['/app/src/widget', new Set(['guard'])]]);
+		const requestedExports = new Map<string, RequestedExports>([['/app/src/widget', new Set(['guard'])]]);
 
 		expect(() => transform(source, '/app/src/widget.tsx', { requestedExports })).toThrow(
 			"'authMiddleware' (imported from './auth.server') is used at /app/src/widget.tsx:2:22",
@@ -135,9 +135,7 @@ describe('transformModuleImports', () => {
 			'export function formatDate(date) { return date.toISOString(); }',
 			"export function dbSecretQuery() { return readFileSync('/etc/passwd', 'utf8'); }",
 		].join('\n');
-		const requestedExports = new Map<string, RequestedExportRules>([
-			['/app/src/utils/mixed', new Set(['formatDate'])],
-		]);
+		const requestedExports = new Map<string, RequestedExports>([['/app/src/utils/mixed', new Set(['formatDate'])]]);
 
 		const { transformed } = transform(source, '/app/src/utils/mixed.ts', { requestedExports });
 
@@ -192,9 +190,7 @@ describe('transformModuleImports', () => {
 			'export const describe = () => loadTitle();',
 			'export default eco.page({ render: () => null });',
 		].join('\n');
-		const requestedExports = new Map<string, RequestedExportRules>([
-			['/app/src/pages/post', new Set(['describe'])],
-		]);
+		const requestedExports = new Map<string, RequestedExports>([['/app/src/pages/post', new Set(['describe'])]]);
 
 		expect(() => transform(source, '/app/src/pages/post.tsx', { requestedExports })).toThrow(
 			"'getPost' (imported from './posts.server') is used at /app/src/pages/post.tsx:2:59",
@@ -378,5 +374,26 @@ describe('transformModuleImports', () => {
 		const source = ['export default eco.page({', '\trender: () => require(import("node:fs")),', '});'].join('\n');
 
 		expect(() => transform(source)).toThrow("Forbidden dynamic import('node:fs')");
+	});
+});
+
+describe('the source map of removeServerOnlyCode', () => {
+	it('leads the code it keeps back to its line in the source', () => {
+		const source = [
+			"import { readFile } from 'node:fs';",
+			'export default eco.page({',
+			'\tprops: async () => ({',
+			'\t\ttext: await readFile("a.txt"),',
+			'\t}),',
+			"\trender: () => 'kept',",
+			'});',
+		].join('\n');
+
+		const { code, map } = removeServerOnlyCode(source, '/app/src/pages/index.tsx')!;
+
+		const lines = code.split('\n');
+		const line = lines.findIndex((text) => text.includes('kept'));
+		const entry = new SourceMap(map as SourceMapPayload).findEntry(line, lines[line]!.indexOf('render'));
+		expect(entry).toMatchObject({ originalSource: '/app/src/pages/index.tsx', originalLine: 5 });
 	});
 });

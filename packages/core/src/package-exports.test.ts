@@ -25,6 +25,7 @@ describe('@ecopages/core package exports', () => {
 				'./hmr/client/hmr-runtime',
 				'./html-pages/serve',
 				'./integration',
+				'./integration/browser-graph',
 				'./integration/build',
 				'./processor',
 				'./processor/contract',

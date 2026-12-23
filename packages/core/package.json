@@ -100,6 +100,11 @@
 			"types": "./src/integration/build.ts",
 			"default": "./src/integration/build.ts"
 		},
+		"./integration/browser-graph": {
+			"import": "./src/integration/browser-graph.ts",
+			"types": "./src/integration/browser-graph.ts",
+			"default": "./src/integration/browser-graph.ts"
+		},
 		"./processor": {
 			"import": "./src/processor.ts",
 			"types": "./src/processor.ts",

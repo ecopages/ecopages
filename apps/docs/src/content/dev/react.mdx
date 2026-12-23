@@ -93,9 +93,9 @@ flowchart TD
 
 ### Client-graph boundary
 
-`client-graph/boundary-plugin.ts` runs on every module in a browser build (page, island, lazy entry and shared helpers) and:
+`client-graph/boundary-plugin.ts` runs on every module in a browser build (page, island, lazy entry and shared helpers). It applies core's `removeServerOnlyCode` ([Integrations and foreign children](/dev/integrations-foreign-children#server-only-code-in-browser-modules)), which:
 
-1. computes reachability from client roots (`client-graph/reachability-client-roots.ts`): the `render`, `errorBoundary`, `loadingFallback` and `clientScripts` options of an `eco.*` call, and the tiers of its `layout` option except the `props` factory of an entry written inline,
+1. computes reachability from client roots (`analyzeReachability`): the `render`, `errorBoundary`, `loadingFallback` and `clientScripts` options of an `eco.*` call, and the tiers of its `layout` option except the `props` factory of an entry written inline,
 2. removes disallowed imports (Node built-ins with or without the `node:` prefix, decided by core's `isNodeBuiltinSpecifier`, `.server` modules, content `/server` modules).
 3. strips server-only `eco.page()` options (`cache`, `middleware`, `dependencies`, `metadata`, `props`, `paths`), the `props` factory of each Layout entry written inline in `layout` (an object literal, alone or in the array; `component` stays), and declarations only they used,
 4. fails the build, naming binding and `file:line:column`, if needed browser code still uses a removed import. Both failures (a removed import the render function reaches, and one a kept top-level statement uses) point at the `.server` fix: move the code into a `.server` module and call it only from server-only Page options.
@@ -103,6 +103,8 @@ flowchart TD
 A bare side-effect import (`import 'x'`) has no binding to test for reachability, so the boundary keeps it in every module it sees, whatever folder the module sits in and whether it is an entry, a page, a layout, a component, a script or a helper. Only `.server` modules and Node built-ins are removed from it. A stylesheet import is not stripped here: the build's stylesheet module plugin gives it an empty module because core already discovers and delivers the CSS. A server-only bare import therefore reaches the browser unless it sits in a `.server` module. MDX files are compiled by the MDX loader and never pass through the boundary, so their bare imports are kept the same way.
 
 The boundary replaces each `fs.readFileSync(path.resolve('...'), 'utf8')` call whose file exists with a placeholder when it reads a module (`inlineReadFileSyncCalls` in `client-graph/boundary-plugin-read-file-inline.ts`), and reads the files of the placeholders the transform kept once it has removed the server-only code (`resolveInlinedReads`), so a file only a Page's `props` reads is neither read nor watched. In a dev compile it reads them through the dev server's access policy (the `access` option, passed by `ReactDevTransformContributor` from `getModulePlugins` and `getVendorBundlePlugins`): a file the server may not read, such as `.env` or one outside the allowed roots, fails the compile, naming the module and the file, and is never opened. A vendor bundle follows the same policy, so a linked workspace package imported by a bare specifier cannot inline a file a project module could not. A build reads from disk.
+
+The boundary itself holds what depends on React's builds: which exports of a module its importers use, computed over the whole graph before any module loads (`client-graph/requested-exports-plan.ts`) and passed to the removal, the inlined files, and which entries are React's. A module it edits keeps a source map to its file, except one whose `readFileSync` calls it inlined.
 
 Legacy `getMetadata`, `getStaticProps` and `getStaticPaths` exports are never browser roots. Declarations that only removed code used are removed, and an exported name keeps its binding set to `undefined`.
 

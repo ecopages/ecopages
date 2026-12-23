@@ -6,12 +6,12 @@
  * dependencies (imports, variables, functions, and classes) that begin from explicit client roots.
  */
 
-import { parseModuleSource } from '@ecopages/core/build';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import type { ParseResult } from 'oxc-parser';
 import { resolveFallbackClientRoots } from './reachability-fallback-roots.ts';
 import { buildTopLevelIndex } from './reachability-top-level-index.ts';
 import { runReachabilityTraversal } from './reachability-traverse.ts';
-import type { ExplicitlyRequestedExports } from './reachability-export-names.ts';
+import type { RequestedExports } from './reachability-export-names.ts';
 
 /**
  * Represents the computed results of a reachability analysis pass.
@@ -41,7 +41,7 @@ export function analyzeReachability(
 	source: string,
 	filename: string,
 	program?: ParseResult['program'],
-	explicitlyRequestedExports?: ExplicitlyRequestedExports,
+	explicitlyRequestedExports?: RequestedExports,
 ): ReachabilityResult {
 	let resolvedProgram: ParseResult['program'];
 

@@ -1,4 +1,4 @@
-import { getInlineLayoutEntries, getLayoutTiers, isPropertyNamed } from './ast-transform-eco-page.ts';
+import { getInlineLayoutEntries, getLayoutTiers, isPropertyNamed } from './server-only-page-options.ts';
 
 /**
  * Adds the layout tiers of a `layout` option as roots: every tier except the `props` factory of an inline entry.

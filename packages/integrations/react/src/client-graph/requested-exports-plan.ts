@@ -1,13 +1,14 @@
-import type { ParseResult } from 'oxc-parser';
-import { analyzeReachability } from './reachability-analyzer.ts';
-import { walkAstNodes } from './ast-walk.ts';
+import { Visitor, type ParseResult } from 'oxc-parser';
+import {
+	analyzeReachability,
+	isServerOnlySpecifier,
+	type RequestedExports,
+} from '@ecopages/core/integration/browser-graph';
 import {
 	mergeRequestedExportRules,
 	normalizeRequestedExportsKey,
-	isServerOnlySpecifier,
 	resolveRequestedExportsKey,
-	type RequestedExportRules,
-} from './specifier-classification.ts';
+} from './requested-exports-registry.ts';
 import { toRealPath } from './foreign-jsx-reach.ts';
 
 /** One module as the boundary transforms it: its source after read-file inlining, parsed once. */
@@ -39,25 +40,25 @@ export type RequestedExportsPlanOptions = {
 
 export type RequestedExportsPlan = {
 	/** The exports the module's importers use, from the whole graph the scan reached; `undefined` for an entry. */
-	requestedExports(filePath: string): RequestedExportRules | undefined;
+	requestedExports(filePath: string): RequestedExports | undefined;
 	/** Hands the scanned module to its load once; later calls, and modules the scan missed, get `undefined`. */
 	takeModule(filePath: string): PlannedModule | undefined;
 };
 
 function importSpecifiers(program: ParseResult['program']): string[] {
 	const specifiers: string[] = [];
-	walkAstNodes(program, (node) => {
-		const source =
-			node.type === 'ImportDeclaration' ||
-			node.type === 'ExportNamedDeclaration' ||
-			node.type === 'ExportAllDeclaration' ||
-			node.type === 'ImportExpression'
-				? node.source
-				: node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'require'
-					? node.arguments?.[0]
-					: undefined;
-		if (typeof source?.value === 'string') specifiers.push(source.value);
-	});
+	const add = (source: object | null | undefined) => {
+		if (source && 'value' in source && typeof source.value === 'string') specifiers.push(source.value);
+	};
+	new Visitor({
+		ImportDeclaration: ({ source }) => add(source),
+		ExportNamedDeclaration: ({ source }) => add(source),
+		ExportAllDeclaration: ({ source }) => add(source),
+		ImportExpression: ({ source }) => add(source),
+		CallExpression: ({ callee, arguments: [source] }) => {
+			if (callee.type === 'Identifier' && callee.name === 'require') add(source);
+		},
+	}).visit(program);
 	return specifiers;
 }
 
@@ -105,7 +106,7 @@ export async function createRequestedExportsPlan(options: RequestedExportsPlanOp
 		return modules.get(filePath);
 	};
 	const seeds = new Set([...options.seeds].map(toRealPath));
-	const registry = new Map<string, RequestedExportRules>();
+	const registry = new Map<string, RequestedExports>();
 	let complete = true;
 	const requestedExports = (filePath: string) =>
 		!complete || seeds.has(filePath) ? undefined : registry.get(normalizeRequestedExportsKey(filePath));

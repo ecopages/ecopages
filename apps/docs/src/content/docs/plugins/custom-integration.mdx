@@ -341,6 +341,25 @@ override async setup(context: IntegrationRuntimeContext): Promise<void> {
 
 A plugin that declares `environments: ['browser']` is excluded from server bundles and static page-module generation.
 
+## Compile Browser Modules
+
+If your framework hydrates, the browser loads the same Page files the server renders, with their `props`, `middleware` and server-only imports. Take those out before you compile a module for the browser. `removeServerOnlyCode` from `@ecopages/core/integration/browser-graph` does it, the way the React Integration does:
+
+```typescript
+import { removeServerOnlyCode } from '@ecopages/core/integration/browser-graph';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
+
+export const customBrowserModules: EcoBuildPlugin = {
+	name: 'custom-browser-modules',
+	environments: ['browser'],
+	setup(build) {
+		build.transform({ filter: /\.custom\.tsx$/ }, (code, id) => removeServerOnlyCode(code, id));
+	},
+};
+```
+
+It returns the browser code and its source map, or `undefined` when the module has nothing to remove. A server-only import that the `render` function needs fails the build and names the import. Register this plugin before the one that compiles your JSX: it reads the `eco.page()` call as the author wrote it.
+
 ## Cross-Integration Ownership
 
 Core intercepts a Foreign Child, routes it to its owning Integration's shared renderer, and places the returned HTML. The default string path queues structured foreign children and resolves their nested tokens before the owning renderer renders the parent component. Supply `renderQueuedChildren` when your framework needs to preserve or render a queued child's children in its own representation:

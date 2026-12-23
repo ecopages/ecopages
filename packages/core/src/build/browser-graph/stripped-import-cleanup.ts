@@ -3,10 +3,10 @@
  * and rejects a module whose browser code would still use a binding whose import is stripped.
  */
 
-import type { SourceEdit } from './ast-transform-import-edits.ts';
+import type { SourceEdit } from './source-edits.ts';
 import { checkPotentialClientRoot } from './reachability-client-roots.ts';
 import { getExportedName, isExplicitlyRequestedExport } from './reachability-export-names.ts';
-import type { ExplicitlyRequestedExports } from './reachability-export-names.ts';
+import type { RequestedExports } from './reachability-export-names.ts';
 import { collectLexicalDeclarations, walkScopedReferences } from './scope-walk.ts';
 
 export type StrippedImportCleanupInput = {
@@ -20,7 +20,7 @@ export type StrippedImportCleanupInput = {
 	/** Import declarations the boundary already edits. */
 	editedImports: ReadonlySet<unknown>;
 	/** Exports that browser importers of this module are known to use. */
-	requestedExports?: ExplicitlyRequestedExports;
+	requestedExports?: RequestedExports;
 };
 
 type UnitKind = 'declaration' | 'exported-declaration' | 'export-specifiers' | 'statement';

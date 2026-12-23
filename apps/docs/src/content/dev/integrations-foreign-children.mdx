@@ -8,6 +8,8 @@ sources:
   - packages/core/src/plugins/define-integration.ts
   - packages/core/src/integration.ts
   - packages/core/src/integration/build.ts
+  - packages/core/src/integration/browser-graph.ts
+  - packages/core/src/build/browser-graph/
   - packages/core/src/plugins/find-integration-for-file.ts
   - packages/core/src/plugins/processor.ts
   - packages/core/src/plugins/server-dom.ts
@@ -112,6 +114,20 @@ flowchart LR
 Markup a non-Lit Integration produces is not a dead end for Lit: after the route renders, core passes the document through the `renderCustomElements` hook of each Integration that was assigned `ssr: true` scripts, so a Lit element in a Kita Component or a spliced Foreign Subtree gets its declarative shadow root ([Route rendering](/dev/route-rendering#custom-element-ssr-scripts)).
 
 Only a declared Component can be a Foreign Child. A plain function has no identity, so it renders inline in whatever Integration calls it. Discovery fails the build when a module renders a plain component of another Integration that compiles JSX with a different runtime, and suggests `eco.component()`. Lit, which leaves the runtime to the tsconfig, is not checked.
+
+## Modules of an Integration's browser graph
+
+An Integration that hydrates compiles its Pages and Islands for the browser from the files the server renders. `@ecopages/core/integration/browser-graph` holds what each of them must do to such a module before its framework compiles it, whatever the framework. Only the build half of an Integration imports it, since it loads the parser. [React](/dev/react#client-graph-boundary) uses it.
+
+### Server-only code in browser modules
+
+`removeServerOnlyCode(source, filename, options)` parses a module once and returns its browser code with a source map to `source`, or `undefined` when nothing goes:
+
+- **Imports.** A Node builtin, a content collection's `/server` module and a `.server` module (`isServerOnlySpecifier`) are removed, and so are a re-export, a dynamic `import()` and a `require()` of one.
+- **Page options.** The `cache`, `middleware`, `dependencies`, `metadata`, `props` and `paths` options of an `eco.page()` call are removed, and the `props` factory of each Layout entry written inline in `layout`.
+- **What only they used.** Top-level declarations and imports that only removed code referenced are removed (`stripped-import-cleanup.ts`).
+
+It throws when browser code needs a server-only import, naming the binding and where it is used, instead of leaving a call to `undefined`. Browser code is what `analyzeReachability` finds from the client roots: the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.*()` call, or every export of a module without one. `requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them, so without the option every export is kept.
 
 ## Processors
 

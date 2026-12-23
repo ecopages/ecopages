@@ -5,7 +5,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '@ecopages/core/build';
 import { FOREIGN_BOUNDARY_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
-import { collectLexicalDeclarations, walkScopedReferences } from './scope-walk.ts';
+import { collectLexicalDeclarations, walkScopedReferences } from '@ecopages/core/integration/browser-graph';
 import { resolveLocalModulePath } from './foreign-jsx-reach.ts';
 import {
 	exportSpecifierName,

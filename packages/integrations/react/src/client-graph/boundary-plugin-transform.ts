@@ -1,9 +1,8 @@
 import { path } from '@ecopages/file-system/path';
 import type { EcoBuildOnLoadResult } from '@ecopages/core/integration/build';
 import { recordModuleTransformProfile } from '@ecopages/core/build';
-import { transformModuleImports } from './ast-transform.ts';
+import { removeServerOnlyCode, type RequestedExports } from '@ecopages/core/integration/browser-graph';
 import type { ClientGraphModuleKind } from './module-classification.ts';
-import type { RequestedExportRules } from './specifier-classification.ts';
 import type { PlannedModule } from './requested-exports-plan.ts';
 
 export type TransformClientGraphModuleOptions = {
@@ -11,34 +10,32 @@ export type TransformClientGraphModuleOptions = {
 	/** The module after read-file inlining, with its parse when the caller has one. */
 	module: PlannedModule;
 	category: ClientGraphModuleKind;
-	requestedExports: RequestedExportRules | undefined;
+	requestedExports: RequestedExports | undefined;
 };
-
-function toLoaderResult(filePath: string, contents: string): EcoBuildOnLoadResult {
-	const ext = path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx';
-	return { contents, loader: ext };
-}
 
 /**
  * Applies import transforms to one client-graph module whose read-file calls are already inlined.
+ *
+ * @remarks
+ * The map leads back to the module's file, so a module whose read-file calls were inlined first has none: its map
+ * would lead to the source with the placeholders.
  */
 export function transformClientGraphModule(
 	options: TransformClientGraphModuleOptions,
 ): EcoBuildOnLoadResult | undefined {
-	const { module } = options;
+	const { module, filePath, requestedExports } = options;
 	const analysisStartedAt = performance.now();
-	const { transformed, modified } = transformModuleImports(
-		module.source,
-		options.filePath,
-		options.requestedExports,
-		module.program,
-	);
+	const browserCode = removeServerOnlyCode(module.source, filePath, { requestedExports, program: module.program });
 	recordModuleTransformProfile({
 		category: options.category,
 		phase: 'analysis',
 		ms: performance.now() - analysisStartedAt,
 	});
 
-	if (!modified && !module.inlined) return undefined;
-	return toLoaderResult(options.filePath, transformed);
+	if (!browserCode && !module.inlined) return undefined;
+	return {
+		contents: browserCode?.code ?? module.source,
+		loader: path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx',
+		map: module.inlined ? undefined : browserCode?.map,
+	};
 }

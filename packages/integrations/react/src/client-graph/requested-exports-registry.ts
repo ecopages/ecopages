@@ -1,13 +1,10 @@
 /**
- * Specifier classification and requested-export registry helpers for the client graph boundary.
+ * Requested-export registry helpers for the client graph boundary.
  */
 
 import { loadTsconfigPathPrefixes, matchesTsconfigPathPrefix } from '@ecopages/core/build';
-import { isContentServerVirtualModule, isNodeBuiltinSpecifier } from '@ecopages/core/build';
-import { isServerOnlyModuleSpecifier } from '@ecopages/core/build/contracts';
+import type { RequestedExports } from '@ecopages/core/integration/browser-graph';
 import { path } from '@ecopages/file-system/path';
-
-export type RequestedExportRules = Set<string> | '*';
 
 export function isBareSpecifier(specifier: string): boolean {
 	if (specifier.startsWith('.')) return false;
@@ -26,22 +23,6 @@ export function isProjectAliasSpecifier(specifier: string, projectRoot?: string)
 	}
 
 	return false;
-}
-
-/**
- * Determines whether a specifier should be treated as server-only.
- *
- * This covers Node built-ins, content collection `/server` virtual modules,
- * and local module conventions such as `.server.ts` and extensionless imports
- * that resolve to `.server.*` files.
- *
- * @param specifier - Raw import specifier from the module source.
- * @returns True when the import must never become client-reachable.
- */
-export function isServerOnlySpecifier(specifier: string): boolean {
-	if (isNodeBuiltinSpecifier(specifier)) return true;
-	if (isContentServerVirtualModule(specifier)) return true;
-	return isServerOnlyModuleSpecifier(specifier);
 }
 
 export function normalizeRequestedExportsKey(pathname: string): string {
@@ -83,7 +64,7 @@ export function resolveRequestedExportsKey(importer: string, specifier: string):
  * @returns Whether the registry changed.
  */
 export function mergeRequestedExportRules(
-	registry: Map<string, RequestedExportRules>,
+	registry: Map<string, RequestedExports>,
 	moduleKey: string,
 	rules: Set<string> | '*',
 ): boolean {

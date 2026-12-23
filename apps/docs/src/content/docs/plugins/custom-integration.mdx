@@ -360,6 +360,38 @@ export const customBrowserModules: EcoBuildPlugin = {
 
 It returns the browser code and its source map, or `undefined` when the module has nothing to remove. A server-only import that the `render` function needs fails the build and names the import. Register this plugin before the one that compiles your JSX: it reads the `eco.page()` call as the author wrote it.
 
+A Component of another Integration needs one more step. Your framework cannot render it in the browser, so it must render an element that keeps the HTML the server sent. `createForeignBoundaryPlugin` replaces the imports of those Components with yours:
+
+```typescript
+import type { EcoPagesAppConfig } from '@ecopages/core';
+import { createForeignBoundaryPlugin, createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { findIntegrationForFile } from '@ecopages/core/serve';
+
+const NAME = 'custom-integration';
+
+export function customForeignBoundary(app: EcoPagesAppConfig): EcoBuildPlugin {
+	const ownerOf = (filePath: string) => findIntegrationForFile(app.integrations, filePath)?.name;
+	const owns = (filePath: string) => ownerOf(filePath) === NAME;
+
+	return createForeignBoundaryPlugin({
+		boundary: { integration: NAME, module: 'custom-integration/foreign-boundary' },
+		projectRoot: app.rootDir,
+		isForeignFile: (filePath) => ownerOf(filePath) !== undefined && !owns(filePath),
+		foreignModuleOf: createForeignModuleReader({ rootDir: app.rootDir, integrationOf: ownerOf }),
+		graphOf: () => ({ owns, shares: (filePath) => !owns(filePath) }),
+	});
+}
+```
+
+`custom-integration/foreign-boundary` is a browser module of your package with three exports:
+
+- `foreignBoundaryReference(identity)` returns the component that keeps the server HTML of the Component `identity` names. Return the same component for the same `identity.id`.
+- `foreignBoundary(value)` receives an export whose kind the build could not tell. Return the boundary when it is an Eco Component of another Integration, and `value` itself otherwise.
+- `foreignBoundaryNamespace(namespace)` receives an `import * as` namespace. Return one whose members went through `foreignBoundary`.
+
+A module both graphs import, such as a barrel, is compiled a second time for yours. In development your HMR strategy must claim that form: return `true` from `ownsDevTransformEntrypoint(sourcePath, variant)` when `variant` is `foreignBoundaryVariant('custom-integration')`.
+
 ## Cross-Integration Ownership
 
 Core intercepts a Foreign Child, routes it to its owning Integration's shared renderer, and places the returned HTML. The default string path queues structured foreign children and resolves their nested tokens before the owning renderer renders the parent component. Supply `renderQueuedChildren` when your framework needs to preserve or render a queued child's children in its own representation:

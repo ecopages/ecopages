@@ -1,40 +1,34 @@
-import type { ComponentIdentity } from '@ecopages/core';
-import { parseModuleSource, readExportedComponentIdentities, toRootRelativePath } from '@ecopages/core/build';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import { readExportedComponentIdentities } from '../../plugins/eco-component-meta-plugin.ts';
+import type { ComponentIdentity } from '../../types/component-identity.ts';
+import { toRootRelativePath } from '../../utils/root-relative-path.ts';
+import { foreignStubScheme } from './foreign-boundary.ts';
 
-/** What React's browser graph needs to know about the exports of a module another Integration owns. */
+/** What an Integration's browser graph needs to know about the exports of a module another Integration owns. */
 export type ForeignModule = {
-	/** Exports that are statically an `eco.*()` call, by name: React gets each from the stub module. */
+	/** Exports that are statically an `eco.*()` call, by name: the graph gets each from the stub module. */
 	identities: ReadonlyMap<string, ComponentIdentity>;
-	/** Every other value export: React gets it from the module itself, behind the runtime boundary. */
+	/** Every other value export: the graph gets it from the module itself, behind the runtime boundary. */
 	values: ReadonlySet<string>;
 	/** Whether the module also has an `export * from`, whose names are not known without following it. */
 	star: boolean;
 };
-
-/** The specifier scheme of a stub module; the rest of the specifier is the foreign file, relative to the app root. */
-export const FOREIGN_STUB_SCHEME = 'ecopages-react-foreign-stub:';
-
-/**
- * The module id a stub specifier resolves to: the specifier behind `\0`, a virtual id no other plugin loads or
- * transforms, and that names no path of the machine that built it.
- */
-export const FOREIGN_STUB_ID_PREFIX = `\0${FOREIGN_STUB_SCHEME}`;
 
 /** A name as an export or import specifier writes it: bare when it is an identifier, quoted otherwise. */
 export function exportSpecifierName(name: string): string {
 	return /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name);
 }
 
-/** The specifier React's graph imports the stub module of the foreign file `filePath` with. */
-export function toForeignStubSpecifier(projectRoot: string, filePath: string): string {
-	return `${FOREIGN_STUB_SCHEME}${toRootRelativePath(projectRoot, filePath)}`;
+/** The specifier the browser graph of `integration` imports the stub module of the foreign file `filePath` with. */
+export function toForeignStubSpecifier(integration: string, projectRoot: string, filePath: string): string {
+	return `${foreignStubScheme(integration)}${toRootRelativePath(projectRoot, filePath)}`;
 }
 
 /** The foreign file a stub specifier names. */
-export function fromForeignStubSpecifier(projectRoot: string, specifier: string): string {
-	return path.resolve(projectRoot, specifier.slice(FOREIGN_STUB_SCHEME.length));
+export function fromForeignStubSpecifier(integration: string, projectRoot: string, specifier: string): string {
+	return path.resolve(projectRoot, specifier.slice(foreignStubScheme(integration).length));
 }
 
 /**
@@ -42,11 +36,11 @@ export function fromForeignStubSpecifier(projectRoot: string, specifier: string)
  * its identity, and no import of the file or of anything it imports.
  *
  * @remarks
- * Each boundary comes from `foreignBoundaryReference`, which keeps one boundary type per identity, so a stub that a
- * development transform inlines into several modules still gives React one Component type.
+ * Each boundary comes from `foreignBoundaryReference`, which keeps one boundary per identity, so a stub that a
+ * development transform inlines into several modules still gives the framework one Component type.
  */
-export function createForeignStubSource(module: ForeignModule, boundaryPackage: string): string {
-	const lines = [`import { foreignBoundaryReference } from ${JSON.stringify(boundaryPackage)};`];
+export function createForeignStubSource(module: ForeignModule, boundaryModule: string): string {
+	const lines = [`import { foreignBoundaryReference } from ${JSON.stringify(boundaryModule)};`];
 	const exported: string[] = [];
 	let index = 0;
 	for (const [name, identity] of module.identities) {
@@ -106,7 +100,7 @@ function readValueExports(filePath: string, source: string): { names: Set<string
 }
 
 /**
- * Returns the lookup of a foreign file's exports for React's browser graph.
+ * Returns the lookup of a foreign file's exports for an Integration's browser graph.
  *
  * @remarks
  * `rootDir` must be the app root core attributes identities against, so the ids match the ones the server

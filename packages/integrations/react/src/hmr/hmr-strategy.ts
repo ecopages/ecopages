@@ -23,8 +23,12 @@ import type {
 import { Logger } from '@ecopages/logger';
 import type { DefaultHmrContext } from '@ecopages/core/integration';
 import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from '../client-graph/boundary-plugin.ts';
-import { REACT_BOUNDARY_VARIANT } from '../client-graph/foreign-boundary-rewrite.ts';
-import { createForeignModuleReader, type ForeignModule } from '../client-graph/foreign-module.ts';
+import {
+	createForeignModuleReader,
+	foreignBoundaryVariant,
+	type ForeignModule,
+} from '@ecopages/core/integration/browser-graph';
+import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
@@ -226,7 +230,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	}
 
 	override ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean {
-		if (variant === REACT_BOUNDARY_VARIANT) {
+		if (variant === foreignBoundaryVariant(REACT_PLUGIN_NAME)) {
 			return isPathInside(sourcePath, this.context.getSrcDir());
 		}
 		if (!this.isReactEntrypoint(sourcePath)) {

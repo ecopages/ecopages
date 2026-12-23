@@ -147,7 +147,7 @@ Important:
 
 ### AST Pipeline Order
 
-The browser-bound transform in [src/client-graph/boundary-plugin.ts](src/client-graph/boundary-plugin.ts) runs on every module of the client graph, not only on Page and Layout entries, and plans all of its edits on one parse of the module:
+The browser-bound transform in [src/client-graph/boundary-plugin.ts](src/client-graph/boundary-plugin.ts) runs on every module of the client graph, not only on Page and Layout entries. It uses `removeServerOnlyCode` of `@ecopages/core/integration/browser-graph`, which plans all of its edits on one parse of the module:
 
 1. Build a reachability view of the client render graph.
 2. Remove imports that are not allowed: Node built-ins, `.server` modules, and `ecopages:content/*/server` modules. An import reachable from a client root fails the build instead.
@@ -161,7 +161,7 @@ A named export nothing requests is not needed, because rolldown would tree-shake
 
 Step 5 does not look at side effects. A declaration such as `const registered = register('x')` that only server-only options use is removed with its call. Code that must run in the browser for its effect, such as `customElements.define(...)`, belongs in a top-level statement of its own, which always stays.
 
-The analysis is scope-aware ([src/client-graph/scope-walk.ts](src/client-graph/scope-walk.ts)). A parameter, local or destructured binding that shadows an import name is not a use of the import, and neither is a property key or a class member name. A parameter default sees the parameters but not the function body's declarations. Type positions and the bare operand of `typeof` are not uses. The operand of `as`, `satisfies` and `!` is a use, as is code in enums and namespaces. A JSX element name such as `<Secret />` is a use.
+The analysis is scope-aware ([scope-walk.ts](../../core/src/build/browser-graph/scope-walk.ts)). A parameter, local or destructured binding that shadows an import name is not a use of the import, and neither is a property key or a class member name. A parameter default sees the parameters but not the function body's declarations. Type positions and the bare operand of `typeof` are not uses. The operand of `as`, `satisfies` and `!` is a use, as is code in enums and namespaces. A JSX element name such as `<Secret />` is a use.
 
 ### Why `eco.page(...)` Options Are Stripped
 

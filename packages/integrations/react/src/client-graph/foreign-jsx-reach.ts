@@ -1,8 +1,8 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { parseModuleSource, resolveProjectModulePath } from '@ecopages/core/build';
+import { parseModuleSource } from '@ecopages/core/build';
+import { resolveLocalModulePath } from '@ecopages/core/integration/browser-graph';
 import { compileSync } from '@mdx-js/mdx';
-import { FOREIGN_STUB_SCHEME } from './foreign-module.ts';
 
 const MDX_SOURCE = /\.mdx?$/;
 const SCANNED_SOURCE = /\.(?:[cm]?[jt]sx?|mdx?)$/;
@@ -82,20 +82,6 @@ function literalSpecifier(source: string, span: { start: number; end: number }):
 }
 
 /**
- * Resolves a specifier to a local file: a relative or tsconfig path import of the app's own files, or an absolute
- * file path that exists.
- *
- * @remarks
- * Core's grouped content-script entries import each script by its absolute path, so without the absolute case a
- * script reached only through such an entry would be absent from the scan.
- */
-export function resolveLocalModulePath(projectRoot: string, fromFile: string, specifier: string): string | undefined {
-	const filePath = specifier.replace(/[?#].*$/, '');
-	if (path.isAbsolute(filePath)) return fileSystem.exists(filePath) ? filePath : undefined;
-	return resolveProjectModulePath(projectRoot, fromFile, specifier, { preserveBarrel: true });
-}
-
-/**
  * Walks the static imports of the app's own source files from `roots`, never into a file in `stopAt`, and
  * returns each foreign file it reaches with the root that reached it first.
  */
@@ -113,7 +99,6 @@ function collectForeignFiles(
 		if (visited.has(filePath)) continue;
 		visited.add(filePath);
 		for (const specifier of readImportSpecifiers(filePath, moduleSource)) {
-			if (specifier.startsWith(FOREIGN_STUB_SCHEME)) continue;
 			const resolved = resolveLocalModulePath(options.projectRoot, filePath, specifier);
 			if (!resolved || resolved.split('/').includes('node_modules')) continue;
 			const target = toRealPath(resolved);

@@ -1,48 +1,39 @@
 /**
- * Source rewrite that gives a React module the boundary of every Eco Component another Integration owns.
+ * Source rewrite that gives a browser module the boundary of every Eco Component another Integration owns.
  */
 
 import { fileSystem } from '@ecopages/file-system';
-import { parseModuleSource } from '@ecopages/core/build';
-import { FOREIGN_BOUNDARY_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
-import { collectLexicalDeclarations, walkScopedReferences } from '@ecopages/core/integration/browser-graph';
-import { resolveLocalModulePath } from './foreign-jsx-reach.ts';
-import {
-	exportSpecifierName,
-	FOREIGN_STUB_SCHEME,
-	toForeignStubSpecifier,
-	type ForeignModule,
-} from './foreign-module.ts';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
+import type { EcoBuildOnTransformResult } from '../contracts/build-types.ts';
+import { createMappedSourceTransformResult } from '../mapped-source-transform.ts';
+import { foreignBoundaryVariant, foreignStubScheme, type ForeignBoundary } from './foreign-boundary.ts';
+import { exportSpecifierName, toForeignStubSpecifier, type ForeignModule } from './foreign-module.ts';
+import { resolveLocalModulePath } from './local-module-path.ts';
+import { collectLexicalDeclarations, walkScopedReferences } from './scope-walk.ts';
+import { applySourceEdits, type SourceEdit } from './source-edits.ts';
 
 const HELPER_BINDING = '__ecoForeignBoundary';
 const NAMESPACE_HELPER_BINDING = '__ecoForeignBoundaryNamespace';
 
-/** The module variant a React graph imports of a module that another graph also uses and that imports a foreign Component. */
-export const REACT_BOUNDARY_VARIANT = 'react-boundary';
-const VARIANT_QUERY = `eco-variant=${REACT_BOUNDARY_VARIANT}`;
-
-/** Whether the module id or specifier names the React boundary variant of its module. */
-export function isReactBoundaryVariant(idOrSpecifier: string): boolean {
-	return idOrSpecifier.includes(VARIANT_QUERY);
-}
-
 export type ForeignBoundaryRewriteOptions = {
+	boundary: ForeignBoundary;
 	projectRoot: string;
-	/** Whether `filePath` belongs to an Integration other than React. */
+	/** Whether `filePath` belongs to another Integration than the boundary's. */
 	isForeignFile: (filePath: string) => boolean;
 	/**
-	 * Whether another module graph also uses `filePath`, so React needs its own compiled form of it.
+	 * Whether another module graph also uses `filePath`, so this one needs its own compiled form of it.
 	 *
 	 * @remarks
 	 * A module has one compiled form per id. A shared module that imports a foreign Component would otherwise give
-	 * the other graph a React boundary, so React imports it under a variant id and the other graph keeps the plain one.
+	 * the other graph a boundary of this Integration, so this graph imports it under a variant id and the other one
+	 * keeps the plain id.
 	 */
 	isSharedFile?: (filePath: string) => boolean;
 	/**
 	 * The exports of the foreign file `filePath`, split into static Components and other values.
 	 *
 	 * @remarks
-	 * With it, React's graph never loads a foreign file for its static Components: an import or re-export of them
+	 * With it, the graph never loads a foreign file for its static Components: an import or re-export of them
 	 * points at the file's stub module, which holds one boundary per Component and imports nothing of the app, so
 	 * the module and everything it imports stay out of the graph whatever path reaches it. Other values still come
 	 * from the module itself, behind the runtime boundary. Without it, every binding keeps its import and is
@@ -52,8 +43,6 @@ export type ForeignBoundaryRewriteOptions = {
 	/** Receives each file whose exports a rewrite read, so a change to it transforms the importer again. */
 	watchFile?: (filePath: string) => void;
 };
-
-type SourceEdit = { start: number; end: number; replacement: string };
 
 function moduleName(node: any): string {
 	return node.type === 'Identifier' ? node.name : String(node.value);
@@ -77,8 +66,15 @@ class ForeignExports {
 		this.options = options;
 	}
 
-	get projectRoot(): string {
-		return this.options.projectRoot;
+	/** The specifier of the stub module of the foreign file `target`, as source text. */
+	stubSourceOf(target: string): string {
+		const { boundary, projectRoot } = this.options;
+		return JSON.stringify(toForeignStubSpecifier(boundary.integration, projectRoot, target));
+	}
+
+	/** `specifier` with the query of this graph's variant. */
+	toVariant(specifier: string): string {
+		return `${specifier}?eco-variant=${foreignBoundaryVariant(this.options.boundary.integration)}`;
 	}
 
 	/**
@@ -174,7 +170,7 @@ class ForeignExports {
 		});
 	}
 
-	/** Whether React imports `target` under the variant id: another graph shares it and it imports a foreign Component. */
+	/** Whether the graph imports `target` under the variant id: another graph shares it and it imports a foreign Component. */
 	needsVariant(target: string): boolean {
 		return (
 			!this.options.isForeignFile(target) &&
@@ -257,7 +253,7 @@ class ForeignExports {
 	 * Whether the export `name` of `filePath` is a namespace of a foreign file, through `export * as name from`.
 	 *
 	 * @remarks
-	 * The binding is a module namespace object, so React wraps it in the namespace proxy: a member that is a foreign
+	 * The binding is a module namespace object, so the rewrite wraps it in the namespace proxy: a member that is a foreign
 	 * Eco Component gets its boundary, and any other member comes back unchanged.
 	 */
 	isForeignNamespace(filePath: string, name: string, seen = new Set<string>()): boolean {
@@ -290,7 +286,7 @@ class ForeignExports {
 		);
 	}
 
-	/** The exports of `filePath` when it is a foreign file with static Components, whose stub React can load. */
+	/** The exports of `filePath` when it is a foreign file with static Components, whose stub the graph can load. */
 	private staticModule(filePath: string): ForeignModule | undefined {
 		if (!this.options.foreignModuleOf || !this.options.isForeignFile(filePath)) return undefined;
 		const module = this.options.foreignModuleOf(filePath);
@@ -325,7 +321,7 @@ class ForeignExports {
 function importSourceOf(node: any, target: string, foreignExports: ForeignExports): string {
 	const specifier = node.source.value as string;
 	return foreignExports.needsVariant(target) && !specifier.includes('?')
-		? `${specifier}?${VARIANT_QUERY}`
+		? foreignExports.toVariant(specifier)
 		: specifier;
 }
 
@@ -467,7 +463,7 @@ function rewriteImport(
 	if (!target) return undefined;
 	const module = specifier.includes('?') ? undefined : foreignExports.stubbedModule(target);
 	if (module) {
-		const stubFrom = JSON.stringify(toForeignStubSpecifier(foreignExports.projectRoot, target));
+		const stubFrom = foreignExports.stubSourceOf(target);
 		return rewriteForeignFileImport(node, module, stubFrom, uid, valueReads);
 	}
 	const from = JSON.stringify(importSourceOf(node, target, foreignExports));
@@ -519,7 +515,7 @@ function rewriteReexport(node: any, filePath: string, foreignExports: ForeignExp
 	const target = specifier.includes('?') ? undefined : foreignExports.resolve(filePath, specifier);
 	const module = target ? foreignExports.stubbedModule(target) : undefined;
 	if (!target || !module) return undefined;
-	const stubFrom = JSON.stringify(toForeignStubSpecifier(foreignExports.projectRoot, target));
+	const stubFrom = foreignExports.stubSourceOf(target);
 	const realFrom = JSON.stringify(specifier);
 	if (node.type === 'ExportAllDeclaration') return rewriteStarReexport(node, module, stubFrom, realFrom);
 	const stubbed: string[] = [];
@@ -562,7 +558,7 @@ function planEdit(
 	return {
 		start: node.source.start,
 		end: node.source.end,
-		replacement: JSON.stringify(`${specifier}?${VARIANT_QUERY}`),
+		replacement: JSON.stringify(foreignExports.toVariant(specifier)),
 	};
 }
 
@@ -571,9 +567,9 @@ function planEdit(
  * returns `undefined`.
  *
  * @remarks
- * A module without such an import is not touched: the caller gets `undefined`, so a React-only module compiles
- * to the same output as before and ships no boundary code. A module already rewritten, one that imports the
- * boundary package or a stub module, is returned as `undefined` too, since a build can hold more than one
+ * A module without such an import is not touched: the caller gets `undefined`, so a module that uses one Integration
+ * alone compiles to the same output as before and ships no boundary code. A module already rewritten, one that imports the
+ * boundary module or a stub module, is returned as `undefined` too, since a build can hold more than one
  * instance of the plugin and a second pass would duplicate re-exports. Dynamic `import()` of a foreign module is
  * left as it is.
  */
@@ -581,9 +577,10 @@ export function rewriteForeignImports(
 	code: string,
 	filePath: string,
 	options: ForeignBoundaryRewriteOptions,
-): string | undefined {
-	if (!/\bimport\b|\bexport\b/.test(code) || code.includes(FOREIGN_BOUNDARY_PACKAGE)) return undefined;
-	if (code.includes(FOREIGN_STUB_SCHEME)) return undefined;
+): EcoBuildOnTransformResult | undefined {
+	const { boundary } = options;
+	if (!/\bimport\b|\bexport\b/.test(code) || code.includes(boundary.module)) return undefined;
+	if (code.includes(foreignStubScheme(boundary.integration))) return undefined;
 	const lang = /\.(?:mdx?)$/.test(filePath) ? 'jsx' : undefined;
 	const { program } = parseModuleSource(filePath, code, lang ? { lang } : {});
 	let counter = 0;
@@ -598,13 +595,12 @@ export function rewriteForeignImports(
 	}
 	if (edits.length === 0) return undefined;
 
-	let rewritten = code;
-	for (const edit of edits.reverse()) {
-		rewritten = `${rewritten.slice(0, edit.start)}${edit.replacement}${rewritten.slice(edit.end)}`;
-	}
-	if (!rewritten.includes(HELPER_BINDING)) return rewritten;
-	const helpers =
-		`import { foreignBoundary as ${HELPER_BINDING}, foreignBoundaryNamespace as ${NAMESPACE_HELPER_BINDING} } ` +
-		`from ${JSON.stringify(FOREIGN_BOUNDARY_PACKAGE)};`;
-	return `${helpers}${rewritten}`;
+	const helpers = edits.some(({ replacement }) => replacement.includes(HELPER_BINDING))
+		? `import { foreignBoundary as ${HELPER_BINDING}, foreignBoundaryNamespace as ${NAMESPACE_HELPER_BINDING} } ` +
+			`from ${JSON.stringify(boundary.module)};`
+		: '';
+	return createMappedSourceTransformResult(code, filePath, (source) => {
+		applySourceEdits(source, edits);
+		source.prepend(helpers);
+	});
 }

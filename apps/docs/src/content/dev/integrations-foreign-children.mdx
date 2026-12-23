@@ -129,6 +129,25 @@ An Integration that hydrates compiles its Pages and Islands for the browser from
 
 It throws when browser code needs a server-only import, naming the binding and where it is used, instead of leaving a call to `undefined`. Browser code is what `analyzeReachability` finds from the client roots: the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.*()` call, or every export of a module without one. `requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them, so without the option every export is kept.
 
+### Foreign Components in browser modules
+
+The browser renders the hydrating tree again, but it cannot render a Component another Integration owns: that Integration's `render` returns output the framework does not know. In its place the framework renders a **Foreign Boundary**, an element of its own that keeps the server HTML of the Foreign Subtree. `createForeignBoundaryPlugin` changes the imports of such Components in the source of each browser module, so authors import them as on the server.
+
+| Option | What the Integration says |
+| --- | --- |
+| `boundary` | Its name, and the browser module that makes its boundaries. |
+| `isForeignFile(filePath)` | Whether another Integration owns a file. |
+| `foreignModuleOf(filePath)` | The exports of a foreign file, from `createForeignModuleReader`: static Components with their identity, other values, and whether it has an `export *`. |
+| `graphOf(build)` | Which modules its graph alone uses (`owns`), and which another graph uses too (`shares`). |
+
+The boundary module exports three functions: `foreignBoundaryReference(identity)` for a static Component, `foreignBoundary(value)` for an export the build cannot name, such as a Component a function returns, and `foreignBoundaryNamespace(namespace)` for `import * as`. The last two receive any value and return one that is not a foreign Eco Component unchanged.
+
+- **A static Component comes from a stub module.** Its import points at `ecopages-<integration>-foreign-stub:<root-relative path>`, a virtual module with one `foreignBoundaryReference` per static Component, so the graph never loads the Component's file or what it imports. The specifier changes in the source: the dev server's import rewriter resolves a relative specifier before a plugin's `onResolve` could.
+- **A shared module has a second compiled form.** A barrel that two graphs import, and that leads to a foreign Component, is imported as `<path>?eco-variant=<integration>-boundary` (`foreignBoundaryVariant`), and only that form is rewritten. In development the dev server asks the Integration's HMR strategy for it: `ownsDevTransformEntrypoint(sourcePath, variant)` must answer `true` for its own variant.
+- **An Integration can answer `graphOf` from extensions alone**: it owns its files, and any other file may be shared. React answers from a scan of the build's entries instead, since it also compiles plain modules and shares them only when another entry reaches them.
+
+[Islands and hydration](/dev/islands-hydration#foreign-subtrees-in-a-hydrated-tree) follows React's boundary from the server to the browser.
+
 ## Processors
 
 A Processor subclasses `Processor` ([`processor.ts`](https://github.com/ecopages/ecopages/blob/next/packages/core/src/plugins/processor.ts)) and owns asset semantics, not rendering.

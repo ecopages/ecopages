@@ -15,11 +15,11 @@ importers:
         specifier: ^3.0.2
         version: 3.0.2
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       '@ecopages/scripts-injector':
-        specifier: ^0.1.5
-        version: 0.1.5(typescript@7.1.2)
+        specifier: ^0.1.6
+        version: 0.1.6
       '@manypkg/get-packages':
         specifier: ^3.1.0
         version: 3.1.0
@@ -768,11 +768,11 @@ importers:
         specifier: workspace:*
         version: link:../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       '@ecopages/scripts-injector':
-        specifier: ^0.1.5
-        version: 0.1.5(typescript@7.1.2)
+        specifier: ^0.1.6
+        version: 0.1.6
       '@jridgewell/remapping':
         specifier: ^2.3.5
         version: 2.3.5
@@ -966,8 +966,8 @@ importers:
         specifier: workspace:*
         version: link:../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       giget:
         specifier: ^2.0.0
         version: 2.0.0
@@ -1071,8 +1071,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       '@mdx-js/mdx':
         specifier: ^3.1.0
         version: 3.1.1(supports-color@7.2.0)
@@ -1114,8 +1114,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../mdx
@@ -1160,8 +1160,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       remark-frontmatter:
         specifier: ^5.0.0
         version: 5.0.0(supports-color@7.2.0)
@@ -1188,8 +1188,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       react:
         specifier: ^19.2.6
         version: 19.2.8
@@ -1216,8 +1216,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       browserslist:
         specifier: ^4.28.2
         version: 4.28.8
@@ -1250,8 +1250,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       autoprefixer:
         specifier: ^10.5.0
         version: 10.5.4(postcss@8.5.33)
@@ -1510,8 +1510,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/react
       '@ecopages/scripts-injector':
-        specifier: ^0.1.5
-        version: 0.1.5(typescript@7.1.2)
+        specifier: ^0.1.6
+        version: 0.1.6
       '@faker-js/faker':
         specifier: 9.7.0
         version: 9.7.0
@@ -1607,8 +1607,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-router
       '@ecopages/scripts-injector':
-        specifier: ^0.1.5
-        version: 0.1.5(typescript@7.1.2)
+        specifier: ^0.1.6
+        version: 0.1.6
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../packages/__internals/testing
@@ -2486,8 +2486,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/scripts-injector':
-        specifier: ^0.1.5
-        version: 0.1.5(typescript@7.1.2)
+        specifier: ^0.1.6
+        version: 0.1.6
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
@@ -2540,8 +2540,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/processors/lightningcss-processor
       '@ecopages/logger':
-        specifier: ^0.2.3
-        version: 0.2.3(typescript@7.1.2)
+        specifier: ^0.3.0
+        version: 0.3.0
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
@@ -3436,10 +3436,8 @@ packages:
     peerDependencies:
       '@ecopages/signals': '>=0.16.1'
 
-  '@ecopages/logger@0.2.3':
-    resolution: {integrity: sha512-Hkt5H9Kzv6y07aiPZPaDkJ6/Bp7+Aen5ZFuI5zQ6ON7PyeuVu1lMiQy9pL+9Wm8yeO3wnMO44Jmph84Cc0X0lQ==}
-    peerDependencies:
-      typescript: ^5.0.0
+  '@ecopages/logger@0.3.0':
+    resolution: {integrity: sha512-/4W7DjP7YD9DebtdH1DmVfk4tuQ5jn4pMbM6gtOnHnVoAndpcPGgAWGOgy6FEnNFHbAplSE2oKs76UmfI6TCWQ==}
 
   '@ecopages/radiant-themes@0.9.0':
     resolution: {integrity: sha512-kSdMW6sjmKbSY8VNQpo9hSHd6rgz0CWJsd+SeKanquv3wI9VQOqpFNvAr9G+tHPw2u8dTNV/C5UaQgPw+QJssQ==}
@@ -3459,10 +3457,8 @@ packages:
       '@ecopages/jsx': '>=0.16.1'
       '@ecopages/signals': '>=0.16.1'
 
-  '@ecopages/scripts-injector@0.1.5':
-    resolution: {integrity: sha512-4julGcmVkf4G8asK0/vAZ9o9bIWudEyGk4D/rRF/IE2J4ePT5FgmR8QdzRxD+DElzEnkJTnS7gyX2Dj7JeNtdg==}
-    peerDependencies:
-      typescript: ^5.0.0
+  '@ecopages/scripts-injector@0.1.6':
+    resolution: {integrity: sha512-+zILb7zKxGJWxFhb8fzAbNQYRzEKJ9VFJNS0Uh5ZsKJMj+3zS7U/lAoqUHLtQ7n0AdrU95itqWIVK/gEWdz4aw==}
 
   '@ecopages/signals@0.16.1':
     resolution: {integrity: sha512-sVmVcztyz3DfjOhyawvnERioPMLgBDFsiIa2tTzi2g69iMcdzy6C8OjG02Ci2+s1qF8MjD/XxEuAThVpgDu5cg==}
@@ -9491,9 +9487,7 @@ snapshots:
     dependencies:
       '@ecopages/signals': 0.16.1
 
-  '@ecopages/logger@0.2.3(typescript@7.1.2)':
-    dependencies:
-      typescript: 7.1.2
+  '@ecopages/logger@0.3.0': {}
 
   '@ecopages/radiant-themes@0.9.0(@ecopages/radiant-ui@0.9.0(@ecopages/jsx@0.16.1(@ecopages/signals@0.16.1))(@ecopages/radiant@0.16.1(@ecopages/jsx@0.16.1(@ecopages/signals@0.16.1))(@ecopages/signals@0.16.1))(@ecopages/signals@0.16.1))':
     dependencies:
@@ -9510,9 +9504,7 @@ snapshots:
       '@ecopages/jsx': 0.16.1(@ecopages/signals@0.16.1)
       '@ecopages/signals': 0.16.1
 
-  '@ecopages/scripts-injector@0.1.5(typescript@7.1.2)':
-    dependencies:
-      typescript: 7.1.2
+  '@ecopages/scripts-injector@0.1.6': {}
 
   '@ecopages/signals@0.16.1': {}
 

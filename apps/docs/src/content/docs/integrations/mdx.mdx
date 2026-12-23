@@ -133,7 +133,7 @@ layout: BaseLayout,
 
 ### Middleware
 
-An MDX Page cannot declare middleware, whichever Integration compiles it. Its `config` takes `layout` and `dependencies`, and middleware also needs `cache: 'dynamic'` and a `props` hook to read the [Locals](/docs/core/request-locals). Import the MDX content into an `eco.page()` Page that has them, and pass it what it shows. Keep the MDX file outside `src/pages`, where it would be a route of its own. The build fails when an MDX Page declares middleware, as an export or on its `config`, because it would never run:
+An MDX Page cannot declare middleware, whichever Integration compiles it: the build fails when it exports `middleware` or has it on its `config`, because it would never run. Its `config` takes `layout` and `dependencies`, and middleware also needs `cache: 'dynamic'` and a `props` hook to read the [Locals](/docs/core/request-locals). Import the MDX content into an `eco.page()` Page that has them, and pass it what it shows. Keep the MDX file outside `src/pages`, where it would be a route of its own:
 
 ```tsx
 import { eco } from '@ecopages/core';

@@ -55,23 +55,20 @@ describe('a route module that is not a Page', () => {
 	});
 
 	it.each([
-		['an export', (): object => ({ default: declaredPage(), middleware: [() => undefined] })],
+		['as an export', (): object => ({ default: declaredPage(), middleware: [() => undefined] })],
 		[
-			'its config',
+			'on its config',
 			() => {
 				const page = declaredPage();
 				page.config = { ...page.config, middleware: [() => undefined] } as EcoComponent['config'];
 				return { default: page };
 			},
 		],
-	])(
-		'fails for a Page whose middleware is declared as %s, where it would never run',
-		async (_label, createModule) => {
-			await expect(new ShapeRenderer(createModule() as EcoPageFile).loadPageModule(routeFile)).rejects.toThrow(
-				/about\.tsx declares middleware outside eco\.page\(\).*never run/,
-			);
-		},
-	);
+	])('fails for a Page whose middleware is declared %s, where it would never run', async (_label, createModule) => {
+		await expect(new ShapeRenderer(createModule() as EcoPageFile).loadPageModule(routeFile)).rejects.toThrow(
+			/about\.tsx declares middleware outside eco\.page\(\).*never run/,
+		);
+	});
 
 	it('accepts a Page that exports the middleware list it declares', async () => {
 		const middleware = [() => undefined];

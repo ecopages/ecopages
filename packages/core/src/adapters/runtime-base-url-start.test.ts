@@ -16,7 +16,8 @@ const RUNTIME_ORIGIN = 'https://run.example.test';
 /**
  * An app built for {@link BUILD_ORIGIN} under the Base Path `/site`, with a sitemap, a Page and two Generated Files:
  * `llms.txt` links the origin through `toAbsoluteUrl()` and `appConfig.baseUrl`, and `stamp.txt` holds no origin and
- * writes a new value each time it runs. `localhost` is allowed so the test can request the start on its port.
+ * writes a new value each time it runs. The `/health` route keeps the build from being static-only, which
+ * `ecopages start` refuses. `localhost` is allowed so the test can request the start on its port.
  */
 const sources: Record<string, string> = {
 	'package.json': JSON.stringify({

@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { test as base, expect, type APIRequestContext } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
+import { test as base, expect } from '../../../e2e/base-test.ts';
 import type { AppOptions } from '../../../e2e/app-fixture.ts';
 import { listServedPagePathnames } from '../../../e2e/utils/moved-build.ts';
 import { stopProcessTree } from '../../../e2e/utils/process-tree.ts';
-import { reservePort, spawnServer, waitForResponse } from '../../../e2e/utils/server-process.ts';
+import { anyPortEnv, spawnServer, waitForServedOrigin } from '../../../e2e/utils/server-process.ts';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { kitchenSinkExplicitRoutes } from './test-support.ts';
 
@@ -52,19 +53,13 @@ async function expectEveryRouteServed(
 	command: string,
 	args: string[],
 ): Promise<void> {
-	const port = await reservePort();
-	const origin = `http://127.0.0.1:${port}`;
 	const server = spawnServer(command, [...args, 'dist/server/app.mjs'], {
 		cwd: appDir,
-		env: productionEnv({
-			ECOPAGES_HOSTNAME: '127.0.0.1',
-			ECOPAGES_PORT: String(port),
-			ECOPAGES_BASE_URL: origin,
-		}),
+		env: productionEnv(anyPortEnv),
 	});
 
 	try {
-		await waitForResponse(server, origin);
+		const origin = await waitForServedOrigin(server);
 		const failures: string[] = [];
 		for (const pathname of [...listServedPagePathnames(appDir), ...kitchenSinkExplicitRoutes]) {
 			const response = await request.get(`${origin}${pathname}`);

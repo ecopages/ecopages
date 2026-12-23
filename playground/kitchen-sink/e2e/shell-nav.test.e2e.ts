@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { collectReports } from '../../../e2e/utils/client-reports.ts';
 import { getPrimaryLinkTestId, primaryLinks } from '../src/data/primary-links';
 import { watchForDocumentReload } from './test-support';

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { expect, pageRequest, test } from '../../base-test.ts';
 import { gotoAndWait } from '../../utils/test-helpers';
 
 function trackConsoleWarnings(page: import('@playwright/test').Page, pattern: RegExp) {
@@ -15,7 +15,7 @@ function trackConsoleWarnings(page: import('@playwright/test').Page, pattern: Re
 
 test.describe('Browser Router Prefetch', () => {
 	test('should prefetch stylesheets along with HTML', async ({ page }) => {
-		const destinationHtml = await (await page.request.get('/prefetch/destination?test=eager')).text();
+		const destinationHtml = await (await pageRequest(page).get('/prefetch/destination?test=eager')).text();
 		const destinationStylesheets = [...destinationHtml.matchAll(/href="(\/assets\/[a-f0-9]{16}\.css)"/g)].map(
 			(match) => match[1],
 		);
@@ -35,7 +35,7 @@ test.describe('Browser Router Prefetch', () => {
 
 	test('should not emit unused preload warnings while prefetching future page stylesheets', async ({ page }) => {
 		const preloadWarnings = trackConsoleWarnings(page, /preloaded using link preload but not used/i);
-		const destinationHtml = await (await page.request.get('/prefetch/destination?test=eager')).text();
+		const destinationHtml = await (await pageRequest(page).get('/prefetch/destination?test=eager')).text();
 		const destinationStylesheet = destinationHtml.match(/href="(\/assets\/[a-f0-9]{16}\.css)"/)?.[1];
 		expect(destinationStylesheet).toBeDefined();
 

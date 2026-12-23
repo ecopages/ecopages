@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSyn
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { readServedOrigin } from '../packages/core/__fixtures__/served-origin.ts';
 
 /**
  * Standalone smoke for an app that builds a server: `ecopages build`, then `dist/` alone, copied to a temporary folder
@@ -92,9 +93,9 @@ async function serve(
 		for (;;) {
 			if (child.exitCode !== null)
 				throw new Error(`${label} exited with ${child.exitCode} before serving\n${output}`);
-			if (await fetch(`${origin}/`).catch(() => undefined)) break;
+			if (readServedOrigin(output) !== undefined) break;
 			if (Date.now() > deadline)
-				throw new Error(`${label} did not serve / within ${readyTimeoutMs / 1000}s\n${output}`);
+				throw new Error(`${label} did not listen within ${readyTimeoutMs / 1000}s\n${output}`);
 			await new Promise((resolve) => setTimeout(resolve, 500));
 		}
 		const answered: Record<string, string> = {};

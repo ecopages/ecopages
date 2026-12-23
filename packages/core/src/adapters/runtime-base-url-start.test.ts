@@ -1,10 +1,10 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { createServer } from 'node:net';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { withStartedServer, type StartedServer } from './started-server.test-fixtures.ts';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
@@ -16,7 +16,8 @@ const RUNTIME_ORIGIN = 'https://run.example.test';
 /**
  * An app built for {@link BUILD_ORIGIN} under the Base Path `/site`, with a sitemap, a Page and two Generated Files:
  * `llms.txt` links the origin through `toAbsoluteUrl()` and `appConfig.baseUrl`, and `stamp.txt` holds no origin and
- * writes a new value each time it runs. `localhost` is allowed so the test can request the start on its port.
+ * writes a new value each time it runs. The `/health` route keeps the build from being static-only, which
+ * `ecopages start` refuses. `localhost` is allowed so the test can request the start on its port.
  */
 const sources: Record<string, string> = {
 	'package.json': JSON.stringify({
@@ -105,33 +106,16 @@ function buildFixture(appDir: string): void {
 	expect(built.status, `${built.stdout}\n${built.stderr}`).toBe(0);
 }
 
-async function freePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const address = server.address();
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	if (typeof address !== 'object' || address === null) throw new Error('No port to listen on.');
-	return address.port;
-}
-
-async function stopServer(server: ChildProcess): Promise<void> {
-	if (server.exitCode !== null || server.signalCode !== null) return;
-	const exited = new Promise((resolve) => server.once('exit', resolve));
-	if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F']);
-	else server.kill();
-	await exited;
-}
-
 /** Runs `ecopages start` in `appDir` with `env` added, and answers each of `requests` with its body. */
 async function fetchStarted(
 	appDir: string,
 	env: Record<string, string>,
 	requests: readonly string[],
 ): Promise<Record<string, string>> {
-	return await withStarted(appDir, env, async (port, output) => {
+	return await withStarted(appDir, env, async ({ origin, output }) => {
 		const answered: Record<string, string> = {};
 		for (const request of requests) {
-			const response = await fetch(`http://localhost:${port}${request}`);
+			const response = await fetch(`${origin}${request}`);
 			expect(response.status, `${request}\n${output()}`).toBe(200);
 			answered[request] = await response.text();
 		}
@@ -140,12 +124,12 @@ async function fetchStarted(
 }
 
 /**
- * Requests `pathname` from the start on `port` with `host` as its `Host` header, which `fetch()` cannot set, and
+ * Requests `pathname` from the server at `origin` with `host` as its `Host` header, which `fetch()` cannot set, and
  * answers its status and `Location`.
  */
-function requestWithHost(port: number, host: string, pathname: string): Promise<[number, string | undefined]> {
+function requestWithHost(origin: string, host: string, pathname: string): Promise<[number, string | undefined]> {
 	return new Promise((resolve, reject) => {
-		const sent = httpRequest({ hostname: 'localhost', port, path: pathname, headers: { host } }, (response) => {
+		const sent = httpRequest(new URL(pathname, origin), { headers: { host } }, (response) => {
 			response.resume();
 			resolve([response.statusCode ?? 0, response.headers.location]);
 		});
@@ -154,36 +138,14 @@ function requestWithHost(port: number, host: string, pathname: string): Promise<
 	});
 }
 
-/** Runs `ecopages start` in `appDir` with `env` added until `use` settles with the port it answers on. */
+/** Runs `ecopages start` in `appDir` with `env` added until `use` settles. */
 async function withStarted<T>(
 	appDir: string,
 	env: Record<string, string>,
-	use: (port: number, output: () => string) => Promise<T>,
+	use: (server: StartedServer) => Promise<T>,
 ): Promise<T> {
-	const port = await freePort();
-	const server = spawn(process.execPath, [cliPath, 'start'], {
-		cwd: appDir,
-		env: { ...process.env, VITEST: '', NODE_ENV: 'production', ECOPAGES_PORT: String(port), ...env },
-	});
-	let output = '';
-	server.stdout.on('data', (chunk) => (output += chunk));
-	server.stderr.on('data', (chunk) => (output += chunk));
-	try {
-		await vi
-			.waitFor(
-				async () => {
-					if (server.exitCode !== null) throw new Error('ecopages start exited');
-					await fetch(`http://localhost:${port}/site/health`);
-				},
-				{ timeout: 30_000, interval: 200 },
-			)
-			.catch((error: unknown) => {
-				throw new Error(`ecopages start did not answer:\n${output}`, { cause: error });
-			});
-		return await use(port, () => output);
-	} finally {
-		await stopServer(server);
-	}
+	const serverEnv = { ...process.env, VITEST: '', NODE_ENV: 'production', ...env };
+	return await withStartedServer(process.execPath, [cliPath, 'start'], { cwd: appDir, env: serverEnv }, use);
 }
 
 describe('ecopages start with another ECOPAGES_BASE_URL than the build', () => {
@@ -233,10 +195,10 @@ describe('ecopages start with another ECOPAGES_BASE_URL than the build', () => {
 	}, 60_000);
 
 	it('redirects to a path-only Location, whatever host the request names and the runtime origin', async () => {
-		const redirects = await withStarted(appDir, { ECOPAGES_BASE_URL: RUNTIME_ORIGIN }, async (port) =>
+		const redirects = await withStarted(appDir, { ECOPAGES_BASE_URL: RUNTIME_ORIGIN }, async ({ origin }) =>
 			Promise.all(
 				['/site/guide?x=1', '/site?x=1', '/site//guide'].map((pathname) =>
-					requestWithHost(port, new URL(RUNTIME_ORIGIN).host, pathname),
+					requestWithHost(origin, new URL(RUNTIME_ORIGIN).host, pathname),
 				),
 			),
 		);

@@ -3,13 +3,7 @@ import { connect, createServer, type AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEV_START_ERROR_HEADER, serveDevStartError } from './dev-start-error-server.js';
 
-async function freePort(): Promise<number> {
-	const probe = createServer();
-	await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-	const { port } = probe.address() as AddressInfo;
-	await new Promise<void>((resolve) => probe.close(() => resolve()));
-	return port;
-}
+const portOf = (page: { origin: string }) => Number(new URL(page.origin).port);
 
 function get(port: number, host?: string) {
 	return new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
@@ -33,20 +27,19 @@ describe('serveDevStartError', () => {
 	});
 
 	it('answers every path with the exit code and the output the child wrote, marked as the error page', async () => {
-		const port = await freePort();
 		let output = 'first line\n';
 		const page = await serveDevStartError({
 			hostname: '127.0.0.1',
-			port,
+			port: 0,
 			exitCode: 1,
 			readOutput: () => output,
 		});
 		pages.push(page);
 		output += '\u001B[31mSyntaxError: Unexpected token <script>\u001B[0m\n';
 
-		const response = await get(port);
+		const response = await get(portOf(page));
 
-		expect(page.origin).toBe(`http://127.0.0.1:${port}`);
+		expect(page.origin).toMatch(/^http:\/\/127\.0\.0\.1:[1-9]\d*$/u);
 		expect(response.status).toBe(503);
 		expect(response.headers[DEV_START_ERROR_HEADER]).toBe('1');
 		expect(response.headers['cache-control']).toBe('no-store');
@@ -61,31 +54,29 @@ describe('serveDevStartError', () => {
 		['[::1]:3000', undefined],
 		['app.test:3000', 'http://app.test:3000'],
 	])('answers the host %s, as the dev server would', async (host, baseUrl) => {
-		const port = await freePort();
 		const page = await serveDevStartError({
 			hostname: '127.0.0.1',
-			port,
+			port: 0,
 			baseUrl,
 			exitCode: 1,
 			readOutput: () => '',
 		});
 		pages.push(page);
 
-		expect((await get(port, host)).status).toBe(503);
+		expect((await get(portOf(page), host)).status).toBe(503);
 	});
 
 	it('refuses a host the dev server does not serve, without the output', async () => {
-		const port = await freePort();
 		const page = await serveDevStartError({
 			hostname: '127.0.0.1',
-			port,
+			port: 0,
 			baseUrl: 'http://app.test:3000',
 			exitCode: 1,
 			readOutput: () => 'Error: /Users/someone/project/eco.config.ts',
 		});
 		pages.push(page);
 
-		const response = await get(port, 'evil.example');
+		const response = await get(portOf(page), 'evil.example');
 
 		expect(response.status).toBe(400);
 		expect(response.headers[DEV_START_ERROR_HEADER]).toBeUndefined();
@@ -93,12 +84,12 @@ describe('serveDevStartError', () => {
 	});
 
 	it('frees the port once close resolves, even while a request is half sent', async () => {
-		const port = await freePort();
-		const page = await serveDevStartError({ hostname: '127.0.0.1', port, exitCode: 1, readOutput: () => '' });
+		const page = await serveDevStartError({ hostname: '127.0.0.1', port: 0, exitCode: 1, readOutput: () => '' });
+		const port = portOf(page);
 		const client = connect(port, '127.0.0.1');
 		client.on('error', () => {});
 		await new Promise<void>((resolve) => client.write('GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n', () => resolve()));
-		await get(port);
+		await get(portOf(page));
 
 		await page.close();
 

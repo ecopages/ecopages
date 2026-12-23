@@ -1,5 +1,6 @@
 import { connect } from 'node:net';
 import { expect, type Page } from '@playwright/test';
+import { pageRequest } from '../../base-test.ts';
 import { test } from '../../app-fixture.ts';
 
 type ToolResult = { isError?: boolean; content: Array<{ text: string }>; structuredContent: Record<string, unknown> };
@@ -272,7 +273,7 @@ test.describe('ecoshop WebMCP tools', () => {
 	test('the server checks the input of a call that skips the browser', async ({ page }) => {
 		await page.goto('/products/field-shirt');
 
-		const response = await page.request.post('/api/agent-tools/add_to_cart?product=field-shirt', {
+		const response = await pageRequest(page).post('/api/agent-tools/add_to_cart?product=field-shirt', {
 			data: { item: { id: fieldShirtM }, quantity: 0 },
 			headers: { Origin: new URL(page.url()).origin },
 		});
@@ -387,7 +388,7 @@ test.describe('ecoshop WebMCP tools', () => {
 			).__agent.definitions(),
 		);
 
-		const response = await page.request.post('/mcp', {
+		const response = await pageRequest(page).post('/mcp', {
 			headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
 			data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
 		});

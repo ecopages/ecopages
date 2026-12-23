@@ -35,6 +35,46 @@
 	},
 	"overrides": [
 		{
+			"files": ["e2e/**", "playground/*/e2e/**"],
+			"excludeFiles": ["e2e/base-test.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "@playwright/test",
+								"importNames": ["test"],
+								"message": "Import test from e2e/base-test.ts or e2e/app-fixture.ts, whose request leaves no idle connection behind."
+							}
+						]
+					}
+				],
+				"no-restricted-properties": [
+					"error",
+					{
+						"property": "NODE_ENV",
+						"message": "Use the centralized runtime mode helpers from @ecopages/core."
+					},
+					{
+						"object": "page",
+						"property": "request",
+						"message": "Use pageRequest(page) from e2e/base-test.ts, which leaves no idle connection behind."
+					},
+					{
+						"object": "route",
+						"property": "fetch",
+						"message": "Use fetchRoute(route) from e2e/base-test.ts, which leaves no idle connection behind."
+					},
+					{
+						"object": "context",
+						"property": "request",
+						"message": "Use pageRequest(context) from e2e/base-test.ts, which leaves no idle connection behind."
+					}
+				]
+			}
+		},
+		{
 			"files": ["playground/kitchen-sink/bench/**"],
 			"rules": {
 				"no-restricted-properties": "off"

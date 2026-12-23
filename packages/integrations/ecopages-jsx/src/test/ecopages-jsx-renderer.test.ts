@@ -215,6 +215,29 @@ test('EcopagesJsxRenderer keeps MDX extension matching instance-owned', async ()
 	assert.notEqual(rendererB.normalizeModule('/tmp/page.guide.mdx', module).default, page);
 });
 
+const mdxIdentity = { id: 'page', file: '/tmp/page.mdx', integration: 'ecopages-jsx' };
+
+test.each([
+	['as an export', { config: { identity: mdxIdentity }, middleware: [() => undefined] }],
+	['on its config', { config: { identity: mdxIdentity, middleware: [() => undefined] } }],
+])('fails for an MDX Page that declares middleware %s', async (_label, declared) => {
+	const appConfig = await createAppConfig(tmpdir());
+	const testRenderer = new (createEcopagesJsxRenderer({ mdxExtensions: ['.mdx'] }))({
+		appConfig,
+		assetResolver: createTestAssetProcessingService(appConfig),
+		resolvedIntegrationDependencies: [],
+	});
+	vi.spyOn(testRenderer['pageModuleLoaderService'], 'importPageFile').mockResolvedValue({
+		default: () => 'secret',
+		...declared,
+	} as unknown as EcoPageFile);
+
+	await assert.rejects(
+		testRenderer.loadPageModule('/tmp/page.mdx'),
+		/page\.mdx declares middleware outside eco\.page\(\)/,
+	);
+});
+
 test('EcopagesJsxRenderer records declared content dependencies for HMR ownership', async () => {
 	const rootDir = path.fromNative(tmpdir());
 	const appConfig = await createAppConfig(rootDir);

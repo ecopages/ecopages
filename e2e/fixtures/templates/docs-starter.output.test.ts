@@ -13,7 +13,7 @@ import { contentRemarkPlugins } from '../../../packages/docs-kit/src/mdx/content
 import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
 import { searchHitHref } from '../../../packages/docs-kit/src/search/types.ts';
 import { stopProcessTree } from '../../utils/process-tree.ts';
-import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
+import { reservePort, spawnServer, waitForServedOrigin, type ServerProcess } from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
@@ -33,7 +33,7 @@ function articleHeadingIds(html: string): string[] {
 }
 
 /**
- * Starts an `ecopages` command that serves the app on `port` and waits until `llms.txt` answers under `basePath`.
+ * Starts an `ecopages` command that serves the app on `port`, and reads `llms.txt` under `basePath` once it listens.
  *
  * @remarks
  * `ECOPAGES_BASE_URL` is cleared, so the dev server's `baseUrl` is the origin it binds.
@@ -49,10 +49,9 @@ async function serve(
 		env: { ...process.env, VITEST: '', ECOPAGES_BASE_URL: '', ECOPAGES_HOSTNAME: '127.0.0.1' },
 	});
 	try {
-		const response = await waitForResponse(server, `http://127.0.0.1:${port}${basePath}/llms.txt`, {
-			ready: isOk,
-			timeoutMs: 120_000,
-		});
+		const origin = await waitForServedOrigin(server, { timeoutMs: 120_000 });
+		const response = await fetch(`${origin}${basePath}/llms.txt`);
+		expect(response.status, server.output()).toBe(200);
 		return { server, llms: await response.text() };
 	} catch (error) {
 		await stopProcessTree(server.child);

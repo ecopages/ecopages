@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { collectReports } from '../../utils/client-reports.ts';
 
 /** A gate name no other test or retry uses, so each request settles its boundaries when its own test says so. */

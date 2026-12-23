@@ -1,7 +1,7 @@
 import { registerDependencyDiscoveryTests } from './dependency-discovery-tests';
 import { registerLitSsrTests } from './lit-ssr-tests';
 import { registerRadiantHydratorTests, registerRadiantSsrTests } from './radiant-ssr-tests';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { parityRoutes } from '../src/data/parity-routes';
 import { getPageTestId } from '../src/data/primary-links';
 import { gotoPathSimple, trackRuntimeErrors } from './test-support';

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import type { APIRequestContext, Page } from 'playwright-core';
 import {
 	assertAllCountersInteractivity,

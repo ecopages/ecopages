@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { test } from '../../base-test.ts';
 import { WORKER_PAGES, expectWorkerReply } from './worker-reply.ts';
 
 for (const pathname of WORKER_PAGES) {

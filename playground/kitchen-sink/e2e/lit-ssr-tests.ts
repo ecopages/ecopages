@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { integrationMatrixHostPages } from '../src/data/integration-matrix';
 
 /**

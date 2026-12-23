@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { gotoAndWait, waitForPageReady } from '../../utils/test-helpers';
 
 /** Opens the header search with the platform's shortcut once `<docs-search>` has wired it. */

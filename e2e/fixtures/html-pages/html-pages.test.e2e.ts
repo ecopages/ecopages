@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
 
 test.describe('HTML Pages in the browser', () => {

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { gotoAndWait } from '../../utils/test-helpers';
 import { registerLayoutPersistenceTests } from './layout-persistence.e2e-shared';
 

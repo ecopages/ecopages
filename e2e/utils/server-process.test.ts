@@ -1,16 +1,26 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { stopProcessTree } from './process-tree.ts';
-import { isOk, reservePort, spawnServer, waitForResponse, waitUntil, type ServerProcess } from './server-process.ts';
+import {
+	isOk,
+	reservePort,
+	spawnServer,
+	waitForResponse,
+	waitForServedOrigin,
+	waitUntil,
+	type ServerProcess,
+} from './server-process.ts';
 
-/** A Node server that answers 503 until `readyAfterMs` passed, then 200 with `ready`. */
-const delayedServer = (port: number, readyAfterMs: number) => `
+/** A Node server that logs the ready line, and answers 503 until `readyAfterMs` passed, then 200 with `ready`. */
+const delayedServer = (readyAfterMs: number) => `
 const started = Date.now();
 require('node:http')
 	.createServer((request, response) => {
 		const ready = Date.now() - started >= ${readyAfterMs};
 		response.writeHead(ready ? 200 : 503).end(ready ? 'ready' : 'starting');
 	})
-	.listen(${port}, '127.0.0.1', () => console.log('listening'));
+	.listen(0, '127.0.0.1', function () {
+		console.log('Node server running at http://127.0.0.1:' + this.address().port);
+	});
 `;
 
 describe('server-process', () => {
@@ -27,33 +37,38 @@ describe('server-process', () => {
 	}
 
 	it('waits for the response the condition accepts, whose body stays readable', async () => {
-		const port = await reservePort();
-		const server = start(delayedServer(port, 500));
+		const server = start(delayedServer(500));
+		const origin = await waitForServedOrigin(server, { timeoutMs: 10_000 });
 
-		const response = await waitForResponse(server, `http://127.0.0.1:${port}/`, { ready: isOk, timeoutMs: 10_000 });
+		const response = await waitForResponse(server, `${origin}/`, { ready: isOk, timeoutMs: 10_000 });
 
 		expect(response.status).toBe(200);
 		expect(await response.text()).toBe('ready');
-		expect(server.output()).toContain('listening');
 	});
 
 	it('fails with the output as soon as the server exits, well before the deadline', async () => {
 		const server = start("console.error('boom: no config'); process.exit(3);");
 		const startedAt = Date.now();
 
-		await expect(waitForResponse(server, `http://127.0.0.1:${await reservePort()}/`)).rejects.toThrow(
-			/exited \(3\)[\s\S]*boom: no config/u,
-		);
+		await expect(
+			waitForResponse(server, `http://127.0.0.1:${await reservePort()}/`, { ready: () => false }),
+		).rejects.toThrow(/exited \(3\)[\s\S]*boom: no config/u);
 		expect(Date.now() - startedAt).toBeLessThan(10_000);
 	});
 
 	it('fails at the deadline when the condition never holds', async () => {
-		const port = await reservePort();
-		const server = start(delayedServer(port, 60_000));
+		const server = start(delayedServer(60_000));
+		const origin = await waitForServedOrigin(server, { timeoutMs: 10_000 });
 
-		await expect(
-			waitForResponse(server, `http://127.0.0.1:${port}/`, { ready: isOk, timeoutMs: 1_000 }),
-		).rejects.toThrow(/Timed out after 1000 ms waiting for a ready answer/u);
+		await expect(waitForResponse(server, `${origin}/`, { ready: isOk, timeoutMs: 1_000 })).rejects.toThrow(
+			/Timed out after 1000 ms waiting for a ready answer/u,
+		);
+	});
+
+	it('fails to find an origin when the server exits before it listens', async () => {
+		const exited = start("console.error('port taken'); process.exit(1);");
+
+		await expect(waitForServedOrigin(exited)).rejects.toThrow(/exited \(1\)[\s\S]*port taken/u);
 	});
 
 	it('fails when the command cannot start', async () => {

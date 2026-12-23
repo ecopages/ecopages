@@ -1482,5 +1482,20 @@ describe('ReactRenderer', () => {
 			expect((mdxModule.default as typeof pageComponent).config).toBe(mdxConfig);
 			expect(tsxModule.default).toBe(Page);
 		});
+
+		it.each([
+			['as an export', { middleware: [() => undefined] }],
+			['on its config', { config: { middleware: [() => undefined] } }],
+		])('fails for an MDX Page that declares middleware %s', async (_label, declared) => {
+			const testRenderer = createRenderer({ mdxExtensions: ['.mdx'] });
+			vi.spyOn(testRenderer['pageModuleLoaderService'], 'importPageFile').mockResolvedValue({
+				default: () => 'secret',
+				...declared,
+			} as unknown as EcoPageFile);
+
+			await expect(testRenderer.loadPageModule('/tmp/page.mdx')).rejects.toThrow(
+				'/tmp/page.mdx declares middleware outside eco.page()',
+			);
+		});
 	});
 });

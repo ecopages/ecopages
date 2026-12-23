@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { get as httpGet } from 'node:http';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { pageRequest } from '../../base-test.ts';
 import { test } from '../../app-fixture.ts';
 
 /**
@@ -86,7 +87,7 @@ test('the inline theme script applies the stored theme before the body is parsed
 		bodyExisted: false,
 	});
 
-	const html = await (await page.request.get('/')).text();
+	const html = await (await pageRequest(page).get('/')).text();
 	const script = /<script(?![^>]*\ssrc=)[^>]*>[^<]*data-theme[^<]*<\/script>/u.exec(html);
 	expect(script?.[0]).not.toMatch(/type="module"/u);
 	expect(script?.index).toBeLessThan(html.indexOf('<body'));

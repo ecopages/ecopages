@@ -106,7 +106,7 @@ describe('FileScriptProcessor', () => {
 
 			expect(registerScriptEntrypoint).toHaveBeenCalledTimes(2);
 			expect(result.srcUrl).toBe('/assets/__eco_dev__/script.js');
-			expect(result.filepath).toBe(scriptPath);
+			expect(result.filepath).toBe(path.resolve(scriptPath));
 		});
 
 		test('keeps the grouped bundle and the preload flag of a script it serves at its dev transform URL', async () => {
@@ -163,7 +163,10 @@ describe('FileScriptProcessor', () => {
 
 			expect(registerEntrypoint).toHaveBeenCalledWith(filepath);
 			expect(registerScriptEntrypoint).not.toHaveBeenCalled();
-			expect(result).toMatchObject({ srcUrl: '/assets/__eco_dev__/components/island.tsx', filepath });
+			expect(result).toMatchObject({
+				srcUrl: '/assets/__eco_dev__/components/island.tsx',
+				filepath: path.resolve(filepath),
+			});
 		});
 
 		test('serves a Page module at the URL the modules that import it use, so one file is one module instance', async () => {
@@ -242,7 +245,7 @@ describe('FileScriptProcessor', () => {
 
 			expect(HmrManager.registerScriptEntrypoint).toHaveBeenCalledWith('/test/project/src/script.ts');
 			expect(result.srcUrl).toBe('/assets/__eco_dev__/script.js');
-			expect(result.filepath).toBe('/test/project/src/script.ts');
+			expect(result.filepath).toBe(path.resolve('/test/project/src/script.ts'));
 			expect(result.inline).toBe(false);
 			expect(result.excludeFromHtml).toBe(true);
 		});

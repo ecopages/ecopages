@@ -249,7 +249,13 @@ export type IntegrationRendererHooks = {
 		pageProps?: Record<string, unknown>;
 		documentProps?: Record<string, unknown>;
 	};
-	/** Builds this Integration's island and lazy-entry assets for the grouped page browser plan. */
+	/**
+	 * Builds this Integration's island and lazy-entry assets for the grouped page browser plan.
+	 *
+	 * @remarks
+	 * Core calls it for the Integration that owns the Page and for every other one with islands on it. A plan whose
+	 * lazy entries an earlier Integration built has none left.
+	 */
 	buildIslandClientAssets?: (plan: PageClientPlan) => Promise<PageClientBrowserAssets>;
 	/** Collects this Integration's raw island entries for a static production app browser build. */
 	collectAppBrowserClientBuildEntries?: (plan: PageClientPlan) => Promise<PageClientBuildEntry[]>;
@@ -1747,33 +1753,17 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Returns whether this renderer builds island and lazy-entry scripts in the
-	 * app-wide grouped browser build that other page owners should run for the plan.
-	 */
-	protected contributesAppBrowserClientBuild(): boolean {
-		return this.integrationHooks.buildIslandClientAssets !== undefined;
-	}
-
-	/**
-	 * Builds island and lazy-entry browser assets from the page client plan.
+	 * Builds the island and lazy-entry browser assets of a Page this renderer owns, for every Integration with islands
+	 * on it.
 	 *
 	 * @remarks
 	 * The planning and merging live in `ownership-graph/page-client-browser-assets.ts`; this method
 	 * supplies what only the renderer has: the owning renderers of other Integrations and its asset service.
-	 * A route render passes `resolveFromAppBuild` to link the entries the app-wide browser build recorded; a plan
-	 * contributed by another Integration's page does not.
+	 * Entries the app-wide browser build recorded are linked instead of built.
 	 */
-	async buildPageClientBrowserAssets(
-		plan: PageClientPlan,
-		resolveFromAppBuild = false,
-	): Promise<PageClientBrowserAssets> {
-		const prebuilt = resolveFromAppBuild ? await this.buildPrebuiltPageClientBrowserAssets(plan) : undefined;
+	async buildPageClientBrowserAssets(plan: PageClientPlan): Promise<PageClientBrowserAssets> {
+		const prebuilt = await this.buildPrebuiltPageClientBrowserAssets(plan);
 		if (prebuilt) return prebuilt;
-
-		const buildAssetsHook = this.integrationHooks.buildIslandClientAssets;
-		if (buildAssetsHook) {
-			return buildAssetsHook(plan);
-		}
 
 		const rendererCache = (getComponentRenderContext<RouteRenderContextState>()?.renderState?.session
 			?.rendererCache ?? new Map<string, ForeignSubtreeExecutionOwningRenderer>()) as Map<
@@ -1783,14 +1773,11 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return buildPageClientBrowserAssets({
 			plan,
 			integrationName: this.name,
-			resolveContributor: async (integrationName) => {
+			resolveIslandAssetsBuilder: async (integrationName) => {
+				if (integrationName === this.name) return this.integrationHooks.buildIslandClientAssets;
 				const owning = await this.resolveOwningRenderer(integrationName, rendererCache);
 				return owning instanceof IntegrationRenderer
-					? {
-							contributesAppBrowserClientBuild: () => owning.contributesAppBrowserClientBuild(),
-							buildPageClientBrowserAssets: (contributedPlan) =>
-								owning.buildPageClientBrowserAssets(contributedPlan),
-						}
+					? owning.integrationHooks.buildIslandClientAssets
 					: undefined;
 			},
 			processLazyEntries: (entries) =>

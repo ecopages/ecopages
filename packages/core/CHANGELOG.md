@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.2
+
+### Patch Changes
+
+- [#1564](https://github.com/ecopages/ecopages/pull/1564) [`434db87`](https://github.com/ecopages/ecopages/commit/434db87be64dc6e3e762ea79898457667dbb7b1d) Thanks [@andeeplus](https://github.com/andeeplus)! - A Page that declares `middleware` outside `eco.page()`, such as an MDX Page with `export const middleware` or `config.middleware`, fails the build and shows the error in `ecopages dev`. Before, the middleware was ignored, so a guard declared that way left the page open. Import the MDX content into an `eco.page()` Page that declares the middleware.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.16.2
+    - @ecopages/file-system@0.16.2
+
 ## 0.16.1
 
 ### Patch Changes

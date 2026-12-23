@@ -4,9 +4,13 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appLogger } from '../../global/app-logger.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
-import { rewriteModuleImports, VERSIONED_IMPORT_HELPER } from './dev-transform-import-rewriter.ts';
+import {
+	rewriteModuleImports,
+	VERSIONED_IMPORT_HELPER,
+	RECOVERING_IMPORT_HELPER,
+} from './dev-transform-import-rewriter.ts';
 import { DevModuleAccess } from './dev-module-access.ts';
-import { DEV_RECOVER_EVENT } from '../../hmr/dev-recovery-events.ts';
+import { DEV_BUILD_VERSION_URL, DEV_RECOVER_EVENT } from '../../hmr/dev-recovery-events.ts';
 
 const tempRoots: string[] = [];
 
@@ -248,18 +252,22 @@ describe('an import() whose URL the module computes', () => {
 			'__eco_versioned_import(import.meta.url, `./widgets/${name}.js`, (__eco_url) => import(__eco_url, { with: { type: "json" } }))',
 		);
 		expect(code).toContain(
-			`__eco_versioned_import(import.meta.url, (await import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1')).default[name], (__eco_url) => import(__eco_url))`,
+			`__eco_versioned_import(import.meta.url, (await __eco_recovering_import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1', import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1'))).default[name], (__eco_url) => import(__eco_url))`,
 		);
 		expect(code).toContain(
-			`export const literal = () => import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1');`,
+			`export const literal = () => __eco_recovering_import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1', import('${DEV_TRANSFORM_URL_PREFIX}/map.ts?v=3&g=graph.1'));`,
 		);
 		expect(code.split(VERSIONED_IMPORT_HELPER)).toHaveLength(2);
+		expect(code.split(RECOVERING_IMPORT_HELPER)).toHaveLength(2);
 	});
 
-	it('adds no helper to a module whose imports are all literal', async () => {
-		expect(await rewrite("export const literal = () => import('./map.ts');")).not.toContain(
-			'__eco_versioned_import',
-		);
+	it('adds only the function a module uses: none for static imports, the recovery alone for a literal import()', async () => {
+		const literal = await rewrite("export const data = () => import('./map.ts', { with: { type: 'json' } });");
+
+		expect(literal).toContain("g=graph.1', { with: { type: 'json' } }));");
+		expect(literal).toContain(RECOVERING_IMPORT_HELPER);
+		expect(literal).not.toContain('__eco_versioned_import');
+		expect(await rewrite("import map from './map.ts';\nexport { map };")).not.toContain('__eco_recovering_import');
 	});
 
 	it('names the graph version of the importer on a dev module or vendor URL, in place of the one it names', async () => {
@@ -292,7 +300,7 @@ describe('an import() whose URL the module computes', () => {
 		]);
 	});
 
-	it('asks the page to recover when the server refused the URL for its graph version', async () => {
+	it('asks whether the refused URL is outdated, without requesting the module again, and recovers the page', async () => {
 		const dispatchEvent = vi.fn();
 		const refused = new TypeError('Failed to fetch dynamically imported module');
 		vi.stubGlobal('dispatchEvent', dispatchEvent);
@@ -305,7 +313,9 @@ describe('an import() whose URL the module computes', () => {
 
 		await vi.waitFor(() => expect(dispatchEvent).toHaveBeenCalledOnce());
 		expect((dispatchEvent.mock.calls[0]![0] as Event).type).toBe(DEV_RECOVER_EVENT);
-		expect(String(vi.mocked(fetch).mock.calls[0]![0])).toBe(
+		const asked = new URL(String(vi.mocked(fetch).mock.calls[0]![0]), base);
+		expect(asked.pathname).toBe(DEV_BUILD_VERSION_URL);
+		expect(asked.searchParams.get('url')).toBe(
 			`http://localhost:3000${DEV_TRANSFORM_URL_PREFIX}/pages/widgets/a.js?g=graph.1`,
 		);
 	});
@@ -315,7 +325,7 @@ describe('an import() whose URL the module computes', () => {
 		vi.stubGlobal('dispatchEvent', dispatchEvent);
 		vi.stubGlobal(
 			'fetch',
-			vi.fn(async () => new Response('', { status: 500 })),
+			vi.fn(async () => new Response('graph.1')),
 		);
 		const failed = new Error('module threw');
 

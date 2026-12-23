@@ -17,6 +17,15 @@ export function canonicalPath(filePath: string): string {
 }
 
 /**
+ * The {@link canonicalPath} of `filePath` once it is deleted, which is what a deletion is reported under. It differs
+ * from the present one for a symlink, which then no longer leads to its target.
+ */
+export function canonicalPathOnceDeleted(filePath: string): string {
+	const resolved = path.resolve(filePath);
+	return path.join(canonicalPath(path.dirname(resolved)), path.basename(resolved));
+}
+
+/**
  * The input a compile records for a plugin that provided one of its modules.
  *
  * @remarks
@@ -42,6 +51,9 @@ export class DevState {
 	private current = 0;
 	private lastReset = 0;
 	private readonly changedAt = new Map<string, number>();
+	private unannouncedSince: number | undefined;
+	/** The changes a request noticed and the watcher has not reported yet, with the generation before each. */
+	private readonly noticed = new Map<string, number>();
 	private readonly listeners = new Set<(input: string | undefined) => void>();
 
 	get generation(): number {
@@ -65,7 +77,41 @@ export class DevState {
 	}
 
 	fileChanged(filePath: string): void {
-		this.record(canonicalPath(filePath));
+		const input = canonicalPath(filePath);
+		const before = this.noticed.get(input) ?? this.current;
+		this.noticed.delete(input);
+		this.unannouncedSince = Math.min(this.unannouncedSince ?? before, before);
+		this.record(input);
+	}
+
+	/**
+	 * Records a change of a file that a request saw before the watcher reported it.
+	 *
+	 * @remarks
+	 * The pages are told about it with the watcher's report, so it stays unannounced until then, whatever batch is
+	 * announced in between.
+	 */
+	fileNoticed(filePath: string): void {
+		const input = canonicalPath(filePath);
+		if (!this.noticed.has(input)) this.noticed.set(input, this.current);
+		this.record(input);
+	}
+
+	/**
+	 * The generation the connected pages were last told about: the one before the first change that no
+	 * {@link announceChanges} followed, or the current one when nothing changed since.
+	 *
+	 * @remarks
+	 * A module whose served code is newer than it is one a page may not run yet. A reset does not count, since it
+	 * compiles the same sources again.
+	 */
+	get announcedGeneration(): number {
+		return Math.min(this.unannouncedSince ?? this.current, ...this.noticed.values());
+	}
+
+	/** Records that the connected pages were told about every change reported so far. */
+	announceChanges(): void {
+		this.unannouncedSince = undefined;
 	}
 
 	private record(input: string): void {
@@ -92,6 +138,7 @@ export class DevState {
 	 * change, so work that read one of them is redone.
 	 */
 	pluginChanged(plugin: string): void {
+		this.unannouncedSince ??= this.current;
 		this.record(pluginInput(plugin));
 	}
 

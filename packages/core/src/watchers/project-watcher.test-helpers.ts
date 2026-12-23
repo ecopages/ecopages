@@ -10,6 +10,7 @@ export const createMockHmrManager = (): IHmrManager =>
 	({
 		handleFileChanges: vi.fn(async () => {}),
 		markFilesChanged: vi.fn(() => {}),
+		settleBuildErrors: vi.fn(async () => {}),
 		markPluginModulesStale: vi.fn(() => {}),
 		broadcast: vi.fn(() => {}),
 		setEnabled: vi.fn(() => {}),

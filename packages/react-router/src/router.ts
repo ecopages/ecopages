@@ -181,7 +181,7 @@ function useNavigationCoordinator(
 		return true;
 	});
 
-	const handleCleanupBeforeHandoff = useEffectEvent(async () => {
+	const handleCleanupBeforeHandoff = useEffectEvent(() => {
 		runtimeActiveRef.current = false;
 		cleanupPageRoot();
 	});
@@ -193,10 +193,10 @@ function useNavigationCoordinator(
 			owner: 'react-router',
 			navigate: handleCoordinatorNavigate,
 			reloadCurrentPage: handleCoordinatorReload,
-			cleanupBeforeHandoff: async () => {
+			cleanupBeforeHandoff: () => {
 				unregisterRuntime?.();
 				unregisterRuntime = null;
-				await handleCleanupBeforeHandoff();
+				handleCleanupBeforeHandoff();
 			},
 		});
 		unregisterRuntime = unregister;

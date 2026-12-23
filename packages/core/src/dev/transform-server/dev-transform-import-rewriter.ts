@@ -7,7 +7,7 @@ import {
 	projectModuleCandidates,
 	resolveProjectModule,
 } from '../../plugins/tsconfig-import-resolver.ts';
-import { DEV_RECOVER_EVENT } from '../../hmr/dev-recovery-events.ts';
+import { DEV_BUILD_URL_PARAM, DEV_BUILD_VERSION_URL, DEV_RECOVER_EVENT } from '../../hmr/dev-recovery-events.ts';
 import {
 	DEV_TRANSFORM_URL_PREFIX,
 	GRAPH_VERSION_PARAM,
@@ -18,7 +18,7 @@ import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
 import { appLogger } from '../../global/app-logger.ts';
-import { canonicalPath } from './dev-state.ts';
+import { canonicalPath, canonicalPathOnceDeleted } from './dev-state.ts';
 import {
 	type WorkerUrl,
 	WORKER_CONSTRUCTOR_PATTERN,
@@ -158,6 +158,29 @@ function collectComputedImports(program: unknown): ComputedImport[] {
 	return imports;
 }
 
+const RECOVERING_IMPORT = '__eco_recovering_import';
+
+/**
+ * The function a served module passes the `import()` of a dev module or vendor URL through, appended to the module.
+ *
+ * @remarks
+ * A page that no update has reached names an earlier version, which the server refuses with `409`. A refused module
+ * script fires `error` on its element, but a rejected `import()` tells only its caller and carries no status. The
+ * function therefore asks {@link DEV_BUILD_VERSION_URL} whether the URL is outdated: a `409` asks the page to reload
+ * through the recovery script's budget. The module itself is not requested again, so an import that failed for another
+ * reason is not retried, however often its caller asks for it. The answer's body is read, since a browser keeps a
+ * request whose body nobody reads open, and with it a connection. The failure still reaches the caller.
+ */
+export const RECOVERING_IMPORT_HELPER = `function ${RECOVERING_IMPORT}(url, loading) {
+	return loading.catch((error) => {
+		fetch(${JSON.stringify(`${DEV_BUILD_VERSION_URL}?${DEV_BUILD_URL_PARAM}=`)} + encodeURIComponent(url), { cache: 'no-store' }).then(async (response) => {
+			await response.text();
+			if (response.status === 409) dispatchEvent(new Event(${JSON.stringify(DEV_RECOVER_EVENT)}));
+		}, () => {});
+		throw error;
+	});
+}`;
+
 const VERSIONED_IMPORT = '__eco_versioned_import';
 
 /**
@@ -170,12 +193,12 @@ const VERSIONED_IMPORT = '__eco_versioned_import';
  * graph of the document that loaded the importer. Any other URL, such as a bare specifier, is loaded as written. A
  * module version (`v`) is not added: the module behind a computed URL is not known before it is imported.
  *
- * A stamped import that fails is asked for again, as `recoverRefusedImport()` does for an import of the HMR client:
- * a `409` means the server holds another graph, so the page is asked to reload through the recovery script's budget.
- * The failure still reaches the caller. The loader `load` is a function the importing module passes, so the
+ * A stamped import that is refused reloads the page; see {@link RECOVERING_IMPORT_HELPER}, which comes with it. The
+ * loader `load` is a function the importing module passes, so the
  * `import()` stays in that module and keeps its options.
  */
-export const VERSIONED_IMPORT_HELPER = `function ${VERSIONED_IMPORT}(base, url, load) {
+export const VERSIONED_IMPORT_HELPER = `${RECOVERING_IMPORT_HELPER}
+function ${VERSIONED_IMPORT}(base, url, load) {
 	const text = String(url);
 	const target = /^[./]/.test(text) || URL.canParse(text) ? URL.parse(text, base) : null;
 	const graph = new URL(base).searchParams.get(${JSON.stringify(GRAPH_VERSION_PARAM)});
@@ -183,12 +206,7 @@ export const VERSIONED_IMPORT_HELPER = `function ${VERSIONED_IMPORT}(base, url, 
 	if (target === null || graph === null || target.origin !== new URL(base).origin || !versioned.some((prefix) => target.pathname.startsWith(prefix))) return load(text);
 	target.searchParams.delete(${JSON.stringify(GRAPH_VERSION_PARAM)});
 	target.searchParams.append(${JSON.stringify(GRAPH_VERSION_PARAM)}, graph);
-	return load(target.href).catch((error) => {
-		fetch(target, { cache: 'no-store' }).then((response) => {
-			if (response.status === 409) dispatchEvent(new Event(${JSON.stringify(DEV_RECOVER_EVENT)}));
-		}, () => {});
-		throw error;
-	});
+	return ${RECOVERING_IMPORT}(target.href, load(target.href));
 }`;
 
 /**
@@ -228,6 +246,8 @@ type RewriteModuleImportsOptions = {
 	moduleVersion?: ModuleVersion;
 	/** The vendor graph version every URL of the module is written for; see {@link withGraphVersion}. */
 	graphVersion: string;
+	/** The imports of `code` when they were read before, so the URLs lead where the crawl that read them went. */
+	imports?: BrowserImports;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -254,7 +274,7 @@ function readStringLiteral(node: unknown): StringLiteralNode | undefined {
 export type BrowserImportTarget =
 	{ kind: 'vendor'; specifier: string } | { kind: 'module'; path: string; variant?: string };
 
-/** One import site of a served module and where it leads, or `undefined` when it resolves to nothing. */
+/** One import site of a served module and where it leads, or `undefined` for a URL, which is left as written. */
 export type BrowserImport = { site: ImportSite; target: BrowserImportTarget | undefined };
 
 /** One module Worker URL of a served module and the worker file it names. */
@@ -264,6 +284,8 @@ export type BrowserWorker = { url: WorkerUrl; path: string };
 export type BrowserImports = {
 	imports: readonly BrowserImport[];
 	workers: readonly BrowserWorker[];
+	/** Why the module cannot be served: a project import or Worker URL of it that resolves to no file. */
+	unresolved?: string;
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
 	/**
@@ -274,6 +296,8 @@ export type BrowserImports = {
 	 * it reaches the importer through the barrel's own version.
 	 */
 	resolutionInputs: readonly string[];
+	/** The symlinks that led to a file, as {@link canonicalPathOnceDeleted} names them: deleting one leaves the file in place. */
+	links: readonly string[];
 	/** The edits that load each `import()` whose URL the module computes through {@link VERSIONED_IMPORT_HELPER}. */
 	computedImports: readonly ImportEdit[];
 };
@@ -285,8 +309,9 @@ export type BrowserImports = {
  * This is the one reading of a module's imports: the rewriter turns its result into URLs, and the browser graph
  * crawl follows it, so the two agree on every module by construction. It covers static imports and re-exports,
  * literal dynamic `import()` calls, and relative module Worker URLs (`new Worker(new URL('./w.ts', import.meta.url))`).
- * A type-only site carries no runtime import and is left out. A Node builtin, a classic worker, a Worker URL with a
- * query and a Worker URL that resolves to no file throw, as serving the module would.
+ * A type-only site carries no runtime import and is left out. A Node builtin, a classic worker and a Worker URL with a
+ * query throw, as serving the module would. A relative, alias or `#` import or a Worker URL that resolves to no file is
+ * `unresolved`, as it fails a build, and is returned with the files whose creation resolves it.
  */
 export function readBrowserImports(code: string, sourcePath: string, projectRoot: string): BrowserImports {
 	const normalizedSource = path.resolve(sourcePath);
@@ -294,50 +319,78 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 		sourceType: 'module',
 		lang: path.extname(normalizedSource).endsWith('x') ? 'tsx' : 'ts',
 	});
-	const workers: BrowserWorker[] = [];
-	const unbundledWorkers: WorkerUrl[] = [];
-	const resolutionInputs: string[] = [];
-	if (WORKER_CONSTRUCTOR_PATTERN.test(code)) {
-		for (const url of findWorkerUrls(parseResult.program, code)) {
-			if (url.kind === 'classic') throw new Error(formatClassicWorkerError(url, normalizedSource));
-			if (url.kind === 'query') throw new Error(formatWorkerUrlQueryError(url, normalizedSource));
-			if (isUnbundledWorkerUrl(url)) {
-				unbundledWorkers.push(url);
-				continue;
-			}
-			const resolution = resolveProjectModule(projectRoot, normalizedSource, url.specifier, {
-				followBarrel: false,
-			});
-			const workerPath = resolution.path;
-			resolutionInputs.push(
-				...resolutionInputsOf(projectRoot, normalizedSource, url.specifier, workerPath, resolution.read),
-			);
-			if (!workerPath) {
-				throw new Error(
-					`[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${normalizedSource}.`,
-				);
-			}
-			workers.push({ url, path: workerPath });
-		}
-	}
+	const { workers, unbundledWorkers, resolutionInputs, links, ...workerErrors } = readWorkers(
+		parseResult.program,
+		code,
+		normalizedSource,
+		projectRoot,
+	);
+	let { unresolved } = workerErrors;
 	const imports: BrowserImport[] = [];
 	const computedImports = versionComputedImports(code, parseResult.program);
 	for (const site of collectImportSites(parseResult.program)) {
 		if (site.isTypeOnly) continue;
 		const { target, read } = resolveImportTarget(site.specifier, normalizedSource, projectRoot);
 		imports.push({ site, target });
+		if (!target && !isUrlSpecifier(site.specifier)) {
+			unresolved ??= `[dev-transform] Could not resolve ${JSON.stringify(site.specifier)} imported in ${normalizedSource}.`;
+		}
 		if (target?.kind !== 'vendor') {
-			resolutionInputs.push(
-				...resolutionInputsOf(projectRoot, normalizedSource, site.specifier, target?.path, read),
-			);
+			const found = resolutionInputsOf(projectRoot, normalizedSource, site.specifier, target?.path, read);
+			resolutionInputs.push(...found.inputs);
+			links.push(...found.links);
 		}
 	}
-	return { imports, workers, unbundledWorkers, resolutionInputs, computedImports };
+	return { imports, workers, unresolved, unbundledWorkers, resolutionInputs, links, computedImports };
+}
+
+/** The module Worker URLs of a compiled module; see {@link readBrowserImports}. */
+function readWorkers(
+	program: unknown,
+	code: string,
+	normalizedSource: string,
+	projectRoot: string,
+): Pick<BrowserImports, 'workers' | 'unbundledWorkers' | 'unresolved'> & {
+	resolutionInputs: string[];
+	links: string[];
+} {
+	const workers: BrowserWorker[] = [];
+	const unbundledWorkers: WorkerUrl[] = [];
+	const resolutionInputs: string[] = [];
+	const links: string[] = [];
+	let unresolved: string | undefined;
+	if (!WORKER_CONSTRUCTOR_PATTERN.test(code)) return { workers, unbundledWorkers, resolutionInputs, links };
+	for (const url of findWorkerUrls(program, code)) {
+		if (url.kind === 'classic') throw new Error(formatClassicWorkerError(url, normalizedSource));
+		if (url.kind === 'query') throw new Error(formatWorkerUrlQueryError(url, normalizedSource));
+		if (isUnbundledWorkerUrl(url)) {
+			unbundledWorkers.push(url);
+			continue;
+		}
+		const resolution = resolveProjectModule(projectRoot, normalizedSource, url.specifier, {
+			followBarrel: false,
+		});
+		const workerPath = resolution.path;
+		const found = resolutionInputsOf(projectRoot, normalizedSource, url.specifier, workerPath, resolution.read);
+		resolutionInputs.push(...found.inputs);
+		links.push(...found.links);
+		if (!workerPath) {
+			unresolved ??= `[dev-transform] Could not resolve the ${url.constructorName} URL ${JSON.stringify(url.specifier)} in ${normalizedSource}.`;
+			continue;
+		}
+		workers.push({ url, path: workerPath });
+	}
+	return { workers, unbundledWorkers, resolutionInputs, links, unresolved };
+}
+
+/** Whether `specifier` is a URL a browser loads as written: an absolute path, or one with a scheme. */
+function isUrlSpecifier(specifier: string): boolean {
+	return path.isAbsolute(specifier) || specifier.startsWith('/') || /^[a-z][\w+.-]*:/iu.test(specifier);
 }
 
 /**
  * What `specifier` resolving to `resolvedPath` depends on besides that file: the files the resolver `read`, and the
- * candidates that do not exist ahead of it, or all of them when it resolves to no file.
+ * candidates that do not exist ahead of it, or all of them when it resolves to no file. `links` holds the symlink it came through.
  *
  * @remarks
  * The resolver reports what it read, such as a barrel it collapsed to its target, and the candidates are the ones it
@@ -350,7 +403,7 @@ function resolutionInputsOf(
 	specifier: string,
 	resolvedPath: string | undefined,
 	read: readonly string[],
-): string[] {
+): { inputs: string[]; links: string[] } {
 	const candidates = projectModuleCandidates(projectRoot, sourcePath, specifier);
 	let index = candidates.length;
 	if (resolvedPath !== undefined) {
@@ -362,7 +415,12 @@ function resolutionInputsOf(
 		}
 		if (index === -1) index = candidates.length;
 	}
-	return [...read, ...candidates.slice(0, index).filter((candidate) => !fileSystem.exists(candidate))];
+	const absent = candidates.slice(0, index).filter((candidate) => !fileSystem.exists(candidate));
+	const winner = candidates[index];
+	const inputs = [...read, ...absent];
+	if (winner === undefined) return { inputs, links: [] };
+	const link = canonicalPathOnceDeleted(winner);
+	return { inputs, links: link === canonicalPath(winner) ? [] : [link] };
 }
 
 /**
@@ -418,11 +476,9 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 }> {
 	const normalizedSource = path.resolve(options.sourcePath);
 	const dependencies = new Set<string>();
-	const { imports, workers, unbundledWorkers, computedImports } = readBrowserImports(
-		options.code,
-		normalizedSource,
-		options.projectRoot,
-	);
+	const { imports, workers, unresolved, unbundledWorkers, computedImports } =
+		options.imports ?? readBrowserImports(options.code, normalizedSource, options.projectRoot);
+	if (unresolved !== undefined) throw new Error(unresolved);
 	for (const url of unbundledWorkers) appLogger.warn(formatUnbundledWorkerWarning(url, normalizedSource));
 
 	const { access } = options;
@@ -450,26 +506,12 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 			return { specifier: moduleUrl(target.path, target.variant), commonJs: target.path.endsWith('.cjs') };
 		}),
 	);
-	for (const [index, { site }] of imports.entries()) {
+	const sites = imports.flatMap(({ site }, index) => {
 		const resolved = resolvedSpecifiers[index];
-		if (!resolved) {
-			continue;
-		}
-
-		const quote = options.code[site.literal.start] === "'" ? "'" : '"';
-		const quotedSpecifier = `${quote}${resolved.specifier}${quote}`;
-		const interop = resolved.commonJs
-			? rewriteCommonJsSite(site, quotedSpecifier, index, normalizedSource)
-			: undefined;
-		if (interop) {
-			edits.push(interop);
-			continue;
-		}
-		if (resolved.specifier === site.specifier) {
-			continue;
-		}
-
-		edits.push({ start: site.literal.start, end: site.literal.end, replacement: quotedSpecifier });
+		return resolved ? [{ site, resolved, index }] : [];
+	});
+	for (const { site, resolved, index } of sites) {
+		edits.push(...rewriteSite(options.code, site, resolved, index, normalizedSource));
 	}
 	edits.push(...computedImports);
 
@@ -479,11 +521,46 @@ export async function rewriteModuleImports(options: RewriteModuleImportsOptions)
 		code = `${code.slice(0, edit.start)}${edit.replacement}${code.slice(edit.end)}`;
 	}
 
+	const helper = findImportHelper(
+		computedImports.length > 0,
+		sites.some(({ site }) => site.expression !== undefined),
+	);
 	return {
-		code: computedImports.length === 0 ? code : `${code}\n${VERSIONED_IMPORT_HELPER}\n`,
+		code: helper === undefined ? code : `${code}\n${helper}\n`,
 		dependencies: [...dependencies],
 		moduleVersions,
 	};
+}
+
+/** The function a served module needs for its `import()` calls; the one for computed URLs brings the other with it. */
+function findImportHelper(computesUrls: boolean, importsLiterals: boolean): string | undefined {
+	if (computesUrls) return VERSIONED_IMPORT_HELPER;
+	return importsLiterals ? RECOVERING_IMPORT_HELPER : undefined;
+}
+
+/** The edits that point one import site of `code` at the URL it resolved to. */
+function rewriteSite(
+	code: string,
+	site: ImportSite,
+	resolved: ResolvedSpecifier,
+	index: number,
+	sourcePath: string,
+): ImportEdit[] {
+	const quote = code[site.literal.start] === "'" ? "'" : '"';
+	const quotedSpecifier = `${quote}${resolved.specifier}${quote}`;
+	const interop = resolved.commonJs ? rewriteCommonJsSite(site, quotedSpecifier, index, sourcePath) : undefined;
+	if (interop) return [interop];
+	if (!site.expression) return [{ ...site.literal, replacement: quotedSpecifier }];
+	const { start, end } = site.expression;
+	const call = code.slice(start, site.literal.start);
+	return [
+		{
+			start,
+			end: site.literal.end,
+			replacement: `${RECOVERING_IMPORT}(${quotedSpecifier}, ${call}${quotedSpecifier}`,
+		},
+		{ start: end - 1, end, replacement: '))' },
+	];
 }
 
 /**
@@ -534,7 +611,7 @@ function rewriteCommonJsSite(
 		return {
 			start: site.expression.start,
 			end: site.expression.end,
-			replacement: `import(${quotedSpecifier}).then(${namespace})`,
+			replacement: `${RECOVERING_IMPORT}(${quotedSpecifier}, import(${quotedSpecifier})).then(${namespace})`,
 		};
 	}
 	const declaration = site.declaration;

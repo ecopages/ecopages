@@ -6,6 +6,18 @@ import type { ClientBridgeEvent, IClientBridge } from '../../../types/contracts.
 import { nextHmrBatch } from './hmr-batch.ts';
 
 /**
+ * The `css-update` of `sourceFile`, or `undefined` for a stylesheet no page links at an href of its own.
+ *
+ * @remarks
+ * It names the exact href `sourceFile` was delivered at ({@link sourceRelativeStylesheetHref}), so the browser refreshes
+ * that one link. A stylesheet outside `srcDir`, written under a content hash, has no such href.
+ */
+export function cssUpdateEvent(dirs: SourceRelativeStylesheetDirs, sourceFile: string): ClientBridgeEvent | undefined {
+	const href = sourceRelativeStylesheetHref(dirs, sourceFile);
+	return href ? { type: 'css-update', path: href, timestamp: Date.now() } : undefined;
+}
+
+/**
  * The events every client bridge sends, over the transport a subclass provides.
  *
  * @remarks
@@ -27,16 +39,10 @@ export abstract class ClientBridge implements IClientBridge {
 		this.broadcast({ type: 'reload' });
 	}
 
-	/**
-	 * @remarks
-	 * Sends the exact href `sourceFile` was delivered at ({@link sourceRelativeStylesheetHref}), so the browser refreshes
-	 * that one link. A stylesheet with no such href, such as one outside `srcDir` written under a content hash, sends
-	 * nothing.
-	 */
+	/** Sends {@link cssUpdateEvent}, or nothing for a stylesheet that has none. */
 	cssUpdate(sourceFile: string): void {
-		const href = sourceRelativeStylesheetHref(this.stylesheetDirs, sourceFile);
-		if (!href) return;
-		this.broadcast({ type: 'css-update', path: href, timestamp: Date.now() });
+		const event = cssUpdateEvent(this.stylesheetDirs, sourceFile);
+		if (event) this.broadcast(event);
 	}
 
 	/**

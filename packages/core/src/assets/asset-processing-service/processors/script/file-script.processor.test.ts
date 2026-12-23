@@ -142,6 +142,30 @@ describe('FileScriptProcessor', () => {
 			});
 		});
 
+		test('registers a file that declares the page role as a page alone, so it never becomes a Browser Script', async () => {
+			const processor = createProcessor();
+			const registerEntrypoint = vi.fn(async () => '/assets/__eco_dev__/components/island.tsx');
+			const registerScriptEntrypoint = vi.fn();
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerEntrypoint,
+				registerScriptEntrypoint,
+			} as unknown as IHmrManager;
+			const filepath = '/test/project/src/components/island.tsx';
+
+			const result = await processor.process({
+				kind: 'script',
+				source: 'file',
+				filepath,
+				sourceKey: keyOf(filepath),
+				hmrRole: 'page',
+			});
+
+			expect(registerEntrypoint).toHaveBeenCalledWith(filepath);
+			expect(registerScriptEntrypoint).not.toHaveBeenCalled();
+			expect(result).toMatchObject({ srcUrl: '/assets/__eco_dev__/components/island.tsx', filepath });
+		});
+
 		test('serves a Page module at the URL the modules that import it use, so one file is one module instance', async () => {
 			const processor = createProcessor();
 			const resolveModuleUrl = vi.fn(async () => '/assets/__eco_dev__/pages/index.js?v=abc');

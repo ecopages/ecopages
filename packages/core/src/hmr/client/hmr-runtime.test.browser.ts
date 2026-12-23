@@ -7,6 +7,7 @@ import { getHmrUpdateBatch } from './hmr-update-batch.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 import { recoverRefusedImport } from './refused-import.ts';
 import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT, DEV_RELOAD_EVENT } from '../dev-recovery-script.ts';
+import { DEV_BUILD_URL_PARAM, DEV_BUILD_VERSION_URL } from '../dev-recovery-events.ts';
 
 class FakeSocket {
 	static readonly instances: FakeSocket[] = [];
@@ -227,6 +228,58 @@ it('keeps an HMR error visible when it follows an update in the same batch', asy
 	unregister();
 });
 
+it('keeps every error until an event of another kind, and errors-changed only clears them', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const shown = () => document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent ?? '';
+
+	socket.receive({ type: 'error', message: 'first error in a.ts', batch: 11 });
+	socket.receive({ type: 'error', message: 'error in b.ts', batch: 11 });
+	await vi.waitFor(() => expect(shown()).toContain('error in b.ts'));
+
+	socket.receive({ type: 'error', message: 'error in c.ts', batch: 12 });
+	await vi.waitFor(() => expect(shown()).toContain('error in c.ts'));
+	expect(shown()).toContain('first error in a.ts');
+
+	socket.receive({ type: 'errors-changed', batch: 12 });
+	socket.receive({ type: 'error', message: 'second error in a.ts', batch: 12 });
+	await vi.waitFor(() => expect(shown()).toContain('second error in a.ts'));
+	expect(shown()).not.toContain('first error in a.ts');
+	expect(shown()).not.toContain('error in b.ts');
+
+	socket.receive({ type: 'errors-changed' });
+	await vi.waitFor(() => expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)).toBeNull());
+});
+
+it('forgets the errors it shows when it reconnects, since the server sends those that still stand', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const shown = () => document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent ?? '';
+	vi.useFakeTimers();
+	try {
+		socket.emit('open');
+		socket.receive({ type: 'error', message: 'fixed while away' });
+		socket.receive({ type: 'error', message: 'still broken' });
+		expect(shown()).toContain('fixed while away');
+
+		socket.emit('close');
+		socket.emit('open');
+		socket.receive({ type: 'error', message: 'still broken' });
+
+		expect(shown()).toContain('still broken');
+		expect(shown()).not.toContain('fixed while away');
+		socket.receive({ type: 'errors-changed' });
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it('applies the fallback events of an update the module declines', async () => {
 	vi.spyOn(console, 'log').mockImplementation(() => undefined);
 	vi.stubGlobal('WebSocket', FakeSocket);
@@ -248,6 +301,40 @@ it('applies the fallback events of an update the module declines', async () => {
 	} finally {
 		unregisterComponent();
 		unregisterPage();
+	}
+});
+
+it('keeps an error sent while an update waits for its handler when the fallback of that update runs', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const shown = () => document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent ?? '';
+	const declining = Promise.withResolvers<boolean>();
+	const pageHandler = vi.fn(async () => undefined);
+	const unregisterComponent = registerHmrHandler('/@eco/dev/slow.js', () => declining.promise);
+	const unregisterPage = registerHmrHandler('/assets/__eco_dev__/page.js', pageHandler);
+	const batch = getHmrUpdateBatch() + 1;
+
+	try {
+		socket.receive({
+			type: 'update',
+			path: '/@eco/dev/slow.js',
+			timestamp: 2,
+			batch,
+			fallback: [{ type: 'update', path: '/assets/__eco_dev__/page.js', timestamp: 2 }],
+		});
+		socket.receive({ type: 'error', message: 'error in broken.ts', batch });
+		await vi.waitFor(() => expect(shown()).toContain('error in broken.ts'));
+		declining.resolve(false);
+
+		await vi.waitFor(() => expect(pageHandler).toHaveBeenCalled());
+		expect(shown()).toContain('error in broken.ts');
+	} finally {
+		unregisterComponent();
+		unregisterPage();
+		socket.receive({ type: 'css-update', path: '/assets/missing.css' });
 	}
 });
 
@@ -317,7 +404,7 @@ it('records the batch of an update before it runs the update', async () => {
 	}
 });
 
-it('asks the page to reload through the recovery script when the server refuses a versioned import it asked for again', async () => {
+it('asks the page to reload through the recovery script when the server says a versioned import that failed is outdated', async () => {
 	const recover = vi.fn();
 	window.addEventListener(DEV_RECOVER_EVENT, recover);
 	vi.stubGlobal(
@@ -331,16 +418,21 @@ it('asks the page to reload through the recovery script when the server refuses 
 	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 
-it('leaves a failed import alone when the server serves the module the second time, or the URL names no graph version', async () => {
+it('leaves a failed import alone when its URL is current or names no graph version, and never requests the module again', async () => {
 	const recover = vi.fn();
 	window.addEventListener(DEV_RECOVER_EVENT, recover);
-	const fetchModule = vi.fn(async () => new Response('export {}', { status: 200 }));
-	vi.stubGlobal('fetch', fetchModule);
+	const fetchAnswer = vi.fn(async (_url: string) => new Response('a1b2.3', { status: 200 }));
+	vi.stubGlobal('fetch', fetchAnswer);
 
 	expect(await recoverRefusedImport('/assets/__eco_dev__/page.js?v=3&g=a1b2.3')).toBe(false);
 	expect(await recoverRefusedImport('/assets/page.js')).toBe(false);
 
-	expect(fetchModule).toHaveBeenCalledTimes(1);
+	expect(fetchAnswer).toHaveBeenCalledTimes(1);
+	const asked = new URL(fetchAnswer.mock.calls[0]![0], location.href);
+	expect(asked.pathname).toBe(DEV_BUILD_VERSION_URL);
+	expect(asked.searchParams.get(DEV_BUILD_URL_PARAM)).toBe(
+		new URL('/assets/__eco_dev__/page.js?v=3&g=a1b2.3', location.href).href,
+	);
 	expect(recover).not.toHaveBeenCalled();
 	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });

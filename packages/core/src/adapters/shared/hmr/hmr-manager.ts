@@ -14,6 +14,7 @@ import type {
 	IClientBridge,
 } from '../../../config/internal-types.ts';
 import { nextHmrBatch } from './hmr-batch.ts';
+import { cssUpdateEvent } from './client-bridge.ts';
 import { getDevelopmentStylesheetService } from '../../../dev/stylesheets/development-stylesheet.service.ts';
 import { clearFailedCustomElementScriptPreloads } from '../../../route-renderer/orchestration/custom-element-scripts/custom-element-script-preload-invalidation.ts';
 import { fileSystem } from '@ecopages/file-system';
@@ -60,7 +61,8 @@ export class HmrManager implements IHmrManager {
 	protected readonly bridge: IClientBridge;
 	/**
 	 * The bridge Processors and the watcher send through, which relays every event through {@link broadcast} so an
-	 * `update` of a dev-transform module leaves with the URL its importers import it at, whoever sends it.
+	 * `update` of a dev-transform module leaves with the URL its importers import it at, whoever sends it, and sends
+	 * the unresolved build errors after it, since the client clears the ones it shows on every event but an `error`.
 	 */
 	readonly clientBridge: IClientBridge;
 	protected enabled = false;
@@ -83,6 +85,10 @@ export class HmrManager implements IHmrManager {
 	private readonly fileChangeErrors = new Map<string, string>();
 	/** Build errors found while answering a request, by the file that failed, until the next file change. */
 	private readonly requestBuildErrors = new Map<string, string>();
+	/** Errors sent through {@link broadcast}, which no file of the graph owns, until the next file change. */
+	private readonly reportedErrors = new Set<string>();
+	/** The errors sent since the last event that clears the ones a page shows; see {@link send}. */
+	private readonly shownErrors = new Set<string>();
 	protected readonly entrypointRegistry: DevTransformEntrypointRegistry;
 	protected readonly invalidationService: DevelopmentInvalidationService;
 	private readonly buildInputIndex: BuildInputDependencyIndex;
@@ -113,12 +119,27 @@ export class HmrManager implements IHmrManager {
 		this.appConfig = appConfig;
 		this.bridge = bridge;
 		this.clientBridge = {
-			broadcast: (event) => this.broadcast(event),
-			reload: () => this.deliver(() => bridge.reload(), false),
-			cssUpdate: (sourceFile) => this.deliver(() => bridge.cssUpdate(sourceFile), false),
-			update: (modulePath) =>
-				this.broadcast({ type: 'update', path: modulePath, timestamp: Date.now(), batch: nextHmrBatch() }),
-			error: (message) => this.deliver(() => bridge.error(message), false),
+			broadcast: (event) => {
+				this.broadcast(event);
+				if (event.type !== 'error') this.sendUnresolvedErrors(event.batch);
+			},
+			reload: () => {
+				this.broadcast({ type: 'reload' });
+				this.sendUnresolvedErrors();
+			},
+			cssUpdate: (sourceFile) => {
+				const { srcDir, distDir } = appConfig.absolutePaths;
+				const event = cssUpdateEvent({ srcDir, distDir, basePath: appConfig.basePath }, sourceFile);
+				if (event === undefined) return;
+				this.broadcast(event);
+				this.sendUnresolvedErrors();
+			},
+			update: (modulePath) => {
+				const batch = nextHmrBatch();
+				this.broadcast({ type: 'update', path: modulePath, timestamp: Date.now(), batch });
+				this.sendUnresolvedErrors(batch);
+			},
+			error: (message) => this.broadcast({ type: 'error', message }),
 			get subscriberCount() {
 				return bridge.subscriberCount;
 			},
@@ -137,7 +158,10 @@ export class HmrManager implements IHmrManager {
 					...dependencies,
 				]);
 			},
-			onTransformError: (message) => this.broadcast({ type: 'error', message }),
+			onInlinedInputs: (files) => {
+				for (const file of files) this.buildInputIndex.recordWatchPath(file);
+			},
+			onTransformError: (message) => this.sendError(message),
 			onVendorGraphChange: () => this.handleVendorGraphChange(),
 			now,
 		});
@@ -257,7 +281,7 @@ export class HmrManager implements IHmrManager {
 			);
 			if (this.hmrClientFailure !== undefined) {
 				this.hmrClientFailure = undefined;
-				this.bridge.reload();
+				this.broadcast({ type: 'reload' });
 			}
 			return true;
 		} catch (error) {
@@ -267,7 +291,7 @@ export class HmrManager implements IHmrManager {
 			if (this.hmrClientFailure !== message) {
 				this.hmrClientFailure = message;
 				appLogger.error(`[HMR] ${message}`);
-				this.broadcast({ type: 'error', message });
+				this.sendError(message);
 			}
 			throw new Error(message, { cause: error });
 		}
@@ -401,23 +425,46 @@ export class HmrManager implements IHmrManager {
 	 * event of the client bridge, a `reload` and an `error` as well, leaves through the same queue, so an event that
 	 * waits for the crawl keeps its place: later events leave after it, in the order they were sent, and an event
 	 * with nothing to wait for leaves at once while nothing waits.
+	 *
+	 * An `update` that gives a page nothing, because the change broke a module that keeps its last good code, or that
+	 * could not load, because a module of it never compiled, is not sent; see {@link DevTransformServer.resolveUpdate}.
+	 *
+	 * An `error` sent here belongs to no file the server can check, such as a Processor that failed on a batch, so it
+	 * stands until the next change of a file.
 	 */
 	public broadcast(event: ClientBridgeEvent) {
 		appLogger.debug(
 			`[HMR] Broadcasting ${event.type} event, path=${event.path || 'all'}, subscribers=${this.bridge.subscriberCount}`,
 		);
 		if (!namesModule(event)) {
-			this.deliver(() => this.bridge.broadcast(event), false);
+			this.deliver(() => {
+				if (event.type === 'error' && event.message !== undefined) this.reportedErrors.add(event.message);
+				this.send(event);
+			}, false);
 			return;
 		}
+		const since = this.devTransformServer.announcedGeneration;
 		this.deliver(async () => {
 			try {
-				this.bridge.broadcast(await this.withModuleUrls(event));
+				const resolved = await this.resolveModuleEvent(event, since);
+				if (resolved !== undefined) this.send(resolved);
 			} catch (error) {
 				appLogger.error(error instanceof Error ? error : new Error(String(error)));
-				this.bridge.broadcast(event);
+				this.send(event);
 			}
 		}, true);
+	}
+
+	/** Sends an error the manager or the dev server owns, whose end {@link unresolvedErrors} tells. */
+	private sendError(message: string): void {
+		this.deliver(() => this.send({ type: 'error', message }), false);
+	}
+
+	/** Hands `event` to the pages, and keeps {@link shownErrors} as the client does: any event but an `error` clears it. */
+	private send(event: ClientBridgeEvent): void {
+		if (event.type !== 'error') this.shownErrors.clear();
+		else if (event.message !== undefined) this.shownErrors.add(event.message);
+		this.bridge.broadcast(event);
 	}
 
 	/**
@@ -447,23 +494,89 @@ export class HmrManager implements IHmrManager {
 		await this.broadcastTail;
 	}
 
-	private async withModuleUrls(event: ClientBridgeEvent): Promise<ClientBridgeEvent> {
-		const moduleUrl =
+	/** `event` with the URL of each module it names, or `undefined` when its own update is not worth sending. */
+	private async resolveModuleEvent(event: ClientBridgeEvent, since: number): Promise<ClientBridgeEvent | undefined> {
+		const update =
 			event.type === 'update' && event.path
-				? await this.devTransformServer.getCurrentModuleUrl(event.path)
+				? await this.devTransformServer.resolveUpdate(event.path, since)
 				: undefined;
+		if (update?.carriesUpdate === false) return undefined;
+		const fallback =
+			event.fallback &&
+			(await Promise.all(event.fallback.map((each) => this.resolveModuleEvent(each, since)))).filter(
+				(each) => each !== undefined,
+			);
 		return {
 			...event,
-			...(moduleUrl === undefined ? {} : { moduleUrl }),
-			...(event.fallback === undefined
-				? {}
-				: { fallback: await Promise.all(event.fallback.map((fallback) => this.withModuleUrls(fallback))) }),
+			...(update?.moduleUrl === undefined ? {} : { moduleUrl: update.moduleUrl }),
+			...(fallback === undefined ? {} : { fallback }),
 		};
+	}
+
+	/**
+	 * Sends every build error that still stands, after the events already sent.
+	 *
+	 * @remarks
+	 * The server owns which errors stand, and the client forgets the ones it shows on every event but an `error`, so
+	 * each of those is followed by all of them. When an error a page shows has ended and no such event cleared it, an
+	 * `errors-changed` goes first. A module whose error was found before its source changed is read again to tell.
+	 */
+	private sendUnresolvedErrors(batch?: number): void {
+		this.deliverErrors(batch, false);
+	}
+
+	public async settleBuildErrors(): Promise<void> {
+		if (this.shownErrors.size > 0 || this.pendingBroadcasts > 0) this.deliverErrors(undefined, true);
+		await this.flushBroadcasts();
+	}
+
+	/**
+	 * @param onlyWhenEnded - Whether to send nothing while every error the pages show still stands, or while a broken
+	 * module changed and was not read since, which the batch that reports the change settles.
+	 */
+	private deliverErrors(batch: number | undefined, onlyWhenEnded: boolean): void {
+		const batchField = batch === undefined ? {} : { batch };
+		const sendStanding = () => {
+			const standing = this.unresolvedErrors();
+			for (const message of this.reportedErrors) standing.add(message);
+			const ended = [...this.shownErrors].some((message) => !standing.has(message));
+			if (onlyWhenEnded && this.devTransformServer.hasUnreadErrors(this.entrypointPaths())) return;
+			if (ended) this.send({ type: 'errors-changed', ...batchField });
+			else if (onlyWhenEnded) return;
+			for (const message of standing) this.send({ type: 'error', message, ...batchField });
+		};
+		if (this.shownErrors.size === 0 && this.pendingBroadcasts === 0) {
+			sendStanding();
+			return;
+		}
+		this.deliver(async () => {
+			if (this.shownErrors.size > 0) await this.devTransformServer.refreshErrors(this.entrypointPaths());
+			sendStanding();
+		}, true);
+	}
+
+	private entrypointPaths(): Iterable<string> {
+		return this.entrypointRegistry.getRegisteredEntrypoints().keys();
+	}
+
+	/**
+	 * The build errors that stand now: of the modules the registered entrypoints load, whether a browser requested them
+	 * or not, of the requests since the last change, of changed files whose processing failed, of assets a request
+	 * failed to build, of the HMR client and of stylesheets.
+	 */
+	private unresolvedErrors(): Set<string> {
+		return new Set([
+			...this.devTransformServer.getFailureMessages(this.entrypointPaths()),
+			...this.fileChangeErrors.values(),
+			...this.requestBuildErrors.values(),
+			...(this.hmrClientFailure === undefined ? [] : [this.hmrClientFailure]),
+			...getDevelopmentStylesheetService(this.appConfig).failureMessages(),
+		]);
 	}
 
 	public reportBuildError(source: string, message: string): void {
 		this.requestBuildErrors.set(path.resolve(source), message);
-		this.broadcast({ type: 'error', message });
+		this.sendError(message);
 	}
 
 	public async handleFileChanges(filePaths: string[], options: HmrFileChangeOptions = {}): Promise<void> {
@@ -471,8 +584,7 @@ export class HmrManager implements IHmrManager {
 			return;
 		}
 
-		this.devTransformServer.clearFailures();
-		this.requestBuildErrors.clear();
+		this.forgetRequestFailures();
 		clearFailedCustomElementScriptPreloads(requireAppRuntime(this.appConfig).customElementSsrPreloadScopes);
 		const events: ClientBridgeEvent[] = [];
 		const uniqueFilePaths = [...new Set(filePaths.map((candidate) => path.resolve(candidate)))];
@@ -483,23 +595,16 @@ export class HmrManager implements IHmrManager {
 				this.fileChangeErrors.delete(filePath);
 			} catch (error) {
 				appLogger.error(error instanceof Error ? error : new Error(String(error)));
-				const message = error instanceof Error ? error.message : String(error);
-				this.fileChangeErrors.set(filePath, message);
-				events.push({ type: 'error', message });
+				this.fileChangeErrors.set(filePath, error instanceof Error ? error.message : String(error));
 			}
 		}
 
-		for (const message of this.stylesheetFailures()) events.push({ type: 'error', message });
 		if (options.refreshPages) events.push({ type: 'layout-update', timestamp: Date.now() });
 
 		this.broadcastBatchEvents(events, options, uniqueFilePaths);
+		this.devTransformServer.announceChanges();
 		await this.flushBroadcasts();
 		if (this.hmrClientFailure !== undefined) await this.ensureRuntimeReady();
-	}
-
-	/** The errors of the stylesheets that fail to process, which the development stylesheet service keeps. */
-	private stylesheetFailures(): string[] {
-		return getDevelopmentStylesheetService(this.appConfig).failureMessages();
 	}
 
 	private async processFileChange(filePath: string): Promise<ClientBridgeEvent[]> {
@@ -534,7 +639,8 @@ export class HmrManager implements IHmrManager {
 	 * With no browser connected the events are dropped, not queued. A tab opened later loads its page after the
 	 * change, so its HTML and versioned module URLs are already current. A tab that was reconnecting keeps its old
 	 * page until the next change; replaying a `reload` for it would also reload every freshly opened tab, because
-	 * the server cannot tell the two apart. Every event of the batch carries the batch's number.
+	 * the server cannot tell the two apart. Every event of the batch carries the batch's number, and
+	 * the errors that stand after it come last.
 	 */
 	private broadcastBatchEvents(
 		events: ClientBridgeEvent[],
@@ -542,11 +648,10 @@ export class HmrManager implements IHmrManager {
 		filePaths: string[],
 	): void {
 		const batchEvents = coalesceBatchEvents(events);
-		if (options.broadcast === false || batchEvents.length === 0) {
-			return;
-		}
+		if (options.broadcast === false) return;
 
 		if (this.bridge.subscriberCount === 0) {
+			if (batchEvents.length === 0) return;
 			const changeLabel = filePaths.length === 1 ? filePaths[0] : 'this file batch';
 			appLogger.debug(`[${this.constructor.name}] No browser connected; dropping HMR events for ${changeLabel}`);
 			return;
@@ -556,6 +661,7 @@ export class HmrManager implements IHmrManager {
 		for (const event of batchEvents) {
 			this.broadcast({ ...event, batch });
 		}
+		this.sendUnresolvedErrors(batch);
 	}
 
 	private invalidateDevTransformDependents(changedFilePath: string): void {
@@ -644,28 +750,29 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/**
-	 * Sends a browser that just connected the build errors of modules that still fail to transpile, of
-	 * changed files whose last processing failed, and of assets a request failed to build.
+	 * Sends a browser that just connected the build errors that stand; see {@link unresolvedErrors}.
 	 *
 	 * @remarks
 	 * A build error is broadcast while the failing module is served, which can happen before the page's HMR
-	 * socket connects. A change error can share its batch with a `reload`, which drops the error shown before
-	 * it. Without this replay that browser would never show the error.
+	 * socket connects, and a module that serves its last good code gives the page no other sign that it is broken.
+	 * They count as shown from then on, so the page is told when one ends.
 	 */
 	public sendPendingBuildErrors(client: { send(payload: string): void }): void {
-		for (const message of [
-			...this.devTransformServer.getFailureMessages(),
-			...this.fileChangeErrors.values(),
-			...this.requestBuildErrors.values(),
-			...(this.hmrClientFailure === undefined ? [] : [this.hmrClientFailure]),
-			...this.stylesheetFailures(),
-		]) {
+		for (const message of this.unresolvedErrors()) {
+			this.shownErrors.add(message);
 			client.send(JSON.stringify({ type: 'error', message } satisfies ClientBridgeEvent));
 		}
 	}
 
+	/**
+	 * @remarks
+	 * A request can end an error with no change of a file, such as a build that passes on a retry, so the pages are told
+	 * after the answer.
+	 */
 	public async tryHandleDevClientRequest(request: Request): Promise<Response | null> {
-		return this.devTransformServer.tryHandleRequest(request);
+		const response = await this.devTransformServer.tryHandleRequest(request);
+		if (response !== null && this.shownErrors.size > 0) void this.settleBuildErrors();
+		return response;
 	}
 
 	public getDefaultContext(): DefaultHmrContext {
@@ -691,6 +798,8 @@ export class HmrManager implements IHmrManager {
 		this.registeredScriptReloadRequired.clear();
 		this.fileChangeErrors.clear();
 		this.requestBuildErrors.clear();
+		this.reportedErrors.clear();
+		this.shownErrors.clear();
 		this.hmrClientFailure = undefined;
 		this.entrypointRegistry.clearAll();
 		this.devTransformServer.reset();
@@ -732,6 +841,17 @@ export class HmrManager implements IHmrManager {
 
 	public markFilesChanged(filePaths: readonly string[]): void {
 		for (const filePath of filePaths) this.devTransformServer.invalidateSource(filePath);
+		this.forgetRequestFailures();
+		this.reportedErrors.clear();
+	}
+
+	/**
+	 * Forgets the failures of requests, which a change of any file can have fixed; one that has not been is recorded
+	 * again by the next request.
+	 */
+	private forgetRequestFailures(): void {
+		this.devTransformServer.clearFailures();
+		this.requestBuildErrors.clear();
 	}
 
 	public markPluginModulesStale(plugins: readonly string[]): void {
@@ -802,8 +922,8 @@ function buildStrategyEvents(action: HmrAction, fallbackReload: boolean): Client
  * A `reload` makes every other update redundant. Otherwise each distinct update is kept, so edits that touch several
  * islands hot-update each of them, and several layout updates collapse into one soft refresh.
  *
- * Errors are placed after the updates. The client clears a shown build error whenever a non-error message arrives,
- * so an error that precedes an update in the same batch would be wiped out by it.
+ * An error a strategy sends is placed after the updates, since the client clears the errors it shows whenever a
+ * non-error message arrives.
  */
 function coalesceBatchEvents(events: ClientBridgeEvent[]): ClientBridgeEvent[] {
 	const errors = deduplicateEvents(events.filter((event) => event.type === 'error'));

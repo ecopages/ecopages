@@ -339,9 +339,10 @@ export interface DefaultHmrContext {
  */
 export type ClientBridgeEvent = {
 	/**
-	 * Event type: 'reload' triggers full refresh, 'update' for JS modules, 'css-update' for stylesheets, 'layout-update' for layout changes
+	 * Event type: 'reload' triggers full refresh, 'update' for JS modules, 'css-update' for stylesheets, 'layout-update' for layout changes,
+	 * 'errors-changed' when an error the pages show ended and no other event says so; the errors that still stand follow it
 	 */
-	type: 'reload' | 'error' | 'update' | 'css-update' | 'layout-update';
+	type: 'reload' | 'error' | 'errors-changed' | 'update' | 'css-update' | 'layout-update';
 	/**
 	 * Path to the changed file
 	 */
@@ -487,8 +488,19 @@ export interface IHmrManager {
 	 */
 	invalidateCompiledModules(): void;
 
-	/** Records that files changed, so every browser module compile that read one is redone. */
+	/**
+	 * Records that files changed, so every browser module compile that read one is redone, and the failures of requests
+	 * before the change no longer stand.
+	 */
 	markFilesChanged(filePaths: readonly string[]): void;
+
+	/**
+	 * Tells the connected pages when an error they show no longer stands and nothing sent since has told them.
+	 *
+	 * @remarks
+	 * Call it when a batch of changes is done, whatever it changed: a fix can leave the browser with nothing to update.
+	 */
+	settleBuildErrors(): Promise<void>;
 
 	/**
 	 * Records that the data behind the modules `plugins` provide changed, so every browser module compile that

@@ -107,8 +107,9 @@ export type EcoNavigationRuntimeRegistration = {
 	 * This hook intentionally does not run as part of `requestHandoff()`. The
 	 * accepting runtime decides when cleanup is safe so cross-runtime handoffs do
 	 * not blank the current page before the incoming document is ready.
+	 * The document is replaced as soon as it returns.
 	 */
-	cleanupBeforeHandoff?: () => void | Promise<void>;
+	cleanupBeforeHandoff?: () => void;
 	/**
 	 * Starts keeping what the runtime needs to preserve page state on `reloadCurrentPage`.
 	 *
@@ -160,8 +161,13 @@ export interface EcoNavigationRuntime {
 	requestHandoff(request: EcoNavigationHandoffRequest): Promise<boolean>;
 	/** Requests the active runtime to reload the current page. */
 	reloadCurrentPage(request?: EcoReloadRequest): Promise<boolean>;
-	/** Runs a target runtime's cleanup hook before handoff. */
-	cleanupOwner(owner: EcoNavigationOwner): Promise<void>;
+	/**
+	 * Runs a target runtime's cleanup hook before handoff, and ends its ownership.
+	 *
+	 * @remarks
+	 * The ownership ends even when the hook throws, and the error reaches the caller.
+	 */
+	cleanupOwner(owner: EcoNavigationOwner): void;
 	/** Asks every registered runtime, and each one that registers later, to preserve state on reloads. */
 	enableReloadStatePreservation(): void;
 }
@@ -371,19 +377,15 @@ export function createEcoNavigationRuntime(): EcoNavigationRuntime {
 			}
 		},
 
-		async cleanupOwner(targetOwner: EcoNavigationOwner): Promise<void> {
+		cleanupOwner(targetOwner: EcoNavigationOwner): void {
 			if (targetOwner === 'none') {
 				return;
 			}
 
-			const registration = registrations.get(targetOwner);
-			if (!registration?.cleanupBeforeHandoff) {
-				return;
-			}
-
-			await registration.cleanupBeforeHandoff();
-			if (owner === targetOwner) {
-				owner = 'none';
+			try {
+				registrations.get(targetOwner)?.cleanupBeforeHandoff?.();
+			} finally {
+				if (owner === targetOwner) owner = 'none';
 			}
 		},
 	};

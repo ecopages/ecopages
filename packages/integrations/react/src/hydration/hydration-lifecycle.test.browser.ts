@@ -173,7 +173,7 @@ describe('React page lifecycle', () => {
 
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 		await vi.waitFor(() => expect(document.body.hasAttribute('data-eco-hydrated')).toBe(true));
-		await getEcoNavigationRuntime().cleanupOwner('react-router');
+		getEcoNavigationRuntime().cleanupOwner('react-router');
 		expect(document.body.hasAttribute('data-eco-hydrated')).toBe(false);
 		expect(Object.getOwnPropertyNames(window)).not.toContain('__ECO_PAGES__');
 	});
@@ -204,7 +204,7 @@ describe('React page lifecycle', () => {
 		const navigation = getEcoNavigationRuntime();
 		expect(navigation.getOwnerState().owner).toBe('react-router');
 
-		await navigation.cleanupOwner('react-router');
+		navigation.cleanupOwner('react-router');
 
 		expect(testState.unmountCount).toBe(1);
 		expect(navigation.getOwnerState().owner).toBe('none');

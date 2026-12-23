@@ -25,12 +25,6 @@ export const GRAPH_VERSION_PARAM = 'g';
 export const MODULE_VERSION_PARAM = 'v';
 
 /**
- * The request header with which the HMR client asks the dev server what a dev module URL answered when its import
- * failed; see `DevTransformServer`.
- */
-export const BUILD_ERROR_PROBE_HEADER = 'X-Eco-Build-Error-Probe';
-
-/**
  * Names the vendor graph version a dev URL was written for.
  *
  * @remarks

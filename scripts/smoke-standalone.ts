@@ -14,7 +14,8 @@ import path from 'node:path';
  * @remarks
  * Written in Node so the same script runs on Linux, macOS and Windows. Each server gets its own port and the origin it
  * listens on as `ECOPAGES_BASE_URL`, which is replaced in every body before the comparison. `--except <path>` leaves
- * out a Page that reads the source tree when it renders, which a deploy of `dist/` alone does not have.
+ * out a Page that reads the source tree when it renders, which a deploy of `dist/` alone does not have, or one whose
+ * content differs between two renders.
  *
  * `--pure-js-under-mb <n>` also asserts that `dist/` is pure JavaScript and small: `dist/server/node_modules` holds no
  * `.node` file and no package of `packages/core/src/build/build-only-packages.json`, and `dist/` is under `n` MB (of 1024 * 1024

@@ -94,6 +94,11 @@ describe('ApiResponseBuilder', () => {
 			const response = builder.redirect('https://example.com', 301);
 			expect(response.status).toBe(301);
 		});
+
+		it('sends the status set before, 200 included, unless it is given one', () => {
+			expect(builder.status(200).redirect('https://example.com').status).toBe(200);
+			expect(builder.status(200).redirect('https://example.com', 301).status).toBe(301);
+		});
 	});
 
 	describe('error()', () => {
@@ -118,6 +123,11 @@ describe('ApiResponseBuilder', () => {
 		it('should use explicit status for error', () => {
 			const response = builder.error('Not Found', 404);
 			expect(response.status).toBe(404);
+		});
+
+		it('sends the status set before, 200 included, unless it is given one', () => {
+			expect(builder.status(200).error('partial').status).toBe(200);
+			expect(builder.status(200).error('partial', 404).status).toBe(404);
 		});
 	});
 });

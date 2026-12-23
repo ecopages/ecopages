@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { setImmediate as nextTask } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { waitForContent } from './wait-for-content.ts';
@@ -51,14 +52,15 @@ describe('waitForContent', () => {
 
 	it('leaves no listener behind', async () => {
 		const { controller, delivery } = createDelivery();
-		const remove = vi.spyOn(controller.signal, 'removeEventListener');
 		const content = Promise.withResolvers<string>();
 		const waiting = waitForContent(content.promise, delivery);
 		await nextTask();
+		expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
+
 		content.resolve('ready');
 
 		expect(await waiting).toBe('ready');
-		expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+		expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
 	});
 
 	it('waits without a limit for a render that has no delivery', async () => {

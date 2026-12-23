@@ -22,7 +22,7 @@ export function attachPageOptions<T, E>(
 	options: PageOptions<T, E>,
 ): EcoPageComponent<T> {
 	const statics = options.cache === 'dynamic' ? createDynamicStatics(options) : createStaticStatics(options);
-	if (options.stream) statics.stream = options.stream;
+	if (options.stream !== undefined) statics.stream = options.stream;
 	if (options.paths) statics.paths = options.paths;
 	if (options.metadata) statics.metadata = options.metadata;
 	if (options.middleware) statics.middleware = options.middleware;

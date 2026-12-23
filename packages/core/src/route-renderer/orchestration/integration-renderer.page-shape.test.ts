@@ -73,6 +73,22 @@ describe('a route module that is not a Page', () => {
 		);
 	});
 
+	it.each([true, false])(
+		'accepts a module that exports the stream option its Page declares, for %s',
+		async (stream) => {
+			const Page = eco.page({
+				integration: 'test',
+				identity: { id: 'about', file: routeFile, integration: 'test', defaultPage: true },
+				cache: 'dynamic',
+				stream,
+				render: () => '<p>about</p>',
+			});
+			const module = { default: Page, stream } as unknown as EcoPageFile;
+
+			await expect(new ShapeRenderer(module).loadPageModule(routeFile)).resolves.toBe(module);
+		},
+	);
+
 	it('accepts a Page module that uses the name stream for something else', async () => {
 		const module = { default: declaredPage(), stream: () => new ReadableStream() } as unknown as EcoPageFile;
 

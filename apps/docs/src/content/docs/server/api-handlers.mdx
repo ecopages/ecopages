@@ -193,7 +193,7 @@ app.post('/api/create', async ({ response }) => {
 - `.json(data: any)`: Sends a JSON response. Sets `Content-Type: application/json`.
 - `.text(data: string)`: Sends a plain text response. Sets `Content-Type: text/plain`.
 - `.html(data: string)`: Sends an HTML response. Sets `Content-Type: text/html`.
-- `.empty(explicitStatus?: number)`: Sends a response without a body. Defaults to status 204 if not set via `.status()` or `explicitStatus`.
+- `.empty(explicitStatus?: number)`: Sends a response without a body. Defaults to status 204 if not set via `.status()` or `explicitStatus`. Use it for 204, 205 and 304, which allow no body, such as `response.status(304).empty()`: `.json()`, `.text()`, `.html()` and `.error()` throw for these statuses.
 - `.redirect(url: string, explicitStatus?: number)`: Sends a redirect response. Sets the `Location` header. Defaults to status 302 if not set via `.status()` or `explicitStatus`.
 - `.error(data: string | object, explicitStatus?: number)`: Sends an error response. Defaults to status 500. If `data` is an object, sends JSON; otherwise, sends text.
 

@@ -1,3 +1,4 @@
+import { setImmediate as nextTask } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eco, type EcoComponent, type EcoPageFile, type HtmlTemplateProps } from '@ecopages/core';
 import { createTestAppConfig } from '@ecopages/testing';
@@ -97,9 +98,21 @@ describe('a Lit render that waits for its content', () => {
 	it('goes on after the client left when its HTML is cached', async () => {
 		const client = new AbortController();
 		const content = Promise.withResolvers<string>();
-		const rendering = execute(() => html`<p>${content.promise}</p>`, { cache: 'static' }, client);
+		const started = Promise.withResolvers<void>();
+		const rendering = execute(
+			() => {
+				started.resolve();
+				return html`<p>${content.promise}</p>`;
+			},
+			{ cache: 'static' },
+			client,
+		);
+		await started.promise;
+		await nextTask();
+		await nextTask();
 
 		client.abort(new ClientDisconnectedError());
+		await nextTask();
 		content.resolve('ready');
 
 		expect(await new Response((await rendering).body as BodyInit).text()).toContain('ready');

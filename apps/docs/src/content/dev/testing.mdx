@@ -16,6 +16,7 @@ sources:
   - e2e/fixtures/
   - e2e/utils/
   - packages/core/src/processor-contract.ts
+  - packages/core/src/adapters/started-server.test-fixtures.ts
   - packages/__internals/testing/src/
   - scripts/smoke-start.ts
   - scripts/smoke-standalone.ts
@@ -127,7 +128,7 @@ Tests of one worker share its server, so an edit must not outlive its test:
 
 `trackRuntimeErrors(page).assertClean()` fails on every uncaught page error, on hydration errors, the minified ones of a production React included, and on every console error the Ecopages client code logs (`[ecopages]` or `[EcoRouter]`), since most of those are caught and reach no `pageerror`.
 
-A test that starts a server process of its own (`ecopages dev`, `preview`, `start`, or `dist/server/app.mjs`) takes its port from `reservePort()` and starts it with `spawnServer()`, both from `e2e/utils/server-process.ts`, and waits with `waitForResponse()`, which requests a URL until a response passes its `ready` check, or `waitUntil()` for another condition. Both fail at once with the server's output when the process exits, and at their deadline (60 seconds by default) otherwise. `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it.
+A test that starts a server process of its own (`ecopages dev`, `preview`, `start`, or `dist/server/app.mjs`) takes its port from `reservePort()` and starts it with `spawnServer()`, both from `e2e/utils/server-process.ts`, and waits with `waitForResponse()`, which requests a URL until a response passes its `ready` check, or `waitUntil()` for another condition. Both fail at once with the server's output when the process exits, and at their deadline (60 seconds by default) otherwise. `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it. A core test that starts a built app (`ecopages start` or `dist/server/app.mjs`) uses `withStartedServer()` from `packages/core/src/adapters/started-server.test-fixtures.ts` instead: the server picks its port as it binds, and the test reads the origin from the ready line, so no other process can answer in its place.
 
 ## Smoke scripts
 

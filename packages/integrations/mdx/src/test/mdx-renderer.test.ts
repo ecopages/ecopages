@@ -99,6 +99,25 @@ describe('MDXRenderer', () => {
 			expect(result).not.toHaveProperty('layout');
 			expect((result.default as typeof Page).config).toBe(config);
 		});
+
+		it.each([
+			['as an export', { middleware: [() => undefined] }],
+			['on its config', { config: { middleware: [() => undefined] } }],
+		])('fails for an MDX Page that declares middleware %s', async (_label, declared) => {
+			const testRenderer = new MDXRenderer({
+				appConfig: Config,
+				assetResolver: createTestAssetProcessingService(Config),
+				resolvedIntegrationDependencies: [],
+			});
+			vi.spyOn(testRenderer['pageModuleLoaderService'], 'importPageFile').mockResolvedValue({
+				default: () => 'secret',
+				...declared,
+			} as unknown as EcoPageFile);
+
+			await expect(testRenderer.loadPageModule('/tmp/page.mdx')).rejects.toThrow(
+				'/tmp/page.mdx declares middleware outside eco.page()',
+			);
+		});
 	});
 
 	describe('layout stack', () => {

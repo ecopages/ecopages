@@ -1,99 +1,137 @@
-import { render, type RenderInfo } from '@lit-labs/ssr';
+import { render } from '@lit-labs/ssr';
 import { LitElementRenderer } from '@lit-labs/ssr/lib/lit-element-renderer.js';
 import { reflectedAttributeName } from '@lit-labs/ssr/lib/reflected-attributes.js';
 import { isRenderLightDirective } from '@lit-labs/ssr-client/directives/render-light.js';
-import { nothing } from 'lit';
+import { noChange, type TemplateResult } from 'lit';
 import { Directive, directive, PartType, type PartInfo } from 'lit/directive.js';
 import { getDirectiveClass, isTemplateResult } from 'lit/directive-helpers.js';
 
-/** Returns what to print for a promise in a place where Lit would write `[object Promise]`. */
-type ReadPromise = (promise: PromiseLike<unknown>) => unknown;
-
-/**
- * The values of one render that must be computed once, however often the render starts again: what a directive
- * returned, whose callbacks can make a new promise per call, and the items of an iterator.
- */
-type ComputedValues = WeakMap<object, unknown>;
-
-/** Ends a render that met a promise which has not settled yet. */
-class UnsettledPromise extends Error {}
+const CHILD_PART: PartInfo = { type: PartType.CHILD };
 
 const ignoreError = () => {};
-
-const CHILD_PART: PartInfo = { type: PartType.CHILD };
 
 function isThenable(value: unknown): value is PromiseLike<unknown> {
 	return typeof value === 'object' && value !== null && 'then' in value && typeof value.then === 'function';
 }
 
-function isIterable(value: unknown): value is Iterable<unknown> {
-	return typeof value === 'object' && value !== null && Symbol.iterator in value;
+/** Hands `value` to Lit as the result of a directive, which Lit takes as it is. */
+const asIs = directive(
+	class extends Directive {
+		override render(value: unknown): unknown {
+			return value;
+		}
+	},
+);
+
+/** Records the part Lit puts each value of a template in. */
+const recordPart = directive(
+	class extends Directive {
+		private readonly part: PartInfo;
+
+		constructor(part: PartInfo) {
+			super(part);
+			this.part = part;
+		}
+
+		override render(index: number, parts: PartInfo[]): unknown {
+			parts[index] = this.part;
+			return noChange;
+		}
+	},
+);
+
+const partsByTemplate = new WeakMap<TemplateStringsArray, PartInfo[]>();
+
+/** The part of each value, which only Lit knows, except of an event listener or an element, which it never writes. */
+function readParts(template: TemplateResult): PartInfo[] {
+	const known = partsByTemplate.get(template.strings);
+	if (known) return known;
+	const parts: PartInfo[] = [];
+	const values = template.values.map((_, index) => recordPart(index, parts));
+	Array.from(render({ ...template, values }, { elementRenderers: [] }));
+	partsByTemplate.set(template.strings, parts);
+	return parts;
 }
 
-/** Whether Lit hands the value of `part` to an element as it is, and writes nothing. */
-function isGivenToElement(part: PartInfo): boolean {
-	return (
-		part.type === PartType.PROPERTY &&
-		part.strings === undefined &&
-		reflectedAttributeName(part.tagName.toLowerCase(), part.name) === undefined
-	);
+/** Whether Lit writes the value of `part`. It hands any other to an element, which can take a promise. */
+function isWritten(part: PartInfo | undefined): part is PartInfo {
+	if (part?.type !== PartType.PROPERTY || part.strings !== undefined) return part !== undefined;
+	return reflectedAttributeName(part.tagName, part.name) !== undefined;
+}
+
+/** Keeps a rejection from ending the process when nothing waits for that promise any more. */
+function handleRejections(values: readonly unknown[]): void {
+	for (const value of values) if (value instanceof Promise) value.catch(ignoreError);
 }
 
 /**
- * Prepares a value of a Lit template for its place, which only Lit knows: it gives a directive the part it is in.
+ * Settles each value and passes them to `build`: at once, or in a promise when one of them has to be awaited.
  *
  * @remarks
- * A value passed to an element's property stays as it is, since an element can take a promise.
+ * Each promise gets a handler first, and every value is visited, also after one that throws. So none can reject
+ * unhandled, whatever ends the render.
  */
-class PrintableDirective extends Directive {
-	private readonly part: PartInfo;
-
-	constructor(part: PartInfo) {
-		super(part);
-		this.part = part;
+function settleAll<T>(
+	values: readonly T[],
+	settle: (value: T, index: number) => unknown,
+	build: (values: unknown[]) => unknown,
+): unknown {
+	handleRejections(values);
+	let failure: { error: unknown } | undefined;
+	const settled = values.map((value, index) => {
+		try {
+			return settle(value, index);
+		} catch (error) {
+			failure ??= { error };
+			return undefined;
+		}
+	});
+	const pending = settled.some(isThenable) ? Promise.all(settled) : undefined;
+	if (failure) {
+		pending?.catch(ignoreError);
+		throw failure.error;
 	}
-
-	override render(value: unknown, read: ReadPromise, computed: ComputedValues): unknown {
-		return isGivenToElement(this.part) ? value : toPrintable(value, this.part, read, computed);
-	}
+	return pending ? pending.then(build) : build(settled);
 }
 
-const printable = directive(PrintableDirective);
-
 /**
- * Replaces each promise in `value` with what `read` returns for it, also inside templates, lists and the result of a
- * directive.
+ * Replaces each promise Lit would write as `[object Promise]` with its content, also inside templates, lists and what
+ * a directive returns.
  *
  * @remarks
- * A nested template is copied and not wrapped in a directive, because Lit decides on its hydration markers before it
- * resolves one. Outside a child position only an array is a list: Lit writes any other iterable, such as
- * `URLSearchParams`, as a string.
+ * A directive runs here, once, so a promise from its callback is found too. What it returned goes to Lit through
+ * {@link asIs}, because Lit chooses hydration markers by whether a value is a directive. Outside a child position only
+ * an array is a list: Lit writes any other iterable, such as `URLSearchParams`, as a string.
+ *
+ * @returns The value for Lit, or a promise of it when it holds a promise.
  */
-function toPrintable(value: unknown, part: PartInfo, read: ReadPromise, computed: ComputedValues): unknown {
-	const prepare = (inner: unknown) => toPrintable(inner, part, read, computed);
-	const once = (key: object, compute: () => unknown) => {
-		if (!computed.has(key)) computed.set(key, compute());
-		return computed.get(key);
-	};
-
-	if (isThenable(value)) return prepare(read(value));
-	if (isTemplateResult(value)) {
-		const values = value.values.map((inner) => {
-			if (isTemplateResult(inner)) return toPrintable(inner, CHILD_PART, read, computed);
-			const isPrepared = typeof inner !== 'object' || inner === null || isRenderLightDirective(inner);
-			return isPrepared ? inner : printable(inner, read, computed);
-		});
-		return { ...value, values };
+function settleValue(value: unknown, part: PartInfo | undefined): unknown {
+	if (typeof value !== 'object' || value === null || isRenderLightDirective(value)) return value;
+	if (!isWritten(part)) return isThenable(value) ? asIs(value) : value;
+	if (isThenable(value)) return Promise.resolve(value).then((content) => settleValue(content, part));
+	if (isTemplateResult(value) && 'strings' in value) {
+		return settleAll(
+			value.values,
+			(inner, index) => (typeof inner === 'object' ? settleValue(inner, readParts(value)[index]) : inner),
+			(values) => ({ ...value, values }),
+		);
 	}
 	const DirectiveClass = getDirectiveClass(value);
 	if (DirectiveClass) {
-		if (isRenderLightDirective(value)) return value;
-		const { values } = value as { values: unknown[] };
-		return prepare(once(value as object, () => new DirectiveClass(part).render(...values)));
+		const { values } = value as unknown as { values: unknown[] };
+		handleRejections(values);
+		return settleAll(
+			[new DirectiveClass(part).render(...values)],
+			(result) => settleValue(result, part),
+			([result]) => asIs(result),
+		);
 	}
-	if (Array.isArray(value)) return value.map(prepare);
-	if (part.type === PartType.CHILD && isIterable(value)) {
-		return (once(value, () => [...value]) as unknown[]).map(prepare);
+	if (Array.isArray(value) || (part.type === PartType.CHILD && Symbol.iterator in value)) {
+		return settleAll(
+			[...(value as Iterable<unknown>)],
+			(item) => settleValue(item, part),
+			(items) => items,
+		);
 	}
 	return value;
 }
@@ -111,68 +149,26 @@ class SynchronousElementRenderer extends LitElementRenderer {
 		const element = this.element as unknown as Record<'render' | 'renderLight', (() => unknown) | undefined>;
 		for (const method of ['render', 'renderLight'] as const) {
 			const renderTemplate = element[method];
-			if (typeof renderTemplate !== 'function') continue;
-			element[method] = () =>
-				toPrintable(renderTemplate.call(element), CHILD_PART, this.refusePromise, new WeakMap());
+			if (renderTemplate) element[method] = () => this.settleNow(renderTemplate.call(element));
 		}
 	}
 
-	private readonly refusePromise: ReadPromise = (promise) => {
-		if (promise instanceof Promise) promise.catch(ignoreError);
+	private settleNow(template: unknown): unknown {
+		const settled = settleValue(template, CHILD_PART);
+		if (!isThenable(settled)) return settled;
+		settled.then(undefined, ignoreError);
 		throw new Error(
 			`[ecopages] The Lit element <${this.tagName}> has a promise in its template, which Lit cannot show on the server or in the browser. Await the data in the component that renders the element and pass it as a property, or show a placeholder with until(promise, placeholder).`,
 		);
-	};
-}
-
-function renderNow(value: unknown, renderInfo: Partial<RenderInfo>): string {
-	let html = '';
-	for (const chunk of render(value as Parameters<typeof render>[0], renderInfo)) html += chunk;
-	return html;
+	}
 }
 
 /**
- * Renders a Lit value, with the content of each promise in it in place.
- *
- * @remarks
- * `@lit-labs/ssr` renders without waiting and writes a promise as `[object Promise]`. A render that meets one
- * therefore stops, waits and starts again. In between, a pass that renders no element finds every other promise of the
- * template, so they are all awaited together and none can reject unhandled.
+ * Renders a Lit value, with the content of each promise in it in place, which `@lit-labs/ssr` does not wait for.
  *
  * @throws The reason of a promise that rejects, or an error that names the element whose own template has a promise.
  */
 export async function renderLitValue(value: unknown): Promise<string> {
-	const settled = new Map<PromiseLike<unknown>, unknown>();
-	const computed: ComputedValues = new WeakMap();
-
-	while (true) {
-		try {
-			const prepared = toPrintable(
-				value,
-				CHILD_PART,
-				(promise) => {
-					if (!settled.has(promise)) throw new UnsettledPromise();
-					return settled.get(promise);
-				},
-				computed,
-			);
-			return renderNow(prepared, { elementRenderers: [SynchronousElementRenderer] });
-		} catch (error) {
-			if (!(error instanceof UnsettledPromise)) throw error;
-		}
-
-		const unsettled = new Set<PromiseLike<unknown>>();
-		const prepared = toPrintable(
-			value,
-			CHILD_PART,
-			(promise) => {
-				if (settled.has(promise)) return settled.get(promise);
-				unsettled.add(promise);
-				return nothing;
-			},
-			computed,
-		);
-		renderNow(prepared, { elementRenderers: [] });
-		await Promise.all(Array.from(unsettled, async (promise) => settled.set(promise, await promise)));
-	}
+	const settled = await settleValue(value, CHILD_PART);
+	return Array.from(render(settled, { elementRenderers: [SynchronousElementRenderer] })).join('');
 }

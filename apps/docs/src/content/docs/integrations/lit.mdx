@@ -128,7 +128,7 @@ export default eco.page({
 
 ## Streaming
 
-A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async, and its `html` template can hold a promise: the page waits for it and shows its content.
+A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async, and its `html` template can hold a promise: the page waits for it and shows its content. A promise given to a property of an element, such as `.data=${promise}`, is handed to the element and not awaited. Only a property that Lit writes as an attribute, such as `.src` on an `<img>`, is awaited.
 
 A `LitElement` renders at once, on the server and in the browser, so a promise in its own template is an error that names the element. Pass it the loaded data as a property, or show a placeholder with Lit's `until(promise, placeholder)`.
 

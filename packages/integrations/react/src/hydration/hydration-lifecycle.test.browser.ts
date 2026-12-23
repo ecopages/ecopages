@@ -647,6 +647,23 @@ describe('React page first hydration keeps server HTML', () => {
 		);
 	});
 
+	it.each([
+		['left before it hydrates', true, 0],
+		['that stays', false, 1],
+	])('reports the hydration errors of a Page %s', async (_name, leaves, reports) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		document.body.innerHTML = '<main>server</main>';
+
+		startPageHydration(createRealPageHydrationOptions(() => createElement('main', null, 'browser')));
+		if (leaves) cleanupPageRoot();
+		await flushTasks();
+		await flushTasks();
+
+		expect(warn.mock.calls.filter(([message]) => String(message).includes('Hydration error'))).toHaveLength(
+			reports,
+		);
+	});
+
 	it('does not restore the first server HTML once the URL has changed', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -911,6 +928,32 @@ describe('React Island Host lifecycle', () => {
 
 		host.remove();
 		await vi.waitFor(() => expect(calls.unmount).toBe(1), { interval: 1 });
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it.each([
+		['removed before it hydrates', true, 0],
+		['that stays', false, 1],
+	])('reports the hydration errors of an island %s', async (_name, leaves, reports) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		onTestFinished(() => warn.mockRestore());
+		const host = createHost({ key: 'mismatch' });
+		host.innerHTML = '<p>server</p>';
+		document.body.appendChild(host);
+		const options = createOptions(
+			{ hydrateRoot, createElement, useEffect },
+			{ '/assets/island.js': { default: () => createElement('p', null, 'browser') } },
+		);
+
+		await hydrateIslandHosts(options);
+		if (leaves) host.remove();
+		await flushTasks();
+		await flushTasks();
+
+		expect(warn.mock.calls.filter(([message]) => String(message).includes('hydration error'))).toHaveLength(
+			reports,
+		);
+		host.remove();
 		options.runtimeState.observer?.disconnect();
 	});
 

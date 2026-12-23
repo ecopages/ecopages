@@ -1,11 +1,11 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRecordingFileSystem, fileSystem, installFileSystem, nodeFs } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isPathInside } from '../utils/path-containment.ts';
 import { createAppFromServerGraph } from './create-app-from-server-graph.ts';
+import { withStartedServer } from './started-server.test-fixtures.ts';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
@@ -408,21 +408,9 @@ function readBuildRenders(distDir: string): Record<string, string> {
 	);
 }
 
-/** A port no server listens on now. */
-async function freePort(): Promise<number> {
-	const server = createServer();
-	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-	const address = server.address();
-	await new Promise<void>((resolve) => server.close(() => resolve()));
-	if (typeof address !== 'object' || address === null) throw new Error('No port to listen on.');
-	return address.port;
-}
-
 /**
- * Runs `command`, Node by default, with `args` in `appDir` on a free port (`ECOPAGES_PORT`), answers `requests` with
- * the server it starts, and stops it. `env` replaces the environment, which is otherwise this process's in production.
- *
- * @throws With the server's output when it does not answer within the deadline.
+ * Runs `command`, Node by default, with `args` in `appDir`, answers `requests` with the server it starts, and stops
+ * it. `env` replaces the environment, which is otherwise this process's in production.
  */
 async function fetchStarted(
 	appDir: string,
@@ -430,53 +418,15 @@ async function fetchStarted(
 	requests: readonly string[],
 	{ command = process.execPath, env }: { command?: string; env?: Record<string, string> } = {},
 ) {
-	const port = await freePort();
-	const server = spawn(command, args, {
-		cwd: appDir,
-		env: {
-			...(env ?? { ...process.env, VITEST: '', NODE_ENV: 'production' }),
-			ECOPAGES_PORT: String(port),
-		},
-	});
-	let output = '';
-	server.stdout.on('data', (chunk) => (output += chunk));
-	server.stderr.on('data', (chunk) => (output += chunk));
-	try {
-		await vi
-			.waitFor(
-				async () => {
-					if (server.exitCode !== null) throw new Error(`${args.join(' ')} exited`);
-					await fetch(`http://localhost:${port}/`);
-				},
-				{ timeout: 30_000, interval: 200 },
-			)
-			.catch((error: unknown) => {
-				throw new Error(`${args.join(' ')} did not answer:\n${output}`, { cause: error });
-			});
+	const serverEnv = env ?? { ...process.env, VITEST: '', NODE_ENV: 'production' };
+	return await withStartedServer(command, args, { cwd: appDir, env: serverEnv }, async ({ origin }) => {
 		const answered: Record<string, string> = {};
 		for (const request of requests) {
-			const response = await fetch(`http://localhost:${port}${request}`);
+			const response = await fetch(`${origin}${request}`);
 			answered[request] = `${response.status} ${await response.text()}`;
 		}
 		return answered;
-	} finally {
-		await stopServer(server);
-	}
-}
-
-/**
- * Stops `server` with the processes it started, and waits until it exited.
- *
- * @remarks
- * On Windows `kill()` ends only the process itself, so the server `ecopages start` launched would keep running in the
- * fixture's folder, and keep it from being removed: `taskkill /T` ends the tree.
- */
-async function stopServer(server: ChildProcess): Promise<void> {
-	if (server.exitCode !== null || server.signalCode !== null) return;
-	const exited = new Promise((resolve) => server.once('exit', resolve));
-	if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F']);
-	else server.kill();
-	await exited;
+	});
 }
 
 describe.each<Layout>([

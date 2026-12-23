@@ -641,6 +641,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	private async importDeclaredPage(file: string): Promise<EcoPageFile> {
 		const pageModule = await this.importPageFile(file);
 		this.pageModuleLoaderService.assertNoLegacyPageExports(file, pageModule);
+		this.pageModuleLoaderService.assertNoIgnoredMiddleware(file, pageModule);
 		this.assertPageModule(file, pageModule);
 		return pageModule;
 	}

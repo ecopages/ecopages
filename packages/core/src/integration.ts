@@ -90,6 +90,7 @@ export {
 	type IntegrationRendererHookFactoryOptions,
 	type IntegrationRendererHooks,
 	type IntegrationRendererOptions,
+	type IslandClientAssets,
 	type PageBrowserGraphContribution,
 	type PageBrowserGraphContributionContext,
 	type PageBrowserGraphDeclaration,

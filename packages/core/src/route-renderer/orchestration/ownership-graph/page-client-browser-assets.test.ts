@@ -34,7 +34,7 @@ function buildWith(
 		integrationName: 'kitajs',
 		resolveIslandAssetsBuilder: async (name) => {
 			const build = builders[name];
-			return build && (async (built) => ({ processedAssets: build(built), lazyTriggers: [] }));
+			return build && (async (built) => ({ processedAssets: build(built) }));
 		},
 		processLazyEntries: async () => [],
 		applyPendingLazyTriggers: () => [],
@@ -92,6 +92,22 @@ describe('buildPageClientBrowserAssets', () => {
 
 			expect(filesOf(result)).toEqual(['/dist/lazy.js']);
 			expect(processLazyEntries).not.toHaveBeenCalled();
+		});
+
+		it('resolve their triggers once, from the assets of every Integration', async () => {
+			const config = {};
+			const triggers = [{ triggerId: 'lazy', rules: [] }];
+			const applyPendingLazyTriggers = vi.fn(() => triggers);
+
+			const result = await buildWith(
+				{ ...plan, lazyConfigs: [config] },
+				{ kitajs: buildLazy, react: () => [asset('island')] },
+				{ applyPendingLazyTriggers },
+			);
+
+			expect(result.lazyTriggers).toBe(triggers);
+			expect(applyPendingLazyTriggers.mock.calls).toEqual([[result.processedAssets, [config]]]);
+			expect(filesOf(result)).toEqual(['/dist/lazy.js', '/dist/island.js']);
 		});
 	});
 });

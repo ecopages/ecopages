@@ -11,6 +11,7 @@ export type {
 	IClientBridge,
 	IHmrManager,
 	IntegrationRendererRenderOptions,
+	IslandClientAssets,
 	OwnershipPlanNodeSource,
 	OwnershipValidationError,
 	PageBrowserGraphContribution,

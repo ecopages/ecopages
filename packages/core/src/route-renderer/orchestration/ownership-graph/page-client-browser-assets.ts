@@ -1,9 +1,14 @@
 import type { EcoComponentConfig, ResolvedLazyTrigger } from '../../../types/contracts.ts';
 import type { AssetDefinition, ProcessedAsset } from '../../../assets/asset-processing-service/index.ts';
-import { uniqueIslandIntegrationNames, type PageClientBrowserAssets, type PageClientPlan } from './page-client-plan.ts';
+import {
+	uniqueIslandIntegrationNames,
+	type IslandClientAssets,
+	type PageClientBrowserAssets,
+	type PageClientPlan,
+} from './page-client-plan.ts';
 
 /** Builds the browser assets of one Integration's islands, and of the plan's lazy entries when it groups them in. */
-export type IslandAssetsBuilder = (plan: PageClientPlan) => Promise<PageClientBrowserAssets>;
+export type IslandAssetsBuilder = (plan: PageClientPlan) => Promise<IslandClientAssets>;
 
 export type BuildPageClientBrowserAssetsInput = {
 	plan: PageClientPlan;

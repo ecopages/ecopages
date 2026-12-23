@@ -570,10 +570,7 @@ describe('IntegrationRenderer', () => {
 				appConfig,
 				assetResolver: testAssetService,
 				hooks: {
-					buildIslandClientAssets: async () => ({
-						processedAssets: [integrationBuiltAsset],
-						lazyTriggers: [],
-					}),
+					buildIslandClientAssets: async () => ({ processedAssets: [integrationBuiltAsset] }),
 					collectAppBrowserClientBuildEntries: async (plan) =>
 						plan.sourceComponents.includes(otherComponent)
 							? [{ dependency: otherDependency }]
@@ -2016,7 +2013,7 @@ describe('IntegrationRenderer', () => {
 			appConfig: testAppConfig,
 			assetResolver: testAssetService,
 			hooks: {
-				buildIslandClientAssets: async () => ({ processedAssets: [hydrationAsset], lazyTriggers: [] }),
+				buildIslandClientAssets: async () => ({ processedAssets: [hydrationAsset] }),
 			},
 		});
 		const host = new (class extends TestIntegrationRenderer {
@@ -2033,7 +2030,7 @@ describe('IntegrationRenderer', () => {
 			}),
 			assetResolver: testAssetService,
 			hooks: ownAssets && {
-				buildIslandClientAssets: async () => ({ processedAssets: ownAssets, lazyTriggers: [] }),
+				buildIslandClientAssets: async () => ({ processedAssets: ownAssets }),
 			},
 		});
 		const island = eco.component({

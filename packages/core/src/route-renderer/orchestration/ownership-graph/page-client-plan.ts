@@ -12,6 +12,7 @@ import {
 } from './component-graph.ts';
 
 export type {
+	IslandClientAssets,
 	PageClientPlan,
 	PageClientPlanIslandEntry,
 	PageClientBrowserAssets,

@@ -69,6 +69,7 @@ import {
 	planCoversComponents,
 	planHasForeignChildDescendants,
 	uniqueIslandIntegrationNames,
+	type IslandClientAssets,
 	type PageClientBrowserAssets,
 	type PageClientBuildEntry,
 	type PageClientPlan,
@@ -190,6 +191,7 @@ export type {
 } from '../../types/contracts.ts';
 export {
 	selectHydrationIslandEntries,
+	type IslandClientAssets,
 	type PageClientBrowserAssets,
 	type PageClientBuildEntry,
 	type PageClientPlan,
@@ -254,9 +256,10 @@ export type IntegrationRendererHooks = {
 	 *
 	 * @remarks
 	 * Core calls it for the Integration that owns the Page and for every other one with islands on it. A plan whose
-	 * lazy entries an earlier Integration built has none left.
+	 * lazy entries an earlier Integration built has none left. Core resolves the lazy triggers from the assets of every
+	 * hook.
 	 */
-	buildIslandClientAssets?: (plan: PageClientPlan) => Promise<PageClientBrowserAssets>;
+	buildIslandClientAssets?: (plan: PageClientPlan) => Promise<IslandClientAssets>;
 	/** Collects this Integration's raw island entries for a static production app browser build. */
 	collectAppBrowserClientBuildEntries?: (plan: PageClientPlan) => Promise<PageClientBuildEntry[]>;
 	beforeRender?: <C>(options: IntegrationRendererRenderOptions<C>) => Promise<void>;
@@ -317,11 +320,6 @@ export type IntegrationRendererHookFactoryOptions = Omit<IntegrationRendererOpti
 	) => Promise<ProcessedAsset[]>;
 	/** Resolves a declared component asset relative to its owning component file. */
 	resolveDependencyPath: (componentDir: string, pathUrl: string) => string;
-	/** Resolves lazy client triggers from processed assets using the current render session. */
-	applyPendingLazyTriggers: (
-		assets: ProcessedAsset[],
-		configs: PageClientPlan['lazyConfigs'],
-	) => PageClientBrowserAssets['lazyTriggers'];
 	/**
 	 * Builds the custom-element preloader that evaluates the `ssr: true` scripts core assigns to this Integration.
 	 *
@@ -900,8 +898,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 						resolveDependencies: (components, options) => this.resolveDependencies(components, options),
 						resolveDependencyPath: (componentDir, pathUrl) =>
 							this.resolveDependencyPath(componentDir, pathUrl),
-						applyPendingLazyTriggers: (assets, configs) =>
-							this.dependencyResolverService.applyPendingLazyTriggers(assets, configs),
 						createSsrScriptPreloader: (init) => this.createSsrScriptPreloader(init),
 					})
 				: (hooks ?? {});

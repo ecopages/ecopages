@@ -1358,6 +1358,9 @@ export type PageClientBrowserAssets = {
 	lazyTriggers: ResolvedLazyTrigger[];
 };
 
+/** What one Integration's `buildIslandClientAssets` hook built. Core resolves the lazy triggers from all of them. */
+export type IslandClientAssets = Pick<PageClientBrowserAssets, 'processedAssets'>;
+
 export type PageClientBuildEntry = {
 	dependency: AssetDefinition;
 };

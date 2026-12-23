@@ -97,12 +97,13 @@ function page(render: () => ReactNode, options: { layout?: object; stream?: bool
 	});
 }
 
-async function execute(renderer: ReactRenderer, Page: object, nonce?: string) {
+async function execute(renderer: ReactRenderer, Page: object, nonce?: string, signal?: AbortSignal) {
 	const { body } = await renderer.execute({
 		file: FILE,
 		pageModule: { default: Page } as unknown as EcoPageFile,
 		request: new Request('http://localhost/report'),
 		nonce,
+		signal,
 	});
 	return body as BodyInit;
 }
@@ -630,6 +631,37 @@ describe('the time limit of React children in a Foreign Component', () => {
 });
 
 describe('finished React HTML', () => {
+	it('stops waiting when the visitor leaves, and logs nothing', async () => {
+		const logs = (['warn', 'error'] as const).map((level) =>
+			vi.spyOn(appLogger, level).mockImplementation(() => appLogger),
+		);
+		const waiting = Promise.withResolvers<void>();
+		const { Slow } = slow();
+		const Started = () => {
+			waiting.resolve();
+			return null;
+		};
+		const Page = page(
+			() => (
+				<main>
+					<Started />
+					<Slow />
+				</main>
+			),
+			{ stream: false },
+		);
+		const client = new AbortController();
+		const reason = new Error('left');
+		const rendered = execute(await createRenderer(), Page, undefined, client.signal);
+		rendered.catch(() => {});
+		await waiting.promise;
+
+		client.abort(reason);
+
+		await expect(rendered).rejects.toMatchObject({ cause: reason });
+		for (const log of logs) expect(log).not.toHaveBeenCalled();
+	});
+
 	it('keeps an author script that starts like the replay script of React without a nonce', async () => {
 		const script = 'addEventListener("submit",function(a){if(!a.defaultPrevented)track(a)})';
 		const Page = page(

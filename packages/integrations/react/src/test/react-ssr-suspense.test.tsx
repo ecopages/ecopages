@@ -656,6 +656,34 @@ describe('React server rendering waits for Suspense', () => {
 		}
 	});
 
+	it.each([
+		['in a boundary', (content: ReactNode) => <Suspended>{content}</Suspended>],
+		['in the shell', (content: ReactNode) => <main>{content}</main>],
+	])('fails with the reason and logs nothing when the client leaves a tree waiting %s', async (_name, tree) => {
+		const NeverContent = lazyNever();
+		const logs = [vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')].map((log) =>
+			log.mockImplementation(() => undefined),
+		);
+		const client = new AbortController();
+		const removed = vi.spyOn(client.signal, 'removeEventListener');
+		const reason = new Error('left');
+
+		try {
+			const rendered = renderReactHtml(resolveReactRuntimeModules(undefined), tree(<NeverContent />), {
+				timeoutMs: 60_000,
+				clientSignal: client.signal,
+				label: 'left tree',
+			});
+			setTimeout(() => client.abort(reason), 5);
+
+			await expect(rendered).rejects.toBe(reason);
+			for (const log of logs) expect(log).not.toHaveBeenCalled();
+			expect(removed).toHaveBeenCalled();
+		} finally {
+			for (const log of logs) log.mockRestore();
+		}
+	});
+
 	it('shares one deadline and one warning across the React renders of one route', async () => {
 		const runtime = resolveReactRuntimeModules(undefined);
 		const NeverContent = lazyNever();

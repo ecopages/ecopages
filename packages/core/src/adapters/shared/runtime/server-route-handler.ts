@@ -6,6 +6,7 @@ import type { FileSystemResponseMatcher } from '../http/fs-server-response-match
 import type { EndpointRequestContext, EndpointRouteHandler } from '../http/endpoint-route-handler.ts';
 import type { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { appLogger } from '../../../global/app-logger.ts';
+import { isCausedByAbort } from '../../../errors/is-caused-by-abort.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
@@ -274,6 +275,7 @@ export class ServerRouteHandler {
 			if (error instanceof Response) {
 				return error;
 			}
+			if (isCausedByAbort(error, request.signal)) throw error;
 			return await this.fileSystemResponseMatcher.renderServerError(pathname, error);
 		}
 	}

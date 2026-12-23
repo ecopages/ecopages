@@ -22,6 +22,8 @@ export type RenderReactHtmlOptions = {
 	timeoutMs: number;
 	/** Ends the waiting instead of the budget and `timeoutMs`. Its owner reports when it aborts. */
 	signal?: AbortSignal;
+	/** Ends the waiting too, and fails the render with its reason, when the client leaves. */
+	clientSignal?: AbortSignal;
 	/** Identity of the tree being rendered, used in timeout messages. */
 	label: string;
 	/** The CSP nonce for the form replay script. */
@@ -152,6 +154,8 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  *   deadline, or by `timeoutMs` from now outside one. Past the deadline the tree still renders what needs no waiting. When the
  *   signal fires, unfinished boundaries stay in their fallback and the rest of the tree is served,
  *   the same outcome as a boundary that throws.
+ * - When `clientSignal` aborts, nobody waits for the HTML, so the render fails with its reason and logs nothing,
+ *   also when it waited for nothing.
  * - `prerender` returns no HTML when the abort lands while the tree has no finished host element
  *   around its pending work: a shell still waiting outside every boundary, or a boundary at the
  *   root of the tree. The tree is then rendered once more with `renderToString`, which serves such
@@ -175,11 +179,10 @@ export async function renderReactHtml(
 		label: options.label,
 		warned: false,
 	};
-	const controller = new AbortController();
-	const signal = options.signal ?? controller.signal;
-	const timer = options.signal
-		? undefined
-		: setTimeout(() => controller.abort(), Math.max(0, budget.deadline - Date.now()));
+	const { clientSignal } = options;
+	const { signal, stop } = options.signal
+		? { signal: options.signal, stop: () => {} }
+		: startWaiting(budget.deadline, clientSignal);
 
 	try {
 		const { prelude } = await runtime.reactDomStatic.prerenderToNodeStream(element, {
@@ -192,8 +195,9 @@ export async function renderReactHtml(
 				console.error(error);
 			},
 		});
+		clientSignal?.throwIfAborted();
 		const timedOut = signal.aborted;
-		clearTimeout(timer);
+		stop();
 
 		const prerendered = await text(prelude);
 		const html =
@@ -216,8 +220,24 @@ export async function renderReactHtml(
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} finally {
-		clearTimeout(timer);
+		stop();
 	}
+}
+
+/** A signal that aborts at `deadline`, or with the reason of `clientSignal`, until `stop` is called. */
+function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: AbortSignal; stop: () => void } {
+	const controller = new AbortController();
+	const leave = () => controller.abort(clientSignal?.reason);
+	const timer = setTimeout(() => controller.abort(), Math.max(0, deadline - Date.now()));
+	if (clientSignal?.aborted) leave();
+	else clientSignal?.addEventListener('abort', leave, { once: true });
+	return {
+		signal: controller.signal,
+		stop() {
+			clearTimeout(timer);
+			clientSignal?.removeEventListener('abort', leave);
+		},
+	};
 }
 
 function renderFallbackHtml(runtime: ReactRuntimeModules, element: ReactNode, label: string, limit: string): string {

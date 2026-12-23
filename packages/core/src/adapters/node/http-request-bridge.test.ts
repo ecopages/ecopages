@@ -3,7 +3,7 @@ import { Socket, type AddressInfo } from 'node:net';
 import { PassThrough, Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import type { TrustProxy } from '../../config/user-config-types.ts';
-import { ClientAbortError } from '../shared/http/client-abort-error.ts';
+import { ClientDisconnectedError } from '../../errors/client-disconnected-error.ts';
 import { NodeHttpRequestBridge, resolveHeaderOrigin } from './http-request-bridge.ts';
 
 class MockIncomingMessage extends PassThrough {
@@ -49,6 +49,8 @@ class MockServerResponse extends Writable {
 	}
 }
 
+const openResponse = () => new MockServerResponse() as unknown as ServerResponse;
+
 describe('NodeHttpRequestBridge', () => {
 	it.each([403, 413])('sends Connection: close for HTTP %i while a framed body is unfinished', async (status) => {
 		const bridge = new NodeHttpRequestBridge();
@@ -66,7 +68,11 @@ describe('NodeHttpRequestBridge', () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 		const bodyRead = request.text();
 
 		req.end('{"hello":"world"}');
@@ -90,6 +96,7 @@ describe('NodeHttpRequestBridge', () => {
 			req.headers = headers;
 			return new NodeHttpRequestBridge().createWebRequest(
 				req as unknown as IncomingMessage,
+				openResponse(),
 				'http://127.0.0.1:3000',
 				options,
 			).url;
@@ -226,6 +233,7 @@ describe('NodeHttpRequestBridge', () => {
 
 		const request = new NodeHttpRequestBridge().createWebRequest(
 			req as unknown as IncomingMessage,
+			openResponse(),
 			'http://127.0.0.1:3000',
 			{
 				origin: 'https://shop.example',
@@ -238,7 +246,11 @@ describe('NodeHttpRequestBridge', () => {
 	it('pauses the Node request while no one reads the body, and resumes it as the body is read', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 
 		req.write('a'.repeat(1024));
 		await new Promise((resolve) => setImmediate(resolve));
@@ -256,7 +268,11 @@ describe('NodeHttpRequestBridge', () => {
 		const req = new MockIncomingMessage();
 		req.method = 'GET';
 
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 
 		expect(request.method).toBe('GET');
 		expect(request.body).toBeNull();
@@ -267,7 +283,11 @@ describe('NodeHttpRequestBridge', () => {
 		const req = new MockIncomingMessage();
 		req.headers = { 'content-type': 'application/json' };
 
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 
 		expect(request.body).toBeNull();
 	});
@@ -277,7 +297,11 @@ describe('NodeHttpRequestBridge', () => {
 		const req = new MockIncomingMessage();
 		req.headers = { 'content-length': '0' };
 
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 
 		expect(request.body).toBeNull();
 	});
@@ -285,7 +309,11 @@ describe('NodeHttpRequestBridge', () => {
 	it('drains a cancelled request body without destroying the request', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 
 		await request.body?.cancel();
 
@@ -293,41 +321,53 @@ describe('NodeHttpRequestBridge', () => {
 		req.end('discarded');
 	});
 
-	it('normalizes aborted request bodies into ClientAbortError', async () => {
+	it('normalizes aborted request bodies into ClientDisconnectedError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 		const bodyRead = request.text();
 
 		req.emitAbort();
 
-		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientDisconnectedError);
 	});
 
 	it('handles ECONNRESET after an aborted request event', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 		const bodyRead = request.text();
 
 		req.emitAbort();
 		req.emitNodeError('ECONNRESET');
 
-		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientDisconnectedError);
 		expect(req.listenerCount('error')).toBe(0);
 	});
 
-	it('normalizes ECONNRESET request stream errors into ClientAbortError', async () => {
+	it('normalizes ECONNRESET request stream errors into ClientDisconnectedError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const req = new MockIncomingMessage();
 
-		const request = bridge.createWebRequest(req as unknown as IncomingMessage, 'http://localhost:3000');
+		const request = bridge.createWebRequest(
+			req as unknown as IncomingMessage,
+			openResponse(),
+			'http://localhost:3000',
+		);
 		const bodyRead = request.text();
 
 		req.emitNodeError('ECONNRESET');
 
-		await expect(bodyRead).rejects.toBeInstanceOf(ClientAbortError);
+		await expect(bodyRead).rejects.toBeInstanceOf(ClientDisconnectedError);
 	});
 
 	it('streams response bodies to the Node response without buffering through arrayBuffer', async () => {
@@ -359,7 +399,7 @@ describe('NodeHttpRequestBridge', () => {
 		expect(arrayBufferSpy).not.toHaveBeenCalled();
 	});
 
-	it('normalizes closed response streams into ClientAbortError', async () => {
+	it('normalizes closed response streams into ClientDisconnectedError', async () => {
 		const bridge = new NodeHttpRequestBridge();
 		const response = new Response(
 			new ReadableStream({
@@ -373,7 +413,7 @@ describe('NodeHttpRequestBridge', () => {
 		res.destroy();
 
 		await expect(bridge.sendNodeResponse(res as unknown as ServerResponse, response)).rejects.toBeInstanceOf(
-			ClientAbortError,
+			ClientDisconnectedError,
 		);
 	});
 

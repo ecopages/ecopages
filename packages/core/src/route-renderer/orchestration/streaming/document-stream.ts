@@ -9,6 +9,7 @@ const STOPPED = Symbol('stopped');
  * @remarks
  * Frames are read as soon as they settle, whatever the client has read, so a slow connection never counts against the
  * render's time limit. Their `html` is sent as it is, so `frames` yields completed ones (see `mergeLateStreams`).
+ * A stream whose client leaves fails with that reason, so middleware that still reads it does not wait forever.
  */
 export function createDocumentStream(
 	render: StreamedRender,
@@ -40,11 +41,14 @@ export function createDocumentStream(
 	return new ReadableStream<Uint8Array>({
 		start(controller) {
 			const send = (html: string) => {
-				if (html && !lifetime.isDisconnected) controller.enqueue(encoder.encode(html));
+				if (html && !lifetime.abandoned) controller.enqueue(encoder.encode(html));
 			};
 			send(opening);
 			void sendFrames(send).then(() => {
-				if (lifetime.isDisconnected) return;
+				if (lifetime.abandoned) {
+					controller.error(lifetime.abandoned.reason);
+					return;
+				}
 				send(closing);
 				controller.close();
 			});

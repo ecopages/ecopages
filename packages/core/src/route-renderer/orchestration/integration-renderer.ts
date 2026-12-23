@@ -198,6 +198,11 @@ export type { HtmlDocumentContribution } from '../../html/html-transformer.servi
 
 export type { LateFrame, RenderDelivery, StreamedRender } from '../../types/streamed-render.ts';
 
+/** Whether the client can take a document that is sent while it renders. */
+function canTakeStream(request: Request | undefined): boolean {
+	return request !== undefined && request.method !== 'HEAD' && !request.headers.has(FINISHED_HTML_HEADER);
+}
+
 export type IntegrationRendererHooks = {
 	renderComponent?: (input: ComponentRenderInput) => Promise<ComponentRenderResult>;
 	/**
@@ -1312,6 +1317,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			session.delivery = delivery;
 			try {
 				const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
+				delivery.assertNotAbandoned();
 				delivery.assertNoFailedBoundaries();
 				if (!result.streamed) delivery.finish();
 				if (session.staticRenders) this.recordStaticComponentRenders(options.file, session.staticRenders);
@@ -1330,7 +1336,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * A Page streams only to a request that can take it: not to a `HEAD`, whose body nobody reads, not to one with
 	 * {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the whole
 	 * document. A failed boundary fails a build and a render whose result is cached; any other render logs it and
-	 * serves the fallback.
+	 * serves the fallback. A disconnect aborts only a render that is made for one client: another request can wait for
+	 * the result of a cached one.
 	 *
 	 * @throws When a Page whose HTML is stored is given a nonce, or the nonce is not valid.
 	 */
@@ -1341,9 +1348,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	): RouteDelivery {
 		const { staticGenerationActive } = requireAppRuntime(this.appConfig);
 		const cacheStrategy = renderOptions.cacheStrategy ?? this.appConfig.cache?.defaultStrategy ?? 'static';
-		const { request } = options;
-		const canTakeStream =
-			request !== undefined && request.method !== 'HEAD' && !request.headers.has(FINISHED_HTML_HEADER);
 		const pageName = toRootRelativePath(this.appConfig.rootDir, options.file);
 		const isStored = staticGenerationActive || (!isExplicitView && !isDynamicPage(renderOptions.Page));
 		if (options.nonce !== undefined && isStored) {
@@ -1351,14 +1355,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				`[ecopages] ${pageName} was given a CSP nonce, but its HTML is stored and would repeat the nonce. Set no nonce, or serve it per request: a Page with cache: 'dynamic', a view from a route handler.`,
 			);
 		}
+		const isShared = staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic');
 		return new RouteDelivery({
 			pageName,
 			nonce: options.nonce,
 			streams:
 				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
-				canTakeStream &&
+				canTakeStream(options.request) &&
 				this.getActiveHmrManager()?.isEnabled() !== true,
-			rejectsFailedBoundaries: staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic'),
+			rejectsFailedBoundaries: isShared,
+			clientSignal: isShared ? undefined : options.signal,
 		});
 	}
 
@@ -1412,6 +1418,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				streams: false,
 				rejectsFailedBoundaries: false,
 				nonce: ctx.nonce,
+				clientSignal: ctx.request?.signal,
 			});
 			session.delivery = delivery;
 			const plan = collectPageClientPlan([{ component: view }], this.name);
@@ -1427,6 +1434,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 						props: (props ?? {}) as Record<string, unknown>,
 						integrationContext: { rendererCache },
 					});
+					delivery.assertNotAbandoned();
 					if (session.staticRenders) {
 						this.recordStaticComponentRenders(
 							this.resolveExplicitViewFile(view, ctx),
@@ -1494,6 +1502,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				query: ctx.query,
 				locals: ctx.locals,
 				request: ctx.request,
+				signal: ctx.request?.signal,
 				nonce: ctx.nonce,
 				props: (props ?? {}) as Record<string, unknown>,
 				skipPropsHook: true,

@@ -94,7 +94,7 @@ type ServerAdapterPhase = 'idle' | 'starting' | 'ready' | 'stopping' | 'stopped'
  *    Conditionally wires HMR, WebSocket upgrades, and the file watcher when
  *    `options.watch` is `true`.
  * 3. `handleRequest(request)` — delegates routing to `ServerRequestPipeline`;
- *    answers a client disconnect with 499 instead of 500 and sends every
+ *    answers an error the client's disconnect caused with 499 instead of 500 and sends every
  *    other escaped error through the shared `app.onError` boundary.
  * 4. `buildStatic()` — generates static pages in-process through the shared
  *    static builder (no runtime server), then optionally starts the preview server.

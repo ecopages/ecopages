@@ -36,7 +36,7 @@ sources:
 
 Each render opens a `KitaSuspenseScope`, its own Kita request with a process-wide unique id. One per render, as core reads [streamed Pages](/dev/route-rendering#streamed-pages).
 
-- **State.** The scope registers the request with its root pending, and reads its stream itself, because `resolveHtmlStream` ends at the first rejection. A release with pending boundaries (throw, unread frames, abort) stops reading; Kita deletes the state when the last one settles. In a streamed document, content outside every boundary that is not ready at the time limit fails the render, and the state stays until that content settles.
+- **State.** The scope registers the request with its root pending, and reads its stream itself, because `resolveHtmlStream` ends at the first rejection. A release with pending boundaries (throw, unread frames, abort) stops reading; Kita deletes the state when the last one settles. In a streamed document, content outside every boundary that is not ready at the time limit fails the render, and the state stays until that content settles. A finished document waits for it without a limit, until the visitor leaves (`delivery.clientSignal`).
 - **Streaming.** A frame waits until its fallback was sent. An unreadable chunk is an error.
 - **Finished renders.** `KitaRenderer` overrides `renderStringComponentWithSerializedChildren` to put the content in place. A failed boundary leaves its fallback, and fails a static or cached Page.
 - **Lazy triggers** on a wrapper move to the content (`addTriggerAttribute`).

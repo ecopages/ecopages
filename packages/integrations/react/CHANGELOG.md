@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- [#1546](https://github.com/ecopages/ecopages/pull/1546) [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a) Thanks [@andeeplus](https://github.com/andeeplus)! - Stream React Pages. With `cache: 'dynamic'` and `stream: true`, a Page sends each `<Suspense>` fallback first and its content when it is ready, then hydrates. Ecopages does not send the data of a slow component to the browser, so a Page that hydrates must be able to load it there too. A streamed Page has the 10-second limit of Ecopages instead of `renderTimeoutMs`. A streamed Page that hydrates needs React Layouts.
+
+    Finished React HTML changes in two ways:
+
+    - A Page and its React Layouts now render as one tree when they contain Components of another Integration too, so a Layout's context reaches the Page. The `useId` values of these Pages change.
+    - The script React adds for a form whose `action` is a function carries the nonce of the request.
+
+- [#1522](https://github.com/ecopages/ecopages/pull/1522) [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900) Thanks [@andeeplus](https://github.com/andeeplus)! - Remove API nothing used:
+
+    - `assertIsViewReference` from `@ecopages/core/view-reference`; use `isViewReference`.
+    - `assertContentEntryOwnerLane` from `@ecopages/content-processor/ownership`; `invokeContentEntry` applies the same check.
+    - `normalizePageLayoutComponents` from `@ecopages/react/layout-compose`.
+    - The `ECOPAGES_ROLLDOWN_BUILD_METRICS` variable, which logged nothing; set `ECOPAGES_REQUEST_PIPELINE_METRICS` for request measurements.
+
+- [#1523](https://github.com/ecopages/ecopages/pull/1523) [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea) Thanks [@andeeplus](https://github.com/andeeplus)! - Ecopages writes one types entry, `.eco/types.d.ts`, from `eco.config.ts`. It types CSS, MDX, image, content and env imports, and it works on TypeScript 7, which no longer loads generated `@types` packages.
+
+    To update an app:
+
+    1. Add `"include": [".eco/types.d.ts", "**/*"]` to `tsconfig.json`, and remove `.eco` from `exclude`.
+    2. Delete `modules.d.ts`. Move declarations of your own to another file, such as `src/env.d.ts`.
+    3. Delete `node_modules/@types/ecopages-content-processor` and `node_modules/@types/ecopages-image-processor`.
+    4. Run `ecopages types` before `tsc`.
+
+    Other changes:
+
+    - A content `entryType` outside `src/` now types its entries, which were `any`. One inside `src/` no longer needs the `@/` alias.
+    - An MDX import has the component type of the Integration that owns its extension, `.md` included. `@ecopages/mdx/declarations` and `@ecopages/react/declarations` are removed.
+    - `ImageSpecifications` and the other image types are no longer global. Import them from `@ecopages/image-processor`.
+    - A Processor or an Integration declares types by returning them from `appTypes()`. `writeGeneratedTypesPackage` and `serializeStylesheetModuleDeclarations` are removed from `@ecopages/core/processor`; core types the stylesheet extensions a Processor's capabilities declare.
+
+### Patch Changes
+
+- [#1553](https://github.com/ecopages/ecopages/pull/1553) [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6) Thanks [@andeeplus](https://github.com/andeeplus)! - In `ecopages dev`, saving a React MDX Page updates the page in place. Before, the first save after its assets were processed could reload it.
+
+- [#1549](https://github.com/ecopages/ecopages/pull/1549) [`78736a0`](https://github.com/ecopages/ecopages/commit/78736a0263de739f0a572070459f50bc20c627b8) Thanks [@andeeplus](https://github.com/andeeplus)! - A React Page whose module loads after the visitor has moved to another page no longer replaces that page, nor reloads it in `ecopages dev` when the dev server refuses the module. Leaving a page before its React Page or islands hydrate no longer logs a hydration error for each of them.
+- Updated dependencies [[`69a6d14`](https://github.com/ecopages/ecopages/commit/69a6d1440ebddc137f504a8ddef28e83b8b76b94), [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a), [`5d57318`](https://github.com/ecopages/ecopages/commit/5d57318fc02d2189da9282b2e54ff2836ee4c933), [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900), [`aa33dd2`](https://github.com/ecopages/ecopages/commit/aa33dd2f70770e5d553672fe4078aeef3d38da70), [`0db8e5c`](https://github.com/ecopages/ecopages/commit/0db8e5c5c1e14a6add463f51b1f1626d3e0cc07e), [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea)]:
+    - @ecopages/core@0.16.0
+    - @ecopages/mdx@0.16.0
+    - @ecopages/file-system@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

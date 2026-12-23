@@ -22,8 +22,27 @@ const isStylesheet = (file: string) => file.endsWith('.css');
 
 const readSource = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 
+interface HmrEvent {
+	type?: string;
+	batch?: number;
+	reason?: string;
+}
+
+/** Opens a connection to the dev server that served `page`, passes each event it sends to `receive`, and returns its close. */
+async function listenToDevServer(page: Page, receive: (event: HmrEvent) => void): Promise<() => void> {
+	const url = new URL('/_hmr', page.url());
+	url.protocol = 'ws:';
+	const socket = new WebSocket(url);
+	socket.addEventListener('message', (message) => receive(JSON.parse(String(message.data))));
+	await new Promise<void>((resolve, reject) => {
+		socket.addEventListener('open', () => resolve(), { once: true });
+		socket.addEventListener('error', () => reject(new Error(`No connection to ${url.href}`)), { once: true });
+	});
+	return () => socket.close();
+}
+
 /**
- * Follows the HMR batches the page receives, and returns a function that saves files and waits for the batch of each.
+ * Returns a function that saves files and waits until the dev server announced the HMR batch of each.
  *
  * @remarks
  * Start it before navigation. A file that already holds its source is not written, so the function restores the
@@ -33,8 +52,9 @@ const readSource = (file: string): string | null => (existsSync(file) ? readFile
  * save then retires, so the server refuses them with `409` and the page reloads to recover, which loses a click or
  * the state of a component. Waiting for the batch keeps a restored file out of the page the next test loads.
  *
- * The server drops the events of a batch nobody listens to, so the files are written once the document on screen has
- * connected. A page the server told to reload is not connected until the new document is.
+ * The function listens on a connection of its own, since the page can miss a batch: an update it cannot apply, such as
+ * a script that no longer runs, makes it reload, and the server sends nothing to a page that is between two documents.
+ * It still writes the files once the page has connected, so a page that stays open gets the update too.
  *
  * Two announcements have no batch number. The watcher ends a batch that needs a full reload, such as a deleted file
  * or a public file, with a plain `reload`; one with the reason `outdated-build` is about the vendor graph and is not
@@ -52,6 +72,9 @@ export function trackHmrBatches(page: Page): (files: SourceFiles) => Promise<voi
 	let latestBatch = 0;
 	let stylesheetUpdates = 0;
 	let reloads = 0;
+	const recordBatch = (event: HmrEvent) => {
+		latestBatch = Math.max(latestBatch, event.batch ?? 0);
+	};
 	page.on('request', (request) => {
 		if (request.isNavigationRequest() && request.frame() === page.mainFrame()) connected = false;
 	});
@@ -59,15 +82,7 @@ export function trackHmrBatches(page: Page): (files: SourceFiles) => Promise<voi
 		if (isHmrConnectedMessage(message)) connected = true;
 	});
 	page.on('websocket', (socket) =>
-		socket.on('framereceived', (frame) => {
-			const event: { type?: string; batch?: number; reason?: string } = JSON.parse(String(frame.payload));
-			latestBatch = Math.max(latestBatch, event.batch ?? 0);
-			if (event.type === 'css-update') stylesheetUpdates += 1;
-			if (event.type === 'reload' && event.reason !== 'outdated-build') {
-				reloads += 1;
-				connected = false;
-			}
-		}),
+		socket.on('framereceived', (frame) => recordBatch(JSON.parse(String(frame.payload)))),
 	);
 
 	const save = async (file: string, source: string | null) => {
@@ -92,10 +107,20 @@ export function trackHmrBatches(page: Page): (files: SourceFiles) => Promise<voi
 
 	return async (files) => {
 		const changed = [...files].filter(([file, source]) => readSource(file) !== source);
+		if (changed.length === 0) return;
 		const stylesheets = changed.filter(([file]) => isStylesheet(file));
 		if (stylesheets.length > 1) throw new Error('Save one stylesheet per call; see trackHmrBatches().');
-		for (const [file, source] of [...changed.filter(([file]) => !isStylesheet(file)), ...stylesheets]) {
-			await save(file, source);
+		const stopListening = await listenToDevServer(page, (event) => {
+			recordBatch(event);
+			if (event.type === 'css-update') stylesheetUpdates += 1;
+			if (event.type === 'reload' && event.reason !== 'outdated-build') reloads += 1;
+		});
+		try {
+			for (const [file, source] of [...changed.filter(([file]) => !isStylesheet(file)), ...stylesheets]) {
+				await save(file, source);
+			}
+		} finally {
+			stopListening();
 		}
 	};
 }

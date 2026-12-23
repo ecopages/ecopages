@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- [#1545](https://github.com/ecopages/ecopages/pull/1545) [`1a8f72e`](https://github.com/ecopages/ecopages/commit/1a8f72ebdac3fb0370938dd46d89a64a83a10e8f) Thanks [@andeeplus](https://github.com/andeeplus)! - Components can be async, and `<Loading>` from `@ecopages/jsx` marks content that can arrive late, with a `fallback` and an optional `error` view. A Page with `stream: true` sends each fallback first and its content when it is ready; every other render waits for the content.
+
+    A render now has a limit of 10 seconds, also in `ecopages build`. After it, an async component outside a `<Loading>` fails the render, and a `<Loading>` that is not ready counts as failed.
+
+    An async component or `<Loading>` passed as children to a component of another Integration throws an error that names that component.
+
+- [#1523](https://github.com/ecopages/ecopages/pull/1523) [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea) Thanks [@andeeplus](https://github.com/andeeplus)! - Ecopages writes one types entry, `.eco/types.d.ts`, from `eco.config.ts`. It types CSS, MDX, image, content and env imports, and it works on TypeScript 7, which no longer loads generated `@types` packages.
+
+    To update an app:
+
+    1. Add `"include": [".eco/types.d.ts", "**/*"]` to `tsconfig.json`, and remove `.eco` from `exclude`.
+    2. Delete `modules.d.ts`. Move declarations of your own to another file, such as `src/env.d.ts`.
+    3. Delete `node_modules/@types/ecopages-content-processor` and `node_modules/@types/ecopages-image-processor`.
+    4. Run `ecopages types` before `tsc`.
+
+    Other changes:
+
+    - A content `entryType` outside `src/` now types its entries, which were `any`. One inside `src/` no longer needs the `@/` alias.
+    - An MDX import has the component type of the Integration that owns its extension, `.md` included. `@ecopages/mdx/declarations` and `@ecopages/react/declarations` are removed.
+    - `ImageSpecifications` and the other image types are no longer global. Import them from `@ecopages/image-processor`.
+    - A Processor or an Integration declares types by returning them from `appTypes()`. `writeGeneratedTypesPackage` and `serializeStylesheetModuleDeclarations` are removed from `@ecopages/core/processor`; core types the stylesheet extensions a Processor's capabilities declare.
+
+### Patch Changes
+
+- [#1531](https://github.com/ecopages/ecopages/pull/1531) [`2ab86fc`](https://github.com/ecopages/ecopages/commit/2ab86fc67549208d113b1add1a6f62db281ae5bd) Thanks [@andeeplus](https://github.com/andeeplus)! - Require `@ecopages/jsx` and `@ecopages/radiant` 0.16.1. A Layout that puts its children directly inside a Radiant element with its own view now builds. `ecopages build` failed with `did not render its children`.
+- Updated dependencies [[`69a6d14`](https://github.com/ecopages/ecopages/commit/69a6d1440ebddc137f504a8ddef28e83b8b76b94), [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a), [`5d57318`](https://github.com/ecopages/ecopages/commit/5d57318fc02d2189da9282b2e54ff2836ee4c933), [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900), [`aa33dd2`](https://github.com/ecopages/ecopages/commit/aa33dd2f70770e5d553672fe4078aeef3d38da70), [`0db8e5c`](https://github.com/ecopages/ecopages/commit/0db8e5c5c1e14a6add463f51b1f1626d3e0cc07e), [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea)]:
+    - @ecopages/core@0.16.0
+    - @ecopages/mdx@0.16.0
+    - @ecopages/file-system@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- [#1522](https://github.com/ecopages/ecopages/pull/1522) [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900) Thanks [@andeeplus](https://github.com/andeeplus)! - Remove API nothing used:
+
+    - `assertIsViewReference` from `@ecopages/core/view-reference`; use `isViewReference`.
+    - `assertContentEntryOwnerLane` from `@ecopages/content-processor/ownership`; `invokeContentEntry` applies the same check.
+    - `normalizePageLayoutComponents` from `@ecopages/react/layout-compose`.
+    - The `ECOPAGES_ROLLDOWN_BUILD_METRICS` variable, which logged nothing; set `ECOPAGES_REQUEST_PIPELINE_METRICS` for request measurements.
+
+- [#1532](https://github.com/ecopages/ecopages/pull/1532) [`d1ff375`](https://github.com/ecopages/ecopages/commit/d1ff3757c9062c48af9b430f56ae3e095ba9296d) Thanks [@andeeplus](https://github.com/andeeplus)! - Require TypeScript 7.1 or later for type checking, up from TypeScript 5.
+
+    To upgrade an app, set `typescript` to `^7.1.0` and use an editor that runs the TypeScript 7 language server. TypeScript 7 removed `baseUrl`, so write `paths` relative to `tsconfig.json`, and it loads a global `@types` package only when `compilerOptions.types` names it: install `@types/node` and add `"types": ["node"]`. A script that imports the compiler API from `typescript` moves to `typescript/sync` and `typescript/ast`.
+
+    `@ecopages/codemod` no longer needs TypeScript installed.
+
+### Patch Changes
+
+- Updated dependencies [[`69a6d14`](https://github.com/ecopages/ecopages/commit/69a6d1440ebddc137f504a8ddef28e83b8b76b94), [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a), [`5d57318`](https://github.com/ecopages/ecopages/commit/5d57318fc02d2189da9282b2e54ff2836ee4c933), [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6), [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900), [`aa33dd2`](https://github.com/ecopages/ecopages/commit/aa33dd2f70770e5d553672fe4078aeef3d38da70), [`0db8e5c`](https://github.com/ecopages/ecopages/commit/0db8e5c5c1e14a6add463f51b1f1626d3e0cc07e), [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea)]:
+    - @ecopages/core@0.16.0
+    - @ecopages/file-system@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

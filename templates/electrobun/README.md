@@ -77,6 +77,8 @@ pnpm exec playwright install chromium
 pnpm test:browser
 ```
 
+`pnpm desktop:typecheck` checks the desktop process against the types Electrobun generates in `.hutch/`. [`desktop/tsconfig.json`](desktop/tsconfig.json) unsets the `baseUrl` of the generated `tsconfig.json`, because TypeScript 7 removed that option.
+
 `pnpm test` runs the server suite with `@effect/vitest` and a temporary SQLite database. Run the Chromium install once before running the UI suite in Vitest Browser Mode.
 
 ## Build a desktop app

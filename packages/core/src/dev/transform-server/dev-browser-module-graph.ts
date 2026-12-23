@@ -2,8 +2,8 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 
 import { matchRoleSuffix } from '../../utils/file-roles.ts';
-import { readBrowserImports } from './dev-transform-import-rewriter.ts';
-import type { CompiledDevModule } from './dev-transform-bundler.ts';
+import { readBrowserImports, type BrowserImports } from './dev-transform-import-rewriter.ts';
+import { ModuleCompileError, type CompiledDevModule } from './dev-transform-bundler.ts';
 import type { AuthorizedFile, DevModuleAccess } from './dev-module-access.ts';
 import { ModuleVersionIndex } from './dev-module-versions.ts';
 import { resolveImporterDir } from './dev-transform-vendor-registry.ts';
@@ -21,11 +21,17 @@ export type BrowserModuleRef = {
 	variant?: string;
 };
 
-/** One module as the dev server compiled it: the compile it serves and the imports the crawl follows. */
+/**
+ * One module as the dev server serves it: its code, the imports the crawl follows, and the error of its source now.
+ *
+ * @remarks
+ * A module whose source does not compile, or imports a file that does not exist or a package that does not build, holds its last good code with the
+ * imports of that code, and `error` beside them. It has no `compiled` when it never had good code.
+ */
 export type BrowserModule = {
-	/** The dev state generation the compile started in. */
+	/** The dev state generation the latest read of the module started in. */
 	startedAt: number;
-	/** The source's hash when the compile started, or `undefined` when the file did not exist or was not allowed. */
+	/** The source's hash when that read started, or `undefined` when the file did not exist or was not allowed. */
 	sourceHash: string | undefined;
 	/**
 	 * The real path the compile read ({@link AuthorizedFile.realPath}), absent for a missing or denied module: a link
@@ -34,16 +40,35 @@ export type BrowserModule = {
 	realPath?: string;
 	/**
 	 * The canonical paths of the module, of every file its compile read, and of every file whose creation would change what an import resolves to,
-	 * and a {@link pluginInput} key for each plugin that provided a module the compile inlined.
+	 * and a {@link pluginInput} key for each plugin that provided a module the compile inlined. A module that serves its
+	 * last good code holds the inputs of that code as well, since a fix may be in any of them.
 	 */
 	inputs: readonly string[];
-	/** The compile, absent for a missing module and for one that failed. */
+	/** The code the module serves, absent for a missing module and for one that never had good code. */
 	compiled?: CompiledDevModule;
+	/** The imports of `compiled` as they resolve now, which the crawl follows and the rewrite writes. */
+	imports?: BrowserImports;
+	/** Why the source as it is now cannot be served: a compile error, an import that leads nowhere, or a package. */
 	error?: string;
+	/** The error of a package among `entrySources` when the module was read, which a later vendor build can change. */
+	packageError?: string;
+	/** The generation the code the module serves was compiled in, which a failed edit does not move. */
+	servedSince: number;
 	entrySources: BrowserGraphEntrySource[];
 	children: BrowserModuleRef[];
 	/** The canonical paths of the stylesheets it imports, which no compile of the graph follows. */
 	stylesheets: string[];
+};
+
+/** What one compile of a module gave, before the graph decides what the module serves. */
+type ModuleRead = Omit<BrowserModule, 'servedSince' | 'packageError'>;
+
+/** What the graph holds of a module it has read; at most the code of two compiles. */
+type SettledModule = {
+	read: ModuleRead;
+	module: BrowserModule;
+	/** The module as it was before `read`, when it was good, whose code is served while `read` has an error. */
+	lastGood?: BrowserModule;
 };
 
 /** What one crawl found: the modules of the closure it walked, their bare imports, and those that failed. */
@@ -76,6 +101,13 @@ export type BrowserModuleGraphOptions = {
 	/** The compile of a stylesheet module, which imports nothing the crawl follows. */
 	compileStylesheet: (file: AuthorizedFile) => Promise<{ code: string }>;
 	isStylesheet: (modulePath: string) => boolean;
+	/** Why a package cannot be served now, or `undefined` when it can or no build has decided; without it, all can. */
+	packageError?: (source: BrowserGraphEntrySource) => string | undefined;
+	/**
+	 * Called with the files a compile inlined or watched, one that failed included, and with those whose creation would
+	 * resolve an import that leads nowhere, so a change of one is noticed before the module is served.
+	 */
+	onInlinedInputs?: (files: readonly string[]) => void;
 };
 
 /**
@@ -94,12 +126,18 @@ export type BrowserModuleGraphOptions = {
  * A module is current while the {@link DevState} says none of its inputs changed since its compile started, and
  * is compiled again otherwise; one whose compile finishes after an input changed is discarded the same way, so a
  * module is never served or crawled from a compile that read a state that is gone. Concurrent readers share one
- * compile. A module that does not compile is reported with its error and is not kept, since its cause may lie
- * outside the inputs it recorded, such as the tsconfig.
+ * compile. A compile that fails is not kept, since its cause may lie outside the inputs it recorded, such as the
+ * tsconfig, so each reader tries again.
+ *
+ * The graph also keeps what each module last was ({@link SettledModule}). A module whose source has an error is its last
+ * good code with that error beside it, and the crawl, the versions and the rewrite use it like any other module: its
+ * code is not rewritten when it is kept, so it is served with the URLs its imports and packages have now.
  */
 export class BrowserModuleGraph {
 	private readonly options: BrowserModuleGraphOptions;
-	private readonly modules = new Map<string, Promise<BrowserModule>>();
+	/** The compile of each module, in flight or good; {@link settle} makes the module readers get from it. */
+	private readonly reads = new Map<string, Promise<ModuleRead>>();
+	private readonly settled = new Map<string, SettledModule>();
 	private readonly versions: ModuleVersionIndex;
 
 	constructor(options: BrowserModuleGraphOptions) {
@@ -115,45 +153,43 @@ export class BrowserModuleGraph {
 		return this.versions.version(browserModuleKey(ref.path, ref.variant));
 	}
 
-	/** Holds the module under `key` at `version` while its compile fails; see {@link ModuleVersionIndex.pin}. */
-	pinModuleVersion(key: string, version: number): void {
-		this.versions.pin(key, canonicalPath(key.replace(/\?[^/]*$/u, '')), version);
-	}
-
-	/** Ends the pin of the module under `key`, when it has one. */
-	unpinModuleVersion(key: string): void {
-		this.versions.unpin(key);
-	}
-
-	/** Ends every pin. */
-	unpinAllModuleVersions(): void {
-		this.versions.unpinAll();
-	}
-
 	/** The version a URL of a stylesheet names. */
 	stylesheetVersion(stylesheetPath: string): number {
 		return this.versions.leafVersion(canonicalPath(stylesheetPath));
 	}
 
 	/**
-	 * Drops every compile of `modulePath`, in every variant, such as a module whose file was deleted or renamed.
+	 * Drops every compile of `modulePath`, in every variant, once its file was deleted or renamed.
 	 *
 	 * @remarks
 	 * Keys are compared by canonical path, so a module keyed through a symlinked directory is dropped when the
-	 * watcher reports its real path. The modules that import it read their imports again, since the import may now
+	 * watcher reports its real path. The modules that import it, a stylesheet included, which is an edge of its
+	 * importers and no module of the crawl, read their imports again, since the import may now
 	 * resolve to another file, and keep its deletion as part of their version until they have; see
 	 * {@link ModuleVersionIndex.delete}.
 	 */
 	evict(modulePath: string): void {
-		for (const key of keysOfModule(this.modules.keys(), modulePath)) {
-			for (const importer of this.versions.importersOf(key)) this.modules.delete(importer);
-			this.modules.delete(key);
+		for (const importer of this.versions.importersOfLeaf(canonicalPath(modulePath))) this.reads.delete(importer);
+		for (const key of keysOfModule(new Set([...this.settled.keys(), ...this.reads.keys()]), modulePath)) {
+			for (const importer of this.versions.importersOf(key)) this.reads.delete(importer);
+			this.reads.delete(key);
+			this.settled.delete(key);
 			this.versions.delete(key, [canonicalPath(modulePath)]);
 		}
 	}
 
+	/** Forgets every compile, the last good ones included. */
+	clear(): void {
+		this.reads.clear();
+		this.settled.clear();
+	}
+
+	/** Whether nothing the module was made from changed since: its inputs, and whether its packages build. */
 	isCurrent(module: BrowserModule): boolean {
-		return this.options.state.isCurrent(module.startedAt, module.inputs);
+		return (
+			this.options.state.isCurrent(module.startedAt, module.inputs) &&
+			this.findPackageError(module.entrySources) === module.packageError
+		);
 	}
 
 	/** Whether every module a crawl walked is still current, so the packages it found are those of the closure. */
@@ -162,7 +198,7 @@ export class BrowserModuleGraph {
 	}
 
 	/**
-	 * The current compile of a module, compiling it when there is none.
+	 * The module as it is served now, compiling it when there is no current compile.
 	 *
 	 * @remarks
 	 * A compile that an input change made stale while it ran is redone, a bounded number of times with the event loop
@@ -171,14 +207,13 @@ export class BrowserModuleGraph {
 	async get(ref: BrowserModuleRef): Promise<BrowserModule> {
 		const key = browserModuleKey(ref.path, ref.variant);
 		for (let round = 0; round < FRESHNESS_ROUNDS; round += 1) {
-			let pending = this.modules.get(key);
-			if (!pending) {
-				pending = this.read(ref);
-				this.track(key, pending);
+			const pending = this.reads.get(key) ?? this.startRead(key, ref);
+			const read = await pending;
+			if (this.options.state.isCurrent(read.startedAt, read.inputs) && this.readsSameFile(ref, read)) {
+				const module = this.settle(key, ref, read);
+				if (module !== undefined && this.isCurrent(module)) return module;
 			}
-			const module = await pending;
-			if (this.isCurrent(module) && this.readsSameFile(ref, module)) return module;
-			if (this.modules.get(key) === pending) this.modules.delete(key);
+			if (this.reads.get(key) === pending) this.reads.delete(key);
 			await yieldToEventLoop();
 		}
 		throw new Error(`[dev-transform] ${key} kept changing while it compiled`);
@@ -226,42 +261,201 @@ export class BrowserModuleGraph {
 	 * the new file may have the same content, so the real path is compared too. A module that read no file, one that
 	 * was missing, waits for the change that creates it.
 	 */
-	private readsSameFile(ref: BrowserModuleRef, module: BrowserModule): boolean {
-		return module.realPath === undefined || this.options.access.authorize(ref.path)?.realPath === module.realPath;
+	private readsSameFile(ref: BrowserModuleRef, read: ModuleRead): boolean {
+		return read.realPath === undefined || this.options.access.authorize(ref.path)?.realPath === read.realPath;
 	}
 
 	/**
-	 * @remarks
-	 * A compile that failed, or a read that threw, is dropped once it settles, so the next reader reads the module
-	 * again; the readers that already wait on it get the failure.
+	 * Whether sending the closure of `crawl` to a page that knows the state of generation `since` gives it new code.
 	 *
-	 * The version record of a module whose read failed keeps the inputs, imports and stylesheets of the read before
-	 * it, since a failure reads none of them and the module's closure has not shrunk: its version, and that of every
-	 * importer, never goes back.
+	 * @remarks
+	 * It does when every module compiles. When one does not, the closure is worth an update only if the code it serves
+	 * changed since, such as another module of a broken importer, and only if every module has code: a module that
+	 * never compiled answers its error, and importing the closure would fail.
 	 */
-	private track(key: string, pending: Promise<BrowserModule>): void {
-		this.modules.set(key, pending);
-		const drop = () => {
-			if (this.modules.get(key) !== pending) return;
-			this.modules.delete(key);
-			this.versions.delete(key);
-		};
-		pending.then((module) => {
-			if (this.modules.get(key) !== pending) return;
-			if (module.error === undefined) this.versions.unpin(key);
-			const failedBefore = module.error === undefined ? undefined : this.versions.held(key);
-			this.versions.set(key, {
-				inputs: [...module.inputs, ...(failedBefore?.inputs ?? [])],
-				children:
-					failedBefore?.children ??
-					module.children.map((child) => browserModuleKey(child.path, child.variant)),
-				leaves: failedBefore?.leaves ?? module.stylesheets,
-			});
-			if (module.error !== undefined) this.modules.delete(key);
-		}, drop);
+	carriesUpdate(crawl: BrowserGraphCrawl, since: number): boolean {
+		if (crawl.unreadable.length === 0) return true;
+		if (crawl.unreadable.some(({ key }) => crawl.modules.get(key)?.compiled === undefined)) return false;
+		return [...crawl.modules.values()].some(
+			({ servedSince, stylesheets }) =>
+				servedSince > since || (stylesheets.length > 0 && this.options.state.lastChange(stylesheets) > since),
+		);
 	}
 
-	private async read({ path: modulePath, variant }: BrowserModuleRef): Promise<BrowserModule> {
+	/**
+	 * The errors of the modules in the closures of `entries`, from what the graph already read.
+	 *
+	 * @remarks
+	 * A module nothing imports any more is not reached, so its error is not reported. Neither is one whose source
+	 * changed since it was read, until something reads it again.
+	 */
+	errorsReachedFrom(entries: readonly string[]): string[] {
+		return this.brokenModules(entries).flatMap(({ module }) =>
+			module.error !== undefined && this.isCurrent(module) ? [module.error] : [],
+		);
+	}
+
+	/**
+	 * Reads again each module in the closures of `entries` whose error was found before its source changed, so
+	 * {@link errorsReachedFrom} says whether the error still stands.
+	 */
+	async refreshErrors(entries: readonly string[]): Promise<void> {
+		const changed = this.unreadErrors(entries);
+		if (changed.length > 0) await this.crawl(changed);
+	}
+
+	/** The broken modules in the closures of `entries` that changed since the graph read them. */
+	unreadErrors(entries: readonly string[]): BrowserModuleRef[] {
+		return this.brokenModules(entries).flatMap(({ ref, module }) => (this.isCurrent(module) ? [] : [ref]));
+	}
+
+	/** The modules in the closures of `entries` that had an error when the graph last read them. */
+	private brokenModules(entries: readonly string[]): { ref: BrowserModuleRef; module: BrowserModule }[] {
+		if (![...this.settled.values()].some(({ module }) => module.error !== undefined)) return [];
+		const broken: { ref: BrowserModuleRef; module: BrowserModule }[] = [];
+		const visited = new Set<string>();
+		const pending: BrowserModuleRef[] = entries.map((entry) => ({ path: entry }));
+		while (pending.length > 0) {
+			const ref = pending.pop()!;
+			const key = browserModuleKey(ref.path, ref.variant);
+			const module = this.settled.get(key)?.module;
+			if (module === undefined || visited.has(key)) continue;
+			visited.add(key);
+			if (module.error !== undefined) broken.push({ ref, module });
+			pending.push(...module.children);
+		}
+		return broken;
+	}
+
+	/** The bare imports of the module as it was last served, and of its source when that has an error. */
+	knownEntrySources(ref: BrowserModuleRef): readonly BrowserGraphEntrySource[] {
+		return this.settled.get(browserModuleKey(ref.path, ref.variant))?.module.entrySources ?? [];
+	}
+
+	/** Starts a compile, kept for later readers unless it fails; those that already wait on it get the failure. */
+	private startRead(key: string, ref: BrowserModuleRef): Promise<ModuleRead> {
+		const pending = this.read(ref);
+		this.reads.set(key, pending);
+		const drop = () => {
+			if (this.reads.get(key) === pending) this.reads.delete(key);
+		};
+		pending.then((read) => {
+			if (read.error !== undefined) drop();
+		}, drop);
+		return pending;
+	}
+
+	/**
+	 * Makes the module readers get from its latest `read`, and holds its version record; the one place that decides
+	 * between the code of `read` and the last good code.
+	 *
+	 * @returns `undefined` when the module must be read again at a new version.
+	 *
+	 * @remarks
+	 * New code can replace served code, or an error, with no change of an input, such as after a fix in a file the
+	 * failed compile did not record, or a vendor build that passes on a retry. A page may hold the old answer under the
+	 * version the module has, so the module is recorded as changed first, and is read again at the version that follows.
+	 */
+	private settle(key: string, ref: BrowserModuleRef, read: ModuleRead): BrowserModule | undefined {
+		const held = this.settled.get(key);
+		if (held?.read === read && this.isCurrent(held.module)) return held.module;
+		const lastGood = held === undefined || held.read === read ? held?.lastGood : this.lastGoodOf(held);
+		const error = read.error ?? this.findPackageError(read.entrySources);
+		if (error === undefined && held !== undefined && this.replacesServedCode(held.module, read)) {
+			this.options.state.fileChanged(ref.path);
+			return undefined;
+		}
+		const module =
+			error === undefined
+				? { ...read, servedSince: servedSince(held?.module, read) }
+				: this.withError(ref.path, read, error, lastGood);
+		this.settled.set(key, { read, module, lastGood });
+		this.versions.set(key, {
+			inputs: module.inputs,
+			children: module.children.map((child) => browserModuleKey(child.path, child.variant)),
+			leaves: module.stylesheets,
+		});
+		return module;
+	}
+
+	/** The good module `held` leaves behind for the read that follows it. */
+	private lastGoodOf(held: SettledModule): BrowserModule | undefined {
+		const isGood = held.module.error === undefined && this.findPackageError(held.module.entrySources) === undefined;
+		return isGood ? held.module : held.lastGood;
+	}
+
+	/**
+	 * Whether `read` gives other code than `served`, or code where it had none, though no input of either changed since
+	 * `served` was read.
+	 */
+	private replacesServedCode(served: BrowserModule, read: ModuleRead): boolean {
+		return (
+			read.compiled !== undefined &&
+			served.compiled?.code !== read.compiled.code &&
+			this.options.state.isCurrent(served.startedAt, [...served.inputs, ...read.inputs])
+		);
+	}
+
+	/**
+	 * The module of a `read` that cannot be served: the last good code, when it was compiled from the same real file,
+	 * so a link moved to another file never serves the code of the file it named before.
+	 *
+	 * @remarks
+	 * The bare imports of the read stay beside those of the last good code, so a crawl builds the package that failed
+	 * again once its retry is due.
+	 */
+	private withError(
+		modulePath: string,
+		read: ModuleRead,
+		error: string,
+		lastGood: BrowserModule | undefined,
+	): BrowserModule {
+		const usable = lastGood?.realPath === read.realPath ? this.resolveAgain(modulePath, lastGood) : undefined;
+		const served = usable ?? {
+			...read,
+			compiled: undefined,
+			imports: undefined,
+			servedSince: read.startedAt,
+		};
+		const entrySources = usable ? [...read.entrySources, ...usable.entrySources] : read.entrySources;
+		return {
+			...served,
+			startedAt: read.startedAt,
+			sourceHash: read.sourceHash,
+			inputs: [...new Set([...read.inputs, ...served.inputs])],
+			error,
+			entrySources,
+			packageError: this.findPackageError(entrySources),
+		};
+	}
+
+	/**
+	 * The last good code of a module with its imports as they resolve now, or `undefined` when one leads nowhere.
+	 *
+	 * @remarks
+	 * A file created or deleted since can move an import of it to another file, or leave it with none.
+	 */
+	private resolveAgain(modulePath: string, lastGood: BrowserModule | undefined): BrowserModule | undefined {
+		if (lastGood?.compiled === undefined || lastGood.imports === undefined) return lastGood;
+		const { resolutionInputs, ...edges } = this.readImports(path.resolve(modulePath), lastGood.compiled.code);
+		if (edges.imports.unresolved !== undefined) return undefined;
+		return {
+			...lastGood,
+			...edges,
+			inputs: [...lastGood.inputs, ...resolutionInputs.map(canonicalPath), ...edges.imports.links],
+		};
+	}
+
+	private findPackageError(sources: readonly BrowserGraphEntrySource[]): string | undefined {
+		if (this.options.packageError === undefined) return undefined;
+		for (const source of sources) {
+			const error = this.options.packageError(source);
+			if (error !== undefined) return error;
+		}
+		return undefined;
+	}
+
+	private async read({ path: modulePath, variant }: BrowserModuleRef): Promise<ModuleRead> {
 		const startedAt = this.options.state.generation;
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
@@ -281,7 +475,10 @@ export class BrowserModuleGraph {
 				return { ...empty, sourceHash, realPath, compiled: { code, inputs: [resolved], plugins: [] } };
 			}
 			const compiled = await this.options.compileModule(file, variant, `${startedAt}:${sourceHash}`);
-			const { entrySources, children, stylesheets, resolutionInputs } = this.readImports(resolved, compiled.code);
+			const { resolutionInputs, ...edges } = this.readImports(resolved, compiled.code);
+			const { unresolved } = edges.imports;
+			const awaited = unresolved === undefined ? [] : resolutionInputs;
+			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...awaited]);
 			return {
 				startedAt,
 				sourceHash,
@@ -289,15 +486,18 @@ export class BrowserModuleGraph {
 				inputs: [
 					own,
 					...[...compiled.inputs.slice(1), ...resolutionInputs].map(canonicalPath),
+					...edges.imports.links,
 					...compiled.plugins.map(pluginInput),
 				],
 				compiled,
-				entrySources,
-				children,
-				stylesheets,
+				error: unresolved,
+				...edges,
 			};
 		} catch (error) {
-			return { ...empty, sourceHash, realPath, error: describeError(error) };
+			const inlined = error instanceof ModuleCompileError ? error.inputs : [];
+			this.options.onInlinedInputs?.(inlined);
+			const inputs = [own, ...inlined.map(canonicalPath)];
+			return { ...empty, sourceHash, realPath, inputs, error: describeError(error) };
 		}
 	}
 
@@ -305,6 +505,7 @@ export class BrowserModuleGraph {
 		modulePath: string,
 		code: string,
 	): {
+		imports: BrowserImports;
 		entrySources: BrowserGraphEntrySource[];
 		children: BrowserModuleRef[];
 		stylesheets: string[];
@@ -329,8 +530,14 @@ export class BrowserModuleGraph {
 			this.options.access.allowServedModule(worker.path);
 			children.push({ path: worker.path });
 		}
-		return { entrySources, children, stylesheets, resolutionInputs: imports.resolutionInputs };
+		return { imports, entrySources, children, stylesheets, resolutionInputs: imports.resolutionInputs };
 	}
+}
+
+/** The generation of the code of a good `read`: that of `held` when it served the same code without an error. */
+function servedSince(held: BrowserModule | undefined, read: ModuleRead): number {
+	const isSameCode = held?.error === undefined && held?.compiled?.code === read.compiled?.code;
+	return held !== undefined && isSameCode ? held.servedSince : read.startedAt;
 }
 
 function describeError(error: unknown): string {

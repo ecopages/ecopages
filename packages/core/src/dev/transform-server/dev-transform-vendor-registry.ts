@@ -239,6 +239,8 @@ export class DevTransformVendorRegistry {
 	private readonly mintedEntryUrls = new Set<string>();
 	private readonly state: DevState;
 	private readonly warnedPackageCopies = new Set<string>();
+	/** What {@link getSourceFailure} answered since the last commit or reset, which are what can change it. */
+	private readonly sourceFailures = new Map<string, string | undefined>();
 	private packageRoots = new Map<string, string>();
 	private toolbarEntryPath: string | undefined;
 	private toolbarGraph: VendorGraph | undefined;
@@ -461,6 +463,35 @@ export class DevTransformVendorRegistry {
 		return known && this.currentBuild(known.graph)?.errors.get(known.entry.entryPath);
 	}
 
+	/**
+	 * Why a module cannot import `specifier` from `resolveDir` now: the package does not resolve, or the latest build
+	 * of its graph left it out. `undefined` when it can, or when no build has held it yet.
+	 */
+	getSourceFailure({ specifier, resolveDir }: { specifier: string; resolveDir: string }): string | undefined {
+		const key = `${specifier}\0${resolveDir}`;
+		if (this.sourceFailures.has(key)) return this.sourceFailures.get(key);
+		const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
+		const failure = resolved
+			? this.currentBuild(this.requireGraph(getVendorGraphKey(specifier)))?.errors.get(resolved.path)?.message
+			: unresolvedEntryMessage(specifier, resolveDir);
+		this.sourceFailures.set(key, failure);
+		return failure;
+	}
+
+	/**
+	 * Lets the packages of `sources` that failed alone into the next build once their cooldown has passed.
+	 *
+	 * @remarks
+	 * A request for a module that serves its last good code calls it, since that code no longer imports the package
+	 * whose resolution would; see {@link releaseDueFailure}.
+	 */
+	releaseDueFailures(sources: readonly { specifier: string; resolveDir: string }[]): void {
+		for (const { specifier, resolveDir } of sources) {
+			const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
+			if (resolved) this.releaseDueFailure(this.requireGraph(getVendorGraphKey(specifier)), resolved.path);
+		}
+	}
+
 	/** The vendor URL of the Dev Toolbar entry now, which follows the entry when an install moves it. */
 	getToolbarUrl(): string | undefined {
 		const graph = this.toolbarGraph;
@@ -595,6 +626,7 @@ export class DevTransformVendorRegistry {
 	invalidateAll(): void {
 		this.state.reset();
 		clearBarePackageResolverCaches();
+		this.sourceFailures.clear();
 		this.packageRoots.clear();
 		this.toolbarRoots = new Map();
 		this.toolbarSuspension = undefined;
@@ -832,6 +864,7 @@ export class DevTransformVendorRegistry {
 	private commitBuild(graph: VendorGraph, build: VendorGraphBuild): void {
 		const previous = graph.current;
 		graph.current = build;
+		this.sourceFailures.clear();
 		this.unsettledSince = undefined;
 		for (const [entryPath, error] of build.failed) {
 			if (!graph.failed.has(entryPath)) graph.failedAt.set(entryPath, this.now());
@@ -1259,8 +1292,9 @@ export class DevTransformVendorRegistry {
 	 * Lets an entry that failed alone into the next build of its graph once the cooldown has passed.
 	 *
 	 * @remarks
-	 * A resolution of the entry calls it, so the retry follows a request for the entry, as that of a graph that failed
-	 * as a whole does, and never runs on its own.
+	 * A resolution of the entry calls it, and {@link releaseDueFailures} for a module that serves its last good code, so
+	 * the retry follows a request for the entry, as that of a graph that failed as a whole does, and never runs on its
+	 * own.
 	 */
 	private releaseDueFailure(graph: VendorGraph, entryPath: string): void {
 		const failedAt = graph.failedAt.get(entryPath);
@@ -1355,9 +1389,7 @@ export class DevTransformVendorRegistry {
 	private resolvePackageEntry(specifier: string, resolveDir: string): string {
 		const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
 		if (!resolved) {
-			throw new Error(
-				`[dev-transform] Unable to resolve bare import "${specifier}" from ${resolveDir} for vendor prebundle`,
-			);
+			throw new Error(unresolvedEntryMessage(specifier, resolveDir));
 		}
 
 		return resolved.path;
@@ -1367,6 +1399,10 @@ export class DevTransformVendorRegistry {
 	private get rootResolveDir(): string {
 		return resolveDirectory(this.appConfig.rootDir);
 	}
+}
+
+function unresolvedEntryMessage(specifier: string, resolveDir: string): string {
+	return `[dev-transform] Unable to resolve bare import "${specifier}" from ${resolveDir} for vendor prebundle`;
 }
 
 /** The `name` of a `package.json`, or `undefined` when the file is missing or unreadable. */

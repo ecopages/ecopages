@@ -62,7 +62,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		);
 
 		await ctx.ready();
-		await runtime.cleanupOwner('react-router');
+		runtime.cleanupOwner('react-router');
 
 		expect(runtime.getOwnerState()).toEqual({
 			owner: 'none',
@@ -98,7 +98,7 @@ describe('EcoRouter navigation runtime ownership', () => {
 		);
 
 		await ctx.ready();
-		await runtime.cleanupOwner('react-router');
+		runtime.cleanupOwner('react-router');
 
 		const link = ctx.container.querySelector(
 			'[data-testid="ReleasedRuntime-after-cleanup"]',

@@ -226,7 +226,7 @@ describe('HydrationAssetService page assets', () => {
 		expect(refreshSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/refresh-setup' });
 		expect(pageHmrSetup).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-hmr-setup' });
 		expect(bootstrap).toMatchObject({ source: 'node-module', importPath: '@ecopages/react/page-bootstrap' });
-		expect(pageModule).toMatchObject({ source: 'file', preload: true, excludeFromHtml: true });
+		expect(pageModule).toMatchObject({ source: 'file', preload: true, excludeFromHtml: true, hmrRole: 'page' });
 		expect(pageModule).not.toHaveProperty('groupedBundle');
 	});
 
@@ -367,7 +367,7 @@ describe('HydrationAssetService island assets', () => {
 			source: 'node-module',
 			importPath: '@ecopages/react/island-bootstrap',
 		});
-		expect(entries[2]?.dependency).toMatchObject({ source: 'file', filepath: islandA });
+		expect(entries[2]?.dependency).toMatchObject({ source: 'file', filepath: islandA, hmrRole: 'page' });
 		expect(entries[2]?.dependency).not.toHaveProperty('groupedBundle');
 	});
 

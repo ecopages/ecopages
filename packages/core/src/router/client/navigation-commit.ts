@@ -23,8 +23,16 @@ export type NavigationCommitPipelineInput = {
 	includeBodyScripts?: boolean;
 	skipScriptActivation?: (script: HTMLScriptElement) => boolean;
 	onReloadRequested?: () => void | Promise<void>;
-	beforeTransition?: () => void | Promise<void>;
+	/** Updates the history, inside the transition, once nothing can turn the swap into a reload. */
 	beforeCommit?: () => void;
+	/**
+	 * Releases what the outgoing page holds, inside the transition and directly before the head and body are replaced.
+	 *
+	 * @remarks
+	 * The browser has captured the outgoing page by then, and the navigation is past its last stale and reload checks,
+	 * so a page that is released is always replaced, and nothing runs between the release and the swap.
+	 */
+	releaseOutgoingPage?: () => void;
 	swap: (headUpdate: NavigationHeadUpdate) => void | boolean | Promise<void | boolean>;
 	onSwapped?: () => void | Promise<void>;
 	afterSwap?: () => void | Promise<void>;
@@ -78,8 +86,6 @@ export async function commitNavigationPage(
 		if (preparedHeadUpdate.requiresReload) {
 			return await requestReload(input);
 		}
-		await input.beforeTransition?.();
-		if (input.isStale()) return 'stale';
 
 		let committed = false;
 		let reloadRequested = false;
@@ -93,6 +99,7 @@ export async function commitNavigationPage(
 				}
 				input.beforeCommit?.();
 				if (input.isStale()) return false;
+				input.releaseOutgoingPage?.();
 				preparedHeadUpdate.commit();
 				const swapped = await input.swap(preparedHeadUpdate);
 				if (swapped === false || input.isStale()) return false;

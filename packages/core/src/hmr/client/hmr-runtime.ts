@@ -11,7 +11,6 @@
 import { getEcoNavigationRuntime } from '../../router/client/navigation-coordinator.ts';
 import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
-import { isBuildErrorImport } from './refused-import.ts';
 import {
 	DEV_BUILD_VERSION_URL,
 	DEV_CONFIRM_EVENT,
@@ -27,7 +26,7 @@ import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/brows
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 interface HMRPayload {
-	type: 'reload' | 'error' | 'update' | 'css-update' | 'layout-update';
+	type: 'reload' | 'error' | 'errors-changed' | 'update' | 'css-update' | 'layout-update';
 	path?: string;
 	message?: string;
 	timestamp?: number;
@@ -40,6 +39,7 @@ interface HMRPayload {
 (function () {
 	let socket: WebSocket;
 	let reconnectAttempts = 0;
+	let hasConnected = false;
 
 	/**
 	 * @remarks
@@ -75,11 +75,18 @@ interface HMRPayload {
 		}
 	}
 
+	/**
+	 * @remarks
+	 * The server greets each connection with the errors that stand. A tab that reconnects may have missed the end of
+	 * one it shows, so it forgets them all first.
+	 */
 	function connect() {
 		socket = new WebSocket(socketUrl());
 
 		socket.addEventListener('open', () => {
 			console.log('[ecopages] HMR Connected');
+			if (hasConnected) resetBuildErrors();
+			hasConnected = true;
 			setHmrConnected(true);
 			void confirmBuild();
 			reconnectAttempts = 0;
@@ -105,21 +112,29 @@ interface HMRPayload {
 
 	/**
 	 * @remarks
-	 * Any update clears a shown build error first. An update that fails to build re-shows it, because the
-	 * server broadcasts the error while it serves the update's module request.
-	 *
-	 * Every `reload` goes through the recovery script, which navigates only once the dev server answers, so a reload
-	 * asked for just before a restart does not land on the browser's connection error page.
+	 * The server owns which build errors stand, and sends them all after every other event. The page therefore forgets
+	 * the ones it shows on every event but an `error`. An `errors-changed` does nothing else: the server sends it when
+	 * an error ended and no other event says so.
+	 * This is done once for a message, and not for the fallback events of an update, which run after its handlers
+	 * declined and so after errors the server sent since.
 	 */
 	async function handleMessage(payload: HMRPayload) {
-		const navigationRuntime = getEcoNavigationRuntime();
-
 		if (payload.type !== 'error') {
 			resetBuildErrors();
 		}
 		if (payload.batch !== undefined) {
 			recordHmrUpdateBatch(payload.batch);
 		}
+		await applyEvent(payload);
+	}
+
+	/**
+	 * @remarks
+	 * Every `reload` goes through the recovery script, which navigates only once the dev server answers, so a reload
+	 * asked for just before a restart does not land on the browser's connection error page.
+	 */
+	async function applyEvent(payload: HMRPayload) {
+		const navigationRuntime = getEcoNavigationRuntime();
 
 		switch (payload.type) {
 			case 'reload':
@@ -170,13 +185,12 @@ interface HMRPayload {
 				importModule: (url) => import(/* @vite-ignore */ url),
 				waitForSettled: async () => waitForNavigationToSettle(navigationRuntime),
 				reloadPage,
-				isBuildError: isBuildErrorImport,
 				graphVersion: readBrowserBuild(document),
 			},
 			update,
 			fallback &&
 				(async () => {
-					for (const event of fallback) await handleMessage(event);
+					for (const event of fallback) await applyEvent(event);
 				}),
 		);
 	}

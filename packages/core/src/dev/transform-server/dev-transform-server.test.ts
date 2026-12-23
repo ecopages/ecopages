@@ -5,12 +5,11 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
-import { BUILD_ERROR_PROBE_HEADER } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
-import { DevTransformServer } from './dev-transform-server.ts';
+import { DevTransformServer, type DevTransformServerOptions } from './dev-transform-server.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { BASE_PATH_ENV } from '../../utils/base-path.ts';
 import { DevTransformVendorRegistry, VendorGraphUnsettledError } from './dev-transform-vendor-registry.ts';
@@ -207,7 +206,7 @@ describe('DevTransformServer', () => {
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
 			const server = new DevTransformServer({ appConfig: config });
 			const get = (url: string) => server.tryHandleRequest(new Request(`http://localhost${url}`));
-			return { server, get };
+			return { rootDir, server, get };
 		}
 
 		it('answers the version a document rendered now holds, whatever version the request names, uncached', async () => {
@@ -218,6 +217,27 @@ describe('DevTransformServer', () => {
 			expect(response?.status).toBe(200);
 			expect(await response?.text()).toBe(server.getVendorGraphVersion());
 			expect(response?.headers.get('Cache-Control')).toContain('no-store');
+		});
+
+		it('says whether a URL names an outdated graph or module version', async () => {
+			const { rootDir, server, get } = await createServer();
+			const page = path.join(rootDir, 'page.ts');
+			const panel = path.join(rootDir, 'panel.ts');
+			fileSystem.write(page, "export const open = () => import('./panel.ts');");
+			fileSystem.write(panel, 'export const label = 1;');
+			const code = await (await get(server.registerModule(page)))!.text();
+			const panelUrl = /import\(["']([^"']+)["']\)/u.exec(code)![1]!;
+			const ask = async (url: string) =>
+				(await get(`${DEV_TRANSFORM_URL_PREFIX}/@build?url=${encodeURIComponent(url)}`))?.status;
+			expect((await get(panelUrl))?.status).toBe(200);
+			expect(await ask(panelUrl)).toBe(200);
+
+			fileSystem.write(panel, 'export const label = 2;');
+			server.invalidateSource(panel);
+
+			expect((await get(panelUrl))?.status).toBe(409);
+			expect(await ask(panelUrl)).toBe(409);
+			expect(await ask('/assets/vendors/lib.js?g=earlier.0')).toBe(409);
 		});
 
 		it('serves the recovery script to a document of any version, as a classic script, uncached', async () => {
@@ -299,9 +319,10 @@ describe('DevTransformServer', () => {
 		});
 
 		it('refuses a module whose vendor build resets kept discarding past the bound, and records no failure', async () => {
-			const { server, onTransformError, requestAtFirstVersion } = await createRequest(
+			const { server, sourcePath, onTransformError, requestAtFirstVersion } = await createRequest(
 				"import { marker } from 'busy-lib'; export { marker };",
 			);
+			writeFixturePackage(path.join(path.dirname(sourcePath), '..'), 'busy-lib', 'export const marker = 1;\n');
 			vi.spyOn(DevTransformVendorRegistry.prototype, 'resolveVendorImport').mockRejectedValue(
 				new VendorGraphUnsettledError(),
 			);
@@ -747,19 +768,41 @@ describe('DevTransformServer', () => {
 		async function createGraph(
 			prefix: string,
 			files: Record<string, string>,
-			onTransformError?: (message: string) => void,
+			options: Omit<DevTransformServerOptions, 'appConfig'> = {},
 		) {
 			const rootDir = createTempRoot(prefix);
 			for (const [name, content] of Object.entries(files))
 				fileSystem.write(path.join(rootDir, 'src', name), content);
 			const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
-			const server = new DevTransformServer({ appConfig: config, onTransformError });
+			const server = new DevTransformServer({ appConfig: config, ...options });
 			const at = (name: string) => path.join(rootDir, 'src', name);
 			const get = async (url: string) =>
 				(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
 			const importOf = (code: string, name: string) =>
 				new RegExp(`["']([^"']*${name}\\.[a-z]+\\?v=[^"']+)["']`, 'u').exec(code)![1]!;
-			return { server, get, importOf, at };
+			return { server, get, importOf, at, rootDir };
+		}
+
+		/** Compiles `GREETING` to what `transform` makes of the text of `file`, which it watches, or of `''` with none. */
+		function inlineGreeting(
+			transform: (text: string) => string,
+			file?: () => string,
+		): DevTransformBundleContributor {
+			return {
+				ownsModule: () => true,
+				getModulePlugins: async () => [
+					{
+						name: 'inline-greeting',
+						setup(build) {
+							build.transform({ filter: /page\.ts$/ }, (code) => {
+								if (file) build.addWatchFile(file());
+								const text = file ? fs.readFileSync(file(), 'utf8') : '';
+								return code.replace('GREETING', JSON.stringify(transform(text)));
+							});
+						},
+					},
+				],
+			};
 		}
 
 		it('changes for a module whose stylesheet is reported changed, as an edit to its @import partial reports it', async () => {
@@ -849,226 +892,359 @@ describe('DevTransformServer', () => {
 			expect(importOf(await current.text(), 'barrel')).toBe(barrelV3);
 		});
 
-		it('keeps the version of the last compiled bytes for a module whose compile fails, and refuses the version of the failed edit', async () => {
-			const { server, get, importOf, at } = await createGraph('dev-transform-failed-revision', {
-				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
-				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
-			});
-			const entry = server.registerModule(at('page.ts'));
-			const barrelV1 = importOf(await (await get(entry)).text(), 'barrel');
-			const pageV1 = importOf(await (await get(barrelV1)).text(), 'page');
-			const loaded = await get(pageV1);
-			expect(loaded.status).toBe(200);
-			const goodBytes = await loaded.text();
-
-			fileSystem.write(at('page.ts'), 'export const page = ;\n');
-			server.invalidateSource(at('page.ts'));
-			const unversioned = await get(entry);
-			const failed = (await server.getCurrentModuleUrl(entry))!;
-			const barrelNow = (await server.getCurrentModuleUrl(server.registerModule(at('barrel.ts'))))!;
-			const barrelAfter = importOf(await (await get(barrelNow)).text(), 'page');
-			const sameVersion = await get(pageV1);
-
-			expect(failed).toBe(pageV1.replace(/&g=.*$/u, ''));
-			expect(barrelAfter).toBe(pageV1);
-			expect(sameVersion.status).toBe(200);
-			expect(await sameVersion.text()).toBe(goodBytes);
-			expect(unversioned.status).toBe(200);
-			expect((await get(`${entry}?v=9999`)).status).toBe(409);
-		});
-
-		it('links a cold tab to the last good bytes of a module of a cycle whose compile fails, without a 409', async () => {
+		it('links a cold tab to the last good code of a module of a cycle whose compile fails, at one URL for each module', async () => {
 			const { server, get, importOf, at } = await createGraph('dev-transform-failed-cycle-cold', {
 				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
 				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
 			});
 			const entry = server.registerModule(at('page.ts'));
 			const barrelV1 = importOf(await (await get(entry)).text(), 'barrel');
-			expect((await get(barrelV1)).status).toBe(200);
+			const pageV1 = importOf(await (await get(barrelV1)).text(), 'page');
 			fileSystem.write(at('page.ts'), 'export const page = ;\n');
 			server.invalidateSource(at('page.ts'));
-			await get((await server.getCurrentModuleUrl(entry))!);
 
-			const cold = (await server.getCurrentModuleUrl(entry))!;
-			const page = await get(cold);
-			const barrel = importOf(await page.text(), 'barrel');
-			const linked = await get(barrel);
+			const pageV2 = await server.resolveImportUrl(at('page.ts'), at('page.ts'));
+			const page = await get(pageV2);
+			const barrel = await get(importOf(await page.text(), 'barrel'));
 
 			expect(page.status).toBe(200);
-			expect(linked.status).toBe(200);
-			expect(importOf(await linked.text(), 'page').replace(/&g=.*$/u, '')).toBe(cold.replace(/&g=.*$/u, ''));
+			expect(barrel.status).toBe(200);
+			expect(importOf(await barrel.text(), 'page')).toBe(pageV2);
+			expect(pageV2).not.toBe(pageV1);
+			expect((await get(pageV1)).status).toBe(409);
 		});
 
-		it('moves the version of a module on again when its fix is saved, so the update imports a new instance', async () => {
+		it('moves on again when a broken module is fixed, so the update imports a new instance', async () => {
 			const { server, get, at } = await createGraph('dev-transform-failed-then-fixed', {
 				'page.ts': 'export const page = 1;\n',
 			});
 			const entry = server.registerModule(at('page.ts'));
 			expect((await get(entry)).status).toBe(200);
-			const loaded = server.getModuleUrl(entry)!;
 			fileSystem.write(at('page.ts'), 'export const page = ;\n');
 			server.invalidateSource(at('page.ts'));
-			await get(entry);
-			expect(server.getModuleUrl(entry)).toBe(loaded);
+			const { moduleUrl: broken } = await server.resolveUpdate(entry);
+			expect(await (await get(broken!)).text()).toContain('page = 1');
 
 			fileSystem.write(at('page.ts'), 'export const page = 2;\n');
 			server.invalidateSource(at('page.ts'));
-			const fixed = (await server.getCurrentModuleUrl(entry))!;
+			const { moduleUrl: fixed } = await server.resolveUpdate(entry);
 
-			expect(fixed).not.toBe(loaded);
-			const served = await get(fixed);
-			expect(served.status).toBe(200);
-			expect(await served.text()).toContain('page = 2');
+			expect(fixed).not.toBe(broken);
+			expect(await (await get(fixed!)).text()).toContain('page = 2');
+			expect((await get(broken!)).status).toBe(409);
 		});
 
-		it('answers the build error, and not the last compiled bytes of another version, to a request that names a failed revision before the failure was known', async () => {
-			const { server, get, at } = await createGraph('dev-transform-failed-revision-first', {
-				'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
-				'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
-			});
-			const entry = server.registerModule(at('page.ts'));
-			expect((await get(entry)).status).toBe(200);
-
-			fileSystem.write(at('page.ts'), 'export const page = ;\n');
-			server.invalidateSource(at('page.ts'));
-			const failedUrl = (await server.getCurrentModuleUrl(entry))!;
-			const named = await get(failedUrl);
-			const again = await get(failedUrl);
-
-			expect(named.status).toBe(500);
-			expect(await named.text()).toContain('page.ts');
-			expect(again.status).toBe(500);
-		});
-
-		describe('a probe of a URL whose build failed', () => {
-			const probe = (server: DevTransformServer, url: string) =>
-				server.tryHandleRequest(
-					new Request(new URL(url, 'http://localhost'), { headers: { [BUILD_ERROR_PROBE_HEADER]: '1' } }),
-				);
-
-			async function failAfterLoading(name: string, onTransformError?: (message: string) => void) {
-				const graph = await createGraph(name, { 'page.ts': 'export const page = 1;\n' }, onTransformError);
-				const entry = graph.server.registerModule(graph.at('page.ts'));
-				expect((await graph.get(entry)).status).toBe(200);
-				fileSystem.write(graph.at('page.ts'), 'export const page = ;\n');
-				graph.server.invalidateSource(graph.at('page.ts'));
-				const failedUrl = (await graph.server.getCurrentModuleUrl(entry))!;
-				expect((await graph.get(failedUrl)).status).toBe(500);
-				return { ...graph, entry, failedUrl };
-			}
-
-			it('answers the build error when the fix is saved before the watcher reports it', async () => {
-				const { server, at, failedUrl } = await failAfterLoading('dev-transform-probe-unreported-fix');
-				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
-
-				const answer = (await probe(server, failedUrl))!;
-
-				expect(answer.status).toBe(500);
-				expect(await answer.text()).toContain('page.ts');
-			});
-
-			it('answers the build error when the fix was reported and the module moved on to a new version', async () => {
-				const { server, at, entry, failedUrl } = await failAfterLoading('dev-transform-probe-reported-fix');
-				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
-				server.invalidateSource(at('page.ts'));
-				const fixed = (await server.getCurrentModuleUrl(entry))!;
-				expect((await server.tryHandleRequest(new Request(new URL(fixed, 'http://localhost'))))!.status).toBe(
-					200,
-				);
-
-				const answer = (await probe(server, failedUrl))!;
-
-				expect(answer.status).toBe(500);
-			});
-
-			it('stops answering the build error once the version it named is served again', async () => {
-				const { server, get, at, failedUrl } = await failAfterLoading('dev-transform-probe-served-again');
-				fileSystem.write(at('page.ts'), 'export const page = 1;\n');
-				expect((await get(failedUrl)).status).toBe(200);
-
-				expect((await probe(server, failedUrl))!.status).not.toBe(500);
-			});
-
-			it('keeps the error of the failed version when a cold tab is answered the last good bytes of another one', async () => {
-				const { server, get, at } = await createGraph('dev-transform-probe-cold-tab', {
-					'page.ts': "import { barrel } from './barrel.ts';\nexport const page = () => barrel;\n",
-					'barrel.ts': "import { page } from './page.ts';\nexport const barrel = () => page;\n",
-				});
-				const entry = server.registerModule(at('page.ts'));
-				expect((await get(entry)).status).toBe(200);
-				const good = fs.readFileSync(at('page.ts'), 'utf8');
-				fileSystem.write(at('page.ts'), 'export const page = ;\n');
-				server.invalidateSource(at('page.ts'));
-				const failedUrl = (await server.getCurrentModuleUrl(entry))!;
-				expect((await get(failedUrl)).status).toBe(500);
-				const coldTab = await get(entry);
-				expect(coldTab.status).toBe(200);
-
-				fileSystem.write(at('page.ts'), good);
-				server.invalidateSource(at('page.ts'));
-
-				expect((await probe(server, failedUrl))!.status).toBe(500);
-				expect((await probe(server, entry))!.status).not.toBe(500);
-			});
-
-			it('drops the answer of a module that was removed, whatever variant the request named', async () => {
-				const { server, get, at, entry } = await failAfterLoading('dev-transform-probe-removed');
-				const variantUrl = `${(await server.getCurrentModuleUrl(entry))!}&eco-variant=a/b`;
-				expect((await get(variantUrl)).status).toBe(500);
-
-				fs.rmSync(at('page.ts'));
-				server.invalidateSource(at('page.ts'));
-				fileSystem.write(at('page.ts'), 'export const page = 1;\n');
-
-				expect((await probe(server, variantUrl))!.status).not.toBe(500);
-			});
-
-			it('answers a probe that names no version with the build error a request that named none got', async () => {
-				const { server, get, at } = await createGraph('dev-transform-probe-no-version', {
-					'page.ts': 'export const page = ;\n',
-				});
-				const bare = server.registerModule(at('page.ts'));
-				expect((await get(bare)).status).toBe(500);
-				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
-
-				expect((await probe(server, bare))!.status).toBe(500);
-			});
-
-			it('drops the answer when a request that names no version is served', async () => {
-				const { server, get, at, failedUrl } = await failAfterLoading('dev-transform-probe-served-no-version');
-				fileSystem.write(at('page.ts'), 'export const page = 1;\n');
-				expect((await get(failedUrl.split('?')[0]!)).status).toBe(200);
-
-				expect((await probe(server, failedUrl))!.status).not.toBe(500);
-			});
-
-			it('does not repeat the error to the page, which the next update has cleared', async () => {
-				const messages: string[] = [];
-				const { server, at, failedUrl } = await failAfterLoading('dev-transform-probe-silent', (message) =>
-					messages.push(message),
-				);
-				messages.length = 0;
-				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
-
-				await probe(server, failedUrl);
-
-				expect(messages).toEqual([]);
-			});
-
-			it('does not answer a request that is not a probe from what the first one found', async () => {
-				const { get, at, failedUrl } = await failAfterLoading('dev-transform-probe-plain-request');
-				fileSystem.write(at('page.ts'), 'export const page = 2;\n');
-
-				expect((await get(failedUrl)).status).toBe(200);
-			});
-
-			it('answers an outdated version as before when no build of it failed', async () => {
-				const { server, at } = await createGraph('dev-transform-probe-outdated', {
+		describe('while the source of a module does not compile', () => {
+			it('serves the last good code of a module only the startup crawl compiled', async () => {
+				const { server, get, at } = await createGraph('dev-transform-broken-unrequested', {
 					'page.ts': 'export const page = 1;\n',
 				});
 				const entry = server.registerModule(at('page.ts'));
+				await server.warmupBrowserGraph({ entryFiles: [at('page.ts')] });
+				fileSystem.write(at('page.ts'), 'export const page = ;\n');
+				server.invalidateSource(at('page.ts'));
 
-				expect((await probe(server, `${entry}?v=9999`))!.status).toBe(409);
+				const response = await get(entry);
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toContain('page = 1');
+				expect(server.getFailureMessages()).toEqual([expect.stringContaining('page.ts')]);
+			});
+
+			it('serves an import edited meanwhile at the URL the last good code of its importer names', async () => {
+				const { server, get, importOf, at } = await createGraph('dev-transform-broken-importer', {
+					'page.ts': "import { child } from './child.ts';\nexport const page = child;\n",
+					'child.ts': 'export const child = 1;\n',
+				});
+				const entry = server.registerModule(at('page.ts'));
+				await get(entry);
+				fileSystem.write(at('page.ts'), 'export const page = ;\n');
+				server.invalidateSource(at('page.ts'));
+				await get(entry);
+				fileSystem.write(at('child.ts'), 'export const child = 2;\n');
+				server.invalidateSource(at('child.ts'));
+
+				const page = await get(entry);
+				const child = await get(importOf(await page.text(), 'child'));
+
+				expect(child.status).toBe(200);
+				expect(await child.text()).toContain('child = 2');
+			});
+
+			it('writes the vendor URLs of the graph as it is now into the last good code', async () => {
+				const { server, get, at, rootDir } = await createGraph('dev-transform-broken-vendor-move', {
+					'page.ts': "export { provider } from 'chunked-lib';\n",
+					'other.ts': "export { hook } from 'chunked-lib/hooks';\n",
+				});
+				const library = {
+					'package.json': JSON.stringify({
+						name: 'chunked-lib',
+						version: '1.0.0',
+						type: 'module',
+						exports: { '.': './index.js', './hooks': './hooks.js' },
+					}),
+					'shared.js': "export const context = { marker: 'shared' };\n",
+					'index.js': "import { context } from './shared.js';\nexport const provider = context;\n",
+					'hooks.js': "import { context } from './shared.js';\nexport const hook = context;\n",
+				};
+				for (const [name, source] of Object.entries(library))
+					fileSystem.write(path.join(rootDir, 'node_modules/chunked-lib', name), source);
+				const entry = server.registerModule(at('page.ts'));
+				await get(entry);
+				const before = server.getVendorGraphVersion();
+				fileSystem.write(at('page.ts'), 'export const page = ;\n');
+				server.invalidateSource(at('page.ts'));
+				await get(entry);
+				await server.ensureBrowserGraph([{ path: at('other.ts') }]);
+				const now = server.getVendorGraphVersion();
+				expect(now).not.toBe(before);
+
+				const page = await get(entry);
+				const vendorUrl = /["'](\/assets\/vendors\/chunked-lib[^"']+)["']/u.exec(await page.text())?.[1];
+
+				expect(page.status).toBe(200);
+				expect(new URL(vendorUrl!, 'http://localhost').searchParams.get('g')).toBe(now);
+				expect((await get(vendorUrl!)).status).toBe(200);
+			});
+
+			it('serves the last good code when a save imports a package that is not installed', async () => {
+				const { server, get, at } = await createGraph('dev-transform-broken-package', {
+					'page.ts': 'export const page = 1;\n',
+				});
+				const entry = server.registerModule(at('page.ts'));
+				await get(entry);
+				fileSystem.write(at('page.ts'), "import 'not-installed';\nexport const page = 2;\n");
+				server.invalidateSource(at('page.ts'));
+
+				const response = await get(entry);
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toContain('page = 1');
+				expect(server.getFailureMessages()).toEqual([expect.stringContaining('not-installed')]);
+			});
+
+			it('serves the last good code when a file a plugin inlined breaks it, and the fix of that file', async () => {
+				let inlined = '';
+				const watched: string[] = [];
+				const { server, get, at } = await createGraph(
+					'dev-transform-broken-inlined',
+					{ 'page.ts': 'export const page = GREETING;\n', 'greeting.txt': 'before' },
+					{
+						contributors: [
+							inlineGreeting(
+								(text) => {
+									if (text === 'broken') throw new Error('greeting.txt is broken');
+									return text;
+								},
+								() => inlined,
+							),
+						],
+						onInlinedInputs: (files) => watched.push(...files),
+					},
+				);
+				inlined = at('greeting.txt');
+				const entry = server.registerModule(at('page.ts'));
+				await server.warmupBrowserGraph({ entryFiles: [at('page.ts')] });
+				expect(watched.map((file) => path.basename(file))).toContain('greeting.txt');
+
+				fileSystem.write(inlined, 'broken');
+				server.invalidateSource(inlined);
+				const broken = await get(entry);
+				expect(broken.status).toBe(200);
+				expect(await broken.text()).toContain('"before"');
+				expect(server.getFailureMessages()).toEqual([expect.stringContaining('greeting.txt is broken')]);
+
+				fileSystem.write(inlined, 'after');
+				server.invalidateSource(inlined);
+				expect(await (await get(entry)).text()).toContain('"after"');
+				expect(server.getFailureMessages()).toEqual([]);
+			});
+
+			it('recovers a module that never compiled once the inlined file that broke it is fixed', async () => {
+				let inlined = '';
+				const watched: string[] = [];
+				const { server, get, at, rootDir } = await createGraph(
+					'dev-transform-first-compile-inlined',
+					{ 'page.ts': 'export const page = GREETING;\n' },
+					{
+						contributors: [
+							inlineGreeting(
+								(text) => {
+									if (text === 'broken') throw new Error('greeting.txt is broken');
+									return text;
+								},
+								() => inlined,
+							),
+						],
+						onInlinedInputs: (files) => watched.push(...files),
+					},
+				);
+				inlined = path.join(rootDir, 'greeting.txt');
+				fileSystem.write(inlined, 'broken');
+				const entry = server.registerModule(at('page.ts'));
+				expect((await get(entry)).status).toBe(500);
+				expect(watched.map((file) => path.basename(file))).toContain('greeting.txt');
+				const broken = server.getModuleUrl(entry);
+
+				fileSystem.write(inlined, 'fixed');
+				server.invalidateSource(inlined);
+
+				const fixed = await get(entry);
+				expect(fixed.status).toBe(200);
+				expect(await fixed.text()).toContain('"fixed"');
+				expect(server.getModuleUrl(entry)).not.toBe(broken);
+			});
+
+			it('is worth the update of a save a request noticed while an earlier one was announced', async () => {
+				const { server, get, at } = await createGraph('dev-transform-noticed-save', {
+					'page.ts': "import { child } from './child.ts';\nexport const page = child;\n",
+					'child.ts': 'export const child = 1;\n',
+				});
+				const entry = server.registerModule(at('page.ts'));
+				await get(entry);
+				fileSystem.write(at('page.ts'), 'export const page = ;\n');
+				server.invalidateSource(at('page.ts'));
+				await get(entry);
+				fileSystem.write(at('child.ts'), 'export const child = 2;\n');
+				expect(await (await get(server.registerModule(at('child.ts')))).text()).toContain('child = 2');
+				server.announceChanges();
+
+				server.invalidateSource(at('child.ts'));
+
+				expect((await server.resolveUpdate(entry)).carriesUpdate).toBe(true);
+				server.announceChanges();
+				expect((await server.resolveUpdate(entry)).carriesUpdate).toBe(false);
+			});
+
+			it('serves the fix at a new version when nothing the module read says what fixed it', async () => {
+				let failing = false;
+				const { server, get, at } = await createGraph(
+					'dev-transform-fixed-elsewhere',
+					{ 'page.ts': "export const page = [GREETING, 'first'];\n" },
+					{
+						contributors: [
+							inlineGreeting(() => {
+								if (failing) throw new Error('not ready');
+								return 'hello';
+							}),
+						],
+					},
+				);
+				const entry = server.registerModule(at('page.ts'));
+				await get(entry);
+				failing = true;
+				fileSystem.write(at('page.ts'), "export const page = [GREETING, 'second'];\n");
+				server.invalidateSource(at('page.ts'));
+				const { moduleUrl: broken } = await server.resolveUpdate(entry);
+				expect(await (await get(broken!)).text()).toContain('first');
+
+				failing = false;
+				const fixed = await get(entry);
+
+				expect(await fixed.text()).toContain('second');
+				expect(server.getModuleUrl(entry)).not.toBe(broken);
+				expect((await get(broken!)).status).toBe(409);
+			});
+
+			it('serves the last good code when a save imports a file that does not exist, and the save once it does', async () => {
+				const watched: string[] = [];
+				const { server, get, importOf, at, rootDir } = await createGraph(
+					'dev-transform-missing-import',
+					{ 'page.ts': 'export const page = 1;\n' },
+					{ onInlinedInputs: (files) => watched.push(...files) },
+				);
+				const entry = server.registerModule(at('page.ts'));
+				await get(entry);
+				fileSystem.write(at('page.ts'), "import '../shared/late.ts';\nexport const page = 2;\n");
+				server.invalidateSource(at('page.ts'));
+
+				const broken = await get(entry);
+
+				expect(broken.status).toBe(200);
+				expect(await broken.text()).toContain('page = 1');
+				expect(server.getFailureMessages()).toEqual([
+					expect.stringContaining('Could not resolve "../shared/late.ts"'),
+				]);
+				const created = path.join(rootDir, 'shared/late.ts');
+				expect(watched).toContain(created);
+
+				fileSystem.write(created, 'export const late = 1;\n');
+				server.invalidateSource(created);
+				const fixed = await (await get(entry)).text();
+
+				expect(fixed).toContain('page = 2');
+				expect(importOf(fixed, 'late')).toContain('v=');
+				expect(server.getFailureMessages()).toEqual([]);
+			});
+
+			it('leaves an import of a URL as written, without an error', async () => {
+				const { server, get, at } = await createGraph('dev-transform-url-import', {
+					'page.ts':
+						"export const load = () => [import('https://example.test/a.js'), import('/public/b.js')];\n",
+				});
+
+				const code = await (await get(server.registerModule(at('page.ts')))).text();
+
+				expect(code).toMatch(/import\(["']https:\/\/example\.test\/a\.js["']\)/u);
+				expect(code).toMatch(/import\(["']\/public\/b\.js["']\)/u);
+				expect(server.getFailureMessages()).toEqual([]);
+			});
+
+			it('serves code at a new version once a module that answered an error compiles with no input changed', async () => {
+				let failing = true;
+				let compiles = 0;
+				const { server, get, at } = await createGraph(
+					'dev-transform-first-compile-retry',
+					{
+						'page.ts': 'export const page = GREETING;\n',
+						'other/page.ts': 'export const other = GREETING;\n',
+					},
+					{
+						contributors: [
+							inlineGreeting(() => {
+								compiles += 1;
+								if (failing) throw new Error('not ready');
+								return 'hello';
+							}),
+						],
+					},
+				);
+				const entry = server.registerModule(at('page.ts'));
+				expect((await get(entry)).status).toBe(500);
+				const failed = server.getModuleUrl(entry)!;
+
+				failing = false;
+				expect(await (await get(entry)).text()).toContain('"hello"');
+				expect(server.getModuleUrl(entry)).not.toBe(failed);
+				expect((await get(failed)).status).toBe(409);
+
+				compiles = 0;
+				await get(entry);
+				expect(compiles).toBe(0);
+				await get(server.registerModule(at('other/page.ts')));
+				expect(compiles).toBe(1);
+			});
+
+			it('is worth an update only when other code its closure serves changed, and all of it can load', async () => {
+				const { server, at } = await createGraph('dev-transform-carries-update', {
+					'page.ts': "import { child } from './child.ts';\nexport const page = child;\n",
+					'child.ts': 'export const child = 1;\n',
+				});
+				const entry = server.registerModule(at('page.ts'));
+				const save = async (name: string, source: string) => {
+					server.announceChanges();
+					fileSystem.write(at(name), source);
+					server.invalidateSource(at(name));
+					return (await server.resolveUpdate(entry)).carriesUpdate;
+				};
+				await server.resolveUpdate(entry);
+
+				expect(await save('page.ts', 'export const page = ;\n')).toBe(false);
+				expect(await save('child.ts', 'export const child = 2;\n')).toBe(true);
+				expect(await save('page.ts', 'export const page = = ;\n')).toBe(false);
+				expect(await save('page.ts', "import './new.ts';\nexport const page = 2;\n")).toBe(false);
+				expect(await save('new.ts', 'export const = ;\n')).toBe(false);
+				expect(await save('new.ts', 'export const fixed = 1;\n')).toBe(true);
 			});
 		});
 
@@ -1092,7 +1268,7 @@ describe('DevTransformServer', () => {
 					const code = await (await get(server.registerModule(at('page.ts')))).text();
 					return /["']([^"']*theme\.[a-z]+\.ts\?v=[^"']+)["']/.exec(code)?.[1] ?? code;
 				};
-				return { server, get, at, themeUrl };
+				return { server, get, at, themeUrl, rootDir };
 			}
 
 			it('compiles an importer again when a file the alias tries first is created, and names the new file', async () => {
@@ -1127,6 +1303,103 @@ describe('DevTransformServer', () => {
 				expect(recreated).toContain('theme.local.ts');
 				expect(version(recreated)).toBeGreaterThan(version(local));
 			});
+
+			it('reads the import of a stylesheet again when the stylesheet is deleted and when it is back', async () => {
+				const { server, get, at } = await createAliased();
+				const page = "import look from './look.css';\nexport const page = look;\n";
+				fileSystem.write(at('look.css'), '.look { color: red; }\n');
+				fileSystem.write(at('page.ts'), page);
+				server.invalidateSource(at('page.ts'));
+				const entry = server.registerModule(at('page.ts'));
+				expect((await get(entry)).status).toBe(200);
+
+				fs.rmSync(at('look.css'));
+				server.invalidateSource(at('look.css'));
+				const missing = await get(entry);
+				expect(missing.status).toBe(500);
+				expect(server.getFailureMessages()).toEqual([
+					expect.stringContaining('Could not resolve "./look.css"'),
+				]);
+
+				fileSystem.write(at('look.css'), '.look { color: blue; }\n');
+				server.invalidateSource(at('look.css'));
+				expect(await (await get(entry)).text()).toMatch(/look\.css\?v=\d+/u);
+				expect(server.getFailureMessages()).toEqual([]);
+			});
+
+			it.each([
+				['stylesheet', 'shared.css', 'look.css', '.look { color: red; }\n'],
+				['script', 'shared.ts', 'look.ts', "export default 'red';\n"],
+			])(
+				'reads the import of a linked %s again when only the link is deleted',
+				async (_kind, shared, link, source) => {
+					const { server, get, at } = await createAliased();
+					fileSystem.write(at(shared), source);
+					fs.symlinkSync(at(shared), at(link));
+					fileSystem.write(at('page.ts'), `import look from './${link}';\nexport const page = look;\n`);
+					server.invalidateSource(at('page.ts'));
+					const entry = server.registerModule(at('page.ts'));
+					expect((await get(entry)).status).toBe(200);
+
+					fs.rmSync(at(link));
+					server.invalidateSource(at(link));
+
+					expect((await get(entry)).status).toBe(500);
+					expect(server.getFailureMessages()).toEqual([
+						expect.stringContaining(`Could not resolve "./${link}"`),
+					]);
+				},
+			);
+
+			it('names the stylesheet an alias falls back to when the one it tried first is deleted', async () => {
+				const { server, get, at, rootDir } = await createAliased();
+				fileSystem.write(
+					path.join(rootDir, 'tsconfig.json'),
+					JSON.stringify({
+						compilerOptions: {
+							baseUrl: '.',
+							paths: { '@look': ['src/look.local.css', 'src/look.default.css'] },
+						},
+					}),
+				);
+				fileSystem.write(at('look.local.css'), '.look { color: red; }\n');
+				fileSystem.write(at('look.default.css'), '.look { color: blue; }\n');
+				fileSystem.write(at('page.ts'), "import look from '@look';\nexport const page = look;\n");
+				const entry = server.registerModule(at('page.ts'));
+				expect(await (await get(entry)).text()).toContain('look.local.css');
+
+				fs.rmSync(at('look.local.css'));
+				server.invalidateSource(at('look.local.css'));
+
+				expect(await (await get(entry)).text()).toContain('look.default.css');
+			});
+
+			it.each([
+				{ change: 'created', first: 'default', then: 'local' },
+				{ change: 'deleted', first: 'local', then: 'default' },
+			])(
+				'names the file the alias finds now in the last good code of a broken importer when one is $change',
+				async ({ change, first, then }) => {
+					const { server, get, at, themeUrl } = await createAliased();
+					const local = at('theme.local.ts');
+					const apply = (exists: boolean) => {
+						if (exists) fileSystem.write(local, "export const theme = 'local';\n");
+						else fs.rmSync(local);
+						server.invalidateSource(local);
+					};
+					if (change === 'deleted') apply(true);
+					expect(await themeUrl()).toContain(`theme.${first}.ts`);
+					fileSystem.write(at('page.ts'), 'export const page = ;\n');
+					server.invalidateSource(at('page.ts'));
+					await themeUrl();
+
+					apply(change === 'created');
+					const url = await themeUrl();
+
+					expect(url).toMatch(new RegExp(`theme\\.${then}\\.ts\\?v=\\d+`, 'u'));
+					expect(await (await get(url)).text()).toContain(`'${then}'`.replaceAll("'", '"'));
+				},
+			);
 		});
 
 		describe('a resolution that reads a barrel, or probes candidates of a Worker URL', () => {
@@ -1206,7 +1479,7 @@ describe('DevTransformServer', () => {
 			fileSystem.write(at('c.ts'), 'export const c = 2;\n');
 			server.invalidateSource(at('c.ts'));
 
-			const update = await server.getCurrentModuleUrl(server.registerModule(at('b.ts')));
+			const { moduleUrl: update } = await server.resolveUpdate(server.registerModule(at('b.ts')));
 
 			const imported = importOf(await (await get(entry)).text(), 'b');
 			expect(update).toBe(imported.replace(/&g=.*$/u, ''));
@@ -3220,7 +3493,7 @@ describe('DevTransformServer', () => {
 					(
 						await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(script)}`))
 					)?.text();
-				expect(await serve()).toContain(`"${specifier}"`);
+				expect(await serve()).toContain(`Could not resolve "${specifier}"`);
 
 				const child = writeSource(rootDir, 'src/child.ts', 'export const child = 1;\n');
 				server.invalidateSource(child);

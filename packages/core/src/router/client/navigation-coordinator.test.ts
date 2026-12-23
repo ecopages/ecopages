@@ -212,14 +212,14 @@ describe('navigation coordinator', () => {
 		expect(reloadSpy).toHaveBeenCalledWith({ clearCache: true });
 	});
 
-	it('cleans up an explicit owner via its registration', async () => {
+	it('cleans up an explicit owner via its registration', () => {
 		const runtime = createEcoNavigationRuntime();
 		const cleanupSpy = vi.fn();
 
 		runtime.register({ owner: 'react-router', cleanupBeforeHandoff: cleanupSpy });
 		runtime.claimOwnership('react-router');
 
-		await runtime.cleanupOwner('react-router');
+		runtime.cleanupOwner('react-router');
 
 		expect(cleanupSpy).toHaveBeenCalledTimes(1);
 		expect(runtime.getOwnerState().owner).toBe('none');

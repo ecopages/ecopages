@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { appLogger } from '../global/app-logger.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { StylesheetInvalidation } from '../plugins/processor.ts';
@@ -185,6 +187,117 @@ describe('a CSS Module a component imports', () => {
 		);
 		expect(bridge.cssUpdate).toHaveBeenCalledWith(module);
 		expect(broadcasts.some((event) => event.type === 'reload')).toBe(false);
+	});
+});
+
+/** An {@link InliningProcessor} that scopes CSS Modules and throws on an unclosed block. */
+class StrictProcessor extends ScopingProcessor {
+	override async transformStylesheet(css: string, file: string) {
+		if (css.includes('{{')) throw new Error(`Unclosed block in ${path.basename(file)}`);
+		return super.transformStylesheet(css, file);
+	}
+}
+
+describe('the build error of a stylesheet a script imports', () => {
+	test.each([
+		{ kind: 'a CSS Module', imported: 'card.module.css', edited: 'card.module.css' },
+		{ kind: 'a plain stylesheet', imported: 'card.css', edited: 'card.css' },
+		{ kind: 'a stylesheet partial', imported: 'card.css', edited: 'tokens.css', partial: true },
+	])('leaves the page with the save that fixes $kind', async ({ imported, edited, partial }) => {
+		vi.stubEnv('NODE_ENV', 'development');
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		const rootDir = fs.realpathSync(createTempRoot('ecopages-watcher-stylesheet-error'));
+		const css = (color: string) => `.card { color: ${color}; }\n`;
+		if (partial) writeSourceFile(rootDir, `src/components/${imported}`, `@import './${edited}';\n`);
+		const file = writeSourceFile(rootDir, `src/components/${edited}`, css('red'));
+		const script = writeSourceFile(
+			rootDir,
+			'src/components/card.script.ts',
+			`import styles from './${imported}';\nexport default styles;\n`,
+		);
+		const processor = new StrictProcessor();
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [processor] });
+		processor.setContext(config);
+		const { manager, broadcasts } = startHmrManager(config, 1);
+		const cssUpdate = vi.spyOn(manager.clientBridge, 'cssUpdate');
+		const { emit } = await subscribeWithFakeFileSystemWatch({
+			config,
+			refreshRouterRoutesCallback: vi.fn(async () => {}),
+			hmrManager: manager,
+			bridge: manager.clientBridge,
+			changeDebounceMs: 0,
+		});
+		const { outputUrl } = await manager.registerScriptEntrypoint(script);
+		const request = async (url: string) =>
+			(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))?.text();
+		const loadPage = async () => {
+			const stylesheet = /from ['"]([^'"]+\.css\?v=[^'"]+)['"]/u.exec((await request(outputUrl)) ?? '')?.[1];
+			await request(stylesheet!);
+		};
+		const pendingErrors = () => {
+			const pending: string[] = [];
+			manager.sendPendingBuildErrors({ send: (payload) => pending.push(payload) });
+			return pending;
+		};
+		await loadPage();
+
+		fs.writeFileSync(file, '.card {{\n');
+		await emit('change', file);
+		await vi.waitFor(() => expect(pendingErrors()).not.toEqual([]));
+		await loadPage();
+		manager.reportBuildError(script, 'Unclosed block in the page request');
+		broadcasts.length = 0;
+		cssUpdate.mockClear();
+
+		fs.writeFileSync(file, css('blue'));
+		await emit('change', file);
+
+		await vi.waitFor(() => expect(cssUpdate).toHaveBeenCalled());
+		await manager.flushBroadcasts();
+		expect(broadcasts.filter((event) => event.type === 'error')).toEqual([]);
+		expect(pendingErrors()).toEqual([]);
+	});
+});
+
+describe('the build error of a CSS Module outside srcDir', () => {
+	test('leaves the page when the module is restored to the contents it had, which updates nothing', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+		const rootDir = fs.realpathSync(createTempRoot('ecopages-watcher-outside-stylesheet'));
+		const good = '.card { color: red; }\n';
+		const file = writeSourceFile(rootDir, 'shared/card.module.css', good);
+		const script = writeSourceFile(
+			rootDir,
+			'src/card.script.ts',
+			"import styles from '../shared/card.module.css';\nexport default styles;\n",
+		);
+		const processor = new StrictProcessor();
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [processor] });
+		processor.setContext(config);
+		const { manager, broadcasts } = startHmrManager(config, 1);
+		const { emit } = await subscribeWithFakeFileSystemWatch({
+			config,
+			refreshRouterRoutesCallback: vi.fn(async () => {}),
+			hmrManager: manager,
+			bridge: manager.clientBridge,
+			changeDebounceMs: 0,
+		});
+		const { outputUrl } = await manager.registerScriptEntrypoint(script);
+		const request = async (url: string) =>
+			(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))!.text();
+		await request(/from ['"]([^'"]+\.css\?v=[^'"]+)['"]/u.exec(await request(outputUrl))![1]!);
+		await emit('change', file);
+		await vi.waitFor(() => expect(broadcasts).not.toEqual([]));
+
+		fs.writeFileSync(file, '.card {{\n');
+		await emit('change', file);
+		await vi.waitFor(() => expect(broadcasts.map(({ type }) => type)).toContain('error'));
+		broadcasts.length = 0;
+
+		fs.writeFileSync(file, good);
+		await emit('change', file);
+
+		await vi.waitFor(() => expect(broadcasts).toEqual([{ type: 'errors-changed' }]));
 	});
 });
 

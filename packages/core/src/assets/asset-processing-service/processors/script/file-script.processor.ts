@@ -110,13 +110,16 @@ export class FileScriptProcessor extends BaseScriptProcessor<ResolvedFileScriptA
 	 * when the new package is built. A registration seen before costs a walk of cached readings.
 	 */
 	private async processWithHmr(dep: ResolvedFileScriptAsset, hmrManager: IHmrManager): Promise<ProcessedAsset> {
-		const output = await hmrManager.registerScriptEntrypoint(dep.filepath);
+		const outputUrl =
+			dep.hmrRole === 'page'
+				? await hmrManager.registerEntrypoint(dep.filepath)
+				: (await hmrManager.registerScriptEntrypoint(dep.filepath)).outputUrl;
 		const srcUrl =
 			dep.packageRole === 'page-module'
 				? await hmrManager.resolveModuleUrl(dep.filepath, dep.filepath)
-				: output.outputUrl;
+				: outputUrl;
 		return {
-			filepath: output.outputPath,
+			filepath: path.resolve(dep.filepath),
 			sourceKey: dep.sourceKey,
 			srcUrl,
 			kind: 'script',

@@ -339,6 +339,12 @@ export class ProjectWatcher {
 	 * Applies one collected batch: mark dirty, refresh routes once, notify once.
 	 *
 	 * @remarks
+	 * Every changed file is reported to the dev server before anything is sent, whatever its category: a browser
+	 * module's compile can read any file, such as one a plugin watches that `additionalWatchPaths` also names, which no
+	 * HMR strategy processes. What Processors and the stylesheet service send waits for that report, since the errors
+	 * that still stand follow each event, and an error the batch fixed stands until then. A fix can leave the browser
+	 * nothing to update, so the pages are told last which errors ended, whatever the batch sent.
+	 *
 	 * A route refresh or public-asset clash error is reported once the rest of the batch is applied, so an unrelated
 	 * file of the same batch is still invalidated and sent to HMR.
 	 */
@@ -361,8 +367,20 @@ export class ProjectWatcher {
 			if (!applied || applied.files.length === 0) {
 				return;
 			}
-			const createdInputs = await this.notifyProcessorsForBatch(applied.files);
-			await this.notifyBatchClientUpdate(await this.restyleStylesheets(applied, planningContext), createdInputs);
+			const outgoing = deferBridge(this.bridge);
+			const failures: BatchFailure[] = [];
+			let createdInputs: Set<string>;
+			let restyled: AppliedDevFileChanges;
+			try {
+				createdInputs = await this.notifyProcessorsForBatch(applied.files, outgoing.bridge, failures);
+				restyled = await this.restyleStylesheets(applied, planningContext, outgoing.bridge);
+				this.hmrManager.markFilesChanged(restyled.files.map((file) => file.filePath));
+			} finally {
+				outgoing.flush();
+				for (const [context, error] of failures) this.reportError(context, error);
+			}
+			await this.notifyBatchClientUpdate(restyled, createdInputs);
+			await this.hmrManager.settleBuildErrors();
 		} catch (error) {
 			this.handleError(error);
 		} finally {
@@ -382,12 +400,13 @@ export class ProjectWatcher {
 	private async restyleStylesheets(
 		applied: AppliedDevFileChanges,
 		context: DevelopmentInvalidationPlanningContext,
+		bridge: IClientBridge,
 	): Promise<AppliedDevFileChanges> {
 		const pathsOf = (kind: DevFileChangeKind) =>
 			applied.files.filter((file) => file.kind === kind).map((file) => file.filePath);
 		const restyled = await this.stylesheets.applyChanges(
 			{ created: pathsOf('created'), changed: pathsOf('changed'), deleted: pathsOf('deleted') },
-			this.bridge,
+			bridge,
 		);
 		const inBatch = new Set(applied.files.map((file) => file.filePath));
 		const changed = restyled.filter((filePath) => !inBatch.has(filePath));
@@ -492,16 +511,23 @@ export class ProjectWatcher {
 	 * outside them that its extensions select, such as a component of the same extension, leaves its data unchanged.
 	 * A Processor with no `paths` counts every file it handled.
 	 *
+	 * A failure is added to `failures`, which the batch reports once its files are marked changed, since that mark ends
+	 * the errors reported for an earlier batch.
+	 *
 	 * @returns The created inputs of the Processors whose plugin modules the batch marked stale.
 	 */
-	private async notifyProcessorsForBatch(files: AppliedDevFileChange[]): Promise<Set<string>> {
+	private async notifyProcessorsForBatch(
+		files: AppliedDevFileChange[],
+		bridge: IClientBridge,
+		failures: BatchFailure[],
+	): Promise<Set<string>> {
 		const createdInputs = new Set<string>();
 		let handled = false;
 		for (const processor of this.appConfig.processors.values()) {
 			const watchConfig = processor.getWatchConfig();
 			if (!watchConfig?.onChanges) continue;
 
-			const deferred = deferBridge(this.bridge);
+			const deferred = deferBridge(bridge);
 			const changes: ProcessorWatchChanges = {
 				created: [],
 				changed: [],
@@ -524,7 +550,7 @@ export class ProjectWatcher {
 					await watchConfig.onChanges(changes);
 				} catch (error) {
 					deferred.discardUpdates();
-					this.reportError(`Processor ${processor.name} failed to handle file changes`, error);
+					failures.push([`Processor ${processor.name} failed to handle file changes`, error]);
 					continue;
 				}
 				handled = true;
@@ -534,16 +560,16 @@ export class ProjectWatcher {
 				deferred.flush();
 			}
 		}
-		if (handled) this.refreshTypesEntry();
+		if (handled) this.refreshTypesEntry(failures);
 		return createdInputs;
 	}
 
 	/** Writes the types entry; a failure is reported and does not hold back the browser update of the batch. */
-	private refreshTypesEntry(): void {
+	private refreshTypesEntry(failures: BatchFailure[]): void {
 		try {
 			writeTypesEntry(this.appConfig);
 		} catch (error) {
-			this.reportError('Failed to write the types entry', error);
+			failures.push(['Failed to write the types entry', error]);
 		}
 	}
 
@@ -569,10 +595,6 @@ export class ProjectWatcher {
 
 	/**
 	 * @remarks
-	 * Every changed file is reported to the dev server first, whatever its category: a browser module's compile can
-	 * read any file, such as one a plugin watches that `additionalWatchPaths` also names, which no HMR strategy
-	 * processes.
-	 *
 	 * A Processor input the batch created, `createdInputs`, goes to no strategy: the Processor's data changed, so every
 	 * open page refetches its server output with one `layout-update`, whatever the input's extension or folder. A
 	 * strategy would have chosen the event by the extension, a full reload for a `.md` or `.json` entry.
@@ -581,7 +603,6 @@ export class ProjectWatcher {
 		applied: AppliedDevFileChanges,
 		createdInputs: ReadonlySet<string>,
 	): Promise<void> {
-		this.hmrManager.markFilesChanged(applied.files.map((file) => file.filePath));
 		const hmrCandidates = applied.files.filter(
 			(file) =>
 				file.plan.delegateToHmr &&
@@ -913,6 +934,9 @@ function takePendingDevFileChanges(pending: Map<string, DevFileChangeKind>): Dev
 	return { changed, created, deleted };
 }
 
+/** What failed while a batch was handled, and its error. */
+type BatchFailure = [context: string, error: unknown];
+
 function takePendingDirectoryPaths(pending: Set<string>): string[] {
 	const directoryPaths = [...pending];
 	pending.clear();
@@ -925,8 +949,8 @@ function isProcessorInput(filePath: string, paths: readonly string[]): boolean {
 }
 
 /**
- * A bridge that holds what a Processor sends until {@link flush} or {@link discardUpdates}, and forwards it in the order
- * it was sent.
+ * A bridge that holds what a Processor or the stylesheet service sends until `flush` or `discardUpdates`, and forwards
+ * it in the order it was sent.
  *
  * @remarks
  * A Processor sends an `update` of a module its plugins provide from `onChanges`, before the watcher has marked the

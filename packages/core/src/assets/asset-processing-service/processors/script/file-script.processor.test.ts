@@ -106,7 +106,7 @@ describe('FileScriptProcessor', () => {
 
 			expect(registerScriptEntrypoint).toHaveBeenCalledTimes(2);
 			expect(result.srcUrl).toBe('/assets/__eco_dev__/script.js');
-			expect(result.filepath).toBe(scriptPath);
+			expect(result.filepath).toBe(path.resolve(scriptPath));
 		});
 
 		test('keeps the grouped bundle and the preload flag of a script it serves at its dev transform URL', async () => {
@@ -139,6 +139,33 @@ describe('FileScriptProcessor', () => {
 				excludeFromHtml: true,
 				preload: true,
 				attributes: { 'data-eco-lazy-key': 'lazy:1' },
+			});
+		});
+
+		test('registers a file that declares the page role as a page alone, so it never becomes a Browser Script', async () => {
+			const processor = createProcessor();
+			const registerEntrypoint = vi.fn(async () => '/assets/__eco_dev__/components/island.tsx');
+			const registerScriptEntrypoint = vi.fn();
+			activeHmrManager = {
+				isEnabled: () => true,
+				registerEntrypoint,
+				registerScriptEntrypoint,
+			} as unknown as IHmrManager;
+			const filepath = '/test/project/src/components/island.tsx';
+
+			const result = await processor.process({
+				kind: 'script',
+				source: 'file',
+				filepath,
+				sourceKey: keyOf(filepath),
+				hmrRole: 'page',
+			});
+
+			expect(registerEntrypoint).toHaveBeenCalledWith(filepath);
+			expect(registerScriptEntrypoint).not.toHaveBeenCalled();
+			expect(result).toMatchObject({
+				srcUrl: '/assets/__eco_dev__/components/island.tsx',
+				filepath: path.resolve(filepath),
 			});
 		});
 
@@ -218,7 +245,7 @@ describe('FileScriptProcessor', () => {
 
 			expect(HmrManager.registerScriptEntrypoint).toHaveBeenCalledWith('/test/project/src/script.ts');
 			expect(result.srcUrl).toBe('/assets/__eco_dev__/script.js');
-			expect(result.filepath).toBe('/test/project/src/script.ts');
+			expect(result.filepath).toBe(path.resolve('/test/project/src/script.ts'));
 			expect(result.inline).toBe(false);
 			expect(result.excludeFromHtml).toBe(true);
 		});

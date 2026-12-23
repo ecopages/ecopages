@@ -104,6 +104,42 @@ describe('EcoRouter', () => {
 			}
 		});
 
+		it('swaps the page and logs the error when the runtime that owns the live document fails to release it', async () => {
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+			const failure = new Error('unmount failed');
+			const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+			const navigation = getEcoNavigationRuntime();
+			const unregister = navigation.register({
+				owner: 'react-router',
+				cleanupBeforeHandoff: () => {
+					throw failure;
+				},
+			});
+			navigation.claimOwnership('react-router');
+
+			try {
+				const html = '<html><body><main>Next page</main></body></html>';
+				await navigation.requestHandoff({
+					href: '/next-page',
+					finalHref: '/next-page',
+					direction: 'forward',
+					source: 'react-router',
+					targetOwner: 'browser-router',
+					document: new DOMParser().parseFromString(html, 'text/html'),
+					html,
+				});
+
+				expect(document.body.innerHTML).toContain('Next page');
+				expect(reloadDocument).not.toHaveBeenCalled();
+				expect(navigation.getOwnerState().owner).toBe('browser-router');
+				expect(logged).toHaveBeenCalledWith('[ecopages] Releasing the outgoing page failed:', failure);
+			} finally {
+				logged.mockRestore();
+				unregister();
+			}
+		});
+
 		it('should dispatch before-swap, after-swap and page-load for a navigation', async () => {
 			const seen: Array<{ type: string; detail: Record<string, unknown>; incomingText: string | null }> = [];
 			const names = ['eco:before-swap', 'eco:after-swap', 'eco:page-load'];

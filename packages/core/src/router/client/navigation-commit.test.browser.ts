@@ -6,7 +6,21 @@ function parseDocument(html: string): Document {
 	return new DOMParser().parseFromString(html, 'text/html');
 }
 
+const NAMED_TRANSITION_BODY = '<body><main data-view-transition="main">Next page</main></body>';
+
+/** Runs `step` where the browser captures the page, after a view transition starts and before its update callback. */
+function duringCapture(step: () => void): void {
+	vi.spyOn(document, 'startViewTransition').mockImplementation(((update: () => Promise<void>) => {
+		const done = Promise.resolve().then(async () => {
+			step();
+			await update();
+		});
+		return { ready: done, finished: done, updateCallbackDone: done };
+	}) as unknown as typeof document.startViewTransition);
+}
+
 afterEach(() => {
+	vi.restoreAllMocks();
 	document.head.replaceChildren();
 	document.body.replaceChildren();
 });
@@ -27,17 +41,17 @@ describe('commitNavigationPage', () => {
 			await loaded;
 		}
 		const original = document.head.querySelector('link')!;
+		duringCapture(() => original.setAttribute('data-eco-persist', ''));
 		const reload = vi.fn();
 		const swap = vi.fn();
 		const result = await commitNavigationPage({
 			url: new URL('https://example.test/next'),
 			direction: 'forward',
 			newDocument: parseDocument(
-				`<head><link rel="stylesheet" href="${second}"><link rel="stylesheet" href="${first}"></head>`,
+				`<head><link rel="stylesheet" href="${second}"><link rel="stylesheet" href="${first}"></head>${NAMED_TRANSITION_BODY}`,
 			),
 			isStale: () => false,
-			viewTransitionsEnabled: false,
-			beforeTransition: () => original.setAttribute('data-eco-persist', ''),
+			viewTransitionsEnabled: true,
 			onReloadRequested: reload,
 			swap,
 		});
@@ -117,15 +131,15 @@ describe('commitNavigationPage', () => {
 		const reload = vi.fn();
 		const swap = vi.fn();
 		const history = vi.fn();
+		duringCapture(() => document.head.querySelector('link')?.remove());
 		const result = await commitNavigationPage({
 			url: new URL('https://example.test/next'),
 			direction: 'forward',
 			newDocument: parseDocument(
-				'<head><link rel="stylesheet" href="/packages/core/src/router/client/navigation-head.fixture.css"></head>',
+				`<head><link rel="stylesheet" href="/packages/core/src/router/client/navigation-head.fixture.css"></head>${NAMED_TRANSITION_BODY}`,
 			),
 			isStale: () => false,
-			viewTransitionsEnabled: false,
-			beforeTransition: () => document.head.querySelector('link')?.remove(),
+			viewTransitionsEnabled: true,
 			beforeCommit: history,
 			onReloadRequested: reload,
 			swap,
@@ -177,11 +191,12 @@ describe('commitNavigationPage', () => {
 				),
 				isStale: () => false,
 				viewTransitionsEnabled: false,
-				beforeTransition: () => {
-					order.push('prepare');
-				},
 				beforeCommit: () => {
 					order.push('history');
+				},
+				releaseOutgoingPage: () => {
+					order.push('release');
+					expect(document.title).toBe('Current');
 				},
 				swap: () => {
 					order.push('swap');
@@ -200,7 +215,7 @@ describe('commitNavigationPage', () => {
 			});
 
 			expect(result).toBe('committed');
-			expect(order).toEqual(['prepare', 'history', 'swap', 'owner', 'scroll', 'after-lifecycle']);
+			expect(order).toEqual(['history', 'release', 'swap', 'owner', 'scroll', 'after-lifecycle']);
 			expect(document.title).toBe('Next');
 			expect(document.body.textContent).toContain('Next page');
 			expect(beforeSwap).toHaveBeenCalledOnce();
@@ -211,6 +226,29 @@ describe('commitNavigationPage', () => {
 			document.removeEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.AFTER_SWAP, afterSwap);
 			document.removeEventListener(ECO_NAVIGATION_LIFECYCLE_EVENTS.PAGE_LOAD, pageLoad);
 		}
+	});
+
+	it('does not release the outgoing page when the navigation goes stale while the browser captures it', async () => {
+		let stale = false;
+		duringCapture(() => {
+			stale = true;
+		});
+		const releaseOutgoingPage = vi.fn();
+		const swap = vi.fn();
+
+		const result = await commitNavigationPage({
+			url: new URL('https://example.test/next'),
+			direction: 'forward',
+			newDocument: parseDocument(NAMED_TRANSITION_BODY),
+			isStale: () => stale,
+			viewTransitionsEnabled: true,
+			releaseOutgoingPage,
+			swap,
+		});
+
+		expect(result).toBe('stale');
+		expect(releaseOutgoingPage).not.toHaveBeenCalled();
+		expect(swap).not.toHaveBeenCalled();
 	});
 
 	it('runs the body scripts that wait on a head script after the navigation completes', async () => {

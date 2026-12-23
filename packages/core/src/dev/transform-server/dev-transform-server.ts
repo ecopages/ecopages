@@ -6,7 +6,11 @@ import { isEcopagesEnvEnabled } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler, type CompiledDevModule } from './dev-transform-bundler.ts';
-import { readBrowserImports, versionedDevTransformModuleUrl } from './dev-transform-import-rewriter.ts';
+import {
+	readBrowserImports,
+	type BrowserImports,
+	versionedDevTransformModuleUrl,
+} from './dev-transform-import-rewriter.ts';
 import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-resolver.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
@@ -22,7 +26,8 @@ import {
 	DEV_BUILD_VERSION_URL,
 	DEV_RECOVERY_SCRIPT_URL,
 } from '../../hmr/dev-recovery-script.ts';
-import { BUILD_ERROR_PROBE_HEADER, GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
+import { DEV_BUILD_URL_PARAM } from '../../hmr/dev-recovery-events.ts';
+import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
@@ -31,12 +36,10 @@ import { resolveDevTransformModuleSourcePath, resolveDevTransformModuleUrl } fro
 import {
 	BrowserModuleGraph,
 	browserModuleKey,
-	keysOfModule,
 	type BrowserGraphCrawl,
-	type BrowserModule,
 	type BrowserModuleRef,
 } from './dev-browser-module-graph.ts';
-import { canonicalPath, DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
+import { DevState, FRESHNESS_ROUNDS, yieldToEventLoop } from './dev-state.ts';
 import type { DevTransformBundleContributor, DevTransformBundleResult } from './types.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
 import type { VendorSnapshot } from '../../types/dev-transform-types.ts';
@@ -45,7 +48,9 @@ export type DevTransformServerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	onModuleDependencies?: (modulePath: string, dependencies: string[]) => void;
-	/** Called with the error message when a module fails to transpile, before the 500 response is returned. */
+	/** Called with the files a compile inlined or watched, as soon as it is crawled; see `BrowserModuleGraph`. */
+	onInlinedInputs?: (files: readonly string[]) => void;
+	/** Called with the error message when a requested module or package fails, before the response is returned. */
 	onTransformError?: (message: string) => void;
 	/** Called when a vendor graph rebuild changes or drops a file of the previous build, so connected pages can reload. */
 	onVendorGraphChange?: () => void;
@@ -54,11 +59,11 @@ export type DevTransformServerOptions = {
 };
 
 /**
- * What a module request found, before any effect of answering it: the module and the files its compile read, a
- * compile error, or a source that no longer exists.
+ * What a module request found, before any effect of answering it: the module and the files its compile read, with the
+ * error of its source when that is its last good code, an error with no code to serve, or a source that no longer exists.
  */
 type ModuleOutcome =
-	| { kind: 'served'; code: string; dependencies?: string[]; realPath: string }
+	| { kind: 'served'; code: string; dependencies?: string[]; error?: string }
 	| { kind: 'failed'; message: string }
 	| { kind: 'missing'; message: string };
 
@@ -85,7 +90,7 @@ export class DevTransformServer {
 	private readonly sourceToUrl = new Map<string, string>();
 	private readonly state = new DevState();
 	/**
-	 * The served form of each compiled module, which lives as long as the compile it rewrites.
+	 * The served form of each module, under the imports it was written from, so it goes with the read that found them.
 	 *
 	 * @remarks
 	 * A rewrite that rejected is not kept: it fails on a vendor build, whose failure can pass while the compile
@@ -93,49 +98,7 @@ export class DevTransformServer {
 	 * written for, so a module is rewritten again when the graph moves to a new version, or when an imported module's
 	 * version moved; see {@link DevTransformServer.rewrite}.
 	 */
-	private readonly served = new WeakMap<BrowserModule, ServedRewrite>();
-	/**
-	 * The modules whose current source failed to compile, by module key, with the version the failed revision had; see
-	 * {@link moduleVersion}.
-	 *
-	 * @remarks
-	 * A request that names that version is answered with the build error, as the first one was, and not refused as
-	 * outdated, so the HMR client that imported it can tell a build error from a stale page. A change of the source ends it, whether it is the fix or another failed edit, because the failure then belongs to
-	 * an earlier revision: the module's version moves on again, and the next compile records it if it fails.
-	 */
-	private readonly failedRevisions = new Map<string, string | undefined>();
-	/**
-	 * The build error each module last answered a request with `500` for, by the module's resolved source path, with the
-	 * variant and the module version the request named; see {@link probeAnswer}.
-	 *
-	 * @remarks
-	 * Unlike {@link failedRevisions} it outlives a change of the source, so a probe sent after the fix still finds the
-	 * answer the failed import got. It holds only an error a request was answered with, never a failure answered with
-	 * the last good bytes. It has one entry per source the server may read, whatever the variants requests name, so a
-	 * request cannot grow it. The next `500` of the module replaces it, and a build of the same variant and version that
-	 * serves, a reset or the removal of the module drops it.
-	 */
-	private readonly buildErrorAnswers = new Map<
-		string,
-		{ variant: string | undefined; version: string; message: string }
-	>();
-	/**
-	 * The module each source last compiled to, by cache key, with the vendor graph version and the module version the
-	 * bytes were written for.
-	 *
-	 * @remarks
-	 * A module whose compile fails keeps answering with it, so the importer still loads while the error shows in the
-	 * page, and the next save that compiles replaces it. It answers a request of the same two versions, or of none; a
-	 * request that names another module version is not answered with it, since its imports name the versions it was
-	 * written at. A module that never compiled answers `500`. The server only exists in `ecopages dev`, so it applies the
-	 * rule of `keepsLastGoodOutput` without asking it. Each module keeps the real path it was compiled from, and answers
-	 * only while the source still authorizes to that file, so a link moved to another file never answers with the
-	 * module of the file it named before.
-	 */
-	private readonly lastCompiled = new Map<
-		string,
-		{ version: string; moduleVersion: string | undefined; code: string; realPath: string }
-	>();
+	private readonly served = new WeakMap<BrowserImports, ServedRewrite>();
 	/**
 	 * Which files the server reads. The modules of installed packages it serves are each registered entrypoint of a
 	 * package this process compiled, and each module one of them imports, allowed as it is compiled.
@@ -181,6 +144,8 @@ export class DevTransformServer {
 			compileModule: (file, variant, identity) => this.bundler.compileModule(file, variant, identity),
 			compileStylesheet: (file) => this.compileStylesheet(file),
 			isStylesheet: (modulePath) => this.stylesheetKinds.isStylesheet(modulePath),
+			packageError: (source) => this.vendorRegistry.getSourceFailure(source),
+			onInlinedInputs: options.onInlinedInputs,
 		});
 	}
 
@@ -237,7 +202,7 @@ export class DevTransformServer {
 		this.vendorRegistry.addEntrySources(crawl.entrySources);
 		if (crawl.unreadable.length > 0) {
 			appLogger.warn(
-				`[dev-transform] The browser graph crawl could not compile ${crawl.unreadable.length} module(s); serving them reports the error:\n${crawl.unreadable.map(({ key, error }) => `${key}: ${error}`).join('\n')}`,
+				`[dev-transform] The browser graph crawl could not compile ${crawl.unreadable.length} module(s); a page that loads one shows the error:\n${crawl.unreadable.map(({ key, error }) => `${key}: ${error}`).join('\n')}`,
 			);
 		}
 		await this.vendorRegistry.prebuildGraphs();
@@ -360,24 +325,40 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * The URL of {@link getModuleUrl} after the module's closure is crawled again, so the version it names comes from
-	 * the module's edges as they are now and not from the last time something read them.
+	 * What an HMR `update` of the module a dev-transform `url` names carries: its URL, and whether to send it to pages
+	 * that know the state of generation `since`.
 	 *
 	 * @remarks
-	 * An edit can add an import, which can close a cycle; a URL minted from the old edges would name a version the
-	 * module no longer has, and the importers would import it at another.
+	 * The module's closure is crawled first, so the version the URL names comes from the module's edges as they are now
+	 * and not from the last time something read them: an edit can add an import, which can close a cycle, and the
+	 * importers would import the module at another version. The same crawl says whether the update gives a page anything;
+	 * see {@link BrowserModuleGraph.carriesUpdate}. A URL that is not a module of the server is sent as it is.
 	 */
-	async getCurrentModuleUrl(url: string): Promise<string | undefined> {
+	async resolveUpdate(
+		url: string,
+		since: number = this.announcedGeneration,
+	): Promise<{ moduleUrl?: string; carriesUpdate: boolean }> {
 		const parsed = URL.parse(url, 'http://localhost');
-		if (parsed === null) return undefined;
+		if (parsed === null) return { carriesUpdate: true };
 		const sourcePath =
 			this.urlToSource.get(parsed.pathname) ?? this.resolveSourcePathFromModuleUrl(parsed.pathname);
-		if (sourcePath && !this.stylesheetKinds.isStylesheet(sourcePath)) {
-			await this.ensureBrowserGraph([
-				{ path: path.resolve(sourcePath), variant: parsed.searchParams.get('eco-variant') ?? undefined },
-			]);
+		if (!sourcePath || this.stylesheetKinds.isStylesheet(sourcePath)) {
+			return { moduleUrl: this.getModuleUrl(url), carriesUpdate: true };
 		}
-		return this.getModuleUrl(url);
+		const crawl = await this.ensureBrowserGraph([
+			{ path: path.resolve(sourcePath), variant: parsed.searchParams.get('eco-variant') ?? undefined },
+		]);
+		return { moduleUrl: this.getModuleUrl(url), carriesUpdate: this.graph.carriesUpdate(crawl, since) };
+	}
+
+	/** The generation of the change the connected pages were last told about; see {@link DevState.announcedGeneration}. */
+	get announcedGeneration(): number {
+		return this.state.announcedGeneration;
+	}
+
+	/** Records that the connected pages were told about every change so far. */
+	announceChanges(): void {
+		this.state.announceChanges();
 	}
 
 	/** The version of the vendor files a page rendered now loads; see {@link DevTransformVendorRegistry.graphVersion}. */
@@ -415,16 +396,31 @@ export class DevTransformServer {
 		return this.vendorRegistry.getEntryFailure(url);
 	}
 
-	/** Module and vendor request failures since the last {@link clearFailures}. */
-	getFailureMessages(): string[] {
-		return [...new Set(this.failedSources.values())];
+	/**
+	 * The errors of the module and vendor requests since the last {@link clearFailures}, and those of every module in
+	 * the browser graphs of `entries`, whether a browser requested it or not.
+	 */
+	getFailureMessages(entries: Iterable<string> = []): string[] {
+		return [...new Set([...this.failedSources.values(), ...this.graph.errorsReachedFrom([...entries])])];
+	}
+
+	/** Reads again the broken modules of `entries` that changed; see {@link BrowserModuleGraph.refreshErrors}. */
+	async refreshErrors(entries: Iterable<string>): Promise<void> {
+		await this.graph.refreshErrors([...entries]);
+	}
+
+	/** Whether a broken module of `entries` changed since it was read, so its error may no longer stand. */
+	hasUnreadErrors(entries: Iterable<string>): boolean {
+		return this.graph.unreadErrors([...entries]).length > 0;
 	}
 
 	/**
+	 * Forgets the failures of requests.
+	 *
 	 * @remarks
 	 * A failure is recorded under the requested module, but its cause can be another file, or the module can
-	 * be removed. The HMR manager therefore clears every failure on each file change; a module that still
-	 * fails records its error again on its next request.
+	 * be removed. The HMR manager therefore clears every one on each file change. The browser graph keeps the error of
+	 * a module that still fails, and any other failure is recorded again on its next request.
 	 */
 	clearFailures(): void {
 		this.failedSources.clear();
@@ -440,20 +436,14 @@ export class DevTransformServer {
 	 *
 	 * @remarks
 	 * The project module resolvers forget their lookups too, since a created or deleted file changes what an import
-	 * resolves to. A file that no longer exists is also forgotten: its compiles and its last compiled module are dropped, so a
-	 * renamed or regenerated module does not keep the outputs of its retired path for the rest of the session.
+	 * resolves to. A file that no longer exists is also forgotten: its compiles are dropped, the last good one included,
+	 * so a renamed or regenerated module does not keep the outputs of its retired path for the rest of the session.
 	 */
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
-		for (const key of keysOfModule(this.failedRevisions.keys(), sourcePath)) {
-			this.failedRevisions.delete(key);
-			this.graph.unpinModuleVersion(key);
-		}
 		clearProjectModuleResolverCaches();
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
-		for (const key of keysOfModule(this.lastCompiled.keys(), sourcePath)) this.lastCompiled.delete(key);
-		this.buildErrorAnswers.delete(canonicalPath(sourcePath));
 	}
 
 	/**
@@ -479,15 +469,12 @@ export class DevTransformServer {
 	invalidateAll(): void {
 		this.vendorRegistry.invalidateAll();
 		this.failedSources.clear();
-		this.failedRevisions.clear();
-		this.buildErrorAnswers.clear();
-		this.graph.unpinAllModuleVersions();
 	}
 
 	reset(): void {
 		this.urlToSource.clear();
 		this.sourceToUrl.clear();
-		this.lastCompiled.clear();
+		this.graph.clear();
 		this.invalidateAll();
 	}
 
@@ -526,6 +513,8 @@ export class DevTransformServer {
 			return this.createNoStoreResponse(createDevRecoveryScript(), 'application/javascript');
 		}
 		if (url.pathname === DEV_BUILD_VERSION_URL) {
+			const compared = url.searchParams.get(DEV_BUILD_URL_PARAM);
+			if (compared !== null && this.isOutdatedUrl(compared, url)) return createOutdatedModuleResponse();
 			return this.createNoStoreResponse(this.vendorRegistry.graphVersion, 'text/plain');
 		}
 		if (this.isAssetRequestPath(url.pathname)) this.invalidateOnInstall();
@@ -542,10 +531,6 @@ export class DevTransformServer {
 		if (!sourcePath) return null;
 		const denied = this.deniedResponse(sourcePath);
 		if (denied !== undefined) return denied;
-		if (request.headers.has(BUILD_ERROR_PROBE_HEADER)) {
-			const answer = this.probeAnswer(url, sourcePath);
-			if (answer !== undefined) return answer;
-		}
 		return this.serveModule(url, sourcePath, version);
 	}
 
@@ -581,40 +566,12 @@ export class DevTransformServer {
 	}
 
 	/**
-	 * The build error the module answered the request that named the same version, or `undefined` when the URL names
-	 * another version or no build of it failed.
-	 *
-	 * @remarks
-	 * The HMR client sends the probe after an import of a module failed, to tell a build error, which the page already
-	 * shows, from a page that is stale and reloads. It asks about the URL it imported, so the answer is the one that
-	 * import got, not a build of what the source holds now: a fix saved in between is not yet the module the URL
-	 * names, and answering with it, or with the refusal of the version the fix moved the module to, would reload a page
-	 * whose update of the fix is on its way. The answer is not reported to the page again, since the update of the
-	 * fix has cleared the error it showed.
-	 */
-	private probeAnswer(url: URL, sourcePath: string): Response | undefined {
-		const variant = url.searchParams.get('eco-variant') ?? undefined;
-		const answered = this.buildErrorAnswers.get(canonicalPath(sourcePath));
-		if (
-			answered === undefined ||
-			answered.variant !== variant ||
-			answered.version !== this.answeredVersion(sourcePath, variant, url.searchParams.get(MODULE_VERSION_PARAM))
-		) {
-			return undefined;
-		}
-		return new Response(answered.message, {
-			status: 500,
-			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
-		});
-	}
-
-	/**
 	 * Serves the module at `sourcePath` as of the vendor graph `version` the request was taken at.
 	 *
 	 * @remarks
 	 * The request is one snapshot: what it answers, a module, a failure, a missing source, is decided from the state
 	 * of `version`, and nothing is published unless the graph is still at it afterwards. The outcome is computed
-	 * first and its effects, the recorded failure, the last compiled module and the module dependencies, happen only
+	 * first and its effects, the recorded failure and the module dependencies, happen only
 	 * once it passes the gate, so a response that is refused leaves no trace of a state that is gone. A request whose
 	 * vendor build resets kept discarding past their bound is refused the same way; see {@link VendorGraphUnsettledError}.
 	 */
@@ -628,9 +585,6 @@ export class DevTransformServer {
 			if (this.namesOutdatedModuleVersion(url, sourcePath, variant)) return createOutdatedModuleResponse();
 			return this.publish(outcome, {
 				sourcePath,
-				variant,
-				version,
-				requestedModuleVersion: url.searchParams.get(MODULE_VERSION_PARAM),
 				pathname: url.pathname,
 				startedAt,
 			});
@@ -642,6 +596,17 @@ export class DevTransformServer {
 		}
 	}
 
+	/** Whether a dev module or vendor URL names a graph or module version other than the current one. */
+	private isOutdatedUrl(compared: string, base: URL): boolean {
+		const url = URL.parse(compared, base);
+		if (url === null) return false;
+		const graph = url.searchParams.get(GRAPH_VERSION_PARAM);
+		if (graph !== null && graph !== this.vendorRegistry.graphVersion) return true;
+		const sourcePath = this.urlToSource.get(url.pathname);
+		const variant = url.searchParams.get('eco-variant') ?? undefined;
+		return sourcePath !== undefined && this.namesOutdatedModuleVersion(url, sourcePath, variant);
+	}
+
 	/**
 	 * Whether the URL asks for a version of the module other than the one it has now.
 	 *
@@ -649,13 +614,13 @@ export class DevTransformServer {
 	 * A URL names one module state, and the browser keeps one instance per URL. Bytes are written for the module's
 	 * current version, so serving them at an earlier one would let a module of a cycle evaluate under two URLs:
 	 * the held request imports the current version of its importers, and they import it at the current one. The
-	 * request is refused instead, after everything it awaited and before any effect, whatever it found. A module
-	 * the index holds no version for, such as one whose compile failed, names none to compare.
+	 * request is refused instead, after everything it awaited and before any effect, whatever it found. A failed edit
+	 * moves the version too, so a page rendered before it reloads once and then runs the last good code. A module
+	 * the index holds no version for, such as one that is gone, names none to compare.
 	 */
 	private namesOutdatedModuleVersion(url: URL, sourcePath: string, variant: string | undefined): boolean {
 		const requested = url.searchParams.get(MODULE_VERSION_PARAM);
 		if (requested === null) return false;
-		if (this.failedRevisions.get(browserModuleKey(sourcePath, variant)) === requested) return false;
 		const current = this.moduleVersion(sourcePath, variant);
 		return current !== undefined && current !== requested;
 	}
@@ -663,104 +628,26 @@ export class DevTransformServer {
 	/** Applies the effects of `outcome` and builds its response; the caller has checked the snapshot is current. */
 	private publish(
 		outcome: ModuleOutcome,
-		request: {
-			sourcePath: string;
-			variant: string | undefined;
-			version: string;
-			requestedModuleVersion: string | null;
-			pathname: string;
-			startedAt: number;
-		},
+		request: { sourcePath: string; pathname: string; startedAt: number },
 	): Response {
-		const { sourcePath, variant, version, requestedModuleVersion } = request;
-		const key = browserModuleKey(sourcePath, variant);
-		if (outcome.kind === 'missing') {
+		if (outcome.kind === 'missing') return this.missingModuleResponse(outcome.message);
+		const source = path.resolve(request.sourcePath);
+		if (outcome.kind === 'failed') {
+			this.recordFailure(source, outcome.message);
 			return new Response(outcome.message, {
-				status: 404,
+				status: 500,
 				headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
 			});
 		}
-		if (outcome.kind === 'served') {
-			this.failedSources.delete(path.resolve(sourcePath));
-			this.failedRevisions.delete(key);
-			this.forgetBuildError(sourcePath, variant, requestedModuleVersion);
-			this.graph.unpinModuleVersion(key);
-			if (outcome.dependencies) this.onModuleDependencies?.(path.resolve(sourcePath), outcome.dependencies);
-			this.lastCompiled.set(key, {
-				version,
-				moduleVersion: this.moduleVersion(sourcePath, variant),
-				code: outcome.code,
-				realPath: outcome.realPath,
-			});
-			if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
-				appLogger.debug(
-					`[dev-transform] materialize path=${request.pathname} bytes=${outcome.code.length} durationMs=${Math.round(performance.now() - request.startedAt)}`,
-				);
-			}
-			return this.createJavaScriptResponse(outcome.code);
+		if (outcome.error === undefined) this.failedSources.delete(source);
+		else this.recordFailure(source, outcome.error);
+		if (outcome.dependencies) this.onModuleDependencies?.(source, outcome.dependencies);
+		if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
+			appLogger.debug(
+				`[dev-transform] materialize path=${request.pathname} bytes=${outcome.code.length} durationMs=${Math.round(performance.now() - request.startedAt)}`,
+			);
 		}
-		this.recordFailure(path.resolve(sourcePath), outcome.message);
-		const failedVersion = this.answeredVersion(sourcePath, variant, requestedModuleVersion);
-		this.failedRevisions.set(key, failedVersion);
-		const lastCompiled = this.lastCompiledOf(sourcePath, key);
-		if (lastCompiled?.version === version && lastCompiled.moduleVersion !== undefined) {
-			this.graph.pinModuleVersion(key, Number(lastCompiled.moduleVersion));
-		}
-		if (
-			lastCompiled?.version === version &&
-			(requestedModuleVersion === null || requestedModuleVersion === lastCompiled.moduleVersion)
-		) {
-			return this.createJavaScriptResponse(lastCompiled.code);
-		}
-		this.rememberBuildError(sourcePath, variant, failedVersion, outcome.message);
-		return new Response(outcome.message, {
-			status: 500,
-			headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
-		});
-	}
-
-	/** Records the build error a request was answered `500` for; see {@link buildErrorAnswers}. */
-	private rememberBuildError(
-		sourcePath: string,
-		variant: string | undefined,
-		version: string | undefined,
-		message: string,
-	): void {
-		if (version !== undefined) this.buildErrorAnswers.set(canonicalPath(sourcePath), { variant, version, message });
-	}
-
-	/** Drops the recorded build error when a build of the version and variant it names serves; see {@link buildErrorAnswers}. */
-	private forgetBuildError(sourcePath: string, variant: string | undefined, requestedVersion: string | null): void {
-		const key = canonicalPath(sourcePath);
-		const answered = this.buildErrorAnswers.get(key);
-		if (
-			answered !== undefined &&
-			answered.variant === variant &&
-			answered.version === this.answeredVersion(sourcePath, variant, requestedVersion)
-		) {
-			this.buildErrorAnswers.delete(key);
-		}
-	}
-
-	/**
-	 * The version a request for a module effectively named: the one in its URL, or the module's current one when the
-	 * URL names none. Recording, probing and dropping a build error all compare by it; see {@link buildErrorAnswers}.
-	 */
-	private answeredVersion(
-		sourcePath: string,
-		variant: string | undefined,
-		requested: string | null,
-	): string | undefined {
-		return requested ?? this.moduleVersion(sourcePath, variant);
-	}
-
-	/** The last module `sourcePath` compiled to, while it still authorizes to the file that module was compiled from. */
-	private lastCompiledOf(sourcePath: string, key: string) {
-		const lastCompiled = this.lastCompiled.get(key);
-		if (lastCompiled === undefined || this.access.authorize(sourcePath)?.realPath !== lastCompiled.realPath) {
-			return undefined;
-		}
-		return lastCompiled;
+		return this.createJavaScriptResponse(outcome.code);
 	}
 
 	private recordFailure(source: string, message: string): void {
@@ -855,8 +742,8 @@ export class DevTransformServer {
 	 * so a first visit compiles each module once. It is returned only if that compile is still current when the
 	 * rewrite is done, and only if the source is still allowed, at the real path and with the hash it compiled then,
 	 * so a save the watcher has not reported yet, or a link retargeted to a file of the same content, is compiled first
-	 * too. A compile error is reported on the same terms, so a failure of a source fixed meanwhile is not. Otherwise
-	 * the module is served again, a bounded number of times with the event loop running in between. A source the
+	 * too. The error of a module, whether it is served its last good code or has none, is reported on the same terms, so a
+	 * failure of a source fixed meanwhile is not. When any of that changed, the module is served again, a bounded number of times with the event loop running in between. A source the
 	 * server may not read, or that no longer exists, is `missing`. It has no effect of its own:
 	 * {@link DevTransformServer.publish} applies them.
 	 */
@@ -882,6 +769,7 @@ export class DevTransformServer {
 		const key = browserModuleKey(normalized, variant);
 		const isStylesheet = this.stylesheetKinds.isStylesheet(normalized);
 		const ref = { path: normalized, variant };
+		this.vendorRegistry.releaseDueFailures(this.graph.knownEntrySources(ref));
 		for (let round = 0; round < FRESHNESS_ROUNDS; round += 1) {
 			const crawled = isStylesheet ? undefined : await this.ensureBrowserGraph([ref]);
 			const module = crawled?.modules.get(key) ?? (await this.graph.get(ref));
@@ -900,14 +788,15 @@ export class DevTransformServer {
 				);
 			};
 			if (module.sourceHash !== sourceHash || module.realPath !== file.realPath) {
-				this.state.fileChanged(normalized);
-			} else if (module.error !== undefined) {
-				if (isCurrent()) return { kind: 'failed', message: module.error };
+				if (this.graph.isCurrent(module)) this.state.fileNoticed(normalized);
 			} else if (module.compiled) {
-				const result = isStylesheet
-					? { code: module.compiled.code }
-					: await this.rewrite(normalized, module, module.compiled, graphVersion);
-				if (isCurrent()) return { kind: 'served', ...result, realPath: file.realPath };
+				const result =
+					module.imports === undefined
+						? { code: module.compiled.code }
+						: await this.rewrite(normalized, module.compiled, module.imports, graphVersion);
+				if (isCurrent()) return { kind: 'served', ...result, error: module.error };
+			} else if (module.error !== undefined && isCurrent()) {
+				return { kind: 'failed', message: module.error };
 			}
 			await yieldToEventLoop();
 		}
@@ -920,12 +809,6 @@ export class DevTransformServer {
 	 * @remarks
 	 * A stylesheet is a leaf: an edit to one of its `@import` partials is reported as a change of the stylesheet, so
 	 * the modules that import it get a new URL.
-	 *
-	 * A module whose compile fails keeps the version of the bytes it last compiled to, which are the ones it still
-	 * serves; the graph holds it there, and so the modules of its import cycle, whose bytes name that version. A failed
-	 * edit is not a new revision, so a URL never names a version its bytes do not belong to, and a tab that loaded the
-	 * module imports the same URL again instead of a second instance of the old code. The fix compiles and moves the
-	 * version on.
 	 */
 	private readonly moduleVersion = (modulePath: string, variant?: string): string | undefined => {
 		const version = this.stylesheetKinds.isStylesheet(modulePath)
@@ -944,22 +827,28 @@ export class DevTransformServer {
 	 */
 	private async rewrite(
 		sourcePath: string,
-		module: BrowserModule,
 		compiled: CompiledDevModule,
+		imports: BrowserImports,
 		graphVersion: string,
 	): Promise<DevTransformBundleResult> {
 		for (;;) {
-			const previous = this.served.get(module);
+			const previous = this.served.get(imports);
 			if (previous?.version !== graphVersion) break;
 			const result = await previous.result;
 			if (this.isServedCurrent(result)) return result;
-			if (this.served.get(module) === previous) this.served.delete(module);
+			if (this.served.get(imports) === previous) this.served.delete(imports);
 		}
-		const rewriting = this.bundler.rewriteCompiledModule(sourcePath, compiled, graphVersion, this.moduleVersion);
+		const rewriting = this.bundler.rewriteCompiledModule(
+			sourcePath,
+			compiled,
+			graphVersion,
+			this.moduleVersion,
+			imports,
+		);
 		const served: ServedRewrite = { version: graphVersion, result: rewriting };
-		this.served.set(module, served);
+		this.served.set(imports, served);
 		rewriting.catch(() => {
-			if (this.served.get(module) === served) this.served.delete(module);
+			if (this.served.get(imports) === served) this.served.delete(imports);
 		});
 		return rewriting;
 	}

@@ -6,6 +6,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import type { EcoBuildOnTransformResult } from '../contracts/build-types.ts';
 import { createMappedSourceTransformResult } from '../mapped-source-transform.ts';
+import { withModuleVariant } from '../module-variant.ts';
 import { foreignBoundaryVariant, foreignStubScheme, type ForeignBoundary } from './foreign-boundary.ts';
 import { exportSpecifierName, toForeignStubSpecifier, type ForeignModule } from './foreign-module.ts';
 import { resolveLocalModulePath } from './local-module-path.ts';
@@ -74,7 +75,7 @@ class ForeignExports {
 
 	/** `specifier` with the query of this graph's variant. */
 	toVariant(specifier: string): string {
-		return `${specifier}?eco-variant=${foreignBoundaryVariant(this.options.boundary.integration)}`;
+		return withModuleVariant(specifier, foreignBoundaryVariant(this.options.boundary.integration));
 	}
 
 	/**

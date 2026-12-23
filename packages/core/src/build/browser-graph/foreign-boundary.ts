@@ -14,9 +14,15 @@ export type ForeignBoundary = {
 	module: string;
 };
 
-/** An Integration's name as a query value and a specifier scheme can hold it. */
+/**
+ * An Integration's name as a query value and a specifier scheme can hold it.
+ *
+ * @remarks
+ * Letters, digits and `-` stay as they are, and any other character, `_` included, becomes its code point between
+ * two `_`, so two names never share one: `@foo/bar-baz` is `_40_foo_2f_bar-baz`.
+ */
 function toSpecifierName(integration: string): string {
-	return integration.replace(/[^\w-]+/g, '-');
+	return integration.replace(/[^A-Za-z0-9-]/gu, (char) => `_${char.codePointAt(0)!.toString(16)}_`);
 }
 
 /**

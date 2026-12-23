@@ -2,6 +2,7 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import type { EcoBuildPlugin, EcoBuildPluginBuilder } from '../contracts/build-types.ts';
+import { readModuleVariant } from '../module-variant.ts';
 import { rewriteForeignImports, type ForeignBoundaryRewriteOptions } from './foreign-boundary-rewrite.ts';
 import { foreignBoundaryVariant, foreignStubScheme } from './foreign-boundary.ts';
 import { createForeignStubSource, fromForeignStubSpecifier } from './foreign-module.ts';
@@ -75,7 +76,7 @@ export function createForeignBoundaryPlugin(options: ForeignBoundaryPluginOption
 				const filePath = stripQuery(id);
 				if (isForeignFile(filePath)) return undefined;
 				const graph = options.graphOf(build);
-				const compiledFor = /[?&]eco-variant=([\w-]+)/.exec(id)?.[1];
+				const compiledFor = readModuleVariant(id);
 				if (compiledFor === undefined ? !graph.owns(filePath) : compiledFor !== variant) return undefined;
 				return rewriteForeignImports(code, filePath, {
 					boundary,

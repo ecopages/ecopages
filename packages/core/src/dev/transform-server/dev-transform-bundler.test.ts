@@ -8,6 +8,9 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from './dev-transform-vendor-registry.ts';
+import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
+import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
+import { createForeignModuleReader } from '../../build/browser-graph/foreign-module.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { DevModuleAccess, type AuthorizedFile } from './dev-module-access.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
@@ -52,6 +55,49 @@ afterEach(() => {
 });
 
 describe('DevTransformBundler', () => {
+	it('compiles the form of a shared module that an Integration knows by its extensions, as a production build does', async () => {
+		const rootDir = createTempRoot('dev-transform-bundler-variant');
+		const barrel = path.join(rootDir, 'src', 'cards.ts');
+		fs.mkdirSync(path.dirname(barrel), { recursive: true });
+		fs.writeFileSync(barrel, "export { Card } from './card.other.tsx';\n");
+		fs.writeFileSync(
+			path.join(rootDir, 'src', 'card.other.tsx'),
+			"import { eco } from '@ecopages/core';\nexport const Card = eco.component({ render: () => 'card' });\n",
+		);
+		const ownerOf = (file: string) => ['zest', 'other'].find((integration) => file.endsWith(`.${integration}.tsx`));
+		const owns = (file: string) => ownerOf(file) === 'zest';
+		const variant = foreignBoundaryVariant('zest');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const bundler = new DevTransformBundler({
+			appConfig: config,
+			access: accessFor(config),
+			contributors: [
+				{
+					ownsModule: (file, asked) => owns(file) || asked === variant,
+					getModulePlugins: async () => [
+						createForeignBoundaryPlugin({
+							boundary: { integration: 'zest', module: 'zest/foreign-boundary' },
+							projectRoot: rootDir,
+							isForeignFile: (file) => ownerOf(file) === 'other',
+							foreignModuleOf: createForeignModuleReader({ rootDir, integrationOf: ownerOf }),
+							graphOf: () => ({ owns, shares: (file) => !owns(file) }),
+						}),
+					],
+				},
+			],
+			vendorRegistry: new DevTransformVendorRegistry({ appConfig: config }),
+		});
+		const file = authorized(config, barrel);
+
+		const shared = await bundler.compileModule(file, variant);
+		const plain = await bundler.compileModule(file);
+
+		expect(shared.code).toContain('foreignBoundaryReference');
+		expect(shared.code).not.toContain('./card.other.tsx');
+		expect(shared.inputs).toContain(barrel);
+		expect(plain.code).toContain('./card.other.tsx');
+	});
+
 	it('names the build plugin and the file that failed to load', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-plugin-error');
 		const entrypointPath = path.join(rootDir, 'src', 'widget.ts');

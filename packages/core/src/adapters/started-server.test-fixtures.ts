@@ -1,9 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { stripVTControlCharacters } from 'node:util';
 import { vi } from 'vitest';
-
-/** The whole ready line, its line break included, since output arrives in chunks that can split the port. */
-const READY_LINE = /(?:Bun|Node) server running at (https?:\/\/\S+)\s/u;
+import { readServedOrigin } from '../../__fixtures__/served-origin.ts';
 
 export interface StartedServer {
 	/** The origin the server logged once it listened. */
@@ -31,7 +28,7 @@ export async function withStartedServer<T>(
 	let output = '';
 	server.stdout.on('data', (chunk) => (output += chunk));
 	server.stderr.on('data', (chunk) => (output += chunk));
-	const readOrigin = () => READY_LINE.exec(stripVTControlCharacters(output))?.[1];
+	const readOrigin = () => readServedOrigin(output);
 	try {
 		await vi
 			.waitUntil(() => readOrigin() !== undefined || server.exitCode !== null || server.signalCode !== null, {

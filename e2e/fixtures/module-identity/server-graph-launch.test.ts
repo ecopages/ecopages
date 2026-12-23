@@ -8,10 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
 import {
-	isOk,
+	anyPortEnv,
 	reservePort,
 	spawnServer,
-	waitForResponse,
+	waitForServedOrigin,
 	waitUntil,
 	type ServerProcess,
 } from '../../utils/server-process.ts';
@@ -149,7 +149,6 @@ describe('the server graph build process', () => {
 			expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 			expect(readModuleFiles()).toHaveLength(1);
 
-			const port = await reservePort();
 			const server = spawnServer(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
 				cwd: appDir,
 				env: {
@@ -157,9 +156,7 @@ describe('the server graph build process', () => {
 					VITEST: '',
 					NODE_ENV: 'production',
 					ECOPAGES_CONFIG_FILE: '',
-					ECOPAGES_HOSTNAME: '127.0.0.1',
-					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
-					ECOPAGES_PORT: String(port),
+					...anyPortEnv,
 				},
 			});
 			servers.push(server);
@@ -342,7 +339,8 @@ describe('the server graph build process', () => {
 				},
 			);
 			servers.push(server);
-			await waitForResponse(server, `http://127.0.0.1:${port}/other`, { ready: isOk, timeoutMs: 180_000 });
+			const origin = await waitForServedOrigin(server, { timeoutMs: 180_000 });
+			expect((await fetch(`${origin}/other`)).status, server.output()).toBe(200);
 			expect(existsSync(path.join(appDir, 'dist/server/app.mjs')), 'the graph serves the preview').toBe(true);
 
 			await stopProcessTree(server.child);

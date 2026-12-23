@@ -1,5 +1,5 @@
 import { availableParallelism } from 'node:os';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 
 test('static export renders Kita Pages concurrently', async ({ page }) => {
 	test.skip(

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import type { Page } from 'playwright-core';
 import { kitchenSinkShellTestId } from '../src/data/primary-links';
 import { gotoPath, requestGetAndWait, trackRuntimeErrors } from './helpers';

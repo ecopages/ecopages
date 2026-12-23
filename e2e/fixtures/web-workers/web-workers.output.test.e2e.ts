@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
 import { WORKER_PAGES } from './worker-reply.ts';
 

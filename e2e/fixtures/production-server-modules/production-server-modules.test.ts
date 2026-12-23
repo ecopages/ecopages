@@ -13,7 +13,6 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -30,12 +29,11 @@ import { requireAppRuntime, requireBuildRuntime } from '../../../packages/core/s
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { checkClientAssetReachability } from '../../utils/client-asset-reachability.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
-import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
+import { anyPortEnv, spawnServer, waitForServedOrigin, type ServerProcess } from '../../utils/server-process.ts';
 import { clearEvaluations } from './src/lib/evaluation-log.ts';
 
 const ORIGIN = 'http://localhost:3000';
 const RADIANT_HYDRATOR = 'data-eco-script-id="ecopages-jsx-radiant-hydrator"';
-const MAX_PRODUCTION_SERVER_START_ATTEMPTS = 3;
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
 const fixtureDir = import.meta.dirname;
@@ -226,29 +224,8 @@ function runCliBuild(appDir: string): ReturnType<typeof spawnSync> {
 	});
 }
 
-async function listenOnPort(port = 0): Promise<{ server: ReturnType<typeof createServer>; port: number }> {
-	const server = createServer();
-	server.on('connection', (socket) => socket.destroy());
-	await new Promise<void>((resolve, reject) => {
-		server.once('error', reject);
-		server.listen(port, '127.0.0.1', resolve);
-	});
-	const address = server.address();
-	if (!address || typeof address === 'string') {
-		throw new Error('Unable to read the local port for the production server test.');
-	}
-	return { server, port: address.port };
-}
-
-async function closeListeningServer(server: ReturnType<typeof createServer>): Promise<void> {
-	await new Promise<void>((resolve, reject) => {
-		server.close((error) => (error ? reject(error) : resolve()));
-	});
-}
-
 function spawnProductionServer(
 	appDir: string,
-	port: number,
 	entryFile = path.join(appDir, 'dist/server/app.mjs'),
 	runtime = process.execPath,
 ): ServerProcess {
@@ -258,33 +235,24 @@ function spawnProductionServer(
 			...process.env,
 			VITEST: '',
 			NODE_ENV: 'production',
-			ECOPAGES_HOSTNAME: '127.0.0.1',
-			ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
-			ECOPAGES_PORT: String(port),
+			...anyPortEnv,
 		},
 	});
 }
 
 async function startProductionServer(
 	appDir: string,
-	allocatePort: () => Promise<number> = reservePort,
 	entryFile?: string,
 	runtime?: string,
 ): Promise<{ child: ChildProcess; origin: string; output(): string }> {
-	for (let attempt = 0; attempt < MAX_PRODUCTION_SERVER_START_ATTEMPTS; attempt += 1) {
-		const port = await allocatePort();
-		const server = spawnProductionServer(appDir, port, entryFile, runtime);
-		const origin = `http://127.0.0.1:${port}`;
-		try {
-			await waitForResponse(server, origin, { ready: isOk });
-			return { child: server.child, origin, output: server.output };
-		} catch (error) {
-			const portIsInUse = /EADDRINUSE/u.test(server.output());
-			await stopProcessTree(server.child);
-			if (!portIsInUse || attempt + 1 === MAX_PRODUCTION_SERVER_START_ATTEMPTS) throw error;
-		}
+	const server = spawnProductionServer(appDir, entryFile, runtime);
+	try {
+		const origin = await waitForServedOrigin(server);
+		return { child: server.child, origin, output: server.output };
+	} catch (error) {
+		await stopProcessTree(server.child);
+		throw error;
 	}
-	throw new Error('Unable to start the production server after reserving local ports.');
 }
 
 function clearSsrCustomElementRegistry(): void {
@@ -403,22 +371,7 @@ describe('production server modules', () => {
 
 			rmSync(path.join(appDir, 'src'), { recursive: true, force: true });
 			rmSync(path.join(appDir, 'eco.config.ts'), { force: true });
-			const occupiedPort = await listenOnPort();
-			let portAllocations = 0;
-			let server: Awaited<ReturnType<typeof startProductionServer>>;
-			try {
-				server = await startProductionServer(
-					appDir,
-					async () => {
-						portAllocations += 1;
-						return portAllocations === 1 ? occupiedPort.port : reservePort();
-					},
-					wrapperPath,
-				);
-			} finally {
-				await closeListeningServer(occupiedPort.server);
-			}
-			expect(portAllocations).toBe(2);
+			const server = await startProductionServer(appDir, wrapperPath);
 			try {
 				await expectEveryRouteServes((url) => fetch(url), server.origin, server.output);
 				const dynamicHtml = await (await fetch(`${server.origin}/jsx-dynamic/alpha`)).text();
@@ -435,7 +388,7 @@ describe('production server modules', () => {
 			}
 
 			rmSync(path.join(appDir, 'dist/server/routes.json'));
-			const incompleteServer = spawnProductionServer(appDir, await reservePort(), wrapperPath);
+			const incompleteServer = spawnProductionServer(appDir, wrapperPath);
 			try {
 				const exitCode = await waitForProcessExit(incompleteServer.child, 15_000);
 				expect(exitCode, incompleteServer.output()).not.toBeNull();
@@ -455,7 +408,7 @@ describe('production server modules', () => {
 			const appDir = copyBuiltApp();
 			rmSync(path.join(appDir, 'src'), { recursive: true, force: true });
 			rmSync(path.join(appDir, 'eco.config.ts'), { force: true });
-			const server = await startProductionServer(appDir, reservePort, undefined, 'bun');
+			const server = await startProductionServer(appDir, undefined, 'bun');
 			try {
 				await expectEveryRouteServes((url) => fetch(url), server.origin, server.output);
 			} finally {
@@ -463,7 +416,7 @@ describe('production server modules', () => {
 			}
 
 			rmSync(path.join(appDir, 'dist/server/routes.json'));
-			const incompleteServer = spawnProductionServer(appDir, await reservePort(), undefined, 'bun');
+			const incompleteServer = spawnProductionServer(appDir, undefined, 'bun');
 			try {
 				const exitCode = await waitForProcessExit(incompleteServer.child, 15_000);
 				expect(exitCode, incompleteServer.output()).not.toBeNull();

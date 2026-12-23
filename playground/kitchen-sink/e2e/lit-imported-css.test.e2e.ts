@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, freshConnection, test } from '../../../e2e/base-test.ts';
 import { gotoPathSimple } from './test-support';
 
 const COMPILED_APPLY = /user-select:\s*none/;
@@ -7,7 +7,7 @@ test.describe('Lit imported stylesheet @content', () => {
 	test('server-renders the compiled CSS an ssr: true Lit component imports, and hydrates with the same CSS', async ({
 		page,
 	}) => {
-		const html = await (await page.request.get('/discovery')).text();
+		const html = await (await page.request.get('/discovery', freshConnection)).text();
 		const shadowStyle =
 			/<discovery-counter[^>]*>\s*<template shadowrootmode="open"[^>]*>\s*<style>([\s\S]*?)<\/style>/.exec(
 				html,

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { freshConnection } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
@@ -94,14 +95,14 @@ test.describe('WebMCP tools', () => {
 		expect(await callTool(page, 'add_to_cart', { quantity: 500 })).toEqual({
 			error: 'quantity: expected an integer from 1 to 99',
 		});
-		expect((await (await page.request.get('/api/cart')).json()).itemCount).toBe(0);
+		expect((await (await page.request.get('/api/cart', freshConnection)).json()).itemCount).toBe(0);
 
 		const result = await callTool(page, 'add_to_cart', { quantity: 2 });
 
 		expect(result).toMatchObject({ itemCount: 2 });
 		await expect(page.locator('cart-link [data-ref="count"]')).toHaveText('2');
 		expect(await page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker)).toBe(true);
-		const cart = await (await page.request.get('/api/cart')).json();
+		const cart = await (await page.request.get('/api/cart', freshConnection)).json();
 		expect(cart.lines).toEqual([expect.objectContaining({ quantity: 2 })]);
 	});
 
@@ -114,7 +115,7 @@ test.describe('WebMCP tools', () => {
 		await expect(page.locator('add-to-cart input[name="variantId"]').nth(2)).toBeChecked();
 		await callTool(page, 'add_to_cart', {});
 
-		const cart = await (await page.request.get('/api/cart')).json();
+		const cart = await (await page.request.get('/api/cart', freshConnection)).json();
 		expect(cart.lines).toEqual([expect.objectContaining({ variantTitle: finish })]);
 	});
 
@@ -141,8 +142,10 @@ test.describe('WebMCP tools', () => {
 	});
 
 	test('on the order page an agent changes a line quantity and then removes the line', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
+		const [first] = (
+			await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1', freshConnection)).json()
+		).items;
+		const { variants } = await (await page.request.get(`/api/products/${first.handle}`, freshConnection)).json();
 		await page.request.post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '1' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },

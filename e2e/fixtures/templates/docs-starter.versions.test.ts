@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
-import { reservePort } from '../../utils/server-process.ts';
+
+/** The origin the builds name. Only the files they write are read, so nothing serves it. */
+const origin = 'https://docs.example.test';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
@@ -50,7 +52,6 @@ const file = (page: string) => `${page}/index.html`;
 
 describe('the docs starter with the versions feature', () => {
 	let appDir: string;
-	let origin: string;
 	let snapshotDir: string;
 	let currentDir: string;
 	const read = (dir: string, name: string) => readFileSync(path.join(dir, name), 'utf8');
@@ -58,7 +59,6 @@ describe('the docs starter with the versions feature', () => {
 
 	beforeAll(async () => {
 		appDir = copyWithVersions();
-		origin = `http://127.0.0.1:${await reservePort()}`;
 		const built = build(appDir, origin, '0.10');
 		snapshotDir = path.join(appDir, 'snapshot-0.10');
 		renameSync(built, snapshotDir);

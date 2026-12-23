@@ -6,7 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { miniSearchProvider } from '../../../packages/docs-kit/src/search/minisearch.ts';
 import { stopProcessTree } from '../../utils/process-tree.ts';
-import { isOk, reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
+import { reservePort, spawnServer, waitForServedOrigin, type ServerProcess } from '../../utils/server-process.ts';
+
+/** The origin the builds name. Only the files they write are read, so nothing serves it. */
+const origin = 'https://docs.example.test';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const templateDir = fileURLToPath(new URL('../../../templates/docs-starter', import.meta.url));
@@ -62,13 +65,11 @@ describe.each([
 ])('the docs starter with the docs root $root', ({ root, prefix }) => {
 	let appDir: string;
 	let clientDir: string;
-	let origin: string;
 	const paths = pathsUnder(prefix);
 	const read = (file: string) => readFileSync(path.join(clientDir, file), 'utf8');
 
 	beforeAll(async () => {
 		appDir = copyAtRoot(root, prefix);
-		origin = `http://127.0.0.1:${await reservePort()}`;
 		build(appDir, origin);
 		clientDir = path.join(appDir, 'dist', 'client');
 	}, 300_000);
@@ -146,12 +147,11 @@ describe('the docs starter with the docs root / under ecopages dev', () => {
 	beforeAll(async () => {
 		appDir = copyAtRoot('/', '');
 		const port = await reservePort();
-		base = `http://127.0.0.1:${port}`;
 		server = spawnServer(process.execPath, [cliPath, 'dev', '--runtime', 'node', '--port', String(port)], {
 			cwd: appDir,
 			env: { ...process.env, VITEST: '', ECOPAGES_BASE_URL: '', ECOPAGES_HOSTNAME: '127.0.0.1' },
 		});
-		await waitForResponse(server, `${base}/llms.txt`, { ready: isOk, timeoutMs: 120_000 });
+		base = await waitForServedOrigin(server, { timeoutMs: 120_000 });
 	}, 180_000);
 
 	afterAll(async () => {

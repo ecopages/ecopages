@@ -35,6 +35,24 @@
 	},
 	"overrides": [
 		{
+			"files": ["e2e/**", "playground/*/e2e/**"],
+			"excludeFiles": ["e2e/base-test.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "@playwright/test",
+								"importNames": ["test"],
+								"message": "Import test from e2e/base-test.ts or e2e/app-fixture.ts, whose request never reuses a connection."
+							}
+						]
+					}
+				]
+			}
+		},
+		{
 			"files": ["playground/kitchen-sink/bench/**"],
 			"rules": {
 				"no-restricted-properties": "off"

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { freshConnection } from '../../base-test.ts';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { BUILD_ERROR_OVERLAY_ID } from '../../../packages/core/src/hmr/client/build-error-overlay.ts';
@@ -171,7 +172,7 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		app,
 	}) => {
 		const { button, expectNoReload } = await openWithClicks(page, 'clicker', 'Clicks');
-		expect((await page.request.get('/prefetched')).ok()).toBe(true);
+		expect((await page.request.get('/prefetched', freshConnection)).ok()).toBe(true);
 
 		edit(app, CLICKER_FILE, (source) => source.replace("'Clicks'", "'Taps'"));
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { registerReactAppTests } from './react-production-start.e2e-shared';
 
 test.describe('A React app under `ecopages preview`', () => {

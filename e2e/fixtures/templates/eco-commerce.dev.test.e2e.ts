@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { freshConnection } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
@@ -34,7 +35,7 @@ async function waitForIslands(page: Page, ...tags: string[]): Promise<void> {
 async function cartJson(
 	page: Page,
 ): Promise<{ itemCount: number; lines: Array<{ title: string; variantTitle: string; quantity: number }> }> {
-	return (await page.request.get('/api/cart')).json();
+	return (await page.request.get('/api/cart', freshConnection)).json();
 }
 
 test.beforeAll(async ({ browser, app }) => {
@@ -205,8 +206,10 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('the header count goes up when a visitor adds a product, without a page load', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
+		const [first] = (
+			await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1', freshConnection)).json()
+		).items;
+		const { variants } = await (await page.request.get(`/api/products/${first.handle}`, freshConnection)).json();
 		await page.request.post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '2' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },
@@ -262,8 +265,10 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('the order page saves a quantity from its stepper, with no Update button', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
+		const [first] = (
+			await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1', freshConnection)).json()
+		).items;
+		const { variants } = await (await page.request.get(`/api/products/${first.handle}`, freshConnection)).json();
 		await page.request.post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '1' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },
@@ -373,8 +378,10 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('a refused addition takes the header count back and says why', async ({ page }) => {
-		const [first] = (await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
-		const { variants } = await (await page.request.get(`/api/products/${first.handle}`)).json();
+		const [first] = (
+			await (await page.request.get('/api/products?in=lounge-chairs&pageSize=1', freshConnection)).json()
+		).items;
+		const { variants } = await (await page.request.get(`/api/products/${first.handle}`, freshConnection)).json();
 		await page.request.post('/cart/add', {
 			form: { variantId: variants[0].id, quantity: '99' },
 			headers: { 'Sec-Fetch-Site': 'same-origin' },

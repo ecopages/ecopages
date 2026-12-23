@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { freshConnection } from '../../../e2e/base-test.ts';
 import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture';
 import { trackHmrBatches } from '../../../e2e/utils/hmr';
@@ -82,7 +83,7 @@ test('serves a content entry created while the dev server runs, and lists it on 
 	);
 
 	await expect
-		.poll(async () => (await page.request.get('/posts/created-post')).text(), {
+		.poll(async () => (await page.request.get('/posts/created-post', freshConnection)).text(), {
 			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
 		})
 		.toContain('data-testid="post-title">Created Post</h1>');

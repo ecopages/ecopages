@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { freshConnection } from '../../base-test.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { get as httpGet } from 'node:http';
@@ -86,7 +87,7 @@ test('the inline theme script applies the stored theme before the body is parsed
 		bodyExisted: false,
 	});
 
-	const html = await (await page.request.get('/')).text();
+	const html = await (await page.request.get('/', freshConnection)).text();
 	const script = /<script(?![^>]*\ssrc=)[^>]*>[^<]*data-theme[^<]*<\/script>/u.exec(html);
 	expect(script?.[0]).not.toMatch(/type="module"/u);
 	expect(script?.index).toBeLessThan(html.indexOf('<body'));

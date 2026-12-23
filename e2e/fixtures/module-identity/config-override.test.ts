@@ -6,7 +6,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
-import { reservePort, spawnServer, waitForResponse, type ServerProcess } from '../../utils/server-process.ts';
+import {
+	anyPortEnv,
+	reservePort,
+	spawnServer,
+	waitForResponse,
+	waitForServedOrigin,
+	type ServerProcess,
+} from '../../utils/server-process.ts';
 
 const cliPath = fileURLToPath(new URL('../../../packages/ecopages/bin/cli.js', import.meta.url));
 const tsxLoaderUrl = pathToFileURL(createRequire(cliPath).resolve('tsx/esm')).href;
@@ -160,8 +167,7 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 	);
 
 	/**
-	 * Runs `ecopages dev` until its port answers, which for a dev server that fails to start is the supervisor's error
-	 * page, and returns that answer with the CLI's output so far.
+	 * Runs `ecopages dev` until its port answers with the supervisor's error page of a dev server that fails to start, and returns that answer with the CLI's output so far.
 	 */
 	async function devStartError(appDir: string, runtime: 'node' | 'bun') {
 		const port = await reservePort();
@@ -177,10 +183,11 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 		});
 		devServers.push(server);
 
-		const response = await waitForResponse(server, `http://127.0.0.1:${port}/`);
+		const response = await waitForResponse(server, `http://127.0.0.1:${port}/`, {
+			ready: (answer) => answer.headers.has('x-ecopages-dev-start-error'),
+		});
 		return {
 			status: response.status,
-			isErrorPage: response.headers.get('x-ecopages-dev-start-error') === '1',
 			page: await response.text(),
 			output: server.output(),
 			running: !server.hasEnded(),
@@ -198,7 +205,6 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 
 			const result = await devStartError(appDir, runtime);
 
-			expect(result.isErrorPage, result.output).toBe(true);
 			expect(result.status).toBe(503);
 			expect(result.running).toBe(true);
 			expect(result.page).toContain('createApp({ userConfig })');
@@ -221,7 +227,6 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 
 			const result = await devStartError(appDir, runtime);
 
-			expect(result.isErrorPage, result.output).toBe(true);
 			expect(result.running).toBe(true);
 			expect(result.page).toContain('site.config.ts');
 			expect(result.page).toContain('eco.config.ts');
@@ -254,13 +259,7 @@ describe('ecopages start with an explicit config', () => {
 		for (const appDir of appDirs.splice(0)) removeAppDir(appDir);
 	});
 
-	function start(
-		appDir: string,
-		runtime: 'node' | 'bun',
-		port: number,
-		args: string[],
-		env: Record<string, string> = {},
-	) {
+	function start(appDir: string, runtime: 'node' | 'bun', args: string[], env: Record<string, string> = {}) {
 		const server = spawnServer(process.execPath, [cliPath, 'start', '--runtime', runtime, ...args], {
 			cwd: appDir,
 			env: {
@@ -268,9 +267,7 @@ describe('ecopages start with an explicit config', () => {
 				VITEST: '',
 				NODE_ENV: 'production',
 				ECOPAGES_CONFIG_FILE: '',
-				ECOPAGES_HOSTNAME: '127.0.0.1',
-				ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
-				ECOPAGES_PORT: String(port),
+				...anyPortEnv,
 				...env,
 			},
 		});
@@ -287,9 +284,8 @@ describe('ecopages start with an explicit config', () => {
 			writeFileSync(path.join(appDir, 'other.config.ts'), "throw new Error('other.config.ts was loaded');\n");
 			expect(build(appDir, runtime, ['--config', 'site.config.ts']).status).toBe(0);
 
-			const port = await reservePort();
-			const server = start(appDir, runtime, port, [], { ECOPAGES_CONFIG_FILE: 'other.config.ts' });
-			const response = await waitForResponse(server, `http://127.0.0.1:${port}/explicit`);
+			const server = start(appDir, runtime, [], { ECOPAGES_CONFIG_FILE: 'other.config.ts' });
+			const response = await fetch(`${await waitForServedOrigin(server)}/explicit`);
 
 			expect(response.status, `${server.output()}\n${await response.text()}`).toBe(200);
 			expect(server.output()).not.toContain('other.config.ts was loaded');
@@ -314,9 +310,8 @@ describe('ecopages start with an explicit config', () => {
 			for (const source of ['src', 'app.ts', 'site.config.ts'])
 				rmSync(path.join(appDir, source), { recursive: true });
 
-			const port = await reservePort();
-			const server = start(appDir, runtime, port, [], { ECOPAGES_CONFIG_FILE: 'site.config.ts' });
-			const response = await waitForResponse(server, `http://127.0.0.1:${port}/explicit`);
+			const server = start(appDir, runtime, [], { ECOPAGES_CONFIG_FILE: 'site.config.ts' });
+			const response = await fetch(`${await waitForServedOrigin(server)}/explicit`);
 
 			expect(response.status, `${server.output()}\n${await response.text()}`).toBe(200);
 		},
@@ -385,7 +380,6 @@ describe('the config and the files it imports in a server graph', () => {
 
 			for (const source of ['src', 'app.ts', 'eco.config.ts'])
 				rmSync(path.join(appDir, source), { recursive: true });
-			const port = await reservePort();
 			const server = spawnServer(runtime === 'bun' ? 'bun' : process.execPath, ['dist/server/app.mjs'], {
 				cwd: appDir,
 				env: {
@@ -393,14 +387,12 @@ describe('the config and the files it imports in a server graph', () => {
 					VITEST: '',
 					NODE_ENV: 'production',
 					ECOPAGES_CONFIG_FILE: '',
-					ECOPAGES_HOSTNAME: '127.0.0.1',
-					ECOPAGES_BASE_URL: `http://127.0.0.1:${port}`,
-					ECOPAGES_PORT: String(port),
+					...anyPortEnv,
 				},
 			});
 			servers.push(server);
 
-			const response = await waitForResponse(server, `http://127.0.0.1:${port}/explicit`);
+			const response = await fetch(`${await waitForServedOrigin(server)}/explicit`);
 			expect(response.status, server.output()).toBe(200);
 		},
 	);
@@ -422,7 +414,6 @@ describe('a programmatic host outside the ecopages CLI', () => {
 			const appDir = copyFixtureApp(import.meta.dirname);
 			appDirs.push(appDir);
 			rmSync(path.join(appDir, 'eco.config.ts'));
-			const port = await reservePort();
 			writeFileSync(
 				path.join(appDir, 'host.ts'),
 				[
@@ -430,7 +421,7 @@ describe('a programmatic host outside the ecopages CLI', () => {
 					"import { kitajsPlugin } from '@ecopages/kitajs';",
 					'',
 					'const app = await createApp({',
-					`\tuserConfig: { rootDir: import.meta.dirname, baseUrl: 'http://127.0.0.1:${port}', integrations: [kitajsPlugin()] },`,
+					'\tuserConfig: { rootDir: import.meta.dirname, baseUrl: process.env.ECOPAGES_BASE_URL, integrations: [kitajsPlugin()] },',
 					'});',
 					"app.get('/host', ({ response }) => response.json({ host: true }));",
 					'await app.start();',
@@ -446,13 +437,12 @@ describe('a programmatic host outside the ecopages CLI', () => {
 					VITEST: '',
 					ECOPAGES_CLI: '',
 					NODE_ENV: 'production',
-					ECOPAGES_HOSTNAME: '127.0.0.1',
-					ECOPAGES_PORT: String(port),
+					...anyPortEnv,
 				},
 			});
 			servers.push(server);
 
-			const response = await waitForResponse(server, `http://127.0.0.1:${port}/host`);
+			const response = await fetch(`${await waitForServedOrigin(server)}/host`);
 			expect(response.status, server.output()).toBe(200);
 			expect(await response.json()).toEqual({ host: true });
 		},

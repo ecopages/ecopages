@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { assertAllCountersInteractivity, gotoPath, requestGetAndWait, trackRuntimeErrors } from './helpers';
 import {
 	integrationMatrixEntryRoutes,

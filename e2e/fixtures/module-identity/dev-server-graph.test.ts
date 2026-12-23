@@ -10,6 +10,7 @@ import {
 	reservePort,
 	spawnServer,
 	waitForResponse,
+	waitForServedOrigin,
 	waitUntil,
 	type ServerProcess,
 } from '../../utils/server-process.ts';
@@ -79,7 +80,7 @@ describe('ecopages dev runs the app from a server graph', () => {
 			},
 		);
 		servers.push(server);
-		const origin = `http://127.0.0.1:${port}`;
+		const origin = await waitForServedOrigin(server);
 		const dev = {
 			server: server.child,
 			origin,

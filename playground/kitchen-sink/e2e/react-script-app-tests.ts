@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../../e2e/base-test.ts';
 import { incrementCounter } from './counters';
 import { gotoPath, trackRuntimeErrors } from './test-support';
 

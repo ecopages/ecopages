@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 
 const outputDir = path.join(import.meta.dirname, 'dist-endpoints-only-e2e');
 const clientDir = path.join(outputDir, 'client');

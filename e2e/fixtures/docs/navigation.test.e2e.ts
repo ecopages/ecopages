@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../../base-test.ts';
 import { gotoAndWait, waitForPageReady } from '../../utils/test-helpers';
 
 /**

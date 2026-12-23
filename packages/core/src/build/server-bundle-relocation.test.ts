@@ -1,5 +1,4 @@
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
 import {
 	cpSync,
 	existsSync,
@@ -17,21 +16,15 @@ import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { API, ModuleKind, ScriptTarget } from 'typescript/sync';
 import { afterEach, expect, test } from 'vitest';
+import { withStartedServer } from '../adapters/started-server.test-fixtures.ts';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
 const HOME_MARKER = 'Relocated home';
 
 let workDir: string | undefined;
-let server: ChildProcess | undefined;
 
-afterEach(async () => {
-	if (server && server.exitCode === null && server.signalCode === null) {
-		const exited = once(server, 'exit');
-		server.kill();
-		await exited;
-	}
-	server = undefined;
+afterEach(() => {
 	if (workDir) rmSync(workDir, { recursive: true, force: true });
 	workDir = undefined;
 });
@@ -232,56 +225,26 @@ function readServerOutput(serverDir: string): string {
 		.join('\n');
 }
 
-/**
- * @remarks
- * The server listens on port 0, so the OS picks a free port and the startup
- * log reports it; no port is reserved ahead of time. A server that never
- * logs it ends with the test timeout.
- */
-function waitForServerUrl(child: ChildProcess, output: () => string): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const check = () => {
-			const url = /running at (http:\/\/\S+)/u.exec(output())?.[1];
-			if (url) resolve(url);
-		};
-		child.stdout?.on('data', check);
-		child.stderr?.on('data', check);
-		child.once('exit', (code) => reject(new Error(`Server exited with ${code}:\n${output()}`)));
-	});
-}
+/** The environment of a deployed server that listens on 127.0.0.1. */
+const deployEnv = {
+	...process.env,
+	VITEST: '',
+	NODE_ENV: 'production',
+	ECOPAGES_HOSTNAME: '127.0.0.1',
+	ECOPAGES_BASE_URL: 'http://127.0.0.1',
+};
 
 /**
  * Starts the deployed server with `command` in `cwd`, checks what it serves, and stops it.
  */
 async function expectDeployServes(cwd: string, command: string, args: string[]): Promise<void> {
-	let output = '';
-	server = spawn(command, args, {
-		cwd,
-		env: {
-			...process.env,
-			VITEST: '',
-			NODE_ENV: 'production',
-			ECOPAGES_HOSTNAME: '127.0.0.1',
-			ECOPAGES_BASE_URL: 'http://127.0.0.1',
-			ECOPAGES_PORT: '0',
-		},
-		stdio: 'pipe',
+	await withStartedServer(command, args, { cwd, env: deployEnv }, async ({ origin }) => {
+		const request = (route: string) => fetch(new URL(route, origin), { signal: AbortSignal.timeout(15_000) });
+		const response = await request('/');
+		expect(response.status).toBe(200);
+		expect(await response.text()).toContain(HOME_MARKER);
+		expect(await (await request('/api/binding')).json()).toEqual({ native: true });
 	});
-	server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-
-	const serverUrl = await waitForServerUrl(server, () => output);
-	const response = await fetch(new URL('/', serverUrl), { signal: AbortSignal.timeout(15_000) });
-	expect(response.status).toBe(200);
-	expect(await response.text()).toContain(HOME_MARKER);
-	const getJson = async (route: string) =>
-		await (await fetch(new URL(route, serverUrl), { signal: AbortSignal.timeout(15_000) })).json();
-	expect(await getJson('/api/binding')).toEqual({ native: true });
-
-	const exited = once(server, 'exit');
-	server.kill();
-	await exited;
-	server = undefined;
 }
 
 /**
@@ -496,27 +459,20 @@ async function serveMovedStyledApp(
 	}
 	rmSync(path.join(workDir, 'build'), { recursive: true, force: true });
 
-	let output = '';
-	server = spawn(process.execPath, ['dist/server/app.mjs'], {
-		cwd: deployDir,
-		env: {
-			...process.env,
-			VITEST: '',
-			NODE_ENV: 'production',
-			ECOPAGES_HOSTNAME: '127.0.0.1',
-			ECOPAGES_BASE_URL: 'http://127.0.0.1',
-			ECOPAGES_PORT: '0',
+	return await withStartedServer(
+		process.execPath,
+		['dist/server/app.mjs'],
+		{ cwd: deployDir, env: deployEnv },
+		async ({ origin, output }) => {
+			const get = async (pathname: string) =>
+				await (await fetch(new URL(pathname, origin), { signal: AbortSignal.timeout(15_000) })).text();
+			const html = await get('/');
+			const hrefs = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+\.css)"/gu)].map(
+				(match) => match[1]!,
+			);
+			return { html, stylesheets: await Promise.all(hrefs.map(get)), output: output() };
 		},
-		stdio: 'pipe',
-	});
-	server.stdout?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	server.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
-	const serverUrl = await waitForServerUrl(server, () => output);
-	const get = async (pathname: string) =>
-		await (await fetch(new URL(pathname, serverUrl), { signal: AbortSignal.timeout(15_000) })).text();
-	const html = await get('/');
-	const hrefs = [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+\.css)"/gu)].map((match) => match[1]!);
-	return { html, stylesheets: await Promise.all(hrefs.map(get)), output };
+	);
 }
 
 /**

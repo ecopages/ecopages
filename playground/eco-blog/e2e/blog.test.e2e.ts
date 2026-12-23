@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, freshConnection, test } from '../../../e2e/base-test.ts';
 
 /** What a browser sends with a form post from the site's own page. */
 const formPostHeaders = { 'Sec-Fetch-Site': 'same-origin' };
@@ -159,13 +160,13 @@ test.describe.serial('Admin', () => {
 
 		await expect(page).toHaveURL(/\/admin\/?$/);
 		await expect(page.locator('tr', { hasText: draftSlug }).getByText('Draft', { exact: true })).toBeVisible();
-		expect((await page.request.get(`/posts/${draftSlug}`)).status()).toBe(404);
-		expect(await (await page.request.get('/feed.xml')).text()).not.toContain(draftSlug);
+		expect((await page.request.get(`/posts/${draftSlug}`, freshConnection)).status()).toBe(404);
+		expect(await (await page.request.get('/feed.xml', freshConnection)).text()).not.toContain(draftSlug);
 
 		await page.locator('tr', { hasText: draftSlug }).getByRole('link', { name: /^Edit/ }).click();
 		await page.getByRole('button', { name: 'Publish post' }).click();
 		await expect(page).toHaveURL(/\/admin\/?$/);
-		expect((await page.request.get(`/posts/${draftSlug}`)).status()).toBe(200);
+		expect((await page.request.get(`/posts/${draftSlug}`, freshConnection)).status()).toBe(200);
 
 		await page.request.post(`/api/posts/${await findPostId(page, draftSlug)}/delete`, {
 			headers: formPostHeaders,
@@ -192,7 +193,7 @@ test.describe.serial('Admin', () => {
 
 		await expect(page).toHaveURL(/\/admin\/?$/);
 		await expect(page.locator('tr', { hasText: slug })).toHaveCount(0);
-		expect((await page.request.get(`/posts/${slug}`)).status()).toBe(404);
+		expect((await page.request.get(`/posts/${slug}`, freshConnection)).status()).toBe(404);
 		await page.goto('/');
 		await expect(page.getByRole('link', { name: `Edited in e2e ${slug}` })).toHaveCount(0);
 	});

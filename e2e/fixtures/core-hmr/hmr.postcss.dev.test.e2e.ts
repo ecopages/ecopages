@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { freshConnection } from '../../base-test.ts';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
@@ -69,7 +70,7 @@ test.describe('HMR E2E PostCSS', () => {
 				async () => {
 					const url = await stylesheetUrl();
 					url.search = '';
-					css = await (await page.request.get(url.href)).text();
+					css = await (await page.request.get(url.href, freshConnection)).text();
 					return css.includes('.postcss-edited');
 				},
 				{ timeout: 10000 },
@@ -78,7 +79,10 @@ test.describe('HMR E2E PostCSS', () => {
 
 		const fontReference = /url\(["']?([^"')]+\.woff2)["']?\)/.exec(css)?.[1];
 		expect(fontReference).toBeDefined();
-		const fontResponse = await page.request.get(new URL(fontReference!, await stylesheetUrl()).href);
+		const fontResponse = await page.request.get(
+			new URL(fontReference!, await stylesheetUrl()).href,
+			freshConnection,
+		);
 		expect(fontResponse.status()).toBe(200);
 	});
 

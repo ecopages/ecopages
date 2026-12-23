@@ -47,14 +47,14 @@ describe('invokeContentEntry', () => {
 		expect(result.value).toBe('foreign-html');
 	});
 
-	test('uses the sync interception fallback when no async method is provided', async () => {
+	test('uses an interception that needs no waiting', async () => {
 		const component = (() => 'content') as unknown as TestContentEntryComponent;
 		const page = () => 'inline';
 		const result = await runWithComponentRenderContext(
 			{
 				currentIntegration: 'ecopages-jsx',
 				foreignChildRuntime: {
-					interceptForeignChildSync: () => ({ kind: 'resolved', value: 'foreign-html' }),
+					interceptForeignChild: () => ({ kind: 'resolved', value: 'foreign-html' }),
 				},
 			},
 			async () => invokeContentEntry('/app/content/entry.mdx', 'react', component, page, {}),

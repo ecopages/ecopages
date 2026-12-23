@@ -163,8 +163,16 @@ describe('MDXRenderer', () => {
 		});
 	});
 
-	describe('an async component passed to a Foreign Child', () => {
-		it('is waited for and arrives as markup', async () => {
+	describe('children passed to a Foreign Child', () => {
+		it.each([
+			['an async component', () => Promise.resolve('<p>later</p>'), '<p>later</p>'],
+			['several children', () => ['<p>first</p>', 2, [null, false, '<p>third</p>']], '<p>first</p>2<p>third</p>'],
+			[
+				'several children, one async',
+				() => ['<p>first</p>', Promise.resolve('<p>later</p>')],
+				'<p>first</p><p>later</p>',
+			],
+		])('arrive as markup for %s', async (_label, children, expected) => {
 			const Card = eco.component({
 				integration: 'other',
 				identity: { id: 'card', file: `${Config.rootDir}/card.other.tsx`, integration: 'other' },
@@ -177,15 +185,12 @@ describe('MDXRenderer', () => {
 				assetResolver: { processDependencies: async () => [] } as never,
 				resolvedIntegrationDependencies: [],
 			});
-			const Page = Object.assign(
-				async () => `<main>${await Card({ children: Promise.resolve('<p>later</p>') })}</main>`,
-				{
-					config: {
-						identity: { id: 'post', file: `${Config.rootDir}/pages/post.mdx`, integration: 'MDX' },
-						dependencies: { components: [Card] },
-					},
+			const Page = Object.assign(async () => `<main>${await Card({ children: children() })}</main>`, {
+				config: {
+					identity: { id: 'post', file: `${Config.rootDir}/pages/post.mdx`, integration: 'MDX' },
+					dependencies: { components: [Card] },
 				},
-			);
+			});
 
 			const result = await testRenderer.execute({
 				file: `${Config.rootDir}/pages/post.mdx`,
@@ -195,7 +200,7 @@ describe('MDXRenderer', () => {
 			} as never);
 
 			expect(await new Response(result.body as BodyInit).text()).toContain(
-				'<main><article><p>later</p></article></main>',
+				`<main><article>${expected}</article></main>`,
 			);
 		});
 	});

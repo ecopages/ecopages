@@ -255,7 +255,7 @@ describe('eco namespace', () => {
 				runWithComponentRenderContext(
 					{
 						currentIntegration: 'lit',
-						foreignChildRuntime: {},
+						foreignChildRuntime: { interceptForeignChild: () => undefined },
 					},
 					async () => eco.embed(ReactButton, { label: 'Click' }),
 				),

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildIslandHostAttributes, eco, type EcoComponent, type HtmlTemplateProps } from '@ecopages/core';
 import type { ComponentRenderInput, ComponentRenderResult } from '@ecopages/core/integration';
-import { createDeferredIntegrationPlugin, createStringMarkupIntegration, createTestAppConfig } from '@ecopages/testing';
+import {
+	createDeferredIntegrationPlugin,
+	createStringMarkupIntegration,
+	createTestAppConfig,
+	TEST_STRING_MARKUP_INTEGRATION_NAME,
+} from '@ecopages/testing';
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
 import { AssetProcessingService } from '@ecopages/core/integration/build';
 import { IntegrationRenderer } from '@ecopages/core/integration';
@@ -850,5 +855,36 @@ describe('LitRenderer', () => {
 				}
 			}
 		});
+	});
+});
+
+describe('a promise passed as children to a component of another Integration', () => {
+	it.each([
+		['a promise', () => Promise.resolve('<b>later</b>')],
+		['a promise in a list', () => ['', Promise.resolve('<b>later</b>')]],
+	])('is awaited for %s and arrives as markup', async (_label, children) => {
+		const identity = {
+			id: 'card',
+			file: `${Config.rootDir}/card.string.tsx`,
+			integration: TEST_STRING_MARKUP_INTEGRATION_NAME,
+		};
+		const Card = eco.component({
+			integration: TEST_STRING_MARKUP_INTEGRATION_NAME,
+			identity,
+			render: ({ children }: { children?: unknown }) => `<article>${[children].flat().join('')}</article>`,
+		});
+		const Host = eco.component({
+			integration: 'lit',
+			identity: { id: 'host', file: `${Config.rootDir}/host.lit.ts`, integration: 'lit' },
+			dependencies: { components: [Card] },
+			render: () => litHtml`<main>${Card({ children: children() } as never)}</main>` as never,
+		});
+
+		const { html } = await createRenderer().renderComponentWithForeignChildren({
+			component: Host as unknown as EcoComponent,
+			props: {},
+		});
+
+		expect(html.replace(/<!--.*?-->/g, '')).toContain('<main><article><b>later</b></article></main>');
 	});
 });

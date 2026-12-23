@@ -214,7 +214,7 @@ An inline script that `documentContributions` or `streamComponent` writes must c
 
 Core collects a page's stylesheets and scripts once, before rendering, from the Dependencies of every component the route declares. A component rendered without being declared contributes no assets.
 
-The shared string renderer serializes string and markup children itself. A framework with structured child values can provide `renderQueuedChildren`; a framework with its own component result can provide `renderComponent` while keeping core's route pipeline. If your framework renders async components to a promise, call `awaitForeignChildren`, from `@ecopages/core/integration`, in `normalizeForeignChildProps`, so that a promise in the children is awaited and not printed as text.
+The shared string renderer serializes children that are a string, markup or a list of these itself. A framework with structured child values can provide `renderQueuedChildren`; a framework with its own component result can provide `renderComponent` while keeping core's route pipeline. If your framework renders async components to a promise, call `awaitForeignChildren`, from `@ecopages/core/integration`, in `normalizeForeignChildProps`, so that a promise in the children is awaited and not printed as text.
 
 ## Compose a Page with its Layouts
 

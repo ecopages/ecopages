@@ -2002,15 +2002,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			return runtime;
 		}
 
-		const { interceptForeignChild } = runtime;
 		return {
 			interceptForeignChild: (input) => {
 				const props = normalizeForeignChildProps(input);
 				return isThenable<Record<string, unknown>>(props)
 					? Promise.resolve(props).then((settledProps) =>
-							interceptForeignChild?.({ ...input, props: settledProps }),
+							runtime.interceptForeignChild({ ...input, props: settledProps }),
 						)
-					: interceptForeignChild?.({ ...input, props });
+					: runtime.interceptForeignChild({ ...input, props });
 			},
 		};
 	}

@@ -5,6 +5,7 @@
 import type { EcoComponent, EcoFunctionComponent, EcoPagesElement, PageParams } from '@ecopages/core';
 import type { RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
 import {
+	awaitForeignChildren,
 	createIntegrationRenderer,
 	type IntegrationRendererHookFactoryOptions,
 	type IntegrationRendererOptions,
@@ -69,17 +70,7 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 					integrationName: LIT_PLUGIN_NAME,
 				};
 			},
-			renderQueuedChildren: async (children, _runtimeContext, resolveTokens) => {
-				if (children === undefined) {
-					return {};
-				}
-
-				if (typeof children !== 'string') {
-					return { children };
-				}
-
-				return { html: await resolveTokens(children) };
-			},
+			normalizeForeignChildProps: awaitForeignChildren,
 		};
 	},
 );

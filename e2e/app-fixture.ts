@@ -34,7 +34,7 @@ export type AppOptions = {
 	 *
 	 * @remarks
 	 * `moved-start` runs `ecopages build` in the copy, moves the whole folder to a directory at another depth, and
-	 * runs `ecopages start` there, so a test sees whether a build still works once it no longer sits where it was
+	 * runs `ecopages start` there, or `ecopages preview --serve-only` when the build is static and has no server, so a test sees whether a build still works once it no longer sits where it was
 	 * built, while the workspace packages it links stay where they were.
 	 */
 	serve?: 'dev' | 'moved-start';
@@ -156,6 +156,11 @@ function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJ
 	renameSync(builtDir, dir);
 }
 
+/** The CLI command that serves the build in `dir`: `start` needs the server a static-only build does not have. */
+function productionCommand(dir: string): string[] {
+	return existsSync(path.join(dir, 'dist', 'server')) ? ['start'] : ['preview', '--serve-only'];
+}
+
 /** Fills `to`, a new folder, with a link to each entry of the folder `from`. */
 function linkEntries(from: string, to: string): void {
 	mkdirSync(to);
@@ -208,7 +213,7 @@ function copyApp(options: AppOptions, appDir: string, workerDir: string): Record
  * starts `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
  * fails the start, so every dev server, and every `*.fresh-dev` spec, starts without one. With
  * `serve: 'moved-start'` ({@link AppOptions.serve}) it builds the copy in `build/app`, one folder deeper, moves that
- * to `app` and runs `ecopages start` instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
+ * to `app` and serves the build instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
  * page or for `app` starts nothing. Every worker has its own folder, so specs edit files under `app.dir` and parallel
  * workers never see each other's edits. The server stops and the folder is removed when the worker ends, unless
  * `ECOPAGES_KEEP_E2E_TMP=true`. The server runs in its own process group so the stop reaches the runtime processes the
@@ -255,13 +260,17 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 				}
 				if (builtDir) buildAndMove(builtDir, dir, runtime, envFor(builtDir));
 				const port = await reservePort();
-				const command = serve === 'dev' ? 'dev' : 'start';
-				child = spawn(process.execPath, [ecopagesCli, command, '--runtime', runtime, '--port', String(port)], {
-					cwd: dir,
-					detached: true,
-					env: envFor(dir),
-					stdio: ['ignore', 'pipe', 'pipe'],
-				});
+				const command = serve === 'dev' ? ['dev'] : productionCommand(dir);
+				child = spawn(
+					process.execPath,
+					[ecopagesCli, ...command, '--runtime', runtime, '--port', String(port)],
+					{
+						cwd: dir,
+						detached: true,
+						env: envFor(dir),
+						stdio: ['ignore', 'pipe', 'pipe'],
+					},
+				);
 
 				let tail = '';
 				const collect = (chunk: Buffer) => {

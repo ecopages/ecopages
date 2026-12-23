@@ -39,6 +39,32 @@ export default defineConfig({
 });
 ```
 
+## Hydration
+
+The server renders every React Page. The browser hydrates the whole Page, its layouts included, when the plugin has a router (`reactPlugin({ router: ecoRouter() })`, see [React Router](/docs/ecosystem/react-router)) or `explicitGraph: true`. Without either, a React Page is static HTML: `useState` and event handlers do nothing.
+
+Ecopages writes the scripts and the page data hydration needs, so the HTML template only has to render the document, with `<head>` and `<body>`:
+
+```tsx
+// src/includes/html.tsx
+import { eco } from '@ecopages/core';
+import type { ReactNode } from 'react';
+
+export default eco.html<ReactNode>({
+	render: ({ children, metadata, headContent, language = 'en' }) => (
+		<html lang={language}>
+			<head>
+				<title>{metadata.title}</title>
+				{headContent}
+			</head>
+			<body>{children}</body>
+		</html>
+	),
+});
+```
+
+Render `<body>` here and not in a layout. React hydrates the Page inside `<body>`, and a second `<body>` in its tree freezes the browser tab when a visitor types in a text field. `ecopages build` and `ecopages dev` report it as an error that names the layout.
+
 ## Creating Components
 
 ### Standard (eco.component)

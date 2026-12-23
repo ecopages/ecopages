@@ -26,18 +26,6 @@
 	box-shadow: 0 0 0 1px var(--color-accent);
 }
 
-.theme-toggle__icon {
-	display: none;
-	align-items: center;
-	justify-content: center;
-}
-
-.theme-toggle[data-value='system'] [data-theme-icon='system'],
-.theme-toggle[data-value='light'] [data-theme-icon='light'],
-.theme-toggle[data-value='dark'] [data-theme-icon='dark'] {
-	display: flex;
-}
-
 .theme-toggle__label {
 	line-height: 1;
 }

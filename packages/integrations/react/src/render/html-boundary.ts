@@ -64,3 +64,14 @@ export function hasSingleRootElement(html: string): boolean {
 
 	return false;
 }
+
+/**
+ * Returns true when the tree React rendered to `html` has a `<body>` at its root.
+ *
+ * @remarks
+ * React writes the start tag of such a `<body>` ahead of its siblings, after only the tags it hoists to the head. Only
+ * those are skipped, so `<body` inside the text of a script or a template is never taken for one.
+ */
+export function rendersBodyElement(html: string): boolean {
+	return /^(?:\s|<(?:link|meta)\b[^>]*>|<(title|script|style)\b[^>]*>[\s\S]*?<\/\1>)*<body[\s>]/i.test(html);
+}

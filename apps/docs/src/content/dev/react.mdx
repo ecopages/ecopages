@@ -133,7 +133,12 @@ React Fast Refresh runs in development only, and nothing of it reaches a product
 - **One instance.** `@ecopages/react/refresh` and `@ecopages/react/refresh-setup` are vendor entries (`getVendorEntries`), so every module imports one runtime from one URL.
 - **The hook.** React DOM connects to `__REACT_DEVTOOLS_GLOBAL_HOOK__` when it evaluates, and React Refresh finds the roots through it. In development, every Page that runs React links `@ecopages/react/refresh-setup` ahead of its bootstraps, which calls `injectIntoGlobalHook(window)`; module scripts evaluate in document order. The hook is React's own global, the only one React Refresh uses.
 
-A Page without a router has no Html shell that emits `__ECO_PAGE_DATA__` (`EcoPropsScript` belongs to the router). For a Page the browser hydrates, `getHtmlDocumentContributionsHook` therefore appends the script to the document head as a contribution, whoever owns the Html template, so the bootstrap and a direct HMR update read the Page's module and props from it; a Page that never hydrates gets none.
+`getHtmlDocumentContributionsHook` appends the `__ECO_PAGE_DATA__` script to the document head of every Page the browser hydrates, whoever owns the Html template and with or without a router, so no template has to render it. The bootstrap, a client navigation and a direct HMR update read the Page's module, props, Layout tier props and router options from it. A Page that never hydrates gets none.
+
+Two documents cannot hydrate, and both fail the render, so `ecopages build` stops and `ecopages dev` shows the error:
+
+- An Html template with no `<head>` (`assertDocumentHydrates`), since the scripts and the data go there.
+- A hydrating Page whose own React tree renders `<body>` (`assertLeavesBodyToHtml`), usually through a Layout. The Page hydrates into `document.body`, and React resolves a `<body>` in the tree to that same element, so the container is its own descendant. Clicks still work. An event React hears on the document instead of the container, which is `selectionchange` of a text field, makes React walk from the root's container to the closest React element around it, which is the root's own `<body>`, without end. A Layout of a Page that does not hydrate may render `<body>`.
 
 `PageModuleService.ensureConfigFileMetadata` keeps the identity the build stamped on a config and binds a config without one, such as an MDX Page's layout config, to the Page's path.
 

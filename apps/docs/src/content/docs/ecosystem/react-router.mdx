@@ -58,9 +58,11 @@ export default defineConfig({
 });
 ```
 
-That's it, all pages now have SPA navigation enabled.
+That's it, all pages now have SPA navigation enabled. The router also makes every React Page [hydrate](/docs/integrations/react#hydration). The HTML template needs no script for it: it renders `<html>`, `<head>` and `<body>`, and Ecopages adds the rest.
 
 ### 2. Use Layouts (Optional)
+
+Keep `<body>` in the HTML template: a layout returns what goes inside it.
 
 For persistent UI across navigations (headers, sidebars), assign a layout on `eco.page({ layout })` ([Layout components](/docs/core/layouts#layout-components)).
 

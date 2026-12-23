@@ -380,7 +380,7 @@ async function loadPage<TRouter>(
 	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
-			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. Render the document with the data script the React renderer provides.',
+			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. The React renderer writes that script; check that nothing removes or replaces it.',
 		);
 	}
 

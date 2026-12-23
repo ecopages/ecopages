@@ -10,12 +10,40 @@ import {
 import type { AppOptions } from './e2e/app-fixture.ts';
 import { configurePlaywrightColorEnv } from './e2e/playwright/playwright-color-env.mjs';
 import './e2e/playwright/strip-inherited-pwdebug.mjs';
+import { readTemplateManifest } from './scripts/template-manifest.ts';
 
 configurePlaywrightColorEnv(process.env);
 
 const chrome = devices['Desktop Chrome'];
 
-const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>[] = [
+type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
+
+/**
+ * Opens every template that lists the React Integration, once in development and once from its production build.
+ *
+ * @remarks
+ * The projects come from the template manifest, so a new React template is tested without a change here.
+ */
+const reactTemplateProjects = readTemplateManifest()
+	.templates.filter((template) => template.integrations.includes('react'))
+	.flatMap((template) =>
+		(['dev', 'moved-start'] as const).map((serve): AppProject => ({
+			name: `template-${template.id}-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+			testMatch: 'e2e/fixtures/templates/react-control.test.e2e.ts',
+			timeout: 60_000,
+			use: {
+				...chrome,
+				appOptions: {
+					source: `templates/${template.source}`,
+					serve,
+					env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests' },
+				},
+			},
+		})),
+	);
+
+const projects: AppProject[] = [
+	...reactTemplateProjects,
 	{
 		name: 'browser-router-e2e',
 		testMatch: 'e2e/fixtures/browser-router/**/*.test.e2e.ts',

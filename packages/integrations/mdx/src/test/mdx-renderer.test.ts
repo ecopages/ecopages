@@ -101,9 +101,11 @@ describe('MDXRenderer', () => {
 		});
 
 		it.each([
-			['as an export', { middleware: [() => undefined] }],
-			['on its config', { config: { middleware: [() => undefined] } }],
-		])('fails for an MDX Page that declares middleware %s', async (_label, declared) => {
+			['middleware', 'as an export', { middleware: [() => undefined] }],
+			['middleware', 'on its config', { config: { middleware: [() => undefined] } }],
+			['stream', 'as an export', { stream: true }],
+			['cache, stream', 'on its config', { config: { cache: 'dynamic', stream: true } }],
+		])('fails for an MDX Page that declares %s %s', async (option, _where, declared) => {
 			const testRenderer = new MDXRenderer({
 				appConfig: Config,
 				assetResolver: createTestAssetProcessingService(Config),
@@ -115,7 +117,7 @@ describe('MDXRenderer', () => {
 			} as unknown as EcoPageFile);
 
 			await expect(testRenderer.loadPageModule('/tmp/page.mdx')).rejects.toThrow(
-				'/tmp/page.mdx declares middleware outside eco.page()',
+				`/tmp/page.mdx declares ${option} outside eco.page()`,
 			);
 		});
 	});

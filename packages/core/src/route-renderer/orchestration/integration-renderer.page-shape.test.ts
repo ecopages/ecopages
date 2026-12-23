@@ -54,20 +54,29 @@ describe('a route module that is not a Page', () => {
 		).resolves.toBeDefined();
 	});
 
+	const onConfig = (options: object) => () => {
+		const page = declaredPage();
+		page.config = { ...page.config, ...options } as EcoComponent['config'];
+		return { default: page };
+	};
+
 	it.each([
-		['as an export', (): object => ({ default: declaredPage(), middleware: [() => undefined] })],
-		[
-			'on its config',
-			() => {
-				const page = declaredPage();
-				page.config = { ...page.config, middleware: [() => undefined] } as EcoComponent['config'];
-				return { default: page };
-			},
-		],
-	])('fails for a Page whose middleware is declared %s, where it would never run', async (_label, createModule) => {
+		['middleware', 'as an export', (): object => ({ default: declaredPage(), middleware: [() => undefined] })],
+		['middleware', 'on its config', onConfig({ middleware: [() => undefined] })],
+		['cache', 'on its config', onConfig({ cache: 'dynamic' })],
+		['stream', 'on its config', onConfig({ stream: true })],
+		['stream', 'as an export', (): object => ({ default: declaredPage(), stream: true })],
+		['cache, stream', 'on its config', onConfig({ cache: 'dynamic', stream: true })],
+	])('fails for a Page whose %s is declared %s, where core ignores it', async (option, _where, createModule) => {
 		await expect(new ShapeRenderer(createModule() as EcoPageFile).loadPageModule(routeFile)).rejects.toThrow(
-			/about\.tsx declares middleware outside eco\.page\(\).*never run/,
+			`about.tsx declares ${option} outside eco.page()`,
 		);
+	});
+
+	it('accepts a Page module that uses the name stream for something else', async () => {
+		const module = { default: declaredPage(), stream: () => new ReadableStream() } as unknown as EcoPageFile;
+
+		await expect(new ShapeRenderer(module).loadPageModule(routeFile)).resolves.toBe(module);
 	});
 
 	it('accepts a Page that exports the middleware list it declares', async () => {

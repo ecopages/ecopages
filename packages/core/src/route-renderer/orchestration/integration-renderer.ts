@@ -629,7 +629,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * those callers reuse integration-specific import setup instead of bypassing it
 	 * with raw transpiler access. A module that still exports `getStaticProps`,
 	 * `getStaticPaths` or `getMetadata` fails here with an error that points to the codemod.
-	 * A module that declares middleware outside `eco.page()`, where it would never run, fails here too.
+	 * A module that declares `middleware`, `cache` or `stream` outside `eco.page()`, where core ignores it, fails here too.
 	 */
 	public async loadPageModule(file: string): Promise<EcoPageFile> {
 		return this.importRouteModule(file);
@@ -651,7 +651,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	private async importDeclaredPage(file: string): Promise<EcoPageFile> {
 		const pageModule = await this.importPageFile(file);
 		this.pageModuleLoaderService.assertNoLegacyPageExports(file, pageModule);
-		this.pageModuleLoaderService.assertNoIgnoredMiddleware(file, pageModule);
+		this.pageModuleLoaderService.assertNoIgnoredPageOptions(file, pageModule);
 		this.assertPageModule(file, pageModule);
 		return pageModule;
 	}

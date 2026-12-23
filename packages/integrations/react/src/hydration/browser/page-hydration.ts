@@ -368,7 +368,7 @@ export function startPageHydration<TRouter>(options: PageHydrationOptions<TRoute
  * Every Page has `moduleUrl`, so a document without one is a defect, not a Page to skip.
  *
  * @returns `undefined` when a navigation replaced the Page while its module loaded: hydrating it then would put it
- * over the Page the visitor is on.
+ * over the Page the visitor is on, and recovering from a refused module would reload that Page.
  */
 async function loadPage<TRouter>(
 	options: PageBootstrapOptions<TRouter>,
@@ -381,11 +381,13 @@ async function loadPage<TRouter>(
 	}
 
 	const { moduleUrl } = data;
+	const wasLeft = () => readPageDataDocument().moduleUrl !== moduleUrl;
 	const module = (await import(/* @vite-ignore */ moduleUrl).catch(async (error: unknown) => {
+		if (wasLeft()) return undefined;
 		await recoverRefusedImport(moduleUrl);
 		throw error;
-	})) as Record<string, unknown>;
-	if (readPageDataDocument().moduleUrl !== moduleUrl) return undefined;
+	})) as Record<string, unknown> | undefined;
+	if (module === undefined || wasLeft()) return undefined;
 	const Page = resolvePageComponent(module, options.normalizePageConfig);
 	return {
 		pageModuleUrl: moduleUrl,

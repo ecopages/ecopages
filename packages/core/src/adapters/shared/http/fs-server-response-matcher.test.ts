@@ -17,6 +17,7 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { FileSystemServerResponseFactory } from './fs-server-response-factory.ts';
 import { FileSystemResponseMatcher } from './fs-server-response-matcher.ts';
 import { DEV_PAGE_REFETCH_HEADER } from './dev-html.ts';
+import { FINISHED_HTML_HEADER } from '../../../route-renderer/orchestration/streaming/finished-html-header.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
 import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
@@ -249,6 +250,36 @@ describe('FileSystemResponseMatcher', () => {
 
 			expect(new TextDecoder().decode((await reader.read()).value)).toBe('<main>shell');
 			await reader.cancel();
+		});
+
+		it.each([
+			['a Page that streams', true, FINISHED_HTML_HEADER],
+			['any other Dynamic Page', false, null],
+		])('names the header that asks for finished HTML in Vary for %s', async (_name, stream, vary) => {
+			const matcher = new FileSystemResponseMatcher({
+				appConfig,
+				assetPrefix: appConfig.absolutePaths.distDir,
+				router,
+				routeRendererFactory: {
+					getPageRenderer: () => ({
+						execute: async () => ({ body: '<main>finished</main>', cacheStrategy: 'dynamic' }),
+						loadPageModule: async () => ({
+							default: Object.assign(() => '', { cache: 'dynamic', stream }),
+						}),
+					}),
+					getExplicitViewRenderer: () => null,
+				} as unknown as StaticGenerationRendererResolver,
+				fileSystemResponseFactory,
+			});
+
+			const response = await matcher.handleMatch({
+				requestedPathname: '/report',
+				templateRoute: { role: 'page', kind: 'exact', pathname: '/report', filePath: INDEX_TEMPLATE_FILE },
+				params: {},
+				query: {},
+			});
+
+			expect(response.headers.get('Vary')).toBe(vary);
 		});
 
 		it('should return custom 404 page for unmatched request URL', async () => {

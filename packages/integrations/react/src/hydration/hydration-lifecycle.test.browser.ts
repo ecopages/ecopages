@@ -476,6 +476,30 @@ describe('React Page bootstrap', () => {
 		expect(error).not.toHaveBeenCalled();
 	});
 
+	it('leaves the Page the visitor is on alone when the module of the one they left is refused', async () => {
+		const testWindow = setUp();
+		const { options } = createBootstrapOptions(testWindow);
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const fetching = vi.spyOn(window, 'fetch').mockResolvedValue(new Response('', { status: 409 }));
+		const recover = vi.fn((event: Event) => event.stopImmediatePropagation());
+		window.addEventListener('eco:dev-recover', recover, { capture: true });
+		onTestFinished(() => window.removeEventListener('eco:dev-recover', recover, { capture: true }));
+		const refuse = async (leave: boolean) => {
+			writePageData(`/refused-page-${leave}.js?g=outdated`, {});
+			bootPage(options);
+			if (leave) document.getElementById('__ECO_PAGE_DATA__')?.remove();
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		};
+
+		await refuse(true);
+		expect(recover).not.toHaveBeenCalled();
+		expect(fetching).not.toHaveBeenCalled();
+		expect(error).not.toHaveBeenCalled();
+
+		await refuse(false);
+		expect(recover).toHaveBeenCalledOnce();
+	});
+
 	it('starts only the last of two Pages when a navigation comes before the first module', async () => {
 		const testWindow = setUp();
 		const firstUrl = pageModule('OvertakenPage');

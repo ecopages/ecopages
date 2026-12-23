@@ -199,6 +199,18 @@ describe('streamView', () => {
 		await expect(rendered).rejects.toThrow('outside every <Loading>');
 	});
 
+	it('rejects without a render for a visitor who left before it', async () => {
+		const target = createDelivery({ streams: true });
+		const reason = new Error('client left');
+		const view = vi.fn(() => <p>never</p>);
+		target.client.abort(reason);
+
+		await expect(stream(view, target)).rejects.toBe(reason);
+
+		expect(view).not.toHaveBeenCalled();
+		expect(target.onError).not.toHaveBeenCalled();
+	});
+
 	it.each(['before', 'after'])('stops without a report when the visitor leaves %s the shell', async (when) => {
 		const delivery = createDelivery({ streams: true });
 		const reason = new Error('client left');

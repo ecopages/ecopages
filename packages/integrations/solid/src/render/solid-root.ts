@@ -57,7 +57,8 @@ function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'p
  *
  * @remarks
  * A Layout or Html template that is not in one render with the Page is static, and so is a Component that no
- * document of the app shows as an island, such as one `ctx.renderPartial` renders: it has no browser module.
+ * document of the app shows as an island, such as one only `ctx.renderPartial` renders: the production build has no
+ * browser module for it. The dev server has one for every file, so there such a Component gets a root.
  *
  * @throws When a Page has no browser module, so it could never hydrate.
  */

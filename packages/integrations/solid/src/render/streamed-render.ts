@@ -100,8 +100,9 @@ class SolidOutput {
  *
  * @throws What failed outside every boundary before the shell was ready, or the reason of the disconnect.
  */
-export function streamView(input: SolidStreamInput): Promise<StreamedRender> {
+export async function streamView(input: SolidStreamInput): Promise<StreamedRender> {
 	const { view, renderId, delivery } = input;
+	delivery.clientSignal?.throwIfAborted();
 	const { signal, abort, stop } = watchDelivery(delivery);
 	return new Promise((resolve, reject) => {
 		let hasShell = false;

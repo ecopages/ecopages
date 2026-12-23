@@ -40,6 +40,34 @@ describe('readFragments', () => {
 	});
 
 	it.each([
+		['a stylesheet with ">" in an attribute', '<link rel="stylesheet" href="/a.css" media="(width > 600px)">'],
+		['a script of 16 MB', script('x'.repeat(16 * 1024 * 1024))],
+	])('accepts %s', (_name, surroundings) => {
+		const [lead, frame] = readFragments(
+			`${surroundings}<template id="eco-1-0">x</template>${surroundings}`,
+			RENDER,
+		);
+
+		expect(lead!.before === surroundings).toBe(true);
+		expect(frame!.after === `</template>${surroundings}`).toBe(true);
+	});
+
+	it.each([
+		['shows a fragment of the same render', '<template id="eco-1-9"><b>x</b></template><p>tail</p>'],
+		[
+			'shows one after a template and a script',
+			'<template>a</template><script>1</script><template id="eco-1-9">x</template>',
+		],
+		['holds an end tag in a comment', '<!-- </template> --><p>tail</p>'],
+		['holds an end tag in an attribute', '<p title="</template>">tail</p>'],
+		['holds an end tag in a script', '<script>const end = "</template>";</script><p>tail</p>'],
+	])('keeps content whole that %s', (_name, html) => {
+		const text = `<template id="eco-1-0">${html}</template>${script('$df()')}<template id="eco-1-1">next</template>`;
+
+		expect(readFragments(text, RENDER).map((frame) => frame.html)).toEqual([html, 'next']);
+	});
+
+	it.each([
 		['content outside a fragment', '<div hidden id="eco-1-0">one</div>'],
 		['a fragment without an end', '<template id="eco-1-0"><p>one</p>'],
 		['content behind a fragment', '<template id="eco-1-0">one</template><p>two</p>'],

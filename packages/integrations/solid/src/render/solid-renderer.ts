@@ -10,7 +10,8 @@ import {
 } from '@ecopages/core/integration';
 import { composeView, type ViewPart } from '../compose-view.ts';
 import { createRootAssets, type RootBootstrap } from '../root/root-assets.ts';
-import { foreignSubtree, renderChildren } from '../solid-internals/server-markup.ts';
+import { rejectHeadTags } from '../solid-internals/head-tags.ts';
+import { foreignSubtree, openForeignSubtree } from '../solid-internals/server-markup.ts';
 import { BOOTSTRAP_PACKAGE, BOOTSTRAP_SCRIPT_ID, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
 import { renderFinished } from './finished-render.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
@@ -37,7 +38,9 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 
 	const prepare = async (input: ComponentRenderInput) => {
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
-		return { renderId, ...(await prepareView(appConfig, input, renderId, composedPages.get(input.component))) };
+		const prepared = await prepareView(appConfig, input, renderId, composedPages.get(input.component));
+		const ownsHead = input.documentPart === 'html';
+		return { ...prepared, renderId, view: ownsHead ? prepared.view : rejectHeadTags(prepared.view) };
 	};
 
 	const createIslandAssets = (plan: PageClientPlan) => {
@@ -127,11 +130,11 @@ export class SolidRenderer extends BaseRenderer {
 				const own = Object.fromEntries(
 					Object.keys(props).flatMap((name) => (name === 'children' ? [] : [[name, props[name]]])),
 				);
-				const readHtml = 'children' in props ? renderChildren(() => props.children) : undefined;
-				const children = readHtml && {
+				const subtree = 'children' in props ? openForeignSubtree(() => props.children) : undefined;
+				const children = subtree && {
 					nodeType: 11,
 					get outerHTML() {
-						return readHtml();
+						return subtree.readChildren();
 					},
 				};
 				const result = queue.interceptForeignChildSync!({
@@ -139,7 +142,8 @@ export class SolidRenderer extends BaseRenderer {
 					props: children ? { ...own, children } : own,
 				});
 				if (result?.kind !== 'resolved') return result;
-				return { kind: 'resolved' as const, value: foreignSubtree(result.value as string, readHtml) };
+				const html = result.value as string;
+				return { kind: 'resolved' as const, value: subtree ? subtree.wrap(html) : foreignSubtree(html) };
 			},
 		};
 	}

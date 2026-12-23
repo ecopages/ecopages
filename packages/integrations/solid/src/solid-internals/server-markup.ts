@@ -1,5 +1,6 @@
 import { createComponent, NoHydration, resolveSSRNode, ssr, ssrHydrationKey } from '@solidjs/web';
 import { createRoot, NotReadyError } from 'solid-js';
+import { markChildren } from './foreign-children.ts';
 import { FOREIGN_SUBTREE_TAG } from './foreign-subtree-tag.ts';
 import { UnsupportedSolidError } from './unsupported-solid-error.ts';
 
@@ -28,24 +29,53 @@ export function markup(html: string): unknown {
 	return ssr(html as unknown as SsrArguments[0]);
 }
 
+/** The hydration key of the next element in a Solid tree, or an empty text where the tree does not hydrate. */
+function nextHydrationKey(): string {
+	return ssrHydrationKey().replace(' _hk=', '');
+}
+
+function wrapSubtree(html: string, key: string): unknown {
+	return markup(
+		key ? `<${FOREIGN_SUBTREE_TAG} _hk=${key} style="display:contents">${html}</${FOREIGN_SUBTREE_TAG}>` : html,
+	);
+}
+
 /**
  * Puts HTML another Integration rendered in a Solid tree.
  *
  * @remarks
  * Where the tree hydrates, the HTML goes in an element with the hydration key the browser claims it by. Where it does
  * not, there is no key and the HTML stands alone.
- *
- * @param waitFor - Throws Solid's `NotReadyError` while the subtree has to wait, so Solid waits as for its own content.
  */
-export function foreignSubtree(html: string, waitFor?: () => void): unknown {
-	const key = ssrHydrationKey();
-	const subtree = markup(
-		key ? `<${FOREIGN_SUBTREE_TAG}${key} style="display:contents">${html}</${FOREIGN_SUBTREE_TAG}>` : html,
-	);
-	if (!waitFor) return subtree;
-	return () => {
-		waitFor();
-		return subtree;
+export function foreignSubtree(html: string): unknown {
+	return wrapSubtree(html, nextHydrationKey());
+}
+
+/** A subtree around a Component of another Integration that gets children from Solid. */
+export type ForeignSubtreeWithChildren = {
+	/**
+	 * Reads the HTML of the children, in the marks the browser finds them by.
+	 *
+	 * @throws `NotReadyError` while they wait for async content.
+	 */
+	readChildren: () => string;
+	/** Puts the HTML of the Component in the tree. Solid waits for the children as for its own content. */
+	wrap: (html: string) => unknown;
+};
+
+/** Opens a {@link foreignSubtree} for a Component whose children render as part of the running render. */
+export function openForeignSubtree(children: () => unknown): ForeignSubtreeWithChildren {
+	const readHtml = renderChildren(children);
+	const key = nextHydrationKey();
+	return {
+		readChildren: () => markChildren(readHtml(), key),
+		wrap: (html) => {
+			const subtree = wrapSubtree(html, key);
+			return () => {
+				readHtml();
+				return subtree;
+			};
+		},
 	};
 }
 
@@ -59,7 +89,7 @@ export function foreignSubtree(html: string, waitFor?: () => void): unknown {
  *
  * @returns Reads the HTML. It throws `NotReadyError` while the children wait for async content.
  */
-export function renderChildren(readChildren: () => unknown): () => string {
+function renderChildren(readChildren: () => unknown): () => string {
 	let node = createRoot(
 		() =>
 			resolveMarkup(

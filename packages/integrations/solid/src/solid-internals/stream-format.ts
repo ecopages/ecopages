@@ -1,11 +1,11 @@
 import type { LateFrame } from '@ecopages/core/integration';
+import { readTag, readTags, skipTextContent } from './scan-html.ts';
 import { UnsupportedSolidError } from './unsupported-solid-error.ts';
 
 const FRAGMENT_END = '</template>';
 
-/** The tags Solid writes around its fragments. */
-const SURROUNDINGS =
-	/^(?:<script[^>]*>(?:(?!<\/script)[\s\S])*<\/script>|<style[^>]*>(?:(?!<\/style)[\s\S])*<\/style>|<(?:link|meta|base)\b[^>]*>)*$/;
+/** The elements Solid writes around its fragments. */
+const SURROUNDINGS = new Set(['base', 'link', 'meta', 'script', 'style']);
 
 const DOCUMENT_TAIL = /(?:<\/body>)?<\/html>$/;
 
@@ -19,31 +19,54 @@ export function withoutDocumentTail(text: string): string {
 	return text.replace(DOCUMENT_TAIL, '');
 }
 
+/** The place behind the scripts, styles and links that start at `start`. */
+function skipSurroundings(text: string, start: number): number {
+	let position = start;
+	while (true) {
+		const tag = readTag(text, position);
+		if (!tag || tag.isEnd || !SURROUNDINGS.has(tag.name)) return position;
+		const end = skipTextContent(text, tag);
+		if (end < 0) return position;
+		position = end;
+	}
+}
+
+/** The place of the end tag of the `<template>` whose content starts at `position`, or -1. */
+function findTemplateEnd(text: string, position: number): number {
+	let depth = 1;
+	for (const { name, isEnd, start } of readTags(text, position)) {
+		if (name !== 'template') continue;
+		depth += isEnd ? -1 : 1;
+		if (depth === 0) return start;
+	}
+	return -1;
+}
+
 /**
  * Cuts the text Solid writes after its shell into one frame for each `<Loading>` whose content is ready.
  *
  * @remarks
  * Solid sends the content in `<template id="KEY">`, where `KEY` starts with the render id, and then a script that puts
- * it in place. Core completes the `html` of a frame, so the template stays out of it. Content can hold templates too;
- * the last end tag before the next fragment is the fragment's, since what follows it holds none.
+ * it in place. Core completes the `html` of a frame, so the template stays out of it. The content can hold anything,
+ * a `<template>` with such an id included, so a fragment starts only where the one before it is over.
  *
  * @throws When the text has another form, which core would send to the browser in pieces that do not work.
  */
 export function readFragments(text: string, renderId: string): LateFrame[] {
-	const starts = [
-		...text.matchAll(new RegExp(`<template id="${renderId.replace(/[^\w-]/g, '\\$&')}[^"]*"(?: e)?>`, 'g')),
-	];
+	const fragmentStart = new RegExp(`<template id="${renderId.replace(/[^\w-]/g, '\\$&')}[^"]*"(?: e)?>`, 'y');
 	const frames: LateFrame[] = [];
-	const lead = text.slice(0, starts[0]?.index);
-	assertSurroundings(lead);
-	if (lead) frames.push({ before: lead, html: '', after: '' });
-	starts.forEach(({ 0: before, index }, position) => {
-		const fragment = text.slice(index + before.length, starts[position + 1]?.index);
-		const end = fragment.lastIndexOf(FRAGMENT_END);
+	let position = skipSurroundings(text, 0);
+	if (position > 0) frames.push({ before: text.slice(0, position), html: '', after: '' });
+	while (position < text.length) {
+		fragmentStart.lastIndex = position;
+		const before = fragmentStart.exec(text)?.[0];
+		if (!before) throw new UnsupportedSolidError('streamed late content in a form @ecopages/solid does not know');
+		const start = position + before.length;
+		const end = findTemplateEnd(text, start);
 		if (end < 0) throw new UnsupportedSolidError('streamed late content without an end');
-		assertSurroundings(fragment.slice(end + FRAGMENT_END.length));
-		frames.push({ before, html: fragment.slice(0, end), after: fragment.slice(end) });
-	});
+		position = skipSurroundings(text, end + FRAGMENT_END.length);
+		frames.push({ before, html: text.slice(start, end), after: text.slice(end, position) });
+	}
 	return frames;
 }
 
@@ -53,9 +76,4 @@ export function readFragments(text: string, renderId: string): LateFrame[] {
  */
 export function readDroppedFragment({ after }: LateFrame): string {
 	return after.startsWith(FRAGMENT_END) ? after.slice(FRAGMENT_END.length) : after;
-}
-
-function assertSurroundings(text: string): void {
-	if (!SURROUNDINGS.test(text))
-		throw new UnsupportedSolidError('streamed late content in a form @ecopages/solid does not know');
 }

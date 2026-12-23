@@ -59,6 +59,41 @@ test.describe('Solid beside other Integrations', () => {
 		await expectCounter(page, 'lit-toggled', 0);
 	});
 
+	test('shows each Foreign Child its own children when only those differ', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/shown-again/');
+		await hydrated(page);
+		const badges = (name: string) => page.getByTestId(name).getByTestId('badge-same');
+
+		await expect(badges('pair')).toHaveText(['samefirst', 'samesecond', 'samein-badge: 0']);
+		await page.getByTestId('toggle-pair').click();
+		await expect(badges('pair')).toHaveText(['samefirst']);
+		await page.getByTestId('toggle-pair').click();
+		await expect(badges('pair')).toHaveText(['samefirst', 'samesecond', 'samein-badge: 0']);
+		await expectCounter(page, 'in-badge', 0);
+
+		await page.getByTestId('toggle-door').click();
+		await expect(badges('door')).toHaveText(['sameclosed']);
+		await page.getByTestId('toggle-door').click();
+		await expect(badges('door')).toHaveText(['sameopen']);
+
+		const boxes = page.getByTestId('owners').getByTestId('box');
+		await expect(boxes).toHaveText(['in React', 'in Lit', 'in JSX']);
+		await reactHydrated(page);
+		await page.getByTestId('toggle-owners').click();
+		await expect(boxes).toHaveCount(0);
+		await page.getByTestId('toggle-owners').click();
+		await expect(boxes).toHaveText(['in React', 'in Lit', 'in JSX']);
+
+		await page.getByTestId('reverse').click();
+		await expect(badges('list')).toHaveText(['samec', 'sameb', 'samea']);
+		await page.getByTestId('only-b').click();
+		await expect(badges('list')).toHaveText(['sameb']);
+		await page.getByTestId('all').click();
+		await expect(badges('list')).toHaveText(['samec', 'sameb', 'samea', 'samed']);
+		expect(reports).toEqual([]);
+	});
+
 	for (const [path, counter, start] of [
 		['finished', 'page-counter', 3],
 		['mixed', 'after-badge', 0],

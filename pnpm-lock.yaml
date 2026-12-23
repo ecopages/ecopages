@@ -1228,9 +1228,6 @@ importers:
       magic-string:
         specifier: ^1.4.3
         version: 1.4.3
-      oxc-parser:
-        specifier: ^0.141.0
-        version: 0.141.0
       oxc-resolver:
         specifier: ^11.24.2
         version: 11.24.2
@@ -1244,6 +1241,9 @@ importers:
       '@solidjs/web':
         specifier: ~2.0.6
         version: 2.0.6(solid-js@2.0.6)
+      oxc-parser:
+        specifier: ^0.141.0
+        version: 0.141.0
       solid-js:
         specifier: ~2.0.6
         version: 2.0.6

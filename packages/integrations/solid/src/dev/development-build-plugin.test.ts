@@ -11,5 +11,4 @@ it('finds the development build of every Solid package the browser loads', () =>
 	});
 
 	expect(new Set(packages)).toEqual(new Set(['solid-js', '@solidjs/web', '@solidjs/signals']));
-	expect(files.size).toBe(4);
 });

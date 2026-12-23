@@ -2,8 +2,8 @@ import { eco, type EcoComponent, type EcoPageFile } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
 import { requireAppRuntime } from '@ecopages/core/integration';
 import { createTestAppConfig } from '@ecopages/testing';
-import type { JSX } from '@solidjs/web';
-import { createMemo, Loading } from 'solid-js';
+import { type JSX, useHead } from '@solidjs/web';
+import { createMemo, Loading, Show } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { readRootElement } from '../root/root-element.ts';
@@ -139,6 +139,68 @@ describe('SolidRenderer', () => {
 		});
 
 		await expect(execute(page)).rejects.toMatchObject({ status: 404 });
+	});
+
+	describe('useHead', () => {
+		const Robots = () => {
+			useHead({ tag: 'meta', props: { name: 'robots', content: 'noindex' } });
+			return <p>robots</p>;
+		};
+		const Late = () => {
+			const ready = createMemo(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				return true;
+			});
+			return (
+				<Show when={ready()}>
+					<Robots />
+				</Show>
+			);
+		};
+
+		it.each([true, false])('fails a Page that calls it, with stream: %s', async (stream) => {
+			await expect(execute(createPage({ stream, render: () => <Robots /> }))).rejects.toMatchObject({
+				cause: expect.objectContaining({ message: expect.stringContaining('called useHead') }),
+			});
+		});
+
+		it.each([true, false])('reports late content that calls it, with stream: %s', async (stream) => {
+			const error = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+			const page = createPage({
+				stream,
+				render: () => (
+					<Loading fallback={<i>Loading</i>}>
+						<Late />
+					</Loading>
+				),
+			});
+
+			const html = await new Response(await execute(page)).text();
+
+			expect(html).not.toContain('noindex');
+			expect(JSON.stringify(error.mock.calls.flat().map(String))).toContain('called useHead');
+		});
+
+		it('works in an Html template', async () => {
+			const Html = eco.html<JSX.Element>({
+				identity: identity('html'),
+				integration: 'solid',
+				render: () => (
+					<html>
+						<head />
+						<body>
+							<Robots />
+						</body>
+					</html>
+				),
+			}) as unknown as EcoComponent;
+
+			const { html } = await (
+				await createRenderer()
+			).renderComponent({ component: Html, props: {}, documentPart: 'html' });
+
+			expect(html).toMatch(/<head>.*noindex.*<\/head>/);
+		});
 	});
 
 	it.each([true, false])('logs nothing for a visitor who leaves, with stream: %s', async (stream) => {

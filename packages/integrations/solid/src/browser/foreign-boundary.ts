@@ -5,15 +5,17 @@
  * @module
  */
 import { isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
-import { getNextElement } from '@solidjs/web';
+import { getNextElement, insert } from '@solidjs/web';
 import type { Component } from 'solid-js';
 import { untrack } from 'solid-js';
 import { ROOT_TAG } from '../root/root-element.ts';
 import { SOLID_PLUGIN_NAME } from '../solid.constants.ts';
+import { removeMarkedChildren } from '../solid-internals/foreign-children.ts';
 import { FOREIGN_SUBTREE_TAG } from '../solid-internals/foreign-subtree-tag.ts';
+import { describeProps } from './describe-props.ts';
 
 type Props = Record<string, unknown>;
-type ServerSubtree = { html: string; root: Element };
+type ServerSubtree = { html: string; hydrationKey: string; root: Element };
 
 const serverSubtrees = new Map<string, ServerSubtree>();
 const boundaries = new Map<string, Component<Props>>();
@@ -22,27 +24,28 @@ document.addEventListener('eco:after-swap', () => {
 	for (const [key, { root }] of serverSubtrees) if (!root.isConnected) serverSubtrees.delete(key);
 });
 
-/**
- * The Component and the props a subtree was rendered with, without its children.
- *
- * @remarks
- * Props JSON cannot hold, such as an object that contains itself, leave the Component alone to name the subtree.
- */
-function subtreeKey(id: string, props: Props): string {
-	return untrack(() => {
-		const own = Object.keys(props).filter((name) => name !== 'children');
-		try {
-			return `${id}\0${JSON.stringify(own.map((name) => [name, props[name]]))}`;
-		} catch {
-			return id;
-		}
-	});
-}
-
 function createElement(html = ''): HTMLElement {
 	const element = document.createElement(FOREIGN_SUBTREE_TAG);
 	element.style.display = 'contents';
 	element.innerHTML = html;
+	return element;
+}
+
+/**
+ * The server HTML for these props, with children Solid renders now.
+ *
+ * @remarks
+ * Every subtree with the same Component and props has the same server HTML except for its children, so any of them
+ * gives it once its own children are out.
+ */
+function restoreSubtree(key: string | undefined, props: Props): HTMLElement | undefined {
+	const subtree = key === undefined ? undefined : serverSubtrees.get(key);
+	if (!subtree) return undefined;
+	const element = createElement(subtree.html);
+	if (!('children' in props)) return element;
+	const places = removeMarkedChildren(element, subtree.hydrationKey);
+	if (!places) return undefined;
+	for (const place of places) insert(place.parentNode!, () => props.children as never, place);
 	return element;
 }
 
@@ -54,14 +57,15 @@ function createElement(html = ''): HTMLElement {
  * it: React unmounts an island that leaves the document. A subtree the server never rendered with these props has no
  * HTML, and stays empty.
  */
-function createSubtree(key: string, id: string): HTMLElement {
-	const subtree = serverSubtrees.get(key);
-	if (!subtree && !isProductionRuntime()) {
+function createSubtree(key: string | undefined, id: string, props: Props): HTMLElement {
+	const element = restoreSubtree(key, props);
+	if (element) return element;
+	if (!isProductionRuntime()) {
 		console.warn(
-			`[ecopages] ${id} belongs to another Integration and has no server HTML for these props, so it renders empty. Render it on the server with the same props.`,
+			`[ecopages] ${id} belongs to another Integration and has no server HTML for these props, so it renders empty. Render it on the server with the same props. Props with functions or class instances cannot be compared.`,
 		);
 	}
-	return createElement(subtree?.html);
+	return createElement();
 }
 
 /** Claims the element of the server while Solid hydrates, and creates one with `create` otherwise. */
@@ -85,10 +89,14 @@ export function foreignBoundaryReference({ id }: ComponentIdentity): Component<P
 	let boundary = boundaries.get(id);
 	if (!boundary) {
 		boundary = (props) => {
-			const key = subtreeKey(id, props);
-			const element = claimSubtree(() => createSubtree(key, id));
+			const description = untrack(() => describeProps(props));
+			const key = description && `${id}\0${description}`;
+			const element = claimSubtree(() => createSubtree(key, id, props));
 			const root = element.closest(ROOT_TAG);
-			if (root && !serverSubtrees.has(key)) serverSubtrees.set(key, { html: element.innerHTML, root });
+			const hydrationKey = element.getAttribute('_hk');
+			if (key && root && hydrationKey && !serverSubtrees.has(key)) {
+				serverSubtrees.set(key, { html: element.innerHTML, hydrationKey, root });
+			}
 			return element as never;
 		};
 		boundaries.set(id, boundary);

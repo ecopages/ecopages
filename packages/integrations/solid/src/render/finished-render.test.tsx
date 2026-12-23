@@ -96,6 +96,18 @@ describe('renderFinished', () => {
 		expect(onError).not.toHaveBeenCalled();
 	});
 
+	it('rejects without a render for a visitor who left before it', async () => {
+		const { delivery, client, onError } = createDelivery();
+		const reason = new Error('client left');
+		const view = vi.fn(() => <p>never</p>);
+		client.abort(reason);
+
+		await expect(renderFinished({ view, renderId: 'eco-1-', delivery })).rejects.toBe(reason);
+
+		expect(view).not.toHaveBeenCalled();
+		expect(onError).not.toHaveBeenCalled();
+	});
+
 	it('rejects with the error itself when the view throws', async () => {
 		const { delivery, onError } = createDelivery();
 		const error = new Error('page failed');

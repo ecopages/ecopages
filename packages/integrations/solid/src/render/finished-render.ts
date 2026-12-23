@@ -14,7 +14,7 @@ export type SolidRenderInput = {
 export type SolidView = Parameters<typeof renderToStream>[0];
 export type SolidOnError = NonNullable<NonNullable<Parameters<typeof renderToStream>[1]>['onError']>;
 
-/** Whether the browser renders content the server failed to: Solid sends a fallback for it, and no error content. */
+/** Whether the browser renders content the server failed to: Solid then sends no error content for it. */
 export function retriesInBrowser(handling: string): boolean {
 	return handling === 'client';
 }
@@ -49,6 +49,7 @@ export function renderFallbacks({ view, renderId, delivery }: SolidRenderInput, 
  */
 export async function renderFinished(input: SolidRenderInput): Promise<string> {
 	const { view, renderId, delivery } = input;
+	delivery?.clientSignal?.throwIfAborted();
 	const { signal, abort, stop } = watchDelivery(delivery);
 	let failure: { error: unknown } | undefined;
 	const onError = ((error: unknown, { handling }: { handling: string }) => {

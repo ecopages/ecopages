@@ -73,7 +73,8 @@ export async function createRootAssets(
 /**
  * The URL of the browser module {@link createRootAssets} made for `file`.
  *
- * @returns `undefined` when no Page or island of the app has it as a root.
+ * @returns `undefined` in production when no Page or island of the app has it as a root. The dev server has a URL for
+ * every file.
  */
 export async function resolveRootModuleUrl(app: AppConfig, file: string): Promise<string | undefined> {
 	const { sourceKeys, processedAssets } = requireAppRuntime(app);

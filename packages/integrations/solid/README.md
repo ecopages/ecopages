@@ -76,10 +76,16 @@ import { EcoEmbed } from '@ecopages/solid/eco-embed';
 <EcoEmbed component={ReactChart} props={{ year: 2026 }} />;
 ```
 
-List it in `dependencies.components`, as in every Integration. The server renders it, and its own Integration runs it in the browser. Two limits follow:
+List it in `dependencies.components`, as in every Integration. The server renders it, and its own Integration runs it in the browser. These limits follow:
 
 - It keeps the props the server rendered it with. With other props it has no HTML, so it shows nothing.
 - When Solid removes it and renders it again, it starts from its server HTML. A React Component then no longer responds, so hide it with CSS instead.
+- Solid Components among its `children` are static: their buttons do nothing. When Solid renders the Component again, it renders its children in the browser, and those respond.
+- A `<Loading>` among its `children` fails when it has to wait. Put it around the Component instead.
+
+## The document head
+
+Set the title and description in the `metadata` of a Page, and other tags in the Html template (`src/includes/html.tsx`). Solid's `useHead` works in the Html template only. In a Page, a Layout or an island it fails on the server.
 
 ## Development
 

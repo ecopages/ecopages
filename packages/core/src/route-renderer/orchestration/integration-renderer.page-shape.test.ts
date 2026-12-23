@@ -54,6 +54,34 @@ describe('a route module that is not a Page', () => {
 		).resolves.toBeDefined();
 	});
 
+	it.each([
+		['an export', (): object => ({ default: declaredPage(), middleware: [() => undefined] })],
+		[
+			'its config',
+			() => {
+				const page = declaredPage();
+				page.config = { ...page.config, middleware: [() => undefined] } as EcoComponent['config'];
+				return { default: page };
+			},
+		],
+	])(
+		'fails for a Page whose middleware is declared as %s, where it would never run',
+		async (_label, createModule) => {
+			await expect(new ShapeRenderer(createModule() as EcoPageFile).loadPageModule(routeFile)).rejects.toThrow(
+				/about\.tsx declares middleware outside eco\.page\(\).*never run/,
+			);
+		},
+	);
+
+	it('accepts a Page that exports the middleware list it declares', async () => {
+		const middleware = [() => undefined];
+		const page = Object.assign(declaredPage(), { cache: 'dynamic', middleware });
+
+		await expect(
+			new ShapeRenderer({ default: page, middleware } as unknown as EcoPageFile).loadPageModule(routeFile),
+		).resolves.toBeDefined();
+	});
+
 	it('fails for a Page its file declares but does not default-export, such as one a wrapper returns', async () => {
 		const page = declaredPage();
 		page.config = { identity: { id: 'about', file: routeFile, integration: 'shape-renderer' } };

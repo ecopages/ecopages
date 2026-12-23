@@ -19,6 +19,7 @@ import { DATA_HOOKS_MIGRATION_URL } from '../../eco/migration-docs.ts';
 import { assertNoRouteProps } from '../../eco/page-data-hooks.ts';
 import { HttpError } from '../../errors/http-error.ts';
 
+const MDX_MIDDLEWARE_URL = 'https://ecopages.app/docs/integrations/mdx#middleware';
 const LEGACY_PAGE_EXPORT_NAMES = ['getStaticPaths', 'getStaticProps', 'getMetadata', 'cache'] as const;
 
 /**
@@ -186,6 +187,24 @@ export class PageModuleLoaderService {
 		if (found.length === 0) return;
 		throw new Error(
 			`[ecopages] ${file} exports ${found.join(', ')}. Pages declare data and caching through the paths, props, metadata and cache options of eco.page({ ... }); module-level exports are no longer read. Migration steps: ${DATA_HOOKS_MIGRATION_URL}`,
+		);
+	}
+
+	/**
+	 * Fails when a page module declares middleware where core does not read it: as a module export or on the `config`.
+	 *
+	 * @remarks
+	 * An MDX Page has no `eco.page()` options, so its author can only write it there. A guard declared that way would
+	 * leave the Page open without a sign. A module may export the list its Page also declares.
+	 */
+	assertNoIgnoredMiddleware(file: string, module: EcoPageFile): void {
+		const page = module.default as Partial<EcoPageComponent<any>> | undefined;
+		if (page?.middleware) return;
+		const declares = (holder: object | undefined) =>
+			holder !== undefined && 'middleware' in holder && holder.middleware !== undefined;
+		if (!declares(module) && !declares(page?.config)) return;
+		throw new Error(
+			`[ecopages] ${file} declares middleware outside eco.page(), so it would never run. Declare it in the middleware option of eco.page({ cache: 'dynamic', ... }). An MDX Page cannot declare middleware: move the file out of the pages directory and import it into an eco.page() Page that does. See ${MDX_MIDDLEWARE_URL}`,
 		);
 	}
 

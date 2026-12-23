@@ -89,7 +89,7 @@ Ecopages uses environment variables for configuration overrides. Create a `.env`
 
 ```bash
 # filepath: .env.example
-# Overrides the baseUrl set in eco.config.ts (e.g., for different deployment stages)
+# The site's origin when eco.config.ts sets no baseUrl; `ecopages start` uses it even when the config sets one
 ECOPAGES_BASE_URL=https://staging.your-production-domain.com
 
 # Overrides the hostname the server listens on (Default: localhost)
@@ -131,7 +131,7 @@ my-project/
 - `src/components/`: Stores reusable components (a convention)
 - `src/includes/`: Contains include templates (e.g., `head.tsx`, `html.tsx` or integration-specific suffixes)
 - `src/public/`: Static assets copied to the build directory as written
-- `app.ts`: The main script to run Ecopages commands.
+- `app.ts`: The entry file the `ecopages` commands load.
 - `eco.config.ts`: Ecopages configuration file.
 
 ## Usage

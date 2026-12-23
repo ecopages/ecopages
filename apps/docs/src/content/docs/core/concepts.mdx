@@ -116,7 +116,7 @@ The supported triggers are:
 - `on:visible`: Loads when the element enters the viewport.
 - `on:interaction`: Loads when the user interacts with the element (e.g. mouseover, click, focus).
 
-```typescript
+```tsx
 const MyComponent = eco.component({
 	dependencies: {
 		scripts: [{ src: './heavy-script.ts', lazy: { 'on:visible': true } }], // or provide a specific selector string
@@ -139,12 +139,15 @@ Ecopages provides a way to load CSS directly into your JavaScript files as strin
 
 Ecopages allows you to import MDX files as components. This is useful for creating reusable content and components that can be used across your site.
 
-This capability is provided by the [MDX Integration](/docs/integrations/mdx), which automatically handles MDX transformations.
+MDX is compiled by the Integration you enable it in: `ecopagesJsxPlugin({ mdx: {} })`, `reactPlugin({ mdx: {} })`, or the standalone [MDX Integration](/docs/integrations/mdx) for other JSX runtimes. Import the file with its extension:
 
-```typescript
-import Component from '@/components/mdx-component';
+```tsx
+import { eco } from '@ecopages/core';
+import Notice from '@/components/notice.mdx';
 
-const MyPage = () => Component();
+export default eco.page({
+	render: () => <Notice />,
+});
 ```
 
 ## Project Structure

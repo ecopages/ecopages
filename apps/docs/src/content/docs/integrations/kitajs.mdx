@@ -74,9 +74,9 @@ export default eco.page({
 });
 ```
 
-## Suspense
+## Streaming
 
-Wrap slow content in Kita's `AutoSuspense`:
+A Kita Page can [stream](/docs/core/streaming). Wrap the slow part in Kita's `AutoSuspense`. Its `catch` is shown when that part fails:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -98,13 +98,16 @@ export default eco.page({
 });
 ```
 
-With `stream: true` ([Streaming](/docs/core/streaming)) the fallback is sent first. Otherwise the content is rendered in place, with no script. `catch` is shown when the content fails.
+With `stream: true` the fallback is sent first. Every other render waits and puts the content in the HTML, with no fallback or script.
+
+Limits:
 
 - On a Page rendered per request, a boundary that rejects without `catch` keeps its fallback and the error is logged. On a static or cached Page it fails the build or the render.
 - A boundary that is not ready at the 10-second time limit keeps its fallback, even with `catch`.
 - Do not put a boundary between table rows or in the Html template's `<head>`: Kita wraps the fallback in a `<div>`, which the browser moves out of a table and which closes the head. Wrap the whole table.
+- An async component passed as `children` to a component of another Integration needs `AutoSuspense` around it. Without one, the page shows `[object Promise]`.
 - A boundary passed to a component of another Integration in a prop other than `children` is not revealed.
-- MDX Pages have no `AutoSuspense` scope, so `AutoSuspense` throws there.
+- `AutoSuspense` throws in an MDX Page. It works in [MDX content that a Kita Page imports](/docs/integrations/mdx#streaming).
 
 ## Key Features
 

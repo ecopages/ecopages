@@ -65,6 +65,10 @@ Important:
 - Lit keeps slot transport, shadow-root handling, and SSR preload behavior inside the Lit renderer. Children go where the template renders its children slot; only a document shell without a slot gets them before `</body>`, so a layout that drops its children is reported.
 - Lit renderers use the core asset resolver (`AssetResolver`) to process declared component dependencies.
 
+## Streaming
+
+A Lit Page does not stream: with `stream: true` it is still sent as one finished document. To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own the Page, and load the slow data in a component of that Integration. See [the Lit docs](https://ecopages.app/docs/integrations/lit#streaming).
+
 ## Discovered assets and lazy custom elements
 
 A Lit Component can import a relative stylesheet with `import './counter.css'`; core extracts it into the shared asset pipeline. Direct local imports of that Component make its Dependencies available to the Lit SSR preloader, including through Foreign Child rendering.

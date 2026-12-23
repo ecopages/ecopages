@@ -27,11 +27,9 @@ Import and register the processor in your `eco.config.ts`:
 ```typescript
 import path from 'node:path';
 import { defineConfig } from '@ecopages/core/config';
-import { ImageProcessorPlugin } from '@ecopages/image-processor';
+import { imageProcessorPlugin } from '@ecopages/image-processor';
 
-const imageProcessor = new ImageProcessorPlugin({
-	name: 'ecopages-image-processor',
-	type: 'image',
+const imageProcessor = imageProcessorPlugin({
 	options: {
 		sourceDir: path.resolve(process.cwd(), 'src/images'),
 		outputDir: path.resolve(process.cwd(), 'dist/client/images'),

@@ -30,8 +30,8 @@ Connect from the browser:
 
 ```typescript
 const ws = new WebSocket('/ws/echo');
+ws.onopen = () => ws.send('Hello');
 ws.onmessage = (event) => console.log(event.data);
-ws.send('Hello');
 ```
 
 ## Dynamic Segments
@@ -312,7 +312,9 @@ ws.onmessage = (event) => {
 	}
 };
 
-ws.send(JSON.stringify({ type: 'message', text: 'Hello everyone!' }));
+ws.onopen = () => {
+	ws.send(JSON.stringify({ type: 'message', text: 'Hello everyone!' }));
+};
 ```
 
 ## Route Matching

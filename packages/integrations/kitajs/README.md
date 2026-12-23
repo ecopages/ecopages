@@ -29,9 +29,9 @@ export default defineConfig({ integrations: [kitajsPlugin()] });
 
 `KitaRenderer` is built with core's `createIntegrationRenderer()` factory, and core owns the common route and document-shell pipeline.
 
-## Suspense
+## Streaming
 
-`AutoSuspense` from `@kitajs/html/suspense` works in Pages, Layouts, the Html template and Components. A Page with `stream: true` sends each fallback first; any other render puts the content in place. See the [Kita docs](https://ecopages.app/docs/integrations/kitajs).
+`AutoSuspense` from `@kitajs/html/suspense` works in Pages, Layouts, the Html template and Components. A Page with `stream: true` sends each fallback first; any other render puts the content in place. See the [Kita docs](https://ecopages.app/docs/integrations/kitajs#streaming).
 
 ## Mixed Rendering
 

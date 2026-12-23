@@ -71,6 +71,7 @@ export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
 		title: 'Home',
+		description: 'Welcome to Ecopages',
 	}),
 	render: () => (
 		<div>
@@ -93,7 +94,7 @@ export const MyButton = eco.component({
 	dependencies: {
 		stylesheets: ['./button.css'],
 	},
-	render: ({ label }) => <button className="my-button">{label}</button>,
+	render: ({ label }: { label: string }) => <button class="my-button">{label}</button>,
 });
 ```
 

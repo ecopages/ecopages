@@ -52,11 +52,15 @@ The page options are the same in every Integration. The boundary differs:
 
 | Integration | Boundary | Error view |
 | --- | --- | --- |
-| [Ecopages JSX](/docs/integrations/ecopages-jsx#async-components-and-streaming) | `<Loading fallback>` from `@ecopages/jsx` | `error` |
-| [Kita](/docs/integrations/kitajs#suspense) | `<AutoSuspense fallback>` from `@kitajs/html/suspense` | `catch` |
+| [Ecopages JSX](/docs/integrations/ecopages-jsx#streaming) | `<Loading fallback>` from `@ecopages/jsx` | `error` |
+| [Kita](/docs/integrations/kitajs#streaming) | `<AutoSuspense fallback>` from `@kitajs/html/suspense` | `catch` |
 | [React](/docs/integrations/react#streaming) | `<Suspense fallback>` from `react` | None: the browser retries a page that hydrates |
+| [Lit](/docs/integrations/lit#streaming) | None: a Lit Page is sent finished | |
+| [MDX](/docs/integrations/mdx#streaming) | That of the page that imports the MDX file | As that page |
 
-With any other Integration, `stream: true` changes nothing and the page is sent as one finished document. To add streaming to your own, see [Stream late content](/docs/plugins/custom-integration#stream-late-content).
+Put the boundary around a component of the page's own Integration. A component of another Integration is rendered to finished HTML with the part that holds it, so a boundary around a slow one shows no fallback. Load its data first and pass it, as in [this Lit example](/docs/integrations/lit#streaming).
+
+With an Integration that does not stream, a page with `stream: true` is sent as one finished document. To add streaming to your own, see [Stream late content](/docs/plugins/custom-integration#stream-late-content).
 
 `stream: true` on a page that is not `cache: 'dynamic'` is an error that names the file. A view passed to `ctx.render()` can stream too. `ctx.renderPartial()` always sends finished HTML.
 

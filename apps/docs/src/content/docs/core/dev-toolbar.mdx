@@ -78,7 +78,7 @@ Import the manifest types and element id from core when building a custom toolba
 import {
   DEV_MANIFEST_ELEMENT_ID,
   type EcoDevManifest,
-} from '@ecopages/core/client';
+} from '@ecopages/core/dev-client';
 ```
 
 Machine-readable navigation history is written to `#__ECO_DEV_NAV_TELEMETRY__` in `document.head` (with `data-eco-persist` so SPA re-renders do not drop it) for agents and debugging. Read and parse that element; the toolbar keeps no handle on `window`.

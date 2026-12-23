@@ -23,6 +23,8 @@ import type { FileSystemServerResponseFactory } from './fs-server-response-facto
 import type { ErrorPageLoaders } from '../../../types/contracts.ts';
 import { ErrorPageRenderer, logErrorPageFailure } from '../../../route-renderer/error-pages/error-page-renderer.ts';
 import { joinBasePath } from '../../../utils/base-path.ts';
+import { addVaryField } from '../../../utils/vary-header.ts';
+import { FINISHED_HTML_HEADER } from '../../../route-renderer/orchestration/streaming/finished-html-header.ts';
 import { serveDistFile } from './dist-file-handler.ts';
 import { requireAppRuntime } from '../../../utils/app-runtime.ts';
 import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest-runtime.ts';
@@ -36,6 +38,11 @@ type FileRouteExecutionPlan = {
 	pageFilePath: string;
 	pageModule: EcoPageFile;
 	pageMiddleware: readonly MiddlewareHandler<FileRouteMiddlewareContext>[];
+	/**
+	 * Whether the Page sets `stream: true`, so its URL answers with a streamed or a finished document. Both name the
+	 * header that decides in `Vary`, for a cache that middleware allows to store them.
+	 */
+	streams: boolean;
 	/**
 	 * Whether the Page declares `cache: 'dynamic'`, read by {@link isDynamicPage} as everywhere else.
 	 *
@@ -213,12 +220,14 @@ export class FileSystemResponseMatcher {
 				return { ...rendered, html: await this.pageRequestCacheCoordinator.bodyToString(result.body) };
 			};
 			const renderResponse = async (): Promise<Response> => {
-				return this.pageRequestCacheCoordinator.render({
+				const response = await this.pageRequestCacheCoordinator.render({
 					cacheKey: executionPlan.cacheKey,
 					bypassCache: executionPlan.bypassCache,
 					renderFn,
 					ifNoneMatch: executionPlan.request.headers.get('If-None-Match'),
 				});
+				if (executionPlan.streams) addVaryField(response.headers, FINISHED_HTML_HEADER);
+				return response;
 			};
 
 			return await this.fileRouteMiddlewarePipeline.run({
@@ -355,6 +364,7 @@ export class FileSystemResponseMatcher {
 			pageModule,
 			pageMiddleware,
 			isDynamic,
+			streams: pageComponent.stream === true,
 			bypassCache,
 			localsStore,
 			localsForRender: isDynamic ? localsStore : undefined,

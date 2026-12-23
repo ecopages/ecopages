@@ -243,6 +243,31 @@ describe('ServerRouteHandler', () => {
 			expect(FileSystemResponseMatcher.handleNoMatch).not.toHaveBeenCalled();
 		});
 
+		it.each([
+			['the abort reason', (reason: Error) => reason],
+			['an error the abort caused', (reason: Error) => new Error('render failed', { cause: reason })],
+		])('renders no error page for an app.static view that fails with %s', async (_name, toFailure) => {
+			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
+				createMockDependencies();
+			const reason = new Error('left');
+			const failure = toFailure(reason);
+			const handler = new ServerRouteHandler({
+				router: Router,
+				fileSystemResponseMatcher: FileSystemResponseMatcher,
+				endpointRouteHandler: EndpointRouteHandler,
+				generatedFileRouteHandler: GeneratedFileRouteHandler,
+				explicitStaticRouteMatcher: {
+					match: vi.fn(() => ({ route: { path: '/about', loader: vi.fn() }, params: {} })),
+					handleMatch: vi.fn().mockRejectedValue(failure),
+				} as unknown as ExplicitStaticRouteMatcher,
+			});
+			const request = new Request('http://localhost/about/', { signal: AbortSignal.abort(reason) });
+
+			await expect(respond(handler, request, {})).rejects.toBe(failure);
+
+			expect(FileSystemResponseMatcher.renderServerError).not.toHaveBeenCalled();
+		});
+
 		it('lets an explicit static route win over an endpoint on the same pathname', async () => {
 			const { Router, FileSystemResponseMatcher, EndpointRouteHandler, GeneratedFileRouteHandler } =
 				createMockDependencies();

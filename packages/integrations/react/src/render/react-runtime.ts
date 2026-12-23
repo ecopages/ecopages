@@ -154,7 +154,8 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  *   deadline, or by `timeoutMs` from now outside one. Past the deadline the tree still renders what needs no waiting. When the
  *   signal fires, unfinished boundaries stay in their fallback and the rest of the tree is served,
  *   the same outcome as a boundary that throws.
- * - When `clientSignal` aborts, nobody waits for the HTML, so the render fails with its reason and logs nothing.
+ * - When `clientSignal` aborts, nobody waits for the HTML, so the render fails with its reason and logs nothing,
+ *   also when it waited for nothing.
  * - `prerender` returns no HTML when the abort lands while the tree has no finished host element
  *   around its pending work: a shell still waiting outside every boundary, or a boundary at the
  *   root of the tree. The tree is then rendered once more with `renderToString`, which serves such

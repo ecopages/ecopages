@@ -183,7 +183,7 @@ export class FileSystemResponseMatcher {
 	 * @param match Router match result.
 	 * @param request Optional incoming request. A synthetic GET request is created when omitted.
 	 * @returns Final response for the matched route.
-	 * @throws The abort reason of `request` when it failed the render, which the request pipeline answers without a log.
+	 * @throws The error of a render that failed because `request` was aborted, which the request pipeline answers without a log.
 	 */
 	async handleMatch(match: RouteMatch, request?: Request): Promise<Response> {
 		try {
@@ -239,7 +239,7 @@ export class FileSystemResponseMatcher {
 				renderResponse,
 			});
 		} catch (error) {
-			if (isCausedByAbort(error, request?.signal)) throw request?.signal.reason;
+			if (isCausedByAbort(error, request?.signal)) throw error;
 			return await this.renderPageFailure(match.requestedPathname, error);
 		}
 	}

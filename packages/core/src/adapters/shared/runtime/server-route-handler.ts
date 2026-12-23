@@ -275,7 +275,7 @@ export class ServerRouteHandler {
 			if (error instanceof Response) {
 				return error;
 			}
-			if (isCausedByAbort(error, request.signal)) throw request.signal.reason;
+			if (isCausedByAbort(error, request.signal)) throw error;
 			return await this.fileSystemResponseMatcher.renderServerError(pathname, error);
 		}
 	}

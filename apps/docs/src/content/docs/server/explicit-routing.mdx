@@ -271,7 +271,7 @@ app.get('/forecast', async (ctx) => {
 The signal works the same in an [endpoint file](/docs/server/endpoint-files), in middleware and in the `props` hook of a Dynamic Page, on Node and Bun.
 
 - **Errors.** An error the abort caused is not logged and does not reach `app.onError`. Ecopages finds it by the signal's `reason`, in the error or in its `cause` chain, where `fetch` and the Node APIs put it. A library that throws an error of its own instead is logged like any other error.
-- **Views.** `ctx.render()` and `ctx.renderPartial()` stop with the visitor too: they reject when the view was still waiting for content. Work that must happen either way, such as sending an email after an order, goes before the render.
+- **Views.** `ctx.render()` and `ctx.renderPartial()` stop with the visitor too: they can reject once the visitor has left. [Which Integrations stop](/docs/core/streaming#what-to-plan-for) is the same as for Pages. Work that must happen either way, such as sending an email after an order, goes before the render.
 - **Shared work.** Do not pass the signal to work whose result other visitors get, such as filling a cache. Ecopages never stops a render it caches.
 - **Finished responses.** The signal of a request that was answered in full never aborts, also when the connection stays open for the next one.
 

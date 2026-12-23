@@ -305,6 +305,9 @@ export class NodeHttpRequestBridge {
 	 * writing them one by one would let each overwrite the previous. They are
 	 * collected with `getSetCookie()` and written as a single array value.
 	 *
+	 * A body can fail with the same codes as a lost client, as when its upstream resets the connection. The response
+	 * tells them apart: it is destroyed before the body when the client left, and after it when the body failed.
+	 *
 	 * An error response sent before Node has received the complete upload closes
 	 * the connection. A client can then send its next request on a fresh socket.
 	 */
@@ -326,11 +329,15 @@ export class NodeHttpRequestBridge {
 			return;
 		}
 
-		const responseBody = response.body as unknown as Parameters<typeof Readable.fromWeb>[0];
+		const body = Readable.fromWeb(response.body as unknown as Parameters<typeof Readable.fromWeb>[0]);
+		let failedByItself = false;
+		body.once('error', () => {
+			failedByItself = !res.destroyed;
+		});
 		try {
-			await pipeline(Readable.fromWeb(responseBody), res);
+			await pipeline(body, res);
 		} catch (error) {
-			throw toClientDisconnectedError(error) ?? error;
+			throw (failedByItself ? null : toClientDisconnectedError(error)) ?? error;
 		}
 	}
 }

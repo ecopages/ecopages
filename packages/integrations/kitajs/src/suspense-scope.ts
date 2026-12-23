@@ -83,8 +83,9 @@ export class KitaSuspenseScope {
 	 *
 	 * @remarks
 	 * In a document that streams, the render also ends with the signal. A finished render waits for its content
-	 * until the client leaves, without a time limit. Content that is still running after a throw, outside every boundary, can create one in a released request. Kita
-	 * gives it a new state with no error listener, as `renderToStream` does, so its rejection is unhandled.
+	 * until the client leaves, without a time limit. Content that is still running after a throw, outside every
+	 * boundary, can create one in a released request. Kita gives it a new state with no error listener, as
+	 * `renderToStream` does, so its rejection is unhandled.
 	 */
 	async render<T>(content: () => T | Promise<T>): Promise<T> {
 		try {

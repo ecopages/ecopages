@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { path } from '@ecopages/file-system/path';
@@ -155,22 +156,47 @@ describe('request.signal over the Node server', () => {
 		expect(server.requests.map((request) => request.signal.aborted)).toEqual([false, true]);
 	});
 
-	it('logs a response body that fails by itself', async () => {
+	it.each([undefined, 'ECONNRESET', 'EPIPE'])(
+		'logs a response body that fails by itself, with code %s',
+		async (code) => {
+			const reports = watchReports();
+			const failure = Object.assign(new Error('upstream failed'), { code });
+			await using server = await serve(
+				async () =>
+					new Response(
+						new ReadableStream({
+							pull: (controller) => controller.error(failure),
+						}),
+					),
+			);
+
+			await server.open(http('GET'));
+			await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+
+			expect(await reports.settled()).toEqual([[expect.any(String), failure]]);
+		},
+	);
+
+	it('logs nothing for a response body that resets after the client left', async () => {
 		const reports = watchReports();
-		const failure = new Error('disk failed');
-		await using server = await serve(
-			async () =>
-				new Response(
-					new ReadableStream({
-						pull: (controller) => controller.error(failure),
-					}),
-				),
-		);
+		await using server = await serve(async ({ signal }) => {
+			const upstream = new ReadableStream({
+				start(controller) {
+					controller.enqueue(new Uint8Array(1));
+					signal.addEventListener('abort', () =>
+						controller.error(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })),
+					);
+				},
+			});
+			return new Response(upstream);
+		});
+		const client = await server.open(http('GET'));
+		await vi.waitFor(() => expect(client.received).toContain('200'));
 
-		await server.open(http('GET'));
-		await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+		client.destroy();
+		await server.closed();
 
-		expect(await reports.settled()).toEqual([[expect.any(String), failure]]);
+		expect(await reports.settled()).toEqual([]);
 	});
 
 	it('logs nothing for a response body that fails because it follows the signal', async () => {
@@ -373,4 +399,98 @@ describe('a Page whose visitor leaves', () => {
 		expect(signal?.aborted).toBe(false);
 		expect(await reports.settled()).toEqual([]);
 	});
+});
+
+describe('request.signal on Bun', () => {
+	const isBunInstalled = spawnSync('bun', ['--version']).status === 0;
+	const moduleUrl = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
+
+	it.skipIf(!isBunInstalled)(
+		'aborts for an unfinished response only, and logs an upstream reset but no disconnect',
+		() => {
+			const script = `
+				import { connect } from 'node:net';
+				import { NodeRuntimeHost } from ${moduleUrl('./runtime-host.ts')};
+				import { NodeHttpRequestBridge } from ${moduleUrl('./http-request-bridge.ts')};
+				import { appLogger } from ${moduleUrl('../../global/app-logger.ts')};
+
+				const logged = [];
+				appLogger.error = (_message, error) => logged.push(error.message);
+				const signals = {};
+				const reset = () => Object.assign(new Error('upstream reset'), { code: 'ECONNRESET' });
+				const answers = {
+					'/done': () => new Response('done'),
+					'/slow': () => new Promise(() => {}),
+					'/stream': () => new Response(new ReadableStream({ start: (body) => body.enqueue(new Uint8Array(1)) })),
+					'/reset': () => new Response(new ReadableStream({ pull: (body) => body.error(reset()) })),
+				};
+				const host = new NodeRuntimeHost(new NodeHttpRequestBridge());
+				const server = await host.start({
+					hostname: '127.0.0.1',
+					port: 0,
+					hostPolicy: { allows: () => true },
+					handleRequest: async (request) => {
+						const { pathname, search } = new URL(request.url);
+						signals[pathname + search] = request.signal;
+						return answers[pathname]();
+					},
+				});
+				const until = async (isTrue) => {
+					while (!isTrue()) await new Promise((resolve) => setTimeout(resolve, 5));
+				};
+				const open = () => {
+					const client = connect(server.address().port, '127.0.0.1');
+					client.received = '';
+					client.on('data', (chunk) => (client.received += chunk));
+					client.on('error', () => {});
+					client.get = (url) => client.write('GET ' + url + ' HTTP/1.1\\r\\nHost: localhost\\r\\n\\r\\n');
+					return client;
+				};
+				const leave = async (client) => {
+					client.destroy();
+					await new Promise((resolve) => setTimeout(resolve, 50));
+				};
+
+				const answered = open();
+				answered.get('/done');
+				await until(() => answered.received.includes('done'));
+				await leave(answered);
+
+				const kept = open();
+				kept.get('/done?kept');
+				await until(() => kept.received.includes('done'));
+				kept.get('/slow');
+				await until(() => signals['/slow']);
+				await leave(kept);
+
+				const streaming = open();
+				streaming.get('/stream');
+				await until(() => streaming.received.includes('200'));
+				await leave(streaming);
+
+				const failing = open();
+				failing.get('/reset');
+				await until(() => logged.length > 0);
+
+				const reasons = Object.entries(signals)
+					.filter(([url]) => url !== '/reset')
+					.map(([url, signal]) => [url, signal.reason?.name ?? null]);
+				console.log(JSON.stringify({ reasons: Object.fromEntries(reasons), logged }));
+				process.exit(0);
+			`;
+
+			const result = spawnSync('bun', ['--eval', script], { encoding: 'utf8', timeout: 10_000 });
+
+			expect(JSON.parse(result.stdout.trim() || JSON.stringify(result.stderr))).toEqual({
+				reasons: {
+					'/done': null,
+					'/done?kept': null,
+					'/slow': 'ClientDisconnectedError',
+					'/stream': 'ClientDisconnectedError',
+				},
+				logged: ['upstream reset'],
+			});
+		},
+		15_000,
+	);
 });

@@ -1,6 +1,7 @@
 import { eco, type HtmlTemplateProps } from '@ecopages/core';
 
 export default eco.html({
+	dependencies: { scripts: ['./router.ts'] },
 	render: ({ children, metadata, headContent }: HtmlTemplateProps) => (
 		<html lang="en">
 			<head>

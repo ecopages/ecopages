@@ -1,6 +1,7 @@
 import { createMemo, Errored, Loading } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { createDelivery } from '../test/delivery.ts';
+import { contentSettles, failingViews } from '../test/failing-views.tsx';
 import { renderFinished } from './finished-render.ts';
 
 const Text = (props: { load: () => Promise<string> }) => {
@@ -55,6 +56,30 @@ describe('renderFinished', () => {
 		limit.abort(new Error('time limit'));
 
 		await expect(rendered).rejects.toThrow('outside every <Loading>');
+	});
+
+	it.each(failingViews)(
+		'fails with the error of %s while a <Loading> waits, and stops that content',
+		async (_, view) => {
+			const { delivery, onError } = createDelivery();
+
+			await expect(renderFinished({ view, renderId: 'eco-1-', delivery })).rejects.toThrow('no such report');
+			await contentSettles();
+
+			expect(onError).not.toHaveBeenCalled();
+		},
+	);
+
+	it('says where to read async content that a component body reads too early', async () => {
+		const Body = () => {
+			const text = createMemo(async () => 'late');
+			const value = text();
+			return <p>{value}</p>;
+		};
+
+		await expect(renderFinished({ view: () => <Body />, renderId: 'eco-1-' })).rejects.toThrow(
+			'read it in the JSX the component returns',
+		);
 	});
 
 	it('rejects with the reason and renders nothing again when the visitor leaves', async () => {

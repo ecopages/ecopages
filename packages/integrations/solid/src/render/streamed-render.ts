@@ -8,13 +8,8 @@ import {
 	withoutDocumentTail,
 } from '../solid-internals/stream-format.ts';
 import { UnsupportedSolidError } from '../solid-internals/unsupported-solid-error.ts';
-import {
-	renderFallbacks,
-	retriesInBrowser,
-	type SolidOnError,
-	type SolidRenderInput,
-	type SolidView,
-} from './finished-render.ts';
+import { renderFallbacks, retriesInBrowser, type SolidOnError, type SolidRenderInput } from './finished-render.ts';
+import { guardView } from './guard-view.ts';
 import { watchDelivery } from './watch-delivery.ts';
 
 export type SolidStreamInput = SolidRenderInput & {
@@ -107,19 +102,28 @@ class SolidOutput {
  */
 export function streamView(input: SolidStreamInput): Promise<StreamedRender> {
 	const { view, renderId, delivery } = input;
-	const { signal, stop } = watchDelivery(delivery);
+	const { signal, abort, stop } = watchDelivery(delivery);
 	return new Promise((resolve, reject) => {
 		let hasShell = false;
+		let failed = false;
 		const output = new SolidOutput(input, (shell) => {
 			hasShell = true;
 			resolve({ shell, frames: output.readFrames() });
 		});
 		const end = () => {
 			stop();
-			if (!hasShell) reject(new UnsupportedSolidError('ended a stream whose shell @ecopages/solid cannot find'));
+			if (!hasShell && !failed)
+				reject(new UnsupportedSolidError('ended a stream whose shell @ecopages/solid cannot find'));
+			output.end();
+		};
+		const fail = (error: unknown) => {
+			failed = true;
+			stop();
+			reject(error);
 			output.end();
 		};
 		const onAbort = () => {
+			if (failed) return;
 			stop();
 			const clientLeft = delivery.clientSignal?.aborted;
 			if (hasShell) {
@@ -138,13 +142,16 @@ export function streamView(input: SolidStreamInput): Promise<StreamedRender> {
 		signal.addEventListener('abort', onAbort, { once: true });
 		const onError = ((error: unknown, { handling }: { handling: string }) => {
 			if (handling === 'failed' && !hasShell) {
-				stop();
-				reject(error);
+				fail(error);
 			} else {
 				delivery.onError(error, { retriesInBrowser: retriesInBrowser(handling) });
 			}
 		}) as SolidOnError;
-		renderToStream(view as SolidView, {
+		const guarded = guardView(view, (error) => {
+			fail(error);
+			abort(error);
+		});
+		renderToStream(guarded, {
 			renderId,
 			nonce: delivery.nonce,
 			signal,

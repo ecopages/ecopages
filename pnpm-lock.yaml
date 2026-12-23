@@ -551,12 +551,30 @@ importers:
 
   e2e/fixtures/solid:
     devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../../packages/browser-router
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/ecopages-jsx
+      '@ecopages/jsx':
+        specifier: ^0.16.0
+        version: 0.16.1(@ecopages/signals@0.16.1)
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
+      '@ecopages/lit':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/lit
+      '@ecopages/radiant':
+        specifier: ^0.16.0
+        version: 0.16.1(@ecopages/jsx@0.16.1(@ecopages/signals@0.16.1))(@ecopages/signals@0.16.1)
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/react
       '@ecopages/solid':
         specifier: workspace:*
         version: link:../../../packages/integrations/solid
@@ -566,6 +584,15 @@ importers:
       '@solidjs/web':
         specifier: ~2.0.6
         version: 2.0.6(solid-js@2.0.6)
+      lit:
+        specifier: ^3.3.3
+        version: 3.3.3
+      react:
+        specifier: ^19.2.6
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.2.8(react@19.2.8)
       solid-js:
         specifier: ~2.0.6
         version: 2.0.6

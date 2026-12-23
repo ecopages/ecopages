@@ -2,12 +2,16 @@ import type { EcoComponent } from '@ecopages/core';
 import { hydrate } from '@solidjs/web';
 import { hydrateRoots, type HydratableRoot } from '../root/browser/hydrate-roots.ts';
 import { composeView, renderPart } from '../compose-view.ts';
+import { createServerChildren } from './foreign-boundary.ts';
 import { forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
 import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
 
 function createView({ root, component }: HydratableRoot): () => unknown {
-	const { props, layouts = [] } = root.payload;
-	if (root.kind === 'component') return () => renderPart({ component, props });
+	const { props, layouts = [], hasChildren } = root.payload;
+	if (root.kind === 'component') {
+		const readChildren = hasChildren && createServerChildren();
+		return () => renderPart({ component, props }, readChildren);
+	}
 	const { config } = component;
 	const components = (config?.layoutEntries?.map((entry) => entry.component) ??
 		config?.layouts ??

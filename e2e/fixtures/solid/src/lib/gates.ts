@@ -1,3 +1,5 @@
+import { isServer } from '@solidjs/web';
+
 type Gates = Map<string, PromiseWithResolvers<void>>;
 
 const gates = ((globalThis as { solidGates?: Gates }).solidGates ??= new Map());
@@ -23,7 +25,7 @@ export function openGate(key: string): void {
  * at once, as a Page that hydrates must be able to load it there too.
  */
 export function waitFor(request: string | string[] | undefined, name: string, delayMs = 200): Promise<void> {
-	if (typeof window !== 'undefined') return Promise.resolve();
+	if (!isServer) return Promise.resolve();
 	if (typeof request !== 'string') return new Promise((resolve) => setTimeout(resolve, delayMs));
 	return gate(`${request}:${name}`).promise;
 }

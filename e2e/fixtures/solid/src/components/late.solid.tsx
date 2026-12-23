@@ -1,5 +1,5 @@
 /** @jsxImportSource @solidjs/web */
-import type { JSX } from '@solidjs/web';
+import { isServer, type JSX } from '@solidjs/web';
 import { createMemo, Errored, Loading } from 'solid-js';
 import { waitFor } from '../lib/gates.ts';
 
@@ -8,8 +8,8 @@ type Gate = string | string[] | undefined;
 function Content(props: { name: string; gate: Gate; fails?: boolean; children?: JSX.Element }) {
 	const text = createMemo(async () => {
 		await waitFor(props.gate, props.name);
-		if (props.fails && typeof window === 'undefined') throw new Error(`The ${props.name} service is down`);
-		return `${props.name} from ${typeof window === 'undefined' ? 'server' : 'browser'} </script>`;
+		if (props.fails && isServer) throw new Error(`The ${props.name} service is down`);
+		return `${props.name} from ${isServer ? 'server' : 'browser'} </script>`;
 	});
 	return (
 		<div data-testid={props.name}>

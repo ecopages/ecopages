@@ -26,6 +26,8 @@ export type RootPayload = {
 	props: Record<string, unknown>;
 	/** The props of each Layout around a Page, outer to inner. */
 	layouts?: Record<string, unknown>[];
+	/** Whether the component got children, which are server HTML and no part of `props`. */
+	hasChildren?: true;
 };
 
 export type Root = {

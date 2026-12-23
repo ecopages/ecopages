@@ -3,6 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { createMemo, Errored, Loading } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { createDelivery } from '../test/delivery.ts';
+import { contentSettles, failingViews } from '../test/failing-views.tsx';
 import { streamView } from './streamed-render.ts';
 
 function Content(props: { name: string; after: Promise<unknown>; children?: JSX.Element }) {
@@ -40,6 +41,18 @@ const join = (frames: LateFrame[]) => frames.map(({ before, html, after }) => `$
 const never = new Promise<never>(() => {});
 
 describe('streamView', () => {
+	it.each(failingViews)(
+		'fails with the error of %s while a <Loading> waits, and stops that content',
+		async (_, view) => {
+			const target = createDelivery({ streams: true });
+
+			await expect(stream(view, target)).rejects.toThrow('no such report');
+			await contentSettles();
+
+			expect(target.onError).not.toHaveBeenCalled();
+		},
+	);
+
 	it('sends the shell with fallbacks, then each content once it is ready', async () => {
 		const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
 		const { shell, frames } = await stream(

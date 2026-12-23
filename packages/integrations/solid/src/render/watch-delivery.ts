@@ -3,6 +3,8 @@ import type { RenderDelivery } from '@ecopages/core/integration';
 export type DeliveryWatch = {
 	/** Aborts Solid's render, with the reason core gave. */
 	signal: AbortSignal;
+	/** Ends the render once the pass that is running is over. */
+	abort: (reason: unknown) => void;
 	stop: () => void;
 };
 
@@ -16,7 +18,8 @@ export type DeliveryWatch = {
 export function watchDelivery(delivery: RenderDelivery | undefined): DeliveryWatch {
 	const controller = new AbortController();
 	const { signal } = controller;
-	if (!delivery) return { signal, stop: () => {} };
+	const abort = (reason: unknown) => queueMicrotask(() => controller.abort(reason));
+	if (!delivery) return { signal, abort, stop: () => {} };
 	const stopped = new AbortController();
 	const follow = (source: AbortSignal | undefined) => {
 		if (!source) return;
@@ -27,6 +30,7 @@ export function watchDelivery(delivery: RenderDelivery | undefined): DeliveryWat
 	const waiting = setTimeout(() => follow(delivery.signal));
 	return {
 		signal,
+		abort,
 		stop: () => {
 			clearTimeout(waiting);
 			stopped.abort();

@@ -1,34 +1,7 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
 import { collectReports } from '../../utils/client-reports.ts';
 import { watchCspViolations } from '../../utils/csp-violations.ts';
-
-const roots = (page: Page) => page.locator('eco-solid-root');
-
-async function hydrated(page: Page): Promise<void> {
-	await expect(roots(page).first()).toBeAttached();
-	await expect(page.locator('eco-solid-root:not([data-eco-hydrated])')).toHaveCount(0);
-}
-
-async function expectCounter(page: Page, name: string, from: number): Promise<void> {
-	await expect(page.getByTestId(name)).toHaveText(`${name}: ${from}`);
-	await page.getByTestId(name).click();
-	await expect(page.getByTestId(name)).toHaveText(`${name}: ${from + 1}`);
-}
-
-/** Marks the elements of the server, so a test can count those hydration replaced. */
-const markServerElements = (page: Page) =>
-	page.addInitScript(() =>
-		document.addEventListener('readystatechange', () => {
-			if (document.readyState !== 'interactive') return;
-			for (const element of document.querySelectorAll('eco-solid-root *')) Object.assign(element, { kept: true });
-		}),
-	);
-
-const countReplaced = (page: Page) =>
-	page.evaluate(
-		() => [...document.querySelectorAll('eco-solid-root *')].filter((element) => !('kept' in element)).length,
-	);
+import { countReplaced, expectCounter, hydrated, markServerElements } from './solid-page.ts';
 
 test.describe('Finished Solid Pages', () => {
 	test('hydrates the server elements in place', async ({ page }) => {

@@ -29,7 +29,12 @@
 			"default": "./src/serve.ts",
 			"types": "./src/serve.ts"
 		},
-		"./bootstrap": "./src/browser/bootstrap.ts"
+		"./eco-embed": {
+			"default": "./src/eco-embed.ts",
+			"types": "./src/eco-embed.ts"
+		},
+		"./bootstrap": "./src/browser/bootstrap.ts",
+		"./foreign-boundary": "./src/browser/foreign-boundary.ts"
 	},
 	"repository": {
 		"type": "git",

@@ -66,6 +66,21 @@ export default eco.page<object, JSX.Element>({
 
 A render may take 10 seconds. In a streamed Page, a `<Loading>` that takes longer keeps its fallback. In any other Page the browser renders its content. The Page fails when content outside every `<Loading>` takes longer.
 
+## Beside other Integrations
+
+A Solid Component works as an island on a Page of any other Integration. In a Solid file, render a Component of another Integration with `EcoEmbed`, which types its props:
+
+```tsx
+import { EcoEmbed } from '@ecopages/solid/eco-embed';
+
+<EcoEmbed component={ReactChart} props={{ year: 2026 }} />;
+```
+
+List it in `dependencies.components`, as in every Integration. The server renders it, and its own Integration runs it in the browser. Two limits follow:
+
+- It keeps the props the server rendered it with. With other props it has no HTML, so it shows nothing.
+- When Solid removes it and renders it again, it starts from its server HTML. A React Component then no longer responds, so hide it with CSS instead.
+
 ## What a Page sends to the browser
 
 - What the `props` of the Page returned, its Params and Query, and the props of its Layouts. Request `locals` never leave the server.

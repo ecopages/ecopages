@@ -1,12 +1,16 @@
 import type { EcoComponent } from '@ecopages/core';
 import {
 	type ComponentRenderInput,
+	type ForeignChildInterceptionInput,
 	createIntegrationRenderer,
 	type IntegrationRendererHookFactory,
 	LayoutChildrenNotRenderedError,
+	type PageClientPlan,
+	selectHydrationIslandEntries,
 } from '@ecopages/core/integration';
 import { composeView, type ViewPart } from '../compose-view.ts';
 import { createRootAssets, type RootBootstrap } from '../root/root-assets.ts';
+import { foreignSubtree, renderChildren } from '../solid-internals/server-markup.ts';
 import { BOOTSTRAP_PACKAGE, BOOTSTRAP_SCRIPT_ID, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
 import { renderFinished } from './finished-render.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
@@ -28,12 +32,17 @@ function trackChildren(layouts: readonly ViewPart[]) {
 
 let rendersOutsideRoutes = 0;
 
-const createHooks: IntegrationRendererHookFactory = ({ appConfig }) => {
+const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver, assetProcessingIntegration }) => {
 	const composedPages = new WeakMap<EcoComponent, ComposedPageRoot>();
 
 	const prepare = async (input: ComponentRenderInput) => {
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
 		return { renderId, ...(await prepareView(appConfig, input, renderId, composedPages.get(input.component))) };
+	};
+
+	const createIslandAssets = (plan: PageClientPlan) => {
+		const files = selectHydrationIslandEntries(plan, SOLID_PLUGIN_NAME).map(({ file }) => file);
+		return createRootAssets(appConfig, files, BOOTSTRAP);
 	};
 
 	return {
@@ -72,8 +81,55 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig }) => {
 				dependencies: await createRootAssets(appConfig, [page?.config?.identity?.file ?? file], BOOTSTRAP),
 			};
 		},
+		buildIslandClientAssets: async (plan) => {
+			const dependencies = [...(await createIslandAssets(plan)), ...plan.lazyClientEntries];
+			if (dependencies.length === 0) return { processedAssets: [] };
+			return {
+				processedAssets: await assetResolver.processDependencies(dependencies, assetProcessingIntegration),
+			};
+		},
+		collectAppBrowserClientBuildEntries: async (plan) =>
+			(await createIslandAssets(plan)).map((dependency) => ({ dependency })),
 	};
 };
 
-/** Renders Solid Pages, Layouts and Components on the server. */
-export class SolidRenderer extends createIntegrationRenderer(SOLID_PLUGIN_NAME, createHooks) {}
+const BaseRenderer = createIntegrationRenderer(SOLID_PLUGIN_NAME, createHooks);
+
+/**
+ * Renders Solid Pages, Layouts and Components on the server.
+ *
+ * @remarks
+ * A Component of another Integration leaves core's token in the tree, in an element the browser claims. Its children
+ * may wait for async content, so core gets them as a markup node, whose HTML it reads once the render is done.
+ */
+export class SolidRenderer extends BaseRenderer {
+	protected override createForeignChildRuntime(
+		options: Parameters<InstanceType<typeof BaseRenderer>['createForeignChildRuntime']>[0],
+	) {
+		const queue = super.createForeignChildRuntime(options);
+		return {
+			interceptForeignChildSync: (input: ForeignChildInterceptionInput) => {
+				if (!input.targetIntegration || input.targetIntegration === SOLID_PLUGIN_NAME) {
+					return { kind: 'inline' as const };
+				}
+				const { props } = input;
+				const own = Object.fromEntries(
+					Object.keys(props).flatMap((name) => (name === 'children' ? [] : [[name, props[name]]])),
+				);
+				const readHtml = 'children' in props ? renderChildren(() => props.children) : undefined;
+				const children = readHtml && {
+					nodeType: 11,
+					get outerHTML() {
+						return readHtml();
+					},
+				};
+				const result = queue.interceptForeignChildSync!({
+					...input,
+					props: children ? { ...own, children } : own,
+				});
+				if (result?.kind !== 'resolved') return result;
+				return { kind: 'resolved' as const, value: foreignSubtree(result.value as string, readHtml) };
+			},
+		};
+	}
+}

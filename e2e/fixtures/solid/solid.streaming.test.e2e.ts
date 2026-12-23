@@ -1,7 +1,8 @@
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
 import { collectReports } from '../../utils/client-reports.ts';
 import { watchCspViolations } from '../../utils/csp-violations.ts';
+import { expectCounter, hydrated } from './solid-page.ts';
 
 /** A gate name no other test or retry uses, so each request settles its boundaries when its own test says so. */
 const createGate = () => `gate-${crypto.randomUUID()}`;
@@ -9,14 +10,6 @@ const createGate = () => `gate-${crypto.randomUUID()}`;
 const releaser = (request: APIRequestContext, gate: string) => async (name: string) => {
 	await request.get(`/release?gate=${gate}&name=${name}`);
 };
-
-const hydrated = (page: Page) => expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(1);
-
-async function expectCounter(page: Page, name: string, from: number): Promise<void> {
-	await expect(page.getByTestId(name)).toHaveText(`${name}: ${from}`);
-	await page.getByTestId(name).click();
-	await expect(page.getByTestId(name)).toHaveText(`${name}: ${from + 1}`);
-}
 
 test.describe('Streamed Solid Pages', () => {
 	test('shows each fallback until its content settles, then hydrates and answers the clicks made meanwhile', async ({
@@ -70,6 +63,49 @@ test.describe('Streamed Solid Pages', () => {
 
 	test('answers a shell that fails with an error status', async ({ request }) => {
 		expect((await request.get('/broken/')).status()).toBe(500);
+	});
+
+	test('shows Components of other Integrations in late content, and hydrates them', async ({ page, request }) => {
+		const reports = collectReports(page);
+		const gate = createGate();
+		await page.goto(`/mixed/?gate=${gate}`, { waitUntil: 'commit' });
+		await expect(page.getByTestId('mixed-fallback')).toBeVisible();
+		await expect(page.getByTestId('badge-shell')).toHaveText('shellfrom Solid');
+		await releaser(request, gate)('mixed');
+
+		await expect(page.getByTestId('badge-late')).toHaveText('late');
+		await hydrated(page);
+		for (const name of ['react-late', 'late-counter', 'after-badge']) await expectCounter(page, name, 0);
+		expect(reports).toEqual([]);
+	});
+
+	test('renders late content in the browser when its Foreign Child fails on the server', async ({
+		page,
+		request,
+	}) => {
+		const gate = createGate();
+		await page.goto(`/dropped/?gate=${gate}`, { waitUntil: 'commit' });
+		await expect(page.getByTestId('lost-fallback')).toBeVisible();
+		for (const name of ['lost', 'nested', 'last']) await releaser(request, gate)(name);
+
+		await hydrated(page);
+		await expectCounter(page, 'last-counter', 0);
+		await expect(page.getByTestId('lost')).toContainText('lost from browser');
+		await expect(page.getByTestId('last')).toContainText('last from server');
+	});
+
+	test('stops quietly when the visitor leaves', async ({ app, request }) => {
+		const gate = createGate();
+		const before = app.getServerOutput();
+		const client = new AbortController();
+		const response = await fetch(`${app.url}/report/?gate=${gate}`, { signal: client.signal });
+		await response.body!.getReader().read();
+		client.abort();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		for (const name of ['first', 'outer', 'inner']) await releaser(request, gate)(name);
+
+		expect((await request.get('/report/')).status()).toBe(200);
+		expect(app.getServerOutput()).toBe(before);
 	});
 
 	for (const path of ['report', 'finished']) {

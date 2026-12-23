@@ -1,5 +1,6 @@
 import type { RenderDelivery } from '@ecopages/core/integration';
 import { renderToStream, renderToString } from '@solidjs/web';
+import { guardView } from './guard-view.ts';
 import { watchDelivery } from './watch-delivery.ts';
 
 export type SolidRenderInput = {
@@ -48,18 +49,23 @@ export function renderFallbacks({ view, renderId, delivery }: SolidRenderInput, 
  */
 export async function renderFinished(input: SolidRenderInput): Promise<string> {
 	const { view, renderId, delivery } = input;
-	const { signal, stop } = watchDelivery(delivery);
+	const { signal, abort, stop } = watchDelivery(delivery);
 	let failure: { error: unknown } | undefined;
 	const onError = ((error: unknown, { handling }: { handling: string }) => {
 		if (handling === 'failed' || !delivery) failure ??= { error };
 		else delivery.onError(error, { retriesInBrowser: retriesInBrowser(handling) });
 	}) as SolidOnError;
+	const guarded = guardView(view, (error) => {
+		failure ??= { error };
+		abort(error);
+	});
 	try {
-		const html = await renderToStream(view as SolidView, { renderId, nonce: delivery?.nonce, signal, onError });
+		const html = await renderToStream(guarded, { renderId, nonce: delivery?.nonce, signal, onError });
 		if (failure) throw failure.error;
 		return html;
 	} catch (error) {
-		if (failure || !signal.aborted || delivery?.clientSignal?.aborted) throw error;
+		if (failure) throw failure.error;
+		if (!signal.aborted || delivery?.clientSignal?.aborted) throw error;
 	} finally {
 		stop();
 	}

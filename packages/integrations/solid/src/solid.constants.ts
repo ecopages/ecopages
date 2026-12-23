@@ -2,6 +2,9 @@ export const SOLID_PLUGIN_NAME = 'solid';
 
 /** The static browser script that hydrates every Solid root of the document. */
 export const BOOTSTRAP_PACKAGE = '@ecopages/solid/bootstrap';
+/** The browser module that keeps the server HTML of the Components other Integrations own. */
+export const FOREIGN_BOUNDARY_PACKAGE = '@ecopages/solid/foreign-boundary';
+
 export const BOOTSTRAP_SCRIPT_ID = 'ecopages-solid-bootstrap';
 
 /** The peer range of `solid-js` and `@solidjs/web`, whose internals `solid-internals/` reads. */

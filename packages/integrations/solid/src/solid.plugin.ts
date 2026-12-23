@@ -1,9 +1,11 @@
 import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { createForeignBoundaryPlugin, createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
 import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/compiler-plugins.ts';
+import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
 import { createServeIntegration, type SolidOptions } from './serve.ts';
-import { SOLID_PLUGIN_NAME } from './solid.constants.ts';
+import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
 
 export type { SolidOptions } from './serve.ts';
 
@@ -17,12 +19,27 @@ export class SolidPlugin extends IntegrationPlugin {
 	}
 
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
-		const owns = (file: string) => findIntegrationForFile(app.integrations, file)?.name === SOLID_PLUGIN_NAME;
+		const ownerOf = (file: string) => findIntegrationForFile(app.integrations, file)?.name;
+		const owns = (file: string) => ownerOf(file) === SOLID_PLUGIN_NAME;
 		return [
 			createServerOnlyCodePlugin({ owns }),
+			createForeignBoundaryPlugin({
+				boundary: { integration: SOLID_PLUGIN_NAME, module: FOREIGN_BOUNDARY_PACKAGE },
+				projectRoot: app.rootDir,
+				isForeignFile: (file) => ownerOf(file) !== undefined && !owns(file),
+				foreignModuleOf: createForeignModuleReader({ rootDir: app.rootDir, integrationOf: ownerOf }),
+				graphOf: () => ({ owns, shares: (file) => !owns(file) }),
+			}),
 			createSolidCompilerPlugin('server', { owns }),
 			createSolidCompilerPlugin('browser', { owns }),
 		];
+	}
+
+	override hmr(context: IntegrationRuntimeContext): void {
+		super.hmr(context);
+		const { integrations } = context.appConfig;
+		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
+		context.runtime.build?.hmr?.registerDevTransformContributor(createSolidDevTransformContributor({ owns }));
 	}
 }
 

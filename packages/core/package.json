@@ -43,8 +43,8 @@
 	"dependencies": {
 		"@clack/prompts": "^1.7.0",
 		"@ecopages/file-system": "workspace:*",
-		"@ecopages/logger": "^0.2.3",
-		"@ecopages/scripts-injector": "^0.1.5",
+		"@ecopages/logger": "^0.3.0",
+		"@ecopages/scripts-injector": "^0.1.6",
 		"@jridgewell/remapping": "^2.3.5",
 		"@standard-schema/spec": "^1.1.0",
 		"@standard-schema/utils": "^0.3.0",

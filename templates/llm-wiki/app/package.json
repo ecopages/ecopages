@@ -23,7 +23,7 @@
 		"@ecopages/ecopages-jsx": "workspace:*",
 		"@ecopages/jsx": "^0.16.0",
 		"@ecopages/lightningcss-processor": "workspace:*",
-		"@ecopages/logger": "^0.2.3",
+		"@ecopages/logger": "^0.3.0",
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/radiant": "^0.16.0",
 		"@ecopages/radiant-ui": "^0.9.0",

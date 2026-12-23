@@ -17,6 +17,30 @@ function transform(
 }
 
 describe('removeServerOnlyCode', () => {
+	it('fails on a module that does not parse instead of passing it to the browser as it is', () => {
+		const source = "import { readFile } from 'node:fs';\nexport const text = readFile(;\n";
+
+		expect(() => removeServerOnlyCode(source, '/app/src/widget.ts')).toThrow(
+			/\/app\/src\/widget\.ts does not parse, so its server-only code cannot be removed/,
+		);
+	});
+
+	it('keeps what a call of the framework needs when the caller names the function', () => {
+		const source = [
+			"import { load } from './load';",
+			"import { log } from './log.server';",
+			'const Chart = lazily(() => load());',
+			'export default eco.page({ props: () => log(), render: () => null });',
+			'export { Chart };',
+		].join('\n');
+
+		const code = removeServerOnlyCode(source, '/app/src/pages/index.tsx', { clientRootCallees: ['lazily'] })?.code;
+
+		expect(code).toContain('lazily(() => load())');
+		expect(code).toContain("from './load'");
+		expect(code).not.toContain('log.server');
+	});
+
 	it('fails with the binding, its specifier and its position when a requested export uses a stripped import', () => {
 		const source = [
 			"import { authMiddleware } from './auth.server';",

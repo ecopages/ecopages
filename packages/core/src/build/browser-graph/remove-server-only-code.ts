@@ -12,8 +12,10 @@ import { planStrippedImportCleanup } from './stripped-import-cleanup.ts';
 export type RemoveServerOnlyCodeOptions = {
 	/** The exports the module's importers use; without it every export is kept. */
 	requestedExports?: RequestedExports;
-	/** The parse of `source`, when the caller already has it. */
+	/** The parse of `source`, when the caller already has it. The caller then handles its errors. */
 	program?: ParseResult['program'];
+	/** Functions of the framework whose top-level call is browser code, by the name the module calls, such as `lazy`. */
+	clientRootCallees?: readonly string[];
 };
 
 /**
@@ -23,25 +25,20 @@ export type RemoveServerOnlyCodeOptions = {
  * @remarks
  * Every edit is planned on the one parse of `source`, so error positions point into it, and the map leads back to it.
  *
- * @returns The browser code with its source map, or `undefined` when there is nothing to remove or `source` does not
- * parse.
- * @throws When code the browser module needs uses a server-only import.
+ * @returns The browser code with its source map, or `undefined` when there is nothing to remove.
+ * @throws When code the browser module needs uses a server-only import, and when `source` does not parse, since
+ * nothing then shows what it holds.
  */
 export function removeServerOnlyCode(
 	source: string,
 	filename: string,
-	{ requestedExports, program: parsed }: RemoveServerOnlyCodeOptions = {},
+	{
+		requestedExports,
+		program = parseOrThrow(source, filename),
+		clientRootCallees = [],
+	}: RemoveServerOnlyCodeOptions = {},
 ): EcoBuildOnTransformResult | undefined {
-	let program = parsed;
-	if (!program) {
-		try {
-			program = parseModuleSource(filename, source).program;
-		} catch {
-			return undefined;
-		}
-	}
-
-	const reachability = analyzeReachability(source, filename, program, requestedExports);
+	const reachability = analyzeReachability(source, filename, { program, requestedExports, clientRootCallees });
 
 	const strippedBindings = new Map<string, string>();
 	const editedImports = new Set<unknown>();
@@ -60,9 +57,19 @@ export function removeServerOnlyCode(
 		strippedBindings,
 		editedImports,
 		requestedExports,
+		clientRootCallees,
 	});
 
 	const edits = [...importEdits, ...pageCode.edits, ...cleanupEdits];
 	if (edits.length === 0) return undefined;
 	return createMappedSourceTransformResult(source, filename, (edited) => applySourceEdits(edited, edits));
+}
+
+function parseOrThrow(source: string, filename: string): ParseResult['program'] {
+	const { program, errors } = parseModuleSource(filename, source);
+	const error = errors.find(({ severity }) => severity === 'Error');
+	if (!error) return program;
+	throw new Error(
+		`[ecopages] ${filename} does not parse, so its server-only code cannot be removed: ${error.message}\n${error.codeframe ?? ''}`,
+	);
 }

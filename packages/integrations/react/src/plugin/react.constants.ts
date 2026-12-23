@@ -1,5 +1,8 @@
 export const REACT_PLUGIN_NAME = 'react';
 
+/** Functions whose top-level call the browser needs, beside the `eco.*()` options core reads: React's `dynamic()`. */
+export const REACT_CLIENT_ROOT_CALLEES = ['dynamic'];
+
 /** React's documented prerender abort delay, used when `reactPlugin()` does not set `renderTimeoutMs`. */
 export const REACT_SSR_RENDER_TIMEOUT_MS = 10_000;
 

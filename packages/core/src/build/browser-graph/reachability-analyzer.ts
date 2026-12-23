@@ -32,16 +32,27 @@ function emptyReachabilityResult(isFallbackRoots: boolean): ReachabilityResult {
 	};
 }
 
+export type AnalyzeReachabilityOptions = {
+	/** The parse of `source`, when the caller already has it. */
+	program?: ParseResult['program'];
+	/** The exports the module's importers use, which are roots of a module without client roots. */
+	requestedExports?: RequestedExports;
+	/** Functions of the framework whose top-level call is a client root too. */
+	clientRootCallees?: readonly string[];
+};
+
 /**
- * Analyzes a module using Oxc AST and extracts a strict reachability graph
- * starting from client roots: `render`, `errorBoundary`, and `loadingFallback` of
- * `eco.page`, `eco.layout`, or `eco.component`.
+ * Finds the imports and declarations of a module that its browser code needs.
+ *
+ * @remarks
+ * It starts from the module's client roots: the options of an `eco.page()`, `eco.component()` or `eco.layout()` call
+ * that run in the browser, and the calls of {@link AnalyzeReachabilityOptions.clientRootCallees}. A module without one
+ * starts from its exports.
  */
 export function analyzeReachability(
 	source: string,
 	filename: string,
-	program?: ParseResult['program'],
-	explicitlyRequestedExports?: RequestedExports,
+	{ program, requestedExports, clientRootCallees = [] }: AnalyzeReachabilityOptions = {},
 ): ReachabilityResult {
 	let resolvedProgram: ParseResult['program'];
 
@@ -55,19 +66,15 @@ export function analyzeReachability(
 		}
 	}
 
-	const index = buildTopLevelIndex(resolvedProgram);
+	const index = buildTopLevelIndex(resolvedProgram, clientRootCallees);
 	const potentialClientRoots = index.clientRoots;
-	const isFallbackRoots = resolveFallbackClientRoots(
-		resolvedProgram,
-		potentialClientRoots,
-		explicitlyRequestedExports,
-	);
+	const isFallbackRoots = resolveFallbackClientRoots(resolvedProgram, potentialClientRoots, requestedExports);
 
 	const { reachableImports, reachableDeclarations } = runReachabilityTraversal(
 		potentialClientRoots,
 		index.topLevelImports,
 		index.topLevelDeclarations,
-		explicitlyRequestedExports,
+		requestedExports,
 	);
 
 	return {

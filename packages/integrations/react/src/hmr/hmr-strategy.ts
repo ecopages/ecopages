@@ -229,7 +229,8 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return this.isReactEntrypoint(filePath);
 	}
 
-	override ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean {
+	/** Whether React compiles the module, in the given variant, for the dev server. */
+	ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean {
 		if (variant === foreignBoundaryVariant(REACT_PLUGIN_NAME)) {
 			return isPathInside(sourcePath, this.context.getSrcDir());
 		}

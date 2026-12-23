@@ -14,11 +14,9 @@ import type {
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
 } from '@ecopages/core/integration/build';
-import { parseModuleSource } from '@ecopages/core/build';
+import { parseModuleSource, resolveLocalModulePath, rewriteForeignImports } from '@ecopages/core/build';
 import {
 	createForeignBoundaryPlugin as createIntegrationForeignBoundaryPlugin,
-	resolveLocalModulePath,
-	rewriteForeignImports,
 	type ForeignBoundary,
 	type ForeignModule,
 } from '@ecopages/core/integration/browser-graph';
@@ -187,9 +185,13 @@ async function resolveScanImport(
 	return { kind: 'module', filePath: toRealPath(id.replace(/[?#].*$/, '')) };
 }
 
-/** The load of a module's source file: a module variant reads the same file as the plain module. */
+/** The source file of a module id: a module variant reads the same file as the plain module. */
+function toSourceFile(id: string): string {
+	return id.replace(/\?eco-variant=[\w-]+$/, '');
+}
+
 function stripVariant(args: EcoBuildOnLoadArgs): EcoBuildOnLoadArgs {
-	return { path: args.path.replace(/\?eco-variant=[\w-]+$/, '') };
+	return { path: toSourceFile(args.path) };
 }
 
 function isTransformedSource(filePath: string, projectRoot: string | undefined): boolean {
@@ -479,7 +481,7 @@ export function createClientGraphBoundaryPlugin(options?: ClientGraphBoundaryOpt
 			) {
 				const entrypointFiles = new Set(
 					Object.values(build.entrypoints ?? {}).map((entrypoint) =>
-						path.resolve(normalizedOptions.absWorkingDir, entrypoint),
+						path.resolve(normalizedOptions.absWorkingDir, toSourceFile(entrypoint)),
 					),
 				);
 				const state: PlanState = {

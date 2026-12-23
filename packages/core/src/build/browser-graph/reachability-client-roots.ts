@@ -57,7 +57,8 @@ function isEcoFactoryCall(node: any): boolean {
 	);
 }
 
-export function checkPotentialClientRoot(node: unknown, roots: unknown[]): void {
+/** Adds what the browser needs of `node`: the browser options of an `eco.*()` call, or a call of `clientRootCallees` whole. */
+export function checkPotentialClientRoot(node: unknown, roots: unknown[], clientRootCallees: readonly string[]): void {
 	if (!node || typeof node !== 'object') return;
 	const astNode = node as any;
 
@@ -69,7 +70,7 @@ export function checkPotentialClientRoot(node: unknown, roots: unknown[]): void 
 	if (
 		astNode.type === 'CallExpression' &&
 		astNode.callee?.type === 'Identifier' &&
-		astNode.callee.name === 'dynamic'
+		clientRootCallees.includes(astNode.callee.name)
 	) {
 		roots.push(node);
 	}

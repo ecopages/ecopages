@@ -129,18 +129,6 @@ export abstract class HmrStrategy implements HmrStrategyContract {
 	abstract matches(filePath: string): boolean;
 
 	/**
-	 * Returns whether this strategy supplies dev-transform plugins for a source module.
-	 *
-	 * @remarks
-	 * Used by {@link DevTransformBundler} to select integration-owned plugins for any
-	 * module in the per-file ESM graph (pages and imported children). File-change
-	 * dispatch continues to use {@link matches}.
-	 */
-	ownsDevTransformEntrypoint(_sourcePath: string, _variant?: string): boolean {
-		return false;
-	}
-
-	/**
 	 * Returns whether an edit to `filePath` updates, in place, every page another Integration renders that shows the
 	 * file through this Integration's Island Hosts.
 	 *

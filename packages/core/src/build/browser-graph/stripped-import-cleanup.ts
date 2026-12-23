@@ -21,6 +21,8 @@ export type StrippedImportCleanupInput = {
 	editedImports: ReadonlySet<unknown>;
 	/** Exports that browser importers of this module are known to use. */
 	requestedExports?: RequestedExports;
+	/** Functions of the framework whose top-level call is a client root. */
+	clientRootCallees: readonly string[];
 };
 
 type UnitKind = 'declaration' | 'exported-declaration' | 'export-specifiers' | 'statement';
@@ -46,10 +48,12 @@ function isBrowserExport(name: string, input: StrippedImportCleanupInput): boole
 	return isExplicitlyRequestedExport(name, input.requestedExports);
 }
 
-function containsClientRoot(declaration: any): boolean {
+function containsClientRoot(declaration: any, clientRootCallees: readonly string[]): boolean {
 	if (declaration.type !== 'VariableDeclaration') return false;
 	const roots: unknown[] = [];
-	for (const declarator of declaration.declarations) checkPotentialClientRoot(declarator.init, roots);
+	for (const declarator of declaration.declarations) {
+		checkPotentialClientRoot(declarator.init, roots, clientRootCallees);
+	}
 	return roots.length > 0;
 }
 
@@ -67,7 +71,9 @@ function classifyStatement(
 			return { kind: 'export-specifiers', isRoot: false, rootReferences };
 		}
 		if (DECLARATION_TYPES.has(declaration.type) && !declaration.declare) {
-			const isRoot = containsClientRoot(declaration) || [...names].some((name) => isBrowserExport(name, input));
+			const isRoot =
+				containsClientRoot(declaration, input.clientRootCallees) ||
+				[...names].some((name) => isBrowserExport(name, input));
 			return { kind: 'exported-declaration', isRoot, rootReferences: [] };
 		}
 	}

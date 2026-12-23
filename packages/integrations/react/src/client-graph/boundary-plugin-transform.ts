@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoBuildOnLoadResult } from '@ecopages/core/integration/build';
 import { recordModuleTransformProfile } from '@ecopages/core/build';
 import { removeServerOnlyCode, type RequestedExports } from '@ecopages/core/integration/browser-graph';
+import { REACT_CLIENT_ROOT_CALLEES } from '../plugin/react.constants.ts';
 import type { ClientGraphModuleKind } from './module-classification.ts';
 import type { PlannedModule } from './requested-exports-plan.ts';
 
@@ -25,7 +26,11 @@ export function transformClientGraphModule(
 ): EcoBuildOnLoadResult | undefined {
 	const { module, filePath, requestedExports } = options;
 	const analysisStartedAt = performance.now();
-	const browserCode = removeServerOnlyCode(module.source, filePath, { requestedExports, program: module.program });
+	const browserCode = removeServerOnlyCode(module.source, filePath, {
+		requestedExports,
+		program: module.program,
+		clientRootCallees: REACT_CLIENT_ROOT_CALLEES,
+	});
 	recordModuleTransformProfile({
 		category: options.category,
 		phase: 'analysis',

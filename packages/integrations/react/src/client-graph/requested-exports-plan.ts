@@ -1,9 +1,7 @@
 import { Visitor, type ParseResult } from 'oxc-parser';
-import {
-	analyzeReachability,
-	isServerOnlySpecifier,
-	type RequestedExports,
-} from '@ecopages/core/integration/browser-graph';
+import { analyzeReachability, isServerOnlySpecifier } from '@ecopages/core/build';
+import type { RequestedExports } from '@ecopages/core/integration/browser-graph';
+import { REACT_CLIENT_ROOT_CALLEES } from '../plugin/react.constants.ts';
 import {
 	mergeRequestedExportRules,
 	normalizeRequestedExportsKey,
@@ -147,7 +145,11 @@ export async function createRequestedExportsPlan(options: RequestedExportsPlanOp
 			}
 			continue;
 		}
-		const reachability = analyzeReachability(module.source, filePath, module.program, requestedExports(filePath));
+		const reachability = analyzeReachability(module.source, filePath, {
+			program: module.program,
+			requestedExports: requestedExports(filePath),
+			clientRootCallees: REACT_CLIENT_ROOT_CALLEES,
+		});
 		const keyed = statementSpecifiers(module.program);
 		const targets = await resolveAll(reachability.reachableImports.keys(), filePath);
 		for (const [specifier, rules] of reachability.reachableImports) {

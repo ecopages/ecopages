@@ -121,13 +121,19 @@ An Integration that hydrates compiles its Pages and Islands for the browser from
 
 ### Server-only code in browser modules
 
-`removeServerOnlyCode(source, filename, options)` parses a module once and returns its browser code with a source map to `source`, or `undefined` when nothing goes:
+`removeServerOnlyCode(source, filename, options)` parses a module once and returns its browser code with a source map to `source`, or `undefined` when nothing goes. A module that does not parse throws:
 
 - **Imports.** A Node builtin, a content collection's `/server` module and a `.server` module (`isServerOnlySpecifier`) are removed, and so are a re-export, a dynamic `import()` and a `require()` of one.
 - **Page options.** The `cache`, `middleware`, `dependencies`, `metadata`, `props` and `paths` options of an `eco.page()` call are removed, and the `props` factory of each Layout entry written inline in `layout`.
 - **What only they used.** Top-level declarations and imports that only removed code referenced are removed (`stripped-import-cleanup.ts`).
 
-It throws when browser code needs a server-only import, naming the binding and where it is used, instead of leaving a call to `undefined`. Browser code is what `analyzeReachability` finds from the client roots: the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.*()` call, or every export of a module without one. `requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them, so without the option every export is kept.
+It throws when browser code needs a server-only import, naming the binding and where it is used, instead of leaving a call to `undefined`. Browser code is what `analyzeReachability` finds from the client roots, or from every export of a module without one. The client roots are:
+
+- the `render`, `errorBoundary`, `loadingFallback`, `clientScripts` and `layout` options of an `eco.page()`, `eco.component()` or `eco.layout()` call, less the `props` factory of an inline Layout entry;
+- a top-level call of a function in `clientRootCallees`, which React sets to `dynamic`;
+- an `export * from`.
+
+`requestedExports` narrows a module without client roots to the exports its importers use. Only a build that has scanned the whole graph knows them, so without the option every export is kept.
 
 ### Foreign Components in browser modules
 
@@ -143,7 +149,7 @@ The browser renders the hydrating tree again, but it cannot render a Component a
 The boundary module exports three functions: `foreignBoundaryReference(identity)` for a static Component, `foreignBoundary(value)` for an export the build cannot name, such as a Component a function returns, and `foreignBoundaryNamespace(namespace)` for `import * as`. The last two receive any value and return one that is not a foreign Eco Component unchanged.
 
 - **A static Component comes from a stub module.** Its import points at `ecopages-<integration>-foreign-stub:<root-relative path>`, a virtual module with one `foreignBoundaryReference` per static Component, so the graph never loads the Component's file or what it imports. The specifier changes in the source: the dev server's import rewriter resolves a relative specifier before a plugin's `onResolve` could.
-- **A shared module has a second compiled form.** A barrel that two graphs import, and that leads to a foreign Component, is imported as `<path>?eco-variant=<integration>-boundary` (`foreignBoundaryVariant`), and only that form is rewritten. In development the dev server asks the Integration's HMR strategy for it: `ownsDevTransformEntrypoint(sourcePath, variant)` must answer `true` for its own variant.
+- **A shared module has a second compiled form.** A barrel that two graphs import, and that leads to a foreign Component, is imported as `<path>?eco-variant=<integration>-boundary` (`foreignBoundaryVariant`), and only that form is rewritten. The variant is part of the module id in development and production alike (`module-variant.ts`), so plugins from `plugins(app)` need nothing more. An Integration that adds plugins only in development, through a `DevTransformBundleContributor`, claims the form in `ownsModule(sourcePath, variant)`.
 - **An Integration can answer `graphOf` from extensions alone**: it owns its files, and any other file may be shared. React answers from a scan of the build's entries instead, since it also compiles plain modules and shares them only when another entry reaches them.
 
 [Islands and hydration](/dev/islands-hydration#foreign-subtrees-in-a-hydrated-tree) follows React's boundary from the server to the browser.

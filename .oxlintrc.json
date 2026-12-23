@@ -53,9 +53,18 @@
 				"no-restricted-properties": [
 					"error",
 					{
+						"property": "NODE_ENV",
+						"message": "Use the centralized runtime mode helpers from @ecopages/core."
+					},
+					{
 						"object": "page",
 						"property": "request",
 						"message": "Use pageRequest(page) from e2e/base-test.ts, which leaves no idle connection behind."
+					},
+					{
+						"object": "route",
+						"property": "fetch",
+						"message": "Use fetchRoute(route) from e2e/base-test.ts, which leaves no idle connection behind."
 					},
 					{
 						"object": "context",

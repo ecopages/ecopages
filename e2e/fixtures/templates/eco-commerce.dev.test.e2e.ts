@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { pageRequest } from '../../base-test.ts';
+import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
@@ -347,7 +347,7 @@ test.describe('eco-commerce template', () => {
 				firstIntercepted();
 				await firstReleased;
 			}
-			await route.fulfill({ response: await route.fetch() });
+			await route.fulfill({ response: await fetchRoute(route) });
 		});
 
 		await quantity.fill('2');

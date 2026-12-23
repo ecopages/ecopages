@@ -1,4 +1,11 @@
-import { test as base, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
+import {
+	test as base,
+	type APIRequestContext,
+	type APIResponse,
+	type BrowserContext,
+	type Page,
+	type Route,
+} from '@playwright/test';
 
 /**
  * Makes a request close its connection once it is answered, so no later request finds it idle.
@@ -28,6 +35,11 @@ export function pageRequest({ request }: Page | BrowserContext): Pick<APIRequest
 		get: (url, options) => request.get(url, { ...options, headers: { ...options?.headers, ...freshConnection } }),
 		post: (url, options) => request.post(url, { ...options, headers: { ...options?.headers, ...freshConnection } }),
 	};
+}
+
+/** `route.fetch()` with extra `headers`, leaving no idle connection behind. */
+export function fetchRoute(route: Route, headers?: Record<string, string>): Promise<APIResponse> {
+	return route.fetch({ headers: { ...route.request().headers(), ...headers, ...freshConnection } });
 }
 
 export { expect } from '@playwright/test';

@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test';
+import { watchForDocumentReload } from '../../../e2e/utils/document-reload';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { waitForNavigationOwner } from '../../../e2e/utils/test-helpers';
 import { getPrimaryLinkTestId, kitchenSinkShellTestId, primaryLinks } from '../src/data/primary-links';
 
@@ -23,11 +25,42 @@ async function readServerHeading(page: Page, href: string): Promise<string> {
 	return heading;
 }
 
+/** Expects the page of `href` as the router left it: its address, heading, marked menu link and the shell. */
+async function expectPage(page: Page, href: string, heading: string) {
+	await expect(page).toHaveURL((url) => url.pathname === href, { timeout: 15_000 });
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading, { timeout: 15_000 });
+	await expect(page.getByTestId(getPrimaryLinkTestId(href))).toHaveAttribute('aria-current', 'page');
+	await expect(page.getByTestId(kitchenSinkShellTestId)).toBeVisible();
+}
+
 /**
- * Clicks the menu link of every hop in one task, so each navigation starts before the one before it has finished, and
- * waits until the page of the last hop is on screen.
+ * Follows the menu link of every hop once the page before it is active, all in one document.
  *
  * @remarks
+ * A page is active once its router owns the navigation, and a React Page also once React owns its heading, so the hop
+ * after it leaves a mounted Page through the router that has to hand over.
+ */
+export async function followLinks(page: Page, hops: readonly string[]) {
+	await waitForNavigationOwner(page, 'browser-router');
+	const expectNoReload = await watchForDocumentReload(page);
+	for (const hop of hops) {
+		const href = menuHref(hop);
+		const heading = await readServerHeading(page, href);
+		await page.getByTestId(getPrimaryLinkTestId(href)).evaluate((link: HTMLElement) => link.click());
+		await expectPage(page, href, heading);
+		const isReact = reactPageKinds.has(hop);
+		if (isReact) await waitForReactHydration(page.getByRole('heading', { level: 1 }));
+		await waitForNavigationOwner(page, isReact ? 'react-router' : 'browser-router');
+	}
+	await expectNoReload();
+}
+
+/**
+ * Clicks the menu link of every hop in one task, so each navigation starts before the one before it has finished, and
+ * waits until the page of the last hop is on screen, in the document the hops started in.
+ *
+ * @remarks
+ * The router drops the hops in between, so none of their pages becomes active; {@link followLinks} covers leaving one.
  * Start on a page browser-router owns. The end state is read as the router left it, with no reload: the address, the
  * heading of that Page's server HTML, the marked menu link and the shell. A hop with no link in the menu fails.
  */
@@ -37,6 +70,7 @@ export async function fireRapidLinkClicks(page: Page, hops: readonly string[]) {
 	if (last === undefined) throw new Error('A rapid navigation needs at least one hop.');
 	const heading = await readServerHeading(page, last);
 	await waitForNavigationOwner(page, 'browser-router');
+	const expectNoReload = await watchForDocumentReload(page);
 
 	const missing = await page.evaluate(
 		(testIds) => {
@@ -49,10 +83,8 @@ export async function fireRapidLinkClicks(page: Page, hops: readonly string[]) {
 	);
 	expect(missing, 'every hop has a link in the menu').toEqual([]);
 
-	await expect(page).toHaveURL((url) => url.pathname === last, { timeout: 15_000 });
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading, { timeout: 15_000 });
-	await expect(page.getByTestId(getPrimaryLinkTestId(last))).toHaveAttribute('aria-current', 'page');
-	await expect(page.getByTestId(kitchenSinkShellTestId)).toBeVisible();
+	await expectPage(page, last, heading);
+	await expectNoReload();
 }
 
 /**
@@ -106,11 +138,14 @@ const pageKinds = [
 	'/streaming/react',
 ];
 
+/** The page kinds React renders. */
+const reactPageKinds = new Set(['/react-lab', '/react-content', '/streaming/react']);
+
 /**
  * One sequence per page kind, which together follow each kind with every other one once, and end once on each.
  *
  * @remarks
- * What a rapid hop can break depends on the kind of the page it leaves behind and of the page it lands on, not on
+ * What a hop can break depends on the kind of the page it leaves behind and of the page it lands on, not on
  * which of two Kita Pages it is. The rows are those of a row-complete Latin square, which rotating the order
  * 0, 1, n-1, 2, n-2, … gives for an even number of kinds.
  */

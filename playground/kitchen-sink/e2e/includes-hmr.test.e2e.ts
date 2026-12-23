@@ -28,11 +28,7 @@ test('the reload check of the HMR tests fails after a real reload @hmr', async (
 	const expectNoReload = await watchForDocumentReload(page);
 	await expectNoReload();
 
-	const reloaded = page.waitForEvent('load');
-	await page.evaluate(() => {
-		setTimeout(() => location.reload());
-	});
-	await reloaded;
+	await page.reload();
 
 	await expect(expectNoReload()).rejects.toThrow('without a full document reload');
 });

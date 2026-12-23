@@ -193,6 +193,7 @@ test('a client navigation after a Page HMR edit keeps the Page module instance @
 	await gotoPathSimple(page, '/posts/first-post');
 	await hmrReady;
 	await waitForReactHydration(page.getByTestId('post-content-first-post'));
+	const expectNoReload = await watchForDocumentReload(page);
 
 	fs.writeFileSync(pageFile, originalPage.replace('← Back to React Content', '← Back after Page HMR'));
 	await expect(page.getByTestId('back-link')).toContainText('Back after Page HMR', {
@@ -212,4 +213,5 @@ test('a client navigation after a Page HMR edit keeps the Page module instance @
 		),
 		'a second Page module instance remounts the tree and shows the loading fallback',
 	).toBe(false);
+	await expectNoReload();
 });

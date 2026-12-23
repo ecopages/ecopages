@@ -1,5 +1,85 @@
 # Changelog
 
+## 0.16.0
+
+### Minor Changes
+
+- [#1546](https://github.com/ecopages/ecopages/pull/1546) [`dd019ee`](https://github.com/ecopages/ecopages/commit/dd019ee35595a63c8c4680e0655d048174163f0a) Thanks [@andeeplus](https://github.com/andeeplus)! - Replace the `composeChildren` hook of an Integration renderer with `composePage`. It returns the Page inside its Layouts as one component, and core renders it like a Page: it resolves the Foreign Children of the Page and its Layouts, and the Page can stream.
+
+    ```ts
+    // Before
+    composeChildren: ({ page, layouts }) =>
+    	async (context) => ({
+    		children: await renderToHtml(nest(page, layouts)),
+    	});
+
+    // After
+    composePage: ({ page, layouts }) => ({
+    	component: Object.assign((props) => nest({ ...page, props }, layouts), { config: page.component.config }),
+    	props: page.props,
+    });
+    ```
+
+    `composePage` can return `undefined` to let core render the Layouts around the Page. It receives no `foreignChildRoots`, and `ComposedPage` replaces the `DocumentShellComposeChildrenContext` and `DocumentShellComposeChildrenResult` types. The input of `renderComponent` and `streamComponent` has a new `documentPart`: `'page'`, `'layout'` or `'html'`. `ComposedPage` can have `readMarkup` and `findLayoutWithoutChildren`, which report a Layout that drops its children.
+
+- [#1534](https://github.com/ecopages/ecopages/pull/1534) [`5d57318`](https://github.com/ecopages/ecopages/commit/5d57318fc02d2189da9282b2e54ff2836ee4c933) Thanks [@andeeplus](https://github.com/andeeplus)! - Type CSS Modules with a TypeScript content mapper instead of generated declarations.
+
+    To upgrade an app that uses CSS Modules:
+
+    - Add `"contentMappers": [{ "package": "@ecopages/core" }]` to `tsconfig.json`.
+    - Pass `--runExternalCode` to `tsc`, and [allow content mappers in your editor](https://ecopages.app/docs/ecosystem/lightningcss-processor#type-the-class-names).
+    - Remove `node_modules/@types/ecopages-css-modules` from `rootDirs` and `paths`. `ecopages types` and the dev server no longer write that folder.
+
+    An app without the mapper keeps the loosely typed default export; its named imports are type errors.
+
+- [#1553](https://github.com/ecopages/ecopages/pull/1553) [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6) Thanks [@andeeplus](https://github.com/andeeplus)! - Following a link to another React Page while the first one hydrates starts the second Page, with or without a view transition. Before, it could stay without its behaviour, and leaving it logged `Failed to execute 'removeChild' on 'Node'`. A navigation that is superseded or refused no longer unmounts the React Page on screen.
+
+    For a custom browser runtime, `commitNavigationPage()` takes `releaseOutgoingPage`, which runs directly before the swap, in place of `beforeTransition`. The `cleanupBeforeHandoff` hook of a registered runtime is now synchronous (`() => void`), and so is `cleanupOwner()`: release what the runtime holds before the hook returns. An error it throws is logged and the navigation goes on.
+
+- [#1522](https://github.com/ecopages/ecopages/pull/1522) [`4cd1320`](https://github.com/ecopages/ecopages/commit/4cd1320dc5e995fc57c45157159b313195b1f900) Thanks [@andeeplus](https://github.com/andeeplus)! - Remove API nothing used:
+
+    - `assertIsViewReference` from `@ecopages/core/view-reference`; use `isViewReference`.
+    - `assertContentEntryOwnerLane` from `@ecopages/content-processor/ownership`; `invokeContentEntry` applies the same check.
+    - `normalizePageLayoutComponents` from `@ecopages/react/layout-compose`.
+    - The `ECOPAGES_ROLLDOWN_BUILD_METRICS` variable, which logged nothing; set `ECOPAGES_REQUEST_PIPELINE_METRICS` for request measurements.
+
+- [#1538](https://github.com/ecopages/ecopages/pull/1538) [`0db8e5c`](https://github.com/ecopages/ecopages/commit/0db8e5c5c1e14a6add463f51b1f1626d3e0cc07e) Thanks [@andeeplus](https://github.com/andeeplus)! - A Dynamic Page can set `stream: true` to send its layout and fallbacks first and its slow content as it becomes ready. An Integration supports it with the new `streamComponent` hook, and `@ecopages/kitajs`, `@ecopages/react` and `@ecopages/ecopages-jsx` do. `browser-router` and `react-router` request finished HTML, so a followed link shows no fallback. `ecopages dev` sends finished HTML too. See [Streaming](https://ecopages.app/docs/core/streaming).
+
+    `@ecopages/core/integration` exports the `RenderDelivery`, `StreamedRender` and `LateFrame` types the hook uses. `RenderDelivery.streams` says whether the document is sent while it renders, and core calls `LateFrame.onDropped` when it could not complete a frame and left it out. `@ecopages/core/client` exports `FINISHED_HTML_HEADER`, which a custom client runtime sends when it fetches a page.
+
+    Under a Content Security Policy that allows scripts by nonce, set `context.nonce` in middleware, or pass `nonce` to `ctx.render()` or `ctx.renderPartial()`. Core puts it on its inline scripts and gives it to `streamComponent` and `documentContributions`. A nonce on a Page whose HTML is stored is an error. `ctx.json()` and `ctx.html()` take the new `ResponseOptions` type.
+
+- [#1523](https://github.com/ecopages/ecopages/pull/1523) [`dd07d46`](https://github.com/ecopages/ecopages/commit/dd07d4679f122b759f830f516717defbac40d8ea) Thanks [@andeeplus](https://github.com/andeeplus)! - Ecopages writes one types entry, `.eco/types.d.ts`, from `eco.config.ts`. It types CSS, MDX, image, content and env imports, and it works on TypeScript 7, which no longer loads generated `@types` packages.
+
+    To update an app:
+
+    1. Add `"include": [".eco/types.d.ts", "**/*"]` to `tsconfig.json`, and remove `.eco` from `exclude`.
+    2. Delete `modules.d.ts`. Move declarations of your own to another file, such as `src/env.d.ts`.
+    3. Delete `node_modules/@types/ecopages-content-processor` and `node_modules/@types/ecopages-image-processor`.
+    4. Run `ecopages types` before `tsc`.
+
+    Other changes:
+
+    - A content `entryType` outside `src/` now types its entries, which were `any`. One inside `src/` no longer needs the `@/` alias.
+    - An MDX import has the component type of the Integration that owns its extension, `.md` included. `@ecopages/mdx/declarations` and `@ecopages/react/declarations` are removed.
+    - `ImageSpecifications` and the other image types are no longer global. Import them from `@ecopages/image-processor`.
+    - A Processor or an Integration declares types by returning them from `appTypes()`. `writeGeneratedTypesPackage` and `serializeStylesheetModuleDeclarations` are removed from `@ecopages/core/processor`; core types the stylesheet extensions a Processor's capabilities declare.
+
+### Patch Changes
+
+- [#1515](https://github.com/ecopages/ecopages/pull/1515) [`69a6d14`](https://github.com/ecopages/ecopages/commit/69a6d1440ebddc137f504a8ddef28e83b8b76b94) Thanks [@andeeplus](https://github.com/andeeplus)! - A `dist/` built with `--runtime bun` starts with `node dist/server/app.mjs` too. The build left `ws` and `undici` out of `dist/server/node_modules`, because Bun lists both as built-ins, so Node failed with `Cannot find package 'ws'`.
+
+- [#1544](https://github.com/ecopages/ecopages/pull/1544) [`ecffedd`](https://github.com/ecopages/ecopages/commit/ecffedd2873b555e6e1a50454bed2c1d282a93aa) Thanks [@andeeplus](https://github.com/andeeplus)! - `@ecopages/core/integration` exports `addTriggerAttribute`, which an Integration uses to keep a lazy Component's trigger on markup it replaces.
+
+- [#1553](https://github.com/ecopages/ecopages/pull/1553) [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6) Thanks [@andeeplus](https://github.com/andeeplus)! - In `ecopages dev`, a page loaded while a script or a module it imports does not compile runs the last version that compiled, with its other imports up to date, and shows the error until it is fixed. Before, the script could fail to load, so its component did not respond until another reload, and an update of another file could hide the error. An import of a file that does not exist counts as such an error, where the browser used to get the import as written, and so does one of a stylesheet that was deleted. The error leaves the page with the save that fixes it, also when that save changes nothing for the browser. A page that is still on an earlier version when it runs an `import()` reloads, where the import used to fail.
+
+- [#1553](https://github.com/ecopages/ecopages/pull/1553) [`bbd9e1b`](https://github.com/ecopages/ecopages/commit/bbd9e1b04129446b08cbd5454573c159cfdb2ae6) Thanks [@andeeplus](https://github.com/andeeplus)! - In `ecopages dev`, saving a React MDX Page updates the page in place. Before, the first save after its assets were processed could reload it.
+
+- [#1522](https://github.com/ecopages/ecopages/pull/1522) [`aa33dd2`](https://github.com/ecopages/ecopages/commit/aa33dd2f70770e5d553672fe4078aeef3d38da70) Thanks [@andeeplus](https://github.com/andeeplus)! - Builds that copy a workspace or linked package into `dist/server/node_modules` read its `package.json` once instead of once per resolved import, so `ecopages build` spends less time on the standalone copy in a monorepo.
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.16.0
+    - @ecopages/file-system@0.16.0
+
 ## 0.15.1
 
 ### Patch Changes

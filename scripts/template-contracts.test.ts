@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, test, vi } from 'vitest';
@@ -70,6 +82,54 @@ describe('official template contracts', () => {
 			[],
 		);
 	});
+
+	/**
+	 * @remarks
+	 * `electrobun prepare` downloads the devkit, so the test writes the part of its tsconfig that matters: a `baseUrl`,
+	 * which TypeScript 7 rejects, beside `paths` relative to the devkit.
+	 */
+	test(
+		'the electrobun desktop code type-checks against the tsconfig Electrobun generates',
+		{ timeout: 30_000 },
+		() => {
+			const templateDir = path.join(templatesRoot, 'electrobun');
+			const projectDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'electrobun-desktop-')));
+			try {
+				const write = (file: string, contents: string) => {
+					mkdirSync(path.dirname(path.join(projectDir, file)), { recursive: true });
+					writeFileSync(path.join(projectDir, file), contents);
+				};
+				symlinkSync(path.join(templateDir, 'node_modules'), path.join(projectDir, 'node_modules'), 'junction');
+				mkdirSync(path.join(projectDir, 'desktop'));
+				for (const file of ['tsconfig.json', 'desktop/tsconfig.json'])
+					copyFileSync(path.join(templateDir, file), path.join(projectDir, file));
+				write(
+					'.hutch/devkit/tsconfig.json',
+					'{ "compilerOptions": { "baseUrl": ".", "paths": { "electrobun/main": ["./api/main.ts"] } } }',
+				);
+				write('.hutch/devkit/api/main.ts', 'export const title: string = "Workspace";\n');
+				write('electrobun.config.ts', 'export default {};\n');
+				write(
+					'desktop/main.ts',
+					`import { title } from 'electrobun/main';\nexport const wrong: number = title;\n`,
+				);
+
+				const tsc = path.resolve(import.meta.dirname, '../node_modules/typescript/bin/tsc');
+				const { stdout } = spawnSync(
+					process.execPath,
+					[tsc, '-p', 'desktop/tsconfig.json', '--pretty', 'false'],
+					{
+						cwd: projectDir,
+						encoding: 'utf8',
+					},
+				);
+
+				assert.deepEqual(stdout.match(/^.*error TS\d+/gmu), ['desktop/main.ts(2,14): error TS2322']);
+			} finally {
+				rmSync(projectDir, { recursive: true, force: true });
+			}
+		},
+	);
 
 	test('counters serialize count as an attribute', () => {
 		for (const file of ['jsx/src/components/counter.tsx', 'radiant/src/components/radiant-counter.tsx']) {

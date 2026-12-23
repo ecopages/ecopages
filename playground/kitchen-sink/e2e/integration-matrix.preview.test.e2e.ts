@@ -1,4 +1,4 @@
-import { expect, test } from '../../../e2e/base-test.ts';
+import { expect, test, pageRequest } from '../../../e2e/base-test.ts';
 import { assertAllCountersInteractivity, gotoPath, requestGetAndWait, trackRuntimeErrors } from './helpers';
 import {
 	integrationMatrixEntryRoutes,
@@ -57,7 +57,7 @@ test.describe('Kitchen Sink Integration Matrix @preview', () => {
 	test('lit entry keeps the shared host shell stack inside the document before hydration', async ({ page }) => {
 		const runtime = trackRuntimeErrors(page);
 
-		const response = await requestGetAndWait(page.request, '/integration-matrix/lit-entry');
+		const response = await requestGetAndWait(pageRequest(page), '/integration-matrix/lit-entry');
 		const html = await response.text();
 		const bodyStart = html.indexOf('<body');
 		const bodyEnd = html.indexOf('</body>');
@@ -78,7 +78,7 @@ test.describe('Kitchen Sink Integration Matrix @preview', () => {
 	test('ecopages-jsx entry includes the radiant host markup before hydration', async ({ page }) => {
 		const runtime = trackRuntimeErrors(page);
 
-		const response = await requestGetAndWait(page.request, '/integration-matrix/ecopages-jsx-entry');
+		const response = await requestGetAndWait(pageRequest(page), '/integration-matrix/ecopages-jsx-entry');
 		const html = await response.text();
 
 		expect(html).toContain('ecopages-jsx-entry-radiant');
@@ -92,7 +92,7 @@ test.describe('Kitchen Sink Integration Matrix @preview', () => {
 	test('ecopages-jsx entry does not prepend a stray numeric child inside ecopages-jsx shells', async ({ page }) => {
 		const runtime = trackRuntimeErrors(page);
 
-		const response = await requestGetAndWait(page.request, '/integration-matrix/ecopages-jsx-entry');
+		const response = await requestGetAndWait(pageRequest(page), '/integration-matrix/ecopages-jsx-entry');
 		const html = await response.text();
 
 		expect(html).not.toMatch(
@@ -110,7 +110,7 @@ test.describe('Kitchen Sink Integration Matrix @preview', () => {
 	}) => {
 		const runtime = trackRuntimeErrors(page);
 
-		const response = await requestGetAndWait(page.request, '/integration-matrix/ecopages-jsx-entry');
+		const response = await requestGetAndWait(pageRequest(page), '/integration-matrix/ecopages-jsx-entry');
 		const html = await response.text();
 		/**
 		 * Regex is loose to avoid being brittle to unrelated template changes, but verifies that the correct shell section is targeted and that the counter group is inside the shell body and not rendered as a sibling to the shell with a hydration marker.
@@ -197,7 +197,7 @@ test.describe('Kitchen Sink Integration Matrix @preview', () => {
 		}) => {
 			const runtime = trackRuntimeErrors(page);
 
-			const response = await requestGetAndWait(page.request, href);
+			const response = await requestGetAndWait(pageRequest(page), href);
 			const html = await response.text();
 			const litShellHtml = html.match(
 				/<section class="integration-shell integration-shell--lit" data-lit-shell="integration-matrix-counter-shell-lit">[^]*?<\/section>/,

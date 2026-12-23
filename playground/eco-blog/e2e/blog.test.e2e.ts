@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, freshConnection, test } from '../../../e2e/base-test.ts';
+import { expect, pageRequest, test } from '../../../e2e/base-test.ts';
 
 /** What a browser sends with a form post from the site's own page. */
 const formPostHeaders = { 'Sec-Fetch-Site': 'same-origin' };
@@ -125,7 +125,7 @@ test.describe.serial('Admin', () => {
 
 	test('renders a post body as Markdown without running HTML from it', async () => {
 		const unsafeSlug = `${slug}-unsafe`;
-		await page.request.post('/api/posts', {
+		await pageRequest(page).post('/api/posts', {
 			headers: formPostHeaders,
 			form: {
 				title: 'Unsafe body',
@@ -145,7 +145,7 @@ test.describe.serial('Admin', () => {
 		await expect(page.getByRole('link', { name: 'good' })).toHaveAttribute('href', 'https://ecopages.app');
 		await expect(page.locator('.post__body a', { hasText: 'bad' })).not.toHaveAttribute('href', /.*/);
 
-		await page.request.post(`/api/posts/${await findPostId(page, unsafeSlug)}/delete`, {
+		await pageRequest(page).post(`/api/posts/${await findPostId(page, unsafeSlug)}/delete`, {
 			headers: formPostHeaders,
 			maxRedirects: 0,
 		});
@@ -160,22 +160,22 @@ test.describe.serial('Admin', () => {
 
 		await expect(page).toHaveURL(/\/admin\/?$/);
 		await expect(page.locator('tr', { hasText: draftSlug }).getByText('Draft', { exact: true })).toBeVisible();
-		expect((await page.request.get(`/posts/${draftSlug}`, freshConnection)).status()).toBe(404);
-		expect(await (await page.request.get('/feed.xml', freshConnection)).text()).not.toContain(draftSlug);
+		expect((await pageRequest(page).get(`/posts/${draftSlug}`)).status()).toBe(404);
+		expect(await (await pageRequest(page).get('/feed.xml')).text()).not.toContain(draftSlug);
 
 		await page.locator('tr', { hasText: draftSlug }).getByRole('link', { name: /^Edit/ }).click();
 		await page.getByRole('button', { name: 'Publish post' }).click();
 		await expect(page).toHaveURL(/\/admin\/?$/);
-		expect((await page.request.get(`/posts/${draftSlug}`, freshConnection)).status()).toBe(200);
+		expect((await pageRequest(page).get(`/posts/${draftSlug}`)).status()).toBe(200);
 
-		await page.request.post(`/api/posts/${await findPostId(page, draftSlug)}/delete`, {
+		await pageRequest(page).post(`/api/posts/${await findPostId(page, draftSlug)}/delete`, {
 			headers: formPostHeaders,
 			maxRedirects: 0,
 		});
 	});
 
 	test('answers 400 for an invalid slug', async () => {
-		const response = await page.request.post('/api/posts', {
+		const response = await pageRequest(page).post('/api/posts', {
 			form: { title: 'Bad', slug: 'Not A Slug', content: 'x' },
 			headers: formPostHeaders,
 			maxRedirects: 0,
@@ -193,7 +193,7 @@ test.describe.serial('Admin', () => {
 
 		await expect(page).toHaveURL(/\/admin\/?$/);
 		await expect(page.locator('tr', { hasText: slug })).toHaveCount(0);
-		expect((await page.request.get(`/posts/${slug}`, freshConnection)).status()).toBe(404);
+		expect((await pageRequest(page).get(`/posts/${slug}`)).status()).toBe(404);
 		await page.goto('/');
 		await expect(page.getByRole('link', { name: `Edited in e2e ${slug}` })).toHaveCount(0);
 	});

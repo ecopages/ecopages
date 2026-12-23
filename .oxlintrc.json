@@ -45,9 +45,22 @@
 							{
 								"name": "@playwright/test",
 								"importNames": ["test"],
-								"message": "Import test from e2e/base-test.ts or e2e/app-fixture.ts, whose request never reuses a connection."
+								"message": "Import test from e2e/base-test.ts or e2e/app-fixture.ts, whose request leaves no idle connection behind."
 							}
 						]
+					}
+				],
+				"no-restricted-properties": [
+					"error",
+					{
+						"object": "page",
+						"property": "request",
+						"message": "Use pageRequest(page) from e2e/base-test.ts, which leaves no idle connection behind."
+					},
+					{
+						"object": "context",
+						"property": "request",
+						"message": "Use pageRequest(context) from e2e/base-test.ts, which leaves no idle connection behind."
 					}
 				]
 			}

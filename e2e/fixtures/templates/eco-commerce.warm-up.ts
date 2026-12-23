@@ -1,5 +1,5 @@
 import type { Browser } from '@playwright/test';
-import { freshConnection } from '../../base-test.ts';
+import { pageRequest } from '../../base-test.ts';
 
 /** One page of each kind, so every route and every browser script the tests reach has loaded once. */
 const WARM_UP_PATHS = [
@@ -23,7 +23,7 @@ const WARM_UP_PATHS = [
 export async function warmUpStorefront(browser: Browser, baseURL: string): Promise<void> {
 	const page = await browser.newPage({ baseURL });
 	try {
-		const product = await page.request.get('/api/products?in=lounge-chairs&pageSize=1', freshConnection);
+		const product = await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1');
 		const [first] = (await product.json()).items as Array<{ handle: string }>;
 		const paths = [...WARM_UP_PATHS, `/products/${first!.handle}/`];
 		for (let pass = 0; pass < 2; pass++) {

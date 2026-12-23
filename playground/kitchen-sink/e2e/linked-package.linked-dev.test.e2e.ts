@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import { freshConnection } from '../../../e2e/base-test.ts';
 import path from 'node:path';
+import { pageRequest } from '../../../e2e/base-test.ts';
 import { DEV_START_ERROR_HEADER } from '../../../packages/ecopages/bin/dev-start-error-server.js';
 import { DEV_RELOAD_EVENT } from '../../../packages/core/src/hmr/dev-recovery-events.ts';
 import { expect, test } from '../../../e2e/app-fixture';
@@ -38,7 +38,7 @@ test('serves an edit of a view of a package linked from outside the workspace, a
 	/** Whether no server listens on the dev port, between the close of the error page and the start of the child. */
 	const refused = async () => {
 		try {
-			await page.request.get(ROUTE, freshConnection);
+			await pageRequest(page).get(ROUTE);
 			return false;
 		} catch {
 			return true;
@@ -47,7 +47,7 @@ test('serves an edit of a view of a package linked from outside the workspace, a
 	/** The error page's text, or `''` while the dev server answers or no server listens between restarts. */
 	const errorPage = async () => {
 		try {
-			const response = await page.request.get(ROUTE, freshConnection);
+			const response = await pageRequest(page).get(ROUTE);
 			return response.headers()[DEV_START_ERROR_HEADER] === undefined ? '' : await response.text();
 		} catch {
 			return '';

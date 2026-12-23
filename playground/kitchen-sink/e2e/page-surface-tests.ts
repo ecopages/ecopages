@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import { freshConnection } from '../../../e2e/base-test.ts';
 import { expect } from '@playwright/test';
+import { pageRequest } from '../../../e2e/base-test.ts';
 import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { gotoPath, trackRuntimeErrors } from './helpers';
 
@@ -149,7 +149,7 @@ async function waitForCounterHydration(page: Page): Promise<void> {
 export async function visitPageSurface(page: Page, edit?: () => Promise<void>): Promise<SurfaceNames> {
 	const runtime = trackRuntimeErrors(page);
 	for (const route of ROUTES) {
-		await page.request.get(route, { timeout: 60_000 }, freshConnection);
+		await pageRequest(page).get(route, { timeout: 60_000 });
 	}
 	await recordBaseline(page);
 	const seen: SurfaceNames = { window: [], document: [] };

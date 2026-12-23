@@ -1,4 +1,4 @@
-import { expect, freshConnection, test } from '../../../e2e/base-test.ts';
+import { expect, pageRequest, test } from '../../../e2e/base-test.ts';
 import type { Page } from 'playwright-core';
 import { integrationMatrixTestIds } from '../src/data/integration-matrix';
 import { getPageTestId } from '../src/data/primary-links';
@@ -19,7 +19,7 @@ async function assertReactPageBootstrapHasNoBareCoreImports(page: Page) {
 	const bootstrapSrc = await page.locator('script[data-eco-page-bootstrap]').first().getAttribute('src');
 	expect(bootstrapSrc).toBeTruthy();
 
-	const response = await page.request.get(bootstrapSrc!, freshConnection);
+	const response = await pageRequest(page).get(bootstrapSrc!);
 	expect(response.ok()).toBe(true);
 	const body = await response.text();
 	expect(body).not.toMatch(/from\s+["']@ecopages\/core\//);

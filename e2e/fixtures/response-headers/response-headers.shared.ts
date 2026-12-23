@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { freshConnection } from '../../base-test.ts';
+import { pageRequest } from '../../base-test.ts';
 
 /** Asserts what the `headers` option of `html-pages/eco.config.headers.ts` promises, against the server `page` is pointed at. */
 export async function expectConfiguredResponseHeaders(page: Page): Promise<void> {
@@ -19,11 +19,11 @@ export async function expectConfiguredResponseHeaders(page: Page): Promise<void>
 	});
 	expect(isolation).toEqual({ crossOriginIsolated: true, sharedArrayBuffer: true });
 
-	const scoped = await page.request.get('/images/team.svg', freshConnection);
+	const scoped = await pageRequest(page).get('/images/team.svg');
 	expect(scoped.headers()['access-control-allow-origin']).toBe('*');
 	expect(scoped.headers()['content-type']).toContain('image/svg+xml');
 	expect(scoped.headers()['etag']).toBeTruthy();
 
-	const unscoped = await page.request.get('/about', freshConnection);
+	const unscoped = await pageRequest(page).get('/about');
 	expect(unscoped.headers()['access-control-allow-origin']).toBeUndefined();
 }

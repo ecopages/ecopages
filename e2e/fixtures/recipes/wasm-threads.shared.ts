@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { freshConnection } from '../../base-test.ts';
+import { pageRequest } from '../../base-test.ts';
 
 /** Asserts the WebAssembly threads recipe: the isolation headers on the page and the Worker script, and shared memory counted by the Worker. */
 export async function expectIsolatedWorkerCounts(page: Page): Promise<void> {
@@ -18,6 +18,6 @@ export async function expectIsolatedWorkerCounts(page: Page): Promise<void> {
 		() => performance.getEntriesByType('resource').find((entry) => /counter\.worker/.test(entry.name))?.name,
 	);
 	expect(workerUrl).toBeTruthy();
-	const worker = await page.request.get(workerUrl as string, freshConnection);
+	const worker = await pageRequest(page).get(workerUrl as string);
 	expect(worker.headers()['cross-origin-embedder-policy']).toBe('require-corp');
 }

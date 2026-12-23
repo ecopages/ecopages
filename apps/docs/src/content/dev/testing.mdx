@@ -130,9 +130,18 @@ Tests of one worker share its server, so an edit must not outlive its test:
 
 `trackRuntimeErrors(page).assertClean()` fails on every uncaught page error, on hydration errors, the minified ones of a production React included, and on every console error the Ecopages client code logs (`[ecopages]` or `[EcoRouter]`), since most of those are caught and reach no `pageerror`.
 
-A test that starts a server process of its own spawns it with `spawnServer()` from `e2e/utils/server-process.ts`, waits for it with `waitForServedOrigin()`, which returns the origin the server logs once it listens, and stops it with `stopProcessTree()` from `e2e/utils/process-tree.ts`. A server that starts once (`start`, `preview` or `dist/server/app.mjs`) gets `anyPortEnv`, so the OS picks the port as the server binds it. A server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, takes one from `reservePort()`. Another process can take that port first, so the test sends no request before the ready line: until the server exits, the other process would answer. `waitForResponse()` requests a URL until a response passes its `ready` check, and `waitUntil()` waits for any other condition. Each wait fails at once with the server's output when the process exits, and at its deadline (60 seconds by default) otherwise. A core test starts a built app with `withStartedServer()` from `packages/core/src/adapters/started-server.test-fixtures.ts`, which does the same.
+A test that starts a server process of its own uses `e2e/utils/server-process.ts`:
 
-A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixture.ts` for a server of its own, never from `@playwright/test`. Its `request` opens a connection for each request. Playwright's own reuses connections across tests, and a busy server can close an idle one with an unread request on it, which fails with `ECONNRESET`. A `page.request` call, which shares the page's cookies, passes `freshConnection` for the same reason.
+- `spawnServer()` starts it, and `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it.
+- `anyPortEnv` is the environment of a server that starts once (`start`, `preview` or `dist/server/app.mjs`): the OS picks the port as the server binds it.
+- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, or a build that names its own origin.
+- `waitForServedOrigin()` returns the origin the server logs once it listens. Wait for it before the first request: another process can take a reserved port first, and would answer until the server exits.
+- `waitForResponse()` requests a URL until a response passes its `ready` check. Before the ready line, as for the error page of a dev server that fails to start, `ready` accepts only what that server answers.
+- `waitUntil()` waits for any other condition.
+
+Each wait fails at once with the server's output when the process exits, and at its deadline (60 seconds by default) otherwise. A core test starts a built app with `withStartedServer()` from `packages/core/src/adapters/started-server.test-fixtures.ts`, which picks the port and waits the same way.
+
+A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixture.ts` for a server of its own, and calls `pageRequest(page)` where it needs the page's cookies, never `test` from `@playwright/test` or `page.request`; lint checks both. Playwright's own API client keeps connections open for later requests, and a busy server can close an idle one with an unread request on it, which fails with `ECONNRESET`. These close each connection once it is answered.
 
 ## Smoke scripts
 

@@ -9,7 +9,6 @@ import { copyFixtureApp } from '../../../packages/core/__fixtures__/app/copy-fix
 import { removeAppDir, stopProcessTree } from '../../utils/process-tree.ts';
 import {
 	anyPortEnv,
-	reservePort,
 	spawnServer,
 	waitForServedOrigin,
 	waitUntil,
@@ -323,21 +322,16 @@ describe('the server graph build process', () => {
 		async (runtime) => {
 			const appDir = createApp();
 			makeStaticOnly(appDir);
-			const port = await reservePort();
-			const server = spawnServer(
-				process.execPath,
-				[cliPath, 'preview', '--runtime', runtime, '--port', String(port)],
-				{
-					cwd: appDir,
-					env: {
-						...process.env,
-						VITEST: '',
-						NODE_ENV: 'production',
-						ECOPAGES_CONFIG_FILE: '',
-						ECOPAGES_HOSTNAME: '127.0.0.1',
-					},
+			const server = spawnServer(process.execPath, [cliPath, 'preview', '--runtime', runtime], {
+				cwd: appDir,
+				env: {
+					...process.env,
+					VITEST: '',
+					NODE_ENV: 'production',
+					ECOPAGES_CONFIG_FILE: '',
+					...anyPortEnv,
 				},
-			);
+			});
 			servers.push(server);
 			const origin = await waitForServedOrigin(server, { timeoutMs: 180_000 });
 			expect((await fetch(`${origin}/other`)).status, server.output()).toBe(200);

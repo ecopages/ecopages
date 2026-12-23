@@ -167,7 +167,8 @@ describe('ecopages build with a config other than eco.config.ts', () => {
 	);
 
 	/**
-	 * Runs `ecopages dev` until its port answers with the supervisor's error page of a dev server that fails to start, and returns that answer with the CLI's output so far.
+	 * Runs `ecopages dev` on an app whose dev server fails to start, and returns the supervisor's error page with the
+	 * CLI's output so far.
 	 */
 	async function devStartError(appDir: string, runtime: 'node' | 'bun') {
 		const port = await reservePort();

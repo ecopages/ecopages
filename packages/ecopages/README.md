@@ -151,6 +151,7 @@ Ecopages relies on a modular architecture. Core logic and framework integrations
 | `@ecopages/postcss-processor` | CSS processing pipeline using PostCSS.       |
 | `@ecopages/react`             | Integration for React 19 SSR/Islands.        |
 | `@ecopages/react-router`      | React SPA routing falls back on HTTP errors. |
+| `@ecopages/solid`             | Integration for Solid 2 SSR/Islands.         |
 
 Explore all packages at [npmjs.com/org/ecopages](https://www.npmjs.com/org/ecopages).
 

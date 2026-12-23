@@ -1,6 +1,7 @@
 /**
- * Root Vitest config: `shared-core` (node), `browser`, and one project per app or template that keeps its own `@` alias:
- * `docs`, `docs-starter`, `llm-wiki`, `eco-commerce` and `ecoshop`.
+ * Root Vitest config: `shared-core` (node), `browser`, `solid`, whose tests hold JSX only Solid's compiler reads, and one
+ * project per app or template that keeps its own `@` alias: `docs`, `docs-starter`, `llm-wiki`, `eco-commerce` and
+ * `ecoshop`.
  */
 import { defineConfig, configDefaults } from 'vitest/config';
 
@@ -24,6 +25,7 @@ export default defineConfig({
 		maxWorkers: localMaxWorkers,
 		projects: [
 			'vitest.browser.config.ts',
+			'packages/integrations/solid/vitest.config.ts',
 			'apps/docs/vitest.config.ts',
 			'templates/docs-starter/vitest.config.ts',
 			'templates/llm-wiki/app/vitest.config.ts',
@@ -58,7 +60,12 @@ export default defineConfig({
 						'playground/kitchen-sink/bench/*.test.ts',
 						'playground/kitchen-sink/bench/lib/**/*.test.ts',
 					],
-					exclude: [...configDefaults.exclude, 'packages/**/*.test.node.ts', 'packages/**/*.test.bun.ts'],
+					exclude: [
+						...configDefaults.exclude,
+						'packages/**/*.test.node.ts',
+						'packages/**/*.test.bun.ts',
+						'packages/integrations/solid/**',
+					],
 				},
 			},
 		],

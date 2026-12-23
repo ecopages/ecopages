@@ -1,0 +1,69 @@
+---
+title: "Solid"
+description: "How the Solid Integration compiles Solid 2 for the server and the browser, renders finished Pages, and hydrates every root with one static script."
+section: packages
+order: 24.5
+sources:
+  - packages/integrations/solid/package.json
+  - packages/integrations/solid/src/
+  - packages/integrations/solid/README.md
+---
+
+# Solid
+
+`@ecopages/solid` renders Solid 2 Pages, Layouts and Components on the server and hydrates them in the browser.
+
+## What it plugs into core
+
+| Contract                  | Solid                                                                                          |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| Plugin name / extensions  | `solid` / `['.tsx']` by default; `extensions` replaces it                                      |
+| Renderer                  | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry                 |
+| `bundlesPageDependencies` | `true`                                                                                         |
+| Build plugins             | server-only removal for the browser, then `@solidjs/compiler`, once per environment            |
+| Global dependencies       | Solid's hydration script, which records events until the roots hydrate                         |
+
+An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
+
+## Folders
+
+| Folder             | What it holds                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `root/`            | the self-describing root element, its payload, its assets and the static bootstrap; nothing in it knows Solid  |
+| `solid-internals/` | everything that reads what Solid writes, or its `_$HY` state                                                  |
+| `build/`           | compiler plugins                                                                                              |
+| `render/`          | the renderer                                                                                                  |
+| `browser/`         | the modules the browser loads                                                                                 |
+
+Solid documents little of the markup and state in `solid-internals/`. Each reader checks the form it gets and fails with `UnsupportedSolidError`, which names the installed Solid version. The peer range `~2.0.6` takes patch releases only, and `@solidjs/compiler` is pinned, since its output has to match the runtime.
+
+## Compiling
+
+- `removeServerOnlyCode` of `@ecopages/core/integration/browser-graph` runs first, on the source as the author wrote it, with `lazy` as a client root.
+- The compiler runs with `hydratable` for both environments, so the server and the browser number the elements alike. Source maps go through both steps.
+- `@solidjs/compiler` is a native build tool. It loads when the first file compiles, and `build-only-packages.json` keeps it out of a production start.
+
+## Roots
+
+A root is a Page with its Layouts, in an `<eco-solid-root>` with no box of its own. Its attributes name the browser module, the component, the render id and the payload, so one static script (`./bootstrap`) hydrates every root and no Page needs an inline script of its own.
+
+- **Payload.** The Page's props and the props of each Layout. A Page's `render` gets no `locals`, so none can reach it.
+- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree.
+- **Outside a root.** A Solid Layout or Html template that is not in one render with the Page renders without hydration keys.
+- **Several roots.** Solid marks its state done after the first hydration and renders later roots anew, so `reopenHydration` clears the mark before each one. Once hydration ends, `forgetHydrationData` drops the server data of the root by its render id, because the next document uses the same ids.
+
+## Finished renders
+
+`renderFinished` waits for all async content. Solid gives an aborted render no HTML, so there are three endings:
+
+- **Time limit.** The view renders again without waiting. Each `<Loading>` that still waits shows its fallback, the browser renders its content, and the error is reported once. Content outside every `<Loading>` that is still pending fails the Page.
+- **The visitor left.** The render rejects with the reason of `delivery.clientSignal`, and nothing renders again.
+- **An error.** Outside every boundary it fails the Page with the error as thrown, so an `HttpError` keeps its status. Inside one, Solid renders the fallback and core gets the error.
+
+Reading `delivery.signal` starts the time limit, so `watchDelivery` reads it only when Solid has something to wait for.
+
+## See also
+
+- [Integrations and Foreign Children](/dev/integrations-foreign-children)
+- [Islands and hydration](/dev/islands-hydration)
+- [Route rendering](/dev/route-rendering)

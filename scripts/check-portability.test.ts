@@ -545,7 +545,7 @@ describe('serve closure of the repository', () => {
 		).toEqual([]);
 	});
 
-	test.each(['react', 'ecopages-jsx', 'mdx', 'lit', 'kitajs'])(
+	test.each(['react', 'ecopages-jsx', 'mdx', 'lit', 'kitajs', 'solid'])(
 		'the serve entry of @ecopages/%s loads no build or dev code',
 		async (integration) => {
 			expect(await findServeClosureCrossings([`@ecopages/${integration}/serve`])).toEqual([]);

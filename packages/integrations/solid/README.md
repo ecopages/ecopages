@@ -1,0 +1,54 @@
+# @ecopages/solid
+
+Integration plugin for [Solid](https://www.solidjs.com/) 2 in Ecopages. Solid Pages render on the server and hydrate in place in the browser.
+
+## Installation
+
+```bash
+pnpm add @ecopages/solid solid-js @solidjs/web
+```
+
+It supports `solid-js` and `@solidjs/web` `~2.0.6`. The range is narrow because the package reads the markup Solid writes, which can change between minor versions.
+
+## Usage
+
+```ts
+import { defineConfig } from '@ecopages/core/config';
+import { solidPlugin } from '@ecopages/solid';
+
+export default defineConfig({ integrations: [solidPlugin()] });
+```
+
+Set Solid's JSX types in `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "jsx": "preserve", "jsxImportSource": "@solidjs/web" } }
+```
+
+Solid owns `.tsx` by default. In an app with another JSX Integration, give it its own extension, and start each file with `/** @jsxImportSource @solidjs/web */`:
+
+```ts
+solidPlugin({ extensions: ['.solid.tsx'] });
+```
+
+```tsx
+import { eco } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+import { createSignal } from 'solid-js';
+
+function Counter() {
+	const [count, setCount] = createSignal(0);
+	return <button onClick={() => setCount(count() + 1)}>Clicked {count()} times</button>;
+}
+
+export default eco.page<object, JSX.Element>({
+	metadata: () => ({ title: 'Home', description: 'A Solid Page' }),
+	render: () => <Counter />,
+});
+```
+
+## What a Page sends to the browser
+
+- What the `props` of the Page returned, its Params and Query, and the props of its Layouts. Request `locals` never leave the server.
+- The value of each async computation the server waited for, so the browser does not ask for it again.
+- For an error, a general message. In production, Solid keeps the message of a server error out of the document.

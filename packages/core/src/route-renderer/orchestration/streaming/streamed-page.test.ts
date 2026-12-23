@@ -15,7 +15,8 @@ import {
 } from '../integration-renderer.test-fixtures.ts';
 import { FINISHED_HTML_HEADER } from './finished-html-header.ts';
 import { RouteDelivery } from './route-delivery.ts';
-import { CLOSING_FRAMES_MS, ClientDisconnectedError, RENDER_TIME_LIMIT_MS } from './render-lifetime.ts';
+import { ClientDisconnectedError } from '../../../errors/client-disconnected-error.ts';
+import { CLOSING_FRAMES_MS, RENDER_TIME_LIMIT_MS } from './render-lifetime.ts';
 
 const FILE = path.resolve('/app/pages/report.tsx');
 const NEVER = () => new Promise<never>(() => {});
@@ -53,7 +54,12 @@ const foreignChild = eco.component({
 
 const request = (headers?: Record<string, string>) => new Request('http://localhost/report', { headers });
 
-type ExecuteOptions = { app?: ReturnType<typeof createStreamingApp>; request?: Request; nonce?: string };
+type ExecuteOptions = {
+	app?: ReturnType<typeof createStreamingApp>;
+	request?: Request;
+	nonce?: string;
+	signal?: AbortSignal;
+};
 
 async function execute(Page: EcoComponent, options: ExecuteOptions = {}) {
 	const { app = createStreamingApp(), ...routeOptions } = options;
@@ -575,6 +581,102 @@ describe('finished HTML', () => {
 		await expect(execute(Page, { app, request: undefined })).resolves.toMatchObject({
 			body: expect.stringContaining('Loading'),
 		});
+	});
+});
+
+describe('a client that leaves', () => {
+	const REASON = new ClientDisconnectedError();
+	const viewRequest = (signal: AbortSignal) => new Request('http://localhost/report', { signal });
+
+	/** Holds the boundary of a render until the client leaves, and records how the render's own signal ended. */
+	function pendingBoundary() {
+		const waiting = Promise.withResolvers<AbortSignal>();
+		const render: Render = ({ boundary }) =>
+			`<main>${boundary((signal) => (waiting.resolve(signal), NEVER()))}</main>`;
+		return { render, waiting: waiting.promise };
+	}
+
+	it('fails a finished render with the reason, and logs nothing', async () => {
+		const { error, warn } = spyOnLogger();
+		const client = new AbortController();
+		const { render, waiting } = pendingBoundary();
+		const rendered = execute(page(render, { stream: undefined }), { signal: client.signal });
+		rendered.catch(() => {});
+		const signal = await waiting;
+
+		client.abort(REASON);
+
+		await expect(rendered).rejects.toBe(REASON);
+		expect(signal.reason).toBe(REASON);
+		expect(warn).not.toHaveBeenCalled();
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it.each([true, false])('fails a view, partial: %s', async (partial) => {
+		const client = new AbortController();
+		const { render, waiting } = pendingBoundary();
+		const view = page(render, { cache: 'static', stream: undefined }) as EcoComponent<object>;
+		const rendered = createStreamingApp()
+			.renderer()
+			.renderExplicitView(view, {}, { request: viewRequest(client.signal), partial });
+		rendered.catch(() => {});
+		await waiting;
+
+		client.abort(REASON);
+
+		await expect(rendered).rejects.toBe(REASON);
+	});
+
+	it('does not report a finished Layout whose children were in the content it lost', async () => {
+		const { error, warn } = spyOnLogger();
+		const client = new AbortController();
+		const waiting = Promise.withResolvers<void>();
+		const Layout = layout('layout', ({ boundary }) => boundary(() => (waiting.resolve(), NEVER())));
+		const rendered = execute(
+			page(() => 'page', { stream: undefined, layout: Layout }),
+			{ signal: client.signal },
+		);
+		rendered.catch(() => {});
+		await waiting.promise;
+
+		client.abort(REASON);
+
+		await expect(rendered).rejects.toBe(REASON);
+		expect(warn).not.toHaveBeenCalled();
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('still returns a render that waited for nothing', async () => {
+		const view = await createStreamingApp()
+			.renderer('other')
+			.renderExplicitView(
+				foreignChild as unknown as EcoComponent<object>,
+				{ label: 'done' },
+				{
+					request: viewRequest(AbortSignal.abort(REASON)),
+					partial: true,
+				},
+			);
+
+		expect(await view.text()).toContain('done');
+	});
+
+	it.each(['static', { revalidate: 60 }])('never aborts a render that is cached with %j', async (cache) => {
+		const client = new AbortController();
+		const content = Promise.withResolvers<string>();
+		const waiting = Promise.withResolvers<AbortSignal>();
+		const Page = page(({ boundary }) => boundary((signal) => (waiting.resolve(signal), content.promise)), {
+			stream: undefined,
+			cache,
+		});
+		const rendered = execute(Page, { request: undefined, signal: client.signal });
+		const signal = await waiting.promise;
+
+		client.abort(REASON);
+		content.resolve('ready');
+
+		expect((await rendered).body).toContain('ready');
+		expect(signal.aborted).toBe(false);
 	});
 });
 

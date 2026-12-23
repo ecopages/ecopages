@@ -12,7 +12,6 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import type { NodeServerAdapterParams } from './server-adapter.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
-import { ClientAbortError } from '../shared/http/client-abort-error.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { Processor } from '../../plugins/processor.ts';
@@ -269,12 +268,13 @@ describe('NodeServerAdapter', () => {
 		expect(other.headers.has('Access-Control-Allow-Origin')).toBe(false);
 	});
 
-	it('returns 499 for normalized client aborts', async () => {
+	it('returns 499 for an error the abort of the request caused', async () => {
 		const adapter = makeNodeServerAdapter({ options: { watch: false } });
 		adapter.setReadyForTest();
-		vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest').mockRejectedValue(new ClientAbortError());
+		const signal = AbortSignal.abort();
+		vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest').mockRejectedValue(signal.reason);
 
-		const response = await adapter.handleRequest(new Request('http://localhost:3000/upload'));
+		const response = await adapter.handleRequest(new Request('http://localhost:3000/upload', { signal }));
 
 		expect(response.status).toBe(499);
 	});

@@ -16,6 +16,7 @@ import type { FileRouteMiddlewareContext } from '../../../types/contracts.ts';
 import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
 import { FileRouteMiddlewarePipeline } from './file-route-middleware-pipeline.ts';
 import type { MiddlewareHandler } from './run-middleware-chain.ts';
+import { isCausedByAbort } from '../../../errors/is-caused-by-abort.ts';
 import { classifyPageFailure, type PageFailureClassification } from '../../../errors/http-error-page-contract.ts';
 import { isDevelopmentRuntime } from '../../../utils/runtime.ts';
 import { formatErrorChain } from '../../../utils/format-error-chain.ts';
@@ -182,6 +183,7 @@ export class FileSystemResponseMatcher {
 	 * @param match Router match result.
 	 * @param request Optional incoming request. A synthetic GET request is created when omitted.
 	 * @returns Final response for the matched route.
+	 * @throws The abort reason of `request` when it failed the render, which the request pipeline answers without a log.
 	 */
 	async handleMatch(match: RouteMatch, request?: Request): Promise<Response> {
 		try {
@@ -208,6 +210,7 @@ export class FileSystemResponseMatcher {
 					query: match.query,
 					locals: executionPlan.localsForRender,
 					request: executionPlan.requestForRender,
+					signal: executionPlan.request.signal,
 					nonce: middlewareContext.nonce,
 				});
 				const rendered = {
@@ -236,6 +239,7 @@ export class FileSystemResponseMatcher {
 				renderResponse,
 			});
 		} catch (error) {
+			if (isCausedByAbort(error, request?.signal)) throw request?.signal.reason;
 			return await this.renderPageFailure(match.requestedPathname, error);
 		}
 	}

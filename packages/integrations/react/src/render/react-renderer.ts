@@ -277,6 +277,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
 			nonce: delivery?.nonce,
 			signal: delivery?.streams ? delivery.signal : undefined,
+			clientSignal: delivery?.clientSignal,
 		});
 	}
 

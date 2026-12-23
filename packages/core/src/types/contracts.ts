@@ -1281,6 +1281,13 @@ export type RouteRendererOptions = {
 	 */
 	request?: Request;
 	/**
+	 * Aborts when the client that asked for this render disconnects.
+	 *
+	 * @remarks
+	 * Core ignores it for a render whose result is cached, since other requests can wait for that one.
+	 */
+	signal?: AbortSignal;
+	/**
 	 * The CSP nonce for the inline scripts of this render.
 	 *
 	 * @remarks

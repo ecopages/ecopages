@@ -308,6 +308,7 @@ export function createStreamingApp(
 	const integrations = ['streaming', 'other', 'finished-only'].map((name) =>
 		createMockIntegrationPlugin({
 			name,
+			extensions: [],
 			getRenderer: () => renderers.get(name),
 			getResolvedIntegrationDependencies: () => (name === 'streaming' ? (overrides.globalAssets ?? []) : []),
 			...(name === 'streaming' ? { ssrScriptPreload: 'own' } : {}),

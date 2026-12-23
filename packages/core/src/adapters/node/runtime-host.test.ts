@@ -14,7 +14,7 @@ import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
 import { createHostPolicy } from '../shared/http/host-policy.ts';
 import { anyHostPolicy } from './host-policy.fixture.ts';
-import { ClientAbortError } from '../shared/http/client-abort-error.ts';
+import { ClientDisconnectedError } from '../../errors/client-disconnected-error.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { requestPathOf } from '../../router/server/request-path.test-utils.ts';
@@ -34,7 +34,7 @@ describe('NodeRuntimeHost', () => {
 
 		const requestBridge = {
 			createWebRequest: vi.fn().mockReturnValue(new Request('http://localhost:3000')),
-			sendNodeResponse: vi.fn().mockRejectedValue(new ClientAbortError()),
+			sendNodeResponse: vi.fn().mockRejectedValue(new ClientDisconnectedError()),
 		};
 		const serverFactory = vi.fn().mockImplementation((handler) => {
 			requestHandler = handler;

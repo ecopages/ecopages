@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ClientAbortError, isClientAbortError } from '../shared/http/client-abort-error.ts';
+import { ClientDisconnectedError } from '../../errors/client-disconnected-error.ts';
 import type { TrustProxy } from '../../config/user-config-types.ts';
 
 /**
@@ -25,7 +25,7 @@ function isNodeClientDisconnectCode(code: string | undefined): boolean {
 
 /**
  * Normalizes low-level Node socket and stream shutdown errors into the shared
- * `ClientAbortError` abstraction used by the adapter stack.
+ * `ClientDisconnectedError` abstraction used by the adapter stack.
  *
  * @remarks
  * This normalization exists at the transport boundary because Node exposes
@@ -33,15 +33,15 @@ function isNodeClientDisconnectCode(code: string | undefined): boolean {
  * disappeared before the response stream finished. Converting them here keeps
  * the rest of the adapter stack independent from those Node-specific details.
  */
-function toClientAbortError(error: unknown): ClientAbortError | null {
-	if (isClientAbortError(error)) {
+function toClientDisconnectedError(error: unknown): ClientDisconnectedError | null {
+	if (error instanceof ClientDisconnectedError) {
 		return error;
 	}
 
 	if (typeof error === 'object' && error !== null && 'code' in error) {
 		const code = typeof error.code === 'string' ? error.code : undefined;
 		if (isNodeClientDisconnectCode(code)) {
-			return new ClientAbortError();
+			return new ClientDisconnectedError();
 		}
 	}
 
@@ -163,7 +163,7 @@ function originOfAuthority(protocol: string, host: string): string | null {
  * @remarks
  * This class is the Node transport boundary. It owns the translation of request
  * headers and bodies into Web primitives and the reverse translation of Web
- * responses back onto Node streams, including client-abort normalization.
+ * responses back onto Node streams, including client-disconnect normalization.
  */
 export class NodeHttpRequestBridge {
 	/**
@@ -179,9 +179,15 @@ export class NodeHttpRequestBridge {
 	 * The request URL carries `options.origin` when the caller already checked one, which is what the runtime host
 	 * does with the origin `resolveAllowedOrigin()` returned. Otherwise it carries the origin the visitor used: the
 	 * `Host` header, or the forwarded headers when `trustProxy` is set, and `runtimeOrigin` only when neither is usable.
+	 *
+	 * `request.signal` aborts with {@link ClientDisconnectedError} when `res` closes before it is finished. A response
+	 * closes once, when its last byte is handed to the connection or the connection is lost, so neither a later request
+	 * on a kept-alive connection nor its end reaches the signal of an earlier one. A body the client stopped sending
+	 * fails with the same reason.
 	 */
 	public createWebRequest(
 		req: IncomingMessage,
+		res: ServerResponse,
 		runtimeOrigin: string,
 		options: { trustProxy?: TrustProxy; origin?: string } = {},
 	): Request {
@@ -204,16 +210,27 @@ export class NodeHttpRequestBridge {
 			}
 		}
 
+		const connection = new AbortController();
+		const abortUnfinished = (): void => {
+			if (!res.writableFinished) connection.abort(new ClientDisconnectedError());
+		};
+		res.once('close', abortUnfinished);
+
 		const method = (req.method ?? 'GET').toUpperCase();
 		const requestInit: RequestInit & { duplex?: 'half' } = {
 			method,
 			headers,
+			signal: connection.signal,
 		};
 
 		if (method !== 'GET' && method !== 'HEAD' && hasRequestBody(req)) {
 			let cancelled = false;
 			let settled = false;
 			let onData: ((chunk: Buffer) => void) | undefined;
+			const disconnect = (): unknown => {
+				abortUnfinished();
+				return connection.signal.reason ?? new ClientDisconnectedError();
+			};
 			const body = new ReadableStream({
 				start(controller) {
 					const dataListener = (chunk: Buffer) => {
@@ -233,14 +250,14 @@ export class NodeHttpRequestBridge {
 						req.off('aborted', onAborted);
 						if (cancelled || settled) return;
 						settled = true;
-						controller.error(new ClientAbortError());
+						controller.error(disconnect());
 					};
 					const onError = (err: Error) => {
 						cleanup();
 						if (cancelled || settled) return;
 						settled = true;
 						const isClientAbort = (err as NodeJS.ErrnoException).code === 'ECONNRESET';
-						controller.error(isClientAbort ? new ClientAbortError() : err);
+						controller.error(isClientAbort ? disconnect() : err);
 					};
 					const onClose = () => cleanup();
 					const cleanup = () => {
@@ -313,7 +330,7 @@ export class NodeHttpRequestBridge {
 		try {
 			await pipeline(Readable.fromWeb(responseBody), res);
 		} catch (error) {
-			throw toClientAbortError(error) ?? error;
+			throw toClientDisconnectedError(error) ?? error;
 		}
 	}
 }

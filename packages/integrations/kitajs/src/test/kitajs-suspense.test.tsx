@@ -4,13 +4,14 @@ import type { ComponentRenderInput, ComponentRenderResult, RenderDelivery } from
 import { createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { AutoSuspense, SuspenseRoot } from '@kitajs/html/suspense';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
+import { ClientDisconnectedError } from '../../../../core/src/errors/client-disconnected-error.ts';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import {
 	CLOSING_FRAMES_MS,
-	ClientDisconnectedError,
 	RENDER_TIME_LIMIT_MS,
 	RenderTimeLimitError,
 } from '../../../../core/src/route-renderer/orchestration/streaming/render-lifetime.ts';
+import { KitaSuspenseScope } from '../suspense-scope.ts';
 import { KitaRenderer, kitaRendererHooks } from '../kitajs-renderer.ts';
 
 const { rootDir } = await createTestAppConfig();
@@ -546,6 +547,27 @@ describe('Kita content outside every boundary that is not ready at the end of a 
 
 		expect(listeners.removed.mock.calls).toHaveLength(listeners.added.mock.calls.length);
 		expect(listeners.added).toHaveBeenCalled();
+		content.resolve('late');
+		await settle();
+		expect(SuspenseRoot.requests.size).toBe(0);
+	});
+
+	it('stops a finished render that waits outside every boundary when the client leaves', async () => {
+		const content = gate();
+		const client = new AbortController();
+		const reason = new ClientDisconnectedError();
+		const delivery: RenderDelivery = {
+			renderId: 'eco-1',
+			streams: false,
+			signal: new AbortController().signal,
+			clientSignal: client.signal,
+			onError: vi.fn(),
+		};
+		const rendering = new KitaSuspenseScope(delivery).render(() => content.promise);
+		client.abort(reason);
+
+		await expect(rendering).rejects.toBe(reason);
+
 		content.resolve('late');
 		await settle();
 		expect(SuspenseRoot.requests.size).toBe(0);

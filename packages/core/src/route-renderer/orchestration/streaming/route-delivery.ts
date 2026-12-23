@@ -16,6 +16,8 @@ export type RouteDeliveryOptions = {
 	rejectsFailedBoundaries: boolean;
 	/** The CSP nonce every render puts on its inline scripts. */
 	nonce?: string;
+	/** Aborts when the client this render is for disconnects. Left out for a render whose result others share. */
+	clientSignal?: AbortSignal;
 };
 
 /**
@@ -69,6 +71,7 @@ export class RouteDelivery {
 		this.activeLifetime = new RenderLifetime({
 			pageName: this.options.pageName,
 			timeLimitMs: RENDER_TIME_LIMIT_MS,
+			clientSignal: this.options.clientSignal,
 			logger: {
 				warn: (message) => appLogger.warn(message),
 				error: (message, error) => appLogger.error(message, formatErrorChain(error)),
@@ -85,6 +88,7 @@ export class RouteDelivery {
 			renderId: `eco-${this.renderCount}`,
 			streams: this.options.streams,
 			nonce: this.options.nonce,
+			clientSignal: this.options.clientSignal,
 			get signal() {
 				return lifetime().signal;
 			},
@@ -96,6 +100,18 @@ export class RouteDelivery {
 		const stream = new LateStream(frames, completeHtml);
 		this.lateStreams.push(stream);
 		return stream;
+	}
+
+	/**
+	 * Fails a render that a disconnect aborted, so markup that lost content is never returned as a finished response.
+	 *
+	 * @remarks
+	 * A render that never read its signal lost nothing, so it still returns its markup.
+	 *
+	 * @throws The reason of the disconnect.
+	 */
+	assertNotAbandoned(): void {
+		if (this.activeLifetime?.abandoned) throw this.activeLifetime.abandoned.reason;
 	}
 
 	/**

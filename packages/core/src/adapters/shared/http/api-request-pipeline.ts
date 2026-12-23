@@ -13,7 +13,7 @@ import {
 import { DEFAULT_MAX_REQUEST_BODY_SIZE } from '../../../constants.ts';
 import { readSchemaBody } from './schema-body.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { isClientAbortError } from './client-abort-error.ts';
+import { isCausedByAbort } from '../../../errors/is-caused-by-abort.ts';
 import { validateRequest } from '../../../validation/validate-request.ts';
 import { parseSearchParams } from '../../../router/server/parse-search-params.ts';
 import type {
@@ -157,11 +157,11 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 	 * Resolves an error that escaped a handler into a response.
 	 *
 	 * @remarks
-	 * Precedence is a thrown `Response`, then a client abort (499), then the app
+	 * Precedence is a thrown `Response`, then the abort of the request (499), then the app
 	 * `onError` handler, then `HttpError.toResponse()`, then a logged plain 500.
-	 * A client abort is a browser leaving mid-request, not a server fault, so it
-	 * is neither logged nor passed to `onError`. Runtime adapters reuse this for errors that escape the whole request
-	 * pipeline so `app.onError` also covers them.
+	 * A request aborts when its client leaves, which is no server fault, so an error that abort caused
+	 * is neither logged nor passed to `onError`. Any other error is, also after the client left. Runtime adapters
+	 * reuse this for errors that escape the whole request pipeline so `app.onError` also covers them.
 	 */
 	async handleError(
 		error: unknown,
@@ -174,7 +174,7 @@ export class ApiRequestPipeline<TRequest extends Request = Request, TServer = un
 		},
 	): Promise<Response> {
 		if (error instanceof Response) return error;
-		if (isClientAbortError(error)) return new Response(null, { status: 499 });
+		if (isCausedByAbort(error, options.request.signal)) return new Response(null, { status: 499 });
 
 		if (options.errorHandler) {
 			try {

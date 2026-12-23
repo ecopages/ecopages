@@ -1,4 +1,4 @@
-import { isClientAbortError } from './client-abort-error.ts';
+import { isCausedByAbort } from '../../../errors/is-caused-by-abort.ts';
 import { groupRepeatedKeys } from '../../../router/server/parse-search-params.ts';
 
 /**
@@ -144,7 +144,7 @@ export async function readSchemaBody(request: Request, limit: number): Promise<S
 		}
 		return { value: await parseBody(limitBody(request, limit)) };
 	} catch (error) {
-		if (isClientAbortError(error)) throw error;
+		if (isCausedByAbort(error, request.signal)) throw error;
 		if (isBodyTooLarge(error)) return tooLarge();
 		return refusal(400, 'Invalid request body');
 	}

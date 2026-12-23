@@ -7,7 +7,8 @@ import { appLogger } from '../../global/app-logger.ts';
 import type { HostPolicy } from '../shared/http/host-policy.ts';
 import { refuseHost, resolveAllowedOrigin } from './request-host.ts';
 import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstrap.ts';
-import { isClientAbortError } from '../shared/http/client-abort-error.ts';
+import { ClientDisconnectedError } from '../../errors/client-disconnected-error.ts';
+import { isCausedByAbort } from '../../errors/is-caused-by-abort.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 
 type NodeServerFactory = typeof createServer;
@@ -96,6 +97,7 @@ export class NodeRuntimeHost {
 		server = this.serverFactory(async (req, res) => {
 			responses.add(res);
 			res.once('close', () => responses.delete(res));
+			let webRequest: Request | undefined;
 			try {
 				const runtimeOrigin = this.getOrigin(server, serveOptions);
 				const origin = resolveAllowedOrigin(
@@ -108,14 +110,14 @@ export class NodeRuntimeHost {
 					refuseHost(res);
 					return;
 				}
-				const webRequest = this.requestBridge.createWebRequest(req, runtimeOrigin, {
+				webRequest = this.requestBridge.createWebRequest(req, res, runtimeOrigin, {
 					trustProxy: serveOptions.trustProxy,
 					origin,
 				});
 				const response = await serveOptions.handleRequest(webRequest);
 				await this.requestBridge.sendNodeResponse(res, response);
 			} catch (error) {
-				if (isClientAbortError(error)) {
+				if (error instanceof ClientDisconnectedError || isCausedByAbort(error, webRequest?.signal)) {
 					return;
 				}
 

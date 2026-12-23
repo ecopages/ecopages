@@ -302,7 +302,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'solid-dev-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid' } },
 	},

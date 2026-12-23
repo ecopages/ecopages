@@ -55,7 +55,7 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 
 ## Islands and Foreign Children
 
-**An Island** is a Solid Component that another Integration renders. It becomes a root of kind `component` when the app's browser build has its module. Without one, as for a Component only `ctx.renderPartial` renders, it is plain HTML with no root. A partial whose Component is also an Island elsewhere has a root, but nothing hydrates it until the next client navigation.
+**An Island** is a Solid Component that another Integration renders. It becomes a root of kind `component`, and its element is the Island Host, when the app's browser build has its module. Without one, as for a Component only `ctx.renderPartial` renders, it is plain HTML with no root. A partial whose Component is also an Island elsewhere has a root, but nothing hydrates it until the next client navigation.
 
 **Children of an Island** come as HTML, so they are not in the payload. The server puts them in an `<eco-foreign-subtree>` with a hydration key, and the browser claims that element as it is.
 
@@ -70,6 +70,15 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 ## Development
 
 `createSolidDevTransformContributor` claims Solid's modules, and any module in the variant of the Foreign Boundary. It declares the packages the bootstrap and the compiled modules import, so the dev server builds them together and the browser loads one Solid.
+
+**An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place, and the state outside the components that changed stays. A Page, a Layout, or a module that exports anything else reloads the document.
+
+- `exportsOnlyComponents` reads the exports from the syntax tree. A component is a function with a capitalized name or an `eco.component`.
+- `prepareRefresh` moves the `render` of each `eco.component` to a named function, because Solid's refresh transform registers only those, and calls it through `createComponent`, because its runtime replaces nothing else. The transform and the compiler run after it.
+- `./refresh` gives Solid's refresh runtime the `import.meta.hot` object it expects, on top of core's HMR handlers. When Solid refuses an update, the handler declines it and the page reloads.
+- An edit that changes only another option of an `eco.component`, such as `dependencies`, updates in place too, so its effect shows on the next load.
+
+**Solid's development build.** The refresh runtime needs it, but the dev server resolves packages without the `development` condition. `createDevelopmentBuildPlugin` resolves each entry of Solid with and without that condition and serves the development file for the other. It reads the `exports` of the packages, so it knows no file name.
 
 ## Finished renders
 

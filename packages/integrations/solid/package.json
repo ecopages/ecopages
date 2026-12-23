@@ -34,7 +34,8 @@
 			"types": "./src/eco-embed.ts"
 		},
 		"./bootstrap": "./src/browser/bootstrap.ts",
-		"./foreign-boundary": "./src/browser/foreign-boundary.ts"
+		"./foreign-boundary": "./src/browser/foreign-boundary.ts",
+		"./refresh": "./src/browser/refresh.ts"
 	},
 	"repository": {
 		"type": "git",
@@ -46,7 +47,10 @@
 	},
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
-		"@solidjs/compiler": "2.0.5"
+		"@solidjs/compiler": "2.0.5",
+		"magic-string": "^1.4.3",
+		"oxc-parser": "^0.141.0",
+		"oxc-resolver": "^11.24.2"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",

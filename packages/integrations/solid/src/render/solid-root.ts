@@ -12,7 +12,13 @@ type AppConfig = IntegrationRuntimeContext['appConfig'];
 export type ComposedPageRoot = { page: EcoComponent; payload: RootPayload };
 
 /** A view to render, and the markup around it: the root element of a view the browser hydrates. */
-export type PreparedView = { view: () => unknown; open: string; close: string };
+export type PreparedView = {
+	view: () => unknown;
+	open: string;
+	close: string;
+	/** Whether the root element is an Island Host. */
+	isIsland?: true;
+};
 
 /** Children another Integration rendered, or none. */
 function readServerChildren({ props, children }: ComponentRenderInput): string | undefined {
@@ -40,6 +46,7 @@ function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'p
 	const hasChildren = children !== undefined;
 	const readChildren = hasChildren ? () => foreignSubtree(children) : undefined;
 	return {
+		isIsland: true,
 		view: () => renderPart({ component: input.component, props }, readChildren),
 		...renderRootElement({ ...root, kind: 'component', payload: { props, ...(hasChildren && { hasChildren }) } }),
 	};

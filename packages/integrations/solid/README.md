@@ -81,6 +81,10 @@ List it in `dependencies.components`, as in every Integration. The server render
 - It keeps the props the server rendered it with. With other props it has no HTML, so it shows nothing.
 - When Solid removes it and renders it again, it starts from its server HTML. A React Component then no longer responds, so hide it with CSS instead.
 
+## Development
+
+An edit to a module that exports only components appears in the running page. The state inside the edited component starts again and the rest stays. An edit to a Page, a Layout or any other module reloads the page.
+
 ## What a Page sends to the browser
 
 - What the `props` of the Page returned, its Params and Query, and the props of its Layouts. Request `locals` never leave the server.

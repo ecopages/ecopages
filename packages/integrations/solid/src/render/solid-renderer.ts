@@ -1,4 +1,4 @@
-import type { EcoComponent } from '@ecopages/core';
+import { buildIslandHostAttributes, type EcoComponent } from '@ecopages/core';
 import {
 	type ComponentRenderInput,
 	type ForeignChildInterceptionInput,
@@ -47,9 +47,20 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 
 	return {
 		renderComponent: async (input) => {
-			const { view, renderId, open, close } = await prepare(input);
+			const { view, renderId, open, close, isIsland } = await prepare(input);
+			const componentInstanceId = input.integrationContext?.componentInstanceId;
 			const html = await renderFinished({ view, renderId, delivery: input.delivery });
-			return { ...RESULT, html: `${open}${html}${close}` };
+			return {
+				...RESULT,
+				html: `${open}${html}${close}`,
+				...(isIsland &&
+					componentInstanceId && {
+						rootAttributes: buildIslandHostAttributes({
+							integrationName: SOLID_PLUGIN_NAME,
+							componentInstanceId,
+						}),
+					}),
+			};
 		},
 		streamComponent: async (input, delivery) => {
 			const { view, renderId, open, close } = await prepare({ ...input, delivery });

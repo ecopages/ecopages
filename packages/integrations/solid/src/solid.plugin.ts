@@ -4,6 +4,7 @@ import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integrati
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/compiler-plugins.ts';
 import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
+import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
 import { createServeIntegration, type SolidOptions } from './serve.ts';
 import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
 
@@ -37,9 +38,13 @@ export class SolidPlugin extends IntegrationPlugin {
 
 	override hmr(context: IntegrationRuntimeContext): void {
 		super.hmr(context);
+		const manager = context.runtime.build?.hmr;
+		if (!manager) return;
 		const { integrations } = context.appConfig;
 		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
-		context.runtime.build?.hmr?.registerDevTransformContributor(createSolidDevTransformContributor({ owns }));
+		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns);
+		manager.registerStrategy(strategy);
+		manager.registerDevTransformContributor(createSolidDevTransformContributor({ owns, strategy }));
 	}
 }
 

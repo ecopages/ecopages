@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import { test, expect } from '../../app-fixture';
+import { watchForDocumentReload } from '../../utils/document-reload';
+import { trackHmrBatches, waitForHmrConnected } from '../../utils/hmr';
 import { trackRuntimeErrors } from '../../utils/runtime-error-tracker';
 import { gotoAndWait, waitForNavigationOwner } from '../../utils/test-helpers';
 import { registerLayoutPersistenceTests } from './layout-persistence.e2e-shared';
@@ -24,11 +27,12 @@ function patchLayoutSidebarLinkLabel(content: string, suffix: string) {
 	return content.replace('{children}', `{children} ${suffix}`);
 }
 
-function restoreFixtureFile(filePath: string, originalContent: string, options?: { force?: boolean }) {
-	const currentContent = fs.readFileSync(filePath, 'utf-8');
-	if (options?.force || currentContent !== originalContent) {
-		fs.writeFileSync(filePath, originalContent, 'utf-8');
-	}
+/** Loads `pathname` and waits until the page can hear an edit and react-router handles its links. */
+async function openPage(page: Page, pathname: string) {
+	const connected = waitForHmrConnected(page);
+	await gotoAndWait(page, pathname);
+	await connected;
+	await waitForNavigationOwner(page, 'react-router');
 }
 
 type SharedLayoutClientProbeState = {
@@ -38,9 +42,7 @@ type SharedLayoutClientProbeState = {
 	visitedPathnames: string[];
 };
 
-async function getSharedLayoutClientProbeState(
-	page: import('@playwright/test').Page,
-): Promise<SharedLayoutClientProbeState> {
+async function getSharedLayoutClientProbeState(page: Page): Promise<SharedLayoutClientProbeState> {
 	const probe = page.locator('html[data-e2e-shared-layout-probe]');
 	await expect(probe).toHaveCount(1);
 	return JSON.parse(
@@ -58,6 +60,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	let originalDocsLayout: string;
 	let originalDocsLayoutSidebarLink: string;
 	let runtimeErrorTracker: ReturnType<typeof trackRuntimeErrors>;
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.describe.configure({ mode: 'serial' });
 
@@ -72,46 +75,39 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 		originalBaseLayout = fs.readFileSync(baseLayoutFile, 'utf-8');
 	});
 
-	function restoreAllFixtureFiles(options?: { force?: boolean }) {
-		restoreFixtureFile(docsPageFile, originalDocsPage, options);
-		restoreFixtureFile(docsLayoutFile, originalDocsLayout, options);
-		restoreFixtureFile(docsLayoutSidebarLinkFile, originalDocsLayoutSidebarLink, options);
-		restoreFixtureFile(baseLayoutFile, originalBaseLayout, options);
-	}
-
 	/**
-	 * Restores fixtures and waits for the clean nav label. Soft
-	 * `toContainText('MDX Docs 1')` still matches polluted labels like
-	 * `MDX Docs 1 (updated)` left over from a previous serial HMR test.
+	 * Opens a docs page and checks the exact label of the link the tests edit, since `MDX Docs 1` is also part of an
+	 * edited label such as `MDX Docs 1 (updated)`.
 	 */
-	async function gotoWithCleanDocsLayout(page: import('@playwright/test').Page, pathname: string) {
-		restoreAllFixtureFiles({ force: true });
-		await gotoAndWait(page, pathname);
+	async function openDocsPage(page: Page, pathname: string) {
+		await openPage(page, pathname);
 		await expect(page.locator('[data-testid="docs-layout"]')).toBeVisible();
-		await expect(page.getByRole('link', { name: 'MDX Docs 1', exact: true })).toBeVisible({
-			timeout: 15000,
-		});
+		await expect(page.getByRole('link', { name: 'MDX Docs 1', exact: true })).toBeVisible();
 	}
 
 	test.beforeEach(({ page }) => {
 		runtimeErrorTracker = trackRuntimeErrors(page);
+		saveAndAwaitBatch = trackHmrBatches(page);
 	});
 
+	/**
+	 * @remarks
+	 * The page of the next test must not load before the dev server took the restore: it would name module versions
+	 * the restore retires, and reload to recover while that test clicks.
+	 */
 	test.afterEach(async () => {
-		restoreAllFixtureFiles();
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await saveAndAwaitBatch([
+			[docsPageFile, originalDocsPage],
+			[docsLayoutFile, originalDocsLayout],
+			[docsLayoutSidebarLinkFile, originalDocsLayoutSidebarLink],
+			[baseLayoutFile, originalBaseLayout],
+		]);
 
 		runtimeErrorTracker.assertClean();
 	});
 
-	test.afterAll(() => {
-		restoreAllFixtureFiles();
-	});
-
 	test('HMR refreshes page content with persist layouts enabled', async ({ page }) => {
-		await gotoAndWait(page, '/docs');
-
-		await expect(page.locator('[data-testid="docs-layout"]')).toBeVisible();
+		await openDocsPage(page, '/docs');
 		await expect(page.locator('h1')).toHaveText('Documentation');
 
 		const updated = patchDocsHeading(originalDocsPage, '(updated)');
@@ -132,7 +128,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 			}
 		});
 
-		await gotoAndWait(page, '/');
+		await openPage(page, '/');
 		await expect(page.locator('[data-testid="base-layout"]')).toBeVisible();
 
 		const initialState = await getSharedLayoutClientProbeState(page);
@@ -156,7 +152,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	});
 
 	test('HMR updates layout while MDX page is active (persist layouts enabled)', async ({ page }) => {
-		await gotoWithCleanDocsLayout(page, '/docs/mdx-docs-1');
+		await openDocsPage(page, '/docs/mdx-docs-1');
 
 		const updatedLayout = patchLayoutMdxLabel(originalDocsLayout, '(updated)');
 		fs.writeFileSync(docsLayoutFile, updatedLayout, 'utf-8');
@@ -169,7 +165,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	});
 
 	test('HMR updates layout while TSX page is active (persist layouts enabled)', async ({ page }) => {
-		await gotoWithCleanDocsLayout(page, '/docs');
+		await openDocsPage(page, '/docs');
 
 		const updatedLayout = patchLayoutMdxLabel(originalDocsLayout, '(tsx-updated)');
 		fs.writeFileSync(docsLayoutFile, updatedLayout, 'utf-8');
@@ -182,7 +178,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	});
 
 	test('HMR updates a component imported by the active layout (persist layouts enabled)', async ({ page }) => {
-		await gotoWithCleanDocsLayout(page, '/docs');
+		await openDocsPage(page, '/docs');
 
 		const updatedSidebarLink = patchLayoutSidebarLinkLabel(originalDocsLayoutSidebarLink, '(component-updated)');
 		fs.writeFileSync(docsLayoutSidebarLinkFile, updatedSidebarLink, 'utf-8');
@@ -195,8 +191,7 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	});
 
 	test('HMR updates an eco.layout() layout (persist layouts enabled)', async ({ page }) => {
-		restoreAllFixtureFiles({ force: true });
-		await gotoAndWait(page, '/');
+		await openPage(page, '/');
 		await expect(page.getByTestId('base-layout')).toBeVisible();
 
 		fs.writeFileSync(
@@ -215,30 +210,15 @@ test.describe('React Router Persist Layouts - Dev HMR', () => {
 	 * @remarks
 	 * The edited layout is not on the index page, so the server answers the edit with an `update` of the layout whose
 	 * fallback is the update of the Pages that use it, which the router applies with its cache cleared. The back
-	 * traversal waits for that update: earlier, it lands before the update and renders the cached `/docs`. The wait is
-	 * for an update newer than the batch the page last heard before the edit, since the restore of the fixture files
-	 * that opens the test sends its own update of the same layout.
+	 * traversal waits for that update: earlier, it lands before the update and renders the cached `/docs`.
 	 */
 	test('navigating back after a layout edit renders the edited layout', async ({ page }) => {
-		const layoutUpdates: { batch: number }[] = [];
-		let latestBatch = 0;
-		page.on('websocket', (socket) =>
-			socket.on('framereceived', (frame) => {
-				const event = JSON.parse(String(frame.payload)) as { type?: string; path?: string; batch?: number };
-				latestBatch = Math.max(latestBatch, event.batch ?? 0);
-				if (event.type === 'update' && event.path?.endsWith('/layouts/docs-layout.tsx')) {
-					layoutUpdates.push({ batch: event.batch ?? 0 });
-				}
-			}),
-		);
-		await gotoWithCleanDocsLayout(page, '/docs');
+		await openDocsPage(page, '/docs');
 		await page.getByRole('link', { name: '← Back to Home' }).click();
-		await page.waitForURL('**/');
+		await expect(page).toHaveURL((url) => url.pathname === '/');
 		await expect(page.getByTestId('index-page')).toBeVisible();
 
-		const batchBeforeEdit = latestBatch;
-		fs.writeFileSync(docsLayoutFile, patchLayoutMdxLabel(originalDocsLayout, '(edited away)'), 'utf-8');
-		await expect.poll(() => layoutUpdates.some((update) => update.batch > batchBeforeEdit)).toBe(true);
+		await saveAndAwaitBatch([[docsLayoutFile, patchLayoutMdxLabel(originalDocsLayout, '(edited away)')]]);
 		await expect(page.getByTestId('index-page')).toBeVisible();
 		await waitForNavigationOwner(page, 'react-router');
 
@@ -254,35 +234,36 @@ test.describe('React Fast Refresh in a React Page with react-router @hmr', () =>
 	const CLICKER_FILE = 'src/components/clicker.tsx';
 	let clickerFile = '';
 	let original = '';
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.beforeAll(({ app }) => {
 		clickerFile = path.join(app.dir, CLICKER_FILE);
 		original = fs.readFileSync(clickerFile, 'utf-8');
 	});
 
+	test.beforeEach(({ page }) => {
+		saveAndAwaitBatch = trackHmrBatches(page);
+	});
+
 	test.afterEach(async ({ page }) => {
-		if (fs.readFileSync(clickerFile, 'utf-8') === original) return;
-		fs.writeFileSync(clickerFile, original, 'utf-8');
+		await saveAndAwaitBatch([[clickerFile, original]]);
 		await expect(page.getByTestId('clicker')).toHaveText(/^Clicks \d+$/u, { timeout: 15_000 });
 	});
 
 	test('applies an edit to a component in place, keeps its state, and keeps the router working', async ({ page }) => {
-		await gotoAndWait(page, '/');
-		await waitForNavigationOwner(page, 'react-router');
+		await openPage(page, '/');
 		const button = page.getByTestId('clicker');
 		await button.click();
 		await button.click();
 		await expect(button).toHaveText('Clicks 2');
-		await page.evaluate(() => {
-			(window as Window & { __beforeEdit__?: boolean }).__beforeEdit__ = true;
-		});
+		const expectNoReload = await watchForDocumentReload(page);
 
 		fs.writeFileSync(clickerFile, original.replace("'Clicks'", "'Taps'"), 'utf-8');
 
 		await expect(button).toHaveText('Taps 2', { timeout: 15_000 });
 		await page.click('[data-testid="link-about"]');
 		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
-		expect(await page.evaluate(() => (window as Window & { __beforeEdit__?: boolean }).__beforeEdit__)).toBe(true);
+		await expectNoReload();
 		await page.goBack();
 		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
 	});
@@ -290,14 +271,11 @@ test.describe('React Fast Refresh in a React Page with react-router @hmr', () =>
 	test('applies the fix of a component that threw while rendering, with no reload, and keeps the router working', async ({
 		page,
 	}) => {
-		await gotoAndWait(page, '/');
-		await waitForNavigationOwner(page, 'react-router');
+		await openPage(page, '/');
 		const button = page.getByTestId('clicker');
 		await button.click();
 		await expect(button).toHaveText('Clicks 1');
-		await page.evaluate(() => {
-			(window as Window & { __beforeEdit__?: boolean }).__beforeEdit__ = true;
-		});
+		const expectNoReload = await watchForDocumentReload(page);
 
 		fs.writeFileSync(
 			clickerFile,
@@ -316,7 +294,7 @@ test.describe('React Fast Refresh in a React Page with react-router @hmr', () =>
 		await waitForNavigationOwner(page, 'react-router');
 		await page.click('[data-testid="link-about"]');
 		await expect(page.locator('[data-testid="about-page"]')).toBeVisible();
-		expect(await page.evaluate(() => (window as Window & { __beforeEdit__?: boolean }).__beforeEdit__)).toBe(true);
+		await expectNoReload();
 		await page.goBack();
 		await expect(page.getByTestId('clicker')).toHaveText(/^Taps \d+$/u);
 	});

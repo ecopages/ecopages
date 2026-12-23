@@ -46,9 +46,6 @@ export default eco.page({
 						<a href="/images" class="button">
 							Open the Images page
 						</a>
-						<a href="/integration-matrix/react-entry/" class="button">
-							Compare with the React host
-						</a>
 					</div>
 				</div>
 			</section>

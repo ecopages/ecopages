@@ -20,15 +20,17 @@ export default eco.page({
 	},
 	layout: BaseLayout,
 	metadata: () => ({
-		title: 'React Entry Matrix',
-		description: 'React-first route that renders the same shared shell stack and counter set as the other hosts.',
+		title: 'React Shell Matrix',
+		description:
+			'A Kita Page whose outermost shell is a React Component, with the shell stack and counters of the other hosts.',
 	}),
 	render: () => (
 		<div class="page">
 			<header class="page-header">
-				<h1 class="page-title">React host</h1>
+				<h1 class="page-title">React shell</h1>
 				<p class="page-lead">
-					React owns this route. It nests the same shells and shows the same four counters as the other hosts.
+					Kita owns this route, and a React Component is the outermost shell. It nests the same shells and
+					shows the same four counters as the other hosts.
 				</p>
 			</header>
 

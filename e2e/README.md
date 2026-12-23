@@ -16,7 +16,9 @@ CI runs the full Playwright suite on every pull request and on pushes to `next` 
 
 Each E2E shard uploads its `test-results/` directory as a GitHub Actions artifact named `playwright-traces-shard-<shard>` for seven days. Download the artifact for the failed shard from the workflow run to inspect its Playwright traces and other test results.
 
-For a smaller local run, `pnpm test:e2e:pr` selects the fixture, preview, HMR and serve-closure projects and filters the canonical kitchen-sink and Bun parity projects to `@content`, `@stress`, and `@parity` tests.
+CI retries a failed test twice, and the run still fails when a test passed only on a retry (`failOnFlakyTests`): the log lists it as flaky with the error of each failed attempt. Find the cause instead of running it again.
+
+For a smaller local run, select the projects a change touches with `--project`, and tests by title or tag with `--grep`.
 
 Docs e2e runs separately:
 
@@ -36,7 +38,7 @@ With `linkOutside: ['<package name>']` the fixture copies each named package the
 
 Source-mutating specs edit `app.dir`, their worker's private copy. The fixture removes the worker's folder when the worker ends, and empties it before it copies the app, so a folder an interrupted run left behind goes at the next run of its project. The server runs in its own process group so teardown also stops runtime processes started by the CLI.
 
-Kitchen-sink HMR uses one app copy per worker, so source-mutating tests can run in parallel without sharing edits. Shared-server projects do not edit their sources.
+Kitchen-sink HMR uses one app copy per worker, so source-mutating tests can run in parallel without sharing edits. Shared-server projects do not edit their sources. The kitchen-sink rapid navigations change no source either, but have a server of their own (`cross-integration-rapid-navigation-dev-e2e`), so no other spec moves the vendor graph and reloads the tab while it navigates. Set `ECOPAGES_E2E_HOPS=random` to add a random sequence, or to comma-separated paths to repeat one it logged.
 
 ## Add coverage
 

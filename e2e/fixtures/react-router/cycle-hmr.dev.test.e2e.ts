@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../../app-fixture';
+import { waitForHmrConnected } from '../../utils/hmr';
 
 /**
  * @remarks
@@ -33,7 +34,9 @@ test.describe('an import cycle between a Page and its barrel', () => {
 	});
 
 	test('evaluates the Page once more for each edit of the barrel and of the Page', async ({ page }) => {
+		const connected = waitForHmrConnected(page);
 		await page.goto('/cycle');
+		await connected;
 		await expect(page.locator('body[data-eco-hydrated]')).toBeAttached();
 		await expect(page.getByRole('heading')).toHaveText('barrel:cycle-page');
 		const initial = await evaluations(page);

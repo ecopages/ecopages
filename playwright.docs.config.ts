@@ -11,6 +11,7 @@ export default defineConfig({
 	workers: '100%',
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 2 : 0,
+	failOnFlakyTests: !!process.env.CI,
 	reporter: 'list',
 	use: {
 		headless: true,

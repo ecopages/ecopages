@@ -205,7 +205,7 @@ jobs:
               run: node --experimental-strip-types scripts/test-vitest-windows.ts
 
     standalone-macos:
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'main')
         runs-on: macos-latest
         permissions:
             contents: read

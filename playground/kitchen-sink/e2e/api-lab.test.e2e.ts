@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from 'playwright-core';
 import { getPageTestId } from '../src/data/primary-links';
-import { gotoPathSimple, recoverToPath, trackRuntimeErrors } from './test-support';
+import { gotoPathSimple, trackRuntimeErrors } from './test-support';
 
 function apiLabLocators(page: Page) {
 	return {
@@ -48,7 +48,7 @@ test.describe('API handlers @content', () => {
 		await gotoPathSimple(page, '/integration-matrix');
 		await expect(page.getByTestId(getPageTestId('/integration-matrix'))).toBeVisible();
 
-		await recoverToPath(page, '/api-lab');
+		await gotoPathSimple(page, '/api-lab');
 		await expect(page.getByTestId(getPageTestId('/api-lab'))).toBeVisible();
 		await waitForApiLabMounted(page);
 		await expect(status).toContainText('Ready');

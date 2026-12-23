@@ -1,16 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-async function markDocument(page: Page): Promise<void> {
-	await page.evaluate(() => {
-		(window as Window & { __ECO_E2E_SAME_DOCUMENT__?: boolean }).__ECO_E2E_SAME_DOCUMENT__ = true;
-	});
-}
-
-async function isSameDocument(page: Page): Promise<boolean> {
-	return page.evaluate(() =>
-		Boolean((window as Window & { __ECO_E2E_SAME_DOCUMENT__?: boolean }).__ECO_E2E_SAME_DOCUMENT__),
-	);
-}
+import { expect, test } from '@playwright/test';
+import { watchForDocumentReload } from '../../utils/document-reload';
 
 test.describe('HTML Pages in the browser', () => {
 	test('runs Page scripts on a full document load', async ({ page }) => {
@@ -27,7 +16,7 @@ test.describe('HTML Pages in the browser', () => {
 	test('runs body scripts after browser-router client navigation', async ({ page }) => {
 		await page.goto('/');
 		await expect(page.getByTestId('home')).toBeVisible();
-		await markDocument(page);
+		const expectNoReload = await watchForDocumentReload(page);
 
 		await page.getByTestId('nav-about').click();
 		await expect(page.getByTestId('about')).toBeVisible();
@@ -37,6 +26,6 @@ test.describe('HTML Pages in the browser', () => {
 		await expect(page.getByTestId('landing')).toHaveClass('ready');
 		await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
 
-		expect(await isSameDocument(page)).toBe(true);
+		await expectNoReload();
 	});
 });

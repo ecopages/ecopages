@@ -39,38 +39,36 @@ async function waitForReactIslandHydration(button: Locator) {
 	await expect(island).toHaveAttribute('data-eco-hydrated', 'true');
 }
 
+/** Longest wait for a counter, a recovery reload of the page included. */
+const COUNTER_READY_TIMEOUT_MS = 15_000;
+
+/** @remarks `toPass()` starts over when the page reloads during the check, which ends an `expect.poll()`. */
 async function waitForLitCounterReady(counter: Locator) {
 	await expect(counter).toHaveCount(1);
-	await expect
-		.poll(
-			() =>
-				counter.evaluate(async (element) => {
-					const litElement = element as HTMLElement & {
-						updateComplete?: Promise<unknown>;
-						shadowRoot: ShadowRoot | null;
-					};
-					const LitCounter = customElements.get('lit-counter');
+	await expect(async () => {
+		const ready = await counter.evaluate(async (element) => {
+			const litElement = element as HTMLElement & {
+				updateComplete?: Promise<unknown>;
+				shadowRoot: ShadowRoot | null;
+			};
+			const LitCounter = customElements.get('lit-counter');
 
-					if (!LitCounter || !(litElement instanceof LitCounter)) {
-						return false;
-					}
+			if (!LitCounter || !(litElement instanceof LitCounter)) {
+				return false;
+			}
 
-					await litElement.updateComplete;
+			await litElement.updateComplete;
 
-					if (!litElement.shadowRoot?.querySelector('[data-lit-value]')) {
-						await new Promise<void>((resolve) => {
-							requestAnimationFrame(() => resolve());
-						});
-					}
+			if (!litElement.shadowRoot?.querySelector('[data-lit-value]')) {
+				await new Promise<void>((resolve) => {
+					requestAnimationFrame(() => resolve());
+				});
+			}
 
-					return Boolean(litElement.shadowRoot?.querySelector('[data-lit-value]'));
-				}),
-			{
-				intervals: [100, 200, 350, 500],
-				timeout: 5000,
-			},
-		)
-		.toBe(true);
+			return Boolean(litElement.shadowRoot?.querySelector('[data-lit-value]'));
+		});
+		expect(ready, 'the counter rendered in the browser').toBe(true);
+	}).toPass({ intervals: [100, 200, 350, 500], timeout: COUNTER_READY_TIMEOUT_MS });
 }
 
 async function readLitCounterValue(counter: Locator) {
@@ -88,29 +86,23 @@ async function incrementLitCounter(counter: Locator, expectedValue: string) {
 
 async function waitForRadiantCounterReady(counter: Locator) {
 	await expect(counter).toHaveCount(1);
-	await expect
-		.poll(
-			async () =>
-				counter.evaluate(async (element) => {
-					const tagName = 'radiant-counter';
-					if (!customElements.get(tagName)) {
-						await customElements.whenDefined(tagName);
-					}
+	await expect(async () => {
+		const ready = await counter.evaluate(async (element) => {
+			const tagName = 'radiant-counter';
+			if (!customElements.get(tagName)) {
+				await customElements.whenDefined(tagName);
+			}
 
-					const RadiantCounter = customElements.get(tagName);
-					if (!RadiantCounter || !(element instanceof RadiantCounter)) {
-						return false;
-					}
+			const RadiantCounter = customElements.get(tagName);
+			if (!RadiantCounter || !(element instanceof RadiantCounter)) {
+				return false;
+			}
 
-					const value = element.querySelector('[data-radiant-value]')?.textContent?.trim() ?? '';
-					return value !== '';
-				}),
-			{
-				intervals: [100, 200, 350, 500],
-				timeout: 5000,
-			},
-		)
-		.toBe(true);
+			const value = element.querySelector('[data-radiant-value]')?.textContent?.trim() ?? '';
+			return value !== '';
+		});
+		expect(ready, 'the counter rendered in the browser').toBe(true);
+	}).toPass({ intervals: [100, 200, 350, 500], timeout: COUNTER_READY_TIMEOUT_MS });
 }
 
 export async function incrementCounter(button: Locator, value: Locator, expectedValue: string) {

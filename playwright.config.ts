@@ -14,7 +14,6 @@ import './e2e/playwright/strip-inherited-pwdebug.mjs';
 configurePlaywrightColorEnv(process.env);
 
 const chrome = devices['Desktop Chrome'];
-const prKitchenSinkTests = process.env.ECOPAGES_E2E_PR === 'true' ? /@content|@stress|@parity/ : undefined;
 
 const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>[] = [
 	{
@@ -80,23 +79,34 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 			'playground/kitchen-sink/e2e/*.fresh-dev.test.e2e.ts',
 			'playground/kitchen-sink/e2e/*.start.test.e2e.ts',
 			'playground/kitchen-sink/e2e/*.linked-dev.test.e2e.ts',
+			'playground/kitchen-sink/e2e/rapid-navigation.test.e2e.ts',
 		],
 		timeout: 90_000,
-		grep: prKitchenSinkTests,
 		use: { ...chrome, baseURL: 'http://localhost:4007' },
+	},
+	{
+		name: 'cross-integration-rapid-navigation-dev-e2e',
+		testMatch: 'playground/kitchen-sink/e2e/rapid-navigation.test.e2e.ts',
+		workers: 1,
+		timeout: 90_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'playground/kitchen-sink',
+				env: { ECOPAGES_CROSS_INTEGRATION_E2E: 'true' },
+			},
+		},
 	},
 	{
 		name: 'cross-integration-bun-parity-e2e',
 		testMatch: 'playground/kitchen-sink/e2e/parity.test.e2e.ts',
 		timeout: 60_000,
-		grep: prKitchenSinkTests,
 		use: { ...chrome, baseURL: 'http://localhost:4013' },
 	},
 	{
 		name: 'cross-integration-bun-build-e2e',
 		testMatch: 'playground/kitchen-sink/e2e/dependency-discovery.preview.test.e2e.ts',
 		timeout: 60_000,
-		grep: prKitchenSinkTests,
 		use: { ...chrome, baseURL: 'http://localhost:4011' },
 	},
 	{
@@ -375,14 +385,25 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'browser-build-reload-dev-e2e',
-		testMatch: 'e2e/fixtures/react-router/browser-build.dev.test.e2e.ts',
-		grep: /reloads on connect/,
+		testMatch: 'e2e/fixtures/react-router/browser-build-reload.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
 	{
-		name: 'browser-build-outdated-dev-e2e',
-		testMatch: 'e2e/fixtures/react-router/browser-build-outdated.dev.test.e2e.ts',
+		name: 'browser-build-outdated-files-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/browser-build-outdated-files.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'browser-build-outdated-entry-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/browser-build-outdated-entry.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
+	},
+	{
+		name: 'browser-build-outdated-chunk-dev-e2e',
+		testMatch: 'e2e/fixtures/react-router/browser-build-outdated-chunk.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
@@ -394,8 +415,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'browser-build-navigation-dev-e2e',
-		testMatch: 'e2e/fixtures/react-router/browser-build.dev.test.e2e.ts',
-		grep: /full navigation/,
+		testMatch: 'e2e/fixtures/react-router/browser-build-navigation.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-router' } },
 	},
@@ -414,7 +434,7 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		timeout: 90_000,
 		use: {
 			...chrome,
-			appOptions: { source: 'e2e/fixtures/css-modules', env: { ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS: '0' } },
+			appOptions: { source: 'e2e/fixtures/css-modules' },
 		},
 	},
 	{
@@ -941,6 +961,7 @@ export default defineConfig<object, { appOptions: AppOptions | undefined }>({
 	workers: '100%',
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 2 : 0,
+	failOnFlakyTests: !!process.env.CI,
 	reporter: 'list',
 	use: {
 		headless: true,

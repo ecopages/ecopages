@@ -97,7 +97,7 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 		links: [
 			{ href: '/images/', label: 'Images' },
 			{ href: '/transitions/', label: 'Transitions' },
-			{ href: '/postcss/', label: 'PostCSS' },
+			{ href: '/postcss/', label: 'Tailwind CSS' },
 		],
 	},
 ];

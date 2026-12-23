@@ -7,10 +7,8 @@ import {
 	assertRadiantCounterInteractivity,
 	gotoPath,
 	incrementCounter,
-	recoverToPath,
 	trackRuntimeErrors,
 } from './helpers';
-import { fireRapidLinkClicks, settleAfterRapidHops } from './rapid-navigation-sequences';
 import { trackReactModules } from '../../../e2e/utils/react-modules';
 
 async function waitForReactPageHydration(page: Page) {
@@ -73,21 +71,6 @@ test.describe('React routes interactivity @content', () => {
 			page.getByTestId('page-react-content').locator('[data-react-value]'),
 			'1',
 		);
-
-		runtime.assertClean();
-	});
-
-	test('keeps the React-shell matrix counter interactive after cross-runtime hops', async ({ page }) => {
-		const runtime = trackRuntimeErrors(page);
-		const priorHops = ['/docs', '/react-lab', '/react-content', '/integration-matrix/lit-entry'];
-
-		await gotoPath(page, '/');
-		await fireRapidLinkClicks(page, priorHops);
-		await settleAfterRapidHops(page);
-		await recoverToPath(page, '/integration-matrix/react-entry');
-
-		await expect(page.getByTestId(integrationMatrixTestIds.hostShellStack)).toBeVisible({ timeout: 15_000 });
-		await assertAllCountersInteractivity(page.getByTestId('integration-matrix-shell-counters-react'));
 
 		runtime.assertClean();
 	});

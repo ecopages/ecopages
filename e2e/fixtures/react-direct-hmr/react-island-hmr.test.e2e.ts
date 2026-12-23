@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
+import { watchForDocumentReload } from '../../utils/document-reload';
+import { trackHmrBatches } from '../../utils/hmr';
 import { gotoAndWait, type LoadedRoute } from '../../utils/test-helpers';
 
 const HMR_TIMEOUT_MS = 15_000;
@@ -19,14 +21,18 @@ async function openMarked(page: Page, url: string, route: LoadedRoute = 'page'):
 	await markDocument(page);
 }
 
-/** Sets a property on the window of the open document, once its islands hydrated, that a reload would drop. */
-async function markDocument(page: Page): Promise<void> {
+async function waitForIslands(page: Page): Promise<void> {
 	await page.waitForFunction(
 		() =>
 			[...document.querySelectorAll('[data-eco-island]')].every((host) => host.hasAttribute('data-eco-hydrated')),
 		null,
 		{ timeout: 10_000 },
 	);
+}
+
+/** Sets a property on the window of the open document, once its islands hydrated, that a reload would drop. */
+async function markDocument(page: Page): Promise<void> {
+	await waitForIslands(page);
 	await page.evaluate(() => {
 		(window as MarkedWindow).__beforeEdit__ = true;
 	});
@@ -39,6 +45,7 @@ function isSameDocument(page: Page): Promise<boolean> {
 test.describe('React islands on a Kita Page @hmr', () => {
 	const sources = new Map<string, string>();
 	let showsRestoredSource: (() => Promise<void>) | undefined;
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.beforeAll(({ app }) => {
 		for (const file of [ISLAND_COUNTER_FILE, MIXED_COUNTER_FILE, LABELED_ISLAND_FILE, PANEL_FILE, BADGE_FILE]) {
@@ -46,11 +53,12 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		}
 	});
 
+	test.beforeEach(({ page }) => {
+		saveAndAwaitBatch = trackHmrBatches(page);
+	});
+
 	test.afterEach(async ({ app }) => {
-		for (const [file, source] of sources) {
-			const filePath = path.join(app.dir, file);
-			if (fs.readFileSync(filePath, 'utf-8') !== source) fs.writeFileSync(filePath, source, 'utf-8');
-		}
+		await saveAndAwaitBatch([...sources].map(([file, source]) => [path.join(app.dir, file), source] as const));
 		await showsRestoredSource?.();
 		showsRestoredSource = undefined;
 	});
@@ -70,11 +78,13 @@ test.describe('React islands on a Kita Page @hmr', () => {
 	}
 
 	test('applies an edit to an island in place and keeps its state', async ({ page, app }) => {
-		await openMarked(page, '/kita/island');
+		await gotoAndWait(page, '/kita/island');
+		await waitForIslands(page);
 		const counter = page.getByTestId('island-counter');
 		await counter.click();
 		await counter.click();
 		await expect(counter).toHaveText('Count 2');
+		const expectNoReload = await watchForDocumentReload(page);
 
 		edit(
 			app,
@@ -84,7 +94,7 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		);
 
 		await expect(counter).toHaveText('Tally 2', { timeout: HMR_TIMEOUT_MS });
-		expect(await isSameDocument(page)).toBe(true);
+		await expectNoReload();
 		await page.goto('/kita/island');
 		await expect(page.getByTestId('island-counter')).toHaveText('Tally 0');
 	});

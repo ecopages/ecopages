@@ -2,6 +2,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
+import { watchForDocumentReload } from '../../utils/document-reload';
+import { trackHmrBatches } from '../../utils/hmr';
+import { waitForLitHydration } from '../../utils/lit-hydration';
 import { waitForReactHydration } from '../../utils/react-hydration';
 
 /** The `class` attribute of the element with `data-testid`, from the HTML text the server sent. */
@@ -17,6 +20,12 @@ async function clickHydrated(page: Page, testId: string) {
 	await element.click();
 }
 
+/** Clicks the Lit card once its element rendered in the browser, since the server HTML shows it before then. */
+async function clickLitCard(page: Page) {
+	await waitForLitHydration(page.getByTestId('lit-card-host'));
+	await page.getByTestId('lit-card').click();
+}
+
 /** Waits until the React island responds, which means it hydrated. */
 async function waitForHydration(page: Page) {
 	await clickHydrated(page, 'react-button');
@@ -29,6 +38,7 @@ const CARD_SCRIPT = 'src/components/card.script.ts';
 
 test.describe('CSS Modules under ecopages dev', () => {
 	const originals = new Map<string, string>();
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.beforeAll(({ app }) => {
 		for (const file of [BUTTON_MODULE, CARD_SCRIPT]) {
@@ -36,33 +46,37 @@ test.describe('CSS Modules under ecopages dev', () => {
 		}
 	});
 
+	test.beforeEach(({ page }) => {
+		saveAndAwaitBatch = trackHmrBatches(page);
+	});
+
 	/**
-	 * Puts back each edited file and waits until the dev server serves it again.
+	 * Puts back each edited file, waits until the dev server took it, and checks that a new page has it.
 	 *
 	 * @remarks
 	 * The worker's tests share one app copy, so an edit a test leaves behind becomes the next test's starting point:
-	 * a later test would read a red `.primary` as its last good stylesheet, or count Lit clicks by two.
+	 * a later test would read a red `.primary` as its last good stylesheet, or count Lit clicks by two. An edit that
+	 * only adds a class leaves the color as it was, so the class map is checked beside it. The page alone cannot tell
+	 * that a broken script was restored, since the server answers with the last good one until then, so the restore
+	 * waits for its batch.
 	 */
 	test.afterEach(async ({ app, page }) => {
-		const restore = (file: string): boolean => {
+		const restore = async (file: string): Promise<boolean> => {
 			const original = originals.get(file)!;
 			const target = path.join(app.dir, file);
 			if (readFileSync(target, 'utf8') === original) return false;
-			writeFileSync(target, original);
+			await saveAndAwaitBatch([[target, original]]);
 			return true;
 		};
-		if (restore(BUTTON_MODULE)) {
-			await expect(async () => {
-				await page.goto('/');
-				await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(0, 0, 255)', { timeout: 2_000 });
-			}).toPass({ timeout: 30_000 });
+		if (await restore(BUTTON_MODULE)) {
+			await page.goto('/');
+			await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(0, 0, 255)');
+			await expect(page.getByTestId('react-button')).toHaveAttribute('data-classes', 'primary');
 		}
-		if (restore(CARD_SCRIPT)) {
-			await expect(async () => {
-				await page.goto('/lit');
-				await page.getByTestId('lit-card').click();
-				await expect(page.getByTestId('lit-card')).toContainText('Lit 1', { timeout: 2_000 });
-			}).toPass({ timeout: 30_000 });
+		if (await restore(CARD_SCRIPT)) {
+			await page.goto('/lit');
+			await clickLitCard(page);
+			await expect(page.getByTestId('lit-card')).toContainText('Lit 1');
 		}
 	});
 
@@ -99,7 +113,7 @@ test.describe('CSS Modules under ecopages dev', () => {
 	}) => {
 		const html = await (await request.get('/lit')).text();
 		await page.goto('/lit');
-		await page.getByTestId('lit-card').click();
+		await clickLitCard(page);
 		await expect(page.getByTestId('lit-card')).toContainText('Lit 1');
 
 		const server = classInServerHtml(html, 'lit-card-host');
@@ -123,7 +137,7 @@ test.describe('CSS Modules under ecopages dev', () => {
 	}) => {
 		await page.goto('/');
 		await waitForHydration(page);
-		await page.evaluate(() => ((window as unknown as { __kept: boolean }).__kept = true));
+		const expectNoReload = await watchForDocumentReload(page);
 		const className = await page.getByTestId('react-button').getAttribute('class');
 		const file = path.join(app.dir, 'src/components/button.module.css');
 
@@ -132,13 +146,13 @@ test.describe('CSS Modules under ecopages dev', () => {
 		await expect(page.getByTestId('react-button')).toHaveCSS('color', 'rgb(255, 0, 0)', { timeout: 30_000 });
 		await expect(page.getByTestId('react-button')).toHaveAttribute('class', className!);
 		await expect(page.getByTestId('react-button')).toContainText('React 1');
-		expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
+		await expectNoReload();
 	});
 
 	test('an edit that changes the class map reaches the island without a reload', async ({ page, app }) => {
 		await page.goto('/');
 		await waitForHydration(page);
-		await page.evaluate(() => ((window as unknown as { __kept: boolean }).__kept = true));
+		const expectNoReload = await watchForDocumentReload(page);
 		await expect(page.getByTestId('react-button')).toHaveAttribute('data-classes', 'primary');
 		const file = path.join(app.dir, 'src/components/button.module.css');
 
@@ -147,7 +161,7 @@ test.describe('CSS Modules under ecopages dev', () => {
 		await expect(page.getByTestId('react-button')).toHaveAttribute('data-classes', 'primary,secondary', {
 			timeout: 30_000,
 		});
-		expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
+		await expectNoReload();
 	});
 
 	test('keeps the last good stylesheet while a CSS Module is broken and recovers when a save fixes it', async ({
@@ -200,7 +214,7 @@ test.describe('CSS Modules under ecopages dev', () => {
 		app,
 	}) => {
 		await page.goto('/lit');
-		await page.getByTestId('lit-card').click();
+		await clickLitCard(page);
 		await expect(page.getByTestId('lit-card')).toContainText('Lit 1');
 		const file = path.join(app.dir, 'src/components/card.script.ts');
 		const good = readFileSync(file, 'utf8');
@@ -214,7 +228,7 @@ test.describe('CSS Modules under ecopages dev', () => {
 		await page.reload();
 		await expect(overlay).toBeVisible({ timeout: 30_000 });
 		await expect(overlay).toContainText('card.script.ts');
-		await page.getByTestId('lit-card').click();
+		await clickLitCard(page);
 		await expect(page.getByTestId('lit-card')).toContainText('Lit 1');
 
 		writeFileSync(file, good.replace('this.count += 1', 'this.count += 2'));
@@ -222,9 +236,45 @@ test.describe('CSS Modules under ecopages dev', () => {
 		await expect(overlay).toBeHidden({ timeout: 30_000 });
 		await expect(async () => {
 			await page.reload();
-			await page.getByTestId('lit-card').click();
+			await clickLitCard(page);
 			await expect(page.getByTestId('lit-card')).toContainText('Lit 2', { timeout: 2_000 });
 		}).toPass({ timeout: 30_000 });
 		expect(await (await request.get('/lit')).text()).toContain('shadowrootmode');
+	});
+
+	/**
+	 * @remarks
+	 * Any page with the HMR client imports the module an update names, even one without the card, and that request
+	 * would find the failure first. The tab therefore only listens to the HMR socket during the save, from a plain
+	 * text answer of the server, and logs the line `trackHmrBatches()` waits for in place of the HMR client. The
+	 * card's page is then the first to ask for the broken script.
+	 */
+	test('runs the last good script on a page loaded right after a save broke it', async ({ page, app }) => {
+		await page.goto('/lit');
+		await clickLitCard(page);
+		await expect(page.getByTestId('lit-card')).toContainText('Lit 1');
+		await page.goto('/assets/__eco_dev__/@build');
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve, reject) => {
+					const socket = new WebSocket(`ws://${location.host}/_hmr`);
+					Object.assign(window, { hmrSocket: socket });
+					socket.addEventListener('open', () => {
+						console.log('[ecopages] HMR Connected');
+						resolve();
+					});
+					socket.addEventListener('error', () => reject(new Error('The HMR socket did not open')));
+				}),
+		);
+		const file = path.join(app.dir, CARD_SCRIPT);
+		const good = readFileSync(file, 'utf8');
+		const overlay = page.locator('#__ecopages_build_error__');
+
+		await saveAndAwaitBatch([[file, `${good}\nexport const broken = ;\n`]]);
+		await page.goto('/lit');
+
+		await expect(overlay).toContainText('card.script.ts', { timeout: 30_000 });
+		await clickLitCard(page);
+		await expect(page.getByTestId('lit-card')).toContainText('Lit 1');
 	});
 });

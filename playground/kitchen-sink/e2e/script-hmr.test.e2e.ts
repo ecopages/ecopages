@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture';
+import { trackHmrBatches } from '../../../e2e/utils/hmr';
 import {
 	assertRegisteredHmrScript,
 	createHmrPhaseTimer,
@@ -43,23 +44,9 @@ test.describe('Declared client script HMR @hmr', () => {
 	let baseLayoutScriptFile = '';
 	let layoutSourceFile = '';
 	let pageSourceFile = '';
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.describe.configure({ mode: 'serial' });
-
-	function restoreFileIfChanged(filePath: string, originalContent: string) {
-		const currentContent = fs.readFileSync(filePath, 'utf-8');
-		if (currentContent !== originalContent) {
-			fs.writeFileSync(filePath, originalContent, 'utf-8');
-		}
-	}
-
-	function restoreMutatedSources() {
-		restoreFileIfChanged(scriptMarkerFile, originalScriptMarker);
-		restoreFileIfChanged(scriptWidgetFile, originalScriptWidget);
-		restoreFileIfChanged(baseLayoutScriptFile, originalBaseLayoutScript);
-		restoreFileIfChanged(layoutSourceFile, originalLayoutSource);
-		restoreFileIfChanged(pageSourceFile, originalPageSource);
-	}
 
 	test.beforeAll(({ app }) => {
 		scriptMarkerFile = path.join(app.dir, 'src/components/script-hmr/script-hmr-marker.eco.tsx');
@@ -74,12 +61,25 @@ test.describe('Declared client script HMR @hmr', () => {
 		originalPageSource = fs.readFileSync(pageSourceFile, 'utf-8');
 	});
 
-	test.afterEach(() => {
-		restoreMutatedSources();
+	test.beforeEach(({ page }) => {
+		saveAndAwaitBatch = trackHmrBatches(page);
 	});
 
-	test.afterAll(() => {
-		restoreMutatedSources();
+	/**
+	 * @remarks
+	 * The worker's tests share one server, so the restore must not reach the page of the next test. The project runs
+	 * the watcher with no debounce, so each file is a batch of its own.
+	 */
+	test.afterEach(async () => {
+		for (const source of [
+			[scriptMarkerFile, originalScriptMarker],
+			[scriptWidgetFile, originalScriptWidget],
+			[baseLayoutScriptFile, originalBaseLayoutScript],
+			[layoutSourceFile, originalLayoutSource],
+			[pageSourceFile, originalPageSource],
+		] as const) {
+			await saveAndAwaitBatch([source]);
+		}
 	});
 
 	test('cold-start serves and hot-reloads the base layout script from dev transform', async ({

@@ -105,7 +105,7 @@ Limits:
 - On a Page rendered per request, a boundary that rejects without `catch` keeps its fallback and the error is logged. On a static or cached Page it fails the build or the render.
 - A boundary that is not ready at the 10-second time limit keeps its fallback, even with `catch`.
 - Do not put a boundary between table rows or in the Html template's `<head>`: Kita wraps the fallback in a `<div>`, which the browser moves out of a table and which closes the head. Wrap the whole table.
-- An async component passed as `children` to a component of another Integration needs `AutoSuspense` around it. Without one, the page shows `[object Promise]`.
+- The page waits for an async component passed as `children` to a component of another Integration. To show a fallback in the meantime, put `AutoSuspense` around either one.
 - A boundary passed to a component of another Integration in a prop other than `children` is not revealed.
 - `AutoSuspense` throws in an MDX Page. It works in [MDX content that a Kita Page imports](/docs/integrations/mdx#streaming).
 

@@ -696,11 +696,68 @@ describe('several children passed to a Foreign Child', () => {
 	});
 
 	it('stay an array when an item is not text to Kita', async () => {
-		const children = ['<h2>Title</h2>', [ready('<p>later</p>')]];
+		const children = ['<h2>Title</h2>', { $$typeof: 'element' }];
 
 		await finished(page(() => passed(children), finishedOptions));
 
 		expect(received).toEqual([children]);
+	});
+});
+
+describe('an async component passed to a Foreign Child', () => {
+	const Card = card as unknown as (props: { children?: unknown }) => JSX.Element;
+	const options = { dependencies: { components: [card] } };
+	const finishedOptions = { ...options, cache: 'static', stream: false };
+
+	it('arrives as markup without a boundary around it', async () => {
+		const Later = async () => <em>{await ready('ready')}</em>;
+		const Page = page(
+			() =>
+				(
+					<main>
+						<Card>
+							<Later />
+						</Card>
+						<Card>
+							<h2>Title</h2>
+							<Later />
+						</Card>
+					</main>
+				) as Promise<string>,
+			finishedOptions,
+		);
+
+		expect(await finished(Page)).toContain(
+			'<main><article><em>ready</em></article><article><h2>Title</h2><em>ready</em></article></main>',
+		);
+	});
+
+	it('puts the content of a boundary it creates in place', async () => {
+		const Later = async () => suspense(await ready('Loading'), ready('<em>ready</em>'));
+		const Page = page(() => (<Card>{Later()}</Card>) as Promise<string>, finishedOptions);
+
+		expect(await finished(Page)).toContain('<article><em>ready</em></article>');
+	});
+
+	it('is waited for by the boundary around the Foreign Child', async () => {
+		const content = gate();
+		const response = await stream(
+			page(() => suspense('Loading', (<Card>{content.promise}</Card>) as Promise<string>), options),
+		);
+
+		expect(await response.next()).toContain('Loading');
+		content.resolve('<em>ready</em>');
+
+		expect(await response.rest()).toContain('data-sr><article><em>ready</em></article></template>');
+	});
+
+	it('fails the render when it rejects', async () => {
+		const Page = page(
+			() => (<Card>{Promise.reject(new Error('no reviews'))}</Card>) as Promise<string>,
+			finishedOptions,
+		);
+
+		await expect(finished(Page)).rejects.toThrow('no reviews');
 	});
 });
 

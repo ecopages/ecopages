@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { EcoComponent, EcoPageFile, EcoPagesElement, HtmlTemplateProps } from '@ecopages/core';
+import { eco, type EcoComponent, type EcoPageFile, type EcoPagesElement, type HtmlTemplateProps } from '@ecopages/core';
 import type { ProcessedAsset } from '@ecopages/core/integration';
-import { createTestAppConfig } from '@ecopages/testing';
+import { createStringMarkupIntegration, createTestAppConfig } from '@ecopages/testing';
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
 import { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { PageBrowserGraphContributionContext } from '@ecopages/core/integration';
@@ -154,6 +154,43 @@ describe('MDXRenderer', () => {
 			const html = await new Response(result.body as BodyInit).text();
 			expect(html).toContain(
 				'<div data-layout="outer"><div data-layout="inner"><article>content</article></div></div>',
+			);
+		});
+	});
+
+	describe('an async component passed to a Foreign Child', () => {
+		it('is waited for and arrives as markup', async () => {
+			const Card = eco.component({
+				integration: 'other',
+				identity: { id: 'card', file: `${Config.rootDir}/card.other.tsx`, integration: 'other' },
+				render: ({ children }: { children?: string }) => `<article>${children}</article>`,
+			}) as unknown as (props: { children: unknown }) => string | Promise<string>;
+			const testRenderer = new TestMdxRenderer({
+				appConfig: await createTestAppConfig({
+					integrations: [createStringMarkupIntegration({ name: 'other', extensions: ['.other.tsx'] })],
+				}),
+				assetResolver: { processDependencies: async () => [] } as never,
+				resolvedIntegrationDependencies: [],
+			});
+			const Page = Object.assign(
+				async () => `<main>${await Card({ children: Promise.resolve('<p>later</p>') })}</main>`,
+				{
+					config: {
+						identity: { id: 'post', file: `${Config.rootDir}/pages/post.mdx`, integration: 'MDX' },
+						dependencies: { components: [Card] },
+					},
+				},
+			);
+
+			const result = await testRenderer.execute({
+				file: `${Config.rootDir}/pages/post.mdx`,
+				pageModule: { default: Page },
+				params: {},
+				query: {},
+			} as never);
+
+			expect(await new Response(result.body as BodyInit).text()).toContain(
+				'<main><article><p>later</p></article></main>',
 			);
 		});
 	});

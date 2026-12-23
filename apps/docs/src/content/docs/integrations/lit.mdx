@@ -128,7 +128,9 @@ export default eco.page({
 
 ## Streaming
 
-A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async; await the data before the template, since a promise inside `html` is written as `[object Promise]`.
+A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async, and its `html` template can hold a promise: the page waits for it and shows its content.
+
+A `LitElement` renders at once, on the server and in the browser, so a promise in its own template is an error that names the element. Pass it the loaded data as a property, or show a placeholder with Lit's `until(promise, placeholder)`.
 
 To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own the Page. Load the slow data in a component of that Integration, inside its boundary, and pass the result to the Lit component:
 

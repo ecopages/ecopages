@@ -359,7 +359,7 @@ describe('EcopagesJsxRenderer', () => {
 			});
 
 			expect(() =>
-				runtime.interceptForeignChildSync?.({
+				runtime.interceptForeignChild?.({
 					currentIntegration: 'ecopages-jsx',
 					targetIntegration: 'kitajs',
 					component: ForeignShell,
@@ -478,7 +478,7 @@ describe('EcopagesJsxRenderer', () => {
 			};
 
 			const runtime = renderer.createTestForeignChildRuntime(renderInput);
-			const result = runtime.interceptForeignChildSync?.({
+			const result = runtime.interceptForeignChild?.({
 				currentIntegration: 'ecopages-jsx',
 				targetIntegration: 'kitajs',
 				component: KitaShell,

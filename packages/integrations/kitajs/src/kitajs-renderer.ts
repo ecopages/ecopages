@@ -5,6 +5,7 @@
 
 import type { EcoFunctionComponent, EcoPagesElement } from '@ecopages/core';
 import {
+	awaitForeignChildren,
 	createIntegrationRenderer,
 	type ComponentRenderInput,
 	type ComponentRenderResult,
@@ -25,8 +26,7 @@ function isKitaText(value: unknown): value is Children {
  *
  * @remarks
  * Kita passes several JSX children as an array of markup, which another Integration would treat as plain text. An
- * array with any other item, such as the promise of an async Component, stays as it is, with any boundary in it
- * unrevealed.
+ * array with any other item stays as it is, with any boundary in it unrevealed.
  */
 function toQueuedMarkup(children: unknown): string | undefined {
 	if (Array.isArray(children)) return isKitaText(children) ? String(contentsToString([children])) : undefined;
@@ -49,6 +49,7 @@ export const kitaRendererHooks: IntegrationRendererHooks = {
 			integrationName: KITAJS_PLUGIN_NAME,
 		};
 	},
+	normalizeForeignChildProps: awaitForeignChildren,
 	renderQueuedChildren: async (children, _runtimeContext, resolveTokens) => {
 		const markup = toQueuedMarkup(children);
 		if (markup === undefined) return { children };

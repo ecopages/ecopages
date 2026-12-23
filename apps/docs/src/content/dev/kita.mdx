@@ -19,7 +19,7 @@ sources:
 | Plugin name / extensions     | `kitajs` / `['.kita.tsx']`                                                                        |
 | Declaration                  | `./serve`: `createServeIntegration()` through `defineServeIntegration()`; main entry: `defineIntegration({ module: '@ecopages/kitajs/serve', createServeIntegration, jsxImportSource })` |
 | `jsxImportSource`            | `@kitajs/html`                                                                                    |
-| Renderer                     | `KitaRenderer`: `createIntegrationRenderer('kitajs')` with `streamComponent` and `renderQueuedChildren` |
+| Renderer                     | `KitaRenderer`: `createIntegrationRenderer('kitajs')` with `streamComponent`, `normalizeForeignChildProps` and `renderQueuedChildren` |
 | Build plugins (`plugins()`)  | none                                                                                              |
 | `serverDom`                  | none                                                                                              |
 | `bundlesPageDependencies`    | core default (`false`)                                                                            |
@@ -44,7 +44,7 @@ Each render opens a `KitaSuspenseScope`, its own Kita request with a process-wid
 
 ## Mixed rendering
 
-A Lit element a Kita Component declares with an `ssr: true` script gets its declarative shadow root on a Kita Page: core passes the document through Lit's server renderer ([Lit](/dev/lit)). Kita is meant to be the outer shell. When a Kita-owned Page reaches a Foreign Child, core resolves that Foreign Subtree with the owning renderer and splices the HTML back in ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
+A Lit element a Kita Component declares with an `ssr: true` script gets its declarative shadow root on a Kita Page: core passes the document through Lit's server renderer ([Lit](/dev/lit)). Kita is meant to be the outer shell. An async component in the children of a Foreign Child settles before the Foreign Child is queued (`awaitForeignChildren`), so Kita waits for the Foreign Child as for any async component, inside the boundary around it if there is one. When a Kita-owned Page reaches a Foreign Child, core resolves that Foreign Subtree with the owning renderer and splices the HTML back in ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
 
 ```mermaid
 flowchart TD

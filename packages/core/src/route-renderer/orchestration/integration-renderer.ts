@@ -101,7 +101,7 @@ import type {
 	PlannedPageClientBuildEntry,
 } from './page-browser-graph/grouped-graph-build-plan.ts';
 import type { ForeignChildInterceptionInput, ForeignChildRuntime } from '../../eco/component-render-context.ts';
-import { isMarkupNodeLike } from '../../eco/component-render-output.ts';
+import { isMarkupNodeLike, isThenable } from '../../eco/component-render-output.ts';
 import {
 	getForeignSubtreeResolutionContextKey,
 	resolveOwningIntegrationRenderer,
@@ -219,7 +219,16 @@ export type IntegrationRendererHooks = {
 		delivery: RenderDelivery,
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
-	normalizeForeignChildProps?: (input: ForeignChildInterceptionInput) => Record<string, unknown>;
+	/**
+	 * Prepares the props of each Component the render reaches, before a Foreign Child is queued.
+	 *
+	 * @remarks
+	 * With a promise, the Component call returns one too, so only an Integration whose render waits for async
+	 * components may return it.
+	 */
+	normalizeForeignChildProps?: (
+		input: ForeignChildInterceptionInput,
+	) => Record<string, unknown> | Promise<Record<string, unknown>>;
 	/**
 	 * Composes the Page and its Layouts into one component, so they render as one tree.
 	 *
@@ -1985,20 +1994,16 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			return runtime;
 		}
 
-		const wrapInput = (input: ForeignChildInterceptionInput): ForeignChildInterceptionInput => ({
-			...input,
-			props: normalizeForeignChildProps(input),
-		});
-		const interceptForeignChild = runtime.interceptForeignChild;
-		const interceptForeignChildSync = runtime.interceptForeignChildSync;
-
+		const { interceptForeignChild } = runtime;
 		return {
-			interceptForeignChild: interceptForeignChild
-				? (input) => interceptForeignChild(wrapInput(input))
-				: undefined,
-			interceptForeignChildSync: interceptForeignChildSync
-				? (input) => interceptForeignChildSync(wrapInput(input))
-				: undefined,
+			interceptForeignChild: (input) => {
+				const props = normalizeForeignChildProps(input);
+				return isThenable<Record<string, unknown>>(props)
+					? Promise.resolve(props).then((settledProps) =>
+							interceptForeignChild?.({ ...input, props: settledProps }),
+						)
+					: interceptForeignChild?.({ ...input, props });
+			},
 		};
 	}
 }

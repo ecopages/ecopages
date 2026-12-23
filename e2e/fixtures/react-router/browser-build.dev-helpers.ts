@@ -9,14 +9,20 @@ export const readBuildOf = async (request: APIRequestContext) =>
 		await (await request.get('/identity/provider')).text(),
 	)?.[1];
 
-/** Holds the first request that matches `pattern`, and resolves with the function that lets it continue. */
+/**
+ * Holds the first request that matches `pattern`, and resolves with the function that lets it continue and returns the
+ * status it was answered with.
+ */
 export async function holdOnce(page: Page, pattern: RegExp) {
-	const held = Promise.withResolvers<() => Promise<void>>();
+	const held = Promise.withResolvers<() => Promise<number | undefined>>();
 	let first = true;
 	await page.route(pattern, async (route) => {
 		if (!first) return route.continue();
 		first = false;
-		held.resolve(() => route.continue());
+		held.resolve(async () => {
+			await route.continue();
+			return (await route.request().response())?.status();
+		});
 	});
 	return held.promise;
 }

@@ -18,10 +18,12 @@ const HMR_SAVE_TIMEOUT_MS = 25_000;
  */
 export type SourceFiles = Iterable<readonly [file: string, source: string | null]>;
 
+const isStylesheet = (file: string) => file.endsWith('.css');
+
 const readSource = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 
 /**
- * Follows the HMR batches the page receives, and returns a function that saves files and waits for their batch.
+ * Follows the HMR batches the page receives, and returns a function that saves files and waits for the batch of each.
  *
  * @remarks
  * Start it before navigation. A file that already holds its source is not written, so the function restores the
@@ -37,10 +39,13 @@ const readSource = (file: string): string | null => (existsSync(file) ? readFile
  * Two announcements have no batch number. The watcher ends a batch that needs a full reload, such as a deleted file
  * or a public file, with a plain `reload`; one with the reason `outdated-build` is about the vendor graph and is not
  * an answer to a save. An edit of a stylesheet that keeps its class map sends a `css-update`, which counts only for a
- * save of stylesheets alone, because in another save the batch still follows it.
+ * stylesheet, because after any other save the batch still follows it.
  *
- * The files of one call are one batch while the watcher has a debounce. A server started with
- * `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS=0` can send a batch for each, so save one file per call there.
+ * The files are saved one after the other, each once the batch of the one before it arrived. The watcher can split
+ * files saved together over two batches, and the first of them would not say that every file is in place.
+ *
+ * A stylesheet whose class map changes sends a `css-update` and then a batch, which would pass for the answer to a
+ * file saved in between. It is therefore saved last, and a call takes one stylesheet at most.
  */
 export function trackHmrBatches(page: Page): (files: SourceFiles) => Promise<void> {
 	let connected = false;
@@ -65,32 +70,32 @@ export function trackHmrBatches(page: Page): (files: SourceFiles) => Promise<voi
 		}),
 	);
 
-	return async (files) => {
-		const changed = [...files].filter(([file, source]) => readSource(file) !== source);
-		if (changed.length === 0) return;
-
+	const save = async (file: string, source: string | null) => {
 		await expect
 			.poll(() => connected, { message: 'the page is connected to the dev server', timeout: HMR_SAVE_TIMEOUT_MS })
 			.toBe(true);
 		const batchBefore = latestBatch;
 		const stylesheetUpdatesBefore = stylesheetUpdates;
 		const reloadsBefore = reloads;
-		const onlyStylesheets = changed.every(([file]) => file.endsWith('.css'));
-		for (const [file, source] of changed) {
-			if (source === null) rmSync(file);
-			else writeFileSync(file, source);
-		}
+		if (source === null) rmSync(file);
+		else writeFileSync(file, source);
 		await expect
 			.poll(
 				() =>
 					latestBatch > batchBefore ||
 					reloads > reloadsBefore ||
-					(onlyStylesheets && stylesheetUpdates > stylesheetUpdatesBefore),
-				{
-					message: 'the dev server announced the change',
-					timeout: HMR_SAVE_TIMEOUT_MS,
-				},
+					(isStylesheet(file) && stylesheetUpdates > stylesheetUpdatesBefore),
+				{ message: `the dev server announced the change of ${file}`, timeout: HMR_SAVE_TIMEOUT_MS },
 			)
 			.toBe(true);
+	};
+
+	return async (files) => {
+		const changed = [...files].filter(([file, source]) => readSource(file) !== source);
+		const stylesheets = changed.filter(([file]) => isStylesheet(file));
+		if (stylesheets.length > 1) throw new Error('Save one stylesheet per call; see trackHmrBatches().');
+		for (const [file, source] of [...changed.filter(([file]) => !isStylesheet(file)), ...stylesheets]) {
+			await save(file, source);
+		}
 	};
 }

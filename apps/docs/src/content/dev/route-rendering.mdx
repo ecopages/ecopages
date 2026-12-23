@@ -100,7 +100,7 @@ Each `execute()` opens a session that holds the render's cache of owning rendere
 
 ## Streamed Pages
 
-A Page with `stream: true` is sent as a **shell**, which holds every fallback, followed by **late frames**. It must be a Dynamic Page: `assertStreamingPageIsDynamic` fails any other one, naming the file. A view a full `ctx.render()` answers can stream whatever its Cache Strategy, so the production build plans the views the server entry imports without that check (`PlannedRouteInstance.isView`). A streaming view's response carries `Vary: x-ecopages-finished-html`, because a handler may let a shared cache store it.
+A Page with `stream: true` is sent as a **shell**, which holds every fallback, followed by **late frames**. It must be a Dynamic Page: `assertStreamingPageIsDynamic` fails any other one, naming the file. A view a full `ctx.render()` answers can stream whatever its Cache Strategy, so the production build plans the views the server entry imports without that check (`PlannedRouteInstance.isView`). Every response of a Page or view with `stream: true` carries `Vary: x-ecopages-finished-html`, because middleware or a handler may let a shared cache store it.
 
 `execute()` puts one `RouteDelivery` on the render session, which every render of the route shares for render ids, failures, late frames and one time limit (`RENDER_TIME_LIMIT_MS`, 10 seconds, started on first use). Its `streams` flag is set only when the Page opted in, there is a request, the request is not a `HEAD`, it lacks `x-ecopages-finished-html` (`FINISHED_HTML_HEADER`, which both routers send) and no development server runs, which checks and stamps the whole document. Every other render returns one finished document.
 

@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
-import type { APIRequestContext, ConsoleMessage, Page } from 'playwright-core';
+import type { APIRequestContext, Page } from 'playwright-core';
+import { waitForHmrConnected } from '../../../e2e/utils/hmr.ts';
 export { watchForDocumentReload } from '../../../e2e/utils/document-reload.ts';
 export { assertNoForbiddenHmrDiagnostics, trackRuntimeErrors } from '../../../e2e/utils/runtime-error-tracker.ts';
 
@@ -57,47 +58,15 @@ export async function requestGetAndWait(request: APIRequestContext, href: string
 	throw new Error(`GET ${href} returned HTTP ${response.status()}${details}`);
 }
 
-/** Begin waiting for the ecopages HMR websocket before the page navigates. */
-export function startEcopagesHmrConnectionWatch(page: Page, timeout = HMR_CLIENT_CONNECT_TIMEOUT_MS) {
-	const socketReady = page
-		.waitForEvent('websocket', {
-			predicate: (ws) => ws.url().endsWith('/_hmr'),
-			timeout,
-		})
-		.then(() => true)
-		.catch(() => false);
-
-	const hmrMessages: string[] = [];
-	const recordHmrConsole = (message: ConsoleMessage) => {
-		if (message.type() === 'log' && message.text() === '[ecopages] HMR Connected') {
-			hmrMessages.push(message.text());
-		}
-	};
-
-	page.on('console', recordHmrConsole);
-
-	return (async () => {
-		try {
-			const consoleReady = expect
-				.poll(() => hmrMessages.length > 0, {
-					timeout,
-					intervals: [50, 100, 200, 500],
-				})
-				.toBe(true)
-				.then(() => true)
-				.catch(() => false);
-
-			const connected = await Promise.race([socketReady, consoleReady]);
-			expect(connected, 'expected ecopages HMR websocket or runtime handshake').toBe(true);
-		} finally {
-			page.off('console', recordHmrConsole);
-		}
-	})();
-}
-
-/** Wait until the native ecopages dev host reports its HMR bridge is live. */
-export async function waitForEcopagesHmrConnection(page: Page, timeout = HMR_CLIENT_CONNECT_TIMEOUT_MS) {
-	await startEcopagesHmrConnectionWatch(page, timeout);
+/**
+ * Waits until the HMR client of the page has connected; start it before the page navigates.
+ *
+ * @remarks
+ * The server drops an update no client is connected to receive, so a test that edits a file waits for the open
+ * handler of the socket, not for the socket.
+ */
+export function startEcopagesHmrConnectionWatch(page: Page, timeout = HMR_CLIENT_CONNECT_TIMEOUT_MS): Promise<void> {
+	return waitForHmrConnected(page, timeout);
 }
 
 const HMR_TIMING_ENABLED = process.env.ECOPAGES_E2E_HMR_TIMING === 'true';

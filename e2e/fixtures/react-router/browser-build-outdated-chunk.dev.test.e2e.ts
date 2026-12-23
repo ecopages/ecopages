@@ -33,7 +33,7 @@ test('a document whose HMR client imports a refused shared chunk is reloaded ont
 	const release = await heldChunk;
 
 	const after = await moveVendorGraph(request, before);
-	await release();
+	expect(await release(), 'the held file belongs to the graph before the move').toBe(409);
 
 	await expect.poll(() => readBrowserBuild(page), { timeout: 15_000 }).toBe(after);
 	await connected;

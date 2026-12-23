@@ -5,6 +5,7 @@ import { assertAllCountersInteractivity, gotoPath, trackRuntimeErrors } from './
 import {
 	broadTraversalSequence,
 	fireRapidLinkClicks,
+	followLinks,
 	pageKindSequences,
 	readRequestedHops,
 } from './rapid-navigation-sequences';
@@ -36,7 +37,17 @@ test.describe('Rapid navigation @stress', () => {
 	});
 
 	for (const hops of pageKindSequences) {
-		test(`ends on ${hops.at(-1)} after rapid hops through a page of every other kind`, async ({ page }) => {
+		test(`leaves an active page of each kind for the next one, from ${hops[0]} to ${hops.at(-1)}`, async ({
+			page,
+		}) => {
+			const runtime = trackRuntimeErrors(page);
+
+			await gotoPath(page, '/');
+			await followLinks(page, hops);
+			runtime.assertClean();
+		});
+
+		test(`ends on ${hops.at(-1)} after rapid hops past a page of every other kind`, async ({ page }) => {
 			const runtime = trackRuntimeErrors(page);
 
 			await gotoPath(page, '/');

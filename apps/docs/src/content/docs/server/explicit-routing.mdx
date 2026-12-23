@@ -124,6 +124,8 @@ ctx.render(View, props, { status: 200 })
 ctx.renderPartial(View, props)
 ```
 
+`ctx.render()` and `ctx.renderPartial()` also take `nonce`, for a [Content Security Policy](/docs/core/streaming#content-security-policy). A view with `stream: true` streams from `ctx.render()`; see [Streaming](/docs/core/streaming).
+
 ## Route Groups
 
 Group routes with shared prefix and optional middleware:

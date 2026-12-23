@@ -38,7 +38,7 @@ Ecopages needs Node `^24.22.0 || >=26.0.0`. The app runs on Node by default. Lau
 
 ```bash
 pnpm add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant
-pnpm add -D ecopages @ecopages/lightningcss-processor @tailwindcss/node @tailwindcss/oxide tailwindcss
+pnpm add -D ecopages @ecopages/lightningcss-processor @tailwindcss/node @tailwindcss/oxide tailwindcss typescript @types/node
 ```
 
 `ecopages` provides the CLI. `@ecopages/jsx` and `@ecopages/radiant` are required peers of `@ecopages/ecopages-jsx`.
@@ -90,10 +90,32 @@ const app = await createApp();
 await app.start();
 ```
 
-**`tsconfig.json`** — at least `"jsx": "react-jsx"`, `"jsxImportSource": "@ecopages/jsx"`, `"moduleResolution": "bundler"`, and `"paths": { "@/*": ["./src/*"] }` for the `@/` imports used across this skill. It also includes the types entry, which Ecopages generates from `eco.config.ts` and which types CSS, MDX, image, content and env imports:
+**`tsconfig.json`** — at least `"jsx": "react-jsx"`, `"jsxImportSource": "@ecopages/jsx"`, `"moduleResolution": "bundler"`, and `"paths": { "@/*": ["./src/*"] }` for the `@/` imports used across this skill, and `"types": ["node"]`. It also includes the types entry, which Ecopages generates from `eco.config.ts` and which types CSS, MDX, image, content and env imports:
 
 ```json
 "include": [".eco/types.d.ts", "**/*"]
+```
+
+**`src/includes/html.tsx`** — the Html shell every `eco.page()` renders inside. It also loads the global stylesheet:
+
+```tsx
+import { eco } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
+import '../styles/app.css';
+
+export default eco.html<JsxRenderable>({
+	render: ({ children, metadata, headContent, language = 'en' }) => (
+		<html lang={language}>
+			<head>
+				<meta charset="UTF-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<title>{metadata.title}</title>
+				{headContent}
+			</head>
+			{children}
+		</html>
+	),
+});
 ```
 
 **`src/pages/index.tsx`** — the first Page; see [core.md](core.md#pages-and-views).

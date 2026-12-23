@@ -91,12 +91,12 @@ Starts the production server using the existing build. It needs a server bundle,
 
 ### `types`
 
-Writes the app's types entry, `.eco/types.d.ts`, which types virtual modules such as `ecopages:images` and `ecopages:content/*` and the CSS, MDX and env imports of what `eco.config.ts` lists, and a declaration for each CSS Module so its classes can be imported by name, then exits.
+Writes the app's types entry, `.eco/types.d.ts`, which types virtual modules such as `ecopages:images` and `ecopages:content/*` and the CSS, MDX and env imports of what `eco.config.ts` lists, then exits.
 
 - List the entry in `tsconfig.json`: `"include": [".eco/types.d.ts", "**/*"]`. `dev` and `build` write it too.
 - Processors declare their types from what `setup()` loads, so the `types` command runs that setup; production `start` sets up no Processor, since what a Page needs from one is already in `dist/`.
 - It loads `eco.config.ts` (or the file given with `--config`), as `astro sync` does, and sets the processors up, so image optimization and the first stylesheet pass run too. Your entry file (`app.ts`) does not run.
-- Run it before the type checker: `"typecheck": "ecopages types && tsc --noEmit"`. The official templates ship that script.
+- Run it before the type checker: `"typecheck": "ecopages types && tsc --noEmit"`. The official templates ship that script. An app that [types its CSS Module classes](/docs/ecosystem/lightningcss-processor#type-the-class-names) also passes `--runExternalCode` to `tsc`.
 
 > **Note:** The entry file defaults to `app.ts`; override it with `--entry-file <file>`. A positional entry argument is refused.
 

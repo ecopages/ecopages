@@ -16,7 +16,9 @@ Type checking needs TypeScript 7.1 or later. Use an editor that runs the TypeScr
 
 ## Install
 
-To create a new Ecopages project, install the core package plus the rendering integration you want to start with. The example below uses Ecopages JSX for standard `.tsx` routes.
+To start from a template, run `npx ecopages init`.
+
+To create a new project by hand, install the core package plus the rendering integration you want to start with. The example below uses Ecopages JSX for standard `.tsx` routes.
 
 <CodeTabs
 	name="getting-started-installation"
@@ -24,23 +26,23 @@ To create a new Ecopages project, install the core package plus the rendering in
 		{
 			id: 'npm',
 			label: 'npm',
-			code: 'npm install @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant',
+			code: 'npm install @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant\nnpm install -D ecopages typescript @types/node@^24',
 		},
 		{
 			id: 'pnpm',
 			label: 'pnpm',
-			code: 'pnpm add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant',
+			code: 'pnpm add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant\npnpm add -D ecopages typescript @types/node@^24',
 		},
 		{
 			id: 'bun',
 			label: 'bun',
-			code: 'bun add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant',
+			code: 'bun add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant\nbun add -D ecopages typescript @types/bun',
 		},
 	]}
 	defaultSelectedKey="npm"
 />
 
-This example installs the default stack: the core package plus Ecopages JSX and its peer runtimes. Register React, Lit, standalone MDX, or KitaJS when those Integrations should own routes.
+This example installs the default stack: the core package plus Ecopages JSX and its peer runtimes. `ecopages` is the command line. Register React, Lit, standalone MDX, or KitaJS when those Integrations should own routes.
 
 ## Configuration
 
@@ -56,6 +58,30 @@ export default defineConfig({
 	integrations: [ecopagesJsxPlugin()],
 });
 ```
+
+### TypeScript
+
+Create a `tsconfig.json` beside `eco.config.ts`:
+
+```json
+{
+	"compilerOptions": {
+		"target": "ES2024",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"jsx": "react-jsx",
+		"jsxImportSource": "@ecopages/jsx",
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"paths": { "@/*": ["./src/*"] },
+		"types": ["node"]
+	},
+	"include": [".eco/types.d.ts", "**/*"]
+}
+```
+
+`.eco/types.d.ts` is the types entry. Ecopages writes it from `eco.config.ts`, and it types CSS, MDX, image, content and env imports. Use `"types": ["bun"]` if your code uses Bun's APIs, and your Integration's `jsxImportSource`.
 
 ### Environment Variables
 
@@ -129,6 +155,7 @@ Add the following scripts to your `package.json`:
 		"dev": "ecopages dev",
 		"preview": "ecopages preview",
 		"start": "ecopages start",
+		"typecheck": "ecopages types && tsc --noEmit",
 		"watch:dev": "ecopages dev:watch"
 	}
 }
@@ -140,6 +167,7 @@ Now you can use these commands:
 - `pnpm run build` (or `bun run build`): Builds your project into `dist/client/` and, when needed, `dist/server/`.
 - `pnpm run start` (or `bun run start`): Starts the production server from `dist/server/`. It needs a server bundle, which only apps with API handlers, WebSocket handlers, endpoint files, a Dynamic, revalidating or middleware Page, or a dynamic or revalidating `cache.defaultStrategy` build; serve a static-only app with `preview` instead.
 - `pnpm run preview` (or `bun run preview`): Rebuilds the output and serves `dist/client/` locally for verification.
+- `pnpm run typecheck` (or `bun run typecheck`): Writes the types entry, then checks the types.
 
 ## Next Steps
 

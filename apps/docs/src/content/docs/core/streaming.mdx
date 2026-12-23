@@ -8,23 +8,57 @@ order: 16
 
 A streamed Page sends its head, layout and fallbacks at once, then each slow part as it becomes ready. The visitor does not wait for the slowest part to see the page.
 
-**Among the released Integrations, [Kita](/docs/integrations/kitajs), [React](/docs/integrations/react#streaming) and [Ecopages JSX](/docs/integrations/ecopages-jsx#async-components-and-streaming) stream.** An Integration has to implement the `streamComponent` hook. With any other Integration, `stream: true` changes nothing and the Page is sent as one finished document. Each Integration that streams has its own way to mark the content that can arrive late, and its fallback.
+Use it when one part of a page is slow, such as a list from another service, and the rest is useful without it. If the whole page needs the slow data, load it in [`props`](/docs/core/data-fetching) instead: nothing can be shown earlier. If the data can be shared between visitors, [caching](/docs/server/caching) the page is faster than streaming it.
 
-## Opt in
+## Stream a page
 
-Set `stream: true` on a `cache: 'dynamic'` page:
+1. Set `cache: 'dynamic'` and `stream: true` on the page.
+2. Load the slow data in a component, not in `props`, which delays the whole page.
+3. Put your Integration's boundary around that component, with a fallback.
 
-```ts
+With Ecopages JSX, the boundary is `<Loading>`:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { Loading } from '@ecopages/jsx';
+
+const Reviews = async () => {
+	const response = await fetch('https://api.example.com/reviews');
+	const reviews = (await response.json()) as { text: string }[];
+	return (
+		<ul>
+			{reviews.map((review) => (
+				<li>{review.text}</li>
+			))}
+		</ul>
+	);
+};
+
 export default eco.page({
 	cache: 'dynamic',
 	stream: true,
-	render: () => {
-		// Mark late content as your Integration describes.
-	},
+	render: () => (
+		<main>
+			<h1>Lantern</h1>
+			<Loading fallback={<p>Loading reviews</p>} error={<p>Reviews are unavailable</p>}>
+				<Reviews />
+			</Loading>
+		</main>
+	),
 });
 ```
 
-`stream: true` on any other page is an error that names the file. A view passed to `ctx.render()` can stream too, but not one sent with `ctx.renderPartial()`.
+The page options are the same in every Integration. The boundary differs:
+
+| Integration | Boundary | Error view |
+| --- | --- | --- |
+| [Ecopages JSX](/docs/integrations/ecopages-jsx#async-components-and-streaming) | `<Loading fallback>` from `@ecopages/jsx` | `error` |
+| [Kita](/docs/integrations/kitajs#suspense) | `<AutoSuspense fallback>` from `@kitajs/html/suspense` | `catch` |
+| [React](/docs/integrations/react#streaming) | `<Suspense fallback>` from `react` | None: the browser retries a page that hydrates |
+
+With any other Integration, `stream: true` changes nothing and the page is sent as one finished document. To add streaming to your own, see [Stream late content](/docs/plugins/custom-integration#stream-late-content).
+
+`stream: true` on a page that is not `cache: 'dynamic'` is an error that names the file. A view passed to `ctx.render()` can stream too. `ctx.renderPartial()` always sends finished HTML.
 
 ## Where it streams
 
@@ -35,9 +69,9 @@ export default eco.page({
 | A link followed with `browser-router` or `react-router` | One finished document |
 | `HEAD` | No body |
 
-`ecopages preview` serves only the static export, so it does not serve Dynamic Pages. To see a Page stream, run `ecopages build` and then `ecopages start`.
+A finished document has the content in place and no fallbacks, and is sent when all of it is ready.
 
-Both routers ask for finished HTML, so a followed link shows the content in place, without fallbacks. They wait for all of it.
+To see a page stream, run `ecopages build`, then `ecopages start`, and load the page by its URL. `ecopages build` does not render Dynamic Pages, and `ecopages preview` does not serve them.
 
 ## Content Security Policy
 
@@ -65,6 +99,6 @@ Core adds the nonce to its own inline scripts and to those you declare in `depen
 
 - **JavaScript.** A script in the response replaces each fallback. Without JavaScript, the fallbacks stay.
 - **Status and headers.** They are sent with the first bytes. A part that fails later cannot change the status, set a header or redirect. Check what decides these, such as a missing record, in `props` or before the late content.
-- **Failures.** A part that fails keeps its fallback, or shows the Integration's error view. The other parts still arrive, and the server logs the page and the error. `ecopages build` does not render Dynamic Pages, so it does not find a broken part of a streamed page.
-- **Time limit.** A render has 10 seconds. After that, the unfinished parts keep their fallbacks, or show their error view where the Integration has one, the document closes and the server logs one warning. If the first bytes still wait for content outside every fallback, the page fails with an error response.
-- **Scripts.** Module and deferred scripts run after the whole response has arrived, so islands become interactive only then. Keep scripts that define Radiant elements deferred: an element defined earlier can upgrade before its content arrives.
+- **Failures.** A part that fails shows its error view, or keeps its fallback when it has none. The other parts still arrive, and the server logs the page and the error. `ecopages build` does not find a broken part, since it does not render the page.
+- **Time limit.** A render has 10 seconds. After that, an unfinished part keeps its fallback, or shows its `error` view with `<Loading>`. The document closes and the server logs one warning. If content outside every boundary is still not ready, nothing has been sent yet, and the visitor gets an error response.
+- **Scripts.** Module and deferred scripts run after the whole response has arrived, so islands and hydrated pages become interactive only then. Keep scripts that define Radiant elements deferred: an element defined earlier can upgrade before its content arrives.

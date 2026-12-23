@@ -82,4 +82,4 @@ A breaking change with a mechanical migration ships a codemod in the same pull r
 3. Add `<name>.test.ts` and fixtures, covering the migrated case, the already-migrated case and each case it skips.
 4. Name the transform in the changeset, so the changelog of that version points to it.
 
-A change that has no safe mechanical form (a rename that depends on runtime values, say) does not get a transform that guesses; write the manual steps in the upgrade docs instead.
+A change that has no safe mechanical form (a rename that depends on runtime values, say) does not get a transform that guesses; write the manual steps in the changeset instead.

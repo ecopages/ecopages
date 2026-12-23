@@ -19,7 +19,7 @@
 		"@ecopages/postcss-processor": "workspace:*",
 		"@ecopages/radiant": "^0.16.0",
 		"@ecopages/react": "workspace:*",
-		"@ecopages/scripts-injector": "^0.1.5",
+		"@ecopages/scripts-injector": "^0.1.6",
 		"@faker-js/faker": "9.7.0",
 		"@kitajs/html": "^5.0.1",
 		"@types/alpinejs": "^3.13.11",

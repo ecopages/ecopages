@@ -230,10 +230,8 @@ export function describeRendererContract(harness: RendererContractHarness): void
 					{},
 				);
 
-				expect(warn).toHaveBeenCalledWith(
-					expect.anything(),
+				expect(warn.mock.calls.map((call) => call.join(' '))).toContainEqual(
 					expect.stringMatching(/Layout .+ \(.+\) did not render its children/),
-					expect.anything(),
 				);
 			} finally {
 				warn.mockRestore();

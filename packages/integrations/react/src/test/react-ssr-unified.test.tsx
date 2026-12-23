@@ -153,7 +153,7 @@ describe('ReactRenderer unified SSR layout composition', () => {
 			await expect(renderNested([Outer, DroppingLayout]).then(String)).resolves.toContain(
 				'<div><aside>sign in first</aside></div>',
 			);
-			expect(warn).toHaveBeenCalledWith(expect.anything(), message, expect.anything());
+			expect(warn.mock.calls.map((call) => call.join(' '))).toContainEqual(expect.stringContaining(message));
 		});
 
 		it('returns the layout output without a log on a production request-time render', async () => {
@@ -163,7 +163,7 @@ describe('ReactRenderer unified SSR layout composition', () => {
 			await expect(renderNested([Outer, DroppingLayout]).then(String)).resolves.toContain(
 				'<div><aside>sign in first</aside></div>',
 			);
-			expect(warn).not.toHaveBeenCalledWith(expect.anything(), message, expect.anything());
+			expect(warn.mock.calls.map((call) => call.join(' '))).not.toContainEqual(expect.stringContaining(message));
 		});
 
 		it('renders a stack whose layouts all render their children', async () => {

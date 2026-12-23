@@ -1,10 +1,19 @@
 ---
+'@ecopages/codemod': minor
 '@ecopages/core': minor
 '@ecopages/react': minor
 '@ecopages/react-router': minor
 ---
 
 A React Page hydrates when `reactPlugin` has `router: ecoRouter()` or `explicitGraph: true`. Ecopages now writes the page data script of every such Page itself. Before, with a router, `src/includes/html.tsx` had to render `<EcoPropsScript>`, and an app without it, such as one made from the `react`, `react-postcss` or `react-shadcn` template since 0.11.0, showed Pages where no control responded.
+
+To migrate, run this from the project root:
+
+```bash
+npx @ecopages/codemod migrate-react-html-template
+```
+
+The codemod does both changes below. It leaves an app it cannot migrate safely, such as one whose layout has attributes on `<body>` or that renders `<body>` with another Integration, and prints the file and the step to do by hand.
 
 **Breaking:** `EcoPropsScript` and the `pageModuleUrl` prop of the HTML template are gone. Remove both from `src/includes/html.tsx`:
 

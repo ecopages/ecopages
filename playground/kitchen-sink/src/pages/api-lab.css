@@ -20,7 +20,7 @@
 }
 
 .api-lab__command-method {
-	@apply font-mono text-xs leading-5 text-muted;
+	@apply font-mono text-[0.6875rem] leading-5 text-muted;
 }
 
 .api-lab__command-title {
@@ -28,7 +28,7 @@
 }
 
 .api-lab__command-path {
-	@apply col-start-2 font-mono text-xs text-muted break-all;
+	@apply col-start-2 font-mono text-[0.6875rem] leading-4 text-muted break-all;
 }
 
 .api-lab__viewer {
@@ -36,7 +36,7 @@
 }
 
 .api-lab__code {
-	@apply rounded-md bg-background-accent p-3 text-xs leading-5 text-on-background-accent;
+	@apply rounded-md bg-background-accent p-3 text-[0.6875rem] leading-[1.125rem] text-on-background-accent;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }

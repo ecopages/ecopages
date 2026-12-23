@@ -147,10 +147,9 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 	},
 	{
 		name: 'cross-integration-moved-start-e2e',
-		testMatch: [
-			'playground/kitchen-sink/e2e/moved-build.start.test.e2e.ts',
-			'playground/kitchen-sink/e2e/streaming.start.test.e2e.ts',
-		],
+		testMatch: 'playground/kitchen-sink/e2e/*.start.test.e2e.ts',
+		testIgnore: 'playground/kitchen-sink/e2e/start-closure.start.test.e2e.ts',
+		workers: 1,
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'playground/kitchen-sink', serve: 'moved-start' } },
 	},
@@ -217,11 +216,6 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4624' },
 	},
 	{
-		name: 'react-production-start-e2e',
-		testMatch: 'e2e/fixtures/react-production-start/react-production-start.test.e2e.ts',
-		use: { ...chrome, baseURL: 'http://localhost:4623' },
-	},
-	{
 		name: 'react-production-start-preview-e2e',
 		testMatch: 'e2e/fixtures/react-production-start/react-production-start.preview.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4628' },
@@ -272,6 +266,18 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		name: 'streaming-start-e2e',
 		testMatch: 'e2e/fixtures/streaming/streaming.test.e2e.ts',
 		use: { ...chrome, baseURL: 'http://localhost:4645' },
+	},
+	{
+		name: 'streaming-dev-e2e',
+		testMatch: 'e2e/fixtures/streaming/streaming.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/streaming' } },
+	},
+	{
+		name: 'react-streaming-dev-e2e',
+		testMatch: 'e2e/fixtures/react-streaming/react-streaming.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-streaming' } },
 	},
 	{
 		name: 'react-streaming-start-e2e',
@@ -359,6 +365,20 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		timeout: 60_000,
 		workers: 2,
 		use: { ...chrome, appOptions: { source: 'templates/eco-commerce' } },
+	},
+	{
+		name: 'template-eco-commerce-start-e2e',
+		testMatch: 'e2e/fixtures/templates/eco-commerce.start.test.e2e.ts',
+		fullyParallel: false,
+		timeout: 120_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'templates/eco-commerce',
+				serve: 'moved-start',
+				env: { CATALOG_SIZE: 'small', REVALIDATE_TOKEN: 'eco-commerce-e2e' },
+			},
+		},
 	},
 	{
 		name: 'template-docs-starter-dev-e2e',
@@ -645,20 +665,6 @@ const projectWebServers: ProjectWebServer[] = [
 			ECOPAGES_CONFIG_FILE: 'eco.config.headers.ts',
 			ECOPAGES_E2E_ARTIFACT_SCOPE: 'response-headers-e2e',
 			ECOPAGES_PREVIEW_SERVE_ONLY: 'true',
-		},
-	},
-	{
-		projects: ['react-production-start-e2e'],
-		command:
-			'node ../../../packages/ecopages/bin/cli.js build --runtime node && node ../../../packages/ecopages/bin/cli.js start --runtime node --port 4623 --dist-dir dist-react-production-start-e2e',
-		cwd: 'e2e/fixtures/react-production-start',
-		url: 'http://localhost:4623/health',
-		timeout: 180_000,
-		reuseExistingServer: !process.env.CI,
-		env: {
-			NODE_ENV: 'production',
-			ECOPAGES_PORT: '4623',
-			ECOPAGES_E2E_ARTIFACT_SCOPE: 'react-production-start-e2e',
 		},
 	},
 	{

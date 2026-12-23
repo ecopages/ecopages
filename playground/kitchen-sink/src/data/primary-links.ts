@@ -72,12 +72,16 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			{ href: '/catalog/semantic-html/', label: 'Catalog' },
 			{ href: '/explicit/team', label: 'Explicit' },
 			{ href: '/latest', label: 'ctx.render()' },
+			{ href: '/nested-layouts/reading/', label: 'Nested Layouts' },
 		],
 	},
 	{
 		label: 'Server',
 		links: [
 			{ href: '/patterns/middleware/', label: 'Middleware' },
+			{ href: '/patterns/locals/', label: 'Locals in React' },
+			{ href: '/patterns/guards/', label: 'Guards' },
+			{ href: '/patterns/page-cache/', label: 'Page cache' },
 			{ href: '/api-lab/', label: 'API lab' },
 			{ href: '/ws-chat/', label: 'WS chat' },
 			{ href: '/react-server-files/', label: 'File tree' },

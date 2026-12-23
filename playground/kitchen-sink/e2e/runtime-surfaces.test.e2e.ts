@@ -17,6 +17,15 @@ test.describe('Runtime surfaces @content', () => {
 		runtime.assertClean();
 	});
 
+	test('shows a feature flag from the address as text, not as HTML', async ({ page }) => {
+		const flag = '<img src="/missing.png" alt="injected">';
+
+		await gotoPathSimple(page, `/patterns/middleware?flag=${encodeURIComponent(flag)}`);
+
+		await expect(page.locator('.badge', { hasText: flag })).toBeVisible();
+		await expect(page.getByAltText('injected')).toHaveCount(0);
+	});
+
 	test('covers the image and transition routes through the shared shell', async ({ page }) => {
 		const runtime = trackRuntimeErrors(page);
 

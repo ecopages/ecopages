@@ -31,6 +31,16 @@ const commands = [
 		path: '/api/v1/catalog/semantic-html',
 	},
 	{
+		body: { text: 'request' },
+		description: 'Searches the pattern titles with the HTTP QUERY method, a read whose search is in the body.',
+		headers: {
+			'content-type': 'application/json',
+		},
+		label: 'Catalog search',
+		method: 'QUERY',
+		path: '/api/v1/catalog/search',
+	},
+	{
 		body: null,
 		description: 'Exercises the grouped admin route with the role header needed by the admin middleware.',
 		headers: {

@@ -1,7 +1,7 @@
 import { eco } from '@ecopages/core';
 import { requestInfoBaseLayout } from '@/layouts/base-layout';
 import { requestInfoMiddleware } from '@/handlers/demo-middleware';
-import { getPageTestId } from '@/data/primary-links';
+import { getPageTestId, getRouteLinkTestId } from '@/data/primary-links';
 
 export default eco.page({
 	layout: requestInfoBaseLayout,
@@ -36,7 +36,9 @@ export default eco.page({
 						<dt class="label leading-6">Role</dt>
 						<dd>{viewerRole}</dd>
 						<dt class="label leading-6">Path</dt>
-						<dd class="font-mono text-sm break-all">{requestInfo.pathname}</dd>
+						<dd class="font-mono text-sm break-all" safe>
+							{requestInfo.pathname}
+						</dd>
 						<dt class="label leading-6">Generated at</dt>
 						<dd class="font-mono break-all">{requestInfo.receivedAt}</dd>
 					</dl>
@@ -45,12 +47,55 @@ export default eco.page({
 					<h2 class="section-title">Feature flags</h2>
 					<div class="flex flex-wrap gap-2">
 						{featureFlags.map((flag) => (
-							<span class="badge">{flag}</span>
+							<span class="badge" safe>
+								{flag}
+							</span>
 						))}
 					</div>
 					<p class="page-lead">
 						Add <code>?flag=name</code> to the address to use your own flags instead.
 					</p>
+				</section>
+				<section class="page-section">
+					<h2 class="section-title">In other Integrations</h2>
+					<ul class="max-w-2xl space-y-1 text-sm leading-6">
+						<li>
+							<a
+								class="text-link"
+								href="/patterns/middleware-jsx/"
+								data-testid={getRouteLinkTestId('/patterns/middleware-jsx')}
+							>
+								Middleware in Ecopages JSX
+							</a>
+						</li>
+						<li>
+							<a
+								class="text-link"
+								href="/patterns/locals/"
+								data-testid={getRouteLinkTestId('/patterns/locals')}
+							>
+								Locals in React
+							</a>
+						</li>
+						<li>
+							<a
+								class="text-link"
+								href="/patterns/middleware-lit/"
+								data-testid={getRouteLinkTestId('/patterns/middleware-lit')}
+							>
+								Middleware in Lit
+							</a>
+						</li>
+						<li>
+							<a
+								class="text-link"
+								href="/patterns/middleware-mdx/"
+								data-testid={getRouteLinkTestId('/patterns/middleware-mdx')}
+							>
+								Middleware with MDX
+							</a>
+						</li>
+					</ul>
 				</section>
 			</div>
 		);

@@ -1,18 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { collectReports } from '../../../e2e/utils/client-reports.ts';
 import { getPrimaryLinkTestId, primaryLinks } from '../src/data/primary-links';
 import { watchForDocumentReload } from './test-support';
 
 const nav = (page: Page) => page.locator('nav[aria-label="Primary"]');
-
-/** Collects uncaught errors and what a client runtime logs, which is where React reports a hydration mismatch. */
-function collectReports(page: Page): string[] {
-	const reports: string[] = [];
-	page.on('pageerror', (error) => reports.push(error.message));
-	page.on('console', (message) => {
-		if (['error', 'warning'].includes(message.type())) reports.push(message.text());
-	});
-	return reports;
-}
 
 async function expectCurrent(page: Page, href: string): Promise<void> {
 	await expect(page).toHaveURL((url) => url.pathname === href);

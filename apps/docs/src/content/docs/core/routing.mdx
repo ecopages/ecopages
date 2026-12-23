@@ -169,7 +169,7 @@ Create `500.tsx` (or the extension of your integration, or `500.html`) under `sr
 
 ### 400, 401, 403 and 409 Pages
 
-A Page that throws `HttpError.BadRequest()`, `HttpError.Unauthorized()`, `HttpError.Forbidden()` or `HttpError.Conflict()` (from `@ecopages/core/errors`) answers with that status and renders `src/pages/400.*`, `401.*`, `403.*` or `409.*`. Each follows the precedence below, with `app.badRequest()`, `app.unauthorized()`, `app.forbidden()` and `app.conflict()` as the app-registered views; `app.errorPage(status, view)` registers any of the six.
+A Page, or its middleware, that throws `HttpError.BadRequest()`, `HttpError.Unauthorized()`, `HttpError.Forbidden()` or `HttpError.Conflict()` (from `@ecopages/core/errors`) answers with that status and renders `src/pages/400.*`, `401.*`, `403.*` or `409.*`. Each follows the precedence below, with `app.badRequest()`, `app.unauthorized()`, `app.forbidden()` and `app.conflict()` as the app-registered views; `app.errorPage(status, view)` registers any of the six.
 
 ### Precedence
 

@@ -42,7 +42,7 @@ describe('shouldDelegateForeignChild', () => {
 });
 
 describe('queued foreign-subtree resolution', () => {
-	it('creates scoped queue tokens and stores runtime state on the render input', () => {
+	it('creates scoped queue tokens and stores runtime state on the render input', async () => {
 		const shell = createComponent('shell', 'shell');
 		const deferredWidget = createComponent('deferred-widget', 'deferred');
 		const renderInput: ComponentRenderInput = {
@@ -62,7 +62,7 @@ describe('queued foreign-subtree resolution', () => {
 			shouldQueueForeignChild: () => true,
 		});
 
-		const interception = runtime.interceptForeignChildSync?.({
+		const interception = await runtime.interceptForeignChild({
 			currentIntegration: 'shell',
 			targetIntegration: 'deferred',
 			component: deferredWidget,
@@ -119,7 +119,7 @@ describe('queued foreign-subtree resolution', () => {
 		});
 
 		expect(() =>
-			runtime.interceptForeignChildSync?.({
+			runtime.interceptForeignChild({
 				currentIntegration: 'shell',
 				targetIntegration: 'deferred',
 				component: deferredWidget,
@@ -176,14 +176,14 @@ describe('queued foreign-subtree resolution', () => {
 			shouldQueueForeignChild: () => true,
 		});
 
-		const parentToken = runtime.interceptForeignChildSync?.({
+		const parentToken = await runtime.interceptForeignChild({
 			currentIntegration: 'shell',
 			targetIntegration: 'deferred',
 			component: parentForeignSubtree,
 			props: { label: 'parent' },
 		});
 
-		const childToken = runtime.interceptForeignChildSync?.({
+		const childToken = await runtime.interceptForeignChild({
 			currentIntegration: 'shell',
 			targetIntegration: 'deferred',
 			component: childForeignSubtree,

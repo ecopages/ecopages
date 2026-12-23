@@ -218,9 +218,11 @@ test('EcopagesJsxRenderer keeps MDX extension matching instance-owned', async ()
 const mdxIdentity = { id: 'page', file: '/tmp/page.mdx', integration: 'ecopages-jsx' };
 
 test.each([
-	['as an export', { config: { identity: mdxIdentity }, middleware: [() => undefined] }],
-	['on its config', { config: { identity: mdxIdentity, middleware: [() => undefined] } }],
-])('fails for an MDX Page that declares middleware %s', async (_label, declared) => {
+	['middleware', 'as an export', { config: { identity: mdxIdentity }, middleware: [() => undefined] }],
+	['middleware', 'on its config', { config: { identity: mdxIdentity, middleware: [() => undefined] } }],
+	['stream', 'as an export', { config: { identity: mdxIdentity }, stream: true }],
+	['cache, stream', 'on its config', { config: { identity: mdxIdentity, cache: 'dynamic', stream: true } }],
+])('fails for an MDX Page that declares %s %s', async (option, _where, declared) => {
 	const appConfig = await createAppConfig(tmpdir());
 	const testRenderer = new (createEcopagesJsxRenderer({ mdxExtensions: ['.mdx'] }))({
 		appConfig,
@@ -232,9 +234,8 @@ test.each([
 		...declared,
 	} as unknown as EcoPageFile);
 
-	await assert.rejects(
-		testRenderer.loadPageModule('/tmp/page.mdx'),
-		/page\.mdx declares middleware outside eco\.page\(\)/,
+	await assert.rejects(testRenderer.loadPageModule('/tmp/page.mdx'), (error: Error) =>
+		error.message.includes(`page.mdx declares ${option} outside eco.page()`),
 	);
 });
 

@@ -106,7 +106,7 @@ export class RenderLifetime {
 	private expire(): void {
 		const { logger, pageName, timeLimitMs } = this.options;
 		logger.warn(
-			`[ecopages] ${pageName} still had pending content after ${timeLimitMs} ms, so it was sent without it.`,
+			`[ecopages] ${pageName} still had pending content after ${timeLimitMs} ms. Pending content in a boundary is left out, and pending content outside every boundary fails the render.`,
 		);
 		this.timer = setTimeout(() => this.stop.resolve(), CLOSING_FRAMES_MS);
 		this.controller.abort(new RenderTimeLimitError(timeLimitMs));

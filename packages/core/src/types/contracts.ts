@@ -779,15 +779,13 @@ type ForeignChildInterceptionResult =
  *
  * @remarks
  * Inline results stay in the current renderer. Resolved results contain serialized
- * output or a queue token for renderer-owned completion.
+ * output or a queue token for renderer-owned completion. A result that needs no waiting is
+ * returned as it is, not in a promise, so a synchronous host can use it.
  */
 export interface ForeignChildRuntime {
-	interceptForeignChild?(
+	interceptForeignChild(
 		input: ForeignChildInterceptionInput,
 	): ForeignChildInterceptionResult | Promise<ForeignChildInterceptionResult>;
-	interceptForeignChildSync?(
-		input: ForeignChildInterceptionInput,
-	): Exclude<ForeignChildInterceptionResult, undefined>;
 }
 
 /**

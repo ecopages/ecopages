@@ -1,5 +1,5 @@
-import { render } from '@lit-labs/ssr';
 import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
+import { renderLitValue } from './lit-async-values.ts';
 
 export const LIT_HTML_TEMPLATE_SLOT_MARKER = '<--content-->';
 export const LIT_COMPONENT_CHILDREN_SLOT_MARKER = '<!--eco-lit-component-children-->';
@@ -45,22 +45,11 @@ export function injectLitRenderedChildren(template: string, renderedChildren: st
 	return template.replace('</html>', `${renderedChildren}</html>`);
 }
 
+/** Renders a Lit value, or a string of markup whose registered custom elements Lit renders. */
 export async function renderLitValueToString(value: unknown): Promise<string> {
-	if (typeof value === 'string') {
-		let renderedHtml = '';
-		for (const chunk of render(staticHtml`${unsafeStatic(value)}`)) {
-			renderedHtml += chunk;
-		}
-
-		return normalizeLitHtml(renderedHtml);
-	}
-
-	let renderedHtml = '';
-	for (const chunk of render(value as Parameters<typeof render>[0])) {
-		renderedHtml += chunk;
-	}
-
-	return normalizeLitHtml(renderedHtml);
+	return normalizeLitHtml(
+		await renderLitValue(typeof value === 'string' ? staticHtml`${unsafeStatic(value)}` : value),
+	);
 }
 
 const CUSTOM_ELEMENT_OPEN_TAG = /<([a-z][a-z0-9._]*-[a-z0-9._-]*)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;

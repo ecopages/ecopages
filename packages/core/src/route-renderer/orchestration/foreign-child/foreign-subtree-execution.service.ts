@@ -202,7 +202,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 	});
 	const tokenPrefix = getForeignSubtreeTokenPrefix(options.integrationName);
 
-	const interceptForeignChild = (input: QueuedForeignChildDecisionInput) => {
+	const interceptForeignChild: ForeignChildRuntime['interceptForeignChild'] = (input) => {
 		if (!options.shouldQueueForeignChild(input)) {
 			return {
 				kind: 'inline' as const,
@@ -232,10 +232,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 		};
 	};
 
-	return {
-		interceptForeignChild,
-		interceptForeignChildSync: interceptForeignChild,
-	};
+	return { interceptForeignChild };
 }
 
 export function getRuntimeContext<TContext extends QueuedForeignSubtreeResolutionContext>(
@@ -253,10 +250,29 @@ export function getRuntimeContext<TContext extends QueuedForeignSubtreeResolutio
 }
 
 /**
+ * The markup of children that are a string, a markup node or a list of these, or `undefined` for any other children.
+ *
+ * @remarks
+ * A string JSX runtime passes several children as a list of markup, which the owning renderer would print as text. In
+ * a list, a number is text, and `null`, `undefined` and a boolean show nothing, as in JSX.
+ */
+function serializeMarkupChildren(children: unknown): string | undefined {
+	if (typeof children === 'string') return children;
+	if (isMarkupNodeLike(children)) return children.outerHTML ?? '';
+	if (!Array.isArray(children)) return undefined;
+
+	const items = children.map((item: unknown) => {
+		if (item === null || item === undefined || typeof item === 'boolean') return '';
+		return typeof item === 'number' || typeof item === 'bigint' ? `${item}` : serializeMarkupChildren(item);
+	});
+	return items.includes(undefined) ? undefined : items.join('');
+}
+
+/**
  * Resolves queued foreign subtrees for a renderer whose children are markup.
  *
  * @remarks
- * String children and markup nodes are serialized and their nested tokens
+ * String children, markup nodes and lists of them are serialized and their nested tokens
  * resolved. Structured children pass to the owning renderer unchanged; opaque
  * objects are rejected.
  */
@@ -268,12 +284,13 @@ export async function resolveStringQueuedHtml(options: ForeignSubtreeStringQueue
 				return {};
 			}
 
-			if (typeof children !== 'string' && !isMarkupNodeLike(children)) {
+			const markup = serializeMarkupChildren(children);
+			if (markup === undefined) {
 				assertForeignChildrenNotOpaque(children, options.currentIntegrationName);
 				return { children };
 			}
 
-			return { html: await resolveTokens(typeof children === 'string' ? children : (children.outerHTML ?? '')) };
+			return { html: await resolveTokens(markup) };
 		},
 	});
 }

@@ -28,6 +28,7 @@ import type {
 } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/eco-api-types.ts';
 import { getRouteDelivery, RouteDelivery } from './streaming/route-delivery.ts';
+import { waitForContent } from './streaming/wait-for-content.ts';
 import type { LateStream } from './streaming/late-stream.ts';
 import type { RenderDelivery, StreamedRender } from '../../types/streamed-render.ts';
 import { FINISHED_HTML_HEADER } from './streaming/finished-html-header.ts';
@@ -101,7 +102,7 @@ import type {
 	PlannedPageClientBuildEntry,
 } from './page-browser-graph/grouped-graph-build-plan.ts';
 import type { ForeignChildInterceptionInput, ForeignChildRuntime } from '../../eco/component-render-context.ts';
-import { isMarkupNodeLike } from '../../eco/component-render-output.ts';
+import { isMarkupNodeLike, isThenable } from '../../eco/component-render-output.ts';
 import {
 	getForeignSubtreeResolutionContextKey,
 	resolveOwningIntegrationRenderer,
@@ -219,7 +220,16 @@ export type IntegrationRendererHooks = {
 		delivery: RenderDelivery,
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
-	normalizeForeignChildProps?: (input: ForeignChildInterceptionInput) => Record<string, unknown>;
+	/**
+	 * Prepares the props of each Component the render reaches, before a Foreign Child is queued.
+	 *
+	 * @remarks
+	 * With a promise, the Component call returns one too, so only an Integration whose render waits for async
+	 * components may return it.
+	 */
+	normalizeForeignChildProps?: (
+		input: ForeignChildInterceptionInput,
+	) => Record<string, unknown> | Promise<Record<string, unknown>>;
 	/**
 	 * Composes the Page and its Layouts into one component, so they render as one tree.
 	 *
@@ -629,7 +639,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * those callers reuse integration-specific import setup instead of bypassing it
 	 * with raw transpiler access. A module that still exports `getStaticProps`,
 	 * `getStaticPaths` or `getMetadata` fails here with an error that points to the codemod.
-	 * A module that declares middleware outside `eco.page()`, where it would never run, fails here too.
+	 * A module that declares `middleware`, `cache` or `stream` outside `eco.page()`, where core ignores it, fails here too.
 	 */
 	public async loadPageModule(file: string): Promise<EcoPageFile> {
 		return this.importRouteModule(file);
@@ -651,7 +661,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	private async importDeclaredPage(file: string): Promise<EcoPageFile> {
 		const pageModule = await this.importPageFile(file);
 		this.pageModuleLoaderService.assertNoLegacyPageExports(file, pageModule);
-		this.pageModuleLoaderService.assertNoIgnoredMiddleware(file, pageModule);
+		this.pageModuleLoaderService.assertNoIgnoredPageOptions(file, pageModule);
 		this.assertPageModule(file, pageModule);
 		return pageModule;
 	}
@@ -810,6 +820,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		);
 	}
 
+	/**
+	 * Renders a component that returns markup.
+	 *
+	 * @remarks
+	 * It has no boundary, so content that is late fails the render, through the `delivery` of the input. A subclass
+	 * that waits by its own rules leaves the `delivery` out.
+	 */
 	protected async renderStringComponentWithSerializedChildren(
 		input: ComponentRenderInput,
 		component: (props: Record<string, unknown>) => Promise<EcoPagesElement> | EcoPagesElement,
@@ -818,7 +835,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		this.assertStringRenderChildren(input, serializedChildren);
 
 		const props = serializedChildren === undefined ? input.props : { ...input.props, children: serializedChildren };
-		const content = await component(props);
+		const content = await waitForContent(component(props), input.delivery);
 		this.assertStringRenderContent(input, content);
 
 		return {
@@ -1985,20 +2002,15 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			return runtime;
 		}
 
-		const wrapInput = (input: ForeignChildInterceptionInput): ForeignChildInterceptionInput => ({
-			...input,
-			props: normalizeForeignChildProps(input),
-		});
-		const interceptForeignChild = runtime.interceptForeignChild;
-		const interceptForeignChildSync = runtime.interceptForeignChildSync;
-
 		return {
-			interceptForeignChild: interceptForeignChild
-				? (input) => interceptForeignChild(wrapInput(input))
-				: undefined,
-			interceptForeignChildSync: interceptForeignChildSync
-				? (input) => interceptForeignChildSync(wrapInput(input))
-				: undefined,
+			interceptForeignChild: (input) => {
+				const props = normalizeForeignChildProps(input);
+				return isThenable<Record<string, unknown>>(props)
+					? Promise.resolve(props).then((settledProps) =>
+							runtime.interceptForeignChild({ ...input, props: settledProps }),
+						)
+					: runtime.interceptForeignChild({ ...input, props });
+			},
 		};
 	}
 }

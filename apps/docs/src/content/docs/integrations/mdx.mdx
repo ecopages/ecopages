@@ -153,7 +153,7 @@ The MDX file reads it as `{props.requestId}`. Kita does not escape a child, so w
 
 ## Streaming
 
-An MDX Page does not [stream](/docs/core/streaming), whichever Integration compiles it. It has no `cache` or `stream` option, so it cannot be a Dynamic Page, and its HTML is sent when all of it is ready. `export const cache` fails the build; `cache` or `stream` on `config` is ignored.
+An MDX Page does not [stream](/docs/core/streaming), whichever Integration compiles it. It has no `cache` or `stream` option, so it cannot be a Dynamic Page, and its HTML is sent when all of it is ready. Declaring either one, as an export or on `config`, fails the build and the page in `ecopages dev`.
 
 To stream MDX content, import it into an `eco.page()` Page that streams. The MDX file must compile for the Integration that owns the Page, and it stays outside `src/pages`, as for [middleware](#middleware). This MDX file for Ecopages JSX has a slow part:
 
@@ -187,7 +187,7 @@ With React, use `<Suspense>`, and with Kita, `<AutoSuspense>`. The boundary and 
 Limits:
 
 - In an MDX Page, `<Loading>` and `<Suspense>` wait and put the content in place. `AutoSuspense` throws.
-- The 10-second time limit does not end the render of a standalone MDX Page.
+- A standalone MDX Page that is not ready after 10 seconds fails, also in `ecopages build`.
 
 ## Configuration
 

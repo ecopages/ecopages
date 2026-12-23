@@ -128,7 +128,9 @@ export default eco.page({
 
 ## Streaming
 
-A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async; await the data before the template, since a promise inside `html` is written as `[object Promise]`.
+A Lit Page does not [stream](/docs/core/streaming), because Lit has no boundary. `stream: true` is accepted, and the page is sent as one finished document. A Lit `render` can be async, and its `html` template can hold a promise: the page waits for it and shows its content. A promise given to a property of an element, such as `.data=${promise}`, is handed to the element and not awaited. Only a property that Lit writes as an attribute, such as `.src` on an `<img>`, is awaited.
+
+A `LitElement` renders at once, on the server and in the browser, so a promise in its own template is an error that names the element. Pass it the loaded data as a property, or show a placeholder with Lit's `until(promise, placeholder)`.
 
 To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own the Page. Load the slow data in a component of that Integration, inside its boundary, and pass the result to the Lit component:
 
@@ -162,7 +164,7 @@ Limits:
 - A Lit component that loads its own data delays the document, and a boundary around it shows no fallback.
 - Slow content passed as children to a Lit component depends on the Page. Ecopages JSX throws an error that names the component, Kita streams an `AutoSuspense`, and React waits for the content. In Ecopages JSX and React, put the boundary around the Lit component.
 - A boundary in a Layout of a streaming Integration still sends that Layout's late content after a finished Lit Page.
-- The 10-second time limit does not end a Lit render. Give a slow request its own limit, such as `fetch(url, { signal: AbortSignal.timeout(5_000) })`.
+- A Lit render that is not ready after 10 seconds fails, also in `ecopages build`. It has no boundary, so there is no fallback to send instead. To show something else for a slow request, give it a shorter limit of its own, such as `fetch(url, { signal: AbortSignal.timeout(5_000) })`, and catch the error.
 
 ## Static Export
 

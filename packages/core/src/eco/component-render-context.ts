@@ -3,12 +3,8 @@ import type { EcoComponent, ForeignChildRuntime as ForeignChildRuntimeContract }
 import { getResolvedLazyTriggers } from './component-internal-state.ts';
 import { addTriggerAttribute, isThenable } from './component-render-output.ts';
 
-export type ForeignChildInterceptionResult = Awaited<
-	ReturnType<NonNullable<ForeignChildRuntimeContract['interceptForeignChild']>>
->;
-export type ForeignChildInterceptionInput = Parameters<
-	NonNullable<ForeignChildRuntimeContract['interceptForeignChild']>
->[0];
+export type ForeignChildInterceptionResult = Awaited<ReturnType<ForeignChildRuntimeContract['interceptForeignChild']>>;
+export type ForeignChildInterceptionInput = Parameters<ForeignChildRuntimeContract['interceptForeignChild']>[0];
 export type { ForeignChildRuntime } from '../types/contracts.ts';
 
 type ForeignChildRenderInput = {
@@ -78,24 +74,14 @@ class ContextualComponentRenderRuntime extends ComponentRenderOutputRuntime {
 			props: input.props,
 		} satisfies ForeignChildInterceptionInput;
 
-		const asyncInterception = this.context.foreignChildRuntime?.interceptForeignChild?.(foreignChildRuntimeInput);
-		if (asyncInterception !== undefined) {
-			if (isThenable<ForeignChildInterceptionResult>(asyncInterception)) {
-				return Promise.resolve(asyncInterception).then((result) =>
-					result === undefined ? undefined : this.applyForeignChildInterceptionResult(result),
-				);
-			}
-
-			return this.applyForeignChildInterceptionResult(asyncInterception);
+		const interception = this.context.foreignChildRuntime?.interceptForeignChild(foreignChildRuntimeInput);
+		if (isThenable<ForeignChildInterceptionResult>(interception)) {
+			return Promise.resolve(interception).then((result) =>
+				result === undefined ? undefined : this.applyForeignChildInterceptionResult(result),
+			);
 		}
 
-		const syncInterception =
-			this.context.foreignChildRuntime?.interceptForeignChildSync?.(foreignChildRuntimeInput);
-		if (syncInterception === undefined) {
-			return undefined;
-		}
-
-		return this.applyForeignChildInterceptionResult(syncInterception);
+		return interception === undefined ? undefined : this.applyForeignChildInterceptionResult(interception);
 	}
 }
 

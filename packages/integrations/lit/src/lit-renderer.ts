@@ -5,9 +5,11 @@
 import type { EcoComponent, EcoFunctionComponent, EcoPagesElement, PageParams } from '@ecopages/core';
 import type { RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
 import {
+	awaitForeignChildren,
 	createIntegrationRenderer,
 	type IntegrationRendererHookFactoryOptions,
 	type IntegrationRendererOptions,
+	waitForContent,
 } from '@ecopages/core/integration';
 import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
 import type { LitStaticRenderSession } from './lit-static-render-session.ts';
@@ -46,27 +48,21 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 				}
 
 				const component = input.component;
-				let renderedChildren: string | undefined;
-				if (input.children !== undefined) {
-					renderedChildren =
+				const renderMarkup = async (): Promise<string> => {
+					if (input.children === undefined) {
+						return renderLitValueToString(await component(input.props));
+					}
+					const children =
 						typeof input.children === 'string'
 							? input.children
 							: await renderLitValueToString(input.children);
-				}
-
-				const props =
-					renderedChildren === undefined
-						? input.props
-						: {
-								...input.props,
-								children: LIT_COMPONENT_CHILDREN_SLOT_MARKER,
-							};
-				const content = await component(props);
-				const renderedHtml = await renderLitValueToString(content);
-				const html =
-					renderedChildren === undefined
-						? renderedHtml
-						: injectLitRenderedChildren(renderedHtml, renderedChildren);
+					const content = await component({
+						...input.props,
+						children: LIT_COMPONENT_CHILDREN_SLOT_MARKER,
+					});
+					return injectLitRenderedChildren(await renderLitValueToString(content), children);
+				};
+				const html = await waitForContent(renderMarkup(), input.delivery);
 
 				return {
 					html,
@@ -74,17 +70,7 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 					integrationName: LIT_PLUGIN_NAME,
 				};
 			},
-			renderQueuedChildren: async (children, _runtimeContext, resolveTokens) => {
-				if (children === undefined) {
-					return {};
-				}
-
-				if (typeof children !== 'string') {
-					return { children };
-				}
-
-				return { html: await resolveTokens(children) };
-			},
+			normalizeForeignChildProps: awaitForeignChildren,
 		};
 	},
 );

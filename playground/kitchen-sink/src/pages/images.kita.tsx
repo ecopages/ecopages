@@ -80,13 +80,6 @@ export default eco.page({
 						</a>{' '}
 						to see this image animate between a compact card and a wide hero layout.
 					</li>
-					<li>
-						Open{' '}
-						<a class="text-link" href="/integration-matrix/react-entry/">
-							the React entry
-						</a>{' '}
-						to see the same asset handled through the React integration.
-					</li>
 				</ul>
 			</section>
 		</div>

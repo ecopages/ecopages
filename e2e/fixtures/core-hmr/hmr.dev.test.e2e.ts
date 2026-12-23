@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from '../../app-fixture';
+import { trackHmrBatches } from '../../utils/hmr';
 import { BUILD_ERROR_OVERLAY_ID } from '../../../packages/core/src/hmr/client/build-error-overlay.ts';
 
 async function readMainTitleColor(page: Page) {
@@ -17,35 +18,43 @@ async function readMainTitleColor(page: Page) {
 }
 
 test.describe('HMR E2E', () => {
+	/** The source of each file a test edits, by absolute path, or `null` for one it creates. */
+	const originals = new Map<string, string | null>();
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
+
+	test.beforeEach(({ page }) => {
+		originals.clear();
+		saveAndAwaitBatch = trackHmrBatches(page);
+	});
+
+	test.afterEach(() => saveAndAwaitBatch(originals));
+
 	test('should fall back to a full page reload when raw CSS file changes', async ({ page, app }) => {
 		const testCssFile = path.join(app.dir, 'src/pages/index.css');
 		const originalCss = readFileSync(testCssFile, 'utf-8');
 		const title = page.locator('.main-title').first();
+		originals.set(testCssFile, originalCss);
 
-		try {
-			await page.goto('/', { waitUntil: 'domcontentloaded' });
-			await expect(title).toBeVisible();
-			await expect.poll(async () => readMainTitleColor(page), { timeout: 10_000 }).not.toBe('');
+		await page.goto('/', { waitUntil: 'domcontentloaded' });
+		await expect(title).toBeVisible();
+		await expect.poll(async () => readMainTitleColor(page), { timeout: 10_000 }).not.toBe('');
 
-			const initialColor = await readMainTitleColor(page);
-			expect(initialColor).toBeTruthy();
+		const initialColor = await readMainTitleColor(page);
+		expect(initialColor).toBeTruthy();
 
-			const modifiedCss = originalCss.replace('.main-title {', '.main-title {\n\tcolor: rgb(255, 0, 0);');
-			const reloadPromise = page.waitForEvent('framenavigated', {
-				predicate: (frame) => frame === page.mainFrame(),
-				timeout: 10000,
-			});
+		const modifiedCss = originalCss.replace('.main-title {', '.main-title {\n\tcolor: rgb(255, 0, 0);');
+		const reloadPromise = page.waitForEvent('framenavigated', {
+			predicate: (frame) => frame === page.mainFrame(),
+			timeout: 10000,
+		});
 
-			await writeFile(testCssFile, modifiedCss, { flush: true });
+		await writeFile(testCssFile, modifiedCss, { flush: true });
 
-			await reloadPromise;
-			await page.waitForLoadState('domcontentloaded');
-			await expect(title).toBeVisible();
+		await reloadPromise;
+		await page.waitForLoadState('domcontentloaded');
+		await expect(title).toBeVisible();
 
-			await expect.poll(async () => readMainTitleColor(page), { timeout: 10000 }).toBe('rgb(255, 0, 0)');
-		} finally {
-			await writeFile(testCssFile, originalCss, { flush: true });
-		}
+		await expect.poll(async () => readMainTitleColor(page), { timeout: 10000 }).toBe('rgb(255, 0, 0)');
 	});
 
 	test('should fail a route file that exports no Page, and serve it once the file is fixed without a restart', async ({
@@ -74,6 +83,7 @@ test.describe('HMR E2E', () => {
 		} finally {
 			await rm(routeFile, { force: true });
 		}
+		await expect.poll(async () => (await request.get('/not-a-page')).status(), { timeout: 15_000 }).toBe(404);
 	});
 
 	test('links a named import of a .cjs module, and serves two modules that differ only in their extension', async ({
@@ -102,29 +112,26 @@ test.describe('HMR E2E', () => {
 	}) => {
 		const reader = path.join(app.dir, 'src/lib/dropped-export/reader.script.ts');
 		const numbers = path.join(app.dir, 'src/lib/dropped-export/numbers.ts');
-		const originals = [reader, numbers].map((file) => ({ file, source: readFileSync(file, 'utf-8') }));
+		const readerSource = readFileSync(reader, 'utf-8');
+		originals.set(reader, readerSource).set(numbers, readFileSync(numbers, 'utf-8'));
 		const output = page.getByTestId('dropped-export');
 		const overlay = page.locator(`#${BUILD_ERROR_OVERLAY_ID}`);
 
-		try {
-			await page.goto('/dropped-export');
-			await expect(output).toHaveText('count 1');
+		await page.goto('/dropped-export');
+		await expect(output).toHaveText('count 1');
 
-			await writeFile(reader, 'const output = ;\n', { flush: true });
-			await expect(overlay).toContainText('reader.script.ts', { timeout: 15_000 });
-			await expect(output).toHaveText('count 1');
+		await writeFile(reader, 'const output = ;\n', { flush: true });
+		await expect(overlay).toContainText('reader.script.ts', { timeout: 15_000 });
+		await expect(output).toHaveText('count 1');
 
-			await writeFile(numbers, 'export const total = 10;\n', { flush: true });
-			await expect(output).toHaveText('', { timeout: 15_000 });
-			await expect(overlay).toContainText('reader.script.ts', { timeout: 15_000 });
+		await writeFile(numbers, 'export const total = 10;\n', { flush: true });
+		await expect(output).toHaveText('', { timeout: 15_000 });
+		await expect(overlay).toContainText('reader.script.ts', { timeout: 15_000 });
 
-			const fixed = originals[0]!.source.replaceAll('count', 'total');
-			await writeFile(reader, fixed, { flush: true });
-			await expect(output).toHaveText('total 10', { timeout: 15_000 });
-			await expect(overlay).toHaveCount(0);
-		} finally {
-			for (const { file, source } of originals) await writeFile(file, source, { flush: true });
-		}
+		const fixed = readerSource.replaceAll('count', 'total');
+		await writeFile(reader, fixed, { flush: true });
+		await expect(output).toHaveText('total 10', { timeout: 15_000 });
+		await expect(overlay).toHaveCount(0);
 	});
 
 	test('keeps the last good script while it imports a file that does not exist, and recovers once the file does', async ({
@@ -133,30 +140,30 @@ test.describe('HMR E2E', () => {
 	}) => {
 		const reader = path.join(app.dir, 'src/lib/dropped-export/reader.script.ts');
 		const missing = path.join(app.dir, 'src/lib/dropped-export/late.ts');
-		const original = readFileSync(reader, 'utf-8');
+		const readerSource = readFileSync(reader, 'utf-8');
+		originals.set(reader, readerSource).set(missing, null);
 		const output = page.getByTestId('dropped-export');
 		const overlay = page.locator(`#${BUILD_ERROR_OVERLAY_ID}`);
 
-		try {
-			await page.goto('/dropped-export');
-			await expect(output).toHaveText('count 1');
+		await page.goto('/dropped-export');
+		await expect(output).toHaveText('count 1');
 
-			const imports = original.replace('./numbers.ts', './late.ts');
-			await writeFile(reader, imports, { flush: true });
-			await expect(overlay).toContainText('Could not resolve "./late.ts"', { timeout: 15_000 });
-			await page.reload();
-			await expect(output).toHaveText('count 1');
-			await expect(overlay).toContainText('Could not resolve "./late.ts"', { timeout: 15_000 });
+		await writeFile(reader, readerSource.replace('./numbers.ts', './late.ts'), { flush: true });
+		await expect(overlay).toContainText('Could not resolve "./late.ts"', { timeout: 15_000 });
+		await page.reload();
+		await expect(output).toHaveText('count 1');
+		await expect(overlay).toContainText('Could not resolve "./late.ts"', { timeout: 15_000 });
 
-			await writeFile(missing, 'export const count = 7;\n', { flush: true });
-			await expect(output).toHaveText('count 7', { timeout: 15_000 });
-			await expect(overlay).toHaveCount(0);
-		} finally {
-			await writeFile(reader, original, { flush: true });
-			await rm(missing, { force: true });
-		}
+		await writeFile(missing, 'export const count = 7;\n', { flush: true });
+		await expect(output).toHaveText('count 7', { timeout: 15_000 });
+		await expect(overlay).toHaveCount(0);
 	});
 
+	/**
+	 * @remarks
+	 * The page under test has no HMR socket, so a second tab saves the file and puts it back, and waits for the update of
+	 * both.
+	 */
 	test('reloads a page no update reached once, when it runs an import() of a module saved since', async ({
 		page,
 		app,
@@ -166,19 +173,16 @@ test.describe('HMR E2E', () => {
 		const original = readFileSync(panel, 'utf-8');
 		const button = page.getByTestId('late-import');
 		await page.routeWebSocket(/\/_hmr/u, () => {});
+		const connected = await context.newPage();
+		const saveFromConnected = trackHmrBatches(connected);
+
+		await page.goto('/late-import');
+		await expect(button).toHaveAttribute('data-ready', 'true');
+		await connected.goto('/late-import');
+		await expect(connected.getByTestId('late-import')).toHaveAttribute('data-ready', 'true');
 
 		try {
-			await page.goto('/late-import');
-			await expect(button).toHaveAttribute('data-ready', 'true');
-			const connected = await context.newPage();
-			const connecting = connected.waitForEvent('websocket');
-			await connected.goto('/late-import');
-			const socket = await connecting;
-			await expect(connected.getByTestId('late-import')).toHaveAttribute('data-ready', 'true');
-			const announced = socket.waitForEvent('framereceived');
-			await writeFile(panel, "export const label = 'second';\n", { flush: true });
-			await announced;
-			await connected.close();
+			await saveFromConnected([[panel, "export const label = 'second';\n"]]);
 			let loads = 0;
 			page.on('load', () => (loads += 1));
 
@@ -190,7 +194,7 @@ test.describe('HMR E2E', () => {
 			await expect(button).toHaveText('second');
 			expect(loads).toBe(1);
 		} finally {
-			await writeFile(panel, original, { flush: true });
+			await saveFromConnected([[panel, original]]);
 		}
 	});
 });

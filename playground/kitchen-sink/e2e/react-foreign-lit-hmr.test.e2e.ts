@@ -1,14 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture';
+import { trackHmrBatches } from '../../../e2e/utils/hmr';
 import {
 	assertCounterInteractivity,
-	assertNoMainFrameNavigationAfterHmr,
 	gotoPath,
 	HMR_MUTATION_ASSERT_TIMEOUT_MS,
-	installFullDocumentReloadWatcher,
 	startEcopagesHmrConnectionWatch,
 	trackRuntimeErrors,
+	watchForDocumentReload,
 } from './helpers';
 
 const PAGE_FILE = 'src/pages/react-content.mdx';
@@ -19,6 +19,7 @@ test.describe('React MDX Page with a foreign Lit Component HMR @hmr', () => {
 	let original = '';
 	let componentFile = '';
 	let originalComponent = '';
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.beforeAll(({ app }) => {
 		pageFile = path.join(app.dir, PAGE_FILE);
@@ -27,18 +28,25 @@ test.describe('React MDX Page with a foreign Lit Component HMR @hmr', () => {
 		originalComponent = fs.readFileSync(componentFile, 'utf-8');
 	});
 
-	test.afterEach(() => {
-		fs.writeFileSync(pageFile, original, 'utf-8');
-		fs.writeFileSync(componentFile, originalComponent, 'utf-8');
+	test.beforeEach(({ page }) => {
+		saveAndAwaitBatch = trackHmrBatches(page);
 	});
+
+	/** @remarks The worker's tests share one server, so the restore must not reach the page of the next test. */
+	test.afterEach(() =>
+		saveAndAwaitBatch([
+			[pageFile, original],
+			[componentFile, originalComponent],
+		]),
+	);
 
 	test('renders the edited props of the foreign Lit Component without a reload', async ({ page }) => {
 		const runtime = trackRuntimeErrors(page);
 		const hmrReady = startEcopagesHmrConnectionWatch(page);
-		await installFullDocumentReloadWatcher(page);
 		await gotoPath(page, '/react-content');
 		await hmrReady;
 		await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
+		const expectNoReload = await watchForDocumentReload(page);
 
 		fs.writeFileSync(
 			pageFile,
@@ -52,7 +60,7 @@ test.describe('React MDX Page with a foreign Lit Component HMR @hmr', () => {
 			timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS,
 		});
 		await assertCounterInteractivity(page.getByTestId('page-react-content'), { kita: false, lit: '5' });
-		await assertNoMainFrameNavigationAfterHmr(page);
+		await expectNoReload();
 		runtime.assertClean();
 	});
 

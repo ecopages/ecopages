@@ -10,7 +10,7 @@ fixture. All benches read from the real `src/` tree and use
 | Layer                                    | Kitchen-sink?    | Notes                                                                                                      |
 | ---------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
 | **Sources**                              | Yes              | `playground/kitchen-sink/src/**` — all pages, layouts, handlers                                            |
-| **Config**                               | Yes              | `createKitchenSinkConfig()` — Kita, React, Lit, Ecopages-JSX, MDX, image processor, PostCSS/Tailwind       |
+| **Config**                               | Yes              | `createKitchenSinkConfig()` — Kita, React, Lit, Ecopages-JSX, MDX, image processor, Lightning CSS/Tailwind |
 | **Server entry**                         | Yes              | Real `app.ts` (API routes, WebSocket handler, explicit views)                                              |
 | **E2E build (`buildStatic`, `SSG.run`)** | Yes              | Full route tree — all static pages, Lit fetch server, image pipeline                                       |
 | **Micro segments**                       | Sample pages     | Per-operation timing on one page per integration (not the full tree)                                       |

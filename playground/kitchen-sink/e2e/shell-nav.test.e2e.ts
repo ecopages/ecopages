@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getPrimaryLinkTestId, primaryLinks } from '../src/data/primary-links';
+import { watchForDocumentReload } from './test-support';
 
 const nav = (page: Page) => page.locator('nav[aria-label="Primary"]');
 
@@ -31,12 +32,6 @@ async function load(page: Page, href: string): Promise<void> {
 	await expectCurrent(page, href);
 }
 
-/** Marks the document, and returns the check that no navigation since has replaced it. */
-async function watchForDocumentLoad(page: Page): Promise<() => Promise<void>> {
-	await page.evaluate(() => Object.assign(window, { sameDocument: true }));
-	return async () => expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
-}
-
 test.describe('The current page in the menu @content', () => {
 	for (const href of ['/streaming/kita/', '/react-lab/', '/patterns/middleware/']) {
 		test(`is marked after a full load of ${href}`, async ({ page }) => {
@@ -51,7 +46,7 @@ test.describe('The current page in the menu @content', () => {
 	test('is marked after a navigation of either router, a switch between them, back and forward', async ({ page }) => {
 		const reports = collectReports(page);
 		await load(page, '/images/');
-		const expectSameDocument = await watchForDocumentLoad(page);
+		const expectSameDocument = await watchForDocumentReload(page);
 
 		await follow(page, '/transitions/');
 		await follow(page, '/react-lab/');
@@ -74,7 +69,7 @@ test.describe('The current page in the menu @content', () => {
 	test('keeps the scroll position of the menu across navigations', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 500 });
 		await load(page, '/images/');
-		const expectSameDocument = await watchForDocumentLoad(page);
+		const expectSameDocument = await watchForDocumentReload(page);
 		const scrollTop = () => nav(page).evaluate((element) => element.scrollTop);
 		await nav(page).evaluate((element) => element.scrollTo(0, element.scrollHeight));
 		const scrolled = await scrollTop();
@@ -119,7 +114,7 @@ test.describe('The menu on a narrow screen @content', () => {
 	test('is folded, opens, and folds again after a client navigation', async ({ page }) => {
 		const reports = collectReports(page);
 		await load(page, '/images/');
-		const expectSameDocument = await watchForDocumentLoad(page);
+		const expectSameDocument = await watchForDocumentReload(page);
 		const toggle = nav(page).locator('summary');
 
 		for (const href of ['/transitions/', '/react-lab/', '/react-content/', '/docs/']) {

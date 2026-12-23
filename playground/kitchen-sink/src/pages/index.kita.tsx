@@ -7,7 +7,7 @@ const descriptions: Record<string, string> = {
 	'/integration-matrix/ecopages-jsx-entry/': 'Ecopages JSX owns the route, with Radiant SSR and hydration.',
 	'/integration-matrix/kita/': 'Kita owns the route.',
 	'/integration-matrix/lit-entry/': 'Lit owns the route.',
-	'/integration-matrix/react-entry/': 'React owns the route.',
+	'/integration-matrix/react-entry/': 'A React Component nests the other shells on a Kita Page.',
 	'/react-lab/': 'A React Page in a React Layout.',
 	'/react-script-app/': 'A React app mounted by a client script.',
 	'/streaming/': 'What a streamed Page sends, and when.',
@@ -28,14 +28,14 @@ const descriptions: Record<string, string> = {
 	'/posts/first-post/': 'A content collection entry.',
 	'/images/': 'Image variants and layouts.',
 	'/transitions/': 'A shared image between two routes.',
-	'/postcss/': 'Component classes next to inline utilities.',
+	'/postcss/': 'Tailwind component classes next to inline utilities, through Lightning CSS.',
 };
 
 export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
 		title: 'Kitchen Sink',
-		description: 'Every Ecopages feature in one playground app.',
+		description: 'Ecopages features and Integrations side by side in one playground app.',
 		url: '/',
 	}),
 	render: () => (
@@ -43,7 +43,8 @@ export default eco.page({
 			<header class="page-header">
 				<h1 class="page-title">Kitchen sink</h1>
 				<p class="page-lead">
-					One app that uses every Ecopages feature. The Playwright suites run against these pages.
+					One app that uses every Integration and many Ecopages features. The Playwright suites run against
+					these pages.
 				</p>
 			</header>
 			{primaryLinkGroups

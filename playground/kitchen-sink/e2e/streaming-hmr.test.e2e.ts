@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from '../../../e2e/app-fixture';
-import { waitForHmrConnected } from '../../../e2e/utils/hmr';
+import { trackHmrBatches, waitForHmrConnected } from '../../../e2e/utils/hmr';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS } from './helpers';
 import { type StreamingDemo, streamingDemos } from './streaming-tests';
 
@@ -11,6 +12,8 @@ type EditedDemo = {
 	file: string;
 	/** Text of the late content that the edits replace. */
 	text: string;
+	/** Whether React hydrates the late content, which an edit must not overtake. */
+	hydrates?: boolean;
 };
 
 const demoNamed = (name: string) => streamingDemos.find((demo) => demo.name === name)!;
@@ -25,6 +28,7 @@ const edited: readonly EditedDemo[] = [
 		demo: demoNamed('React'),
 		file: 'src/pages/streaming/react.react.tsx',
 		text: 'Report: all stations answered',
+		hydrates: true,
 	},
 	{
 		demo: demoNamed('Ecopages JSX'),
@@ -50,17 +54,33 @@ async function openConnected(page: Page, url: string): Promise<void> {
 	await connected;
 }
 
-test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', () => {
-	let restore: () => void = () => {};
+/** Opens the demo and waits until an edit can reach it: it shows the late text, connected and hydrated. */
+async function openDemo(page: Page, { demo, text, hydrates }: EditedDemo): Promise<void> {
+	await openConnected(page, demo.path);
+	const late = page.getByTestId(`stream-${demo.parts[0]}`);
+	await expect(late).toContainText(text);
+	if (hydrates) await waitForReactHydration(late);
+}
 
-	test.afterEach(() => restore());
+test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', () => {
+	/** The source of each page a test edits, by absolute path. */
+	const originals = new Map<string, string>();
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
+
+	test.beforeEach(({ page }) => {
+		originals.clear();
+		saveAndAwaitBatch = trackHmrBatches(page);
+	});
+
+	/** @remarks The worker's tests share one server, so the restore must not reach the page of the next test. */
+	test.afterEach(() => saveAndAwaitBatch(originals));
 
 	/** Returns a function that saves the page with its late text replaced, and remembers the original. */
 	const editorOf = (appDir: string, { file, text }: EditedDemo) => {
 		const target = path.join(appDir, file);
 		const original = fs.readFileSync(target, 'utf-8');
 		expect(original).toContain(text);
-		restore = () => fs.writeFileSync(target, original, 'utf-8');
+		originals.set(target, original);
 		return (replacement: string) => fs.writeFileSync(target, original.replace(text, replacement), 'utf-8');
 	};
 
@@ -71,8 +91,7 @@ test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', ()
 		test(`shows an edit to the late content of the ${demo.name} demo`, async ({ app, page, request }) => {
 			const expectSameProcess = await watchForRestart(request);
 			const edit = editorOf(app.dir, entry);
-			await openConnected(page, demo.path);
-			await expect(page.getByTestId(late)).toContainText(text);
+			await openDemo(page, entry);
 
 			edit(`${text}, edited`);
 
@@ -89,8 +108,7 @@ test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', ()
 		}) => {
 			const expectSameProcess = await watchForRestart(request);
 			const edit = editorOf(app.dir, entry);
-			await openConnected(page, demo.path);
-			await expect(page.getByTestId(late)).toContainText(text);
+			await openDemo(page, entry);
 			const errors = page.locator('.eco-dev-toolbar__build-error');
 
 			edit(`${text} {(`);
@@ -147,7 +165,7 @@ test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', ()
 	}) => {
 		const target = path.join(app.dir, 'src/pages/streaming/kita.kita.tsx');
 		const original = fs.readFileSync(target, 'utf-8');
-		restore = () => fs.writeFileSync(target, original, 'utf-8');
+		originals.set(target, original);
 		const hold = "await holdContent(query, 'forecast', 800);";
 		expect(original).toContain(hold);
 		await openConnected(page, '/streaming/kita/');
@@ -158,7 +176,7 @@ test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', ()
 		await expect(page.getByTestId('stream-tides')).toBeVisible();
 		await expect.poll(() => app.getServerOutput()).toContain('Forecast edit');
 
-		restore();
+		await saveAndAwaitBatch(originals);
 
 		await expect(page.getByTestId('stream-forecast')).toBeVisible({ timeout });
 		await expect(page.getByTestId('stream-forecast-fallback')).toHaveCount(0);

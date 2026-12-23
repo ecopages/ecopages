@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
+import { waitForReactHydration } from '../../../e2e/utils/react-hydration';
 import { gotoPath, trackRuntimeErrors } from './helpers';
 
 /**
@@ -124,12 +125,25 @@ async function followLink(page: Page, href: string): Promise<void> {
 }
 
 /**
+ * Waits until React owns every counter Island of the page.
+ *
+ * @remarks
+ * Each Island hydrates on its own. One that hydrates after its module was saved runs the new code against the HTML
+ * of the old one, which React reports as a mismatch.
+ */
+async function waitForCounterHydration(page: Page): Promise<void> {
+	const counters = page.locator('[data-react-counter]');
+	await expect(counters.first()).toBeVisible();
+	for (const counter of await counters.all()) await waitForReactHydration(counter);
+}
+
+/**
  * Visits a Layout with the browser router, a React Page, a React Island and a lazy Browser Script, then
  * returns the names `window` and `document` gained since before the first page script.
  *
  * @remarks
  * The page surface is read after every step, so a name that a step adds and a later step removes still counts.
- * `edit` runs while the React Island is on screen and is where the dev test saves the Island's module.
+ * `edit` runs once every React Island on screen is hydrated and is where the dev test saves the Island's module.
  */
 export async function visitPageSurface(page: Page, edit?: () => Promise<void>): Promise<SurfaceNames> {
 	const runtime = trackRuntimeErrors(page);
@@ -150,7 +164,7 @@ export async function visitPageSurface(page: Page, edit?: () => Promise<void>): 
 	await page.locator('body[data-eco-hydrated]').waitFor({ state: 'attached', timeout: 10_000 });
 	await snapshot();
 	await followLink(page, ROUTES[1]);
-	await expect(page.locator('[data-react-counter]').first()).toBeVisible();
+	await waitForCounterHydration(page);
 	await snapshot();
 	await edit?.();
 	await snapshot();

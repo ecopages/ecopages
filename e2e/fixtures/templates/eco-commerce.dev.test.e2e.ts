@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
+import { watchForDocumentReload } from '../../utils/document-reload';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
 const SUBCATEGORY = '/collections/living/seating/lounge-chairs/';
@@ -161,28 +162,22 @@ test.describe('eco-commerce template', () => {
 	});
 
 	test('the search form and a sort change in the filter bar are client navigations', async ({ page }) => {
-		const marker = () => page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker);
-		const markDocument = () =>
-			page.evaluate(() => {
-				(window as Window & { __loadMarker?: boolean }).__loadMarker = true;
-			});
-
 		await page.goto('/');
-		await markDocument();
+		const expectNoReloadBySearch = await watchForDocumentReload(page);
 		await page.locator('search-box input[name="q"]').fill('chair');
 		await page.locator('search-box input[name="q"]').press('Enter');
 		await expect(page).toHaveURL(/\/search\/?\?q=chair$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Results for \u201cchair\u201d' })).toBeVisible();
-		expect(await marker()).toBe(true);
+		await expectNoReloadBySearch();
 
 		await page.goto(SUBCATEGORY);
-		await markDocument();
+		const expectNoReloadBySort = await watchForDocumentReload(page);
 		await page.waitForFunction(() => customElements.get('product-filters'));
 		await expect(page.getByRole('button', { name: 'Apply' })).toBeHidden();
 		await page.getByLabel('Sort by').selectOption('price-asc');
 		await expect(page).toHaveURL(/\/search\/?\?in=lounge-chairs&min=&max=&sort=price-asc$/);
 		await expect(page.getByRole('heading', { level: 1, name: 'Lounge chairs' })).toBeVisible();
-		expect(await marker()).toBe(true);
+		await expectNoReloadBySort();
 	});
 
 	test('checking a material filters the listing without a submit, and keeps its dropdown open', async ({ page }) => {

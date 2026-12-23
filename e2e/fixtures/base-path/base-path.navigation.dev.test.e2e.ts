@@ -1,4 +1,5 @@
 import { expect, test } from '../../app-fixture';
+import { watchForDocumentReload } from '../../utils/document-reload';
 
 test.describe("browser-router navigation under basePath '/sub'", () => {
 	test('swaps pages inside the prefix and leaves a link outside it to the browser', async ({ page }) => {
@@ -11,14 +12,12 @@ test.describe("browser-router navigation under basePath '/sub'", () => {
 		});
 		await page.goto('/sub/');
 		await expect(page.getByTestId('home-page')).toBeVisible();
-		await page.evaluate(() => {
-			(window as Window & { __sameDocument?: boolean }).__sameDocument = true;
-		});
+		const expectNoReload = await watchForDocumentReload(page);
 
 		await page.getByTestId('link-about').click();
 		await expect(page.getByTestId('about-page')).toBeVisible();
 		await expect(page).toHaveURL(/\/sub\/about\/$/u);
-		expect(await page.evaluate(() => (window as Window & { __sameDocument?: boolean }).__sameDocument)).toBe(true);
+		await expectNoReload();
 
 		await page.getByTestId('link-outside').hover();
 		await page.getByTestId('link-outside').click();

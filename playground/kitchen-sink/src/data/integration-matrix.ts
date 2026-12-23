@@ -19,9 +19,9 @@ export const integrationMatrixEntryRoutes = [
 	},
 	{
 		href: '/integration-matrix/react-entry',
-		label: 'React host',
+		label: 'React shell',
 		testId: 'matrix-link-react',
-		description: 'React owns the route and nests the other shells.',
+		description: 'Kita owns the route, and a React Component nests the other shells.',
 	},
 ] as const;
 

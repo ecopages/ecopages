@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../../../e2e/app-fixture';
+import { trackHmrBatches } from '../../../e2e/utils/hmr';
 import { HMR_MUTATION_ASSERT_TIMEOUT_MS } from './helpers';
 import { expectNoGlobalChannels, readAddedNames, visitPageSurface } from './page-surface-tests';
 
@@ -9,15 +10,19 @@ const ISLAND_FILE = 'src/components/react-counter.react.tsx';
 test.describe('Page surface in development @hmr', () => {
 	let islandFile = '';
 	let original = '';
+	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
 
 	test.beforeAll(({ app }) => {
 		islandFile = path.join(app.dir, ISLAND_FILE);
 		original = fs.readFileSync(islandFile, 'utf-8');
 	});
 
-	test.afterEach(() => {
-		fs.writeFileSync(islandFile, original, 'utf-8');
+	test.beforeEach(({ page }) => {
+		saveAndAwaitBatch = trackHmrBatches(page);
 	});
+
+	/** @remarks The worker's tests share one server, so the restore must not reach the page of the next test. */
+	test.afterEach(() => saveAndAwaitBatch([[islandFile, original]]));
 
 	test('adds nothing to window or document beyond the allow-list while a React Island is saved', async ({ page }) => {
 		const added = await visitPageSurface(page, async () => {

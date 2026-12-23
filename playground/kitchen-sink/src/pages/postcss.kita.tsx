@@ -5,16 +5,17 @@ import { getPageTestId } from '@/data/primary-links';
 export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
-		title: 'PostCSS Test',
-		description: 'A test page mixing BEM tailwind components with inline tailwind utilities.',
+		title: 'Tailwind CSS',
+		description: 'BEM component classes and inline Tailwind utilities, processed by Lightning CSS.',
 	}),
 	render: () => {
 		return (
 			<div class="page" data-testid={getPageTestId('/postcss')}>
 				<header class="page-header">
-					<h1 class="page-title">PostCSS</h1>
+					<h1 class="page-title">Tailwind CSS</h1>
 					<p class="page-lead">
-						BEM component classes next to inline Tailwind utilities on the same elements.
+						BEM component classes next to inline Tailwind utilities on the same elements. The Lightning CSS
+						Processor builds the stylesheet.
 					</p>
 				</header>
 				<section class="page-section">

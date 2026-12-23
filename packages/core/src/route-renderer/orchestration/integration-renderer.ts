@@ -28,6 +28,7 @@ import type {
 } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/eco-api-types.ts';
 import { getRouteDelivery, RouteDelivery } from './streaming/route-delivery.ts';
+import { waitForContent } from './streaming/wait-for-content.ts';
 import type { LateStream } from './streaming/late-stream.ts';
 import type { RenderDelivery, StreamedRender } from '../../types/streamed-render.ts';
 import { FINISHED_HTML_HEADER } from './streaming/finished-html-header.ts';
@@ -819,6 +820,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		);
 	}
 
+	/**
+	 * Renders a component that returns markup.
+	 *
+	 * @remarks
+	 * It has no boundary, so content that is late fails the render, through the `delivery` of the input. A subclass
+	 * that waits by its own rules leaves the `delivery` out.
+	 */
 	protected async renderStringComponentWithSerializedChildren(
 		input: ComponentRenderInput,
 		component: (props: Record<string, unknown>) => Promise<EcoPagesElement> | EcoPagesElement,
@@ -827,7 +835,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		this.assertStringRenderChildren(input, serializedChildren);
 
 		const props = serializedChildren === undefined ? input.props : { ...input.props, children: serializedChildren };
-		const content = await component(props);
+		const content = await waitForContent(component(props), input.delivery);
 		this.assertStringRenderContent(input, content);
 
 		return {

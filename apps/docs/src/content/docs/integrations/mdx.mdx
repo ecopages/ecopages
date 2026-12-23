@@ -187,7 +187,7 @@ With React, use `<Suspense>`, and with Kita, `<AutoSuspense>`. The boundary and 
 Limits:
 
 - In an MDX Page, `<Loading>` and `<Suspense>` wait and put the content in place. `AutoSuspense` throws.
-- The 10-second time limit does not end the render of a standalone MDX Page.
+- A standalone MDX Page that is not ready after 10 seconds fails, also in `ecopages build`.
 
 ## Configuration
 

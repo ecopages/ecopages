@@ -5,6 +5,11 @@ import { createStringMarkupIntegration, createTestAppConfig } from '@ecopages/te
 import { createStringMarkupContractFactories, describeRendererContract } from '@ecopages/testing/renderer-contract';
 import { AssetProcessingService } from '@ecopages/core/integration/build';
 import type { PageBrowserGraphContributionContext } from '@ecopages/core/integration';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
+import {
+	RENDER_TIME_LIMIT_MS,
+	RenderTimeLimitError,
+} from '../../../../core/src/route-renderer/orchestration/streaming/render-lifetime.ts';
 import { MDXRenderer } from '../mdx-renderer.ts';
 
 const Config = await createTestAppConfig();
@@ -192,6 +197,57 @@ describe('MDXRenderer', () => {
 			expect(await new Response(result.body as BodyInit).text()).toContain(
 				'<main><article><p>later</p></article></main>',
 			);
+		});
+	});
+
+	describe('a render that waits for its content', () => {
+		/** A component that never finishes, and a promise that settles once it runs. */
+		const createPendingComponent = () => {
+			const started = Promise.withResolvers<void>();
+			const component = async () => {
+				started.resolve();
+				return new Promise<never>(() => {});
+			};
+			return { component, started: started.promise };
+		};
+		const createRenderer = () =>
+			new TestMdxRenderer({
+				appConfig: Config,
+				assetResolver: createTestAssetProcessingService(Config),
+				resolvedIntegrationDependencies: [],
+			});
+
+		it('fails at the time limit', async () => {
+			vi.useFakeTimers();
+			vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+			const file = `${Config.rootDir}/pages/post.mdx`;
+			const { component, started } = createPendingComponent();
+			const Page = Object.assign(component, { config: { identity: { id: 'post', file, integration: 'MDX' } } });
+			const rendering = createRenderer().execute({ file, pageModule: { default: Page } } as never);
+			const failure = expect(rendering).rejects.toMatchObject({ cause: expect.any(RenderTimeLimitError) });
+
+			await started;
+			await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + 1);
+			vi.useRealTimers();
+
+			await failure;
+		});
+
+		it('stops for a view when the client leaves', async () => {
+			const client = new AbortController();
+			const reason = new Error('client left');
+			const { component: View, started } = createPendingComponent();
+			const rendering = createRenderer().renderExplicitView(View as unknown as EcoComponent<object>, {}, {
+				partial: true,
+				viewFile: `${Config.rootDir}/views/note.mdx`,
+				request: new Request('http://localhost/note', { signal: client.signal }),
+			} as never);
+			const failure = expect(rendering).rejects.toBe(reason);
+			await started;
+
+			client.abort(reason);
+
+			await failure;
 		});
 	});
 

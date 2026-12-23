@@ -164,7 +164,7 @@ Limits:
 - A Lit component that loads its own data delays the document, and a boundary around it shows no fallback.
 - Slow content passed as children to a Lit component depends on the Page. Ecopages JSX throws an error that names the component, Kita streams an `AutoSuspense`, and React waits for the content. In Ecopages JSX and React, put the boundary around the Lit component.
 - A boundary in a Layout of a streaming Integration still sends that Layout's late content after a finished Lit Page.
-- The 10-second time limit does not end a Lit render. Give a slow request its own limit, such as `fetch(url, { signal: AbortSignal.timeout(5_000) })`.
+- A Lit render that is not ready after 10 seconds fails, also in `ecopages build`. It has no boundary, so there is no fallback to send instead. To show something else for a slow request, give it a shorter limit of its own, such as `fetch(url, { signal: AbortSignal.timeout(5_000) })`, and catch the error.
 
 ## Static Export
 

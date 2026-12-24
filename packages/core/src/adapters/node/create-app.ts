@@ -30,6 +30,7 @@ import {
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
+import { runsAsMainModule, warnWhenBuildStaysOpen } from '../shared/runtime/app-process.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost, type NodeRuntimeStopOptions, type RuntimeHost } from './runtime-host.ts';
@@ -124,6 +125,7 @@ export class EcopagesApp implements AsyncDisposable {
 	private readonly serverOptions: Record<string, unknown>;
 	private readonly cliArgs: ReturnParseCliArgs;
 	private readonly requireCompleteDist: boolean;
+	private readonly serverBundleDir: string | undefined;
 	private readonly host: AppHost | undefined;
 	private readonly cacheStore: CacheStore | undefined;
 	private readonly apiHandlers: ApiHandler<string, Request, unknown>[] = [];
@@ -157,6 +159,7 @@ export class EcopagesApp implements AsyncDisposable {
 		this.appConfig = options.appConfig;
 		this.serverOptions = options.serverOptions || {};
 		this.cliArgs = options.cliArgs;
+		this.serverBundleDir = options.serverBundleDir;
 		this.host = options.host;
 		this.cacheStore = options.cacheStore;
 		this.requireCompleteDist = this.cliArgs.start && options.serverBundleDir !== undefined;
@@ -543,6 +546,11 @@ export class EcopagesApp implements AsyncDisposable {
 		return await this.bootServer();
 	}
 
+	/** Whether the process runs the app as its main module, so nothing else keeps it running. */
+	private ownsProcess(): boolean {
+		return this.serverBundleDir !== undefined && runsAsMainModule(this.serverBundleDir);
+	}
+
 	private async bootServer(): Promise<NodeServerInstance | void> {
 		const session = await this.getReadySession();
 		if (!session || !this.isActive(session)) return;
@@ -620,7 +628,11 @@ export class EcopagesApp implements AsyncDisposable {
 			appLogger.debugTime('Building static pages');
 			const previewOrigin = await session.adapter.buildStatic({ preview, keepGoing });
 			appLogger.debugTimeEnd('Building static pages');
-			if (preview && previewOrigin && this.isActive(session)) await this.notifyListening(previewOrigin);
+			if (!preview) {
+				if (this.ownsProcess()) warnWhenBuildStaysOpen();
+				return;
+			}
+			if (previewOrigin && this.isActive(session)) await this.notifyListening(previewOrigin);
 			return;
 		}
 

@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingEyebrow, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
@@ -14,7 +13,7 @@ const pages = docsNav.sections.flatMap((section) => section.items);
 const docsIndexPath = pages[0]?.href ?? '/docs/getting-started/introduction/';
 const writingPath = pages.find((page) => /\/writing\/?$/u.test(page.href))?.href ?? '/docs/guides/writing/';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: docsBaseLayout(docs),
 	metadata: () => ({
 		title: docs.site.title,

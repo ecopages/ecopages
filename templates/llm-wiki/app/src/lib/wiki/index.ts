@@ -1,12 +1,9 @@
 export { renderCatalogMarkdown } from './catalog';
 export {
-	copySources,
 	ingestVault,
 	resolveContentOutputDir,
 	resolveSourcesDir,
-	resolveSourcesOutputDir,
 	resolveVaultDir,
-	type CopySourcesOptions,
 	type IngestVaultOptions,
 } from './ingest';
 export {

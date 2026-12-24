@@ -1,12 +1,11 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiDialog } from '@ecopages/radiant-ui/dialog';
 import { orderUrl } from '@/lib/storefront/urls';
 import './cart-drawer.css';
 
 /** The cart drawer: a dialog the header cart link opens when JavaScript runs. */
-export const CartDrawer = eco.component<{}, JsxRenderable>({
+export const CartDrawer = eco.component({
 	dependencies: {
 		scripts: [{ src: './cart-drawer.script.ts', lazy: { 'on:idle': true } }],
 	},

@@ -42,7 +42,7 @@ function PreferenceIcon({ preference }: { preference: ThemePreference }): ReactN
  * Preference is read from `localStorage` after mount to avoid hydration mismatch.
  * While `system` is selected, `prefers-color-scheme` updates the effective theme.
  */
-export const ThemeToggle = eco.component<{}, ReactNode>({
+export const ThemeToggle = eco.component({
 	render: () => {
 		const [mounted, setMounted] = useState(false);
 		const [preference, setPreference] = useState<ThemePreference>('system');

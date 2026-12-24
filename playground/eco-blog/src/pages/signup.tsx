@@ -1,9 +1,8 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { AuthForm } from '@/components/auth-form/auth-form';
 import { SiteLayout } from '@/layouts/site-layout/site-layout';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: SiteLayout,
 	metadata: () => ({ title: 'Create an account | EcoBlog', description: 'Create an author account.' }),
 	render: () => (

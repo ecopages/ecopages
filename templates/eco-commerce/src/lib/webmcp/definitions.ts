@@ -40,7 +40,7 @@ const variantId = {
 export const searchCatalogTool = {
 	name: 'search_catalog',
 	title: 'Search the catalog',
-	description: 'Finds products whose name contains the query. Returns names, prices and page links.',
+	description: 'Finds products whose name contains every word of the query. Returns names, prices and page links.',
 	inputSchema: {
 		type: 'object',
 		properties: {

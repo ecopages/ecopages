@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiInput } from '@ecopages/radiant-ui/input';
 import { RuiTextarea } from '@ecopages/radiant-ui/textarea';
@@ -8,14 +7,15 @@ import type { Post } from '@/lib/posts.server';
 import './post-editor.css';
 
 /**
- * Create or edit form; `post-editor.script.ts` fills the slug from the title until the slug is edited.
+ * Create or edit form; `post-editor.script.ts` fills the slug from the title until the slug is
+ * edited, and shows why a post was refused, such as a slug another post uses, without leaving the form.
  *
  * @remarks
  * The two submit buttons send `intent`: `draft` keeps or turns the post into a draft, `publish` publishes it.
  */
-export const PostEditor = eco.component<{ post?: Post }, JsxRenderable>({
+export const PostEditor = eco.component({
 	dependencies: { scripts: ['./post-editor.script.ts'] },
-	render: ({ post }) => (
+	render: ({ post }: { post?: Post }) => (
 		<form id="post-form" class="post-editor" action={post ? `/api/posts/${post.id}` : '/api/posts'} method="post">
 			<header class="post-editor__header">
 				<h1>{post ? 'Edit post' : 'New post'}</h1>
@@ -31,6 +31,7 @@ export const PostEditor = eco.component<{ post?: Post }, JsxRenderable>({
 					</RuiButton>
 				</div>
 			</header>
+			<p class="post-editor__error" role="alert" data-post-error hidden></p>
 
 			<div class="post-editor__field">
 				<label class="rui-label" for="post-title">

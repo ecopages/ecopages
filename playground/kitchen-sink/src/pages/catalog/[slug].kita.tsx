@@ -1,13 +1,9 @@
 import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
-import { showcasePatterns, type ShowcasePattern } from '@/data/demo-data';
+import { showcasePatterns } from '@/data/demo-data';
 import { getPageTestId } from '@/data/primary-links';
 
-type CatalogPageProps = {
-	pattern: ShowcasePattern | null;
-};
-
-export default eco.page<CatalogPageProps>({
+export default eco.page({
 	layout: BaseLayout,
 	paths: async () => {
 		return showcasePatterns.map((pattern) => ({ params: { slug: pattern.slug } }));

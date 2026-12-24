@@ -10,8 +10,8 @@ export default eco.page({
 	cache: 'dynamic',
 	middleware: [requireSession],
 	props: async ({ params, locals }) => {
-		const { id } = postIdParams.parse(params);
-		const post = await postsService.findById(id);
+		const id = postIdParams.safeParse(params).data?.id;
+		const post = id && (await postsService.findOwn(id, locals.session.user.id));
 		if (!post) throw HttpError.NotFound('Post not found');
 		return { post, userName: locals.session.user.name };
 	},

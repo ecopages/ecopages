@@ -25,7 +25,7 @@ No external services are required. Start customization in `src/pages/index.tsx` 
 
 Radiant dependencies follow the same release line as the Ecopages docs so the theme preference control and its `prop` API stay compatible. The image processor is enabled so the showcase uses the same responsive image output as the JSX template.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
 ## Agent skills
 

@@ -1,5 +1,4 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiFeed, RuiFeedArticle } from '@ecopages/radiant-ui/feed';
 import { RuiHeading, RuiHeadingDescription, RuiHeadingTitle } from '@ecopages/radiant-ui/heading';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
@@ -8,7 +7,7 @@ import { resolvePostImage } from '@/content/post-image';
 import { BaseLayout } from '@/layouts/base-layout';
 import './index.css';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: { component: BaseLayout, props: () => ({ prose: false }) },
 	metadata: () => ({ title: 'Blog | Ecopages', description: 'A content-driven Ecopages JSX blog.' }),
 	render: () => (

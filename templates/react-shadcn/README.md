@@ -26,7 +26,7 @@ Add another component from the template directory:
 pnpm dlx shadcn@latest add dialog
 ```
 
-The CLI writes into `src/components/ui`. Class names use the `cn` package, re-exported at `src/lib/utils.ts`. Tokens live in `src/styles/tailwind.css`; `eco.config.ts` compiles that file with the Tailwind v4 preset of the Lightning CSS Processor. `d` toggles the `dark` class and `data-theme` (`src/lib/theme.ts`). Until then the preference is `system`.
+The CLI writes into `src/components/ui`. Class names use the `cn` package, re-exported at `src/lib/utils.ts`. Tokens live in `src/styles/tailwind.css`; `eco.config.ts` compiles that file with the Tailwind v4 preset of the Lightning CSS Processor. The header has a theme toggle (`src/components/theme-toggle.tsx`) that cycles `system`, `light` and `dark` and keeps the choice in `localStorage` under `theme`.
 
 ## Structure
 
@@ -34,14 +34,14 @@ The CLI writes into `src/components/ui`. Class names use the `cn` package, re-ex
 - `src/components/ui` — installed shadcn components
 - `src/pages` — Filesystem Routes, the shared showcase, and MDX content
 - `src/components` — React islands
-- `src/lib` — `cn` re-export and theme hotkey
+- `src/lib` — `cn` re-export
 - `src/layouts` — Layout shell and navigation
 - `src/styles/tailwind.css` — Tailwind v4 theme and shadcn tokens
 - `.agents/skills` — agent skill packs for this app
 
 No external services are required. Start customization in `src/pages/index.tsx` and `eco.config.ts`.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
 ## Agent skills
 

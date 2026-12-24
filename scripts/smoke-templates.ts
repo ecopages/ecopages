@@ -13,8 +13,11 @@ const extraCommands: Record<string, string[][]> = {
 	],
 };
 
+/** Values a template requires for a production build. */
+const BUILD_ENV = { BETTER_AUTH_SECRET: 'a-secret-for-the-template-smoke-builds' };
+
 function run(command: string[], cwd: string): void {
-	execFileSync(command[0]!, command.slice(1), { cwd, stdio: 'inherit' });
+	execFileSync(command[0]!, command.slice(1), { cwd, env: { ...process.env, ...BUILD_ENV }, stdio: 'inherit' });
 }
 
 /**

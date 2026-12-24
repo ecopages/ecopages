@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoProvider } from '@/lib/commerce/demo/demo-provider';
+import { CartInputError } from '@/lib/commerce/errors';
 import type { CommerceProvider } from '@/lib/commerce/types';
 import { CART_COOKIE, readCartId } from './cart-cookie';
 import {
@@ -95,6 +96,55 @@ describe('cart endpoint without JavaScript', () => {
 			provider,
 		);
 		expect((await cartFrom(removed))?.lines.map((line) => line.variantId)).toEqual([canvasTote]);
+	});
+
+	it('sets every line of one post, and answers with the totals and the notice of a line that is short', async () => {
+		const added = await handleCartPost(formPost({ intent: 'add', variantId: fieldShirtM }), provider);
+		const response = await applyCartAction(
+			new Request('https://shop.test/api/cart', { method: 'POST', headers: { cookie: cookieFrom(added) } }),
+			provider,
+			{
+				intent: 'set-lines',
+				lines: [
+					{ variantId: fieldShirtM, quantity: 0 },
+					{ variantId: canvasTote, quantity: 5 },
+				],
+			},
+		);
+
+		expect((await cartFrom(response))?.lines).toMatchObject([{ variantId: canvasTote, quantity: 3 }]);
+		expect(await response.json()).toMatchObject({
+			totalQuantity: 3,
+			cartUrl: `/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5`,
+		});
+	});
+
+	it('refuses every line of a post that holds a refused one, and names that line by its title', async () => {
+		const added = await handleCartPost(formPost({ intent: 'add', variantId: fieldShirtM }), provider);
+		const request = new Request('https://shop.test/api/cart', {
+			method: 'POST',
+			headers: { cookie: cookieFrom(added) },
+		});
+		const lines = [
+			{ variantId: fieldShirtM, quantity: 4 },
+			{ variantId: soldOut, quantity: 1 },
+		];
+
+		const refused = await applyCartAction(request, provider, { intent: 'set-lines', lines });
+		expect(refused.status).toBe(409);
+		expect(refused.headers.get('set-cookie')).toBeNull();
+		expect(await refused.json()).toEqual({ error: 'Linen Overshirt (L) is sold out.' });
+
+		const byId: CommerceProvider = {
+			...provider,
+			setCartQuantities: async () => {
+				throw new CartInputError(`These variants are sold out or do not exist: ${fieldShirtM}.`);
+			},
+		};
+		const named = await applyCartAction(request, byId, { intent: 'set-lines', lines });
+		expect(await named.json()).toEqual({
+			error: 'These variants are sold out or do not exist: Field Shirt (M).',
+		});
 	});
 
 	it('redirects back with a notice when the provider refuses the change', async () => {

@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import {
 	RuiNumberField,
@@ -28,11 +27,11 @@ const isDefaultVariant = (product: Product) =>
  * no picker and posts it in a hidden `variantId`. The quantity is a `RuiNumberField`, whose server markup names its
  * input and carries the raw number for the same reason.
  */
-export const AddToCart = eco.component<{ product: Product }, JsxRenderable>({
+export const AddToCart = eco.component({
 	dependencies: {
 		scripts: ['./cart-form.script.ts'],
 	},
-	render: ({ product }) => {
+	render: ({ product }: { product: Product }) => {
 		const firstAvailable = product.variants.find((variant) => variant.availableForSale) ?? product.variants[0];
 		const pickerLabel = product.options.map((option) => option.name).join(' / ');
 

@@ -1,18 +1,15 @@
 import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { z } from 'zod';
 import { Pagination } from '@/components/pagination/pagination';
 import { PostCard } from '@/components/post-card/post-card';
 import { SiteLayout } from '@/layouts/site-layout/site-layout';
-import { postsService, type PublishedPost } from '@/lib/posts.server';
+import { postsService } from '@/lib/posts.server';
 import '../index.css';
-
-type ArchiveProps = { posts: PublishedPost[]; page: number; pageCount: number };
 
 const pageParams = z.object({ n: z.coerce.number().int().min(2) });
 
-export default eco.page<ArchiveProps, JsxRenderable>({
+export default eco.page({
 	layout: SiteLayout,
 	cache: 'dynamic',
 	props: async ({ params }) => {

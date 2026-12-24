@@ -1,43 +1,13 @@
 # Kitchen Sink
 
-This is a minimal Ecopages playground app generated from the JSX template.
-
-## Getting Started
-
-First, install the dependencies:
+One app that uses every Integration and most features of Ecopages. The menu groups its pages by what they show, and `e2e/` checks them.
 
 ```bash
-bun install
+pnpm install
+pnpm dev:node   # or pnpm dev, which runs on Bun
 ```
 
-Then, run the development server:
-
-```bash
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-## Documentation
-
-To learn more about Ecopages, take a look at the following resources:
-
-- [Ecopages Documentation](https://ecopages.app) - learn about Ecopages features and API.
-- [Ecopages GitHub Repository](https://github.com/ecopages/ecopages) - contribute or file issues.
-
-## Build
-
-To build the application for production, run:
-
-```bash
-bun run build
-```
-
-## Preview
-
-```bash
-bun preview
-```
+`build:node`, `preview:node` and `start:node` build and serve it on Node; the same names with `:bun` use Bun.
 
 ## Shared browser vendors (dev fixture)
 
@@ -47,7 +17,7 @@ E2E coverage: `e2e/shared-vendors.test.e2e.ts` (runs under `cross-integration-de
 
 To inspect locally:
 
-1. `bun dev`
+1. `pnpm dev`
 2. Open `/vendor-share/a`, then `/vendor-share/b`
 3. In Network, filter `/assets/vendors` — React and `zod` should each appear once and reuse across navigations
 

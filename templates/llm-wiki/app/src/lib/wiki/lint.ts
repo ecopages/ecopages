@@ -1,5 +1,5 @@
-import { access, readdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { isEnoent } from './is-enoent';
 import {
 	lintOrphanPages,
@@ -9,6 +9,7 @@ import {
 	lintSortspecGhosts,
 	lintUncitedSources,
 } from './lint-page';
+import { listSourceNames } from './sources';
 import { loadVaultPages, readSortspec, SORTSPEC_FILENAME, type CategoryMode } from './vault';
 
 export type WikiLintCode =
@@ -33,20 +34,6 @@ export type WikiLintOptions = {
 export type WikiLintResult = {
 	findings: WikiLintFinding[];
 };
-
-async function listSourceNames(sourcesDir: string): Promise<string[]> {
-	try {
-		const entries = await readdir(sourcesDir, { withFileTypes: true });
-		return entries
-			.filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-			.map((entry) => basename(entry.name, '.md'));
-	} catch (error) {
-		if (isEnoent(error)) {
-			return [];
-		}
-		throw error;
-	}
-}
 
 async function missingRelativePath(wikiRoot: string, relativePath: string): Promise<boolean> {
 	try {

@@ -8,7 +8,7 @@ import './index.css';
 const CARDS = [
 	[
 		'Interactive on demand',
-		'Hover or focus the counter to load its script. Islands hydrate only when needed.',
+		'The counter is a Lit element. The server renders its markup, and its script makes the buttons respond.',
 		'https://ecopages.app/docs/reference/eco-namespace',
 		'Read about islands',
 		'counter',
@@ -44,21 +44,15 @@ export default eco.page({
 	}),
 	render: () => (
 		<div class="showcase">
-			<div class="welcome-alert" role="alert">
-				<p class="welcome-alert__title">Welcome to Ecopages</p>
+			<div class="welcome-alert">
+				<h1 class="welcome-alert__title">Welcome to Ecopages</h1>
 				<p class="welcome-alert__desc">
 					A static-first foundation for expressive pages and islands of interactivity.
 				</p>
 			</div>
-			<div class="showcase-grid" role="feed" aria-label="Ecopages features">
-				{CARDS.map(([title, description, href, label, demo], index) => (
-					<article
-						class="showcase-card"
-						role="article"
-						aria-posinset={index + 1}
-						aria-setsize={CARDS.length}
-						tabindex="0"
-					>
+			<div class="showcase-grid">
+				{CARDS.map(([title, description, href, label, demo]) => (
+					<article class="showcase-card">
 						<div class="card-body">
 							<h2 class="section-title">{title}</h2>
 							<p class="section-desc">{description}</p>

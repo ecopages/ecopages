@@ -1,6 +1,6 @@
 {
-	"name": "MyWebSite",
-	"short_name": "MySite",
+	"name": "Ecopages React Better Auth",
+	"short_name": "React Better Auth",
 	"icons": [
 		{
 			"src": "web-app-manifest-192x192.png",

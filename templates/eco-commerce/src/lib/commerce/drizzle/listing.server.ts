@@ -12,8 +12,9 @@ function escapeLike(value: string): string {
 	return value.replace(/[\\%_]/gu, (character) => `\\${character}`);
 }
 
-function containsTitle(term: string): SQL {
-	return sql`${products.name} LIKE ${`%${escapeLike(term)}%`} ESCAPE '\\'`;
+/** One condition for each word of the search, so "oak chair" finds the "Oak lounge chair". */
+function containsWords(term: string): SQL[] {
+	return term.split(/\s+/u).map((word) => sql`${products.name} LIKE ${`%${escapeLike(word)}%`} ESCAPE '\\'`);
 }
 
 function startsTitle(term: string): SQL {
@@ -28,7 +29,7 @@ function hasFinish(finish: string): SQL {
 async function scopeConditions(db: CatalogDb, query: ProductQuery): Promise<SQL[] | null> {
 	const conditions: SQL[] = [];
 	const term = query.search?.trim();
-	if (term) conditions.push(containsTitle(term));
+	if (term) conditions.push(...containsWords(term));
 	if (query.subcategory) {
 		const [row] = await db
 			.select({ id: subcategories.id })

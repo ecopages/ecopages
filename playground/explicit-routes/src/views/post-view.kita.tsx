@@ -21,8 +21,10 @@ export const PostView = eco.page<PostViewProps>({
 	},
 	render: ({ title, content }) => (
 		<article class="prose lg:prose-xl">
-			<h1>{title}</h1>
-			<div class="whitespace-pre-wrap">{content}</div>
+			<h1 safe>{title}</h1>
+			<div class="whitespace-pre-wrap" safe>
+				{content}
+			</div>
 			<div class="mt-8">
 				<a href="/posts/" class="text-link hover:text-link-hover font-medium">
 					&larr; Back to posts

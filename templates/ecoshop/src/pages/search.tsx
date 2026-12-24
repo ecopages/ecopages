@@ -1,14 +1,10 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { ProductGrid } from '@/components/product-card/product-card';
 import { SearchForm } from '@/components/search-form';
 import { getCommerce } from '@/lib/commerce/provider.server';
-import type { ProductSummary } from '@/lib/commerce/types';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
 
-type SearchProps = { term: string; results: ProductSummary[] };
-
-export default eco.page<SearchProps, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	cache: 'dynamic',
 	props: async ({ query }) => {
@@ -29,7 +25,12 @@ export default eco.page<SearchProps, JsxRenderable>({
 				<SearchForm query={term} id="search-page-query" class="max-w-md" />
 			</header>
 			{term && results.length === 0 ? <p class="text-muted">No products match "{term}".</p> : null}
-			{results.length ? <ProductGrid products={results} label="Search results" /> : null}
+			{results.length ? (
+				<>
+					<h2 class="sr-only">Products</h2>
+					<ProductGrid products={results} label="Search results" />
+				</>
+			) : null}
 		</div>
 	),
 });

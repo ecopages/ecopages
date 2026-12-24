@@ -1,11 +1,11 @@
 import { eco } from '@ecopages/core';
-import type { ErrorPageTemplateProps } from '@ecopages/core';
 import { MainLayout } from '@/layouts/main-layout.kita';
 
-export const NotFoundView = eco.page<ErrorPageTemplateProps>({
+export const NotFoundView = eco.page({
 	layout: MainLayout,
 	metadata: () => ({
 		title: 'Not Found | Explicit Routes',
+		description: 'The page for a URL that does not exist.',
 	}),
 	render: () => {
 		return (

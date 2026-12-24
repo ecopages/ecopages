@@ -26,8 +26,6 @@
 	},
 	"dependencies": {
 		"react": "^19",
-		"react-dom": "^19",
-		"react-aria-components": "^1.6.0",
-		"@tanstack/react-table": "^8.20.6"
+		"react-dom": "^19"
 	}
 }

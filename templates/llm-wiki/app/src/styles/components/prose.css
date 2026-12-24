@@ -65,7 +65,7 @@
 	}
 
 	blockquote {
-		@apply text-on-background/80 my-8 rounded-r-xl border-l-[3px] border-primary/50 bg-primary/5 py-2 pl-5 font-serif italic;
+		@apply text-on-background/80 my-8 rounded-xl bg-primary/5 px-5 py-3 font-serif italic;
 
 		p {
 			@apply my-0;

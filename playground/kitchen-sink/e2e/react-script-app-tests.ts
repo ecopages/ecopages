@@ -1,6 +1,7 @@
 import { expect, test } from '../../../e2e/base-test.ts';
 import { incrementCounter } from './counters';
-import { gotoPath, trackRuntimeErrors } from './test-support';
+import { getPageTestId } from '../src/data/primary-links';
+import { clickPrimaryLink, gotoPath, trackRuntimeErrors } from './test-support';
 
 /**
  * Registers the check for the Ecopages JSX Page whose `.script.tsx` mounts a React counter with `createRoot`,
@@ -17,6 +18,21 @@ export function registerReactScriptAppTests() {
 
 		await incrementCounter(root.locator('[data-react-inc]'), root.locator('[data-react-value]'), '1');
 
+		runtime.assertClean();
+	});
+
+	test('mounts the React app again when a client navigation comes back to the Page @content', async ({ page }) => {
+		const runtime = trackRuntimeErrors(page);
+		await gotoPath(page, '/react-script-app');
+		const root = page.getByTestId('react-script-app');
+		await expect(root.locator('[data-react-value]')).toHaveText('0');
+
+		await clickPrimaryLink(page, '/images/');
+		await expect(page.getByTestId(getPageTestId('/images'))).toBeVisible();
+		await clickPrimaryLink(page, '/react-script-app/');
+
+		await expect(root.locator('[data-react-value]')).toHaveText('0');
+		await incrementCounter(root.locator('[data-react-inc]'), root.locator('[data-react-value]'), '1');
 		runtime.assertClean();
 	});
 }

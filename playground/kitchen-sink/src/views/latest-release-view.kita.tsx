@@ -7,13 +7,13 @@ type LatestReleaseViewProps = {
 	release: ReleaseNote;
 };
 
-export default eco.page<LatestReleaseViewProps>({
+export default eco.page({
 	layout: BaseLayout,
 	metadata: ({ props }) => ({
 		title: `${props.release.title} | Latest release`,
 		description: props.release.body,
 	}),
-	render: ({ release }) => {
+	render: ({ release }: LatestReleaseViewProps) => {
 		return (
 			<div class="page" data-testid={getPageTestId('/latest')}>
 				<header class="page-header">

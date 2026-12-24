@@ -1,8 +1,7 @@
 /** @jsxImportSource @kitajs/html */
 import { eco } from '@ecopages/core';
-import type { EcoPagesElement } from '@ecopages/core';
 
-export const KitaCounter = eco.component<{}, EcoPagesElement>({
+export const KitaCounter = eco.component({
 	dependencies: {
 		stylesheets: ['./integration-counter.css', './kita-counter.css'],
 		scripts: [

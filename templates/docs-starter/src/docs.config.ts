@@ -16,7 +16,7 @@ export const docs = defineDocs({
 		logo: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg', alt: '' },
 		nav: [{ label: 'Docs', href: '/docs/getting-started/introduction' }],
 		social: [{ label: 'GitHub repository', href: 'https://github.com/ecopages/ecopages', icon: 'github' }],
-		favicon: { light: '/favicon/favicon-dark.svg', dark: '/favicon/favicon-light.svg' },
+		favicon: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg' },
 		appleTouchIcon: '/favicon/apple-touch-icon.png',
 		manifest: '/favicon/site.webmanifest',
 		image: '/assets/images/default-og.png',

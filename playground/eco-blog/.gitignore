@@ -31,5 +31,4 @@ dist
 *.sqlite-journal
 
 # uploaded images
-src/images/*
-!src/images/.gitkeep
+/uploads

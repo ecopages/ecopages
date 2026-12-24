@@ -39,9 +39,13 @@ interface HMRPayload {
 	change?: number;
 }
 
+const RECONNECT_MIN_DELAY_MS = 100;
+const RECONNECT_MAX_DELAY_MS = 5_000;
+
 (function () {
 	let socket: WebSocket;
-	let reconnectAttempts = 0;
+	/** When the connection was lost, or `undefined` while it is open. */
+	let disconnectedAt: number | undefined;
 	let hasConnected = false;
 	/** Whether the server asked this document to recover, so its version does not end the count of the reloads. */
 	let recovers = false;
@@ -104,7 +108,7 @@ interface HMRPayload {
 			hasConnected = true;
 			setHmrConnected(true);
 			void confirmBuild();
-			reconnectAttempts = 0;
+			disconnectedAt = undefined;
 		});
 
 		socket.addEventListener('message', async (event) => {
@@ -118,11 +122,22 @@ interface HMRPayload {
 
 		socket.addEventListener('close', () => {
 			setHmrConnected(false);
-			if (reconnectAttempts < 10) {
-				setTimeout(connect, 1000 * 2 ** reconnectAttempts);
-				reconnectAttempts++;
-			}
+			setTimeout(connect, reconnectDelay());
 		});
+	}
+
+	/**
+	 * How long to wait before the next connection: a quarter of the time the server has been away, within
+	 * {@link RECONNECT_MIN_DELAY_MS} and {@link RECONNECT_MAX_DELAY_MS}.
+	 *
+	 * @remarks
+	 * The page shows an edit that restarted the server only once it connects again, so it waits at most a quarter
+	 * longer than the restart took. It never gives up: a tab left open recovers whenever the server comes back.
+	 */
+	function reconnectDelay(): number {
+		const now = performance.now();
+		disconnectedAt ??= now;
+		return Math.min(RECONNECT_MAX_DELAY_MS, Math.max(RECONNECT_MIN_DELAY_MS, (now - disconnectedAt) / 4));
 	}
 
 	/**

@@ -3,6 +3,6 @@ dist
 .eco
 .env
 
-# generated from wiki/ and sources/ on every dev/build
+# generated from wiki/ on every dev/build
 src/content/wiki
-src/public/sources
+# Commit src/public/sources: a build copies src/public before it refreshes that folder from sources/.

@@ -56,6 +56,7 @@ function emitPackageReference(
 ): string | undefined {
 	const { decoded, suffix } = splitReference(reference);
 	const file = path.resolve(path.dirname(stylesheet), decoded);
+	output.onRead?.(file);
 	if (!fileSystem.exists(file)) {
 		throw new Error(`[ecopages] ${stylesheet}: url(${reference}) names ${file}, which does not exist.`);
 	}
@@ -119,6 +120,7 @@ function inlinePackageImport(statement: CssImport, stylesheet: string, context: 
 		return context.order.hoist(statement.statement);
 	}
 	const imported = resolveImportedStylesheet(stylesheet, statement.specifier);
+	context.output.onRead?.(imported);
 	if (context.ancestors.includes(imported)) return '';
 	if (statement.conditions && wrapInConditions('', statement.conditions) === undefined) {
 		throw new Error(`[ecopages] ${stylesheet}: cannot read the conditions of ${statement.statement}`);
@@ -154,6 +156,8 @@ export type StylesheetReferenceOutput = {
 	assetsDir: string;
 	/** The reference the output stylesheet uses for a file emitted to `assetsDir`. */
 	toReference: (emitted: string) => string;
+	/** Called with each file a package stylesheet names, before it is read. */
+	onRead?: (file: string) => void;
 };
 
 /**

@@ -134,6 +134,31 @@ describe('ContentStylesheetProcessor', () => {
 			expect(first.bundledSourceKeys).toEqual(['a.css', 'b.css']);
 		});
 
+		test('names as bundled only the files it was made of, not those its transform read', async () => {
+			const referencing = new (class extends TestStylesheetProcessor {
+				override async transformStylesheet(css: string) {
+					return { css, dependencies: ['/test/project/src/styles/tailwind.css'] };
+				}
+			})();
+			const processor = new ContentStylesheetProcessor({
+				appConfig: createMockConfig(new Map([[referencing.name, referencing]])),
+			});
+
+			const result = await processor.process({
+				kind: 'stylesheet',
+				source: 'content',
+				content: '.example { @apply flex; }',
+				inline: false,
+				packageRole: 'page-style',
+				bundledSourceFilepaths: ['/test/project/a.css', '/test/project/b.css'],
+			});
+
+			expect(result.bundledSourceKeys, 'a page drops the link of a stylesheet its bundle names').toEqual([
+				'a.css',
+				'b.css',
+			]);
+		});
+
 		test('keeps the URL when the processed bytes are unchanged and changes it when they are not', async () => {
 			const processor = new ContentStylesheetProcessor({ appConfig: createMockConfig() });
 			const first = await processor.process({

@@ -3,8 +3,6 @@ import { path } from '@ecopages/file-system/path';
 import type { CatalogSizeName } from './seed/generator.ts';
 import { openCatalogDatabase, type CatalogDatabase } from './database.server.ts';
 
-export const migrationsFolder = path.resolve(path.fromNative(import.meta.dirname), './migrations');
-
 /** A temporary folder for a test's database files; `remove` deletes it. */
 export function createTempDir(): { dir: string; remove: () => void } {
 	const dir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-commerce-'));
@@ -18,7 +16,6 @@ export async function openTestCatalog(
 	const temp = createTempDir();
 	const database = await openCatalogDatabase({
 		url: path.toFileUrl(path.join(temp.dir, 'catalog.db')).href,
-		migrationsFolder,
 		sizeName,
 	});
 	return {

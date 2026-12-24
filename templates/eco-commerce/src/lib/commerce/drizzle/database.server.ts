@@ -3,7 +3,8 @@ import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { inArray } from 'drizzle-orm';
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
-import { migrate } from 'drizzle-orm/libsql/migrator';
+import { migrate } from './migrate.server.ts';
+import { migrations } from './migrations.generated.ts';
 import * as schema from './schema.ts';
 import { CATALOG_VERSION, generateCatalog, resolveCatalogSize, type CatalogSizeName } from './seed/generator.ts';
 
@@ -18,7 +19,6 @@ export type OpenCatalogDatabaseOptions = {
 	/** A libSQL URL: `file:` for a local file, or `libsql://` / `https://` for a remote database such as Turso. */
 	url: string;
 	authToken?: string;
-	migrationsFolder: string;
 	sizeName: CatalogSizeName;
 };
 
@@ -27,9 +27,6 @@ const INSERT_CHUNK = 500;
 
 /** How long a connection to a local file waits for a lock another process holds, which is at least a seed. */
 const LOCK_WAIT_MS = 60_000;
-
-/** Where the migrations live, relative to the app root. */
-const MIGRATIONS_FOLDER = 'src/lib/commerce/drizzle/migrations';
 
 /**
  * @remarks
@@ -65,12 +62,12 @@ function isAlreadyExistsError(error: unknown): boolean {
  * attempt settles it. Any other error is rethrown at once, and a file written by another schema, which also
  * reports "already exists", fails the second attempt too and reports that error.
  */
-async function applyMigrations(db: CatalogDb, migrationsFolder: string): Promise<void> {
+async function applyMigrations(client: Client): Promise<void> {
 	try {
-		await migrate(db, { migrationsFolder });
+		await migrate(client, migrations);
 	} catch (error) {
 		if (!isAlreadyExistsError(error)) throw error;
-		await migrate(db, { migrationsFolder });
+		await migrate(client, migrations);
 	}
 }
 
@@ -136,7 +133,7 @@ export async function openCatalogDatabase(options: OpenCatalogDatabaseOptions): 
 	if (isFile) fileSystem.ensureDir(path.dirname(path.fromFileUrl(options.url)));
 	const { client, db } = connect(options.url, options.authToken);
 	try {
-		await applyMigrations(db, options.migrationsFolder);
+		await applyMigrations(client);
 		await seedIfNeeded(db, options);
 	} catch (error) {
 		client.close();
@@ -169,7 +166,6 @@ export function getCatalogDb(env: NodeJS.ProcessEnv = process.env): Promise<Cata
 		pending = openCatalogDatabase({
 			url,
 			authToken: env.DATABASE_AUTH_TOKEN || undefined,
-			migrationsFolder: path.resolve(path.cwd(), MIGRATIONS_FOLDER),
 			sizeName: resolveCatalogSize(env.CATALOG_SIZE).name,
 		});
 		pending.catch(() => registry.delete(url));

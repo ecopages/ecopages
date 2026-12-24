@@ -93,4 +93,4 @@ Keep product-specific notes (DB, auth seeds, ports) in the product repo — not 
 
 `smoke-start.ts` (`pnpm smoke:start`) builds `playground/explicit-routes`, runs `ecopages start` under Node on a free port and expects `GET /` to return 200. It uses `explicit-routes` because the static templates have no server bundle for `start` and `kitchen-sink` needs React islands. The `windows` job in CI runs it after the typecheck.
 
-`test-vitest-windows.ts` runs every non-browser vitest project for that job, with no file left out.
+`test-vitest-windows.ts` runs the vitest projects except `browser` and `eco-commerce` for that job; its TSDoc says why those two are left out.

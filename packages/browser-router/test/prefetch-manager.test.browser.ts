@@ -361,7 +361,8 @@ describe('PrefetchManager', () => {
 		 *
 		 * @remarks
 		 * The browser lists a request when it ends, and parallel requests end in any order, so this waits for every image
-		 * the manager created. A prefetch has created all of its images when it resolves.
+		 * the manager created. A prefetch has created all of its images when it resolves. An image created another way than
+		 * with `new Image()`, or after the prefetch resolved, is not waited for.
 		 */
 		async function afterWarming(): Promise<string[]> {
 			await Promise.all(warmed);
@@ -460,7 +461,7 @@ describe('PrefetchManager', () => {
 			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
 
 			await prefetchManager.prefetch(new URL(destination('failed-a'), window.location.href).href);
-			await vi.waitFor(() => expect(requestedImages()).toEqual(['failed']));
+			expect(await afterWarming()).toEqual(['failed']);
 			await prefetchManager.prefetch(new URL(destination('failed-b'), window.location.href).href);
 
 			await vi.waitFor(() => expect(requestedImages()).toEqual(['failed', 'failed']));

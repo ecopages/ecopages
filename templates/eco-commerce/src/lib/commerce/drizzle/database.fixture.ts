@@ -1,28 +1,15 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { inject } from 'vitest';
 import type { CatalogSizeName } from './seed/generator.ts';
 import { openCatalogDatabase, type CatalogDatabase } from './database.server.ts';
 
-/** A temporary folder for a test's database files; `remove` deletes it. */
-export function createTempDir(): { dir: string; remove: () => void } {
-	const dir = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-commerce-'));
-	return { dir, remove: () => fileSystem.remove(dir) };
+/** A folder for one test's database files, which `vitest.global-setup.ts` deletes after the run. */
+export function createTempDir(): string {
+	return fileSystem.mkdtemp(path.join(inject('tempRoot'), 'test-'));
 }
 
-/** A seeded catalog in a temporary folder, for tests; `dispose` closes it and deletes the folder. */
-export async function openTestCatalog(
-	sizeName: CatalogSizeName = 'small',
-): Promise<CatalogDatabase & { dispose: () => void }> {
-	const temp = createTempDir();
-	const database = await openCatalogDatabase({
-		url: path.toFileUrl(path.join(temp.dir, 'catalog.db')).href,
-		sizeName,
-	});
-	return {
-		...database,
-		dispose: () => {
-			database.close();
-			temp.remove();
-		},
-	};
+/** A seeded catalog in a temporary folder, for tests. */
+export function openTestCatalog(sizeName: CatalogSizeName = 'small'): Promise<CatalogDatabase> {
+	return openCatalogDatabase({ url: path.toFileUrl(path.join(createTempDir(), 'catalog.db')).href, sizeName });
 }

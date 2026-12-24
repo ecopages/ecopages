@@ -54,6 +54,8 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			...integrationMatrixEntryRoutes.map((route) => ({ href: toPagePath(route.href), label: route.label })),
 			{ href: '/react-lab/', label: 'React page' },
 			{ href: '/react-script-app/', label: 'React script' },
+			{ href: '/solid-lab/', label: 'Solid page' },
+			{ href: '/solid-island/', label: 'Solid islands' },
 		],
 	},
 	{
@@ -63,6 +65,7 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			{ href: '/streaming/ecopages-jsx/', label: 'Ecopages JSX' },
 			{ href: '/streaming/kita/', label: 'Kita' },
 			{ href: '/streaming/react/', label: 'React' },
+			{ href: '/streaming/solid/', label: 'Solid' },
 			{ href: '/streaming/mixed/', label: 'Mixed' },
 		],
 	},

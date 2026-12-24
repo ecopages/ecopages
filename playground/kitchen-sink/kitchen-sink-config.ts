@@ -22,6 +22,7 @@ import { suffixNesting } from '@ecopages/lightningcss-processor/plugins/suffix-n
 import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
 import { reactPlugin } from '@ecopages/react';
 import { ecoRouter } from '@ecopages/react-router';
+import { solidPlugin } from '@ecopages/solid';
 import { comparePosts, POSTS_CONTENT_DIR, postFrontmatterSchema } from './src/content/posts.ts';
 
 export interface KitchenSinkConfigOptions {
@@ -53,6 +54,7 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 					...withContentMdxPlugins(),
 				},
 			}),
+			solidPlugin({ extensions: ['.solid.tsx'] }),
 			mdxPlugin({
 				extensions: ['.md'],
 				compilerOptions: {

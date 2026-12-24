@@ -33,7 +33,7 @@ export type { PageData };
 
 import { createElement, useEffect, type ReactNode } from 'react';
 import { getEcoNavigationRuntime, registerRerunScript, setActivePageModule } from '@ecopages/core/client';
-import { registerHmrHandler, recoverRefusedImport } from '@ecopages/core/dev-client';
+import type { recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
@@ -169,6 +169,8 @@ export type PageHmrHandler = <TRouter>(
 /** What development hands page hydration to give its Pages hot updates; see `page-hmr-setup.ts`. */
 export type PageHmr = {
 	handleUpdate: PageHmrHandler;
+	registerHandler: typeof registerHmrHandler;
+	recoverRefusedImport: typeof recoverRefusedImport;
 	/** Records that the Page root failed and waits for a render, once an uncaught error put its server HTML back. */
 	markRootFailed: () => void;
 	/** Clears that record, once the Page root renders a tree or is released. */
@@ -207,10 +209,10 @@ export function enablePageHmr(hmr: PageHmr): () => void {
 function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	const pageHmr = getPageHmr();
 	if (!pageHmr) return;
-	const { handleUpdate } = pageHmr;
+	const { handleUpdate, registerHandler } = pageHmr;
 	const generation = getMountGeneration();
 	setPageHmrUnregister(
-		registerHmrHandler(options.hmr.importPath, (newUrl) =>
+		registerHandler(options.hmr.importPath, (newUrl) =>
 			handleUpdate(options, newUrl, generation, publishPageState),
 		),
 	);
@@ -388,7 +390,7 @@ async function loadPage<TRouter>(
 	const wasLeft = () => readPageDataDocument().moduleUrl !== moduleUrl;
 	const module = (await import(/* @vite-ignore */ moduleUrl).catch(async (error: unknown) => {
 		if (wasLeft()) return undefined;
-		await recoverRefusedImport(moduleUrl);
+		await getPageHmr()?.recoverRefusedImport(moduleUrl);
 		throw error;
 	})) as Record<string, unknown> | undefined;
 	if (module === undefined || wasLeft()) return undefined;

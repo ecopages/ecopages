@@ -30,6 +30,7 @@ import type {
 import {
 	ISLAND_BOOTSTRAP_PACKAGE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
+	ISLAND_HMR_SETUP_PACKAGE,
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 	PAGE_HMR_SETUP_PACKAGE,
@@ -184,18 +185,18 @@ export class HydrationAssetService {
 	}
 
 	/**
-	 * Creates the development script that gives each React Page its HMR handler, which a Page links ahead of its
+	 * Creates the development script that gives React Pages or Island Hosts their HMR handlers, linked ahead of their
 	 * bootstrap.
 	 *
 	 * @remarks
-	 * The handler and everything it imports, the refetch of the server render, the head merge and the overlay code,
-	 * load only through this script, so production, which links none, builds none of it.
+	 * The handlers and everything they import load only through this script, so production, which links none, builds
+	 * none of it.
 	 */
-	private createPageHmrSetupScript(): AssetDefinition {
+	private createHmrSetupScript(kind: 'page' | 'island'): AssetDefinition {
 		return AssetFactory.createNodeModuleScript({
 			position: 'head',
-			importPath: PAGE_HMR_SETUP_PACKAGE,
-			name: 'ecopages-react-page-hmr-setup',
+			importPath: kind === 'page' ? PAGE_HMR_SETUP_PACKAGE : ISLAND_HMR_SETUP_PACKAGE,
+			name: `ecopages-react-${kind}-hmr-setup`,
 			bundle: true,
 			packageRole: 'keep-separate',
 			attributes: { type: 'module', 'data-eco-persist': 'true' },
@@ -279,7 +280,7 @@ export class HydrationAssetService {
 		const { routerAdapter } = this.config;
 		return [
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
-			...(hmrManager ? [this.createPageHmrSetupScript()] : []),
+			...(hmrManager ? [this.createHmrSetupScript('page')] : []),
 			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
 				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
 			}),
@@ -360,6 +361,7 @@ export class HydrationAssetService {
 		});
 		return [
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
+			...(hmrManager ? [this.createHmrSetupScript('island')] : []),
 			this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID),
 			...modules,
 		];

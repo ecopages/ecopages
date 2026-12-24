@@ -33,7 +33,7 @@ export function toHmrModulePath(moduleUrl: string): string {
 		: new URL(moduleUrl).pathname;
 }
 
-/** The newest version of each module path that was imported for an update no handler took. */
+/** The newest version of each module path that an update no handler took announced. */
 const unhandledVersions = new Map<string, number>();
 
 function readModuleVersion(moduleUrl: string): number | undefined {

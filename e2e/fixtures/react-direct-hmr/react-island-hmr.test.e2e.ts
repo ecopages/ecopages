@@ -77,6 +77,18 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		fs.writeFileSync(path.join(app.dir, file), change(sources.get(file)!), 'utf-8');
 	}
 
+	test('imports the module of an island at the one URL other modules import it at', async ({ page }) => {
+		const urls = new Set<string>();
+		page.on('request', (request) => {
+			if (request.url().includes('/island-counter.tsx')) urls.add(request.url());
+		});
+
+		await gotoAndWait(page, '/kita/island');
+		await waitForIslands(page);
+
+		expect([...urls]).toEqual([expect.stringMatching(/[?&]v=\d+/u)]);
+	});
+
 	test('applies an edit to an island in place and keeps its state', async ({ page, app }) => {
 		await gotoAndWait(page, '/kita/island');
 		await waitForIslands(page);
@@ -100,14 +112,9 @@ test.describe('React islands on a Kita Page @hmr', () => {
 	});
 
 	/** @remarks Once the server rendered a React Page that imports the component, its update is the fallback of the component's. */
-	for (const { name, visited, module } of [
-		{ name: 'an island', visited: undefined, module: '**/island-counter.tsx*' },
-		{
-			name: 'an island whose component a visited React Page imports too',
-			visited: '/island-reader',
-			module: '**/island-counter.tsx*',
-		},
-		{ name: 'an island whose host names no version', visited: undefined, module: /island-counter\.tsx$/u },
+	for (const { name, visited } of [
+		{ name: 'an island', visited: undefined },
+		{ name: 'an island whose component a visited React Page imports too', visited: '/island-reader' },
 	]) {
 		test(`shows an edit of ${name}, while the page still loads the module at its earlier version`, async ({
 			page,
@@ -115,7 +122,7 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		}) => {
 			if (visited) await gotoAndWait(page, visited);
 			const connected = waitForHmrConnected(page);
-			const hold = await holdModule(page, module);
+			const hold = await holdModule(page, '**/island-counter.tsx*');
 			const updated = waitForHmrUpdate(page);
 			await gotoAndWait(page, '/kita/island');
 			await Promise.all([hold.requested, connected]);

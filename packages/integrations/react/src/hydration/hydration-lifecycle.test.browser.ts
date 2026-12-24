@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getEcoNavigationRuntime, getRegisteredRerunScript } from '@ecopages/core/client';
-import { readHydrationDuration } from '@ecopages/core/dev-client';
+import { readHydrationDuration, recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
 import { getActivePageModule } from '../../../../core/src/client/active-page-module.ts';
 import { resetEcoNavigationRuntime } from '../../../../core/src/router/client/navigation-coordinator.ts';
 import { getHmrUpdateBatch, recordHmrUpdateBatch } from '../../../../core/src/hmr/client/hmr-update-batch.ts';
@@ -18,10 +18,10 @@ import {
 import { hydrateRoot } from 'react-dom/client';
 import {
 	hydrateIslandHosts,
-	updateIslandHosts,
 	type IslandHydrationRuntime,
 	type IslandReactRuntime,
 } from './browser/island-hydration.ts';
+import { createIslandHmr, updateIslandHosts } from './browser/island-hydration-hmr.ts';
 import {
 	bootPage,
 	enablePageHmr,
@@ -33,12 +33,15 @@ import { cleanupPageRoot, getPageRoot, getPageState, setPageRoot } from './brows
 import type { PageData } from './page-data-reader.ts';
 import { handlePageHmr } from './browser/page-hydration-hmr.ts';
 import { clearPageRootFailure, hasFailedPageRoot, markPageRootFailed } from './browser/page-root-failure.ts';
-import { getHmrHandlers } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
+import { getHmrHandlers, recordUpdate } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
+import { DEV_RECOVER_EVENT } from '../../../../core/src/hmr/dev-recovery-events.ts';
 
 /** Turns on hot updates as `@ecopages/react/page-hmr-setup` does, and returns the function that turns them off. */
 function enableDevelopmentPageHmr(): () => void {
 	const disable = enablePageHmr({
 		handleUpdate: handlePageHmr,
+		registerHandler: registerHmrHandler,
+		recoverRefusedImport,
 		markRootFailed: markPageRootFailed,
 		clearRootFailure: clearPageRootFailure,
 	});
@@ -478,6 +481,7 @@ describe('React Page bootstrap', () => {
 
 	it('leaves the Page the visitor is on alone when the module of the one they left is refused', async () => {
 		const testWindow = setUp();
+		onTestFinished(enableDevelopmentPageHmr());
 		const { options } = createBootstrapOptions(testWindow);
 		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const fetching = vi.spyOn(window, 'fetch').mockResolvedValue(new Response('', { status: 409 }));
@@ -859,7 +863,12 @@ describe('React Island Host lifecycle', () => {
 	function createOptions(
 		reactRuntime: unknown,
 		modules: Record<string, Record<string, unknown>>,
-		runtimeState: IslandHydrationRuntime = { hosts: new WeakMap(), islandRoots: {}, islandComponents: {} },
+		runtimeState: IslandHydrationRuntime = {
+			hosts: new WeakMap(),
+			islandRoots: {},
+			islandComponents: {},
+			hmr: createIslandHmr(),
+		},
 	) {
 		const importModule = vi.fn(async (url: string) => {
 			const module = modules[url];
@@ -1130,6 +1139,51 @@ describe('React Island Host lifecycle', () => {
 		expect(options.importModule).toHaveBeenLastCalledWith('/assets/widgets.js?t=1');
 		expect(renderedComponents.get(counterHost)).toBe(NextCounter);
 		expect(renderedComponents.get(cartHost)).toBe(NextCart);
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it('imports the module at the versioned URL its preload link names, as the modules that import it do', async () => {
+		const link = document.createElement('link');
+		link.rel = 'modulepreload';
+		link.setAttribute('href', '/assets/versioned.js?v=4&g=a.1');
+		document.head.append(link);
+		onTestFinished(() => link.remove());
+		document.body.appendChild(createHost({ key: 'versioned', module: '/assets/versioned.js' }));
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const options = createOptions(reactRuntime, {
+			'/assets/versioned.js?v=4&g=a.1': { default: () => null },
+		});
+
+		await hydrateIslandHosts(options);
+
+		expect(options.importModule.mock.calls).toEqual([['/assets/versioned.js?v=4&g=a.1']]);
+		expect(renderedComponents.size).toBe(1);
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it('reloads for an update that came during an import once a host uses the module, not on the page a navigation led to', async () => {
+		const reload = vi.fn();
+		window.addEventListener(DEV_RECOVER_EVENT, reload);
+		onTestFinished(() => window.removeEventListener(DEV_RECOVER_EVENT, reload));
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const module = { default: () => null };
+		const options = createOptions(reactRuntime, { '/assets/left.js': module });
+		const loading = Promise.withResolvers<Record<string, unknown>>();
+		options.importModule.mockImplementationOnce(() => loading.promise);
+		const host = createHost({ key: 'left', module: '/assets/left.js' });
+		document.body.appendChild(host);
+
+		const hydrating = hydrateIslandHosts(options);
+		recordUpdate('/assets/left.js?v=2');
+		host.remove();
+		loading.resolve(module);
+		await hydrating;
+		expect(reload).not.toHaveBeenCalled();
+		expect(renderedComponents.size).toBe(0);
+
+		document.body.appendChild(createHost({ key: 'left', module: '/assets/left.js' }));
+		await hydrateIslandHosts(options);
+		expect(reload).toHaveBeenCalledTimes(1);
 		options.runtimeState.observer?.disconnect();
 	});
 

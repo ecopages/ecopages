@@ -175,9 +175,11 @@ export class HtmlTransformerService {
 	 * The HTML Assets of a page in document order: those of its Dependencies, then the entries of its Page Browser Graph.
 	 *
 	 * @remarks
-	 * A script both have keeps its first place, since module scripts run in document order: the setup of React Refresh,
-	 * which a Page and its islands share, has to run before the bootstrap of the islands loads React DOM. A stylesheet
-	 * both have takes the later place, among those of the page, so its rules win over the global ones before it.
+	 * `htmlAssets` holds the entries too, so an entry is one of the Dependencies as well when it is there twice. A script
+	 * of both keeps its first place, since module scripts run in document order: the setup of React Refresh, which a Page
+	 * and its islands share, has to run before the bootstrap of the islands loads React DOM. Every other entry takes the
+	 * place the graph gives it: a stylesheet stays among those of the page, so its rules win over the global ones before
+	 * it, and a script of the page stays after the stylesheets it can read.
 	 */
 	private resolvePagePackageHtmlDependencies(pagePackage: PagePackageResult): ProcessedAsset[] {
 		if (!pagePackage.pageBrowserGraph) {
@@ -188,12 +190,18 @@ export class HtmlTransformerService {
 			pagePackage.pageBrowserGraph.chunkAssets.map((asset) => buildProcessedAssetDedupeKey(asset)),
 		);
 		const { entryAssets } = pagePackage.pageBrowserGraph;
-		const entryStylesheetKeys = new Set(
-			entryAssets.filter(({ kind }) => kind === 'stylesheet').map((asset) => buildProcessedAssetDedupeKey(asset)),
-		);
-		const dependencies = pagePackage.htmlAssets.filter(
-			(asset) => !entryStylesheetKeys.has(buildProcessedAssetDedupeKey(asset)),
-		);
+		const entryKeys = new Set(entryAssets.map((asset) => buildProcessedAssetDedupeKey(asset)));
+		const seen = new Set<string>();
+		const sharedScriptKeys = new Set<string>();
+		for (const asset of pagePackage.htmlAssets) {
+			const key = buildProcessedAssetDedupeKey(asset);
+			if (asset.kind === 'script' && seen.has(key)) sharedScriptKeys.add(key);
+			seen.add(key);
+		}
+		const dependencies = pagePackage.htmlAssets.filter((asset) => {
+			const key = buildProcessedAssetDedupeKey(asset);
+			return !entryKeys.has(key) || sharedScriptKeys.has(key);
+		});
 		return dedupeProcessedAssets([...dependencies, ...entryAssets]).filter(
 			(asset) => !chunkKeys.has(buildProcessedAssetDedupeKey(asset)),
 		);

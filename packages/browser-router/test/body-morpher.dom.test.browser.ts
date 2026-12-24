@@ -729,4 +729,17 @@ describe('morphBody keeps the incoming custom elements', () => {
 		expect(document.querySelector('#plain')).toBe(livePlain);
 		expect(livePlain.marker).toBe('live');
 	});
+
+	it('keeps the CSP nonce of a tag it updates out of the attribute, and in the property', () => {
+		setUp('<main><style nonce="">p { color: red }</style></main>');
+		const style = document.querySelector('style')!;
+		style.nonce = 'live';
+
+		morphIncoming('<main><style nonce="live">p { color: blue }</style></main>', () => {});
+
+		expect(document.querySelector('style')).toBe(style);
+		expect(style.textContent).toContain('blue');
+		expect(style.getAttribute('nonce')).toBe('');
+		expect(style.nonce).toBe('live');
+	});
 });

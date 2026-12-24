@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
@@ -411,6 +411,69 @@ describe('DevelopmentInvalidationService', () => {
 		expect(service.planFileChange(sharedComponent)).toMatchObject({
 			category: 'source',
 			reloadBrowser: true,
+		});
+	});
+
+	describe('a source a hydrated Page and a Component of another Integration on it share', () => {
+		const react = (componentFile: string) => ({ integrationName: 'react', componentFile });
+		const kita = (componentFile: string) => ({ integrationName: 'kitajs', componentFile });
+		const inPlace = { appliesInPlaceOnForeignPages: () => true };
+
+		/** A React Page that loads `label.tsx` in the browser, beside `box.kita.tsx` with the source `box`. */
+		async function createHydratedPage(box: string) {
+			const rootDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-hydrated-page-')));
+			onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+			const write = (name: string, source: string) => {
+				const file = path.join(rootDir, name);
+				writeFileSync(file, source);
+				return file;
+			};
+			const files = {
+				label: write('label.tsx', "export const LABEL = 'Votes';"),
+				shared: write('shared.ts', "export { LABEL } from './label';"),
+				box: write('box.kita.tsx', box),
+				panel: write('panel.tsx', "import { LABEL } from './label';\nexport const Panel = () => LABEL;"),
+				page: write('page.tsx', "import { LABEL } from './label';\nexport default () => LABEL;"),
+			};
+			const appConfig = await finalizeEcoPagesConfig({ rootDir });
+			appConfig.integrations = [
+				createMockIntegrationPlugin({ name: 'react', extensions: ['.tsx'] }),
+				createMockIntegrationPlugin({ name: 'kitajs', extensions: ['.kita.tsx'] }),
+			];
+			const { buildInputIndex, staticComponentRenders } = requireBuildRuntime(appConfig);
+			buildInputIndex.register({ consumer: 'server-route-module', key: files.page }, Object.values(files));
+			buildInputIndex.register({ consumer: 'entrypoint', key: files.page }, [files.page, files.label]);
+			return { service: new DevelopmentInvalidationService(appConfig), renders: staticComponentRenders, files };
+		}
+
+		it('reloads when the Component imports it, directly or through another module', async () => {
+			for (const source of ['./label', './shared']) {
+				const { service, renders, files } = await createHydratedPage(`import { LABEL } from '${source}';`);
+				renders.record(files.page, [kita(files.box), react(files.page)]);
+
+				expect(service.planFileChange(files.label).reloadBrowser).toBe(true);
+			}
+		});
+
+		it('leaves it to HMR when no such Component imports it, though the Page does', async () => {
+			const { service, renders, files } = await createHydratedPage('export const Box = () => null;');
+			renders.record(files.page, [kita(files.box), react(files.page)]);
+
+			expect(service.planFileChange(files.label).reloadBrowser).toBe(false);
+		});
+
+		it('leaves it to HMR when the edit applies in place to its Island Hosts', async () => {
+			const { service, renders, files } = await createHydratedPage("import { LABEL } from './label';");
+			renders.record(files.page, [kita(files.box), react(files.page)]);
+
+			expect(service.planFileChange(files.label, inPlace).reloadBrowser).toBe(false);
+		});
+
+		it('reloads then too when the Component shows it through static HTML of its own Integration', async () => {
+			const { service, renders, files } = await createHydratedPage("import { Panel } from './panel';");
+			renders.record(files.page, [kita(files.box), react(files.panel), react(files.page)]);
+
+			expect(service.planFileChange(files.label, inPlace).reloadBrowser).toBe(true);
 		});
 	});
 

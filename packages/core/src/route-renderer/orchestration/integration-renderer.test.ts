@@ -1021,8 +1021,8 @@ describe('IntegrationRenderer', () => {
 
 		function staticFilesOf(renders: StaticComponentRenders, routeFile: string): Array<string | undefined> {
 			const files: Array<string | undefined> = [];
-			renders.rendersStatically(routeFile, 'islands', (componentFile) => {
-				files.push(componentFile);
+			renders.rendersStatically(routeFile, ({ integrationName, componentFile }) => {
+				if (integrationName === 'islands') files.push(componentFile);
 				return false;
 			});
 			return files;

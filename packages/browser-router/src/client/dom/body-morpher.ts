@@ -152,6 +152,19 @@ export type MorphBodyOptions = {
 };
 
 /**
+ * Gives the incoming element the `nonce` attribute of the live one, so the morph does not write it.
+ *
+ * @remarks
+ * The browser hides the CSP nonce of a connected element from its attribute, and keeps it as a property. Writing the
+ * attribute back would show it to the page's CSS, as in the head (`syncAttributes` in core's `navigation-head.ts`).
+ */
+function keepNonceAttribute(fromEl: Element, toEl: Element): void {
+	const nonce = fromEl.getAttribute('nonce');
+	if (nonce === null) toEl.removeAttribute('nonce');
+	else toEl.setAttribute('nonce', nonce);
+}
+
+/**
  * @returns Always `true`, to let morphdom update the element and visit its children.
  */
 function updateElement(
@@ -165,6 +178,7 @@ function updateElement(
 	if (reload && previousServer && incomingServer && hasSameAttributes(previousServer, incomingServer)) {
 		adoptLiveAttributes(fromEl, toEl);
 	}
+	keepNonceAttribute(fromEl, toEl);
 	if (serverMarkup && incomingServer) serverMarkup.set(fromEl, incomingServer);
 	return true;
 }

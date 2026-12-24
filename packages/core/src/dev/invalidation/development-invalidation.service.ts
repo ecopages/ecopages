@@ -342,7 +342,7 @@ export class DevelopmentInvalidationService {
 		const isMissedByUpdate = (page: string) =>
 			(staticComponentRenders.rendered(page) || path.resolve(page) === htmlTemplate) &&
 			context.updatesPage?.(filePath, page) === false;
-		const pages = new Set(readers.flatMap((reader) => this.pagesOf(reader)));
+		const pages = new Set([...readers, ...this.renderedViewsOf(readers)]);
 		const dependent = [...pages].filter(
 			(page) => (readByBrowserModule && isServerOnly(page)) || isMissedByUpdate(page),
 		);
@@ -350,20 +350,19 @@ export class DevelopmentInvalidationService {
 	}
 
 	/**
-	 * The files whose renders show what the server route module `reader` reads: `reader` itself, or the views it renders.
+	 * The rendered views that the server route modules `readers` import.
 	 *
 	 * @remarks
 	 * A handler file, such as `src/pages/report.api.ts`, imports the view it passes to `ctx.render()`, so the view has
-	 * no closure of its own, while its renders are recorded under the view's file.
+	 * no closure of its own, while its renders are recorded under the view's file. A view with its own closure is
+	 * itself a reader when it reads the file.
 	 */
-	private pagesOf(reader: string): string[] {
+	private renderedViewsOf(readers: readonly string[]): string[] {
 		const { buildInputIndex, staticComponentRenders } = requireBuildRuntime(this.appConfig);
-		const sourcesOf = (key: string) => buildInputIndex.sourcePaths({ consumer: 'server-route-module', key });
-		if (staticComponentRenders.rendered(reader)) return [reader];
-		const views = sourcesOf(reader).filter(
-			(file) => staticComponentRenders.rendered(file) && sourcesOf(file).length === 0,
-		);
-		return views.length > 0 ? views : [reader];
+		return staticComponentRenders.renderedFiles().filter((file) => {
+			const importers = buildInputIndex.resolveKeys('server-route-module', file);
+			return !importers.includes(file) && importers.some((importer) => readers.includes(importer));
+		});
 	}
 
 	/**

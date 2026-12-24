@@ -443,7 +443,7 @@ class CustomHmrStrategy extends HmrStrategy {
 		return filePath.endsWith('.custom.tsx');
 	}
 
-	updatesPage(_filePath: string, pageFile: string): boolean {
+	override updatesPage(_filePath: string, pageFile: string): boolean {
 		return pageFile.endsWith('.custom.tsx');
 	}
 
@@ -582,7 +582,7 @@ class CustomHmrStrategy extends HmrStrategy {
 		return filePath.endsWith('.custom.tsx');
 	}
 
-	updatesPage(_filePath: string, pageFile: string) {
+	override updatesPage(_filePath: string, pageFile: string) {
 		return pageFile.endsWith('.custom.tsx');
 	}
 

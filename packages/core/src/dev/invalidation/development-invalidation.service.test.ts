@@ -388,6 +388,45 @@ describe('DevelopmentInvalidationService', () => {
 				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
 			});
 
+			it('reloads when a handler file reads it for data and its hydrated view does not', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.ts');
+				const view = path.resolve('/test/project/src/views/report.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+				inputIndex.register({ consumer: 'entrypoint', key: view }, [view]);
+				renders.record(view, []);
+				const context = { appliesInPlaceOnForeignPages: () => false, updatesPage: () => true };
+
+				expect(service.planFileChange(island, context).reloadBrowser).toBe(true);
+			});
+
+			it('reloads when a handler file that renders a view of its own reads it through another view', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.kita.tsx');
+				const view = path.resolve('/test/project/src/views/report.kita.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+				renders.record(handler, []);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(false);
+
+				renders.record(view, [staticReact(panel)]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
+			});
+
+			it('stays when it is a Component of the hydrated view of a handler file', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.ts');
+				const view = path.resolve('/test/project/src/views/report.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+				inputIndex.register({ consumer: 'entrypoint', key: view }, [view, island]);
+				renders.record(view, []);
+
+				expect(service.planFileChange(island, { ...inPlace, updatesPage: () => true }).reloadBrowser).toBe(
+					false,
+				);
+			});
+
 			it('reloads when the update misses the Page and does not apply in place, also for a file no browser module reads', async () => {
 				const { service, renders, inputIndex } = await createService([islandPage]);
 				inputIndex.unregister({ consumer: 'entrypoint', key: island });

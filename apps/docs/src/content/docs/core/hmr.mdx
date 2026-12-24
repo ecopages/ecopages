@@ -51,7 +51,7 @@ class MyCustomStrategy extends HmrStrategy {
     }
 
     // Any other page that reads the file is reloaded.
-    updatesPage(_filePath: string, pageFile: string) {
+    override updatesPage(_filePath: string, pageFile: string) {
         return pageFile.endsWith('.myext');
     }
 

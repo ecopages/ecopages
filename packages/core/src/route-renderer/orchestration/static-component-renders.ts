@@ -45,6 +45,11 @@ export class StaticComponentRenders {
 		return this.byRoute.has(path.resolve(routeFile));
 	}
 
+	/** The absolute file of every route this process rendered. */
+	renderedFiles(): string[] {
+		return [...this.byRoute.keys()];
+	}
+
 	/**
 	 * Whether a render of the route at `routeFile` showed a Component of `integrationName` as static HTML that
 	 * `reads` says may read the edited file, or rendered in another thread, where that is unknown.

@@ -88,8 +88,8 @@ function PriceInput({ name, label, value }: { name: string; label: string; value
 					type="number"
 					name={name}
 					min="0"
-					step="1"
-					inputmode="numeric"
+					step="any"
+					inputmode="decimal"
 					placeholder="Any"
 					value={value === undefined ? '' : String(value)}
 				/>

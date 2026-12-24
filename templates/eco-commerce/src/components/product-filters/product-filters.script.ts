@@ -79,7 +79,9 @@ export class ProductFiltersElement extends RadiantElement {
 		const applied = new URLSearchParams(previous.bar.submitted);
 		for (const [index, typed] of previous.bar.prices().entries()) {
 			const price = this.prices()[index];
-			if (price && typed.value !== applied.get(typed.name)) price.value = typed.value;
+			if (!price) continue;
+			price.value = '';
+			price.value = typed.value === applied.get(typed.name) ? price.defaultValue : typed.value;
 		}
 		if (previous.focused === undefined) return;
 		const controls = Array.from(this.querySelectorAll<HTMLElement>('summary, input, select'));
@@ -98,13 +100,30 @@ export class ProductFiltersElement extends RadiantElement {
 		for (const menu of this.menus()) if (menu !== except) menu.open = false;
 	}
 
+	/**
+	 * Submits the form, or shows the price it cannot submit.
+	 *
+	 * @remarks
+	 * The browser reports nothing for an invalid field it cannot focus, such as one in a closed dropdown.
+	 */
+	private submit(): void {
+		const price = this.prices().find((input) => !input.validity.valid);
+		const menu = price?.closest('details');
+		if (menu) {
+			this.closeMenus(menu);
+			menu.open = true;
+		}
+		this.form?.requestSubmit();
+	}
+
 	private applyPrices(): void {
-		if (!this.form?.checkValidity()) return;
+		if (!this.form) return;
+		if (!this.form.checkValidity()) return this.submit();
 		const applied =
 			this.submitted === undefined
 				? this.prices().every((price) => price.value === price.defaultValue)
 				: this.submitted === queryOf(this.form);
-		if (!applied) this.form.requestSubmit();
+		if (!applied) this.submit();
 	}
 
 	@onEvent({ ref: 'form', type: 'submit' })
@@ -124,17 +143,24 @@ export class ProductFiltersElement extends RadiantElement {
 
 	@onEvent({ ref: 'form', type: 'change' })
 	onChange(event: Event): void {
-		if (!this.prices().some((price) => price === event.target)) this.form?.requestSubmit();
+		if (!this.prices().some((price) => price === event.target)) this.submit();
 	}
 
 	/**
-	 * Applies the prices when the keyboard moves on from them. A mouse button that is still down waits for its click,
-	 * as the next page could replace the element under it.
+	 * Applies the prices when focus leaves them, also for nowhere, as "Done" on a phone keyboard does.
+	 *
+	 * @remarks
+	 * A mouse button that is still down waits for its click, as the next page could replace the element under it. A
+	 * switch to another window and the swap of this bar take the focus away too, but the shopper has not moved on. An
+	 * invalid price does not take the focus back from the control it moved to; the next change shows it.
 	 */
 	@onEvent({ selector: '[data-menu="price"]', type: 'focusout' })
 	onPricesLeft({ target, relatedTarget }: FocusEvent): void {
-		if (this.mouseIsDown || !(relatedTarget instanceof Element) || !(target instanceof Element)) return;
-		if (!target.closest('details')?.contains(relatedTarget)) this.applyPrices();
+		if (this.mouseIsDown || !document.hasFocus() || outgoing?.bar === this || !(target instanceof Element)) return;
+		if (relatedTarget instanceof Node) {
+			if (target.closest('details')?.contains(relatedTarget) || !this.form?.checkValidity()) return;
+		}
+		this.applyPrices();
 	}
 
 	@onEvent({ document: true, type: 'mousedown' })
@@ -151,7 +177,9 @@ export class ProductFiltersElement extends RadiantElement {
 	onMenuToggle(event: Event): void {
 		const target = event.target instanceof Element ? event.target.closest('details') : null;
 		this.closeMenus(target);
-		if (target?.open && target.dataset.menu === 'price') this.applyPrices();
+		if (!target?.open || target.dataset.menu !== 'price') return;
+		if (!this.form?.checkValidity()) event.preventDefault();
+		this.applyPrices();
 	}
 
 	/**
@@ -164,7 +192,8 @@ export class ProductFiltersElement extends RadiantElement {
 		if (!(target instanceof Element) || target.closest('.product-filters__apply')) return;
 		const menu = this.menus().find((details) => details.contains(target));
 		if (!menu) this.closeMenus();
-		if (menu?.dataset.menu !== 'price' && !target.closest('a, button, input, select')) this.applyPrices();
+		if (menu?.dataset.menu === 'price' || target.closest('a, button, input, select')) return;
+		if (!menu || this.form?.checkValidity()) this.applyPrices();
 	}
 
 	@onEvent({ selector: 'details', type: 'keydown' })

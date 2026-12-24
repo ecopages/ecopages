@@ -272,6 +272,49 @@ test.describe('eco-commerce template', () => {
 		await expect(page).toHaveURL(/min=50&max=1200&/);
 		await expect(max).toBeFocused();
 		expect(await pagesOpened()).toBe(2);
+		await page.keyboard.type('0');
+		await expect(max).toHaveValue('12000');
+	});
+
+	test('a price with decimals is applied with the material checked after it', async ({ page }) => {
+		const { min } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('1.5');
+		await material.locator('summary').click();
+		await material.locator('input[name="material"]').first().check({ force: true });
+
+		await expect(page).toHaveURL(/min=1\.5&max=&material=/);
+	});
+
+	test('a price the browser refuses is shown when another filter is chosen, and both apply once it is corrected', async ({
+		page,
+	}) => {
+		const { min, pagesOpened } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('-5');
+		await material.locator('summary').click();
+		await expect(material).toHaveAttribute('open', '');
+		await material.locator('input[name="material"]').first().check({ force: true });
+
+		await expect(min).toBeFocused();
+		await expect(material).not.toHaveAttribute('open');
+		expect(await pagesOpened()).toBe(0);
+		await min.fill('5');
+		await min.press('Enter');
+		await expect(page).toHaveURL(/min=5&max=&material=/);
+	});
+
+	test('a price is applied when its field loses the focus to nothing, as "Done" on a phone does', async ({
+		page,
+	}) => {
+		const { min } = await openPrices(page);
+
+		await min.fill('50');
+		await min.blur();
+
+		await expect(page).toHaveURL(/min=50&max=&/);
 	});
 
 	test('a slow click on the next dropdown applies a price and opens that dropdown', async ({ page }) => {

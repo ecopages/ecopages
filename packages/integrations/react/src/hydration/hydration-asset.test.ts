@@ -334,6 +334,22 @@ describe('HydrationAssetService island assets', () => {
 		);
 	});
 
+	it('preloads an island module only for an Island Host that names its URL, and a Page module always', async () => {
+		const service = createService();
+
+		const islands = await service.collectAppBrowserClientBuildEntries([{ file: islandA }]);
+		const page = await service.createPageBrowserGraphDependencies(path.resolve('/app/src/pages/index.tsx'));
+
+		expect(islands.at(-1)!.dependency).toMatchObject({
+			filepath: islandA,
+			preload: true,
+			requiredElementAttribute: 'data-eco-island-module',
+			requiredElementNamesUrl: true,
+		});
+		expect(page.at(-1)).toMatchObject({ preload: true });
+		expect(page.at(-1)).not.toHaveProperty('requiredElementAttribute');
+	});
+
 	it('processes nothing for a page without islands or lazy entries', async () => {
 		const processDependencies = vi.fn();
 		const service = createService({

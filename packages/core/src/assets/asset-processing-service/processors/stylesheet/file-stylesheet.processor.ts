@@ -12,6 +12,7 @@ import {
 	preparePackageStylesheet,
 	type StylesheetReferenceOutput,
 } from './package-stylesheet.ts';
+import { recordStylesheetReads } from './stylesheet-reads.ts';
 import { type SourceRelativeStylesheetDirs, writeSourceRelativeStylesheet } from './source-relative-stylesheet.ts';
 
 /**
@@ -25,7 +26,8 @@ import { type SourceRelativeStylesheetDirs, writeSourceRelativeStylesheet } from
  * relative to where it is written, and an inline one root-relative, since a `<style>` resolves against the Page. In
  * development a stylesheet inside `srcDir` keeps its source-relative path (see {@link writeSourceRelativeStylesheet}).
  * The stylesheets the Processor inlined join `bundledSourceKeys`, so an edit to an `@import` partial evicts the
- * cached asset and the Pages that link it.
+ * cached asset and the Pages that link it. In development the stylesheet and the files a package stylesheet names are
+ * recorded as reads of the app (see {@link recordStylesheetReads}).
  */
 export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStylesheetAsset> {
 	getStyleContent = (srcUrl: string): Buffer => {
@@ -41,7 +43,9 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 				dep.inline
 					? distPublicUrl(this.appConfig.basePath, distDir, emitted)
 					: path.relative(directory, emitted),
+			onRead: (file) => recordStylesheetReads(this.appConfig, [file]),
 		};
+		recordStylesheetReads(this.appConfig, [dep.filepath]);
 
 		const isCssModule = getStylesheetKinds(this.appConfig).isCssModule(dep.filepath);
 		if (dep.fromPackage && !isCssModule) {

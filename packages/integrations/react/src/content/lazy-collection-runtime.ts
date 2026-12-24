@@ -53,9 +53,28 @@ function createLoadedEntry(initial: CollectionComponent): LoadedEntry {
 	};
 }
 
+/**
+ * Creates the lookup of one collection.
+ *
+ * @remarks
+ * React renders a Page again before it hands an error to an error boundary. In the browser that
+ * render must get the rejected component: a new one would load again and suspend, so while the load
+ * keeps failing the boundary would never see the error and the requests would never stop.
+ */
 function createLookup(loader: CollectionLoader): CollectionLookup {
 	const components = new Map<string, ReturnType<LazyCollectionComponents['get']>>();
 	const loaded = new Map<string, LoadedEntry>();
+	const failed = new Set<string>();
+
+	const dropFailed = () => {
+		for (const slug of failed) components.delete(slug);
+		failed.clear();
+	};
+
+	const keepFailedUntilNavigation = (slug: string) => {
+		failed.add(slug);
+		document.addEventListener('eco:before-swap', dropFailed, { once: true });
+	};
 
 	const lookup: CollectionLookup = {
 		loader,
@@ -68,7 +87,8 @@ function createLookup(loader: CollectionLoader): CollectionLookup {
 						loaded.set(slug, entry);
 						return { default: entry.Host };
 					} catch (error) {
-						components.delete(slug);
+						if (typeof document === 'undefined') components.delete(slug);
+						else keepFailedUntilNavigation(slug);
 						throw error;
 					}
 				});
@@ -77,6 +97,7 @@ function createLookup(loader: CollectionLoader): CollectionLookup {
 			return component;
 		},
 		refresh() {
+			dropFailed();
 			const current = lookup.loader;
 			for (const [slug, entry] of loaded) {
 				current(slug).then(
@@ -113,8 +134,11 @@ function createLookup(loader: CollectionLoader): CollectionLookup {
  * re-renders in place when its module changed, which is how an edited MDX file shows up;
  * a failed reload keeps the entry on screen.
  * On the server a new loader means the server module graph was reloaded, so the call
- * starts a new lookup instead of serving entries from the old graph. A failed load is
- * dropped from the lookup, so a later render retries instead of replaying the rejection.
+ * starts a new lookup instead of serving entries from the old graph.
+ *
+ * A failed load is tried again by the next render on the server, and in the browser after the
+ * next client navigation or a new loader. Until then the entry keeps throwing the same error, so
+ * an error boundary receives it.
  *
  * The component suspends, so a Suspense boundary above it decides what shows
  * meanwhile. Keep the boundary at a stable position in the Page: when a client

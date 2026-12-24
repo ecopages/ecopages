@@ -70,6 +70,7 @@
 		"husky": "^9.1.7",
 		"lint-staged": "^17.7.1",
 		"mitata": "^1.0.34",
+		"oxc-resolver": "^11.25.0",
 		"oxlint": "^1.99.0",
 		"playwright": "^1.66.1",
 		"prettier": "^3.10.3",

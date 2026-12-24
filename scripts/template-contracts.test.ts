@@ -269,4 +269,21 @@ describe('official template contracts', () => {
 			);
 		}
 	});
+
+	test('the better-auth client loads on a server whose DOM defines a window without a location', async () => {
+		vi.stubGlobal('window', {});
+		const { authClient } = await import('../templates/react-better-auth/src/lib/auth-client.ts');
+		assert.ok(authClient);
+	});
+
+	test('the better-auth client of the agent skill evaluates on a server whose DOM defines a window without a location', () => {
+		vi.stubGlobal('window', {});
+		const guide = readFileSync(
+			path.resolve(templatesRoot, '../apps/docs/src/agent-skills/building-with-ecopages/reference/full-stack.md'),
+			'utf8',
+		);
+		const options = /createAuthClient\((\{.*?\})\);/su.exec(guide)?.[1];
+		assert.ok(options, 'the guide shows no createAuthClient() call');
+		assert.deepEqual(new Function(`return (${options});`)(), { baseURL: '' });
+	});
 });

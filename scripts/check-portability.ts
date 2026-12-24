@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type NapiResolveOptions, ResolverFactory } from 'oxc-resolver';
 import {
 	type CallExpression,
 	type ExportDeclaration,
@@ -37,6 +38,19 @@ const resolutionOptions: RawCompilerOptions = {
 	allowImportingTsExtensions: true,
 	module: ModuleKind.ESNext,
 	moduleResolution: ModuleResolutionKind.Bundler,
+};
+
+/**
+ * Resolves as Node loads the modules of a production start.
+ *
+ * @remarks
+ * TypeScript always applies the `types` condition, which can name another file than the one `node` selects.
+ * Symlinks stay unresolved so every file keeps its path under the repository root.
+ */
+const serveResolveOptions: NapiResolveOptions = {
+	conditionNames: ['node', 'import', 'default'],
+	extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'],
+	symlinks: false,
 };
 
 /**
@@ -749,14 +763,9 @@ async function walkServeClosure(
 		}
 	}
 
-	using moduleResolver = compiler.createModuleResolver(resolutionOptions);
-	const resolveFile = (specifier: string, containingFile: string): string | undefined => {
-		const resolved = moduleResolver.resolveModuleName(specifier, path.dirname(containingFile)).resolvedModule
-			?.resolvedFileName;
-		if (!resolved) return undefined;
-		const runtimeFile = resolved.replace(/\.d\.([cm]?)ts$/u, '.$1js');
-		return runtimeFile === resolved || existsSync(runtimeFile) ? path.resolve(runtimeFile) : undefined;
-	};
+	const resolver = new ResolverFactory(serveResolveOptions);
+	const resolveFile = (specifier: string, containingFile: string): string | undefined =>
+		resolver.sync(path.dirname(containingFile), specifier).path;
 	const resolveWorkspace = (specifier: string): string | undefined => {
 		const packageDir = workspacePackages.get(packageNameOf(specifier));
 		return packageDir ? resolveFile(specifier, path.join(packageDir, '__serve-closure__.ts')) : undefined;

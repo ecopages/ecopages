@@ -6,7 +6,7 @@ async function copyError(button: HTMLElement): Promise<void> {
 	} catch {
 		const stack = document.querySelector('.error500__stack');
 		if (stack) window.getSelection()?.selectAllChildren(stack);
-		button.textContent = stack ? 'Not copied, text selected' : 'Could not copy';
+		button.textContent = stack ? 'Not copied, stack selected' : 'Could not copy';
 	}
 }
 

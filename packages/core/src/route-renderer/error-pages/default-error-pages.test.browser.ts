@@ -38,16 +38,36 @@ describe('the copy button of the built-in error page, when clipboard access is d
 		expect(execCommand).toHaveBeenCalledWith('copy');
 	});
 
-	it.each([
-		['the stack', { stack: STACK }, STACK],
-		['the message of an error with no stack', { message: 'render failed' }, 'render failed'],
-	])('says so and selects %s when the copy command fails too', async (_case, details, selected) => {
-		const { page, button } = await openErrorPage(details);
-		vi.spyOn(page.document, 'execCommand').mockReturnValue(false);
+	it('keeps the focus and the selection the copy command replaces', async () => {
+		const { page, button } = await openErrorPage({ stack: STACK });
+		const copied = vi.fn(() => page.document.activeElement?.localName === 'textarea');
+		vi.spyOn(page.document, 'execCommand').mockImplementation(copied);
+		const title = page.document.querySelector('h1')!;
+		page.getSelection()!.selectAllChildren(title);
+		button.focus();
 
 		button.click();
 
-		await vi.waitFor(() => expect(button.textContent).toContain('Not copied, text selected'));
+		await vi.waitFor(() => expect(button.textContent).toContain('Copied'));
+		expect(copied).toHaveReturnedWith(true);
+		expect(page.document.activeElement).toBe(button);
+		expect(page.getSelection()?.toString()).toBe(title.textContent);
+	});
+
+	it.each([
+		['stack', 'an error', { stack: STACK }, STACK],
+		['stack', 'an error whose message is shown apart', { message: 'Page not ready', stack: STACK }, STACK],
+		['message', 'an error with no stack', { message: 'render failed' }, 'render failed'],
+	])('selects the %s of %s and says so when the copy command fails too', async (part, _error, details, selected) => {
+		const { page, button } = await openErrorPage(details);
+		vi.spyOn(page.document, 'execCommand').mockReturnValue(false);
+		button.focus();
+
+		button.click();
+
+		await vi.waitFor(() => expect(button.textContent).toContain(`Not copied, ${part} selected`));
+		expect(button.getAttribute('aria-label')).toContain(`The error ${part} is selected`);
+		expect(page.document.activeElement).toBe(button);
 		expect(button.classList.contains(names.copyButtonFailed)).toBe(true);
 		expect(page.getSelection()?.toString()).toBe(selected);
 	});

@@ -66,7 +66,9 @@ const checkIconSvg =
  *
  * @remarks
  * A browser may refuse the Clipboard API, for a denied permission or a frame without `clipboard-write`, and still allow
- * the copy command, so the script tries both. When both fail it selects the shown text, so the keyboard can copy it.
+ * the copy command, so the script tries both. The copy command needs a selection of its own, so the focus and the
+ * selection it replaces are put back. When both fail the script selects the shown stack, or the message when there is
+ * no stack, so the keyboard can copy it, and the label names which.
  */
 function buildDefaultCopyButtonMarkup(copyPayload: string): string {
 	const names = DEFAULT_ERROR_PAGE_CLASS_NAMES;
@@ -84,13 +86,17 @@ function buildDefaultCopyButtonMarkup(copyPayload: string): string {
  var label = button.querySelector('.${names.copyLabel}');
  var text = payload.textContent || '';
  var resetTimer;
- function setState(state) {
+ function setState(state, selected) {
   button.classList.toggle('${names.copyButtonCopied}', state === 'copied');
   button.classList.toggle('${names.copyButtonFailed}', state === 'failed');
-  if (label) label.textContent = state === 'copied' ? 'Copied' : state === 'failed' ? 'Not copied, text selected' : 'Copy error';
-  button.setAttribute('aria-label', state === 'copied' ? 'Error details copied' : state === 'failed' ? 'Could not copy. The error details are selected, so copy them with the keyboard' : 'Copy error details to clipboard');
+  if (label) label.textContent = state === 'copied' ? 'Copied' : state === 'failed' ? 'Not copied, ' + selected + ' selected' : 'Copy error';
+  button.setAttribute('aria-label', state === 'copied' ? 'Error details copied' : state === 'failed' ? 'Could not copy. The error ' + selected + ' is selected, so copy it with the keyboard' : 'Copy error details to clipboard');
  }
  function fallbackCopy(value) {
+  var focused = document.activeElement;
+  var selection = window.getSelection();
+  var ranges = [];
+  for (var i = 0; i < selection.rangeCount; i++) ranges.push(selection.getRangeAt(i));
   var area = document.createElement('textarea');
   area.value = value;
   area.setAttribute('readonly', '');
@@ -100,15 +106,22 @@ function buildDefaultCopyButtonMarkup(copyPayload: string): string {
   area.select();
   try {
    if (!document.execCommand('copy')) throw new Error('Clipboard copy failed');
-  } finally { document.body.removeChild(area); }
+  } finally {
+   document.body.removeChild(area);
+   if (focused) focused.focus({ preventScroll: true });
+   selection.removeAllRanges();
+   ranges.forEach(function (range) { selection.addRange(range); });
+  }
  }
  function copyToClipboard(value) {
   var asked = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(value) : Promise.reject();
   return asked.catch(function () { fallbackCopy(value); });
  }
  function selectDetails() {
-  var details = document.querySelector('.${names.stack}') || document.querySelector('.${names.diagnosticMessage}');
+  var stack = document.querySelector('.${names.stack}');
+  var details = stack || document.querySelector('.${names.diagnosticMessage}');
   if (details) window.getSelection().selectAllChildren(details);
+  return stack ? 'stack' : 'message';
  }
  button.addEventListener('click', function () {
   copyToClipboard(text).then(function () {
@@ -117,8 +130,7 @@ function buildDefaultCopyButtonMarkup(copyPayload: string): string {
    resetTimer = setTimeout(function () { setState('idle'); }, 2000);
   }).catch(function () {
    clearTimeout(resetTimer);
-   setState('failed');
-   selectDetails();
+   setState('failed', selectDetails());
   });
  });
 })();

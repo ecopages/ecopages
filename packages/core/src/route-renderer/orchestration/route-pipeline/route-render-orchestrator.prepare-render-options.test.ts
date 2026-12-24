@@ -409,7 +409,7 @@ describe('RouteRenderOrchestrator prepareRenderOptions', () => {
 	});
 
 	it('links the global injector bootstrap package when resolved lazy triggers are present', async () => {
-		const fixtureRootDir = path.join(path.cwd(), 'playground/react');
+		const fixtureRootDir = path.join(path.cwd(), 'packages/core/__fixtures__/app');
 		const ownerIntegration = { name: 'string' };
 		const { flow, processDependencies } = createOrchestrator({
 			integrations: [ownerIntegration],

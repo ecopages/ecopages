@@ -27,14 +27,14 @@ type WorkspacePanelProps = WorkspaceRoute & {
 	children: JsxRenderable;
 };
 
-export const WorkspacePanel = eco.component<WorkspacePanelProps, JsxRenderable>({
+export const WorkspacePanel = eco.component({
 	dependencies: {
 		scripts: [
 			{ src: './workspace-elements.ts', ssr: true },
 			{ src: './workspace-preference.ts', attributes: { 'data-eco-script-id': 'workspace-sidebar-preference' } },
 		],
 	},
-	render: ({ current, title, sidebarOpen, children }) => (
+	render: ({ current, title, sidebarOpen, children }: WorkspacePanelProps) => (
 		<RuiSidebarProvider
 			class="workspace-layout"
 			sidebar={

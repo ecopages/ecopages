@@ -10,24 +10,18 @@
 }
 
 .welcome-alert {
-	@apply relative flex flex-col rounded-sm border p-3;
+	@apply flex flex-col rounded-sm border p-3;
 	border-color: var(--showcase-border);
 	background: color-mix(in oklab, var(--color-accent) 6%, var(--color-background-accent));
 }
 
-.welcome-alert::before {
-	content: '';
-	@apply absolute top-2 bottom-2 left-2 w-1 rounded-full;
-	background: var(--color-accent);
-}
-
 .welcome-alert__title {
-	@apply m-0 pl-4 text-sm font-semibold;
+	@apply m-0 text-sm font-semibold;
 	color: var(--color-on-background);
 }
 
 .welcome-alert__desc {
-	@apply m-0 pl-4 text-xs leading-snug;
+	@apply m-0 text-xs leading-snug;
 	color: var(--color-muted);
 }
 
@@ -55,12 +49,6 @@
 [data-theme='dark'] .showcase-card:hover,
 [data-theme='dark'] .showcase-card:focus-within {
 	border-color: color-mix(in oklab, var(--color-border) 85%, var(--color-background));
-}
-
-.showcase-card:focus-visible {
-	@apply outline-none;
-	outline: 2px solid var(--color-accent);
-	outline-offset: 2px;
 }
 
 .card-body {

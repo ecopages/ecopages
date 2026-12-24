@@ -21,9 +21,9 @@ type AuthFormProps = {
 };
 
 /** Sign-in and sign-up card; `auth-form.script.ts` posts it as JSON to Better Auth. */
-export const AuthForm = eco.component<AuthFormProps, JsxRenderable>({
+export const AuthForm = eco.component({
 	dependencies: { scripts: ['./auth-form.script.ts'] },
-	render: ({ title, intro, action, submitLabel, fields, footer }) => (
+	render: ({ title, intro, action, submitLabel, fields, footer }: AuthFormProps) => (
 		<section class="auth-card" aria-labelledby="auth-title">
 			<header class="auth-card__header">
 				<h1 id="auth-title">{title}</h1>

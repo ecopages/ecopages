@@ -1,7 +1,7 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
 import type { PageQuery } from '@ecopages/core';
-import { Loading, type JsxRenderable } from '@ecopages/jsx';
+import { Loading } from '@ecopages/jsx';
 import { RadiantCounterComponent } from '@/components/radiant-counter.eco';
 import { holdContent } from '@/data/streaming-gates';
 import { contentSecurityPolicy } from '@/handlers/content-security-policy';
@@ -16,7 +16,7 @@ const Stock = async ({ query }: { query?: PageQuery }) => {
 	);
 };
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	cache: 'dynamic',
 	stream: true,
 	middleware: [contentSecurityPolicy],

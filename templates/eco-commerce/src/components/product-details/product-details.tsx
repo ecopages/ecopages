@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiDisclosure } from '@ecopages/radiant-ui/disclosure';
 import { RuiTooltip } from '@ecopages/radiant-ui/tooltip';
 import type { Product } from '@/lib/commerce/types';
@@ -12,11 +11,11 @@ import './product-details.css';
  * The panels render open on the server and collapse only once the script runs, so without JavaScript every
  * section is readable.
  */
-export const ProductDetails = eco.component<{ product: Product }, JsxRenderable>({
+export const ProductDetails = eco.component({
 	dependencies: {
 		scripts: ['./product-details.script.ts'],
 	},
-	render: ({ product }) => (
+	render: ({ product }: { product: Product }) => (
 		<div class="product-details">
 			<RuiDisclosure trigger="Description" open>
 				<p>{product.description}</p>

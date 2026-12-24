@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { storePaths } from '@/lib/store-urls';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
@@ -7,7 +6,7 @@ import { StoreLayout } from '@/layouts/store-layout/store-layout';
 /**
  * Where the demo cart's checkout URL leads. With a Shopify store, checkout is Shopify's own page.
  */
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	metadata: () => ({ title: 'Checkout', description: 'Checkout in demo mode.', robots: { index: false } }),
 	render: () => (

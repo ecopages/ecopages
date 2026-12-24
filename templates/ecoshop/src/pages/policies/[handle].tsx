@@ -1,16 +1,15 @@
 import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { CACHE_TAGS, CATALOG_REVALIDATE_SECONDS } from '@/lib/commerce/cache-tags';
 import { getCommerce } from '@/lib/commerce/provider.server';
-import type { StorePolicy } from '@/lib/commerce/types';
+import { pageTitle } from '@/lib/page-title.server';
 import { storePaths } from '@/lib/store-urls';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
 
 /**
  * A store policy or the FAQ, the pages the `ask_business` tool links to.
  */
-export default eco.page<{ policy: StorePolicy }, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	cache: { revalidate: CATALOG_REVALIDATE_SECONDS, tags: [CACHE_TAGS.policies] },
 	paths: async () => {
@@ -23,8 +22,8 @@ export default eco.page<{ policy: StorePolicy }, JsxRenderable>({
 		if (!policy) throw HttpError.NotFound('Policy not found');
 		return { policy };
 	},
-	metadata: ({ props }) => ({
-		title: props.policy.title,
+	metadata: async ({ props }) => ({
+		title: await pageTitle(props.policy.title),
 		description: props.policy.body.slice(0, 160),
 		url: storePaths.policy(props.policy.handle),
 	}),

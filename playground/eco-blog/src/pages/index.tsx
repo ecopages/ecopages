@@ -1,14 +1,11 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { Pagination } from '@/components/pagination/pagination';
 import { PostCard } from '@/components/post-card/post-card';
 import { SiteLayout } from '@/layouts/site-layout/site-layout';
-import { postsService, type PublishedPost } from '@/lib/posts.server';
+import { postsService } from '@/lib/posts.server';
 import './index.css';
 
-type HomeProps = { posts: PublishedPost[]; pageCount: number };
-
-export default eco.page<HomeProps, JsxRenderable>({
+export default eco.page({
 	layout: SiteLayout,
 	cache: { revalidate: 60, tags: ['posts'] },
 	props: async () => ({

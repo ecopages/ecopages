@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { ListingPagination } from '@/components/listing-pagination/listing-pagination';
 import { ProductFilters } from '@/components/product-filters/product-filters';
@@ -24,7 +23,7 @@ function summarize({ filters, results }: SearchPageProps): string {
  * @remarks
  * It renders per request because a static or revalidating Page does not receive the Query.
  */
-export default eco.page<SearchPageProps, JsxRenderable>({
+export default eco.page({
 	cache: 'dynamic',
 	layout: {
 		component: BaseLayout,

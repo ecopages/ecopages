@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 
 export type StoreAgentToolsProps = {
 	collection?: string;
@@ -7,11 +6,11 @@ export type StoreAgentToolsProps = {
 };
 
 /** Registers the site-wide WebMCP tools; it renders nothing visible. */
-export const StoreAgentTools = eco.component<StoreAgentToolsProps, JsxRenderable>({
+export const StoreAgentTools = eco.component({
 	dependencies: {
 		scripts: ['./store-agent-tools.script.ts'],
 	},
-	render: ({ collection = '', category = '' }) => (
+	render: ({ collection = '', category = '' }: StoreAgentToolsProps) => (
 		<store-agent-tools attr:collection={collection} attr:category={category} hidden />
 	),
 });

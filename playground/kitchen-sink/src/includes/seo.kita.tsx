@@ -11,7 +11,6 @@ export function Seo({ title, description, url, keywords }: PageMetadataProps) {
 			<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
 			<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
 			<link rel="manifest" href="/site.webmanifest" />
-			<link rel="robots" href="/robots.txt" />
 			<meta name="description" content={description} />
 			{keywords?.length ? ((<meta name="keywords" content={keywords.join(',')} />) as 'safe') : null}
 			<meta property="og:title" content={title} />

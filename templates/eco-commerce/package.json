@@ -6,7 +6,7 @@
 		"dev": "ecopages dev",
 		"build": "ecopages build",
 		"start": "ecopages build && ecopages start",
-		"db:generate": "drizzle-kit generate",
+		"db:generate": "drizzle-kit generate && node src/lib/commerce/drizzle/embed-migrations.ts",
 		"test": "vitest run",
 		"typecheck": "ecopages types && tsc --noEmit"
 	},

@@ -20,7 +20,7 @@ type RadiantCounterProps = { count: number };
 
 export const RadiantCounter = eco.component({
 	dependencies: {
-		scripts: [{ src: './radiant-counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } }],
+		scripts: [{ src: './radiant-counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: ({ count }: RadiantCounterProps) => (
 		<radiant-counter count={count}>
@@ -85,7 +85,7 @@ The text is never bundled or processed, so it cannot import anything. Ecopages r
 
 ## Lazy browser scripts
 
-Use a lazy declaration when a script should wait for an interaction or visibility trigger. Add `ssr: true` when the script registers a custom element that must render on the server (Radiant hosts and Lit elements).
+Use a lazy declaration when a script should wait for an interaction or visibility trigger. List `click` when the script handles clicks: only the listed events are held until the script has loaded and then replayed, so a click that arrives while it loads is otherwise lost. Add `ssr: true` when the script registers a custom element that must render on the server (Radiant hosts and Lit elements).
 
 ```ts
 dependencies: {

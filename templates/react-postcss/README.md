@@ -1,10 +1,10 @@
 # Ecopages React template with PostCSS
 
-The [React template](../react) with its styling run by [`@ecopages/postcss-processor`](../../packages/processors/postcss-processor) instead of Lightning CSS. Pages, components and look are the same; only the stylesheet pipeline differs.
+The [React template](https://github.com/ecopages/ecopages/tree/main/templates/react) with its styling run by [`@ecopages/postcss-processor`](https://github.com/ecopages/ecopages/tree/main/packages/processors/postcss-processor) instead of Lightning CSS. Pages, components and look are the same; only the stylesheet pipeline differs.
 
 ## When to pick it
 
-Pick this starter when you rely on PostCSS plugins, or on Tailwind v3, which needs the PostCSS pipeline. Otherwise pick the [React template](../react), whose Lightning CSS Processor is the default. `eco.config.ts` registers `postcssProcessorPlugin` with the `tailwindV4Preset` from `@ecopages/postcss-processor/presets/tailwind-v4`; add more PostCSS plugins there.
+Pick this starter when you rely on PostCSS plugins, or on Tailwind v3, which needs the PostCSS pipeline. Otherwise pick the [React template](https://github.com/ecopages/ecopages/tree/main/templates/react), whose Lightning CSS Processor is the default. `eco.config.ts` registers `postcssProcessorPlugin` with the `tailwindV4Preset` from `@ecopages/postcss-processor/presets/tailwind-v4`; add more PostCSS plugins there.
 
 ## Overview
 
@@ -28,15 +28,15 @@ Open [http://localhost:3000](http://localhost:3000).
 
 - `src/pages` — Filesystem Routes, the shared showcase, and MDX content
 - `src/components` — React islands
-- `src/lib` — shared utilities such as `cx` and the theme hotkey
+- `src/lib` — shared utilities such as `cx`
 - `src/layouts` — Layout shell and navigation
 - `.agents/skills` — agent skill packs for this app
 
 No external services are required. Start customization in `src/pages/index.tsx` and `eco.config.ts`.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
-`d` toggles light and dark (`src/lib/theme.ts`). Until then the preference is `system`, stored in `localStorage` under `theme`. The shortcut is ignored while typing in a field.
+The header has a theme toggle (`src/components/theme-toggle.tsx`) that cycles `system`, `light` and `dark` and keeps the choice in `localStorage` under `theme`.
 
 ## Agent skills
 

@@ -1,10 +1,9 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { BaseLayout } from '@/layouts/base-layout';
 import { ScriptHmrHost } from '@/components/script-hmr/script-hmr-host.eco';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
 		title: 'Script HMR Fixture',

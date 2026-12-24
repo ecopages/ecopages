@@ -1,17 +1,16 @@
 import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { ProductGrid } from '@/components/product-card/product-card';
 import { StoreBreadcrumb } from '@/components/store-breadcrumb';
 import { CACHE_TAGS, CATALOG_REVALIDATE_SECONDS } from '@/lib/commerce/cache-tags';
 import { getCommerce } from '@/lib/commerce/provider.server';
-import type { CollectionWithProducts } from '@/lib/commerce/types';
+import { pageTitle } from '@/lib/page-title.server';
 import { storePaths } from '@/lib/store-urls';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
 
 const PRODUCTS_PER_COLLECTION = 48;
 
-export default eco.page<CollectionWithProducts, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	cache: {
 		revalidate: CATALOG_REVALIDATE_SECONDS,
@@ -26,8 +25,8 @@ export default eco.page<CollectionWithProducts, JsxRenderable>({
 		if (!page) throw HttpError.NotFound('Collection not found');
 		return page;
 	},
-	metadata: ({ props }) => ({
-		title: props.collection.title,
+	metadata: async ({ props }) => ({
+		title: await pageTitle(props.collection.title),
 		description: props.collection.description || `Shop the ${props.collection.title} collection.`,
 		url: storePaths.collection(props.collection.handle),
 	}),
@@ -39,7 +38,10 @@ export default eco.page<CollectionWithProducts, JsxRenderable>({
 				{collection.description ? <p class="lede">{collection.description}</p> : null}
 			</header>
 			{products.length ? (
-				<ProductGrid products={products} label={`${collection.title} products`} eagerCount={4} />
+				<>
+					<h2 class="sr-only">Products</h2>
+					<ProductGrid products={products} label={`${collection.title} products`} eagerCount={4} />
+				</>
 			) : (
 				<p class="text-muted">This collection has no products yet.</p>
 			)}

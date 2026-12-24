@@ -36,7 +36,7 @@ export const docs = defineDocs({
 		title: 'LLM Wiki',
 		description: 'A persistent, LLM-maintained knowledge base',
 		logo: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg', alt: '' },
-		favicon: { light: '/favicon/favicon-dark.svg', dark: '/favicon/favicon-light.svg' },
+		favicon: { light: '/favicon/favicon-light.svg', dark: '/favicon/favicon-dark.svg' },
 		appleTouchIcon: '/favicon/apple-touch-icon.png',
 		manifest: '/favicon/site.webmanifest',
 		image: '/favicon/favicon.svg',

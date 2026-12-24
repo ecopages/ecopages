@@ -1,7 +1,0 @@
-body {
-	@apply h-screen;
-}
-
-main {
-	@apply p-8;
-}

@@ -13,6 +13,7 @@ export const storePaths = {
 	productMarkdown: (handle: string) => `/products/${encodeURIComponent(handle)}.md`,
 	collection: (handle: string) => toPagePath(`/collections/${encodeURIComponent(handle)}`),
 	search: (query = '') => toPagePath(query ? `/search?q=${encodeURIComponent(query)}` : '/search'),
+	policies: () => toPagePath('/policies'),
 	policy: (handle: string) => toPagePath(`/policies/${encodeURIComponent(handle)}`),
 	cart: () => toPagePath('/cart'),
 	cartApi: '/api/cart',

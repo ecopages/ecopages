@@ -1,13 +1,13 @@
-import { eco, type EcoPagesElement } from '@ecopages/core';
+import { eco } from '@ecopages/core';
 import './theme-toggle.css';
 
-export const ThemeToggle = eco.component<{}, EcoPagesElement>({
+export const ThemeToggle = eco.component({
 	dependencies: {
-		scripts: [{ src: './theme-toggle.script.ts', ssr: true }],
+		scripts: ['./theme-toggle.script.ts'],
 	},
 	render: () => (
 		<theme-toggle data-value="system">
-			<button type="button" class="theme-toggle-button" data-theme-toggle aria-label="Theme: System">
+			<button type="button" class="theme-toggle-button" aria-label="Theme: System">
 				<span class="theme-toggle-button__icon">
 					<svg
 						xmlns="http://www.w3.org/2000/svg"

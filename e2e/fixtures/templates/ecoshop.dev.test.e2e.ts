@@ -1,5 +1,5 @@
 import { connect } from 'node:net';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Request, type Route } from '@playwright/test';
 import { pageRequest } from '../../base-test.ts';
 import { test } from '../../app-fixture.ts';
 
@@ -637,9 +637,7 @@ test('a cart line saves its quantity as the stepper changes it, with no Update b
 	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('1');
 
 	await page.goto('/cart');
-	await page.waitForFunction(
-		() => customElements.get('cart-line-quantity') && customElements.get('rui-number-field'),
-	);
+	await page.waitForFunction(() => customElements.get('cart-editor') && customElements.get('rui-number-field'));
 	const line = page.locator('.cart-line').first();
 	await expect(line.getByRole('button', { name: 'Update' })).toBeHidden();
 	await line.getByRole('button', { name: 'Increment' }).click();
@@ -650,6 +648,174 @@ test('a cart line saves its quantity as the stepper changes it, with no Update b
 
 	for (let step = 0; step < 3; step += 1) await line.getByRole('button', { name: 'Decrement' }).click();
 	await expect(page.getByText('Your cart is empty.')).toBeVisible();
+});
+
+async function openCartWithTote(page: Page) {
+	await page.goto('/products/canvas-tote');
+	await page.waitForFunction(() => customElements.get('cart-form'));
+	await page.getByRole('button', { name: 'Add to cart' }).click();
+	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('1');
+	await page.goto('/cart');
+	await page.waitForFunction(() => customElements.get('cart-editor') && customElements.get('rui-number-field'));
+	return page.locator('.cart-line [data-number-field-input]');
+}
+
+test('the cart says so when it lowers a quantity to what is in stock', async ({ page }) => {
+	const quantity = await openCartWithTote(page);
+	await quantity.fill('10');
+	await quantity.press('Tab');
+
+	await expect(page.getByText('only 3 in stock')).toBeVisible();
+	await expect(quantity).toHaveValue('3');
+});
+
+test('checking out right after a change keeps the new quantity', async ({ page }) => {
+	const quantity = await openCartWithTote(page);
+	await quantity.fill('2');
+	await page.getByRole('link', { name: 'Check out' }).click();
+
+	await expect(page).toHaveURL(/\/demo-checkout\/?$/u);
+	await page.goto('/cart');
+	await expect(quantity).toHaveValue('2');
+});
+
+const isSave = (request: Request) => request.method() === 'POST' && request.url().endsWith('/api/cart');
+
+/** Opens the cart with wraps, a tote and a shirt, and returns the line of each. */
+async function openCartWithThreeLines(page: Page) {
+	for (const variant of ['beeswax-wraps', 'canvas-tote', 'field-shirt-m']) {
+		await pageRequest(page).post('/api/cart', {
+			form: { intent: 'add', variantId: `gid://ecoshop/ProductVariant/${variant}` },
+			headers: { 'Sec-Fetch-Site': 'same-origin' },
+		});
+	}
+	await page.goto('/cart');
+	await page.waitForFunction(() => customElements.get('cart-editor') && customElements.get('rui-number-field'));
+	const line = (handle: string) => page.locator('.cart-line', { has: page.locator(`a[href*="${handle}"]`) });
+	return { wraps: line('beeswax-wraps'), tote: line('canvas-tote'), shirt: line('field-shirt') };
+}
+
+/**
+ * Adds `latency` milliseconds to every request.
+ *
+ * @remarks
+ * It slows the network, not a route: a `keepalive` post that is intercepted and then redirected never gets its answer.
+ */
+async function slowDownNetwork(page: Page, latency: number) {
+	const session = await page.context().newCDPSession(page);
+	await session.send('Network.enable');
+	await session.send('Network.emulateNetworkConditions', {
+		offline: false,
+		latency,
+		downloadThroughput: -1,
+		uploadThroughput: -1,
+	});
+}
+
+const increment = (line: Locator) => line.getByRole('button', { name: 'Increment' }).click();
+const quantityOf = (line: Locator) => line.locator('[data-number-field-input]');
+
+test('quick changes on two lines and a removal in between all reach a slow store', async ({ page }) => {
+	const { wraps, tote, shirt } = await openCartWithThreeLines(page);
+	await slowDownNetwork(page, 500);
+
+	await increment(wraps);
+	await tote.getByRole('button', { name: /^Remove/u }).click();
+	await increment(shirt);
+
+	await expect(tote).toHaveCount(0);
+	for (const line of [wraps, shirt]) await expect(quantityOf(line)).toHaveValue('2');
+	await page.reload();
+	await expect(tote).toHaveCount(0);
+	for (const line of [wraps, shirt]) await expect(quantityOf(line)).toHaveValue('2');
+	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('4');
+});
+
+test('leaving the cart sends the lines not saved yet in one request, which replaces the one on its way', async ({
+	page,
+}) => {
+	const { wraps, tote, shirt } = await openCartWithThreeLines(page);
+	const held: Route[] = [];
+	await page.route('**/api/cart', (route) => void held.push(route));
+	await increment(wraps);
+	await expect.poll(() => held.length).toBe(1);
+	await increment(shirt);
+	await increment(tote);
+	await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+
+	await expect.poll(() => held.length).toBe(2);
+	const { lines } = held[1].request().postDataJSON() as { lines: Array<{ quantity: number }> };
+	expect(lines.map(({ quantity }) => quantity)).toEqual([2, 2, 2]);
+	expect(held[0].request().failure()).not.toBeNull();
+});
+
+test('leaving the cart right after two changes, one of them on its way, saves both', async ({ page }) => {
+	const { wraps, tote, shirt } = await openCartWithThreeLines(page);
+	const sent = page.waitForRequest(isSave);
+	await increment(wraps);
+	await sent;
+	await increment(shirt);
+	await increment(tote);
+	await page.evaluate(() => location.assign('/llms.txt'));
+	await page.waitForURL('**/llms.txt');
+
+	await expect(async () => {
+		await page.goto('/cart');
+		for (const line of [wraps, shirt, tote]) await expect(quantityOf(line)).toHaveValue('2', { timeout: 500 });
+	}).toPass({ timeout: 6_000 });
+});
+
+test('a failed save says so and keeps the quantities, which the next save sends', async ({ page }) => {
+	const { wraps, shirt } = await openCartWithThreeLines(page);
+	await page.route('**/api/cart', (route) => route.fulfill({ status: 503 }));
+	await increment(wraps);
+	await increment(shirt);
+
+	await expect(page.getByText('Your quantities were not saved.').first()).toBeVisible();
+	for (const line of [wraps, shirt]) await expect(quantityOf(line)).toHaveValue('2');
+
+	await page.unroute('**/api/cart');
+	await page.getByRole('link', { name: 'Check out' }).click();
+	await expect(page).toHaveURL(/\/demo-checkout\/?$/u);
+	await page.goto('/cart');
+	for (const line of [wraps, shirt]) await expect(quantityOf(line)).toHaveValue('2');
+});
+
+test('a refused line is named, and the other quantities stay on screen until a save goes through', async ({ page }) => {
+	const { wraps, shirt } = await openCartWithThreeLines(page);
+	await page.route('**/api/cart', (route) =>
+		route.continue({ postData: route.request().postData()?.replace('beeswax-wraps', 'linen-overshirt-l') }),
+	);
+	await increment(wraps);
+	await increment(shirt);
+
+	await expect(page.getByText('Linen Overshirt (L) is sold out.').first()).toBeVisible();
+	for (const line of [wraps, shirt]) await expect(quantityOf(line)).toHaveValue('2');
+
+	await page.unroute('**/api/cart');
+	const refreshed = page.waitForRequest((request) => new URL(request.url()).pathname === '/cart/');
+	await increment(wraps);
+	await refreshed;
+	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('6');
+	await page.goto('/cart');
+	await expect(quantityOf(wraps)).toHaveValue('3');
+	await expect(quantityOf(shirt)).toHaveValue('2');
+});
+
+/** The network is just slow enough for the second change to land during the first save, and its rest ends after both. */
+test('the stock message stays when another line changes while it is on its way', async ({ page }) => {
+	const { tote, shirt } = await openCartWithThreeLines(page);
+	await slowDownNetwork(page, 50);
+	const sent = page.waitForRequest(isSave);
+	await quantityOf(tote).fill('10');
+	await quantityOf(tote).press('Tab');
+	await sent;
+	await increment(shirt);
+
+	await expect(page.getByText('only 3 in stock')).toBeVisible();
+	await page.waitForTimeout(1_000);
+	await expect(page.getByText('only 3 in stock')).toBeVisible();
+	await expect(quantityOf(shirt)).toHaveValue('2');
 });
 
 test('the shipping and returns panel on a product page opens and closes', async ({ page }) => {

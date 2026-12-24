@@ -54,6 +54,7 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			...integrationMatrixEntryRoutes.map((route) => ({ href: toPagePath(route.href), label: route.label })),
 			{ href: '/react-lab/', label: 'React page' },
 			{ href: '/react-script-app/', label: 'React script' },
+			{ href: '/alpine/', label: 'Alpine' },
 		],
 	},
 	{
@@ -73,6 +74,7 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			{ href: '/explicit/team', label: 'Explicit' },
 			{ href: '/latest', label: 'ctx.render()' },
 			{ href: '/nested-layouts/reading/', label: 'Nested Layouts' },
+			{ href: '/persisted-video/', label: 'Persisted video' },
 		],
 	},
 	{

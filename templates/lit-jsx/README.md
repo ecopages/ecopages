@@ -26,7 +26,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 No external services are required. Start customization in `src/pages/index.lit.tsx` and `eco.config.ts`.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation. The Layout starts the browser router so those transitions work during client-side navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`. The Layout starts the browser router so those transitions work during client-side navigation.
 
 ## Agent skills
 

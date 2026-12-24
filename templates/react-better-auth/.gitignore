@@ -5,4 +5,3 @@ dist
 *.db
 .DS_Store
 sqlite.db
-drizzle

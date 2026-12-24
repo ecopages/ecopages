@@ -25,13 +25,16 @@ Open http://localhost:3000 and sign in at `/login` as `admin@test.com` / `passwo
 | `/admin`, `/admin/new`, `/admin/posts/[id]`                    | `src/pages/admin/**`                 | Dynamic Pages behind `requireSession`               |
 | `/api/auth/*`                                                  | `src/pages/api/auth/[...all].api.ts` | Endpoint: Better Auth                               |
 | `POST /api/posts`, `/api/posts/[id]`, `/api/posts/[id]/delete` | `src/pages/api/posts/**`             | Endpoints: create, update, delete                   |
-| `POST /api/upload`                                             | `src/pages/api/upload.api.ts`        | Endpoint: editor image upload                       |
+| `POST /api/upload`, `/uploads/[id]`                            | `upload.api.ts`, `[id].api.ts`       | Endpoints: store and serve an editor image          |
+| `POST /api/sign-out`                                           | `src/pages/api/sign-out.api.ts`      | Endpoint: ends the session                          |
 | `/feed.xml`                                                    | `app.ts`                             | Explicit Route: RSS 2.0 feed of the 20 latest posts |
 
 - `requireSession` (`src/lib/require-session.server.ts`) puts the session on `locals.session` or redirects to `/login`. Admin Pages read the author's name from it in `props`; the endpoints use the same middleware.
+- An author sees, edits and deletes only their own posts. The author area answers `404` for a post of another author.
+- Uploaded images are stored as WebP in `uploads/`, outside `dist/`, so a build keeps them.
 - Every write invalidates the `posts` cache tag, so the home page shows the change on the next request in production.
 - Modules that hold secrets or the database end in `.server.ts`, which keeps them out of browser bundles.
-- `app.ts` registers one Explicit Route, `/feed.xml`: a URL that ends in a static file extension cannot be a file route. Every other URL comes from `src/pages`.
+- `app.ts` registers one Explicit Route, `/feed.xml`. Every other URL comes from `src/pages`.
 - A post with no publish date is a draft. The editor's "Save draft" and "Publish" buttons send `intent`; drafts show only in the author area, and publishing a draft stamps the current date.
 - Post bodies are Markdown. `src/components/markdown.tsx` parses them with `mdast-util-from-markdown` (GFM on) and renders each node as an element, so a post never reaches the page as an HTML string: HTML written in a post shows as text, and links and images keep only `http(s)`, `mailto` and relative URLs.
 

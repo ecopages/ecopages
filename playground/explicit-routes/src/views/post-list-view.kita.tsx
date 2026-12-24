@@ -6,7 +6,7 @@ export type PostListViewProps = {
 	posts: Post[];
 };
 
-export const PostListView = eco.page<PostListViewProps>({
+export const PostListView = eco.page({
 	layout: MainLayout,
 	metadata: () => ({
 		title: 'Posts | Explicit Routes',
@@ -23,11 +23,13 @@ export const PostListView = eco.page<PostListViewProps>({
 					{posts.map((post) => (
 						<div class="p-6 border border-border rounded-lg hover:shadow-md transition-shadow bg-surface-elevated">
 							<h2 class="text-2xl font-bold mb-2">
-								<a href={`/posts/${post.slug}/`} class="hover:text-accent transition-colors">
+								<a href={`/posts/${post.slug}/`} class="hover:text-accent transition-colors" safe>
 									{post.title}
 								</a>
 							</h2>
-							<p class="text-text-muted mb-4 line-clamp-2">{post.content}</p>
+							<p class="text-text-muted mb-4 line-clamp-2" safe>
+								{post.content}
+							</p>
 							<a href={`/posts/${post.slug}/`} class="text-link hover:text-link-hover font-medium">
 								Read more &rarr;
 							</a>

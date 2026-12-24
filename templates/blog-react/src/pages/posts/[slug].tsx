@@ -1,5 +1,5 @@
 import { eco, withBasePath } from '@ecopages/core';
-import { Suspense, type ReactNode } from 'react';
+import { Suspense } from 'react';
 import { EcoImage } from '@ecopages/image-processor/component/react';
 import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
 import { entries, getEntry } from 'ecopages:content/posts';
@@ -10,13 +10,9 @@ import type { PostEntry } from '@/content/posts';
 import { BaseLayout } from '@/layouts/base-layout';
 import './post.css';
 
-type PostPageProps = {
-	entry: PostEntry;
-};
-
 const posts = createLazyCollectionComponents(loadComponent);
 
-export default eco.page<PostPageProps, ReactNode>({
+export default eco.page({
 	layout: BaseLayout,
 	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
 	props: async ({ params }) => ({

@@ -55,6 +55,7 @@ export default defineConfig({
 						'e2e/scripts/**/*.test.ts',
 						'e2e/playwright/**/*.test.ts',
 						'scripts/**/*.test.ts',
+						'playground/explicit-routes/src/**/*.test.ts',
 						'playground/kitchen-sink/bench/*.test.ts',
 						'playground/kitchen-sink/bench/lib/**/*.test.ts',
 					],

@@ -1,16 +1,15 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import './counter.css';
 
 export type CounterProps = {
 	count?: number;
 };
 
-export const Counter = eco.component<CounterProps, JsxRenderable>({
+export const Counter = eco.component({
 	dependencies: {
-		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } }],
+		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
-	render: ({ count = 0 }) => (
+	render: ({ count = 0 }: CounterProps) => (
 		<demo-counter attr:count={count}>
 			<button type="button" data-ref="decrement" aria-label="Decrement">
 				<svg

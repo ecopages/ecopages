@@ -1,8 +1,7 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 
-export const ScriptHmrHost = eco.component<{}, JsxRenderable>({
+export const ScriptHmrHost = eco.component({
 	dependencies: {
 		scripts: ['./script-hmr-marker.eco.tsx', './script-hmr-widget.script.tsx'],
 	},

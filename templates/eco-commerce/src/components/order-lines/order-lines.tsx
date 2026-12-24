@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import {
 	RuiNumberField,
@@ -23,11 +22,11 @@ import './order-lines.css';
  * JavaScript, through the Update button. With it, `<order-lines>` saves a quantity as it changes and the stylesheet
  * hides Update.
  */
-export const OrderLines = eco.component<{ cart: Cart }, JsxRenderable>({
+export const OrderLines = eco.component({
 	dependencies: {
 		scripts: ['./order-lines.script.ts'],
 	},
-	render: ({ cart }) => (
+	render: ({ cart }: { cart: Cart }) => (
 		<order-lines>
 			<ul class="order-lines" aria-label="Cart">
 				{cart.lines.map((line) => (

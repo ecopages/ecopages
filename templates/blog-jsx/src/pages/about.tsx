@@ -1,14 +1,13 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: { component: BaseLayout, props: () => ({ prose: true }) },
 
 	metadata: () => ({
 		title: 'About | Blog',
-		description: 'About the EcoPages Browser Router project',
+		description: 'What this blog is built with.',
 	}),
 
 	render: () => {
@@ -17,10 +16,10 @@ export default eco.page<{}, JsxRenderable>({
 				<RuiButton href={withBasePath('/')} variant="ghost" size="sm" class="back-link unstyled">
 					← Back to Blog
 				</RuiButton>
-				<h1>About This Project</h1>
+				<h1>About this blog</h1>
 				<p>
-					This is a proof-of-concept for SPA navigation in EcoPages using the Browser Router. We fetch full
-					HTML, morph the DOM, and support View Transitions without a full page reload.
+					The posts are MDX files in <code>src/content/posts</code>. A build writes every page as static HTML,
+					and the Browser Router loads the next page without a full page reload.
 				</p>
 			</>
 		);

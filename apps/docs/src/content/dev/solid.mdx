@@ -73,7 +73,7 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 
 `createSolidDevTransformContributor` claims Solid's modules, and any module in the variant of the Foreign Boundary. It declares the packages the bootstrap and the compiled modules import, so the dev server builds them together and the browser loads one Solid.
 
-**An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place, and the state outside the components that changed stays. A Page, a Layout, or a module that exports anything else reloads the document.
+**An edit** goes to `SolidHmrStrategy`. A module that exports only components updates in place, and the state outside the components that changed stays. A Page, a Layout, or a module that exports anything else reloads the document. An edit to a React module reloads a Solid Page that shows it as static HTML, a rule that is core's ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
 
 - `exportsOnlyComponents` reads the exports from the syntax tree. A component is a function with a capitalized name or an `eco.component`.
 - `prepareRefresh` moves the `render` of each `eco.component` to a named function, because Solid's refresh transform registers only those, and calls it through `createComponent`, because its runtime replaces nothing else. The transform and the compiler run after it.

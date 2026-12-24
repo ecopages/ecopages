@@ -31,6 +31,7 @@ function createMockContext(overrides: Partial<JsHmrContext> = {}): JsHmrContext 
 		getSrcDir: () => srcDir,
 		getTemplateExtensions: () => ['.kita.tsx', '.react.tsx'],
 		isStylesheet: (filePath) => filePath.endsWith('.css'),
+		pageLoadsModule: () => true,
 		...overrides,
 	};
 }

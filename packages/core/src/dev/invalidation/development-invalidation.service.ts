@@ -21,6 +21,11 @@ export type DevelopmentInvalidationCategory =
 export type DevelopmentInvalidationPlanningContext = {
 	workspacePackageRoots?: readonly string[];
 	/**
+	 * Whether the update sent for an edit to `filePath` shows it on the page rendered from `pageFile`; the HMR manager
+	 * answers through the strategy that handles the file.
+	 */
+	updatesPage?: (filePath: string, pageFile: string) => boolean;
+	/**
 	 * Whether the Integration that owns `filePath` applies an edit to it in place on a page another Integration
 	 * renders, through its Island Hosts; the HMR manager answers through that Integration's HMR strategy.
 	 */
@@ -280,13 +285,9 @@ export class DevelopmentInvalidationService {
 	 * A file in the recorded closure of a server route module invalidates server modules whatever its
 	 * category. A public file or a processor-owned asset that a route module read (a stylesheet or data
 	 * file it imports) would otherwise leave the cached import serving the old content, because cached
-	 * imports no longer re-hash their dependencies. A source file also used by a browser entrypoint
-	 * reloads the browser when a server route module that reads it renders on the server alone, so that route's
-	 * markup is refreshed when the same module is used by an island, unless the island applies the edit in place
-	 * (`appliesInPlaceOnForeignPages`). A server route module the browser loads too,
-	 * such as a hydrated React Page, has its markup rendered again in the browser on an update, so it needs no
-	 * reload, unless it shows the file as static HTML that such an in-place edit does not reach
-	 * ({@link hydratedForeignReaders}). A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
+	 * imports no longer re-hash their dependencies. A source file reloads the
+	 * browser when its update would leave a page that reads it with old markup ({@link leavesPageStale}).
+	 * A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
 	 * with the new CSS, while the Processor still refreshes the links that deliver it. Other categories keep their own
 	 * reload and processing behavior.
 	 */
@@ -299,16 +300,6 @@ export class DevelopmentInvalidationService {
 		const inputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
 		const serverRouteModules = inputIndex.resolveKeys('server-route-module', filePath);
 		const readByServerRouteModule = serverRouteModules.length > 0;
-		const serverOnlyRouteModules = serverRouteModules.filter(
-			(key) => inputIndex.sourcePaths({ consumer: 'entrypoint', key }).length === 0,
-		);
-		const staysStale = () => {
-			const readers = [
-				...serverOnlyRouteModules,
-				...this.hydratedForeignReaders(filePath, serverRouteModules, serverOnlyRouteModules, context),
-			];
-			return readers.length > 0 && !this.appliesInPlaceOnForeignPages(filePath, readers, context);
-		};
 		const readByBrowserEntrypoint = inputIndex.resolveKeys('entrypoint', filePath).length > 0;
 		const stylesheetReadByBrowserModule =
 			category === 'processor-owned-asset' &&
@@ -319,35 +310,45 @@ export class DevelopmentInvalidationService {
 			...plan,
 			delegateToHmr: plan.delegateToHmr || stylesheetReadByBrowserModule,
 			invalidateServerModules: plan.invalidateServerModules || readByServerRouteModule,
-			reloadBrowser: plan.reloadBrowser || (category === 'source' && readByBrowserEntrypoint && staysStale()),
+			reloadBrowser:
+				plan.reloadBrowser ||
+				(category === 'source' && this.leavesPageStale(filePath, serverRouteModules, context)),
 		};
 	}
 
 	/**
-	 * The hydrated route modules in `readers` whose Integration is not the one that applies the edit in place.
+	 * Whether the update of an edit to `filePath` can leave a page rendered from one of `readers`, the server route
+	 * modules that read the file, with its old markup.
 	 *
 	 * @remarks
-	 * The update of an Integration that applies the edit in place reaches its own mounted Components and the Pages of
-	 * that Integration. A hydrated Page of another one, such as a Solid Page, can hold the file as static HTML, which
-	 * no update renders again. Any other edit is left to the strategy that handles the file, which updates the Page
-	 * or reloads.
+	 * Two kinds of reader depend on the Integration's islands applying the edit in place
+	 * ({@link appliesInPlaceOnForeignPages}):
+	 * - a module the browser does not load, when a browser module reads the file too, so the update goes to that module;
+	 * - a module that rendered, or the Html template, which the update does not reach (`updatesPage`). A hydrated Solid
+	 *   Page that shows a React Component is one: it holds the Component as an island or as static HTML, whether the
+	 *   Page, one of its Components or another React module imports the file.
 	 */
-	private hydratedForeignReaders(
+	private leavesPageStale(
 		filePath: string,
 		readers: readonly string[],
-		serverOnly: readonly string[],
 		context: DevelopmentInvalidationPlanningContext,
-	): string[] {
-		const { integrations } = this.appConfig;
-		const owner = findIntegrationForFile(integrations, filePath)?.name;
-		if (!owner || !context.appliesInPlaceOnForeignPages?.(filePath)) return [];
-		return readers.filter(
-			(reader) => !serverOnly.includes(reader) && findIntegrationForFile(integrations, reader)?.name !== owner,
+	): boolean {
+		const { buildInputIndex, staticComponentRenders } = requireBuildRuntime(this.appConfig);
+		const htmlTemplate = path.resolve(this.appConfig.absolutePaths.htmlTemplatePath);
+		const readByBrowserModule = buildInputIndex.resolveKeys('entrypoint', filePath).length > 0;
+		const isServerOnly = (reader: string) =>
+			buildInputIndex.sourcePaths({ consumer: 'entrypoint', key: reader }).length === 0;
+		const isMissedByUpdate = (reader: string) =>
+			(staticComponentRenders.rendered(reader) || path.resolve(reader) === htmlTemplate) &&
+			context.updatesPage?.(filePath, reader) === false;
+		const dependent = readers.filter(
+			(reader) => (readByBrowserModule && isServerOnly(reader)) || isMissedByUpdate(reader),
 		);
+		return dependent.length > 0 && !this.appliesInPlaceOnForeignPages(filePath, dependent, context);
 	}
 
 	/**
-	 * Whether an edit to `filePath`, which the server-only route modules `readers` read, needs no reload of them.
+	 * Whether an edit to `filePath`, which the route modules `readers` read, needs no reload of them.
 	 *
 	 * @remarks
 	 * The Integration that owns the file answers whether its Island Hosts apply the edit in place, such as React when

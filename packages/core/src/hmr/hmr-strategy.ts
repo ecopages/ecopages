@@ -129,6 +129,19 @@ export abstract class HmrStrategy implements HmrStrategyContract {
 	abstract matches(filePath: string): boolean;
 
 	/**
+	 * Returns whether the update this strategy sends for an edit to `filePath` shows the edit on the page rendered from
+	 * `pageFile`, a Page or view that reads the file on the server.
+	 *
+	 * @remarks
+	 * A `reload` or a `layout-update` does, on every page, so the default is `true`. An `update` of browser modules
+	 * shows it only on the pages that load and render those modules. Return `false` for the others: core then reloads
+	 * them, unless {@link appliesInPlaceOnForeignPages} holds.
+	 */
+	updatesPage(_filePath: string, _pageFile: string): boolean {
+		return true;
+	}
+
+	/**
 	 * Returns whether an edit to `filePath` updates, in place, every page another Integration renders that shows the
 	 * file through this Integration's Island Hosts.
 	 *

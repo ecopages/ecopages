@@ -241,6 +241,11 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return isPathInside(sourcePath, this.context.getSrcDir());
 	}
 
+	/** React's updates render the Pages React hydrates, and no other page. */
+	override updatesPage(_filePath: string, pageFile: string): boolean {
+		return this.ownsWatchedEntrypoint(pageFile);
+	}
+
 	/**
 	 * @remarks
 	 * React Refresh renders an edited component again in every island that shows it, keeping its state, and the
@@ -403,22 +408,10 @@ export class ReactHmrStrategy extends HmrStrategy {
 	/**
 	 * @remarks
 	 * An edit to a refresh candidate is an `update` of its own module, which React Refresh applies in place when the
-	 * module exports only components. The events of the Page update are its fallback, for a module that does not. They
-	 * reach React Pages only, so an edit that does not apply in place reloads when a hydrated Page of another
-	 * Integration reads the module, since that Page can hold it as static HTML.
+	 * module exports only components. The events of the Page update are its fallback, for a module that does not.
 	 */
 	async process(filePath: string): Promise<HmrAction> {
 		const resolvedFilePath = path.resolve(filePath);
-		if (
-			this.isReadByForeignPage(resolvedFilePath) &&
-			this.isReactEntrypoint(resolvedFilePath) &&
-			!this.appliesInPlaceOnForeignPages(resolvedFilePath)
-		) {
-			return {
-				type: 'broadcast',
-				events: [{ type: 'reload', path: resolvedFilePath, timestamp: Date.now() }],
-			};
-		}
 		const action = await this.processPageUpdate(resolvedFilePath);
 		if (
 			!this.isRefreshCandidate(resolvedFilePath) ||
@@ -427,14 +420,6 @@ export class ReactHmrStrategy extends HmrStrategy {
 			return action;
 		}
 		return withRefreshUpdate(this.context.getModuleUrl(resolvedFilePath), action);
-	}
-
-	/** Whether a Page of another Integration that the browser loads reads the module at `filePath`. */
-	private isReadByForeignPage(filePath: string): boolean {
-		const entrypoints = this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(filePath);
-		return [...entrypoints].some(
-			(entrypoint) => this.context.isPageFile(entrypoint) && !this.isReactEntrypoint(entrypoint),
-		);
 	}
 
 	/** Whether the dev server served the module at `filePath` to a browser, which records the module's imports. */

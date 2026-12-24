@@ -80,6 +80,7 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),
 		reportBuildError: vi.fn(),
+		updatesPage: vi.fn(() => true),
 		appliesInPlaceOnForeignPages: vi.fn(() => false),
 	};
 }

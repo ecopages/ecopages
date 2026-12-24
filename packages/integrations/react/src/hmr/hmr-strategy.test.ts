@@ -241,6 +241,13 @@ describe('ReactHmrStrategy', () => {
 			await expect(createStrategy({}).process(shell)).resolves.toEqual(layoutUpdate);
 		});
 
+		it('updates the Pages React hydrates and no other', () => {
+			const strategy = createStrategy({});
+
+			expect(strategy.updatesPage(unreferenced, pageEntrypoint)).toBe(true);
+			expect(strategy.updatesPage(unreferenced, path.resolve('/tmp/src/pages/other.solid.tsx'))).toBe(false);
+		});
+
 		it('does not take the layout path for a file in a layouts folder that no Page references', async () => {
 			await expect(createStrategy({}).process(unreferenced)).resolves.not.toEqual(layoutUpdate);
 		});
@@ -681,40 +688,6 @@ describe('ReactHmrStrategy', () => {
 			const action = await strategy.process(changedComponent);
 
 			expect(action).toEqual({ type: 'none' });
-		});
-
-		it('process reloads for a module that is not refreshable once a hydrated Page of another Integration reads it', async () => {
-			const entrypointA = path.resolve('/tmp/src/pages/page-a.tsx');
-			const nonReactEntrypoint = path.resolve('/tmp/src/pages/other.kita.tsx');
-			const changedComponent = path.resolve('/tmp/src/components/shared.tsx');
-			const watchedFiles = new Map<string, string>([[entrypointA, '/assets/__eco_dev__/pages/page-a.js']]);
-
-			const strategy = new ReactHmrStrategy({
-				integrationOf: () => undefined,
-				allTemplateExtensions: ['.kita.tsx', '.tsx'],
-				context: createMockContext({
-					isPageFile: (filePath) => filePath === nonReactEntrypoint,
-					getWatchedFiles: () => watchedFiles,
-					getEntrypointDependencyGraph: () => ({
-						supportsSelectiveInvalidation: () => true,
-						getDependencyEntrypoints: (filePath: string) =>
-							filePath === changedComponent ? new Set([nonReactEntrypoint]) : new Set(),
-						setEntrypointDependencies: () => {},
-						clearEntrypointDependencies: () => {},
-						reset: () => {},
-					}),
-				}),
-				pageMetadataCache: createPageMetadataCache({
-					ownsEntrypoint: (entrypointPath) => entrypointPath === entrypointA,
-				}),
-			});
-
-			const action = await strategy.process(changedComponent);
-
-			expect(action).toEqual({
-				type: 'broadcast',
-				events: [{ type: 'reload', path: changedComponent, timestamp: expect.any(Number) }],
-			});
 		});
 
 		it('process triggers a layout refresh when dependency hits only an owned layout entrypoint', async () => {

@@ -356,25 +356,36 @@ describe('DevelopmentInvalidationService', () => {
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
 
-		it('reloads when a hydrated Page of another Integration showed a Component of its Integration as static HTML', async () => {
-			const { service, renders, inputIndex } = await createService([islandPage]);
-			inputIndex.register({ consumer: 'entrypoint', key: islandPage }, [islandPage, island]);
-			renders.record(islandPage, [kitaPage]);
+		describe('that a hydrated Page reads', () => {
+			const missed = { ...inPlace, updatesPage: () => false };
 
-			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+			it('reloads when the update misses the Page and the Page showed a Component of its Integration as static HTML', async () => {
+				const { service, renders, inputIndex } = await createService([islandPage]);
+				inputIndex.register({ consumer: 'entrypoint', key: islandPage }, [islandPage, island]);
+				renders.record(islandPage, [kitaPage]);
 
-			renders.record(islandPage, [staticReact(panel)]);
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(false);
 
-			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
-			expect(service.planFileChange(island).reloadBrowser).toBe(false);
-		});
+				renders.record(islandPage, [staticReact(panel)]);
 
-		it('leaves it to HMR when only hydrated Pages of its own Integration read it, whatever they showed', async () => {
-			const { service, renders, inputIndex } = await createService([reactPage]);
-			inputIndex.register({ consumer: 'entrypoint', key: reactPage }, [reactPage, island]);
-			renders.record(reactPage, [staticReact(panel)]);
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
+				expect(service.planFileChange(island, { ...inPlace, updatesPage: () => true }).reloadBrowser).toBe(
+					false,
+				);
+			});
 
-			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+			it('reloads when the update misses the Page and does not apply in place, also for a file no browser module reads', async () => {
+				const { service, renders, inputIndex } = await createService([islandPage]);
+				inputIndex.unregister({ consumer: 'entrypoint', key: island });
+				inputIndex.register({ consumer: 'entrypoint', key: islandPage }, [islandPage]);
+				const context = { appliesInPlaceOnForeignPages: () => false, updatesPage: () => false };
+
+				expect(service.planFileChange(island, context).reloadBrowser).toBe(false);
+
+				renders.record(islandPage, []);
+
+				expect(service.planFileChange(island, context).reloadBrowser).toBe(true);
+			});
 		});
 
 		it('reloads when a route that reads it rendered in another thread, whose Components are unknown', async () => {

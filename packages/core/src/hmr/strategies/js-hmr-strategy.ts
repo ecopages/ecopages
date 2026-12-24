@@ -41,6 +41,9 @@ export interface JsHmrContext extends HmrRegisteredEntrypointsContext {
 	shouldProcessEntrypoint?(entrypointPath: string): boolean;
 
 	consumeRegisteredScriptReloadRequired?(filePath: string): boolean;
+
+	/** Whether the browser loads the module at `filePath` with the Page at `pageFile`. */
+	pageLoadsModule(pageFile: string, filePath: string): boolean;
 }
 
 /**
@@ -89,6 +92,11 @@ export class JsHmrStrategy extends HmrStrategy {
 		}
 
 		return this.context.getEntrypointDependencyGraph().getDependencyEntrypoints(resolvedPath).size > 0;
+	}
+
+	/** An update of a module shows it on the Pages that load it, not on one that holds it in server HTML only. */
+	override updatesPage(filePath: string, pageFile: string): boolean {
+		return this.context.pageLoadsModule(path.resolve(pageFile), path.resolve(filePath));
 	}
 
 	private resolveImpactedEntrypoints(

@@ -132,6 +132,45 @@ devTest.describe('Edits of Solid modules', () => {
 		},
 	);
 
+	for (const url of ['/framed/', '/view']) {
+		for (const [name, file, from, to, selector] of [
+			[
+				'a React module that a Solid Component imports',
+				'components/react-frame.react.tsx',
+				'<section data',
+				'<section data-edited data',
+				'section[data-edited]',
+			],
+			[
+				'a React module that a React module imports',
+				'components/react-frame-title.react.tsx',
+				'<h2>',
+				'<h2 data-edited>',
+				'h2[data-edited]',
+			],
+			[
+				'a module that only the React module reads there, while another Page loads it',
+				'lib/titles.ts',
+				"'Report'",
+				"'Edited'",
+				'section[aria-label="Edited"]',
+			],
+		] as const) {
+			devTest(`shows at ${url} an edit of ${name}`, async ({ page, edit }) => {
+				await page.goto('/finished/');
+				await hydrated(page);
+				await page.goto(url);
+				await hydrated(page);
+
+				await edit(file, from, to);
+
+				await expect(page.locator(selector)).toBeVisible();
+				await hydrated(page);
+				await expectCounter(page, 'framed-counter', 0);
+			});
+		}
+	}
+
 	devTest('recovers once a module that did not compile is fixed', async ({ page, edit }) => {
 		await page.goto('/finished/');
 		await hydrated(page);

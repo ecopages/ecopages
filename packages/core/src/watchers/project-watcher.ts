@@ -481,6 +481,7 @@ export class ProjectWatcher {
 	private getInvalidationPlanningContext(): DevelopmentInvalidationPlanningContext {
 		return {
 			workspacePackageRoots: this.workspacePackageRoots,
+			updatesPage: (filePath, pageFile) => this.hmrManager.updatesPage(filePath, pageFile),
 			appliesInPlaceOnForeignPages: (filePath) => this.hmrManager.appliesInPlaceOnForeignPages(filePath),
 		};
 	}

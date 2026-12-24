@@ -22,7 +22,7 @@ describe('database cart', () => {
 		variants = rows.slice(0, MAX_LINES + 2).map((row) => variantId(row.id, row.finishes.split(',')[0]!));
 	});
 
-	afterAll(() => database.dispose());
+	afterAll(() => database.close());
 
 	async function cartWith(lineCount: number): Promise<string> {
 		let token: CartToken = null;
@@ -168,7 +168,7 @@ describe('database cart after products leave the catalog', () => {
 
 			expect(update.ok && update.cart.lines).toHaveLength(MAX_LINES - 1);
 		} finally {
-			database.dispose();
+			database.close();
 		}
 	});
 });

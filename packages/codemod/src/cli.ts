@@ -34,7 +34,7 @@ export const AFTER_RUN_NOTES: Partial<Record<keyof typeof TRANSFORMS, string>> =
 		'  1. In the Html template (src/includes/html.tsx), render <body>{children}</body>.',
 		'  2. In each Layout of those Pages, return a fragment in place of <body>, and move its attributes to the new <body>.',
 		'',
-		'`ecopages build` or `ecopages dev` names any Layout that still renders <body>.',
+		"`ecopages build` fails on a Page that still renders <body> and lists the files to look in. It does not render Pages with `cache: 'dynamic'` or `ctx.render` views: open those in `ecopages dev`.",
 	].join('\n'),
 	'migrate-radiant-refs': [
 		'NOTE: Radiant ref/query split',

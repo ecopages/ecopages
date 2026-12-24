@@ -1,5 +1,5 @@
 /**
- * Source-splicing helpers shared by the Radiant transforms.
+ * Source-splicing helpers shared by the transforms that edit the text of a file.
  *
  * @remarks
  * These transforms do not reprint through Recast. A change to a class or JSX node makes Recast reprint the

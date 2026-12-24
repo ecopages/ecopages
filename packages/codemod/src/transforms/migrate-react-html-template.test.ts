@@ -54,7 +54,7 @@ describe('migrate-react-html-template', () => {
 `);
 	});
 
-	it('leaves <body> in a Layout and in the Html template', () => {
+	it('leaves <body> in a Layout', () => {
 		const layout = 'export const Layout = ({ children }) => <body><main>{children}</main></body>;\n';
 
 		expect(migrate(layout)).toEqual({ output: null, reports: [] });

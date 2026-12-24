@@ -45,7 +45,7 @@ npx @ecopages/codemod migrate-react-html-template
 
 It removes `<EcoPropsScript>`, its import, and the `pageModuleUrl` and `pageProps` parameters nothing else reads. Comments stay. It reports, with the line, each place that still names `EcoPropsScript` or `pageModuleUrl`: a namespace import, a re-export, or a prop another file reads.
 
-It does not edit `<body>`, which a React Page that hydrates and its layouts can no longer render. Do that by hand: render `<body>{children}</body>` in `src/includes/html.tsx`, and return a fragment in place of `<body>` from each layout of those pages. The CLI prints this step after every run, and `ecopages build` or `ecopages dev` names any layout that still renders `<body>`.
+It does not edit `<body>`, which a React Page that hydrates and its layouts can no longer render. Do that by hand: render `<body>{children}</body>` in `src/includes/html.tsx`, and return a fragment in place of `<body>` from each layout of those pages. The CLI prints this step after every run, and `ecopages build` fails on a page that still renders `<body>` and lists the files to look in. The build does not render pages with `cache: 'dynamic'` or `ctx.render` views, so open those in `ecopages dev`.
 
 ### `migrate-radiant-bindings`
 

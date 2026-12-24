@@ -58,14 +58,20 @@ async function saveChanges(): Promise<string | null> {
 	return cartUrl;
 }
 
-/** Posts every unsaved line; one the store refuses refuses them all. `keepalive` lets the request finish when the shopper leaves the page. */
+/**
+ * Posts every unsaved line; one the store refuses refuses them all.
+ *
+ * @param signal Cancels a save the page still waits for. Without one the request is the last of the page, and
+ * `keepalive` lets it finish after the shopper left. Never both: Chromium and WebKit go on with a `keepalive` request
+ * that was aborted, and its late answer would put the older cart cookie back.
+ */
 function post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
 	const lines = Array.from(unsaved, ([variantId, quantity]) => ({ variantId, quantity }));
 	return fetch(storePaths.cartApi, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ intent: 'set-lines', lines }),
-		keepalive: true,
+		keepalive: signal === undefined,
 		signal,
 	})
 		.then((response) => (response.ok || response.status === 409 ? response.json() : null))

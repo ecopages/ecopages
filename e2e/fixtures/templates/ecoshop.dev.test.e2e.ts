@@ -1,4 +1,5 @@
-import { connect } from 'node:net';
+import { createServer, request as httpRequest } from 'node:http';
+import { connect, type AddressInfo } from 'node:net';
 import { expect, type Locator, type Page, type Request, type Route } from '@playwright/test';
 import { pageRequest } from '../../base-test.ts';
 import { test } from '../../app-fixture.ts';
@@ -761,6 +762,68 @@ test('leaving the cart sends the lines not saved yet in one request, which repla
 	await increment(shirt);
 	await expect.poll(() => held.length).toBe(3);
 	expect(held[2].request().postDataJSON()).toMatchObject({ lines: [{ quantity: 3 }] });
+});
+
+/**
+ * Serves `origin` on a port of its own, and keeps the answer to the first cart save until `release()`.
+ *
+ * @remarks
+ * An intercepted route cannot show a request the browser goes on with after an abort, as the store never gets it.
+ */
+async function holdFirstSaveAnswer(origin: string) {
+	const answered = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	const released = Promise.withResolvers<void>();
+	let saves = 0;
+	const server = createServer((incoming, outgoing) => {
+		const save = incoming.method === 'POST' && incoming.url === '/api/cart' ? saves++ : undefined;
+		const headers = { ...incoming.headers, host: new URL(origin).host };
+		const forwarded = httpRequest(
+			new URL(incoming.url!, origin),
+			{ method: incoming.method, headers },
+			(answer) => {
+				if (save !== undefined) answered[save]?.resolve();
+				void (save === 0 ? released.promise : Promise.resolve()).then(() => {
+					outgoing.writeHead(answer.statusCode!, answer.headers);
+					answer.pipe(outgoing);
+				});
+			},
+		);
+		incoming.pipe(forwarded);
+	});
+	await new Promise<void>((resolve) => server.listen(0, () => resolve()));
+	return {
+		url: `http://localhost:${(server.address() as AddressInfo).port}`,
+		firstAnswered: answered[0].promise,
+		secondAnswered: answered[1].promise,
+		release: released.resolve,
+		close: () => {
+			server.closeAllConnections();
+			server.close();
+		},
+	};
+}
+
+test('a save replaced on leaving the cart does not bring its older quantities back', async ({ page, app }) => {
+	const { wraps, tote, shirt } = await openCartWithThreeLines(page);
+	const store = await holdFirstSaveAnswer(app.url);
+	try {
+		await page.goto(`${store.url}/cart/`);
+		await page.waitForFunction(() => customElements.get('cart-editor') && customElements.get('rui-number-field'));
+		await increment(wraps);
+		await store.firstAnswered;
+		await increment(shirt);
+		await increment(tote);
+		await page.evaluate(() => void window.dispatchEvent(new PageTransitionEvent('pagehide')));
+		await store.secondAnswered;
+		await page.waitForTimeout(200);
+		store.release();
+		await page.waitForTimeout(200);
+
+		await page.goto('/cart/');
+		for (const line of [wraps, shirt, tote]) await expect(quantityOf(line)).toHaveValue('2');
+	} finally {
+		store.close();
+	}
 });
 
 test('a change made after leaving the cart and returning during a save waits for that save', async ({ page }) => {

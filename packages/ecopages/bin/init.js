@@ -1,11 +1,12 @@
 import { downloadTemplate } from 'giget';
 import * as prompts from '@clack/prompts';
-import { spawn } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import { printBrandBanner, withBrandBanner } from './brand.js';
 import { normalizeGitSource, officialTemplateRef } from './git-template-source.js';
+import { nearestExistingFolder } from './existing-folder.js';
+import { spawnPackageManager } from './package-manager.js';
 import { approvePnpmBuilds } from './pnpm-build-approvals.js';
 
 const pkg = JSON.parse(fileSystem.readFileSync(path.fromFileUrl(new URL('../package.json', import.meta.url))));
@@ -174,7 +175,7 @@ function runProjectCommand(command, args, cwd, continueCommand) {
 					`${commandLine} ${reason}. The project is kept in ${cwd}. Fix the problem above, then run '${continueCommand}'.`,
 				),
 			);
-		const child = spawn(command, args, { cwd, stdio: 'inherit' });
+		const child = spawnPackageManager(command, args, cwd);
 		child.on('error', (error) => fail(`could not run: ${error.message}`));
 		child.on('exit', (code, signal) => {
 			if (signal) fail(`was terminated by ${signal}`);
@@ -382,9 +383,7 @@ async function createProjectFolder(dir, prepare) {
 	if (entryExists(target)) throw taken();
 
 	const name = path.basename(target);
-	let existingParent = path.dirname(target);
-	while (!fileSystem.isDirectory(existingParent)) existingParent = path.dirname(existingParent);
-	const stagingRoot = fileSystem.mkdtemp(path.join(existingParent, `.${name}-`));
+	const stagingRoot = fileSystem.mkdtemp(path.join(nearestExistingFolder(path.dirname(target)), `.${name}-`));
 	try {
 		const stagedProject = path.join(stagingRoot, name);
 		fileSystem.ensureDir(stagedProject);
@@ -420,7 +419,7 @@ export async function runInitCommand(rawArgs, logger) {
 		await downloadTemplate(templateSource, { dir: stagedProject, force: true });
 		prompts.log.step('Preparing project manifest...');
 		updateProjectManifest(stagedProject, packageDirectory, Boolean(officialTemplate));
-		approvePnpmBuilds(path.join(stagedProject, packageDirectory));
+		approvePnpmBuilds(path.join(stagedProject, packageDirectory), packageManager);
 	});
 	prompts.log.step(`Project created in ${dir}.`);
 

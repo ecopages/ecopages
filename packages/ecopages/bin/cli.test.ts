@@ -73,8 +73,9 @@ vi.mock('@ecopages/logger', () => ({
 	},
 }));
 
-/** Matches the folder `init` downloads the project `name` into, in a temporary folder beside the target. */
-const stagedAs = (name: string) => expect.stringMatching(new RegExp(`/\\.${name}-[^/]{6}/${name}$`));
+/** Matches the folder `init` downloads the project `name` into: a temporary folder beside the target. */
+const stagedAs = (name: string) =>
+	expect.stringMatching(new RegExp(`^${RegExp.escape(path.cwd())}/\\.${name}-[^/]{6}/${name}$`));
 
 describe('CLI Commands', () => {
 	function mockProcessExit() {
@@ -310,7 +311,7 @@ describe('CLI Commands', () => {
 
 			await runCli(['init', 'my-app', '--install']);
 
-			expect(childProcess.spawn).toHaveBeenCalledWith('pnpm', ['install'], expect.anything());
+			expect(childProcess.spawn).toHaveBeenCalledOnce();
 			expect(approvedAtInstall).toBe(true);
 		});
 

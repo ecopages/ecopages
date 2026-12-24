@@ -55,6 +55,15 @@ function toDirectoryEntry(dirPath: string, entry: Dirent): DirectoryEntry {
 	};
 }
 
+/** Removes the directory at `dirPath` if it is empty, and leaves it otherwise. */
+function removeEmptyDirectory(dirPath: string): void {
+	try {
+		rmdirSync(dirPath);
+	} catch {
+		return;
+	}
+}
+
 /**
  * Base implementation for file system operations.
  * Subclasses override specific methods with runtime-optimized versions.
@@ -249,13 +258,19 @@ export abstract class BaseFileSystem {
 	 * @remarks
 	 * `mkdir` fails on any existing entry, so it tells a free path from a taken one in one step, where a check before a
 	 * rename could be out of date. On POSIX the rename then replaces that new directory, and fails if something was put
-	 * in it. Windows renames no directory onto another, so the new one is removed first; an entry that takes its place
-	 * makes the rename fail.
+	 * in it. Windows renames no directory onto another, so the new one is removed first. An entry created there before
+	 * the rename is then not refused in every case: a directory makes the rename fail, but a file is replaced.
 	 */
 	moveDirectory(source: string, destination: string): void {
 		mkdirSync(destination);
-		if (process.platform === 'win32') rmdirSync(destination);
-		renameSync(source, destination);
+		const replacesEmptyDirectory = process.platform !== 'win32';
+		if (!replacesEmptyDirectory) rmdirSync(destination);
+		try {
+			renameSync(source, destination);
+		} catch (error) {
+			if (replacesEmptyDirectory) removeEmptyDirectory(destination);
+			throw error;
+		}
 	}
 
 	/**

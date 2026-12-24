@@ -1,3 +1,4 @@
+import { findWorkspaceRoot } from '@ecopages/core/cli';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 
@@ -25,14 +26,19 @@ function isInPnpmWorkspace(projectDir) {
  *
  * A project whose template ships the file keeps it. A project created inside a pnpm workspace gets none, because the
  * file would cut it off from that workspace, whose own root holds the approvals. Inside an npm, Yarn or Bun workspace
- * it gets the file, since pnpm reads neither `workspaces` in a `package.json` nor `lerna.json`.
+ * it gets the file only when pnpm creates it: pnpm reads neither `workspaces` in a `package.json` nor `lerna.json`, so
+ * it needs the approvals here, but the file also makes the project its own workspace root for Ecopages
+ * (`findWorkspaceRoot`), which then no longer routes or serves the files of sibling folders.
  *
  * @param {string} projectDir The folder that holds the project's `package.json`.
+ * @param {'npm' | 'pnpm' | 'bun'} packageManager The one that creates the project.
  */
-export function approvePnpmBuilds(projectDir) {
+export function approvePnpmBuilds(projectDir, packageManager) {
 	const workspaceFile = path.join(projectDir, 'pnpm-workspace.yaml');
 	if (fileSystem.exists(workspaceFile)) return;
 	if (isInPnpmWorkspace(projectDir)) return;
+	const isInWorkspace = findWorkspaceRoot(projectDir) !== path.fromNative(fileSystem.realpath(projectDir));
+	if (isInWorkspace && packageManager !== 'pnpm') return;
 
 	const { dependencies, devDependencies } = JSON.parse(
 		fileSystem.readFileSync(path.join(projectDir, 'package.json')),

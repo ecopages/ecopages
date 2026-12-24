@@ -61,6 +61,11 @@ test('NodeFileSystem.moveDirectory moves a directory to a free path and refuses 
 		expect(fs.readFileSync(at('file'), 'utf8')).toBe('kept');
 		expect(fs.lstatSync(at('dangling')).isSymbolicLink()).toBe(true);
 
+		expect(() => fileSystem.moveDirectory(at('missing'), at('free'))).toThrow(
+			expect.objectContaining({ code: 'ENOENT' }),
+		);
+		expect(fs.existsSync(at('free'))).toBe(false);
+
 		fileSystem.moveDirectory(source, at('free'));
 		expect(fs.readFileSync(path.join(at('free'), 'file.txt'), 'utf8')).toBe('content');
 		expect(fs.existsSync(source)).toBe(false);

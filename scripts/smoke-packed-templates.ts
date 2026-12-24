@@ -147,7 +147,7 @@ function createProject(templateId: string, projectRoot: string, tarballs: Map<st
 	const overrides = [...tarballs].map(
 		([name, tarball]) => `  ${JSON.stringify(name)}: ${JSON.stringify(`file:${tarball}`)}`,
 	);
-	approvePnpmBuilds(projectDir);
+	approvePnpmBuilds(projectDir, 'pnpm');
 	appendFileSync(
 		path.join(projectDir, 'pnpm-workspace.yaml'),
 		['overrides:', ...overrides, 'minimumReleaseAge: 0', ''].join('\n'),

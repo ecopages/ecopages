@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { LineChanges } from './line-changes.ts';
+import type { CartJson } from '@/lib/storefront/json';
+import { LineChanges, type LineChangesDeps } from './line-changes.ts';
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -9,57 +10,73 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-test('changes of two lines made within the rest are both sent', async () => {
-	const sent: Array<[string, number]> = [];
-	const changes = new LineChanges(async (variantId, quantity) => void sent.push([variantId, quantity]));
+const cart = { lines: [] } as unknown as CartJson;
 
-	changes.sendAfterRest('chair', 2);
-	changes.sendAfterRest('lamp', 5);
+/** A queue that records what it does, whose store answers each change with `answer`. */
+function recordedChanges(answer: LineChangesDeps['send'] = async () => cart) {
+	const log: string[] = [];
+	const changes = new LineChanges({
+		send: async (variantId, quantity) => {
+			log.push(`send ${variantId} ${quantity}`);
+			return answer(variantId, quantity);
+		},
+		show: () => void log.push('show'),
+		refuse: (reason) => void log.push(`refuse ${reason}`),
+	});
+	return { log, changes };
+}
+
+test('changes of two lines made within the rest are both sent, and the cart shows once', async () => {
+	const { log, changes } = recordedChanges();
+
+	changes.saveAfterRest('chair', 2);
+	await vi.advanceTimersByTimeAsync(300);
+	changes.saveAfterRest('lamp', 5);
 	await vi.runAllTimersAsync();
 
-	expect(sent).toEqual([
-		['chair', 2],
-		['lamp', 5],
-	]);
+	expect(log).toEqual(['send chair 2', 'send lamp 5', 'show']);
 });
 
 test('a run of changes of one line sends the last one', async () => {
-	const sent: number[] = [];
-	const changes = new LineChanges(async (_variantId, quantity) => void sent.push(quantity));
+	const { log, changes } = recordedChanges();
 
-	changes.sendAfterRest('chair', 2);
-	changes.sendAfterRest('chair', 3);
+	changes.saveAfterRest('chair', 2);
+	changes.saveAfterRest('chair', 3);
 	await vi.runAllTimersAsync();
 
-	expect(sent).toEqual([3]);
+	expect(log).toEqual(['send chair 3', 'show']);
 });
 
 test('removing a line drops its change that still rests', async () => {
-	const sent: number[] = [];
-	const changes = new LineChanges(async (_variantId, quantity) => void sent.push(quantity));
+	const { log, changes } = recordedChanges();
 
-	changes.sendAfterRest('chair', 2);
-	await changes.sendNow('chair', 0);
+	changes.saveAfterRest('chair', 2);
+	await changes.save('chair', 0);
 	await vi.runAllTimersAsync();
 
-	expect(sent).toEqual([0]);
+	expect(log).toEqual(['send chair 0', 'show']);
 });
 
-test('a change waits for the answer to the previous one', async () => {
-	const sent: number[] = [];
-	let answerFirst!: () => void;
-	const firstAnswer = new Promise<void>((resolve) => (answerFirst = resolve));
-	const changes = new LineChanges(async (_variantId, quantity) => {
-		sent.push(quantity);
-		if (quantity === 1) await firstAnswer;
-	});
+test('a change waits for the answer to the previous one, and the cart shows after the last', async () => {
+	let answerFirst!: (answer: CartJson) => void;
+	const { log, changes } = recordedChanges((variantId) =>
+		variantId === 'chair' ? new Promise((resolve) => (answerFirst = resolve)) : Promise.resolve(cart),
+	);
 
-	const first = changes.sendNow('chair', 1);
-	const second = changes.sendNow('lamp', 2);
+	const both = Promise.all([changes.save('chair', 1), changes.save('lamp', 2)]);
 	await vi.runAllTimersAsync();
-	expect(sent).toEqual([1]);
+	expect(log).toEqual(['send chair 1']);
 
-	answerFirst();
-	await Promise.all([first, second]);
-	expect(sent).toEqual([1, 2]);
+	answerFirst(cart);
+	await both;
+	expect(log).toEqual(['send chair 1', 'send lamp 2', 'show']);
+});
+
+test('a refused change is reported, and the changes after it are still sent', async () => {
+	const { log, changes } = recordedChanges(async (variantId) => (variantId === 'chair' ? { error: 'full' } : cart));
+
+	await Promise.all([changes.save('chair', 1), changes.save('lamp', 2)]);
+
+	expect(log).toContain('refuse full');
+	expect(log.filter((entry) => entry !== 'refuse full')).toEqual(['send chair 1', 'send lamp 2', 'show']);
 });

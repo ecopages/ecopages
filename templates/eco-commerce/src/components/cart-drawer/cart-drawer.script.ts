@@ -1,18 +1,12 @@
 import '@ecopages/radiant-ui/dialog';
 import '@ecopages/radiant-ui/number-field';
 import { RadiantElement, bindTo, customElement, onEvent, state } from '@ecopages/radiant';
-import { toast } from '@ecopages/radiant-ui/toast';
 import { agentTool } from '@ecopages/radiant/decorators/agent-tool';
 import type { AgentToolExecuteOptions } from '@ecopages/radiant/helpers/register-agent-tool';
-import {
-	CART_CHANGE_EVENT,
-	OPEN_CART_EVENT,
-	dispatchCartChange,
-	type CartChangeDetail,
-} from '@/lib/storefront/cart-events';
+import { CART_CHANGE_EVENT, OPEN_CART_EVENT, type CartChangeDetail } from '@/lib/storefront/cart-events';
 import type { CartJson } from '@/lib/storefront/json';
-import { LineChanges } from '@/lib/browser/line-changes';
-import { isStoreError, postCartChange, type StoreError } from '@/lib/browser/store-api';
+import { lineChanges } from '@/lib/browser/cart-line-changes';
+import { isStoreError, type StoreError } from '@/lib/browser/store-api';
 import { getCart, readToolInput } from '@/lib/webmcp/catalog-tools';
 import { openCartTool } from '@/lib/webmcp/definitions';
 import './cart-lines.script';
@@ -22,7 +16,7 @@ import './cart-lines.script';
  *
  * @remarks
  * The layout marks it `data-eco-persist`, so it lives across client navigations. It fetches the cart when it
- * opens and after each change it sends; without JavaScript the header link opens `/order` instead.
+ * opens, and follows the store's answers to the changes it sends; without JavaScript the header link opens `/order` instead.
  */
 @customElement('cart-drawer')
 export class CartDrawerElement extends RadiantElement {
@@ -33,8 +27,6 @@ export class CartDrawerElement extends RadiantElement {
 	@state
 	@bindTo<CartJson | null>({ selector: 'cart-lines', prop: 'cart' })
 	protected cart: CartJson | null = null;
-
-	private readonly lineChanges = new LineChanges((variantId, quantity) => this.sendLineChange(variantId, quantity));
 
 	/** Opens the drawer and resolves once it shows the current cart. */
 	async show(signal?: AbortSignal): Promise<CartJson | StoreError> {
@@ -78,26 +70,14 @@ export class CartDrawerElement extends RadiantElement {
 		const input = field?.querySelector<HTMLInputElement>('input');
 		const quantity = Number(input?.value);
 		const variantId = field?.getAttribute('data-variant-id');
-		if (variantId && quantity >= 1) this.lineChanges.sendAfterRest(variantId, quantity);
+		if (variantId && quantity >= 1) lineChanges.saveAfterRest(variantId, quantity);
 	}
 
 	@onEvent({ selector: '[data-remove]', type: 'click' })
 	onRemove(event: Event): void {
 		const button = event.target instanceof Element ? event.target.closest('[data-remove]') : null;
 		const variantId = button?.getAttribute('data-remove');
-		if (variantId) void this.lineChanges.sendNow(variantId, 0);
-	}
-
-	/**
-	 * @remarks
-	 * A refused or failed change shows the reason and puts the server's cart back on screen, so the drawer never
-	 * shows a quantity the store did not save.
-	 */
-	private async sendLineChange(variantId: string, quantity: number): Promise<void> {
-		const result = await postCartChange('/cart/update', { variantId, quantity });
-		if (isStoreError(result)) toast.error(result.error);
-		const cart = isStoreError(result) ? await getCart({}) : result;
-		if (!isStoreError(cart)) dispatchCartChange({ cart });
+		if (variantId) void lineChanges.save(variantId, 0);
 	}
 
 	@agentTool(openCartTool)

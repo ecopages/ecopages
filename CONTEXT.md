@@ -210,7 +210,7 @@ _Avoid_: base URL (the origin), mount path
 - An **Integration** may apply an **SSR Policy** per Page or Component without forcing one global browser runtime bundle for every Page
 - When enabled, a **Sitemap** is written after static export hooks complete; it lists eligible **Static Path Expansions** and other exported static routes whose page metadata allows indexing
 - **Page** metadata `robots.index: false` removes a route from the **Sitemap** when metadata resolves during export; metadata resolution failures omit the URL as well (fail-closed)
-- `sitemap.exclude` filters eligible pathnames; `extraUrls` append non-page URLs that bypass `exclude` and page-level robots checks
+- `sitemap.exclude` filters eligible pathnames; `extraUrls` append other URLs, such as a feed or a **Dynamic Page**, which bypass `exclude` and page-level robots checks
 - A **Docs kit** site's **Markdown twins** are **Generated Files** the build writes beside its **Static Pages**, from the same MDX source through **Extraction**
 - A **Docs kit** site has one search index per content collection, each one **Generated File** (`searchIndexFile()` for the docs, `collectionSearchIndexFile()` for another collection, which a layout loads through its `searchIndex`), written by a **Search provider** from the **Search records** **Extraction** gives that collection's pages
 

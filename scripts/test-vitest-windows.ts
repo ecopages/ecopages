@@ -19,6 +19,8 @@ const args = [
 	'--project',
 	'llm-wiki',
 	'--project',
+	'eco-commerce',
+	'--project',
 	'ecoshop',
 ];
 const result = spawnSync('pnpm', args, {

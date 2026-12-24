@@ -107,6 +107,31 @@ devTest.describe('Edits of Solid modules', () => {
 		await expect(page.getByTestId('badge-shell').locator('b[data-edited]')).toBeVisible();
 	});
 
+	devTest('shows an edit of a React Component the Page holds as static HTML', async ({ page, edit }) => {
+		await page.goto('/shown-again/');
+		await hydrated(page);
+
+		await edit('components/react-box.react.tsx', '<div data', '<div data-edited data');
+
+		await expect(page.getByTestId('owners').locator('div[data-edited]')).toHaveText('in React');
+	});
+
+	devTest(
+		'shows an edit of static HTML from a React module that exports more than Components',
+		async ({ page, edit }) => {
+			await page.goto('/shown-again/');
+			await hydrated(page);
+
+			await edit(
+				'components/react-box.react.tsx',
+				'<div data-testid="box">{children}</div>,\n});',
+				`<div data-edited data-testid="box">{children}</div>,\n});\n\nexport const LABEL = 'Box';`,
+			);
+
+			await expect(page.getByTestId('owners').locator('div[data-edited]')).toHaveText('in React');
+		},
+	);
+
 	devTest('recovers once a module that did not compile is fixed', async ({ page, edit }) => {
 		await page.goto('/finished/');
 		await hydrated(page);

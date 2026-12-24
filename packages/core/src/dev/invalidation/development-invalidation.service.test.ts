@@ -356,6 +356,27 @@ describe('DevelopmentInvalidationService', () => {
 			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
 		});
 
+		it('reloads when a hydrated Page of another Integration showed a Component of its Integration as static HTML', async () => {
+			const { service, renders, inputIndex } = await createService([islandPage]);
+			inputIndex.register({ consumer: 'entrypoint', key: islandPage }, [islandPage, island]);
+			renders.record(islandPage, [kitaPage]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+
+			renders.record(islandPage, [staticReact(panel)]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(true);
+			expect(service.planFileChange(island).reloadBrowser).toBe(false);
+		});
+
+		it('leaves it to HMR when only hydrated Pages of its own Integration read it, whatever they showed', async () => {
+			const { service, renders, inputIndex } = await createService([reactPage]);
+			inputIndex.register({ consumer: 'entrypoint', key: reactPage }, [reactPage, island]);
+			renders.record(reactPage, [staticReact(panel)]);
+
+			expect(service.planFileChange(island, inPlace).reloadBrowser).toBe(false);
+		});
+
 		it('reloads when a route that reads it rendered in another thread, whose Components are unknown', async () => {
 			const { service, renders } = await createService();
 			renders.record(islandPage, null);

@@ -25,4 +25,12 @@ describe('rebaseSitemap', () => {
 
 		expect(rebaseSitemap(built, 'http://build.test', 'https://run.test')).toContain('<loc>https://run.test/</loc>');
 	});
+
+	test.each(['?x=1', '#top'])('moves an entry on the build origin that goes on with %s and no slash', (rest) => {
+		const built = renderSitemap([buildSitemapLocation('http://build.test', '', `http://build.test${rest}`)]);
+
+		expect(rebaseSitemap(built, 'http://build.test', 'https://run.test')).toContain(
+			`<loc>https://run.test${rest}</loc>`,
+		);
+	});
 });

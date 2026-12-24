@@ -1,8 +1,7 @@
 import { eco } from '@ecopages/core';
-import type { ReactNode } from 'react';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	dependencies: {
 		stylesheets: ['./index.css'],
 	},

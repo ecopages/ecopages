@@ -1,4 +1,4 @@
-import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
+import { BROWSER_BUILD_META, DEV_CHANGE_META } from '../client/navigation-attributes.ts';
 import { DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
@@ -82,6 +82,11 @@ export async function injectDevClientRuntimes(
 		resolveRuntimes: () => Promise<DevRuntimes | undefined>;
 		/** Whether the vendor graph is still in the state of `snapshot`; read synchronously. */
 		isCurrentSnapshot: (snapshot: VendorSnapshot) => boolean;
+		/**
+		 * The newest change of the source when the response was asked for. Taken later, it would hide a change that
+		 * came during the render.
+		 */
+		change: number;
 	} & StampOptions,
 ): Promise<Response> {
 	if (response.body === null) return response;
@@ -100,6 +105,7 @@ export async function injectDevClientRuntimes(
 	const at = findDevScriptInsertion(nodes);
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
+		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,
 		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
 		...runtimes.urls.map(
 			(url) =>

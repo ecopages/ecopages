@@ -96,7 +96,7 @@ Open `/` for the homepage and `/docs/getting-started/introduction/` for the firs
 
 ## Full docs app
 
-See `apps/docs` for the production docs app: more sections and code tabs.
+See [`apps/docs`](https://github.com/ecopages/ecopages/tree/main/apps/docs) for the production docs app: more sections and code tabs.
 
 ## Syntax highlighting
 

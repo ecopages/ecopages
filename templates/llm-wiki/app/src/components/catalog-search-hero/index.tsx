@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { SearchIcon } from '@/lib/search/search-icon';
 import './catalog-search-hero.css';
 export type CatalogSearchHeroProps = {
@@ -7,12 +6,12 @@ export type CatalogSearchHeroProps = {
 	label?: string;
 };
 
-export const CatalogSearchHero = eco.component<CatalogSearchHeroProps, JsxRenderable>({
+export const CatalogSearchHero = eco.component({
 	dependencies: {
 		scripts: [{ src: './catalog-search-hero.script.ts', ssr: true }],
 		stylesheets: ['./catalog-search-hero.css'],
 	},
-	render: ({ placeholder = 'Search the wiki…', label = 'Search the wiki' }) => {
+	render: ({ placeholder = 'Search the wiki…', label = 'Search the wiki' }: CatalogSearchHeroProps) => {
 		return (
 			<catalog-search-hero class="catalog-search-hero">
 				<button type="button" class="catalog-search-hero__button" aria-haspopup="dialog" aria-label={label}>

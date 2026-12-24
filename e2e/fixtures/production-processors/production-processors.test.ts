@@ -20,9 +20,9 @@ const blogJsxDir = path.join(repoRoot, 'templates/blog-jsx');
 
 const COLLECTION_PAGES = [
 	{ path: '/', marker: 'Welcome' },
-	{ path: '/posts/hello-world/', marker: 'How this blog works' },
-	{ path: '/posts/browser-router/', marker: 'Content processor collections' },
-	{ path: '/posts/ssr-benefits/', marker: 'RSS and sitemap generation' },
+	{ path: '/posts/how-this-blog-works/', marker: 'How this blog works' },
+	{ path: '/posts/content-collections/', marker: 'Content processor collections' },
+	{ path: '/posts/rss-and-sitemap/', marker: 'RSS and sitemap generation' },
 ] as const;
 
 /**

@@ -1,13 +1,12 @@
 import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { Markdown } from '@/components/markdown';
 import { SiteLayout } from '@/layouts/site-layout/site-layout';
 import { formatDate } from '@/lib/format';
-import { postsService, type PublishedPost } from '@/lib/posts.server';
+import { postsService } from '@/lib/posts.server';
 import './post.css';
 
-export default eco.page<{ post: PublishedPost }, JsxRenderable>({
+export default eco.page({
 	layout: SiteLayout,
 	cache: 'dynamic',
 	props: async ({ params }) => {

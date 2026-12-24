@@ -118,6 +118,7 @@ describe('JsHmrStrategy integration', () => {
 				moduleUrl: expect.stringMatching(/^\/assets\/__eco_dev__\/components\/widget\.script\.ts\?v=\d+$/u),
 				timestamp: expect.any(Number),
 				batch: expect.any(Number),
+				change: expect.any(Number),
 			},
 		]);
 		expect(await readDevTransformModule(manager, entrypointPath)).not.toBe(baseline);
@@ -248,6 +249,6 @@ describe('JsHmrStrategy integration', () => {
 		fs.writeFileSync(entrypointPath, `export const marker = "UPDATED";\nconsole.log("UPDATED");\n`, 'utf8');
 		await manager.handleFileChanges([entrypointPath]);
 
-		expect(broadcasts).toEqual([{ type: 'reload', batch: expect.any(Number) }]);
+		expect(broadcasts).toEqual([{ type: 'reload', batch: expect.any(Number), change: expect.any(Number) }]);
 	});
 });

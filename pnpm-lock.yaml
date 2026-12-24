@@ -452,6 +452,27 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
 
+  e2e/fixtures/react-import-pruning:
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../../packages/integrations/react
+      '@ecopages/react-router':
+        specifier: workspace:*
+        version: link:../../../packages/react-router
+      '@types/react':
+        specifier: ^19.2.14
+        version: 19.3.4
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.6
+        version: 19.3.1(react@19.3.1)
+
   e2e/fixtures/react-lazy-first-load:
     devDependencies:
       '@ecopages/core':
@@ -1309,45 +1330,6 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
 
-  playground/browser-router:
-    devDependencies:
-      '@ecopages/browser-router':
-        specifier: workspace:*
-        version: link:../../packages/browser-router
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
-      '@ecopages/kitajs':
-        specifier: workspace:*
-        version: link:../../packages/integrations/kitajs
-      '@ecopages/lightningcss-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/lightningcss-processor
-      '@ecopages/mdx':
-        specifier: workspace:*
-        version: link:../../packages/integrations/mdx
-      '@ecopages/radiant':
-        specifier: ^0.16.0
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
-      '@kitajs/html':
-        specifier: ^5.0.1
-        version: 5.0.1
-      '@tailwindcss/node':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@tailwindcss/oxide':
-        specifier: ^4.3.0
-        version: 4.3.5
-      ecopages:
-        specifier: workspace:*
-        version: link:../../packages/ecopages
-      tailwindcss:
-        specifier: ^4.3.0
-        version: 4.3.5
-
   playground/eco-blog:
     dependencies:
       '@ecopages/file-system':
@@ -1399,9 +1381,6 @@ importers:
       '@ecopages/ecopages-jsx':
         specifier: workspace:*
         version: link:../../packages/integrations/ecopages-jsx
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
         specifier: ^0.16.3
         version: 0.16.3(@ecopages/signals@0.16.3)
@@ -1475,79 +1454,6 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
-
-  playground/global:
-    dependencies:
-      '@mdx-js/mdx':
-        specifier: ^3.1.1
-        version: 3.1.1(supports-color@7.2.0)
-    devDependencies:
-      '@ecopages/browser-router':
-        specifier: workspace:*
-        version: link:../../packages/browser-router
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
-      '@ecopages/kitajs':
-        specifier: workspace:*
-        version: link:../../packages/integrations/kitajs
-      '@ecopages/lit':
-        specifier: workspace:*
-        version: link:../../packages/integrations/lit
-      '@ecopages/mdx':
-        specifier: workspace:*
-        version: link:../../packages/integrations/mdx
-      '@ecopages/postcss-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/postcss-processor
-      '@ecopages/radiant':
-        specifier: ^0.16.0
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
-      '@ecopages/react':
-        specifier: workspace:*
-        version: link:../../packages/integrations/react
-      '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
-      '@faker-js/faker':
-        specifier: 9.7.0
-        version: 9.7.0
-      '@kitajs/html':
-        specifier: ^5.0.1
-        version: 5.0.1
-      '@types/alpinejs':
-        specifier: ^3.13.11
-        version: 3.17.0
-      '@types/react':
-        specifier: ^19.2.14
-        version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.2.3
-        version: 19.3.0(@types/react@19.3.4)
-      alpinejs:
-        specifier: ^3.15.12
-        version: 3.17.6
-      ecopages:
-        specifier: workspace:*
-        version: link:../../packages/ecopages
-      lit:
-        specifier: ^3.3.3
-        version: 3.3.3
-      react:
-        specifier: ^19.2.6
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.2.6
-        version: 19.3.1(react@19.3.1)
-      shiki:
-        specifier: ^1.29.2
-        version: 1.29.2
-      tailwindcss:
-        specifier: ^3.4.19
-        version: 3.4.19(tsx@4.23.16)(yaml@2.9.1)
 
   playground/kitchen-sink:
     dependencies:
@@ -1627,6 +1533,9 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.3.5
         version: 4.3.5
+      '@types/alpinejs':
+        specifier: ^3.13.11
+        version: 3.17.0
       '@types/autocannon':
         specifier: ^7.12.7
         version: 7.12.7
@@ -1639,6 +1548,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      alpinejs:
+        specifier: ^3.15.12
+        version: 3.17.6
       autocannon:
         specifier: ^9.0.0
         version: 9.0.0
@@ -1669,215 +1581,6 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
-
-  playground/namespace:
-    devDependencies:
-      '@ecopages/browser-router':
-        specifier: workspace:*
-        version: link:../../packages/browser-router
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@ecopages/kitajs':
-        specifier: workspace:*
-        version: link:../../packages/integrations/kitajs
-      '@ecopages/lightningcss-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/lightningcss-processor
-      '@ecopages/lit':
-        specifier: workspace:*
-        version: link:../../packages/integrations/lit
-      '@ecopages/radiant':
-        specifier: ^0.16.0
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
-      '@faker-js/faker':
-        specifier: ^10.4.0
-        version: 10.6.0
-      '@kitajs/html':
-        specifier: ^5.0.1
-        version: 5.0.1
-      '@tailwindcss/node':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@tailwindcss/oxide':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@types/alpinejs':
-        specifier: ^3.13.11
-        version: 3.17.0
-      alpinejs:
-        specifier: ^3.15.12
-        version: 3.17.6
-      ecopages:
-        specifier: workspace:*
-        version: link:../../packages/ecopages
-      lit:
-        specifier: ^3.3.3
-        version: 3.3.3
-      tailwindcss:
-        specifier: ^4.3.0
-        version: 4.3.5
-
-  playground/react:
-    dependencies:
-      '@tanstack/react-table':
-        specifier: ^8.21.3
-        version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-      react-aria-components:
-        specifier: ^1.23.0
-        version: 1.23.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      react-dom:
-        specifier: ^19.3.1
-        version: 19.3.1(react@19.3.1)
-    devDependencies:
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
-      '@ecopages/postcss-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/postcss-processor
-      '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
-      '@ecopages/react':
-        specifier: workspace:*
-        version: link:../../packages/integrations/react
-      '@ecopages/react-router':
-        specifier: workspace:*
-        version: link:../../packages/react-router
-      '@types/react':
-        specifier: ^19.3.4
-        version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.4)
-      ecopages:
-        specifier: workspace:*
-        version: link:../../packages/ecopages
-      tailwindcss:
-        specifier: ^3.4.19
-        version: 3.4.19(tsx@4.23.16)(yaml@2.9.1)
-
-  playground/react-better-auth:
-    dependencies:
-      '@libsql/client':
-        specifier: ^0.17.4
-        version: 0.17.4
-      better-auth:
-        specifier: ^1.6.11
-        version: 1.7.31(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
-      drizzle-orm:
-        specifier: ^0.45.2
-        version: 0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10)
-      react:
-        specifier: ^19.2.6
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.2.6
-        version: 19.3.1(react@19.3.1)
-    devDependencies:
-      '@ecopages/browser-router':
-        specifier: workspace:*
-        version: link:../../packages/browser-router
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
-      '@ecopages/lightningcss-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/lightningcss-processor
-      '@ecopages/mdx':
-        specifier: workspace:*
-        version: link:../../packages/integrations/mdx
-      '@ecopages/react':
-        specifier: workspace:*
-        version: link:../../packages/integrations/react
-      '@ecopages/react-router':
-        specifier: workspace:*
-        version: link:../../packages/react-router
-      '@tailwindcss/node':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@tailwindcss/oxide':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@types/react':
-        specifier: ^19.2.14
-        version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.2.3
-        version: 19.3.0(@types/react@19.3.4)
-      drizzle-kit:
-        specifier: ^1.0.0-rc.2
-        version: 1.0.0-rc.5-ab785fc
-      ecopages:
-        specifier: workspace:*
-        version: link:../../packages/ecopages
-      rehype-pretty-code:
-        specifier: ^0.14.3
-        version: 0.14.6(shiki@4.8.2)
-      remark-gfm:
-        specifier: ^4.0.1
-        version: 4.0.1(supports-color@7.2.0)
-      tailwindcss:
-        specifier: ^4.3.0
-        version: 4.3.5
-      typescript:
-        specifier: ^7.1.2
-        version: 7.1.2
-
-  playground/react-router:
-    devDependencies:
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
-      '@ecopages/lightningcss-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/lightningcss-processor
-      '@ecopages/radiant':
-        specifier: ^0.16.0
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
-      '@ecopages/react':
-        specifier: workspace:*
-        version: link:../../packages/integrations/react
-      '@ecopages/react-router':
-        specifier: workspace:*
-        version: link:../../packages/react-router
-      '@tailwindcss/node':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@tailwindcss/oxide':
-        specifier: ^4.3.0
-        version: 4.3.5
-      '@types/react':
-        specifier: ^19.2.14
-        version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.2.3
-        version: 19.3.0(@types/react@19.3.4)
-      ecopages:
-        specifier: workspace:*
-        version: link:../../packages/ecopages
-      react:
-        specifier: ^19.2.6
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.2.6
-        version: 19.3.1(react@19.3.1)
-      tailwindcss:
-        specifier: ^4.3.0
-        version: 4.3.5
 
   playground/tailwind-v4:
     devDependencies:
@@ -2668,15 +2371,9 @@ importers:
 
   templates/react:
     dependencies:
-      '@tanstack/react-table':
-        specifier: ^8.20.6
-        version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
-      react-aria-components:
-        specifier: ^1.23.0
-        version: 1.23.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
@@ -2739,9 +2436,6 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
-      '@ecopages/browser-router':
-        specifier: workspace:*
-        version: link:../../packages/browser-router
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -2781,9 +2475,6 @@ importers:
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
-      rehype-pretty-code:
-        specifier: ^0.14.6
-        version: 0.14.6(shiki@4.8.2)
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1(supports-color@7.2.0)
@@ -2796,15 +2487,9 @@ importers:
 
   templates/react-postcss:
     dependencies:
-      '@tanstack/react-table':
-        specifier: ^8.20.6
-        version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
-      react-aria-components:
-        specifier: ^1.23.0
-        version: 1.23.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
@@ -3789,10 +3474,6 @@ packages:
     resolution: {integrity: sha512-3RQHgEtvL1Frl/d1cSreo7qhJ3Gk1OdNUai/CtZ8G+wYeRQnJih3s9xJ9/kgYekPQRdwgh0HXRPqMlzWGwivIQ==}
     engines: {node: ^20.19.0 || ^22.13.0 || ^23.5.0 || >=24.0.0, npm: '>=10'}
 
-  '@faker-js/faker@9.7.0':
-    resolution: {integrity: sha512-aozo5vqjCmDoXLNUJarFZx2IN/GgGaogY4TMJ6so/WLZOWpSV7fvj2dmrV6sEAnUm1O7aCrhTibjpzeDFgNqbg==}
-    engines: {node: '>=18.0.0', npm: '>=9.0.0'}
-
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
@@ -4009,14 +3690,8 @@ packages:
     resolution: {integrity: sha512-DW/8LCW0CDiJZKXHAOBMyigcn7yWs8R5pCvsy0ZzqYrHCkR8xCBXTrYSjwsrWv6BxDimboi2nwR3C1ROVhvQFA==}
     engines: {node: '>=20.13'}
 
-  '@libsql/client@0.17.4':
-    resolution: {integrity: sha512-lYayFWasDV78A+TjlEhr6ubb3odBV6OHjb+wdp8VQcyWWAEIjuwbCHaraEUS4m4yWoo0BvZo96It4VdzZRmRWw==}
-
   '@libsql/client@0.18.0':
     resolution: {integrity: sha512-zMCCo58vv7w27j7+cnt/GW+X6/Rih6cHZ86PKi0AxCMOqMfrVgG9OZ5lW2bDMJhSeOjsv2szH2nJF3A9l36UmA==}
-
-  '@libsql/core@0.17.4':
-    resolution: {integrity: sha512-LqF9gIvnJ38nmAH1y/ChizHqDO/MO1wLgA96XrraulEEbqXxLjleSH92YWTolbuJKgPUmGu4aJk9W3UnAcxLOQ==}
 
   '@libsql/core@0.18.0':
     resolution: {integrity: sha512-N8RR2CIpcgtbKZnXs2KVpw2lJQfinUj3I56e7qRDRpK18Hty0Rr8nr00VmFb4R/DsqOanPB/TaP3+QAQLZeXMg==}
@@ -4643,29 +4318,17 @@ packages:
     resolution: {integrity: sha512-qxnhhXyx96qmxOmfyTThT26Cpk9HbHZPwpwKDPKG5NFVXXyTKmr07xNT42UYl2oRQa6eLNIo0978zyjAAY36rw==}
     engines: {node: '>=20.18.1'}
 
-  '@shikijs/core@1.29.2':
-    resolution: {integrity: sha512-vju0lY9r27jJfOY4Z7+Rt/nIOjzJpZ3y+nYpqtUZInVoXQ/TJZcfGnNOGnKjFdVZb8qexiCuSlZRKcGfhhTTZQ==}
-
   '@shikijs/core@4.8.2':
     resolution: {integrity: sha512-rMESIYZqufQXLjyBv2L+wZyXLmzS7/GEs0+XMCbiVO9jEBSYWWXZ83HZvCMtJPyrDQ0yQgUafBGQQa2//Hd9Rg==}
     engines: {node: '>=20'}
-
-  '@shikijs/engine-javascript@1.29.2':
-    resolution: {integrity: sha512-iNEZv4IrLYPv64Q6k7EPpOCE/nuvGiKl7zxdq0WFuRPF5PAE9PRo2JGq/d8crLusM59BRemJ4eOqrFrC4wiQ+A==}
 
   '@shikijs/engine-javascript@4.8.2':
     resolution: {integrity: sha512-tcSrfkfTyEhDWTQfELVwN44Mnn0oDsjJ0mPEZlblkw7h+zlwusImgMnPqXHclwtoKBaClXJzgWLJj1BUPHarbQ==}
     engines: {node: '>=20'}
 
-  '@shikijs/engine-oniguruma@1.29.2':
-    resolution: {integrity: sha512-7iiOx3SG8+g1MnlzZVDYiaeHe7Ez2Kf2HrJzdmGwkRisT7r4rak0e655AcM/tF9JG/kg5fMNYlLLKglbN7gBqA==}
-
   '@shikijs/engine-oniguruma@4.8.2':
     resolution: {integrity: sha512-gmzIrXk7LHQR7X8OzvLy18KKPNEPMySj9DRuwDWNJCEYCEpzBClj916FJBEPGo82tjWBiAT1LIWIvIsIbRC91Q==}
     engines: {node: '>=20'}
-
-  '@shikijs/langs@1.29.2':
-    resolution: {integrity: sha512-FIBA7N3LZ+223U7cJDUYd5shmciFQlYkFXlkKVaHsCPgfVLiO+e12FmQE6Tf9vuyEsFe3dIl8qGWKXgEHL9wmQ==}
 
   '@shikijs/langs@4.8.2':
     resolution: {integrity: sha512-DwvaeTvHw9wx3FpM6rhNWomAHaf2NdaLgip2vQPGPzisNBUdhw0M4Emg1ZxoqRRQ3KxrvEDdGcFiMgSxo6/0ow==}
@@ -4675,15 +4338,9 @@ packages:
     resolution: {integrity: sha512-ZN7mPn4grhOTThKby24l8YcztnZ7WRxTTI3SNTGsdLN6htm6RCy4eA2EstpeMdP785lDNQUCN5AUIl/y6PJUrA==}
     engines: {node: '>=20'}
 
-  '@shikijs/themes@1.29.2':
-    resolution: {integrity: sha512-i9TNZlsq4uoyqSbluIcZkmPL9Bfi3djVxRnofUHwvx/h6SRW3cwgBC5SML7vsDcWyukY0eCzVN980rqP6qNl9g==}
-
   '@shikijs/themes@4.8.2':
     resolution: {integrity: sha512-8B2Q36LFX7PoESCpaa72sf/xjLp3rCgji2i6KYLu3rDZqQ9Y3ZZZaahWDxxLp/uT5twpigBWnzY3ld829KrLzQ==}
     engines: {node: '>=20'}
-
-  '@shikijs/types@1.29.2':
-    resolution: {integrity: sha512-VJjK0eIijTZf0QSTODEXCqinjBn0joAHQ+aPSBzrv4O2d/QSbsMw+ZeSRx03kV34Hy7NzUvV/7NqfYGRLrASmw==}
 
   '@shikijs/types@4.8.2':
     resolution: {integrity: sha512-j1C8J7ZlbQSzjye9hN28dYqO5NZw4D3ri8MQ8GdAThSqpk7Ib1QEKaV6s9LB3RZJfwFGeH4CGnaIWX8pBG90yA==}
@@ -4807,17 +4464,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  '@tanstack/react-table@8.21.3':
-    resolution: {integrity: sha512-5nNMTSETP4ykGegmVkhjcS8tTLW6Vl4axfEGQN3v0zdHYbK4UfoqfPChclTrJ4EoK9QynqAu9oUf8VEmrpZ5Ww==}
-    engines: {node: '>=12'}
-    peerDependencies:
-      react: '>=16.8'
-      react-dom: '>=16.8'
-
-  '@tanstack/table-core@8.21.3':
-    resolution: {integrity: sha512-ldZXEhOBb8Is7xLs01fR3YEc3DERiz5silj8tnGkFZytt1abEvl/GhUmCE0PMLaMPTa3Jk4HbKmRlHmu+gCftg==}
-    engines: {node: '>=12'}
 
   '@tiptap/core@3.35.3':
     resolution: {integrity: sha512-19yPUOZOP9lw3Jyok97qTHFM4mFgan7RoNmT8HXo4aPiH66opOzTSPDMwKhCkUBnDuS5/GEH9kjD8E8AFThXRQ==}
@@ -5989,9 +5635,6 @@ packages:
   electron-to-chromium@1.5.514:
     resolution: {integrity: sha512-RXFaN3odEsS5dAlmZ2k3HJ506RnVpTNBDobgViNgEQ5oz2OFAgOvB1DNgbdz/uff65MD5ngGKF8s3m3anj9uSw==}
 
-  emoji-regex-xs@1.0.0:
-    resolution: {integrity: sha512-LRlerrMYoIDrT6jgpeZ2YYl/L8EulRTt5hQcYjy5AInh7HWXKimpqx68aknBFpGL2+/IcogTcaydJEgaTmOpDg==}
-
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
 
@@ -7100,9 +6743,6 @@ packages:
   oniguruma-parser@0.12.2:
     resolution: {integrity: sha512-6HVa5oIrgMC6aA6WF6XyyqbhRPJrKR02L20+2+zpDtO5QAzGHAUGw5TKQvwi5vctNnRHkJYmjAhRVQF2EKdTQw==}
 
-  oniguruma-to-es@2.3.0:
-    resolution: {integrity: sha512-bwALDxriqfKGfUufKGGepCzu9x7nJQuoRoAFp4AnwehhC2crqrDIAP/uN2qdlsAvSMpeRC3+Yzhqc7hLmle5+g==}
-
   oniguruma-to-es@4.3.6:
     resolution: {integrity: sha512-csuQ9x3Yr0cEIs/Zgx/OEt9iBw9vqIunAPQkx19R/fiMq2oGVTgcMqO/V3Ybqefr1TBvosI6jU539ksaBULJyA==}
 
@@ -7490,17 +7130,11 @@ packages:
   recma-stringify@1.0.0:
     resolution: {integrity: sha512-cjwII1MdIIVloKvC9ErQ+OgAtwHBmcZ0Bg4ciz78FtbT8In39aAYbaA7zvxQ61xVMSPE8WxhLwLbhif4Js2C+g==}
 
-  regex-recursion@5.1.1:
-    resolution: {integrity: sha512-ae7SBCbzVNrIjgSbh7wMznPcQel1DNlDtzensnFxpiNpXt1U2ju/bHugH422r+4LAVS1FpW1YCwilmnNsjum9w==}
-
   regex-recursion@6.0.2:
     resolution: {integrity: sha512-0YCaSCq2VRIebiaUviZNs0cBz1kg5kVS2UKUfNIx8YVs1cN3AV7NTctO5FOKBA+UT2BPJIWZauYHPqJODG50cg==}
 
   regex-utilities@2.3.0:
     resolution: {integrity: sha512-8VhliFJAWRaUiVvREIiW2NXXTmHs4vMNnSzuJVhscgmGav3g9VDxLrQndI3dZZVVdp0ZO/5v0xmX516/7M9cng==}
-
-  regex@5.1.1:
-    resolution: {integrity: sha512-dN5I359AVGPnwzJm2jN1k0W9LPZ+ePvoOeVMMfqIMFz53sSwXkxaJoxr50ptnsC771lK95BnTrVSZxq0b9yCGw==}
 
   regex@6.1.0:
     resolution: {integrity: sha512-6VwtthbV4o/7+OaAF9I5L5V3llLEsoPyq9P1JVXkedTP33c7MfCG0/5NOPcSJn0TzXcG9YUrR0gQSWioew3LDg==}
@@ -7645,9 +7279,6 @@ packages:
   shell-quote@1.12.0:
     resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
     engines: {node: '>= 0.4'}
-
-  shiki@1.29.2:
-    resolution: {integrity: sha512-njXuliz/cP+67jU2hukkxCNuH1yUi4QfdZZY+sMr5PPrIyXSu5iTb/qYC4BiWWB0vZ+7TbdvYUCeL23zpwCfbg==}
 
   shiki@4.8.2:
     resolution: {integrity: sha512-2lIsVqVzjo8jWNhjCFl1RHKDtDahUz/NhiTKxbOgGb708zUXQOaZDyYl84ADhYOo8KNnRmhp9rP9dsUNCffIqA==}
@@ -8398,13 +8029,6 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
 
-  '@better-auth/drizzle-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10))':
-    dependencies:
-      '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/utils': 0.5.3
-    optionalDependencies:
-      drizzle-orm: 0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10)
-
   '@better-auth/drizzle-adapter@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@libsql/client@0.18.0)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10))':
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
@@ -8614,7 +8238,8 @@ snapshots:
 
   '@drizzle-team/brocli@0.10.2': {}
 
-  '@drizzle-team/brocli@0.12.1': {}
+  '@drizzle-team/brocli@0.12.1':
+    optional: true
 
   '@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3)':
     dependencies:
@@ -8901,8 +8526,6 @@ snapshots:
 
   '@faker-js/faker@10.6.0': {}
 
-  '@faker-js/faker@9.7.0': {}
-
   '@fontsource-variable/inter@5.3.2': {}
 
   '@fontsource-variable/jetbrains-mono@5.3.1': {}
@@ -9057,21 +8680,11 @@ snapshots:
   '@js-temporal/polyfill@0.5.1':
     dependencies:
       jsbi: 4.3.2
+    optional: true
 
   '@kitajs/html@5.0.1':
     dependencies:
       csstype: 3.2.4
-
-  '@libsql/client@0.17.4':
-    dependencies:
-      '@libsql/core': 0.17.4
-      '@libsql/hrana-client': 0.10.0
-      js-base64: 3.9.11
-      libsql: 0.5.29
-      promise-limit: 2.7.0
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
 
   '@libsql/client@0.18.0':
     dependencies:
@@ -9083,10 +8696,6 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
-
-  '@libsql/core@0.17.4':
-    dependencies:
-      js-base64: 3.9.11
 
   '@libsql/core@0.18.0':
     dependencies:
@@ -9548,15 +9157,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@shikijs/core@1.29.2':
-    dependencies:
-      '@shikijs/engine-javascript': 1.29.2
-      '@shikijs/engine-oniguruma': 1.29.2
-      '@shikijs/types': 1.29.2
-      '@shikijs/vscode-textmate': 10.1.0
-      '@types/hast': 3.0.5
-      hast-util-to-html: 9.0.7
-
   '@shikijs/core@4.8.2':
     dependencies:
       '@shikijs/primitive': 4.8.2
@@ -9565,31 +9165,16 @@ snapshots:
       '@types/hast': 3.0.5
       hast-util-to-html: 9.0.7
 
-  '@shikijs/engine-javascript@1.29.2':
-    dependencies:
-      '@shikijs/types': 1.29.2
-      '@shikijs/vscode-textmate': 10.1.0
-      oniguruma-to-es: 2.3.0
-
   '@shikijs/engine-javascript@4.8.2':
     dependencies:
       '@shikijs/types': 4.8.2
       '@shikijs/vscode-textmate': 10.1.0
       oniguruma-to-es: 4.3.6
 
-  '@shikijs/engine-oniguruma@1.29.2':
-    dependencies:
-      '@shikijs/types': 1.29.2
-      '@shikijs/vscode-textmate': 10.1.0
-
   '@shikijs/engine-oniguruma@4.8.2':
     dependencies:
       '@shikijs/types': 4.8.2
       '@shikijs/vscode-textmate': 10.1.0
-
-  '@shikijs/langs@1.29.2':
-    dependencies:
-      '@shikijs/types': 1.29.2
 
   '@shikijs/langs@4.8.2':
     dependencies:
@@ -9601,18 +9186,9 @@ snapshots:
       '@shikijs/vscode-textmate': 10.1.0
       '@types/hast': 3.0.5
 
-  '@shikijs/themes@1.29.2':
-    dependencies:
-      '@shikijs/types': 1.29.2
-
   '@shikijs/themes@4.8.2':
     dependencies:
       '@shikijs/types': 4.8.2
-
-  '@shikijs/types@1.29.2':
-    dependencies:
-      '@shikijs/vscode-textmate': 10.1.0
-      '@types/hast': 3.0.5
 
   '@shikijs/types@4.8.2':
     dependencies:
@@ -9706,14 +9282,6 @@ snapshots:
       react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.4
-
-  '@tanstack/react-table@8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
-    dependencies:
-      '@tanstack/table-core': 8.21.3
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-
-  '@tanstack/table-core@8.21.3': {}
 
   '@tiptap/core@3.35.3(@tiptap/pm@3.35.3)':
     dependencies:
@@ -10230,34 +9798,6 @@ snapshots:
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  better-auth@1.7.31(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2):
-    dependencies:
-      '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
-      '@better-auth/drizzle-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(drizzle-orm@0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10))
-      '@better-auth/kysely-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(kysely@0.29.10)
-      '@better-auth/memory-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/mongo-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/prisma-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
-      '@better-auth/telemetry': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)
-      '@better-auth/utils': 0.5.3
-      '@better-fetch/fetch': 1.3.3
-      '@noble/ciphers': 2.5.0
-      '@noble/hashes': 2.5.1
-      better-call: 1.4.6(zod@4.6.7)
-      defu: 6.1.7
-      jose: 6.3.1
-      kysely: 0.29.10
-      nanostores: 1.5.5
-      zod: 4.6.7
-    optionalDependencies:
-      drizzle-kit: 1.0.0-rc.5-ab785fc
-      drizzle-orm: 0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10)
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      vitest: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
-    transitivePeerDependencies:
-      - '@opentelemetry/api'
-
   better-auth@1.7.31(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.6(@libsql/client@0.18.0)(@opentelemetry/api@1.9.1)(arktype@3.0.11)(bun-types@1.5.0)(effect@4.2.1)(valibot@1.6.0(typescript@7.1.2))(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2):
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
@@ -10588,13 +10128,7 @@ snapshots:
       esbuild: 0.25.12
       get-tsconfig: 4.14.8
       jiti: 2.7.0
-
-  drizzle-orm@0.45.4(@libsql/client@0.17.4)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10):
-    optionalDependencies:
-      '@libsql/client': 0.17.4
-      '@opentelemetry/api': 1.9.1
-      bun-types: 1.5.0
-      kysely: 0.29.10
+    optional: true
 
   drizzle-orm@0.45.4(@libsql/client@0.18.0)(@opentelemetry/api@1.9.1)(bun-types@1.5.0)(kysely@0.29.10):
     optionalDependencies:
@@ -10626,8 +10160,6 @@ snapshots:
   electrobun@2.0.8: {}
 
   electron-to-chromium@1.5.514: {}
-
-  emoji-regex-xs@1.0.0: {}
 
   emoji-regex@10.6.0: {}
 
@@ -11305,7 +10837,8 @@ snapshots:
 
   js-tokens@4.0.0: {}
 
-  jsbi@4.3.2: {}
+  jsbi@4.3.2:
+    optional: true
 
   jscodeshift@17.4.1(supports-color@7.2.0):
     dependencies:
@@ -12084,12 +11617,6 @@ snapshots:
 
   oniguruma-parser@0.12.2: {}
 
-  oniguruma-to-es@2.3.0:
-    dependencies:
-      emoji-regex-xs: 1.0.0
-      regex: 5.1.1
-      regex-recursion: 5.1.1
-
   oniguruma-to-es@4.3.6:
     dependencies:
       oniguruma-parser: 0.12.2
@@ -12556,20 +12083,11 @@ snapshots:
       unified: 11.0.5
       vfile: 6.0.3
 
-  regex-recursion@5.1.1:
-    dependencies:
-      regex: 5.1.1
-      regex-utilities: 2.3.0
-
   regex-recursion@6.0.2:
     dependencies:
       regex-utilities: 2.3.0
 
   regex-utilities@2.3.0: {}
-
-  regex@5.1.1:
-    dependencies:
-      regex-utilities: 2.3.0
 
   regex@6.1.0:
     dependencies:
@@ -12834,17 +12352,6 @@ snapshots:
   shebang-regex@3.0.0: {}
 
   shell-quote@1.12.0: {}
-
-  shiki@1.29.2:
-    dependencies:
-      '@shikijs/core': 1.29.2
-      '@shikijs/engine-javascript': 1.29.2
-      '@shikijs/engine-oniguruma': 1.29.2
-      '@shikijs/langs': 1.29.2
-      '@shikijs/themes': 1.29.2
-      '@shikijs/types': 1.29.2
-      '@shikijs/vscode-textmate': 10.1.0
-      '@types/hast': 3.0.5
 
   shiki@4.8.2:
     dependencies:

@@ -1,15 +1,13 @@
 import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { ProductGrid } from '@/components/product-grid/product-grid';
 import { BaseLayout } from '@/layouts/base-layout/base-layout';
 import { getCommerceBackend } from '@/lib/commerce/index.server';
-import type { CategoryDetail } from '@/lib/commerce/types';
 import { pageTitle } from '@/lib/store';
 import { categoryUrl, collectionUrl, subcategoryUrl } from '@/lib/storefront/urls';
 
-export default eco.page<CategoryDetail, JsxRenderable>({
+export default eco.page({
 	layout: {
 		component: BaseLayout,
 		props: ({ params }) => ({

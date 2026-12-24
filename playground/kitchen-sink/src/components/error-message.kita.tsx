@@ -7,8 +7,8 @@ type ErrorMessageProps = {
 };
 
 /** The content the client error Pages share. */
-export const ErrorMessage = eco.component<ErrorMessageProps>({
-	render: ({ status, title, message }) => (
+export const ErrorMessage = eco.component({
+	render: ({ status, title, message }: ErrorMessageProps) => (
 		<section class="page" data-testid={`error-page-${status}`}>
 			<h1 class="page-title" safe>
 				{title}

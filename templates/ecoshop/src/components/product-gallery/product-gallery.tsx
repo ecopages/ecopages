@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiCarousel } from '@ecopages/radiant-ui/carousel';
 import { ProductImage } from '@/components/product-image';
 import type { Image } from '@/lib/commerce/types';
@@ -10,11 +9,11 @@ const SIZES = '(min-width: 64rem) 36rem, 100vw';
 /**
  * The product images: a Radiant UI carousel when there are several, one image otherwise.
  */
-export const ProductGallery = eco.component<{ images: Image[]; title: string }, JsxRenderable>({
+export const ProductGallery = eco.component({
 	dependencies: {
 		scripts: [{ src: './product-gallery.script.ts', lazy: { 'on:visible': true } }],
 	},
-	render: ({ images, title }) => {
+	render: ({ images, title }: { images: Image[]; title: string }) => {
 		if (images.length < 2) {
 			return (
 				<div class="product-gallery">

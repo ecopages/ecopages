@@ -5,33 +5,10 @@ import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { FakeSocket } from './fake-socket.test-helpers.ts';
 import { recoverRefusedImport } from './refused-import.ts';
 import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT, DEV_RELOAD_EVENT } from '../dev-recovery-script.ts';
 import { DEV_BUILD_URL_PARAM, DEV_BUILD_VERSION_URL } from '../dev-recovery-events.ts';
-
-class FakeSocket {
-	static readonly instances: FakeSocket[] = [];
-	private readonly listeners = new Map<string, (event: { data?: string }) => unknown>();
-
-	readonly url: string;
-
-	constructor(url: string) {
-		this.url = url;
-		FakeSocket.instances.push(this);
-	}
-
-	addEventListener(type: string, listener: (event: { data?: string }) => unknown): void {
-		this.listeners.set(type, listener);
-	}
-
-	receive(payload: object): void {
-		this.listeners.get('message')?.({ data: JSON.stringify(payload) });
-	}
-
-	emit(type: 'open' | 'close'): void {
-		this.listeners.get(type)?.({});
-	}
-}
 
 afterAll(() => {
 	vi.unstubAllGlobals();
@@ -162,17 +139,20 @@ it('asks the recovery script, which counts the reload, when a hot update cannot 
 	window.removeEventListener(DEV_RECOVER_EVENT, recover);
 });
 
-it('asks the recovery script, which counts the reload, when the server says the page holds an outdated build', async () => {
-	vi.stubGlobal('WebSocket', FakeSocket);
-	const recover = vi.fn();
-	window.addEventListener(DEV_RECOVER_EVENT, recover);
-	await import('./hmr-runtime.ts');
+it.each(['outdated-build', 'missed-change'])(
+	'asks the recovery script, which counts the reload, when the server gives %s as the reason',
+	async (reason) => {
+		vi.stubGlobal('WebSocket', FakeSocket);
+		const recover = vi.fn();
+		window.addEventListener(DEV_RECOVER_EVENT, recover);
+		await import('./hmr-runtime.ts');
 
-	FakeSocket.instances[0]!.receive({ type: 'reload', reason: 'outdated-build' });
+		FakeSocket.instances[0]!.receive({ type: 'reload', reason });
 
-	await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
-	window.removeEventListener(DEV_RECOVER_EVENT, recover);
-});
+		await vi.waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
+		window.removeEventListener(DEV_RECOVER_EVENT, recover);
+	},
+);
 
 it('asks the recovery script, which waits for the dev server to answer, for a reload the server asks for on purpose', async () => {
 	vi.stubGlobal('WebSocket', FakeSocket);

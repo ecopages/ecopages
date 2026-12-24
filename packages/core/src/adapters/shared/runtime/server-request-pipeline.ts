@@ -390,13 +390,17 @@ export class ServerRequestPipeline {
 		return (await this.runtime.build?.hmr?.tryHandleDevClientRequest(request)) ?? null;
 	}
 
-	/** Makes an HTML response a dev document through the dev session's HMR manager, while HMR is on. */
-	private async injectSharedHmrHtmlResponse(request: Request, response: Response): Promise<Response> {
+	/**
+	 * Makes an HTML response a dev document through the dev session's HMR manager, while HMR is on.
+	 *
+	 * @param change - The newest change of the source when the request came in.
+	 */
+	private async injectSharedHmrHtmlResponse(request: Request, response: Response, change: number): Promise<Response> {
 		const hmrManager = this.runtime.build?.hmr;
 		if (!isHtmlResponse(response) || isFileResponse(response) || !hmrManager?.isEnabled()) {
 			return response;
 		}
-		return await hmrManager.serveDevDocument(request, response);
+		return await hmrManager.serveDevDocument(request, response, change);
 	}
 
 	private async tryHandleSharedApiRequest(
@@ -469,6 +473,7 @@ export class ServerRequestPipeline {
 	public async handleSharedRequest(request: Request, context: ServerRequestContext): Promise<Response> {
 		return this.runInRequestBuildScope(() =>
 			startupTrace.traceFirstRequest(request, async () => {
+				const change = this.runtime.build?.hmr?.getLatestChange() ?? 0;
 				const devClientResponse = await this.tryHandleSharedDevClientRequest(request);
 				if (devClientResponse) {
 					return devClientResponse;
@@ -490,12 +495,13 @@ export class ServerRequestPipeline {
 
 				const apiResponse = await this.tryHandleSharedApiRequest(request, context, requestPath.segments);
 				if (apiResponse) {
-					return await this.injectSharedHmrHtmlResponse(request, apiResponse);
+					return await this.injectSharedHmrHtmlResponse(request, apiResponse, change);
 				}
 
 				return await this.injectSharedHmrHtmlResponse(
 					request,
 					await this.routeHandler.handleResponse(request, context, requestPath),
+					change,
 				);
 			}),
 		);

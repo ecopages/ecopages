@@ -1,3 +1,4 @@
+import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
 /** The response for a served vendor file: `no-cache` with a content `ETag`, or `304` when `ifNoneMatch` still matches. */
 export function createVendorResponse(
 	url: string,
@@ -66,12 +67,18 @@ export function createOutdatedGraphResponse(): Response {
  * change of the module's closure, and the importers it would load with are of the new state. A redirect to the
  * current URL would not do: a browser keys its module map by the URL it asked for, so the module would evaluate
  * under both. The refusal is a `409`, as for a vendor file of an earlier graph, and the recovery script reloads a
- * document whose script was refused this way; an update the HMR client could not import falls back to a soft reload.
+ * document whose script was refused this way; an update the HMR client could not import takes the version the module has now.
+ *
+ * @param currentUrl - The URL the module has now, when the page can still import it.
  */
-export function createOutdatedModuleResponse(): Response {
+export function createOutdatedModuleResponse(currentUrl?: string): Response {
 	return new Response('This module was imported at a version it no longer has; the page reloads.', {
 		status: 409,
 		statusText: 'Outdated Module Version',
-		headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store, must-revalidate' },
+		headers: {
+			'Content-Type': 'text/plain',
+			'Cache-Control': 'no-store, must-revalidate',
+			...(currentUrl === undefined ? {} : { [DEV_CURRENT_MODULE_HEADER]: currentUrl }),
+		},
 	});
 }

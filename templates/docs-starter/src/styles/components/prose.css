@@ -65,7 +65,7 @@
 	}
 
 	blockquote:not(.unstyled, .unstyled *) {
-		@apply my-8 rounded-r-xl border-l-[3px] border-primary/50 bg-primary/5 py-2 pl-5 font-serif text-on-background/80 italic;
+		@apply my-8 rounded-xl bg-primary/5 px-5 py-3 font-serif text-on-background/80 italic;
 
 		p {
 			@apply my-0;

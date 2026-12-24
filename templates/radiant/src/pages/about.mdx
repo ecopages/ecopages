@@ -1,8 +1,14 @@
+import { withBasePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
 
 export const config = {
 	layout: { component: BaseLayout, props: () => ({ prose: true }) },
 };
+
+export const getMetadata = () => ({
+	title: 'About',
+	description: 'A page written in MDX.',
+});
 
 # Documentation
 
@@ -11,7 +17,7 @@ This page is rendered entirely from **MDX**. It uses the same `BaseLayout` as th
 ## Features
 
 - **Component integration**: Use JSX components directly inside Markdown.
-- **Layout support**: Declare a layout in the MDX frontmatter or via `config`.
+- **Layout support**: Declare a layout in the exported `config`.
 - **Static generation**: Pages are rendered at build time and hydrated only where needed.
 
 ```typescript
@@ -22,4 +28,4 @@ export const config = {
 };
 ```
 
-Learn more about [MDX in Ecopages](https://ecopages.app/docs/integrations/mdx) or go back to the [Home Page](/).
+Learn more about [MDX in Ecopages](https://ecopages.app/docs/integrations/mdx) or go back to the <a href={withBasePath('/')}>Home Page</a>.

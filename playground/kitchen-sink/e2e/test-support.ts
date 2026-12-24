@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from 'playwright-core';
 import { waitForHmrConnected } from '../../../e2e/utils/hmr.ts';
+import { getPrimaryLinkTestId } from '../src/data/primary-links.ts';
 export { watchForDocumentReload } from '../../../e2e/utils/document-reload.ts';
 export { assertNoForbiddenHmrDiagnostics, trackRuntimeErrors } from '../../../e2e/utils/runtime-error-tracker.ts';
 
@@ -32,6 +33,11 @@ export async function gotoPathSimple(page: Page, href: string) {
 
 export async function gotoPath(page: Page, href: string) {
 	await gotoPathSimple(page, href);
+}
+
+/** Follows a link of the menu, which is a client navigation. */
+export async function clickPrimaryLink(page: Page, href: string) {
+	await page.getByTestId(getPrimaryLinkTestId(href)).click();
 }
 
 /** DOM click that bypasses Playwright's navigation-gate actionability checks. */

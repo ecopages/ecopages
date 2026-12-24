@@ -1,4 +1,4 @@
-import { count, desc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import { db } from './db.server';
 import { posts } from './schema';
 
@@ -15,11 +15,12 @@ function onlyPublished(rows: Post[]): PublishedPost[] {
 }
 
 export const postsService = {
-	/** Every post for the author area: drafts first, then the newest published. */
-	listAll: () =>
+	/** An author's posts for the author area: drafts first, then the newest published. */
+	listByAuthor: (authorId: string) =>
 		db
 			.select()
 			.from(posts)
+			.where(eq(posts.authorId, authorId))
 			.orderBy(sql`${posts.published_at} is null desc`, desc(posts.published_at), desc(posts.id)),
 
 	/** One page of published posts, newest first; `page` starts at 1. */
@@ -42,7 +43,28 @@ export const postsService = {
 	findPublishedBySlug: async (slug: string) =>
 		onlyPublished(await db.select().from(posts).where(eq(posts.slug, slug)))[0],
 
-	findById: async (id: number) => (await db.select().from(posts).where(eq(posts.id, id)))[0],
+	/**
+	 * The post, when `authorId` wrote it.
+	 *
+	 * @remarks
+	 * Another author's post reads as missing, so its editor and its endpoints answer 404 and reveal no draft.
+	 */
+	findOwn: async (id: number, authorId: string) =>
+		(
+			await db
+				.select()
+				.from(posts)
+				.where(and(eq(posts.id, id), eq(posts.authorId, authorId)))
+		)[0],
+
+	/** Whether a post other than `exceptId` has the slug. */
+	isSlugTaken: async (slug: string, exceptId = 0) =>
+		(
+			await db
+				.select({ id: posts.id })
+				.from(posts)
+				.where(and(eq(posts.slug, slug), ne(posts.id, exceptId)))
+		).length > 0,
 
 	create: async (post: NewPost) => (await db.insert(posts).values(post).returning())[0],
 

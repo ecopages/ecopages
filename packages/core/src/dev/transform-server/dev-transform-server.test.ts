@@ -5,6 +5,8 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
+import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -238,6 +240,28 @@ describe('DevTransformServer', () => {
 			expect((await get(panelUrl))?.status).toBe(409);
 			expect(await ask(panelUrl)).toBe(409);
 			expect(await ask('/assets/vendors/lib.js?g=earlier.0')).toBe(409);
+		});
+
+		it('names the URL an outdated module has now, unless the page is of an earlier graph', async () => {
+			const { rootDir, server, get } = await createServer();
+			const panel = path.join(rootDir, 'panel.ts');
+			fileSystem.write(panel, 'export const label = 1;');
+			const moduleUrl = server.registerModule(panel);
+			await get(moduleUrl);
+			const graph = server.getVendorGraphVersion();
+			const outdated = withGraphVersion(server.getModuleUrl(moduleUrl)!, graph);
+			fileSystem.write(panel, 'export const label = 2;');
+			server.invalidateSource(panel);
+			const ask = async (url: string) =>
+				(await get(`${DEV_TRANSFORM_URL_PREFIX}/@build?url=${encodeURIComponent(url)}`))!.headers.get(
+					DEV_CURRENT_MODULE_HEADER,
+				);
+
+			const current = await ask(outdated);
+
+			expect(current).not.toBe(outdated);
+			expect(await (await get(current!))!.text()).toContain('label = 2');
+			expect(await ask(outdated.replace(graph, 'earlier.0'))).toBeNull();
 		});
 
 		it('serves the recovery script to a document of any version, as a classic script, uncached', async () => {

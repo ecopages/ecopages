@@ -1,6 +1,6 @@
 {
-	"name": "MyWebSite",
-	"short_name": "MySite",
+	"name": "Ecopages Lit JSX",
+	"short_name": "Lit JSX",
 	"icons": [
 		{
 			"src": "web-app-manifest-192x192.png",

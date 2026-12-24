@@ -1,10 +1,8 @@
 import { eco } from '@ecopages/core';
-import type { ErrorPageTemplateProps } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
 
-export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	metadata: () => ({ title: 'Not found', description: 'This page does not exist.' }),
 	render: () => (

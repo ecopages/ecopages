@@ -362,6 +362,97 @@ test.describe('eco-commerce template', () => {
 		await expect(page.locator('cart-link [data-ref="count"]')).toHaveText('3');
 	});
 
+	/** Adds one of each of the first two lounge chairs, opens the order page, and returns their lines. */
+	async function openOrderWithTwoLines(page: Page) {
+		const { items } = await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=2')).json();
+		const lines: Array<{ title: string; variantId: string }> = [];
+		for (const { handle, title } of items as Array<{ handle: string; title: string }>) {
+			const { variants } = await (await pageRequest(page).get(`/api/products/${handle}`)).json();
+			await pageRequest(page).post('/cart/add', {
+				form: { variantId: variants[0].id, quantity: '1' },
+				headers: { 'Sec-Fetch-Site': 'same-origin' },
+			});
+			lines.push({ title, variantId: variants[0].id });
+		}
+		await page.goto('/order');
+		await waitForIslands(page, 'order-lines', 'rui-number-field', 'cart-link', 'cart-drawer');
+		return lines as [(typeof lines)[number], (typeof lines)[number]];
+	}
+
+	test('quick changes on two lines and a removal in between reach a slow store in order', async ({ page }) => {
+		const [chair, lounger] = await openOrderWithTwoLines(page);
+		const expectNoReload = await watchForDocumentReload(page);
+		const isLoungerQuantity = (body: string | null) =>
+			Boolean(body?.includes(lounger.variantId)) && !/name="quantity"\s+0\s/u.test(body!);
+		await page.route('**/cart/update', async (route) => {
+			const delay = isLoungerQuantity(route.request().postData()) ? 1_500 : 200;
+			await new Promise((resolve) => setTimeout(resolve, delay));
+			await route.fulfill({ response: await fetchRoute(route) });
+		});
+		const line = (title: string) => page.locator('main .order-line', { hasText: title });
+		const loungerSent = page.waitForRequest(
+			(request) => request.url().endsWith('/cart/update') && isLoungerQuantity(request.postData()),
+		);
+
+		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
+		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
+		const loungerAnswered = (await loungerSent).response();
+		expect(await line(lounger.title).getByRole('spinbutton').inputValue()).toBe('2');
+		await line(lounger.title)
+			.getByRole('button', { name: `Remove ${lounger.title}` })
+			.click();
+		await loungerAnswered;
+
+		await expect(line(lounger.title)).toHaveCount(0);
+		await expect(line(chair.title).getByRole('spinbutton')).toHaveValue('2');
+		expect((await cartJson(page)).lines).toMatchObject([{ title: chair.title, quantity: 2 }]);
+		await expectNoReload();
+	});
+
+	test('a line removed while its change rests stays removed after the answer to another line', async ({ page }) => {
+		const [chair, lounger] = await openOrderWithTwoLines(page);
+		const line = (title: string) => page.locator('main .order-line', { hasText: title });
+		const chairAnswered = page.waitForResponse('**/cart/update');
+		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
+		await page.waitForTimeout(250);
+		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
+		await chairAnswered;
+		await page.waitForTimeout(100);
+		await line(lounger.title)
+			.getByRole('button', { name: `Remove ${lounger.title}` })
+			.click();
+		await page.waitForTimeout(1_000);
+
+		expect((await cartJson(page)).lines).toMatchObject([{ title: chair.title, quantity: 2 }]);
+		await expect(line(lounger.title)).toHaveCount(0);
+	});
+
+	test('changes in the drawer over a slow order page keep the drawer open', async ({ page }) => {
+		const lines = await openOrderWithTwoLines(page);
+		const expectNoReload = await watchForDocumentReload(page);
+		await page.route(/\/order\/?$/u, async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 1_500));
+			await route.fulfill({ response: await fetchRoute(route) });
+		});
+		await page.locator('cart-link').getByRole('link').click();
+		const drawer = page.getByRole('dialog', { name: 'Your cart' });
+		for (const { title } of lines) {
+			const answered = page.waitForResponse('**/cart/update');
+			await drawer
+				.locator('.cart-lines__line', { hasText: title })
+				.getByRole('button', { name: 'Increment' })
+				.click();
+			await answered;
+		}
+
+		for (const { title } of lines) {
+			const line = page.locator('main .order-line', { hasText: title });
+			await expect(line.locator('.order-line__quantity input[name="quantity"]')).toHaveValue('2');
+		}
+		await expect(drawer).toBeVisible();
+		await expectNoReload();
+	});
+
 	test('a product the visitor opened shows under "Recently viewed" on the next product page', async ({ page }) => {
 		const first = await openFirstProduct(page);
 		await page.waitForFunction((title) => localStorage.getItem('store:recently-viewed')?.includes(title), first);

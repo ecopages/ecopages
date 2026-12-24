@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
 import { eco } from '@ecopages/core';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 
-export const ReactCounter = eco.component<{}, ReactNode>({
+export const ReactCounter = eco.component({
 	dependencies: {
 		stylesheets: ['./integration-counter.css', './react-counter.css'],
 	},

@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEV_TRANSFORM_URL_PREFIX } from '../hmr-asset-paths.ts';
 import { applyModuleUpdate } from './module-update.ts';
 
+/** A page that finished loading and whose failed updates are not outdated. */
+const loadedPage = {
+	findCurrentUrl: async () => undefined,
+	isDocumentLoading: () => false,
+	recordUpdate: () => undefined,
+	recordUnhandledUpdate: () => undefined,
+};
+
 describe('applyModuleUpdate', () => {
 	it('names the vendor graph version of the document on the URL a handler imports', async () => {
 		const handler = vi.fn(async () => undefined);
@@ -9,6 +17,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
 			{
+				...loadedPage,
 				getHandlers: () => [handler],
 				reloadCurrentPage: vi.fn(async () => true),
 				importModule: vi.fn(async () => ({})),
@@ -28,6 +37,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/shared.js?v=3`,
 			{
+				...loadedPage,
 				getHandlers: () => [handler],
 				reloadCurrentPage: vi.fn(async () => true),
 				importModule: vi.fn(async () => ({})),
@@ -49,6 +59,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`,
 			{
+				...loadedPage,
 				getHandlers: (modulePath) =>
 					modulePath === `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js` ? [handler] : [],
 				reloadCurrentPage,
@@ -72,6 +83,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js?v=1`,
 			{
+				...loadedPage,
 				getHandlers: () => [
 					(url) => void calls.push(`first ${url}`),
 					(url) => void calls.push(`second ${url}`),
@@ -98,6 +110,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
 			{
+				...loadedPage,
 				getHandlers: () => [() => false, () => undefined],
 				reloadCurrentPage: async () => true,
 				importModule: async () => ({}),
@@ -119,6 +132,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
 			{
+				...loadedPage,
 				getHandlers: () => [async () => false],
 				reloadCurrentPage: async () => true,
 				importModule: async () => ({}),
@@ -138,6 +152,7 @@ describe('applyModuleUpdate', () => {
 		const importModule = vi.fn(async () => ({}));
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`, {
+			...loadedPage,
 			getHandlers: () => [() => false],
 			getActivePageModule: () => `${DEV_TRANSFORM_URL_PREFIX}/pages/index.js`,
 			reloadCurrentPage: async () => true,
@@ -155,6 +170,7 @@ describe('applyModuleUpdate', () => {
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate('/assets/widget.js', {
+			...loadedPage,
 			getHandlers: () => [() => false],
 			reloadCurrentPage: async () => true,
 			importModule: async () => ({}),
@@ -172,6 +188,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
 			{
+				...loadedPage,
 				getHandlers: () => [],
 				reloadCurrentPage: async () => true,
 				importModule,
@@ -192,6 +209,7 @@ describe('applyModuleUpdate', () => {
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/layouts/base-layout/base-layout.script.js`, {
+			...loadedPage,
 			getHandlers: () => [],
 			getActivePageModule: () => `${DEV_TRANSFORM_URL_PREFIX}/pages/script-hmr.js`,
 			reloadCurrentPage,
@@ -214,6 +232,7 @@ describe('applyModuleUpdate', () => {
 		const pageModule = `${DEV_TRANSFORM_URL_PREFIX}/pages/docs/index.js`;
 
 		await applyModuleUpdate(pageModule, {
+			...loadedPage,
 			getHandlers: () => [],
 			getActivePageModule: () => pageModule,
 			reloadCurrentPage,
@@ -233,6 +252,7 @@ describe('applyModuleUpdate', () => {
 		await applyModuleUpdate(
 			`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`,
 			{
+				...loadedPage,
 				getHandlers: () => [
 					async () => {
 						throw new SyntaxError("The requested module does not provide an export named 'count'");
@@ -249,6 +269,74 @@ describe('applyModuleUpdate', () => {
 		expect(reloadPage).toHaveBeenCalledTimes(1);
 	});
 
+	it('applies the version the module has now when the server refuses the one the update names', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+		const path = `${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`;
+		const handler = vi.fn(async (url: string) => {
+			if (url !== `${path}?v=9`) throw new TypeError('Failed to fetch dynamically imported module');
+		});
+
+		await applyModuleUpdate(
+			path,
+			{
+				...loadedPage,
+				findCurrentUrl: async () => `${path}?v=9`,
+				getHandlers: () => [handler],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage,
+			},
+			{ moduleUrl: `${path}?v=8` },
+		);
+
+		expect(handler.mock.calls).toEqual([[`${path}?v=8`], [`${path}?v=9`]]);
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
+	it('reloads the page for a module without a handler while the document loads', async () => {
+		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`, {
+			...loadedPage,
+			isDocumentLoading: () => true,
+			getHandlers: () => [],
+			reloadCurrentPage: vi.fn(async () => true),
+			importModule: vi.fn(async () => ({})),
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadPage).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		{ name: 'imports the module', loading: false, applyFallback: undefined },
+		{ name: 'reloads while the document loads', loading: true, applyFallback: undefined },
+		{ name: 'applies the fallback', loading: false, applyFallback: async () => undefined },
+	])('records an update no handler took when it $name', async ({ loading, applyFallback }) => {
+		const recordUnhandledUpdate = vi.fn();
+		const url = `${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8`;
+
+		await applyModuleUpdate(
+			url,
+			{
+				...loadedPage,
+				isDocumentLoading: () => loading,
+				recordUnhandledUpdate,
+				getHandlers: () => [],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage: async () => undefined,
+			},
+			{ moduleUrl: url },
+			applyFallback,
+		);
+
+		expect(recordUnhandledUpdate).toHaveBeenCalledWith(url);
+	});
+
 	it('warns and reloads the page when a module update has no handler and is not dev-transform', async () => {
 		const reloadCurrentPage = vi.fn(async () => true);
 		const importModule = vi.fn(async () => ({}));
@@ -256,6 +344,7 @@ describe('applyModuleUpdate', () => {
 		const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		await applyModuleUpdate('/assets/built/components/counter.js', {
+			...loadedPage,
 			getHandlers: () => [],
 			reloadCurrentPage,
 			importModule,
@@ -277,6 +366,7 @@ describe('applyModuleUpdate', () => {
 		const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 		await applyModuleUpdate(pageModule, {
+			...loadedPage,
 			getHandlers: () => [
 				async () => {
 					throw new Error('evaluation failed');
@@ -297,6 +387,7 @@ describe('applyModuleUpdate', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
 		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`, {
+			...loadedPage,
 			getHandlers: () => [],
 			reloadCurrentPage: async () => true,
 			importModule: async () => {
@@ -314,6 +405,7 @@ describe('applyModuleUpdate', () => {
 		const reloadPage = vi.fn(async () => undefined);
 
 		await applyModuleUpdate(pageModule, {
+			...loadedPage,
 			getHandlers: () => [],
 			getActivePageModule: () => pageModule,
 			reloadCurrentPage: async () => false,

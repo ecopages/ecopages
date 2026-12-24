@@ -1,16 +1,11 @@
 import { eco } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { SubcategoryListing } from '@/components/subcategory-listing/subcategory-listing';
 import { BaseLayout } from '@/layouts/base-layout/base-layout';
 import { resolveBuildPolicy } from '@/lib/storefront/build-policy';
 import { getCommerceBackend } from '@/lib/commerce/index.server';
 import { pageTitle } from '@/lib/store';
-import {
-	listListingPagePaths,
-	loadSubcategoryPage,
-	type SubcategoryPageProps,
-} from '@/lib/storefront/subcategory-page.server';
+import { listListingPagePaths, loadSubcategoryPage } from '@/lib/storefront/subcategory-page.server';
 import { subcategoryUrl } from '@/lib/storefront/urls';
 
 /**
@@ -18,7 +13,7 @@ import { subcategoryUrl } from '@/lib/storefront/urls';
  * Pages 2 and later of a subcategory. The build renders as many as `resolveBuildPolicy` says;
  * later ones render on their first request and are cached like the others.
  */
-export default eco.page<SubcategoryPageProps, JsxRenderable>({
+export default eco.page({
 	cache: { revalidate: 3600, tags: ['catalog'] },
 	layout: {
 		component: BaseLayout,

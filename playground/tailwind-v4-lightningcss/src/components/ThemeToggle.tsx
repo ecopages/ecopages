@@ -1,53 +1,29 @@
-import { useSyncExternalStore, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
-const emptySubscribe = () => () => {};
+const THEME_EVENT = 'theme-change';
+
+function subscribe(onChange: () => void): () => void {
+	window.addEventListener(THEME_EVENT, onChange);
+	return () => window.removeEventListener(THEME_EVENT, onChange);
+}
 
 function readIsDark(): boolean {
-	const theme = localStorage.getItem('theme');
-	const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-	return theme === 'dark' || (!theme && prefersDark);
+	return document.documentElement.classList.contains('dark');
 }
 
-function applyDocumentTheme(isDark: boolean): void {
-	if (isDark) {
-		document.documentElement.classList.add('dark');
-	} else {
-		document.documentElement.classList.remove('dark');
-	}
-}
-
+/** Switches the theme class that the script in the HTML template sets before the first paint. */
 export function ThemeToggle() {
-	const mounted = useSyncExternalStore(
-		emptySubscribe,
-		() => true,
-		() => false,
-	);
-	const [isDark, setIsDark] = useState(() => {
-		if (typeof window === 'undefined') {
-			return false;
-		}
-
-		const dark = readIsDark();
-		applyDocumentTheme(dark);
-		return dark;
-	});
+	const isDark = useSyncExternalStore(subscribe, readIsDark, () => false);
 
 	const toggleTheme = () => {
-		const newTheme = !isDark;
-		setIsDark(newTheme);
-		applyDocumentTheme(newTheme);
-
-		if (newTheme) {
-			localStorage.setItem('theme', 'dark');
-		} else {
-			localStorage.setItem('theme', 'light');
-		}
+		document.documentElement.classList.toggle('dark', !isDark);
+		localStorage.setItem('theme', isDark ? 'light' : 'dark');
+		window.dispatchEvent(new Event(THEME_EVENT));
 	};
-
-	if (!mounted) return null;
 
 	return (
 		<button
+			type="button"
 			onClick={toggleTheme}
 			className="p-2 rounded-md hover:bg-surface-200 dark:hover:bg-surface-800 transition-colors text-surface-600 dark:text-surface-400"
 			aria-label="Toggle theme"

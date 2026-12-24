@@ -1,4 +1,3 @@
-import { path } from '@ecopages/file-system/path';
 import { openCatalogDatabase } from './database.server.ts';
 import { carts } from './schema.ts';
 
@@ -13,7 +12,6 @@ const [url, sizeName, cartId] = process.argv.slice(2) as [string, 'small' | 'med
 const { db, close } = await openCatalogDatabase({
 	url,
 	sizeName,
-	migrationsFolder: path.resolve(path.fromNative(import.meta.dirname), './migrations'),
 });
 await db.insert(carts).values({ id: cartId, updatedAt: Date.now() });
 close();

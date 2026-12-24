@@ -1,10 +1,10 @@
 /** @jsxImportSource react */
 
 import { eco } from '@ecopages/core';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import './card.css';
 
-export const DiscoveryCard = eco.component<{}, ReactNode>({
+export const DiscoveryCard = eco.component({
 	render: () => {
 		const [count, setCount] = useState(0);
 		return (

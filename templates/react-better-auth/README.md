@@ -14,17 +14,8 @@ Index: [`.agents/README.md`](.agents/README.md). Docs index: [ecopages.app/llms.
 - **Better Auth** - Email/password and GitHub authentication
 - **Drizzle ORM** - Type-safe database queries
 - **React Router** - SPA navigation with view transitions
-- **Tailwind CSS v4** - Modern styling with editorial design system
+- **Tailwind CSS v4** - Design tokens in `src/styles/app.css`
 - **SQLite** - Local database via libSQL (Node and Bun)
-
-## Design
-
-This app features an **editorial/magazine aesthetic** with:
-
-- Warm paper tones and deep charcoal text
-- Terracotta accent colors
-- Fraunces display font and Source Sans 3 body font
-- Generous whitespace and clear typographic hierarchy
 
 ## Getting Started
 
@@ -49,7 +40,7 @@ cp .env.example .env
 
 Edit `.env` and set:
 
-- `BETTER_AUTH_SECRET` - A secret string at least 32 characters long
+- `BETTER_AUTH_SECRET` - A random value of at least 32 characters, such as the output of `openssl rand -base64 32`. Development works without it; `pnpm build` and `pnpm start` stop until it is set
 - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` - GitHub OAuth app credentials (optional until you enable GitHub sign-in)
 
 3. Initialize the database:
@@ -58,7 +49,7 @@ Edit `.env` and set:
 pnpm db:push
 ```
 
-Or generate migrations:
+That creates the tables from `src/lib/schema.ts`. To keep migrations instead, generate them, commit the `drizzle` folder and apply them:
 
 ```bash
 pnpm db:generate
@@ -83,13 +74,7 @@ Build for production:
 pnpm build
 ```
 
-Preview the production build:
-
-```bash
-pnpm preview
-```
-
-Start the production server:
+Build and start the production server:
 
 ```bash
 pnpm start
@@ -129,18 +114,23 @@ Then put the client ID and secret in `.env` as `GITHUB_CLIENT_ID` and `GITHUB_CL
 
 The Continue with GitHub button is shown only when both values are set. Otherwise login and signup show a dismissible warning. If you only want password login, remove that warning from `src/components/social-sign-in.tsx`.
 
+### Not included
+
+- **Email verification.** Sign-up does not check that the address belongs to the user. Add [`emailVerification`](https://www.better-auth.com/docs/concepts/email) with your mail provider.
+- **Account linking.** A person who signed up with a password cannot sign in with GitHub under the same email, and the login page says so. `requireLocalEmailVerified` in `src/lib/auth.server.ts` links accounts only once the email is verified, so nobody can sign up with another person's address and wait for them to link GitHub to it; see [account linking](https://www.better-auth.com/docs/concepts/users-accounts#account-linking).
+
 ### Layout Strategy
 
 All pages share a single `BaseLayout` that uses `AuthNav` — a client-side session-aware navigation component.
 
-- Pages with auth middleware (e.g. `/dashboard`) read `locals.session` in the layout entry's `props` factory and in the page's `props`, which return only the user, so the nav renders signed in on the server and the session token never reaches the browser.
+- Pages with auth middleware (e.g. `/dashboard`) read `locals.session` in the layout entry's `props` factory and in the page's `props`, which return only the user, so the nav renders signed in on the server and no page prop holds the session token. `GET /api/auth/get-session`, which `authClient.useSession()` calls, does answer the page's scripts with the token (`session.token`).
 - Pages without middleware (e.g. `/skills`) let `AuthNav` resolve the session client-side on hydration via `authClient.useSession()`.
 
 This ensures the nav always reflects the actual auth state, regardless of the page type.
 
 ## Database
 
-The app uses SQLite through [Drizzle's libSQL driver](https://orm.drizzle.team/docs/sqlite/get-started-sqlite). The database file (`sqlite.db`) is created automatically on first run.
+The app uses SQLite through [Drizzle's libSQL driver](https://orm.drizzle.team/docs/sqlite/get-started-sqlite). The file `sqlite.db` is created on first run, without tables: create them with `pnpm db:push` or `pnpm db:migrate` (see [Installation](#installation)).
 
 ### Schema
 

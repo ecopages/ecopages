@@ -2,11 +2,10 @@
 import { eco } from '@ecopages/core';
 import { parseVendorSharePayload } from '@/data/vendor-share';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
-import type { ReactNode } from 'react';
 
 const payload = parseVendorSharePayload({ label: 'vendor-share-b', value: 2 });
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	dependencies: {
 		stylesheets: ['../docs.css'],

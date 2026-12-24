@@ -17,6 +17,7 @@ describe('injectDevClientRuntimes', () => {
 
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -25,7 +26,7 @@ describe('injectDevClientRuntimes', () => {
 		).text();
 
 		expect(document).toContain(
-			'<head><meta name="eco-browser-build" content="new.1" data-eco-dev><script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/hmr.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" data-eco-dev></script><title>',
+			'<head><meta name="eco-browser-build" content="new.1" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/hmr.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" data-eco-dev></script><title>',
 		);
 		expect(document).toContain('src="/assets/vendors/a.js?g=new.1"');
 		expect(document).not.toContain('old.0');
@@ -36,6 +37,7 @@ describe('injectDevClientRuntimes', () => {
 		const html = '<html><head></head></html>';
 		const once = await (
 			await injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes: resolve,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -45,6 +47,7 @@ describe('injectDevClientRuntimes', () => {
 
 		const twice = await (
 			await injectDevClientRuntimes(new Response(once), {
+				change: 0,
 				resolveRuntimes: resolve,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -63,6 +66,7 @@ describe('injectDevClientRuntimes', () => {
 
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -79,6 +83,7 @@ describe('injectDevClientRuntimes', () => {
 
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -103,6 +108,7 @@ describe('injectDevClientRuntimes', () => {
 		}).pipeThrough(new TextEncoderStream());
 
 		const response = await injectDevClientRuntimes(new Response(body), {
+			change: 0,
 			resolveRuntimes: async () => ({ snapshot: { version, reset: 0 }, urls: [] }),
 			isCurrentSnapshot,
 			isVendorOutput,
@@ -118,6 +124,7 @@ describe('injectDevClientRuntimes', () => {
 		const html = '<html><head></head></html>';
 
 		const response = await injectDevClientRuntimes(new Response(html), {
+			change: 0,
 			resolveRuntimes: async () => undefined,
 			isCurrentSnapshot,
 			isVendorOutput,
@@ -132,6 +139,7 @@ describe('injectDevClientRuntimes', () => {
 
 		expect(
 			await injectDevClientRuntimes(response, {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -146,6 +154,7 @@ describe('injectDevClientRuntimes', () => {
 
 		const document = await (
 			await injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput,
@@ -161,6 +170,7 @@ describe('injectDevClientRuntimes', () => {
 
 		await expect(
 			injectDevClientRuntimes(new Response('<html><head></head></html>'), {
+				change: 0,
 				resolveRuntimes: resolve,
 				isCurrentSnapshot: () => false,
 				isVendorOutput,
@@ -176,6 +186,7 @@ describe('injectDevClientRuntimes', () => {
 
 		await expect(
 			injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput: (pathname) => pathname === '/assets/vendors/hmr.js',
@@ -187,6 +198,7 @@ describe('injectDevClientRuntimes', () => {
 	it('refuses a document whose HMR client is a vendor entry an install retired, as it refuses one in the body', async () => {
 		await expect(
 			injectDevClientRuntimes(new Response('<html><head></head></html>'), {
+				change: 0,
 				resolveRuntimes: async () => ({
 					snapshot: { version: 'new.1', reset: 1 },
 					urls: ['/assets/vendors/hmr.00000000.js?g=old.0'],
@@ -204,6 +216,7 @@ describe('injectDevClientRuntimes', () => {
 
 		await expect(
 			injectDevClientRuntimes(new Response(html), {
+				change: 0,
 				resolveRuntimes,
 				isCurrentSnapshot,
 				isVendorOutput,

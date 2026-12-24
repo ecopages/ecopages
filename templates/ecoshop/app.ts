@@ -4,8 +4,8 @@ import * as agents from './src/handlers/agents.server';
 const app = await createApp();
 
 /**
- * These URLs end in a file extension or sit under a dot folder, which an endpoint file cannot answer, so they are
- * Explicit Routes.
+ * The documents agents read, declared as Explicit Routes so one handlers module serves them all. Endpoint files could
+ * answer these URLs too.
  */
 await app
 	.get('/llms.txt', agents.llmsTxtHandler)

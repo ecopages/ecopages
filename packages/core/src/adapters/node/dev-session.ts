@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
+import { DEV_CHANGE_PARAM } from '../../hmr/dev-recovery-events.ts';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { appLogger } from '../../global/app-logger.ts';
@@ -183,7 +184,11 @@ export class DevSession {
 
 		this.websocketServer.handleUpgrade(request, socket, head, (ws) => {
 			this.bridge.subscribe(ws);
-			this.hmrManager.greetClient(ws, url.searchParams.get(BROWSER_BUILD_PARAM));
+			const change = url.searchParams.get(DEV_CHANGE_PARAM);
+			this.hmrManager.greetClient(ws, {
+				build: url.searchParams.get(BROWSER_BUILD_PARAM),
+				change: change === null ? null : Number(change),
+			});
 			ws.on('close', () => this.bridge.unsubscribe(ws));
 			ws.on('error', (error) => appLogger.error('[HMR] WebSocket error:', error));
 		});

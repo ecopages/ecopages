@@ -1,11 +1,10 @@
 /** @jsxImportSource react */
 import { eco } from '@ecopages/core';
-import type { ReactNode } from 'react';
 import { getPageTestId } from '@/data/primary-links';
 import { ReadingLayout, NotebookLayout } from '@/layouts/notebook-layouts.react';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	layout: [
 		ReactPlaygroundLayout,
 		{ component: NotebookLayout, props: () => ({ section: 'Reading' }) },

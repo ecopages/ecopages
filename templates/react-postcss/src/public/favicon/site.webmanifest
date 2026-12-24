@@ -1,6 +1,6 @@
 {
-	"name": "MyWebSite",
-	"short_name": "MySite",
+	"name": "Ecopages React PostCSS",
+	"short_name": "React PostCSS",
 	"icons": [
 		{
 			"src": "web-app-manifest-192x192.png",

@@ -1,16 +1,12 @@
 /** @jsxImportSource react */
 import { eco } from '@ecopages/core';
-import { Suspense, type ReactNode } from 'react';
+import { Suspense } from 'react';
 import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
 import { entries, getEntry } from 'ecopages:content/posts';
 import { loadComponent } from 'ecopages:content/posts/component';
 import { getEntryDependencies } from 'ecopages:content/posts/server';
 import type { PostContentEntry } from '@/content/posts';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
-
-type PostPageProps = {
-	entry: PostContentEntry;
-};
 
 const posts = createLazyCollectionComponents(loadComponent);
 
@@ -21,7 +17,7 @@ function asPostContentEntry(entry: (typeof entries)[number]): PostContentEntry {
 	return entry as PostContentEntry;
 }
 
-export default eco.page<PostPageProps, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
 	props: async ({ params }) => {

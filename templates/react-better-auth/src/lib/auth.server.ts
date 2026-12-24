@@ -13,6 +13,9 @@ const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
 
 export const isGithubAuthEnabled = Boolean(githubClientId && githubClientSecret);
 
+/** Secrets that earlier versions of this app published in `.env.example` and in this file. */
+const PUBLISHED_SECRETS = ['your-secret-at-least-32-characters-long', 'dev-secret-min-32-chars-required!!'];
+
 /**
  * The secret that signs sessions.
  *
@@ -22,7 +25,7 @@ export const isGithubAuthEnabled = Boolean(githubClientId && githubClientSecret)
  */
 function resolveAuthSecret(): string {
 	const secret = process.env.BETTER_AUTH_SECRET;
-	if (secret && secret.length >= 32) return secret;
+	if (secret && secret.length >= 32 && !PUBLISHED_SECRETS.includes(secret)) return secret;
 	if (isProductionRuntime()) {
 		throw new Error(
 			'Set BETTER_AUTH_SECRET to a random value of at least 32 characters. Create one with `openssl rand -base64 32`.',
@@ -50,8 +53,10 @@ export const auth = betterAuth({
 	onAPIError: {
 		errorURL: `${baseUrl}${siteBasePath}/login/`,
 	},
+	/** Someone could sign up with another person's address, so GitHub links only to an account with a verified email. */
 	account: {
 		accountLinking: {
+			requireLocalEmailVerified: true,
 			trustedProviders: isGithubAuthEnabled ? ['github'] : [],
 		},
 	},

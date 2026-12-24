@@ -3,6 +3,9 @@ import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db } from './db.server';
 
+/** Secrets that earlier versions of this app published in `.env.example` and in this file. */
+const PUBLISHED_SECRETS = ['change-me-to-at-least-32-characters', 'eco-blog-dev-secret-at-least-32-chars'];
+
 /**
  * The secret that signs sessions.
  *
@@ -12,7 +15,7 @@ import { db } from './db.server';
  */
 function resolveAuthSecret(): string {
 	const secret = process.env.BETTER_AUTH_SECRET;
-	if (secret && secret.length >= 32) return secret;
+	if (secret && secret.length >= 32 && !PUBLISHED_SECRETS.includes(secret)) return secret;
 	if (isProductionRuntime()) {
 		throw new Error(
 			'Set BETTER_AUTH_SECRET to a random value of at least 32 characters. Create one with `openssl rand -base64 32`.',

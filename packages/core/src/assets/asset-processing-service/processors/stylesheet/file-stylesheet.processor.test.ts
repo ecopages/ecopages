@@ -394,6 +394,28 @@ test('names emitted files relative to a development stylesheet and root-relative
 	expect(inline.content).toBe(`.a { background: url("/assets/${imageName}"); }`);
 });
 
+test('names the href of an inline stylesheet on its style element in development only', async () => {
+	const source = path.join(rootDir, 'src', 'pages', 'site.css');
+	mkdirSync(path.dirname(source), { recursive: true });
+	writeFileSync(source, '.a {}');
+	const processInline = () =>
+		new FileStylesheetProcessor({ appConfig: createConfig('/sub') }).process({
+			kind: 'stylesheet',
+			source: 'file',
+			filepath: source,
+			sourceKey: keyOf(source),
+			inline: true,
+			attributes: { media: 'print' },
+		});
+
+	expect((await processInline()).attributes).toEqual({ media: 'print' });
+	vi.stubEnv('NODE_ENV', 'development');
+	expect((await processInline()).attributes).toEqual({
+		media: 'print',
+		'data-eco-hmr-href': '/sub/assets/pages/site.css',
+	});
+});
+
 test('puts the Base Path in the root-relative url of an inline stylesheet', async () => {
 	writeAppFile('src/images/bg.png', 'png');
 	const stylesheet = writeAppFile('src/styles/site.css', '.a { background: url(../images/bg.png); }');

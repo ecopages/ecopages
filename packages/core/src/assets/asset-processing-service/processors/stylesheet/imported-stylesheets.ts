@@ -43,8 +43,15 @@ const TAILWIND_REFERENCE = /@reference\s+(["'])(?<specifier>[^"'\n]+)\1/giu;
  * Processor reports it, and so is an installed package's stylesheet, which no edit changes. A linked package's is
  * named by its real path, the one the Project Watcher reports. Only `.css` files are read: another syntax can hold
  * comments the scanner does not know, and its Processor reports what it reads.
+ *
+ * @param statements - `'imports'` leaves the `@reference`s out, for the stylesheets whose rules end up in the output.
  */
-export function listImportedStylesheets(rootDir: string, css: string, stylesheet: string): string[] {
+export function listImportedStylesheets(
+	rootDir: string,
+	css: string,
+	stylesheet: string,
+	statements: 'all' | 'imports' = 'all',
+): string[] {
 	const reached = new Set<string>();
 	const follow = (specifier: string, importer: string): void => {
 		const file = isExternalReference(specifier) ? undefined : resolveImport(rootDir, importer, specifier);
@@ -57,6 +64,7 @@ export function listImportedStylesheets(rootDir: string, css: string, stylesheet
 		if (/@import/iu.test(source)) {
 			for (const { specifier } of listCssReferences(source).imports) follow(specifier, importer);
 		}
+		if (statements === 'imports') return;
 		for (const { groups } of source.matchAll(TAILWIND_REFERENCE)) follow(groups!.specifier!, importer);
 	};
 	visit(css, stylesheet);

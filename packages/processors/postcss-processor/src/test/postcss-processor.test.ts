@@ -105,22 +105,37 @@ describe('PostCssProcessor', () => {
 		},
 	);
 
-	test('transformWithPostcss leaves out the content files Tailwind reports scanning', async () => {
-		const scanned = path.resolve(__dirname, './css/correct.css');
-		const tailwindLike: postcss.AcceptedPlugin = {
-			postcssPlugin: '@tailwindcss/postcss',
-			Once(_root, { result }) {
-				result.messages.push({ type: 'dependency', plugin: '@tailwindcss/postcss', file: scanned, parent: '' });
-			},
-		};
+	test.each([
+		['without an @reference', "@import './base.css';\n", false],
+		['with an @reference in a comment only', "/*\n@reference './correct.css';\n*/\n@import './base.css';\n", false],
+		['with an @reference', "@import './base.css';\n@reference './correct.css';\n", true],
+	])(
+		'transformWithPostcss counts the files Tailwind reports as dependencies only for an @reference: a stylesheet %s',
+		async (_when, css, counted) => {
+			const reported = path.resolve(__dirname, './css/correct.css');
+			const tailwindLike: postcss.AcceptedPlugin = {
+				postcssPlugin: '@tailwindcss/postcss',
+				Once(_root, { result }) {
+					result.messages.push({
+						type: 'dependency',
+						plugin: '@tailwindcss/postcss',
+						file: reported,
+						parent: '',
+					});
+				},
+			};
 
-		const result = await transformWithPostcss("@import './base.css';\n", {
-			filePath: path.resolve(__dirname, './css/import.css'),
-			plugins: [postcssImport(), tailwindLike],
-		});
+			const result = await transformWithPostcss(css, {
+				filePath: path.resolve(__dirname, './css/import.css'),
+				plugins: [postcssImport(), tailwindLike],
+			});
 
-		expect(result.dependencies).toEqual([path.resolve(__dirname, './css/base.css')]);
-	});
+			expect(result.dependencies).toEqual([
+				path.resolve(__dirname, './css/base.css'),
+				...(counted ? [reported] : []),
+			]);
+		},
+	);
 
 	test('collectDependencies reports a Windows path with forward slashes, once', () => {
 		const message = (file: string): postcss.Message => ({

@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { eco } from '@ecopages/core';
+import { ClientImage } from '@/components/client-image.react';
 import { ReactCounter } from '@/components/react-counter.react';
 import { getRouteLinkTestId } from '@/data/primary-links';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
@@ -38,6 +39,7 @@ export default eco.page({
 							<li>Returning to a Kita route hands off back to the browser router.</li>
 						</ul>
 					</div>
+					<ClientImage />
 				</ReactShell>
 
 				<section className="space-y-3">

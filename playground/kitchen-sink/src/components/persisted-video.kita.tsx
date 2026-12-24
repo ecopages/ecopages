@@ -1,4 +1,10 @@
-/** The video both persisted-video pages show; the key is what lets the router keep the element. */
+/**
+ * The video both persisted-video pages show; the key is what lets the router keep the element.
+ *
+ * @remarks
+ * `persisted-video.webm` was made for this page: Chromium recorded a dot moving over a canvas, so no third party holds
+ * rights to it.
+ */
 export function PersistedVideo({ class: className }: { class?: string }) {
 	return (
 		<video

@@ -141,7 +141,7 @@ Yarn Plug'n'Play installs are not supported for a server you move after building
 
 ### 3. Docker Deployment
 
-You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#6-hosts-and-reverse-proxies)):
+You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#7-hosts-and-reverse-proxies)):
 
 ```dockerfile
 FROM node:24-slim AS build
@@ -184,11 +184,45 @@ CMD ["bun", "--no-install", "dist/server/app.mjs"]
 
 Deploy `dist/` as listed above. Point the platform at `dist/server/app.mjs`, or run `ecopages start` from the folder that holds it. Do not use `app.ts` as the production entry.
 
-### 5. Compression
+### 5. Stopping the server
+
+A platform sends `SIGTERM` before it replaces a server, and Ctrl-C sends `SIGINT`. On either, the server of a build:
+
+1. takes no new connections and lets open requests finish for up to 6 seconds. It then closes what is left, WebSocket connections included, which aborts the `request.signal` of a response that still streams and calls the `onClose` hooks. It does not wait for async work in `onClose`;
+2. runs your `app.onStop()` callbacks, then tears the Integrations down;
+3. exits with code 0, or with 1 when a callback failed or the stop took longer than 9 seconds. The log says which.
+
+A second signal ends the process at once. Close what your app opened in a callback:
+
+```ts
+const app = await createApp();
+app.onStop(() => database.close());
+await app.start();
+```
+
+The server handles the signals also when another program imports `dist/server/app.mjs`. A listener of your own, added with `process.on('SIGTERM')`, still runs, but the process does not wait for it, so move its work into `app.onStop()`. A listener that calls `process.exit()`, which a dependency may add, ends the process before the steps above are done. Or turn the handling off, and end the process yourself:
+
+```ts
+const app = await createApp({ stopSignals: false });
+process.on('SIGTERM', async () => {
+	await app.stop(false);
+	process.exit(0);
+});
+```
+
+Give the server at least 10 seconds before it is killed:
+
+- **Docker** waits 10 seconds by default. Start the server with the array form of `CMD`, as above, so the signal reaches it and not a shell.
+- **Kubernetes** waits 30 seconds by default (`terminationGracePeriodSeconds`). It may still send requests to a pod for a moment after the signal, so add a `preStop` hook that sleeps a few seconds, and count them in.
+- **PM2** sends `SIGINT` and waits only 1.6 seconds by default. Set `kill_timeout: 10000` in `ecosystem.config.js`.
+
+Windows has no `SIGTERM`: ending the process there stops it without these steps, while Ctrl-C in its console runs them.
+
+### 6. Compression
 
 The server compresses the JavaScript and CSS files it built. HTML, JSON and every other response leave it uncompressed, so turn compression on for them in the reverse proxy, CDN or platform in front of it.
 
-### 6. Hosts and reverse proxies
+### 7. Hosts and reverse proxies
 
 The production server answers only the host of `ECOPAGES_BASE_URL`, or of `baseUrl` when the variable is unset. A request for any other `Host` gets HTTP 400 before routing, and so does a WebSocket upgrade, which stops a DNS rebinding attacker who points their own domain at your server. Three things follow:
 

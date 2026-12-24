@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises';
+import type { EventEmitter } from 'node:events';
 import { createServer, type Server as NodeServerInstance, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
@@ -38,7 +39,7 @@ export type NodeRuntimeServeOptions = {
 export type RuntimeHost = Pick<NodeRuntimeHost, 'start' | 'stop' | 'getOrigin'>;
 
 export type NodeRuntimeStopOptions = {
-	force?: boolean;
+	/** How long open responses may run on before their connections are closed. None by default. */
 	drainResponsesForMs?: number;
 };
 
@@ -59,8 +60,9 @@ export class NodeRuntimeHost {
 	 * `closeAllConnections()` stops tracking a socket once it is upgraded, yet
 	 * `server.close()` still waits for it, so a forced stop destroys these too.
 	 */
-	private readonly sockets = new WeakMap<NodeServerInstance, Set<Socket>>();
-	private readonly activeResponses = new WeakMap<NodeServerInstance, Set<ServerResponse>>();
+	private readonly sockets = new WeakMap<NodeServerInstance, OpenItems<Socket>>();
+	private readonly activeResponses = new WeakMap<NodeServerInstance, OpenItems<ServerResponse>>();
+	private readonly stoppingServers = new WeakSet<NodeServerInstance>();
 
 	/**
 	 * Creates a Node runtime host; tests inject the request bridge and server factory.
@@ -92,11 +94,11 @@ export class NodeRuntimeHost {
 		const port = Number(serveOptions.port ?? DEFAULT_ECOPAGES_PORT);
 		const { address } = await lookup(hostname);
 
-		const responses = new Set<ServerResponse>();
+		const responses: OpenItems<ServerResponse> = new Map();
 		let server: NodeServerInstance;
 		server = this.serverFactory(async (req, res) => {
-			responses.add(res);
-			res.once('close', () => responses.delete(res));
+			trackUntilClosed(responses, res);
+			if (this.stoppingServers.has(server)) res.setHeader('connection', 'close');
 			let webRequest: Request | undefined;
 			try {
 				const runtimeOrigin = this.getOrigin(server, serveOptions);
@@ -127,13 +129,10 @@ export class NodeRuntimeHost {
 			}
 		});
 
-		const sockets = new Set<Socket>();
+		const sockets: OpenItems<Socket> = new Map();
 		this.sockets.set(server, sockets);
 		this.activeResponses.set(server, responses);
-		server.on('connection', (socket) => {
-			sockets.add(socket);
-			socket.once('close', () => sockets.delete(socket));
-		});
+		server.on('connection', (socket) => trackUntilClosed(sockets, socket));
 
 		await new Promise<void>((resolve, reject) => {
 			server.once('error', reject);
@@ -147,15 +146,14 @@ export class NodeRuntimeHost {
 	}
 
 	/**
-	 * Stops the Node HTTP server and, by default, force-closes any remaining open
-	 * connections, WebSocket connections included.
-	 *
-	 * @remarks
-	 * With `force: false` the returned promise waits until every connection ends
-	 * on its own, so an open WebSocket keeps it pending. With `drainResponsesForMs`, a forced stop gives responses
-	 * already in flight up to that long to flush before it destroys the remaining sockets.
+	 * Stops the Node HTTP server: it takes no new connection, lets open responses run on for `drainResponsesForMs`, then
+	 * closes the remaining connections, WebSocket connections included.
 	 */
-	public async stop(server: NodeServerInstance, options?: NodeRuntimeStopOptions): Promise<void> {
+	public async stop(
+		server: NodeServerInstance,
+		{ drainResponsesForMs = 0 }: NodeRuntimeStopOptions = {},
+	): Promise<void> {
+		this.stoppingServers.add(server);
 		const closed = new Promise<void>((resolve, reject) => {
 			server.close((error) => {
 				if (error) {
@@ -166,24 +164,49 @@ export class NodeRuntimeHost {
 				resolve();
 			});
 		});
-		const forceClose =
-			(options?.force ?? true) ? this.closeConnections(server, options?.drainResponsesForMs) : undefined;
-		await Promise.all([closed, forceClose]);
+		await Promise.all([closed, this.closeConnections(server, drainResponsesForMs)]);
 	}
 
-	private async closeConnections(server: NodeServerInstance, drainResponsesForMs?: number): Promise<void> {
-		const responses = this.activeResponses.get(server);
-		if (drainResponsesForMs && responses?.size) {
-			const deadline = Promise.withResolvers<void>();
-			const timeout = setTimeout(deadline.resolve, drainResponsesForMs);
-			const drained = Promise.all(
-				Array.from(responses, (response) => new Promise<void>((resolve) => response.once('close', resolve))),
-			);
-			await Promise.race([drained, deadline.promise]);
-			clearTimeout(timeout);
-		}
+	/**
+	 * Destroys every open socket, once no response is open or after `drainResponsesForMs`.
+	 *
+	 * @remarks
+	 * It resolves once what it cut off has closed, so each `request.signal` has aborted and each WebSocket `onClose`
+	 * hook has been called before a caller goes on. `ws` reports a close some ticks after its socket did, hence the
+	 * immediate. A pipelined response that has no socket yet never closes, so it is not waited for.
+	 */
+	private async closeConnections(server: NodeServerInstance, drainResponsesForMs: number): Promise<void> {
+		const responses: OpenItems<ServerResponse> = this.activeResponses.get(server) ?? new Map();
+		if (drainResponsesForMs > 0) await this.drainResponses(server, responses, drainResponsesForMs);
+		const cutOffResponses = [...responses].flatMap(([response, closed]) => (response.socket ? [closed] : []));
 		server.closeAllConnections();
-		for (const socket of this.sockets.get(server) ?? []) socket.destroy();
+		const sockets = [...(this.sockets.get(server) ?? [])];
+		for (const [socket] of sockets) socket.destroy();
+		await Promise.all([...cutOffResponses, ...sockets.map(([, closed]) => closed)]);
+		if (sockets.length > 0) await new Promise((resolve) => setImmediate(resolve));
+	}
+
+	/**
+	 * Waits until no response is open, for `ms` at most.
+	 *
+	 * @remarks
+	 * A connection kept alive can bring another request while the server stops. It is answered too, and every response
+	 * whose head is not written yet asks the client to close the connection, so no further one follows.
+	 */
+	private async drainResponses(
+		server: NodeServerInstance,
+		responses: OpenItems<ServerResponse>,
+		ms: number,
+	): Promise<void> {
+		for (const response of responses.keys()) if (!response.headersSent) response.setHeader('connection', 'close');
+		const expired = Promise.withResolvers<'expired'>();
+		const timer = setTimeout(() => expired.resolve('expired'), ms);
+		while (responses.size > 0) {
+			const settled = await Promise.race([Promise.all(responses.values()), expired.promise]);
+			if (settled === 'expired') break;
+			server.closeIdleConnections();
+		}
+		clearTimeout(timer);
 	}
 
 	/**
@@ -210,4 +233,16 @@ export class NodeRuntimeHost {
 			port: fallbackServeOptions.port,
 		});
 	}
+}
+
+/** Open responses or sockets, each with a promise that resolves once it has closed. */
+type OpenItems<T extends EventEmitter> = Map<T, Promise<void>>;
+
+function trackUntilClosed<T extends EventEmitter>(open: OpenItems<T>, item: T): void {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	open.set(item, promise);
+	item.once('close', () => {
+		open.delete(item);
+		resolve();
+	});
 }

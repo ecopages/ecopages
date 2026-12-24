@@ -165,8 +165,8 @@ export class PrefetchManager {
 	 *
 	 * @remarks
 	 * A page whose copy went into the navigation cache is forgotten once that copy is gone, expired after its
-	 * `max-age` or invalidated, so the next hover warms it again. A page that never entered the cache, a
-	 * `no-store` page, stays prefetched: forgetting it would render it again on every hover.
+	 * `max-age` or the page's `revalidate` time, or invalidated, so the next hover warms it again. A page that never
+	 * entered the cache, a `no-store` page, stays prefetched: forgetting it would render it again on every hover.
 	 */
 	private isPrefetched(href: string): boolean {
 		if (!this.prefetched.has(href)) return false;

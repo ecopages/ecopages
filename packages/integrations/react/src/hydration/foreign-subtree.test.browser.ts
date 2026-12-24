@@ -131,7 +131,7 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 				createElement(LitCounterBoundary as ElementType, { count: 1 }),
 			);
 		};
-		islandRuntimeState = { hosts: new WeakMap(), islandRoots: {}, islandComponents: {} };
+		islandRuntimeState = { hosts: new WeakMap(), islandComponents: {} };
 
 		await hydrateIslandHosts({
 			runtime: createReactRuntime(errors),

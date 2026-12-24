@@ -28,6 +28,11 @@ export type RenderReactHtmlOptions = {
 	label: string;
 	/** The CSP nonce for the form replay script. */
 	nonce?: string;
+	/**
+	 * Starts every id `useId` makes, so several React trees can share a document. The browser has to hydrate with the
+	 * same prefix.
+	 */
+	identifierPrefix?: string;
 };
 
 /**
@@ -186,6 +191,7 @@ export async function renderReactHtml(
 
 	try {
 		const { prelude } = await runtime.reactDomStatic.prerenderToNodeStream(element, {
+			identifierPrefix: options.identifierPrefix,
 			progressiveChunkSize: Number.POSITIVE_INFINITY,
 			signal,
 			onError(error) {
@@ -207,6 +213,7 @@ export async function renderReactHtml(
 						element,
 						options.label,
 						options.signal ? 'time limit of the streamed Page' : `${budget.timeoutMs}ms render time limit`,
+						options.identifierPrefix,
 					)
 				: prerendered;
 		if (timedOut && !options.signal && !budget.warned) {
@@ -240,9 +247,15 @@ function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: A
 	};
 }
 
-function renderFallbackHtml(runtime: ReactRuntimeModules, element: ReactNode, label: string, limit: string): string {
+function renderFallbackHtml(
+	runtime: ReactRuntimeModules,
+	element: ReactNode,
+	label: string,
+	limit: string,
+	identifierPrefix: string | undefined,
+): string {
 	try {
-		return runtime.reactDomServer.renderToString(element);
+		return runtime.reactDomServer.renderToString(element, { identifierPrefix });
 	} catch (error) {
 		throw new ReactRenderError(
 			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${limit}.`,

@@ -5,6 +5,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig, IHmrManager, InternalComponentRenderInput } from '../../config/internal-types.ts';
 import type {
@@ -27,6 +28,7 @@ import type {
 	RouteRenderResult,
 } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/eco-api-types.ts';
+import { contentHash } from '../../utils/content-hash.ts';
 import { getRouteDelivery, RouteDelivery } from './streaming/route-delivery.ts';
 import { waitForContent } from './streaming/wait-for-content.ts';
 import type { LateStream } from './streaming/late-stream.ts';
@@ -1375,6 +1377,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const isShared = staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic');
 		return new RouteDelivery({
 			pageName,
+			documentId: createDocumentId(pageName, options, isExplicitView),
 			nonce: options.nonce,
 			streams:
 				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
@@ -1432,6 +1435,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			const session = createRenderSession(this.recordsStaticRenders());
 			const delivery = new RouteDelivery({
 				pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
+				documentId: randomUUID().slice(0, 8),
 				streams: false,
 				rejectsFailedBoundaries: false,
 				nonce: ctx.nonce,
@@ -1993,6 +1997,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			renderInput: options.renderInput,
 			rendererCache: options.rendererCache,
 			integrationName: this.name,
+			renderId: getRouteDelivery()?.createRenderId(),
 		});
 		const normalizeForeignChildProps = this.integrationHooks.normalizeForeignChildProps;
 		if (!normalizeForeignChildProps) {
@@ -2010,6 +2015,19 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			},
 		};
 	}
+}
+
+/**
+ * Names the document of a route from the file and params it renders, and for a view from the path it answers too, since
+ * several handlers can render one view.
+ *
+ * @remarks
+ * A route has the same id on every render, so stored HTML does not change. A fragment has no route of its own: the
+ * browser can add the same one several times, so it gets a random id instead.
+ */
+function createDocumentId(pageName: string, options: RouteRendererOptions, isExplicitView: boolean): string {
+	const pathname = isExplicitView && options.request ? new URL(options.request.url).pathname : '';
+	return contentHash(JSON.stringify([pageName, options.params ?? {}, pathname]), 8);
 }
 
 /** Passes `html` through each renderer, so the custom elements they registered are server-rendered in it. */

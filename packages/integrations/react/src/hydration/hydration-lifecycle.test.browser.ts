@@ -869,7 +869,6 @@ describe('React Island Host lifecycle', () => {
 		modules: Record<string, Record<string, unknown>>,
 		runtimeState: IslandHydrationRuntime = {
 			hosts: new WeakMap(),
-			islandRoots: {},
 			islandComponents: {},
 			hmr: createIslandHmr(),
 		},

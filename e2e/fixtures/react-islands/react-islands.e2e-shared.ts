@@ -20,6 +20,18 @@ async function expectIslandToWork(page: Page, name: string) {
 	}).toPass();
 }
 
+/** The id of each island label on the page, and the one React generated for it in the browser. */
+async function readLabelIds(page: Page): Promise<{ server: string[]; browser: (string | null)[] }> {
+	const labels = page.locator('[data-label]');
+	await expect(page.locator('[data-label]:not([data-browser-id])')).toHaveCount(0);
+	return {
+		server: await labels.evaluateAll((elements) => elements.map((element) => element.id)),
+		browser: await labels.evaluateAll((elements) =>
+			elements.map((element) => element.getAttribute('data-browser-id')),
+		),
+	};
+}
+
 async function markDocument(page: Page) {
 	await page.evaluate(() => Object.assign(window, { sameDocument: true }));
 }
@@ -72,6 +84,38 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 			expect(reports).toEqual([]);
 		});
 	}
+
+	test('gives every island of a document ids of its own, the same in the browser', async ({ page, app }) => {
+		await page.goto(`${app.url}/ids/`);
+
+		const { server, browser } = await readLabelIds(page);
+
+		expect(server).toHaveLength(3);
+		expect(new Set(server).size).toBe(3);
+		expect(browser).toEqual(server);
+		await expect(page.getByRole('button', { name: 'ids-second' })).toHaveAttribute('data-testid', 'ids-second');
+	});
+
+	test('keeps the ids of a persisted island apart from those of the next Page', async ({ page, app }) => {
+		await page.goto(`${app.url}/ids/`);
+		await expectIslandToWork(page, 'kept');
+		const kept = await page.getByTestId('kept').textContent();
+		await markDocument(page);
+
+		await page.getByRole('link', { name: 'ids-next' }).click();
+
+		await expect(page.getByRole('heading', { name: 'ids-next' })).toBeVisible();
+		expect(await isSameDocument(page)).toBe(true);
+		await expect(page.getByTestId('kept')).toHaveText(kept!);
+		const { server, browser } = await readLabelIds(page);
+		expect(new Set(server).size).toBe(3);
+		expect(browser).toEqual(server);
+	});
+
+	test('writes the same HTML for a static Page on every request', async ({ request, app }) => {
+		const read = async () => (await request.get(`${app.url}/ids/`)).text();
+		expect(await read()).toBe(await read());
+	});
 
 	for (const policy of ['strict-dynamic', 'nonce', 'style']) {
 		test(`runs a Page and the next one under a policy that allows tags by nonce: ${policy}`, async ({

@@ -10,6 +10,14 @@ import type { LateFrame, RenderDelivery } from '../../../types/streamed-render.t
 export type RouteDeliveryOptions = {
 	/** Names the Page in logs and errors. */
 	pageName: string;
+	/**
+	 * Tells this document from any other the browser can show content of at the same time, such as the page a client
+	 * navigation comes from. Every render id starts with it.
+	 *
+	 * @remarks
+	 * HTML that is stored must be the same on every render, so for a document it comes from its route, not from chance.
+	 */
+	documentId: string;
 	/** Whether the Page, Layout and Html renders send their late content after the shell. */
 	streams: boolean;
 	/** Whether a boundary the browser cannot retry fails the render, so a broken Page is never stored. */
@@ -81,11 +89,16 @@ export class RouteDelivery {
 		return this.activeLifetime;
 	}
 
-	createRenderDelivery(): RenderDelivery {
+	/** Returns an id no other render of the document has. */
+	createRenderId(): string {
 		this.renderCount += 1;
+		return `eco-${this.options.documentId}-${this.renderCount}`;
+	}
+
+	createRenderDelivery(): RenderDelivery {
 		const lifetime = () => this.lifetime;
 		return {
-			renderId: `eco-${this.renderCount}`,
+			renderId: this.createRenderId(),
 			streams: this.options.streams,
 			nonce: this.options.nonce,
 			clientSignal: this.options.clientSignal,

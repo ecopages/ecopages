@@ -23,7 +23,7 @@ import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
 import { describeRendererContract } from '@ecopages/testing/renderer-contract';
-import React, { type JSX, type ReactNode } from 'react';
+import React, { useId, type JSX, type ReactNode } from 'react';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
 import type { ReactRuntimeModules } from '../render/react-runtime.ts';
 import { toRootRelativePath } from '@ecopages/core/build';
@@ -339,6 +339,23 @@ describe('ReactRenderer', () => {
 					}),
 				}),
 			]);
+		});
+
+		it('starts the ids of an island with its component id, so two islands share none', async () => {
+			const { testRenderer } = createRendererWithAssets();
+			const Component = (() => <i id={useId()} />) as unknown as EcoComponent;
+			Component.config = { identity: { id: 'component-id', file: pageFilePath, integration: 'react' } };
+			const renderIsland = async (componentInstanceId: string) =>
+				(
+					await testRenderer.renderComponent({
+						component: Component,
+						props: {},
+						integrationContext: { componentInstanceId },
+					})
+				).html;
+
+			expect(await renderIsland('island-1')).toContain('id="_island-1R_0_"');
+			expect(await renderIsland('island-2')).toContain('id="_island-2R_0_"');
 		});
 
 		it('stamps an attachable component root as an island host', async () => {

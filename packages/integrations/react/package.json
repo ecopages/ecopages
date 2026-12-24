@@ -33,7 +33,11 @@
 			"default": "./src/render/eco-embed.ts",
 			"types": "./src/render/eco-embed.ts"
 		},
-		"./utils/dynamic": "./src/app/dynamic.ts",
+		"./utils/dynamic": {
+			"types": "./src/app/dynamic.ts",
+			"node": "./src/app/dynamic-server.ts",
+			"default": "./src/app/dynamic.ts"
+		},
 		"./utils/client-only": "./src/app/client-only.ts",
 		"./router-adapter": "./src/contracts/router-adapter.ts",
 		"./layout-compose": "./src/render/layout-compose.ts",
@@ -46,7 +50,11 @@
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
 		"./refresh": "./src/hmr/refresh/refresh-runtime.ts",
 		"./refresh-setup": "./src/hmr/refresh/refresh-setup.ts",
-		"./lazy-collection-components": "./src/content/lazy-collection-components.ts",
+		"./lazy-collection-components": {
+			"types": "./src/content/lazy-collection-components.ts",
+			"node": "./src/content/lazy-collection-components-server.ts",
+			"default": "./src/content/lazy-collection-components.ts"
+		},
 		"./serialize-page-data-script": "./src/hydration/serialize-page-data-script.ts",
 		"./page-data-reader": "./src/hydration/page-data-reader.ts"
 	},

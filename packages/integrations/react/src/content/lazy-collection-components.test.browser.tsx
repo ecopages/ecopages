@@ -25,6 +25,7 @@ describe('createLazyCollectionComponents in the browser', () => {
 	let root: Root;
 	let secondFails: boolean;
 	let show: (slug: string) => void;
+	let evaluatePageAgain: () => void;
 	const load = vi.fn(async (slug: string): Promise<Entry> => {
 		await new Promise((resolve) => setTimeout(resolve));
 		if (slug === 'second' && secondFails) throw new Error('chunk failed');
@@ -36,10 +37,11 @@ describe('createLazyCollectionComponents in the browser', () => {
 		load.mockClear();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		collectionCount += 1;
-		const loader = (slug: string) => load(slug);
-		const posts = createLazyCollectionComponents(
-			Object.assign(loader, { collection: `browser-posts-${collectionCount}` }),
-		);
+		const collection = `browser-posts-${collectionCount}`;
+		const createPosts = () =>
+			createLazyCollectionComponents(Object.assign((slug: string) => load(slug), { collection }));
+		const posts = createPosts();
+		evaluatePageAgain = createPosts;
 		function Page({ slug }: { slug: string }) {
 			const Content = posts.get(slug);
 			return (
@@ -84,6 +86,19 @@ describe('createLazyCollectionComponents in the browser', () => {
 		secondFails = false;
 
 		document.dispatchEvent(new CustomEvent('eco:before-swap'));
+		show('first');
+		await expect.poll(() => container.textContent).toBe('first post');
+		show('second');
+
+		await expect.poll(() => container.textContent).toBe('second post');
+		expect(secondLoads()).toBe(2);
+	});
+	it('loads a failed entry again when HMR evaluates the Page with a new loader', async () => {
+		show('second');
+		await expect.poll(() => container.textContent).toBe('caught: chunk failed');
+		secondFails = false;
+
+		evaluatePageAgain();
 		show('first');
 		await expect.poll(() => container.textContent).toBe('first post');
 		show('second');

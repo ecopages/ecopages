@@ -95,7 +95,7 @@ export function isSamePageHref(href: string, currentHref: string = window.locati
 		return false;
 	}
 
-	const currentUrl = new URL(currentHref, typeof window === 'undefined' ? 'http://localhost/' : window.location.href);
+	const currentUrl = new URL(currentHref, globalThis.window?.location?.href ?? 'http://localhost/');
 	const targetUrl = new URL(href, currentUrl);
 
 	return (

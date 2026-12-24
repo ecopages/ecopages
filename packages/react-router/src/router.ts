@@ -269,10 +269,8 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 	const isInitialPagePropSyncRef = useRef(true);
 	const pendingPointerNavigationRef = useRef<EcoPendingNavigationIntent | null>(null);
 	const queuedNavigationHrefRef = useRef<string | null>(null);
-	const committedPathRef = useRef<string>(
-		typeof window !== 'undefined' ? window.location.pathname + window.location.search + window.location.hash : '',
-	);
-	const previousUrlRef = useRef<string>(typeof window !== 'undefined' ? window.location.href : '');
+	const committedPathRef = useRef('');
+	const previousUrlRef = useRef<string | null>(null);
 
 	useEffect(() => {
 		isNavigatingRef.current = isNavigating;
@@ -315,14 +313,14 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 		}
 
 		const url = new URL(window.location.href);
-		const previousUrl = new URL(previousUrlRef.current);
+		const previousHref = previousUrlRef.current;
+		previousUrlRef.current = url.href;
 
-		if (url.href !== previousUrl.href) {
-			manageWindowScroll(url, previousUrl, {
+		if (previousHref !== null && url.href !== previousHref) {
+			manageWindowScroll(url, new URL(previousHref), {
 				scrollBehavior: options.scrollBehavior,
 				smoothScroll: options.smoothScroll,
 			});
-			previousUrlRef.current = url.href;
 		}
 	}, [currentPage, options.scrollBehavior, options.smoothScroll]);
 

@@ -411,7 +411,7 @@ function cancelRestoredNavigation(event: PageTransitionEvent): void {
 export function getEcoNavigationRuntime(): EcoNavigationRuntime {
 	if (!navigationRuntime) {
 		navigationRuntime = createEcoNavigationRuntime();
-		if (typeof window !== 'undefined') {
+		if (typeof globalThis.window?.addEventListener === 'function') {
 			window.addEventListener('pageshow', cancelRestoredNavigation);
 			window.addEventListener('pagehide', cancelPendingNavigation);
 		}

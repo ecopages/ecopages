@@ -47,6 +47,9 @@ importers:
       mitata:
         specifier: ^1.0.34
         version: 1.0.34
+      oxc-resolver:
+        specifier: ^11.25.0
+        version: 11.25.0
       oxlint:
         specifier: ^1.99.0
         version: 1.99.0

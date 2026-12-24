@@ -154,7 +154,7 @@ img {
 		}
 	}
 
-	.table-region {
+	.table-scroll {
 		@apply my-6 overflow-x-auto;
 	}
 

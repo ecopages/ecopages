@@ -236,6 +236,93 @@ test.describe('eco-commerce template', () => {
 		await expect(materials.nth(1)).toBeChecked();
 	});
 
+	/** Opens a listing and its price dropdown, and returns the two prices and a count of the pages opened since. */
+	async function openPrices(page: Page) {
+		await page.goto(SUBCATEGORY);
+		await page.waitForFunction(
+			() => customElements.get('product-filters') && customElements.get('rui-checkbox-group'),
+		);
+		await page.locator('product-filters summary', { hasText: 'Price' }).click();
+		const entries = await page.evaluate(() => history.length);
+		return {
+			min: page.getByRole('spinbutton', { name: 'Min' }),
+			max: page.getByRole('spinbutton', { name: 'Max' }),
+			pagesOpened: async () => (await page.evaluate(() => history.length)) - entries,
+		};
+	}
+
+	test('prices typed one after the other are applied together when the visitor moves on', async ({ page }) => {
+		const { min, max, pagesOpened } = await openPrices(page);
+
+		await min.pressSequentially('50', { delay: 120 });
+		await min.press('Tab');
+		await max.pressSequentially('1500', { delay: 120 });
+		for (let press = 0; press < 10; press++) await max.press('ArrowUp');
+		await expect(max).toHaveValue('1510');
+		expect(await pagesOpened()).toBe(0);
+		await max.press('Tab');
+
+		await expect(page).toHaveURL(/min=50&max=1510&/);
+		await expect(max).toHaveValue('1510');
+		await expect(page.locator('product-filters summary', { hasText: 'Material' })).toBeFocused();
+		expect(await pagesOpened()).toBe(1);
+
+		await max.fill('1200');
+		await max.press('Enter');
+		await expect(page).toHaveURL(/min=50&max=1200&/);
+		await expect(max).toBeFocused();
+		expect(await pagesOpened()).toBe(2);
+	});
+
+	test('a slow click on the next dropdown applies a price and opens that dropdown', async ({ page }) => {
+		const { min, max } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('50');
+		await max.fill('1500');
+		await material.locator('summary').hover();
+		await page.mouse.down();
+		await page.waitForTimeout(500);
+		await page.mouse.up();
+
+		await expect(page).toHaveURL(/min=50&max=1500&/);
+		await expect(material).toHaveAttribute('open', '');
+	});
+
+	test('a price typed while the page of another filter arrives is kept', async ({ page }) => {
+		const { min } = await openPrices(page);
+		const release = Promise.withResolvers<void>();
+		await page.route('**/search/?*', async (route) => {
+			const response = await fetchRoute(route);
+			await release.promise;
+			await route.fulfill({ response }).catch(() => {});
+		});
+
+		const asked = page.waitForRequest((request) => request.url().includes('sort=price-asc'));
+		await page.getByLabel('Sort by').selectOption('price-asc');
+		await asked;
+		await min.pressSequentially('12');
+		release.resolve();
+		await expect(page).toHaveURL(/min=&max=&sort=price-asc$/);
+		await expect(min).toBeFocused();
+		await page.keyboard.type('5');
+		await expect(min).toHaveValue('125');
+		await min.press('Enter');
+
+		await expect(page).toHaveURL(/min=125&max=&sort=price-asc$/);
+	});
+
+	test('a visitor who types a price and follows a link gets the page of the link', async ({ page }) => {
+		const { min } = await openPrices(page);
+
+		await min.fill('50');
+		await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Seating' }).click();
+
+		await expect(page.getByRole('heading', { level: 1, name: 'Seating' })).toBeVisible();
+		await page.waitForTimeout(500);
+		await expect(page).toHaveURL(/\/collections\/living\/seating\/$/);
+	});
+
 	test('the header count goes up when a visitor adds a product, without a page load', async ({ page }) => {
 		const [first] = (await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
 		const { variants } = await (await pageRequest(page).get(`/api/products/${first.handle}`)).json();

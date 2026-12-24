@@ -1,5 +1,5 @@
 .prose {
-	@apply text-on-background/90 text-base leading-[1.65];
+	@apply text-on-background/90 text-base leading-[1.65] wrap-break-word;
 
 	h1:not(.unstyled, .unstyled *) {
 		@apply mt-12 mb-6 font-heading text-4xl leading-tight font-extrabold tracking-tight text-on-background-accent;
@@ -88,7 +88,7 @@
 		@apply my-10 border-t border-border/40;
 	}
 
-	.docs-table-region {
+	.docs-table-scroll {
 		@apply my-8 rounded-xl border border-border/30 ring-1 ring-border/20;
 	}
 

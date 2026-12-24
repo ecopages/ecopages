@@ -5,7 +5,7 @@ import { docsMdx } from './docs-mdx.ts';
 import { rehypeHeadingAnchors } from './rehype-heading-anchors.ts';
 import { rehypeHeadingIds } from './rehype-heading-ids.ts';
 import { rehypePierreCode } from './rehype-pierre-code.ts';
-import { rehypeTableRegions } from './rehype-table-regions.ts';
+import { rehypeTableScroll } from './rehype-table-scroll.ts';
 import { remarkMermaid } from './remark-mermaid.ts';
 
 const base = {
@@ -15,7 +15,7 @@ const base = {
 };
 
 describe('docsMdx', () => {
-	it('adds heading anchors after the heading ids by default, then code and table regions', () => {
+	it('adds heading anchors after the heading ids by default, then code and tables that scroll', () => {
 		const mdx = docsMdx(defineDocs(base));
 
 		expect(mdx.remarkPlugins).not.toContain(remarkMermaid);
@@ -23,14 +23,14 @@ describe('docsMdx', () => {
 			rehypeHeadingIds,
 			rehypeHeadingAnchors,
 			rehypePierreCode,
-			rehypeTableRegions,
+			rehypeTableScroll,
 		]);
 	});
 
 	it('leaves heading anchors out when headingAnchors is false', () => {
 		const mdx = docsMdx(defineDocs({ ...base, features: { headingAnchors: false } }));
 
-		expect(mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypePierreCode, rehypeTableRegions]);
+		expect(mdx.rehypePlugins).toEqual([rehypeHeadingIds, rehypePierreCode, rehypeTableScroll]);
 	});
 
 	it('adds the Mermaid plugin after the content plugins, and only that, when mermaid is on', () => {
@@ -56,7 +56,7 @@ describe('docsMdx', () => {
 			rehypeHeadingIds,
 			rehypeHeadingAnchors,
 			rehypePierreCode,
-			rehypeTableRegions,
+			rehypeTableScroll,
 			rehype,
 		]);
 	});

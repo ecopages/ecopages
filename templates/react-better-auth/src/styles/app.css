@@ -139,7 +139,7 @@
 			}
 		}
 
-		.table-region {
+		.table-scroll {
 			@apply my-6 rounded-lg overflow-x-auto;
 		}
 

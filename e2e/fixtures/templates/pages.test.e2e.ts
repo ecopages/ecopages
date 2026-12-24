@@ -62,12 +62,29 @@ async function addLinkedPages(page: Page, origin: string, found: Set<string>): P
  *
  * @remarks
  * axe measures text on a plain background. It leaves these undecided, and so does this check: text over an image or a
- * gradient, and text that another element covers or that is cut off, such as the columns of a table outside its region.
- * It does not know the shapes behind the text of an SVG, such as a diagram. The background of a pseudo-element is not counted. Text of the very color of its background is undecided for axe too,
- * but has a ratio, so it is a fault here. Animations are ended first, as a fade has every contrast.
+ * gradient, and text that another element covers or that is cut off, such as the columns of a table that scrolls. It does
+ * not know the shapes behind the text of an SVG, such as a diagram, and the background of a pseudo-element is not
+ * counted. Text of the very color of its background is undecided for axe too, but has a ratio, so it is a fault here.
+ * Animations are ended first, as a fade has every contrast.
+ *
+ * The parts around the heading of the page must not scroll sideways either: the article of a docs page scrolls inside
+ * its layout, so a wide part moves the whole article while the document stays as wide as the screen.
  */
 async function findFaultsOnPhone(page: Page): Promise<string[]> {
-	const [content, screen] = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+	const wide = await page.evaluate(() => {
+		const parts = new Set<Element>([document.documentElement]);
+		for (const heading of document.querySelectorAll('h1')) {
+			for (let part = heading.parentElement; part; part = part.parentElement) {
+				if (/auto|scroll/u.test(getComputedStyle(part).overflowX)) parts.add(part);
+			}
+		}
+		return [...parts]
+			.filter((part) => part.scrollWidth > part.clientWidth)
+			.map((part) => {
+				const name = [part.localName, ...part.classList].join('.');
+				return `scrolls sideways, ${name} is ${part.scrollWidth} px in ${part.clientWidth}`;
+			});
+	});
 	await page.evaluate(axe.source);
 	const { violations, incomplete } = await page.evaluate((options) => {
 		for (const animation of document.getAnimations()) {
@@ -88,7 +105,7 @@ async function findFaultsOnPhone(page: Page): Promise<string[]> {
 	const unreachable = nodesOf(violations, 'scrollable-region-focusable').map(({ target }) => {
 		return `${target.join(' ')} scrolls, but the keyboard does not reach it`;
 	});
-	return [...(content > screen ? [`scrolls sideways, ${content} px wide`] : []), ...unreadable, ...unreachable];
+	return [...wide, ...unreadable, ...unreachable];
 }
 
 /**

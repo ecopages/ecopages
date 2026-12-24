@@ -6,6 +6,6 @@ describeCommerceBackendContract('drizzle', async () => {
 	const database = await openTestCatalog();
 	return {
 		backend: createDrizzleBackend({ getDb: async () => database.db }),
-		dispose: database.dispose,
+		dispose: database.close,
 	};
 });

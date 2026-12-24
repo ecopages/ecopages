@@ -18,8 +18,20 @@ import {
  */
 const freshConnection = { connection: 'close' };
 
-/** Playwright's `test` with a `request` that leaves no idle connection behind. */
+/**
+ * Playwright's `test` with a `request` that leaves no idle connection behind, and a `context` that ends with its test.
+ *
+ * @remarks
+ * A route handler that is still fetching when its test ends rejects after it, which Playwright counts as an error of
+ * the whole run. The routes of every page of the context are dropped first, so only such a late error is ignored; an
+ * error of a handler while the test runs still fails it.
+ */
 export const test = base.extend({
+	context: async ({ context }, use) => {
+		await use(context);
+		const routed = [context, ...context.pages()];
+		await Promise.all(routed.map((target) => target.unrouteAll({ behavior: 'ignoreErrors' })));
+	},
 	request: async ({ playwright, extraHTTPHeaders }, use) => {
 		const request = await playwright.request.newContext({
 			extraHTTPHeaders: { ...extraHTTPHeaders, ...freshConnection },

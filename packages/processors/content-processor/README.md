@@ -251,6 +251,7 @@ import { eco, mergePageDependencies } from '@ecopages/core';
 import { getComponent, getEntryDependencies } from 'ecopages:content/posts/server';
 
 export default eco.page({
+	props: async ({ params }) => ({ slug: String(params.slug) }),
 	dependencies: async ({ props }) =>
 		mergePageDependencies({ stylesheets: ['./post.css'] }, await getEntryDependencies(props.slug)),
 	render: async ({ slug }) => {

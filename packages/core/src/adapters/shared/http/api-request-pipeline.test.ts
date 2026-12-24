@@ -1,10 +1,10 @@
-import type { IncomingMessage } from 'node:http';
+import { ServerResponse, type IncomingMessage } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ApiHandler, RenderContext } from '../../../types/contracts.ts';
 import { appLogger } from '../../../global/app-logger.ts';
-import { ClientAbortError } from './client-abort-error.ts';
+import { ClientDisconnectedError } from '../../../errors/client-disconnected-error.ts';
 import { NodeHttpRequestBridge } from '../../node/http-request-bridge.ts';
 import { defineGet } from './define-api-handler.ts';
 import { createMiddleware } from '../../../middleware/create-middleware.ts';
@@ -51,6 +51,7 @@ function createEmptyNodeRequest(headers: Record<string, string>): Request {
 	incomingRequest.headers = headers;
 	const request = new NodeHttpRequestBridge().createWebRequest(
 		incomingRequest as unknown as IncomingMessage,
+		new ServerResponse(incomingRequest as unknown as IncomingMessage),
 		'http://localhost',
 	);
 	incomingRequest.end();
@@ -414,6 +415,7 @@ describe('ApiRequestPipeline', () => {
 		incomingRequest.headers = { 'transfer-encoding': 'chunked' };
 		const request = new NodeHttpRequestBridge().createWebRequest(
 			incomingRequest as unknown as IncomingMessage,
+			new ServerResponse(incomingRequest as unknown as IncomingMessage),
 			'http://localhost',
 		);
 		incomingRequest.end();
@@ -442,6 +444,7 @@ describe('ApiRequestPipeline', () => {
 		incomingRequest.headers = { 'transfer-encoding': 'chunked' };
 		const request = new NodeHttpRequestBridge().createWebRequest(
 			incomingRequest as unknown as IncomingMessage,
+			new ServerResponse(incomingRequest as unknown as IncomingMessage),
 			'http://localhost',
 		);
 		const responsePromise = tryHandle(
@@ -472,6 +475,7 @@ describe('ApiRequestPipeline', () => {
 		incomingRequest.headers = { 'transfer-encoding': 'chunked' };
 		const request = new NodeHttpRequestBridge().createWebRequest(
 			incomingRequest as unknown as IncomingMessage,
+			new ServerResponse(incomingRequest as unknown as IncomingMessage),
 			'http://localhost',
 		);
 		const responsePromise = tryHandle(
@@ -549,6 +553,7 @@ describe('ApiRequestPipeline', () => {
 			incomingRequest.headers = { 'content-type': 'application/json', 'transfer-encoding': 'chunked' };
 			const request = new NodeHttpRequestBridge().createWebRequest(
 				incomingRequest as unknown as IncomingMessage,
+				new ServerResponse(incomingRequest as unknown as IncomingMessage),
 				'http://localhost',
 			);
 			const { handler, routes } = postRoute();
@@ -924,6 +929,7 @@ describe('ApiRequestPipeline', () => {
 			};
 			const request = new NodeHttpRequestBridge().createWebRequest(
 				incomingRequest as unknown as IncomingMessage,
+				new ServerResponse(incomingRequest as unknown as IncomingMessage),
 				'http://localhost',
 			);
 			const responsePromise = tryHandle(createPipeline(), request, cartRoutes(), undefined);
@@ -945,6 +951,7 @@ describe('ApiRequestPipeline', () => {
 			};
 			const request = new NodeHttpRequestBridge().createWebRequest(
 				incomingRequest as unknown as IncomingMessage,
+				new ServerResponse(incomingRequest as unknown as IncomingMessage),
 				'http://localhost',
 			);
 			const responsePromise = tryHandle(createPipeline(), request, cartRoutes(), undefined);
@@ -1038,6 +1045,7 @@ describe('ApiRequestPipeline', () => {
 		};
 		const request = new NodeHttpRequestBridge().createWebRequest(
 			incomingRequest as unknown as IncomingMessage,
+			new ServerResponse(incomingRequest as unknown as IncomingMessage),
 			'http://localhost',
 		);
 		const responsePromise = tryHandle(
@@ -1188,22 +1196,36 @@ describe('ApiRequestPipeline', () => {
 		expect(order).toEqual(['middleware', 'handler']);
 	});
 
-	it('answers client aborts with 499 without logging or calling onError', async () => {
-		const errorHandler = vi.fn(async () => new Response('handled', { status: 418 }));
-		const loggerSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+	describe('an error after the request aborted', () => {
+		const fail = async (toError: (reason: unknown) => unknown) => {
+			const errorHandler = vi.fn(async () => new Response('handled', { status: 418 }));
+			const logged = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+			const signal = AbortSignal.abort(new ClientDisconnectedError());
+			const response = await tryHandle(
+				createPipeline(),
+				new Request('http://localhost/api/fail', { method: 'POST', signal }),
+				compileApiRoutes(throwingHandler(toError(signal.reason))),
+				undefined,
+				errorHandler,
+			);
+			const errors = logged.mock.calls.length;
+			logged.mockRestore();
+			return { status: response?.status, reported: errorHandler.mock.calls.length + errors };
+		};
 
-		const response = await tryHandle(
-			createPipeline(),
-			new Request('http://localhost/api/fail', { method: 'POST' }),
-			compileApiRoutes(throwingHandler(new ClientAbortError())),
-			undefined,
-			errorHandler,
-		);
+		it.each<[string, (reason: unknown) => unknown]>([
+			['is the reason', (reason) => reason],
+			['wraps the reason', (cause) => new Error('query failed', { cause: new Error('aborted', { cause }) })],
+		])('answers 499 and reports nothing when it %s', async (_kind, toError) => {
+			expect(await fail(toError)).toEqual({ status: 499, reported: 0 });
+		});
 
-		expect(response?.status).toBe(499);
-		expect(errorHandler).not.toHaveBeenCalled();
-		expect(loggerSpy).not.toHaveBeenCalled();
-		loggerSpy.mockRestore();
+		it.each<[string, () => unknown]>([
+			['is unrelated', () => new Error('database down')],
+			['comes from the abort of another request', () => new ClientDisconnectedError()],
+		])('goes to onError when it %s', async (_kind, toError) => {
+			expect(await fail(toError)).toEqual({ status: 418, reported: 1 });
+		});
 	});
 
 	it('logs unhandled errors with the Error object so the stack is kept', async () => {

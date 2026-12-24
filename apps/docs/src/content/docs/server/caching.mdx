@@ -133,6 +133,8 @@ The page cache is disabled by default in `ecopages dev` and `ecopages dev:watch`
 
 You can manually invalidate cached pages locally or via an API handler using tags or specific paths. This is useful for "purging" content when data updates (e.g., from a CMS webhook).
 
+An invalidation clears the server's copy. Browsers check with the server before they reuse a page, so the next visit or reload shows the new version. A CDN or caching proxy in front of the server is not told: it can show the old page until its own copy expires, up to `revalidate` seconds later, unless you also purge it there. [Browser router](/docs/ecosystem/browser-router#caching) keeps the pages of an open tab in memory for as long. See [Headers](#headers).
+
 ### API Handler Example
 
 `services.cache` is `null` when caching is disabled, so guard it before use.
@@ -167,11 +169,17 @@ Path invalidation matches the pathname across query strings and fragments. Calli
 
 EcoPages automatically sets appropriate headers based on the chosen strategy.
 
-| Strategy    | `Cache-Control`                                  | `X-Cache`                |
-| :---------- | :----------------------------------------------- | :----------------------- |
+| Strategy    | `Cache-Control`                                   | `X-Cache`                |
+| :---------- | :------------------------------------------------ | :----------------------- |
 | **Static**  | `public, max-age=0, must-revalidate`              | `HIT` / `MISS`           |
-| **Dynamic** | `no-store, must-revalidate`                      | `DISABLED`               |
-| **ISR**     | `public, max-age=60, stale-while-revalidate=120` | `HIT` / `MISS` / `STALE` |
+| **Dynamic** | `no-store, must-revalidate`                       | `DISABLED`               |
+| **ISR**     | `public, max-age=0, s-maxage=60, must-revalidate` | `HIT` / `MISS` / `STALE` |
+
+Static and ISR pages carry an `ETag`. The browser keeps its copy but asks the server before it shows it, and an unchanged page answers `304 Not Modified` with no body. `s-maxage`, the page's `revalidate` time, is for a cache that many visitors share, such as a CDN: it may serve its copy for that long without asking.
+
+An ISR page also carries `x-ecopages-revalidate` with the same time, which tells the [browser router](/docs/ecosystem/browser-router#caching) how long to keep it. A proxy that filters response headers must let this one through, or the router keeps the page until the visitor leaves the site.
+
+To keep a shared cache out as well, so that an invalidation reaches every visitor at once, have it ignore `s-maxage` for those pages, or purge it in the handler that invalidates.
 
 In development, HTML is always sent with `Cache-Control: no-store, must-revalidate`, whatever the strategy, so the browser never shows a page from before an edit.
 

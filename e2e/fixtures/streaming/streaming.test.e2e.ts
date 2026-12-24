@@ -292,7 +292,7 @@ test.describe('Streamed Ecopages JSX Pages', () => {
 		expect(second).not.toContain('visitor-0');
 		for (const html of [first, second]) {
 			expect(html).toMatch(
-				/<template data-for="eco-\d+b0"><div data-testid="element"><tally-box[^>]*data-radiant-ssr/,
+				/<template data-for="eco-[\w-]+b0"><div data-testid="element"><tally-box[^>]*data-radiant-ssr/,
 			);
 		}
 	});

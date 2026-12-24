@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoProvider } from '@/lib/commerce/demo/demo-provider';
-import type { CommerceProvider } from '@/lib/commerce/types';
+import cartFixture from '@/lib/commerce/shopify/__fixtures__/cart.json';
+import { createShopifyProvider } from '@/lib/commerce/shopify/shopify-provider.server';
+import type { CartLineQuantity, CommerceProvider } from '@/lib/commerce/types';
 import { CART_COOKIE, readCartId } from './cart-cookie';
 import {
 	cartActionSchema,
 	handleCartGet,
 	handleCartPost as applyCartAction,
 	redirectInvalidPost,
+	type SavedLines,
 } from './cart-endpoint.server';
+import { LINES_REFUSED } from './cart-messages';
 
 const provider = createDemoProvider();
 
@@ -34,6 +38,10 @@ function formPost(
 		headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
 		body: new URLSearchParams(fields),
 	});
+}
+
+function cartRequest(cookie: string): Request {
+	return new Request('https://shop.test/api/cart', { method: 'POST', headers: { cookie } });
 }
 
 function cookieFrom(response: Response): string {
@@ -97,6 +105,42 @@ describe('cart endpoint without JavaScript', () => {
 		expect((await cartFrom(removed))?.lines.map((line) => line.variantId)).toEqual([canvasTote]);
 	});
 
+	it('sets every line of one post, and answers with the totals and the notice of a line that is short', async () => {
+		const added = await handleCartPost(formPost({ intent: 'add', variantId: fieldShirtM }), provider);
+		const response = await applyCartAction(
+			new Request('https://shop.test/api/cart', { method: 'POST', headers: { cookie: cookieFrom(added) } }),
+			provider,
+			{
+				intent: 'set-lines',
+				lines: [
+					{ variantId: fieldShirtM, quantity: 0 },
+					{ variantId: canvasTote, quantity: 5 },
+				],
+			},
+		);
+
+		expect((await cartFrom(response))?.lines).toMatchObject([{ variantId: canvasTote, quantity: 3 }]);
+		expect(await response.json()).toMatchObject({
+			totalQuantity: 3,
+			cartUrl: `/cart/?notice=short&line=${encodeURIComponent(canvasTote)}&wanted=5`,
+		});
+	});
+
+	it('refuses every line of a post that holds a refused one', async () => {
+		const added = await handleCartPost(formPost({ intent: 'add', variantId: fieldShirtM }), provider);
+		const refused = await applyCartAction(cartRequest(cookieFrom(added)), provider, {
+			intent: 'set-lines',
+			lines: [
+				{ variantId: fieldShirtM, quantity: 4 },
+				{ variantId: soldOut, quantity: 1 },
+			],
+		});
+
+		expect(refused.status).toBe(409);
+		expect(refused.headers.get('set-cookie')).toBeNull();
+		expect(await refused.json()).toEqual({ error: LINES_REFUSED });
+	});
+
 	it('redirects back with a notice when the provider refuses the change', async () => {
 		const refused = await handleCartPost(formPost({ intent: 'add', variantId: soldOut }), provider);
 
@@ -115,6 +159,89 @@ describe('cart endpoint without JavaScript', () => {
 		await expect(handleCartPost(formPost({ intent: 'add', variantId: fieldShirtM }), failing)).rejects.toThrow(
 			'503',
 		);
+	});
+});
+
+describe('cart page script on a Shopify store', () => {
+	const { cart } = cartFixture.data;
+	const [held] = cart.lines.nodes;
+	const heldVariant = held!.merchandise.id;
+	const secondVariant = 'gid://shopify/ProductVariant/4470000000009';
+	const second = {
+		...held!,
+		id: 'gid://shopify/CartLine/2',
+		merchandise: { ...held!.merchandise, id: secondVariant },
+	};
+	const cartOf = (...nodes: (typeof second)[]) => ({ ...cart, lines: { ...cart.lines, nodes } });
+	const changed = (alias: string, nodes: (typeof second)[], warnings: object[] = []) => ({
+		data: { [alias]: { cart: cartOf(...nodes), userErrors: [], warnings } },
+	});
+
+	/** Posts `lines` to a Shopify provider whose store answers each request with the next of `answers`. */
+	function setLines(lines: CartLineQuantity[], ...answers: unknown[]) {
+		const shopify = createShopifyProvider({
+			storeDomain: 'https://north-pier.myshopify.com/',
+			accessToken: 'public-token',
+			apiVersion: '2026-10',
+			fetch: async () => Response.json(answers.shift()),
+		});
+		const cookie = `${CART_COOKIE}=${encodeURIComponent(cart.id)}`;
+		return applyCartAction(cartRequest(cookie), shopify, { intent: 'set-lines', lines });
+	}
+
+	it('refuses a line that left the cart and is sold out, without its variant id', async () => {
+		const response = await setLines([{ variantId: secondVariant, quantity: 2 }], {
+			data: { cart: cartOf(held!), variants: [{ id: secondVariant, availableForSale: false }] },
+		});
+
+		expect(response.status).toBe(409);
+		expect(await response.json()).toEqual({ error: LINES_REFUSED });
+	});
+
+	it('names every line the store reduced', async () => {
+		const both = [held!, second].map((line) => ({ ...line, quantity: 3 }));
+		const response = await setLines(
+			[
+				{ variantId: heldVariant, quantity: 5 },
+				{ variantId: secondVariant, quantity: 7 },
+			],
+			{
+				data: {
+					cart: cartOf(held!, second),
+					variants: [heldVariant, secondVariant].map((id) => ({ id, availableForSale: true })),
+				},
+			},
+			changed('update', both, [{ code: 'MERCHANDISE_NOT_ENOUGH_STOCK', message: 'Low.' }]),
+		);
+
+		const { cartUrl } = (await response.json()) as SavedLines;
+		const query = new URL(cartUrl, 'https://shop.test').searchParams;
+		expect(query.get('notice')).toBe('short');
+		expect(query.getAll('line')).toEqual([heldVariant, secondVariant]);
+		expect(query.getAll('wanted')).toEqual(['5', '7']);
+	});
+
+	it('says so when the store added the new lines and refused the rest', async () => {
+		const response = await setLines(
+			[
+				{ variantId: secondVariant, quantity: 1 },
+				{ variantId: heldVariant, quantity: 0 },
+			],
+			{ data: { cart: cartOf(held!), variants: [{ id: secondVariant, availableForSale: true }] } },
+			changed('add', [held!, { ...second, quantity: 1 }]),
+			{
+				data: {
+					remove: {
+						cart: null,
+						userErrors: [{ field: ['lineIds'], message: 'No line' }],
+						warnings: [],
+					},
+				},
+			},
+			{ data: { cart: cartOf(held!, second) } },
+		);
+
+		expect(await response.json()).toMatchObject({ cartUrl: '/cart/?notice=incomplete' });
 	});
 });
 

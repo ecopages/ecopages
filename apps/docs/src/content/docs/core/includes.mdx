@@ -10,28 +10,14 @@ Includes are special templates that define the structure of your pages. They hel
 
 ## Basic Structure
 
-By default, Ecopages looks for three main include files:
+Ecopages looks for one include file, the HTML template `src/includes/html.{ext}`, and renders every Page inside it. No configuration is needed: the extension is one a registered Integration owns (e.g. `.tsx` for Ecopages JSX, `.kita.tsx`, `.lit.tsx`), and `includesDir` in `eco.config.ts` changes the folder.
 
-1. `html.{ext}`: The root HTML template
-2. `head.{ext}`: The HTML head section
-3. `seo.{ext}`: SEO-related meta tags
+The HTML template can also be plain HTML, `src/includes/html.html`; see [Plain HTML template](#plain-html-template). An app has one `html` template file: `html.tsx` and `html.html` together are an error.
 
-The extension depends on your chosen integration (e.g. `.tsx` for Ecopages JSX, `.kita.tsx`, `.lit.tsx`). The HTML template can also be plain HTML, `src/includes/html.html`; see [Plain HTML template](#plain-html-template). An app has one `html` template file: `html.tsx` and `html.html` together are an error.
+By convention the template splits its `<head>` into two components beside it, which it imports and renders itself:
 
-## Configuration
-
-You can configure includes in your `eco.config.ts`:
-
-```tsx
-import { defineConfig } from '@ecopages/core/config';
-import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
-
-export default defineConfig({
-	integrations: [ecopagesJsxPlugin()],
-});
-```
-
-Ecopages resolves `src/includes/html.*` automatically using the registered integration extensions.
+1. `head.{ext}`: The HTML head section
+2. `seo.{ext}`: SEO-related meta tags
 
 ## Include Templates
 
@@ -42,12 +28,18 @@ The HTML template defines the overall structure of your pages. Use `eco.html()` 
 ```tsx
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
+import Head from './head';
 
 const Html = eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./html.css'],
 	},
-	render: ({ children, language = 'en' }) => <html lang={language}>{children}</html>,
+	render: ({ children, metadata, language = 'en' }) => (
+		<html lang={language}>
+			<Head metadata={metadata} />
+			<body>{children}</body>
+		</html>
+	),
 });
 
 export default Html;
@@ -81,6 +73,7 @@ The head template manages your document's head section:
 ```tsx
 import { eco, type PageHeadProps } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
+import Seo from './seo';
 
 const Head = eco.component({
 	render: ({ metadata, children }: PageHeadProps<JsxRenderable>) => (
@@ -88,6 +81,7 @@ const Head = eco.component({
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>{metadata.title}</title>
+		<Seo {...metadata} />
 		{children}
 	</head>
 	)
@@ -100,7 +94,7 @@ export default Head;
 
 The SEO template handles meta tags for search engines and social sharing:
 
-```typescript
+```tsx
 import { eco, type PageMetadataProps } from '@ecopages/core';
 
 const Seo = eco.component({
@@ -121,5 +115,4 @@ export default Seo;
 1. **Keep Templates Simple**: Include templates should focus on structure and essential metadata
 2. **Use TypeScript**: Define proper interfaces for your template props
 3. **Maintain Consistency**: Use the same extension for all includes
-4. **Configure Properly**: Always set up includes in your config file
-5. **Handle Dependencies**: If your includes need scripts or styles, declare them in the config
+4. **Handle Dependencies**: Import the styles an include needs, or declare its scripts and styles in its `dependencies`

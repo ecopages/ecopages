@@ -32,7 +32,11 @@ A fourth, `@ecopages/mdx/core/base-path-links`, holds `remarkBasePathLinks` and 
 - Defaults are `format: 'detect'`, `outputFormat: 'program'`, `jsxRuntime: 'automatic'`, and `development` from the runtime.
 - `plugins(app)` returns one `mdx-loader` build plugin, with `projectRoot` set to `app.rootDir`.
 
-The renderer uses core's shared route renderer with two hooks: `normalizePageModule` (requires a default function export, normalizes `config.layout` onto `config.layouts` and `config.layoutEntries` with `ensurePageConfigLayouts`, and returns no `layout` of its own, since core renders the whole `config.layouts` stack outer to inner) and a Page Browser Graph contribution that adds the layouts' and the Page's `config` as components. See [/dev/pages-layouts-components](/dev/pages-layouts-components).
+The renderer uses core's shared route renderer with three hooks: `awaitForeignChildren`, which waits for async children of a Foreign Child, `normalizePageModule` (requires a default function export, normalizes `config.layout` onto `config.layouts` and `config.layoutEntries` with `ensurePageConfigLayouts`, and returns no `layout` of its own, since core renders the whole `config.layouts` stack outer to inner) and a Page Browser Graph contribution that adds the layouts' and the Page's `config` as components. See [/dev/pages-layouts-components](/dev/pages-layouts-components).
+
+A standalone MDX render has no boundary, so core's string renderer fails it when it passes the [time limit](/dev/route-rendering#content-without-a-boundary).
+
+An MDX Page is never Dynamic, whichever Integration owns it, so it never streams. Core moves only the module's `getMetadata` onto the Page (`moveMdxMetadataOntoPage`) and refuses `cache`, `stream` and `middleware`, as exports and on `config`. An MDX module imported into an `eco.page()` Page is an ordinary function component of that render, so a boundary around it or inside it streams.
 
 ## Where the options live
 

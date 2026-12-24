@@ -12,15 +12,13 @@ import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-
 
 ## Comparison Table
 
-| Integration                                         | Technology     | Primary Use Case                      | SSR Support |
-| :-------------------------------------------------- | :------------- | :------------------------------------ | :---------- |
-| **[Ecopages JSX](/docs/integrations/ecopages-jsx)** | JSX + Radiant  | Default: `.tsx` Pages, MDX, Radiant   | Full        |
-| **[KitaJS](/docs/integrations/kitajs)**             | `@kitajs/html` | `.kita.tsx` Pages                     | Full        |
-| **[React 19](/docs/integrations/react)**            | React          | Dashboards, React ecosystem           | Full        |
-| **[Lit](/docs/integrations/lit)**                   | Web Components | Portable UI, micro-frontends          | Full        |
-| **[MDX](/docs/integrations/mdx)**                   | Markdown + JSX | Long-form content with embedded UI    | Full        |
-
-Ecopages JSX, KitaJS and React can also [stream](/docs/core/streaming) slow content.
+| Integration                                         | Technology     | Primary Use Case                   | SSR Support | [Streaming](/docs/core/streaming)                                  |
+| :-------------------------------------------------- | :------------- | :--------------------------------- | :---------- | :----------------------------------------------------------------- |
+| **[Ecopages JSX](/docs/integrations/ecopages-jsx)** | JSX + Radiant  | Default: `.tsx` Pages, MDX, Radiant | Full        | [`<Loading>`](/docs/integrations/ecopages-jsx#streaming)           |
+| **[KitaJS](/docs/integrations/kitajs)**             | `@kitajs/html` | `.kita.tsx` Pages                  | Full        | [`<AutoSuspense>`](/docs/integrations/kitajs#streaming)            |
+| **[React 19](/docs/integrations/react)**            | React          | Dashboards, React ecosystem        | Full        | [`<Suspense>`](/docs/integrations/react#streaming)                 |
+| **[Lit](/docs/integrations/lit)**                   | Web Components | Portable UI, micro-frontends       | Full        | [No](/docs/integrations/lit#streaming)                             |
+| **[MDX](/docs/integrations/mdx)**                   | Markdown + JSX | Long-form content with embedded UI | Full        | [When a streamed Page imports it](/docs/integrations/mdx#streaming) |
 
 ---
 

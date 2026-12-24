@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
 import { watchForDocumentReload } from '../../utils/document-reload';
-import { trackHmrBatches } from '../../utils/hmr';
+import { holdModule, trackHmrBatches, waitForHmrConnected, waitForHmrUpdate } from '../../utils/hmr';
 import { gotoAndWait, type LoadedRoute } from '../../utils/test-helpers';
 
 const HMR_TIMEOUT_MS = 15_000;
@@ -42,7 +42,7 @@ function isSameDocument(page: Page): Promise<boolean> {
 	return page.evaluate(() => (window as MarkedWindow).__beforeEdit__ === true);
 }
 
-test.describe('React islands on a Kita Page @hmr', () => {
+test.describe('React islands @hmr', () => {
 	const sources = new Map<string, string>();
 	let showsRestoredSource: (() => Promise<void>) | undefined;
 	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
@@ -77,6 +77,18 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		fs.writeFileSync(path.join(app.dir, file), change(sources.get(file)!), 'utf-8');
 	}
 
+	test('imports the module of an island at the one URL other modules import it at', async ({ page }) => {
+		const urls = new Set<string>();
+		page.on('request', (request) => {
+			if (request.url().includes('/island-counter.tsx')) urls.add(request.url());
+		});
+
+		await gotoAndWait(page, '/kita/island');
+		await waitForIslands(page);
+
+		expect([...urls]).toEqual([expect.stringMatching(/[?&]v=\d+/u)]);
+	});
+
 	test('applies an edit to an island in place and keeps its state', async ({ page, app }) => {
 		await gotoAndWait(page, '/kita/island');
 		await waitForIslands(page);
@@ -98,6 +110,38 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		await page.goto('/kita/island');
 		await expect(page.getByTestId('island-counter')).toHaveText('Tally 0');
 	});
+
+	/** @remarks Once the server rendered a React Page that imports the component, its update is the fallback of the component's. */
+	for (const { name, visited } of [
+		{ name: 'an island', visited: undefined },
+		{ name: 'an island whose component a visited React Page imports too', visited: '/island-reader' },
+	]) {
+		test(`shows an edit of ${name}, while the page still loads the module at its earlier version`, async ({
+			page,
+			app,
+		}) => {
+			if (visited) await gotoAndWait(page, visited);
+			const connected = waitForHmrConnected(page);
+			const hold = await holdModule(page, '**/island-counter.tsx*');
+			const updated = waitForHmrUpdate(page);
+			await gotoAndWait(page, '/kita/island');
+			await Promise.all([hold.requested, connected]);
+			await page.waitForFunction(() => document.readyState === 'complete');
+
+			edit(
+				app,
+				ISLAND_COUNTER_FILE,
+				(source) => source.replace('Count {count}', 'Tally {count}'),
+				() => expect(page.getByTestId('island-counter')).toHaveText('Count 0', { timeout: HMR_TIMEOUT_MS }),
+			);
+			await updated;
+			hold.release();
+
+			await expect(page.getByTestId('island-counter')).toHaveText('Tally 0', { timeout: HMR_TIMEOUT_MS });
+			await waitForIslands(page);
+			await expect(page.getByTestId('island-counter')).toHaveText('Tally 0');
+		});
+	}
 
 	test('reloads when an island component is declared under another name, which changes its component id', async ({
 		page,
@@ -216,5 +260,57 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		await expect(page.getByTestId('island-badge')).toHaveText('Token', { timeout: HMR_TIMEOUT_MS });
 		await expect(page.getByTestId('static-badge')).toContainText('Token', { timeout: HMR_TIMEOUT_MS });
 		expect(await isSameDocument(page)).toBe(false);
+	});
+
+	test('updates a React Page that prints a constant of an island on it, when the constant changes', async ({
+		page,
+		app,
+	}) => {
+		await openMarked(page, '/island-label');
+
+		edit(
+			app,
+			LABELED_ISLAND_FILE,
+			(source) => source.replace("'Votes'", "'Ballots'"),
+			() => expect(page.getByTestId('page-label')).toHaveText('Votes', { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(page.getByTestId('page-label')).toHaveText('Ballots', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('labeled-island')).toHaveText('Ballots 0');
+	});
+
+	test('updates a Kita Component on a React Page that prints a constant of its island, when the constant changes', async ({
+		page,
+		app,
+	}) => {
+		await openMarked(page, '/label-box');
+
+		edit(
+			app,
+			LABELED_ISLAND_FILE,
+			(source) => source.replace("'Votes'", "'Ballots'"),
+			() => expect(page.getByTestId('kita-label')).toHaveText('Votes', { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(page.getByTestId('kita-label')).toHaveText('Ballots', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('labeled-island')).toHaveText('Ballots 0');
+	});
+
+	test('applies an edit to an island on a React Page in place and keeps its state', async ({ page, app }) => {
+		await openMarked(page, '/island-label');
+		const counter = page.getByTestId('island-counter');
+		await counter.click();
+		await expect(counter).toHaveText('Count 1');
+		const expectNoReload = await watchForDocumentReload(page);
+
+		edit(
+			app,
+			ISLAND_COUNTER_FILE,
+			(source) => source.replace('Count {count}', 'Tally {count}'),
+			() => expect(page.getByTestId('island-counter')).toHaveText(/^Count/, { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(counter).toHaveText('Tally 1', { timeout: HMR_TIMEOUT_MS });
+		await expectNoReload();
 	});
 });

@@ -8,10 +8,6 @@ import { getEntryDependencies } from 'ecopages:content/posts/server';
 import type { PostContentEntry } from '@/content/posts';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
 
-type BoundedPostPageProps = {
-	entry: PostContentEntry;
-};
-
 const posts = createLazyCollectionComponents(loadComponent);
 
 /**
@@ -36,7 +32,7 @@ class EntryErrorBoundary extends Component<{ children?: ReactNode }, { error?: u
 	}
 }
 
-export default eco.page<BoundedPostPageProps, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	props: async () => ({
 		entry: asPostContentEntry(getEntry('first-post')),

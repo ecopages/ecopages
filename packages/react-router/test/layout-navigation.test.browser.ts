@@ -198,15 +198,15 @@ describe('react-router layout navigation', () => {
 			routeTo({ '/docs/start': startPage });
 
 			mount(indexPage, { persistLayouts: true });
-			await expect.element(page.getByTestId('count')).toHaveTextContent('0');
+			await expect.element(page.getByTestId('count')).toMatchTextContent('0');
 
 			await userEvent.click(page.getByTestId('increment'));
-			await expect.element(page.getByTestId('count')).toHaveTextContent('1');
+			await expect.element(page.getByTestId('count')).toMatchTextContent('1');
 
 			await userEvent.click(page.getByTestId('go-start'));
 
 			await expect.element(page.getByTestId('docs-start-page')).toBeVisible();
-			await expect.element(page.getByTestId('count')).toHaveTextContent('1');
+			await expect.element(page.getByTestId('count')).toMatchTextContent('1');
 		});
 
 		it('replaces the layout when the next page uses a different one', async () => {

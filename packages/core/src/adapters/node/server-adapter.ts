@@ -26,6 +26,7 @@ import { compileApiRoutes, type ApiRoutes } from '../shared/http/api-request-pip
 import { createMountResponse, resolveMount, sitePathnameOf } from '../shared/http/base-path-mount.ts';
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
+import { announceReportOnlyPolicy } from '../shared/http/report-only-policy.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { DevSession } from './dev-session.ts';
 import type { AppHost } from '../app-host.ts';
@@ -94,7 +95,7 @@ type ServerAdapterPhase = 'idle' | 'starting' | 'ready' | 'stopping' | 'stopped'
  *    Conditionally wires HMR, WebSocket upgrades, and the file watcher when
  *    `options.watch` is `true`.
  * 3. `handleRequest(request)` — delegates routing to `ServerRequestPipeline`;
- *    answers a client disconnect with 499 instead of 500 and sends every
+ *    answers an error the client's disconnect caused with 499 instead of 500 and sends every
  *    other escaped error through the shared `app.onError` boundary.
  * 4. `buildStatic()` — generates static pages in-process through the shared
  *    static builder (no runtime server), then optionally starts the preview server.
@@ -510,23 +511,17 @@ export class NodeServerAdapter {
 		};
 
 		const sitePathname = sitePathnameOf(new URL(request.url), this.appConfig.basePath);
+		const finish = (response: Response) =>
+			announceReportOnlyPolicy(applyResponseHeaders(response, sitePathname, this.appConfig.headers));
 		try {
 			if (waitForReadiness) {
 				await this.requestReadiness;
 			}
 			const restarting = this.runtime.devServerGraph?.restartResponse();
-			if (restarting) return applyResponseHeaders(restarting, sitePathname, this.appConfig.headers);
-			return applyResponseHeaders(
-				await this.requestPipeline.handleSharedRequest(request, context),
-				sitePathname,
-				this.appConfig.headers,
-			);
+			if (restarting) return finish(restarting);
+			return finish(await this.requestPipeline.handleSharedRequest(request, context));
 		} catch (error) {
-			return applyResponseHeaders(
-				await this.requestPipeline.handleUnexpectedRequestError(error, request, context),
-				sitePathname,
-				this.appConfig.headers,
-			);
+			return finish(await this.requestPipeline.handleUnexpectedRequestError(error, request, context));
 		}
 	}
 

@@ -1,0 +1,13 @@
+{
+	"name": "@ecopages/e2e-react-import-pruning-app",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@ecopages/core": "workspace:*",
+		"@ecopages/react": "workspace:*",
+		"@ecopages/react-router": "workspace:*",
+		"@types/react": "^19.2.14",
+		"react": "^19.2.6",
+		"react-dom": "^19.2.6"
+	}
+}

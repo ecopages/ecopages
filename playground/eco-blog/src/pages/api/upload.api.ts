@@ -1,37 +1,22 @@
-import path from 'node:path';
 import { definePost } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import { fileSystem } from '@ecopages/file-system';
-import sharp from 'sharp';
+import { z } from 'zod';
 import { requireSession } from '@/lib/require-session.server';
-import { imageProcessorConfig } from '@/lib/image-processor-config';
-
-const { sourceDir, outputDir, publicPath, format, quality, sizes } = imageProcessorConfig;
-const maxWidth = Math.max(...sizes.map((size) => size.width));
+import { saveUpload, uploadUrl } from '@/lib/uploads.server';
 
 /**
- * Stores an uploaded image in the image folder, for the next build's image map, and serves a resized copy now.
+ * Stores an image from the editor and answers with its URL.
  *
  * @remarks
- * It encodes with `sharp` itself: a production start loads no Processor, and `@ecopages/image-processor` is the
- * build's.
+ * Core reads the body `schema` declares, so an image over the app's `maxRequestBodySize`, 10 MiB by default, answers
+ * 413 before it is all in memory.
  */
 export const POST = definePost({
 	middleware: [requireSession],
-	handler: async ({ request, response }) => {
-		const file = (await request.formData()).get('file');
-		if (!(file instanceof File)) throw HttpError.BadRequest('No file uploaded');
-
-		const name = `${Date.now()}-${crypto.randomUUID()}`;
-		const bytes = Buffer.from(await file.arrayBuffer());
-		await fileSystem.writeAsync(path.join(sourceDir, `${name}${path.extname(file.name) || '.png'}`), bytes);
-
-		const encoded = await sharp(bytes)
-			.resize({ width: maxWidth, withoutEnlargement: true })
-			.toFormat(format, { quality })
-			.toBuffer();
-		await fileSystem.writeAsync(path.join(outputDir, `${name}.${format}`), encoded);
-
-		return response.json({ url: `${publicPath}/${name}.${format}` });
+	schema: { body: z.object({ file: z.instanceof(File) }) },
+	handler: async ({ body, response }) => {
+		const id = await saveUpload(await body.file.bytes());
+		if (!id) throw HttpError.BadRequest('The file is not an image');
+		return response.json({ url: uploadUrl(id) });
 	},
 });

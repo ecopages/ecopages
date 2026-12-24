@@ -15,6 +15,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import {
 	BROWSER_RUNTIME_MODULES,
+	DEVELOPMENT_ONLY_BROWSER_RUNTIME_MODULES,
 	findTopLevelSideEffects,
 	hasTopLevelState,
 	isSourceFile,
@@ -181,6 +182,34 @@ test('a production build drops React hydration timing', async () => {
 	expect(output?.content).toContain('startPageHydration');
 	expect(output?.content).not.toContain('performance.now()');
 	expect(output?.content).not.toContain('reportHydrationDuration');
+});
+
+test('a production build of the React bootstraps holds no module that only development uses', async () => {
+	const browser = path.join(REPO_ROOT, 'packages/integrations/react/src/hydration/browser');
+	const build = await new RolldownBuildAdapter().build({
+		environment: 'browser',
+		root,
+		entrypoints: {
+			page: path.join(browser, 'page-bootstrap.ts'),
+			island: path.join(browser, 'island-bootstrap.ts'),
+			'react-router': path.join(REPO_ROOT, 'packages/react-router/src/page-bootstrap.ts'),
+		},
+		outdir: path.join(root, 'dist'),
+		format: 'esm',
+		splitting: true,
+		define: { 'process.env.NODE_ENV': '"production"' },
+		writeToDisk: false,
+	});
+	assertBuildSucceeded(build, 'The React bootstraps failed to build');
+	const modules = Object.values(build.outputGraph).flatMap((chunk) => chunk.modules);
+
+	expect(modules).toContain(path.join(browser, 'island-hydration.ts'));
+	expect(
+		modules.filter(
+			(file) =>
+				/\/hmr\/|-hmr(?:-setup)?\.ts$/u.test(file) || DEVELOPMENT_ONLY_BROWSER_RUNTIME_MODULES.includes(file),
+		),
+	).toEqual([]);
 });
 
 test('Ecopages runtime chunks hold only imports, exports and declarations with pure initializers at the top level', () => {

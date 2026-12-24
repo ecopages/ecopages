@@ -7,7 +7,7 @@ import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/
 import { Suspense, use, useId, type ComponentType, type JSX, type ReactNode } from 'react';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_ROOT_SCRIPT_ID } from '../hydration/page-root-id.ts';
-import { requireAppRuntime } from '@ecopages/core/integration';
+import { AssetFactory, requireAppRuntime, type AssetDefinition } from '@ecopages/core/integration';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import {
 	CLOSING_FRAMES_MS,
@@ -65,10 +65,16 @@ async function createRenderer(reactConfig?: ReactRendererConfig) {
 				}),
 			],
 		}),
-		assetResolver: { processDependencies: vi.fn(async () => []) } as unknown as AssetProcessingService,
+		assetResolver: {
+			processDependencies: vi.fn(async (dependencies: AssetDefinition[]) =>
+				dependencies.map((dependency) => ({ ...dependency, srcUrl: '/assets/page.js' })),
+			),
+		} as unknown as AssetProcessingService,
 		reactConfig,
 	});
-	vi.spyOn(renderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
+	vi.spyOn(renderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([
+		AssetFactory.createFileScript({ position: 'head', filepath: FILE, packageRole: 'page-module' }),
+	]);
 	return renderer;
 }
 
@@ -97,12 +103,13 @@ function page(render: () => ReactNode, options: { layout?: object; stream?: bool
 	});
 }
 
-async function execute(renderer: ReactRenderer, Page: object, nonce?: string) {
+async function execute(renderer: ReactRenderer, Page: object, nonce?: string, signal?: AbortSignal) {
 	const { body } = await renderer.execute({
 		file: FILE,
 		pageModule: { default: Page } as unknown as EcoPageFile,
 		request: new Request('http://localhost/report'),
 		nonce,
+		signal,
 	});
 	return body as BodyInit;
 }
@@ -122,6 +129,11 @@ function follow(steps: readonly Step[]) {
 	};
 }
 
+/** Leaves the hash of the document out of the render ids of `html`, so a test can name an id. */
+function withShortRenderIds(html: string): string {
+	return html.replaceAll(/eco-[0-9a-f]{8}-/g, 'eco-');
+}
+
 /** Reads a finished body, or a streamed one while it follows `steps`. */
 async function read(body: BodyInit, steps: Step[] = []) {
 	const next = follow(steps);
@@ -131,7 +143,7 @@ async function read(body: BodyInit, steps: Step[] = []) {
 		html += decoder.decode(chunk, { stream: true });
 		next(html);
 	}
-	return html;
+	return withShortRenderIds(html);
 }
 
 function slow() {
@@ -192,7 +204,7 @@ describe('a streamed React Page', () => {
 		const decoder = new TextDecoder();
 		for (let part = await reader.read(); !part.done; part = await reader.read()) late += decoder.decode(part.value);
 		expect(late).toMatch(/<eco-foreign-subtree[^>]*><b>late<\/b><\/eco-foreign-subtree>/);
-		expect(late).toContain('$RC("eco-1B:0","eco-1S:0")');
+		expect(withShortRenderIds(late)).toMatch(/\$RC\("(eco-\d)B:0","\1S:0"\)/);
 		expect(late).toMatch(/<\/body><\/html>$/);
 	});
 
@@ -255,7 +267,7 @@ describe('a streamed React Page', () => {
 		const html = await read(await execute(await createRenderer(), Page), [['', open]]);
 
 		expect(html).toContain('<i>loading</i>');
-		expect(html).toContain('<div hidden id="eco-1S:0"><p>late</p></div>');
+		expect(html).toMatch(/<div hidden id="eco-\dS:0"><p>late<\/p><\/div>/);
 	});
 
 	it('fails in a Layout of another Integration when the Page hydrates, and names the Layout', async () => {
@@ -476,7 +488,7 @@ describe('a Foreign Component that fails in late content', () => {
 		const html = await reading;
 
 		expect(html).not.toContain('nested');
-		expect(html).toMatch(/<div hidden id="eco-1S:[0-9a-f]+"><p>last<\/p><\/div><script>\$RC\("eco-1B:1"/);
+		expect(html).toMatch(/<div hidden id="eco-\dS:[0-9a-f]+"><p>last<\/p><\/div><script>\$RC\("eco-\dB:1"/);
 		expect(html).toContain('$RC=function');
 		expect(html).toMatch(/<\/body><\/html>$/);
 		expect(error).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.stringContaining('widget failed'));
@@ -507,7 +519,7 @@ describe('a Foreign Component that fails in late content', () => {
 		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS - 100);
 		const html = await reading;
 
-		expect(html).toMatch(/"><p>last<\/p><\/div><script>\$RC\("eco-1B:1"/);
+		expect(html).toMatch(/"><p>last<\/p><\/div><script>\$RC\("eco-\dB:1"/);
 		expect(html).toMatch(/<\/body><\/html>$/);
 		expect(warn).toHaveBeenCalledOnce();
 	});
@@ -630,6 +642,37 @@ describe('the time limit of React children in a Foreign Component', () => {
 });
 
 describe('finished React HTML', () => {
+	it('stops waiting when the visitor leaves, and logs nothing', async () => {
+		const logs = (['warn', 'error'] as const).map((level) =>
+			vi.spyOn(appLogger, level).mockImplementation(() => appLogger),
+		);
+		const waiting = Promise.withResolvers<void>();
+		const { Slow } = slow();
+		const Started = () => {
+			waiting.resolve();
+			return null;
+		};
+		const Page = page(
+			() => (
+				<main>
+					<Started />
+					<Slow />
+				</main>
+			),
+			{ stream: false },
+		);
+		const client = new AbortController();
+		const reason = new Error('left');
+		const rendered = execute(await createRenderer(), Page, undefined, client.signal);
+		rendered.catch(() => {});
+		await waiting.promise;
+
+		client.abort(reason);
+
+		await expect(rendered).rejects.toMatchObject({ cause: reason });
+		for (const log of logs) expect(log).not.toHaveBeenCalled();
+	});
+
 	it('keeps an author script that starts like the replay script of React without a nonce', async () => {
 		const script = 'addEventListener("submit",function(a){if(!a.defaultPrevented)track(a)})';
 		const Page = page(

@@ -3,9 +3,8 @@ import { join } from 'node:path';
 import { eco } from '@ecopages/core';
 import { getReactServerMetadataSummary } from './react-server-metadata.server';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
-import type { ReactNode } from 'react';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	dependencies: {
 		stylesheets: ['./docs.css'],

@@ -26,7 +26,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/pages/llms.txt.file.ts`, `src/pages/docs/[...slug].md.file.ts`, `src/pages/404.md.file.ts`, `src/pages/index.md.file.ts` and `src/pages/search-index.json.file.ts` — the Generated Files: `llms.txt`, the Markdown twins, the Markdown not-found page, the home twin `/index.md` and the search index
 - `src/pages/about.tsx`, `src/pages/contact.tsx` and `src/pages/privacy.tsx` — starting points for the trust pages an agent-readiness scanner looks for. Replace their text with what is true of your project, and set `site.organization` in `docs.config.ts` to match
 - `src/lib/docs/home-code.ts` — the homepage code samples, which `home-code.test.ts` checks against the real files
-- `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; tables scroll with `overflow-x: auto`)
+- `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; the kit puts each Markdown table in `.docs-table-scroll`, which scrolls; give a JSX `<table>` one of its own)
 - `src/styles/tailwind.css` — imports radiant-ui's styles and then the kit's, `@ecopages/docs-kit/css/index.css`
 - `src/styles/fonts.css` and `scripts/copy-font-assets.ts` — IBM Plex, copied from the Fontsource packages into `src/public/assets/fonts` before `dev`, `build` and `preview`
 - `.agents/skills` — Ecopages, Radiant, and Radiant UI skill packs
@@ -96,7 +96,7 @@ Open `/` for the homepage and `/docs/getting-started/introduction/` for the firs
 
 ## Full docs app
 
-See `apps/docs` for the production docs app: more sections and code tabs.
+See [`apps/docs`](https://github.com/ecopages/ecopages/tree/main/apps/docs) for the production docs app: more sections and code tabs.
 
 ## Syntax highlighting
 

@@ -79,6 +79,10 @@ reactPlugin({
 
 The React MDX loader derives its file filter from `mdx.extensions`, which replace `compilerOptions.mdxExtensions` rather than merging with them. Declaring a custom extension such as `['.react.mdx']` means only those files compile with React — plain `.mdx` files in the same build stay with whichever integration owns them. MDX entries compiled by React are React components and must be rendered through React-owned routes; see `@ecopages/content-processor` for the content-entry ownership contract.
 
+## Streaming
+
+An MDX Page cannot be a Dynamic Page, so it never streams, whichever Integration owns it. To stream a page that shows MDX content, import the MDX file into an `eco.page()` Page. See [the MDX docs](https://ecopages.app/docs/integrations/mdx#streaming).
+
 ## Reading MDX without compiling it
 
 `@ecopages/mdx/core/ast` parses a source into the tree your remark plugins see, for build tools that read a page's structure, such as a Markdown export:

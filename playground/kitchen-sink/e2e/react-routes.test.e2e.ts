@@ -46,6 +46,20 @@ test.describe('React routes interactivity @content', () => {
 		runtime.assertClean();
 	});
 
+	test('renders an EcoImage in the browser after a click', async ({ page }) => {
+		const runtime = trackRuntimeErrors(page);
+		await gotoPath(page, '/react-notes');
+		await waitForReactPageHydration(page);
+		const image = page.getByAltText('Kita Kamakura from the browser');
+		await expect(image).toHaveCount(0);
+
+		await page.getByRole('button', { name: 'Show the image' }).click();
+
+		await expect(image).toHaveAttribute('srcset', /\.webp \d+w/u);
+		await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+		runtime.assertClean();
+	});
+
 	test('keeps React MDX counters interactive after browser-router and react-router handoffs', async ({ page }) => {
 		const runtime = trackRuntimeErrors(page);
 

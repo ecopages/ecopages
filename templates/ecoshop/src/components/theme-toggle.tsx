@@ -23,11 +23,18 @@ function ThemeToggleItemContent({ preference }: { preference: ThemePreference })
 	);
 }
 
-export const ThemeToggle = eco.component<ThemeToggleViewProps, JsxRenderable>({
+export const ThemeToggle = eco.component({
 	dependencies: {
 		scripts: [{ src: './theme-toggle.script.ts', ssr: true }],
 	},
-	render: ({ label = 'Theme', value = 'system', variant = 'ghost', size = 'sm', disabled, ...props }) => {
+	render: ({
+		label = 'Theme',
+		value = 'system',
+		variant = 'ghost',
+		size = 'sm',
+		disabled,
+		...props
+	}: ThemeToggleViewProps) => {
 		const preference = value ?? 'system';
 
 		return (

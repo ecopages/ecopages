@@ -10,12 +10,22 @@ import type { LateFrame, RenderDelivery } from '../../../types/streamed-render.t
 export type RouteDeliveryOptions = {
 	/** Names the Page in logs and errors. */
 	pageName: string;
+	/**
+	 * Tells this document from any other the browser can show content of at the same time, such as the page a client
+	 * navigation comes from. Every render id starts with it.
+	 *
+	 * @remarks
+	 * HTML that is stored must be the same on every render, so for a document it comes from its route, not from chance.
+	 */
+	documentId: string;
 	/** Whether the Page, Layout and Html renders send their late content after the shell. */
 	streams: boolean;
 	/** Whether a boundary the browser cannot retry fails the render, so a broken Page is never stored. */
 	rejectsFailedBoundaries: boolean;
-	/** The CSP nonce every render puts on its inline scripts. */
+	/** The CSP nonce of every script and style tag of the document. */
 	nonce?: string;
+	/** Aborts when the client this render is for disconnects. Left out for a render whose result others share. */
+	clientSignal?: AbortSignal;
 };
 
 /**
@@ -69,6 +79,7 @@ export class RouteDelivery {
 		this.activeLifetime = new RenderLifetime({
 			pageName: this.options.pageName,
 			timeLimitMs: RENDER_TIME_LIMIT_MS,
+			clientSignal: this.options.clientSignal,
 			logger: {
 				warn: (message) => appLogger.warn(message),
 				error: (message, error) => appLogger.error(message, formatErrorChain(error)),
@@ -78,13 +89,19 @@ export class RouteDelivery {
 		return this.activeLifetime;
 	}
 
-	createRenderDelivery(): RenderDelivery {
+	/** Returns an id no other render of the document has. */
+	createRenderId(): string {
 		this.renderCount += 1;
+		return `eco-${this.options.documentId}-${this.renderCount}`;
+	}
+
+	createRenderDelivery(): RenderDelivery {
 		const lifetime = () => this.lifetime;
 		return {
-			renderId: `eco-${this.renderCount}`,
+			renderId: this.createRenderId(),
 			streams: this.options.streams,
 			nonce: this.options.nonce,
+			clientSignal: this.options.clientSignal,
 			get signal() {
 				return lifetime().signal;
 			},
@@ -96,6 +113,18 @@ export class RouteDelivery {
 		const stream = new LateStream(frames, completeHtml);
 		this.lateStreams.push(stream);
 		return stream;
+	}
+
+	/**
+	 * Fails a render that a disconnect aborted, so markup that lost content is never returned as a finished response.
+	 *
+	 * @remarks
+	 * A render that never read its signal lost nothing, so it still returns its markup.
+	 *
+	 * @throws The reason of the disconnect.
+	 */
+	assertNotAbandoned(): void {
+		if (this.activeLifetime?.abandoned) throw this.activeLifetime.abandoned.reason;
 	}
 
 	/**

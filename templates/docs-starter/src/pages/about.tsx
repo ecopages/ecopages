@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { docsBaseLayout } from '@ecopages/docs-kit/layouts';
 import { TextPage } from '@/components/text-page';
 import { docs } from '@/docs.config';
@@ -8,7 +7,7 @@ import { docs } from '@/docs.config';
  * A starting point: replace each paragraph with what is true of your project. A scanner that checks whether a site is
  * run by someone real expects at least 500 characters of specific content here, at `/about`, `/contact` and `/privacy`.
  */
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: docsBaseLayout(docs),
 	metadata: () => ({
 		title: `About | ${docs.site.title}`,

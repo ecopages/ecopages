@@ -410,7 +410,7 @@ export class RouteRenderOrchestrator {
 		});
 		const pageDependencyComponents = resolvedPageDependencies?.components ?? [];
 		const clientPlan = collectPageClientPlanFromGraph(preparedGraph);
-		const clientBrowserAssets = await renderer.buildPageClientBrowserAssets(clientPlan, true);
+		const clientBrowserAssets = await renderer.buildPageClientBrowserAssets(clientPlan);
 		if (clientBrowserAssets.lazyTriggers.length > 0) {
 			clientPlan.lazyTriggers = clientBrowserAssets.lazyTriggers;
 		}

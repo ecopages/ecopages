@@ -33,12 +33,17 @@
 			"default": "./src/render/eco-embed.ts",
 			"types": "./src/render/eco-embed.ts"
 		},
-		"./utils/dynamic": "./src/app/dynamic.ts",
+		"./utils/dynamic": {
+			"types": "./src/app/dynamic.ts",
+			"node": "./src/app/dynamic-server.ts",
+			"default": "./src/app/dynamic.ts"
+		},
 		"./utils/client-only": "./src/app/client-only.ts",
 		"./router-adapter": "./src/contracts/router-adapter.ts",
 		"./layout-compose": "./src/render/layout-compose.ts",
 		"./island-hydration": "./src/hydration/browser/island-hydration.ts",
 		"./island-bootstrap": "./src/hydration/browser/island-bootstrap.ts",
+		"./island-hmr-setup": "./src/hydration/browser/island-hmr-setup.ts",
 		"./page-runtime": "./src/hydration/browser/page-runtime-api.ts",
 		"./page-hydration": "./src/hydration/browser/page-hydration.ts",
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
@@ -46,7 +51,11 @@
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
 		"./refresh": "./src/hmr/refresh/refresh-runtime.ts",
 		"./refresh-setup": "./src/hmr/refresh/refresh-setup.ts",
-		"./lazy-collection-components": "./src/content/lazy-collection-components.ts",
+		"./lazy-collection-components": {
+			"types": "./src/content/lazy-collection-components.ts",
+			"node": "./src/content/lazy-collection-components-server.ts",
+			"default": "./src/content/lazy-collection-components.ts"
+		},
 		"./serialize-page-data-script": "./src/hydration/serialize-page-data-script.ts",
 		"./page-data-reader": "./src/hydration/page-data-reader.ts"
 	},
@@ -70,10 +79,10 @@
 		"@ecopages/logger": "^0.3.0",
 		"@ecopages/mdx": "workspace:*",
 		"@mdx-js/mdx": "^3.1.1",
-		"magic-string": "^1.4.3",
-		"oxc-parser": "^0.141.0",
-		"react-refresh": "^0.18.0",
-		"rolldown": "^1.5.0"
+		"magic-string": "^1.5.2",
+		"oxc-parser": "^0.163.0",
+		"react-refresh": "^0.19.0",
+		"rolldown": "^1.5.1"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",

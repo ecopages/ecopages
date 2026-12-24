@@ -95,45 +95,47 @@ writes it at dev and build time and with `ecopages types`; list it first in the 
 
 ## Components Usage
 
+Spread an image imported from `ecopages:images` into the component: it carries the attributes and the size variants the processor generated. Images load lazily; pass `priority` for one that must load at once.
+
 ### HTML Component
 
 Returns a markup string. Call it as a function, or use it as JSX in string-based runtimes such as KitaJS.
 
 ```typescript
 import { EcoImage } from '@ecopages/image-processor/component/html';
+import { heroImage } from 'ecopages:images';
 
 const imageHtml = EcoImage({
-	src: '/images/hero.jpg',
+	...heroImage,
 	alt: 'Hero image',
 	width: 800,
 	height: 600,
-	loading: 'lazy',
 });
 ```
 
 ### Ecopages JSX Component
 
-```typescript
+```tsx
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
+import { heroImage } from 'ecopages:images';
 
 function MyComponent() {
-	return (
-		<EcoImage src="/images/hero.jpg" alt="Hero image" width={800} height={600} loading="lazy" />
-	);
+	return <EcoImage {...heroImage} alt="Hero image" width={800} height={600} />;
 }
 ```
 
 ### React Component
 
-```typescript
+```tsx
 import { EcoImage } from '@ecopages/image-processor/component/react';
+import { heroImage } from 'ecopages:images';
 
 function MyComponent() {
-	return (
-		<EcoImage src="/images/hero.jpg" alt="Hero image" width={800} height={600} loading="lazy" />
-	);
+	return <EcoImage {...heroImage} alt="Hero image" width={800} height={600} />;
 }
 ```
+
+## Importing Images
 
 The `ecopages:images` virtual module provides a unified, type-safe way to handle images across your project:
 

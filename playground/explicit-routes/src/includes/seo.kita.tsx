@@ -1,27 +1,20 @@
-import type { PageMetadataProps } from '@ecopages/core';
+import { toAbsoluteUrl, toPagePath, type PageMetadataProps } from '@ecopages/core';
 
-const withBaseUrl = (path: string) => `${process.env.ECOPAGES_BASE_URL}/${path}`;
-
-export function Seo({
-	title,
-	description,
-	image = '/assets/images/default-og.webp',
-	url,
-	keywords,
-}: PageMetadataProps) {
+export function Seo({ title, description, image, url, keywords }: PageMetadataProps) {
+	const imageUrl = image?.startsWith('/') ? toAbsoluteUrl(image) : image;
+	const canonical = url?.startsWith('/') ? toAbsoluteUrl(toPagePath(url)) : url;
 	return (
 		<>
-			<title>{title}</title>
-			<link rel="icon" type="image/x-icon" href="/favicon.svg" />
-			<link rel="robots" href="/robots.txt" />
+			<title safe>{title}</title>
+			<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 			<meta name="description" content={description} />
 			{keywords?.length ? <meta name="keywords" content={keywords.join(',')} /> : null}
 			<meta property="og:title" content={title} />
 			<meta property="og:description" content={description} />
-			<meta property="og:image" content={withBaseUrl(image)} />
+			{imageUrl ? <meta property="og:image" content={imageUrl} /> : null}
 			<meta name="twitter:title" content={title} />
 			<meta name="twitter:description" content={description} />
-			{url ? <link rel="canonical" href={withBaseUrl(url)} /> : null}
+			{canonical ? <link rel="canonical" href={canonical} /> : null}
 		</>
 	);
 }

@@ -77,6 +77,8 @@ export {
 	type ComposedPage,
 	type DocumentShellLayoutInput,
 } from './route-renderer/orchestration/document-shell/document-shell-render.service.ts';
+export { awaitForeignChildren } from './route-renderer/orchestration/foreign-child/await-foreign-children.ts';
+export { waitForContent } from './route-renderer/orchestration/streaming/wait-for-content.ts';
 export {
 	type QueuedForeignSubtreeResolutionContext,
 	type ResolveForeignSubtreeTokens,
@@ -90,6 +92,7 @@ export {
 	type IntegrationRendererHookFactoryOptions,
 	type IntegrationRendererHooks,
 	type IntegrationRendererOptions,
+	type IslandClientAssets,
 	type PageBrowserGraphContribution,
 	type PageBrowserGraphContributionContext,
 	type PageBrowserGraphDeclaration,

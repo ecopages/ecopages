@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 import { eco, toPagePath, withBasePath } from '@ecopages/core';
 import { SocialSignIn } from './social-sign-in';
@@ -13,8 +13,8 @@ type SignupFormProps = {
 	oauthError?: string | null;
 };
 
-export const SignupForm = eco.component<SignupFormProps, ReactNode>({
-	render: ({ githubEnabled = false, oauthError = null }) => {
+export const SignupForm = eco.component({
+	render: ({ githubEnabled = false, oauthError = null }: SignupFormProps) => {
 		const [name, setName] = useState('');
 		const [email, setEmail] = useState('');
 		const [password, setPassword] = useState('');
@@ -36,23 +36,22 @@ export const SignupForm = eco.component<SignupFormProps, ReactNode>({
 			setError(null);
 			setIsLoading(true);
 
-			const { error: err } = await authClient.signUp.email({
-				name,
-				email,
-				password,
-			});
-
-			if (err) {
-				setError(err.message ?? 'Sign up failed. Try again.');
+			try {
+				const { error: err } = await authClient.signUp.email({ name, email, password });
+				if (err) {
+					setError(err.message ?? 'Sign up failed. Try again.');
+					return;
+				}
+				window.location.assign(withBasePath(toPagePath('/dashboard')));
+			} catch (caught) {
+				setError(caught instanceof Error ? caught.message : 'Sign up failed.');
+			} finally {
 				setIsLoading(false);
-				return;
 			}
-
-			window.location.assign(withBasePath(toPagePath('/dashboard')));
 		}
 
 		return (
-			<form onSubmit={handleSubmit} className="signup-form" noValidate aria-label="Create account form">
+			<form onSubmit={handleSubmit} className="signup-form" aria-label="Create account form">
 				{error && (
 					<div className="signup-form__alert" role="alert" aria-live="polite">
 						{error}
@@ -107,7 +106,7 @@ export const SignupForm = eco.component<SignupFormProps, ReactNode>({
 						required
 						minLength={8}
 						disabled={isLoading}
-						placeholder="At least 8 character..."
+						placeholder="At least 8 characters…"
 						className="signup-form__input"
 					/>
 					<p className="signup-form__helper-text">Minimum 8 characters.</p>

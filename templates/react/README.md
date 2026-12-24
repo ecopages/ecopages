@@ -20,15 +20,15 @@ Open [http://localhost:3000](http://localhost:3000).
 
 - `src/pages` — Filesystem Routes, the shared showcase, and MDX content
 - `src/components` — React islands
-- `src/lib` — shared utilities such as `cx` and the theme hotkey
+- `src/lib` — shared utilities such as `cx`
 - `src/layouts` — Layout shell and navigation
 - `.agents/skills` — agent skill packs for this app
 
 No external services are required. Start customization in `src/pages/index.tsx` and `eco.config.ts`.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
-`d` toggles light and dark (`src/lib/theme.ts`). Until then the preference is `system`, stored in `localStorage` under `theme`. The shortcut is ignored while typing in a field.
+The header has a theme toggle (`src/components/theme-toggle.tsx`) that cycles `system`, `light` and `dark` and keeps the choice in `localStorage` under `theme`.
 
 ## Agent skills
 

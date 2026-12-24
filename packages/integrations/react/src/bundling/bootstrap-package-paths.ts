@@ -18,6 +18,9 @@ export const FOREIGN_BOUNDARY_PACKAGE = '@ecopages/react/foreign-boundary';
 /** The development script that gives each React Page its HMR handler; production links none. */
 export const PAGE_HMR_SETUP_PACKAGE = '@ecopages/react/page-hmr-setup';
 
+/** The development script that gives React Island Hosts their HMR handlers; production links none. */
+export const ISLAND_HMR_SETUP_PACKAGE = '@ecopages/react/island-hmr-setup';
+
 /** The script id of the one Page bootstrap tag, the same on every Page. */
 export const PAGE_BOOTSTRAP_SCRIPT_ID = 'ecopages-react-page';
 /** The script id of the one island bootstrap tag, the same on every Page. */
@@ -46,6 +49,7 @@ export function getReactBrowserPackages(routerAdapter?: ReactRouterAdapter): str
 		PAGE_RUNTIME_PACKAGE,
 		PAGE_HMR_SETUP_PACKAGE,
 		ISLAND_BOOTSTRAP_PACKAGE,
+		ISLAND_HMR_SETUP_PACKAGE,
 		FOREIGN_BOUNDARY_PACKAGE,
 		LAYOUT_COMPOSE_PACKAGE,
 		PAGE_LAYOUT_NORMALIZATION_PACKAGE,

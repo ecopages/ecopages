@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { ConnectingPage } from '../../types/contracts.ts';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -12,7 +13,6 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import type { NodeServerAdapterParams } from './server-adapter.ts';
 import { NodeServerAdapter } from './server-adapter.ts';
-import { ClientAbortError } from '../shared/http/client-abort-error.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost } from './runtime-host.ts';
 import { Processor } from '../../plugins/processor.ts';
@@ -91,7 +91,7 @@ const devRuntime = vi.hoisted(() => ({
 	hmrManager: {
 		setEnabled: () => undefined,
 		ensureRuntimeReady: async () => undefined,
-		greetClient: (_ws: unknown, _pageVersion: string | null) => undefined,
+		greetClient: (_ws: unknown, _page: ConnectingPage) => undefined,
 		isEnabled: () => true,
 		stop: () => undefined,
 		warmupBrowserGraph: async () => undefined,
@@ -269,12 +269,13 @@ describe('NodeServerAdapter', () => {
 		expect(other.headers.has('Access-Control-Allow-Origin')).toBe(false);
 	});
 
-	it('returns 499 for normalized client aborts', async () => {
+	it('returns 499 for an error the abort of the request caused', async () => {
 		const adapter = makeNodeServerAdapter({ options: { watch: false } });
 		adapter.setReadyForTest();
-		vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest').mockRejectedValue(new ClientAbortError());
+		const signal = AbortSignal.abort();
+		vi.spyOn(ServerRequestPipeline.prototype, 'handleSharedRequest').mockRejectedValue(signal.reason);
 
-		const response = await adapter.handleRequest(new Request('http://localhost:3000/upload'));
+		const response = await adapter.handleRequest(new Request('http://localhost:3000/upload', { signal }));
 
 		expect(response.status).toBe(499);
 	});
@@ -998,7 +999,7 @@ describe('NodeServerAdapter', () => {
 			}
 		});
 
-		it('greets an HMR socket with the vendor graph version of its page right after subscribing it', async () => {
+		it('greets an HMR socket with what its page says about itself right after subscribing it', async () => {
 			const wiringDone = new Error('stop after upgrade wiring');
 			upgrades.attach.mockImplementationOnce(() => {
 				throw wiringDone;
@@ -1016,10 +1017,10 @@ describe('NodeServerAdapter', () => {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr?browserBuild=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?browserBuild=abc.2&change=7' }, {}, Buffer.alloc(0))).toBe(true);
 
 			expect(calls).toEqual(['subscribe', 'greetClient']);
-			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, 'abc.2');
+			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, { build: 'abc.2', change: 7 });
 		});
 	});
 

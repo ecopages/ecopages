@@ -6,12 +6,12 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/e2e-package-css-lib": "workspace:*",
 		"@ecopages/ecopages-jsx": "workspace:*",
-		"@ecopages/jsx": "^0.16.0",
+		"@ecopages/jsx": "^0.16.3",
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/lit": "workspace:*",
 		"@ecopages/react": "workspace:*",
 		"lit": "^3.3.3",
-		"react": "^19.2.6",
-		"react-dom": "^19.2.6"
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
 	}
 }

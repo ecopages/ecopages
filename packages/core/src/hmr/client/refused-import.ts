@@ -1,4 +1,9 @@
-import { DEV_BUILD_URL_PARAM, DEV_BUILD_VERSION_URL, DEV_RECOVER_EVENT } from '../dev-recovery-events.ts';
+import {
+	DEV_BUILD_URL_PARAM,
+	DEV_BUILD_VERSION_URL,
+	DEV_CURRENT_MODULE_HEADER,
+	DEV_RECOVER_EVENT,
+} from '../dev-recovery-events.ts';
 import { GRAPH_VERSION_PARAM } from '../hmr-asset-paths.ts';
 
 /**
@@ -15,16 +20,26 @@ import { GRAPH_VERSION_PARAM } from '../hmr-asset-paths.ts';
  * @returns Whether the page was asked to reload.
  */
 export async function recoverRefusedImport(url: string): Promise<boolean> {
+	if ((await askWhetherOutdated(url)) === undefined) return false;
+	window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
+	return true;
+}
+
+/** The URL the module of `url` has now, when the server refuses `url` for a version the module no longer has. */
+export async function findCurrentUrl(url: string): Promise<string | undefined> {
+	return (await askWhetherOutdated(url))?.headers.get(DEV_CURRENT_MODULE_HEADER) ?? undefined;
+}
+
+/** The server's `409` for an outdated `url`, or `undefined` for one it serves or when it does not answer. */
+async function askWhetherOutdated(url: string): Promise<Response | undefined> {
 	const parsed = URL.parse(url, location.href);
-	if (parsed === null || !parsed.searchParams.has(GRAPH_VERSION_PARAM)) return false;
+	if (parsed === null || !parsed.searchParams.has(GRAPH_VERSION_PARAM)) return undefined;
 	try {
 		const asked = `${DEV_BUILD_VERSION_URL}?${DEV_BUILD_URL_PARAM}=${encodeURIComponent(parsed.href)}`;
 		const response = await fetch(asked, { cache: 'no-store' });
 		await response.text();
-		if (response.status !== 409) return false;
-		window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
-		return true;
+		return response.status === 409 ? response : undefined;
 	} catch {
-		return false;
+		return undefined;
 	}
 }

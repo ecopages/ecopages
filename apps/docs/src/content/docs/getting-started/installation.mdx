@@ -42,6 +42,13 @@ To create a new project by hand, install the core package plus the rendering int
 	defaultSelectedKey="npm"
 />
 
+pnpm 11 stops an install that meets an install script you have not approved, and `ecopages` brings in esbuild, which has one. Approve it in `pnpm-workspace.yaml` before you install, or run `pnpm approve-builds` after pnpm stops. A project from `ecopages init` already has this file:
+
+```yaml
+allowBuilds:
+  esbuild: true
+```
+
 This example installs the default stack: the core package plus Ecopages JSX and its peer runtimes. `ecopages` is the command line. Register React, Lit, standalone MDX, or KitaJS when those Integrations should own routes.
 
 ## Configuration
@@ -89,7 +96,7 @@ Ecopages uses environment variables for configuration overrides. Create a `.env`
 
 ```bash
 # filepath: .env.example
-# Overrides the baseUrl set in eco.config.ts (e.g., for different deployment stages)
+# The site's origin when eco.config.ts sets no baseUrl; `ecopages start` uses it even when the config sets one
 ECOPAGES_BASE_URL=https://staging.your-production-domain.com
 
 # Overrides the hostname the server listens on (Default: localhost)
@@ -131,7 +138,7 @@ my-project/
 - `src/components/`: Stores reusable components (a convention)
 - `src/includes/`: Contains include templates (e.g., `head.tsx`, `html.tsx` or integration-specific suffixes)
 - `src/public/`: Static assets copied to the build directory as written
-- `app.ts`: The main script to run Ecopages commands.
+- `app.ts`: The entry file the `ecopages` commands load.
 - `eco.config.ts`: Ecopages configuration file.
 
 ## Usage

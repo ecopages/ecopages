@@ -11,6 +11,19 @@ import { defineConfig, configDefaults } from 'vitest/config';
  */
 const localMaxWorkers = process.env.CI ? undefined : '50%';
 
+/**
+ * A project that keeps its own config file.
+ *
+ * @remarks
+ * A project listed by path does not inherit `maxWorkers`, and Vitest refuses to run projects with different limits
+ * together. An inline project that extends a config takes neither its name nor its folder, so both are given here.
+ */
+const configuredProject = (name: string, root: string, configFile = `${root}/vitest.config.ts`) => ({
+	extends: configFile,
+	root,
+	test: { name, maxWorkers: localMaxWorkers },
+});
+
 const sharedCoreOptions = {
 	environment: 'node',
 	unstubEnvs: true,
@@ -23,12 +36,12 @@ export default defineConfig({
 		silent: 'passed-only',
 		maxWorkers: localMaxWorkers,
 		projects: [
-			'vitest.browser.config.ts',
-			'apps/docs/vitest.config.ts',
-			'templates/docs-starter/vitest.config.ts',
-			'templates/llm-wiki/app/vitest.config.ts',
-			'templates/eco-commerce/vitest.config.ts',
-			'templates/ecoshop/vitest.config.ts',
+			configuredProject('browser', '.', './vitest.browser.config.ts'),
+			configuredProject('docs', './apps/docs'),
+			configuredProject('docs-starter', './templates/docs-starter'),
+			configuredProject('llm-wiki', './templates/llm-wiki/app'),
+			configuredProject('eco-commerce', './templates/eco-commerce'),
+			configuredProject('ecoshop', './templates/ecoshop'),
 			{
 				test: {
 					name: 'shared-core',
@@ -55,6 +68,7 @@ export default defineConfig({
 						'e2e/scripts/**/*.test.ts',
 						'e2e/playwright/**/*.test.ts',
 						'scripts/**/*.test.ts',
+						'playground/explicit-routes/src/**/*.test.ts',
 						'playground/kitchen-sink/bench/*.test.ts',
 						'playground/kitchen-sink/bench/lib/**/*.test.ts',
 					],

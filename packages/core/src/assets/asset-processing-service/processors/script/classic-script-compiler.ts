@@ -69,6 +69,14 @@ function transformClassicScript(filepath: string, source: string): ClassicScript
 	}
 
 	const asScript = parseModuleSource(filepath, source, { sourceType: 'script' });
+	if (
+		asScript.program.body.some(
+			(node) =>
+				node.type === 'TSImportEqualsDeclaration' && node.moduleReference.type === 'TSExternalModuleReference',
+		)
+	) {
+		return { problem: { reason: 'uses import x = require()', needsModule: true } };
+	}
 	if (asScript.module.hasModuleSyntax) {
 		return { problem: { reason: 'uses import, export, import.meta or a top-level await', needsModule: true } };
 	}
@@ -81,14 +89,6 @@ function transformClassicScript(filepath: string, source: string): ClassicScript
 					},
 				}
 			: { problem: { reason: `has a syntax error: ${plainText(asScript.errors[0])}`, needsModule: false } };
-	}
-	if (
-		asScript.program.body.some(
-			(node) =>
-				node.type === 'TSImportEqualsDeclaration' && node.moduleReference.type === 'TSExternalModuleReference',
-		)
-	) {
-		return { problem: { reason: 'uses import x = require()', needsModule: true } };
 	}
 	if (
 		asScript.module.dynamicImports.some((entry) =>

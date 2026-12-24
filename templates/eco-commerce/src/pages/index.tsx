@@ -1,25 +1,18 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { CatalogTree } from '@/components/catalog-tree/catalog-tree';
 import { FeaturedTabs } from '@/components/featured-tabs/featured-tabs';
 import { BaseLayout } from '@/layouts/base-layout/base-layout';
 import { getCommerceBackend } from '@/lib/commerce/index.server';
-import type { ProductCard, StoreTree } from '@/lib/commerce/types';
 import { pageTitle } from '@/lib/store';
-
-type HomeProps = {
-	tree: StoreTree;
-	newest: ProductCard[];
-	onSale: ProductCard[];
-};
 
 const FEATURED_COUNT = 12;
 
-export default eco.page<HomeProps, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
 		title: pageTitle(),
 		description: 'Every collection, category and subcategory of the store on one page, ready before you click.',
+		url: '/',
 	}),
 	props: async () => {
 		const { catalog } = getCommerceBackend();

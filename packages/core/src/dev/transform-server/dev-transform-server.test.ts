@@ -5,6 +5,8 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
+import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -238,6 +240,28 @@ describe('DevTransformServer', () => {
 			expect((await get(panelUrl))?.status).toBe(409);
 			expect(await ask(panelUrl)).toBe(409);
 			expect(await ask('/assets/vendors/lib.js?g=earlier.0')).toBe(409);
+		});
+
+		it('names the URL an outdated module has now, unless the page is of an earlier graph', async () => {
+			const { rootDir, server, get } = await createServer();
+			const panel = path.join(rootDir, 'panel.ts');
+			fileSystem.write(panel, 'export const label = 1;');
+			const moduleUrl = server.registerModule(panel);
+			await get(moduleUrl);
+			const graph = server.getVendorGraphVersion();
+			const outdated = withGraphVersion(server.getModuleUrl(moduleUrl)!, graph);
+			fileSystem.write(panel, 'export const label = 2;');
+			server.invalidateSource(panel);
+			const ask = async (url: string) =>
+				(await get(`${DEV_TRANSFORM_URL_PREFIX}/@build?url=${encodeURIComponent(url)}`))!.headers.get(
+					DEV_CURRENT_MODULE_HEADER,
+				);
+
+			const current = await ask(outdated);
+
+			expect(current).not.toBe(outdated);
+			expect(await (await get(current!))!.text()).toContain('label = 2');
+			expect(await ask(outdated.replace(graph, 'earlier.0'))).toBeNull();
 		});
 
 		it('serves the recovery script to a document of any version, as a classic script, uncached', async () => {
@@ -1893,6 +1917,45 @@ describe('DevTransformServer', () => {
 				expect(response, file).toBeNull();
 			}
 		});
+
+		it.each([
+			{ name: 'a relative import', tsconfig: false, code: "import env from '../.env.json';" },
+			{ name: 'a relative import, with a tsconfig', tsconfig: true, code: "import env from '../.env.json';" },
+			{ name: 'a tsconfig alias', tsconfig: true, code: "import env from '@/.env.json';" },
+			{ name: 'a package import', tsconfig: false, code: "import env from '#env';" },
+			{
+				name: 'a Worker URL, with a tsconfig',
+				tsconfig: true,
+				code: "const env = new Worker(new URL('../.env.ts', import.meta.url), { type: 'module' });",
+			},
+		])(
+			'serves no file a denied link leads to, before or after $name of it is served',
+			async ({ tsconfig, code }) => {
+				const { get, config } = await rootSourceApp();
+				const { rootDir } = config;
+				const write = (file: string, content: string) => fileSystem.write(path.join(rootDir, file), content);
+				const urlOf = (file: string) =>
+					`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(rootDir, file).replace(/^\//u, '')}`;
+				write('package.json', '{"name":"app","private":true,"imports":{"#env":"./.env.json"}}');
+				if (tsconfig) write('tsconfig.json', '{"compilerOptions":{"paths":{"@/*":["./*"]}}}');
+				write('node_modules/env/production.json', '{"token":"linked-secret"}');
+				write('node_modules/env/production.ts', "export const token = 'linked-secret';\n");
+				write('node_modules/env/public.json', '{"title":"public"}');
+				fs.symlinkSync('node_modules/env/production.json', path.join(rootDir, '.env.json'));
+				fs.symlinkSync('node_modules/env/production.ts', path.join(rootDir, '.env.ts'));
+				fs.symlinkSync('node_modules/env/public.json', path.join(rootDir, 'public.json'));
+				write('pages/leak.ts', `import open from '../public.json';\n${code}\nexport { env, open };\n`);
+				const denied = [urlOf('node_modules/env/production.json'), urlOf('node_modules/env/production.ts')];
+
+				for (const url of denied) expect(await get(url)).toBeNull();
+				const page = await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/leak.ts`);
+
+				expect(page?.status).toBe(200);
+				expect(await page!.text()).not.toContain('linked-secret');
+				for (const url of denied) expect(await get(url)).toBeNull();
+				expect((await get(urlOf('node_modules/env/public.json')))?.status).toBe(200);
+			},
+		);
 	});
 
 	describe('a linked package outside the app, keyed by a server compile', () => {

@@ -15,7 +15,7 @@ describe('drizzle catalog on the small seed', () => {
 		catalog = createDrizzleCatalog(async () => database.db);
 	});
 
-	afterAll(() => database.dispose());
+	afterAll(() => database.close());
 
 	test('the store tree lists every collection, category and subcategory with counts and images', async () => {
 		const tree = await catalog.getStoreTree();

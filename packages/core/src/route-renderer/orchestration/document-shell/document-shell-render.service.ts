@@ -72,7 +72,6 @@ export type DocumentShellPageRenderInput = {
 	htmlTemplate: EcoComponent;
 	metadata: PageMetadataProps;
 	pageProps: Record<string, unknown>;
-	documentProps?: Record<string, unknown>;
 	transformDocumentHtml?: (html: string) => string;
 };
 
@@ -149,17 +148,19 @@ function readComposedPage(
  * @remarks
  * A layout whose output does not contain its children goes to `onLayoutChildrenNotRendered`, which throws by
  * default; when the handler returns, the layout's output is kept as it is and the late content of the renders
- * inside it is dropped. A streaming Layout may render its children in late content, so it is reported only once its
+ * inside it is dropped. An aborted render reports none, since its Layout may have lost them with the content it
+ * waited for. A streaming Layout may render its children in late content, so it is reported only once its
  * frames end without them.
  */
 export async function composeSequentialLayoutChildren(
 	context: LayoutCompositionContext,
 	primaryHtml: string,
 ): Promise<string> {
+	const delivery = getRouteDelivery();
 	let children = primaryHtml;
 
 	for (const layout of [...context.layouts].reverse()) {
-		const inner = [...(getRouteDelivery()?.lateStreams ?? [])];
+		const inner = [...(delivery?.lateStreams ?? [])];
 		const layoutRender = await context.renderComponentWithForeignChildren({
 			component: layout.component,
 			props: layout.props ?? {},
@@ -168,6 +169,7 @@ export async function composeSequentialLayoutChildren(
 			documentPart: 'layout',
 		});
 		children = placeInnerRenders(layoutRender, inner, () => {
+			if (delivery?.aborted) return;
 			const error = LayoutChildrenNotRenderedError.forLayout(layout.component, context.primaryComponent);
 			if (!context.onLayoutChildrenNotRendered) throw error;
 			context.onLayoutChildrenNotRendered(error);
@@ -246,7 +248,6 @@ export async function renderPageDocumentShell(
 		documentProps: {
 			metadata: input.metadata,
 			pageProps: input.pageProps,
-			...(input.documentProps ?? {}),
 		},
 	});
 

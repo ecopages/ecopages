@@ -1,13 +1,14 @@
 import { eco, isDevelopmentRuntime } from '@ecopages/core';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { BaseLayout } from '@/layouts/base-layout';
 import './500.css';
 
-export default eco.page<ErrorPageTemplateProps, ReactNode>({
+export default eco.page({
 	layout: BaseLayout,
+	metadata: () => ({ title: 'Something went wrong', description: 'The server hit an unexpected error.' }),
 
-	render: ({ message, stack }) => {
+	render: ({ message, stack }: ErrorPageTemplateProps) => {
 		return (
 			<div className="error500">
 				<p className="error500__status">ERROR 500</p>

@@ -28,13 +28,13 @@ function ThemeLabel({ preference }: { preference: ThemePreference }): string {
 	}
 }
 
-export const ThemeToggle = eco.component<ThemeToggleProps, JsxRenderable>({
+export const ThemeToggle = eco.component({
 	dependencies: {
 		scripts: [{ src: './theme-toggle.script.ts', ssr: true }],
 	},
-	render: ({ value = 'system' }) => (
+	render: ({ value = 'system' }: ThemeToggleProps) => (
 		<theme-toggle data-value={value}>
-			<button type="button" class="theme-toggle-button" aria-label="Cycle theme">
+			<button type="button" class="theme-toggle-button" aria-label="Theme: System">
 				<span class="theme-toggle-button__icon" aria-hidden="true">
 					<ThemeIcon preference={value} />
 				</span>

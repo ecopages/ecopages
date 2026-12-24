@@ -28,29 +28,33 @@ const BUILD_WRITTEN_SERVER_FILES = new Set(
 	].map((name) => name.toLowerCase()),
 );
 
+/** The files and links to files the `serverFiles` globs match, relative to the app root. */
+export async function listDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<string[]> {
+	const patterns = appConfig.serverFiles;
+	if (!patterns || patterns.length === 0) return [];
+	const matches = await fileSystem.glob(patterns, { cwd: appConfig.rootDir });
+	return matches.filter((relative) => {
+		const source = path.resolve(appConfig.rootDir, relative);
+		return fileSystem.exists(source) && !fileSystem.isDirectory(source);
+	});
+}
+
 /**
  * Copies `serverFiles` globs into `dist/server/` under each file's basename.
  *
  * @remarks
  * Production `import.meta.dirname` is the emitted module directory, so declared
  * files land next to those modules. Two matches that share a basename fail the
- * build.
+ * build, and so does a match that is not a regular file, since a copy of a pipe
+ * waits for a writer. A link is copied as the file it leads to, since `dist/` is deployed
+ * without what lies outside it.
  */
 export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<void> {
-	const patterns = appConfig.serverFiles;
-	if (!patterns || patterns.length === 0) {
-		return;
-	}
-
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
-	const matches = await fileSystem.glob(patterns, { cwd: appConfig.rootDir });
 	const copiedNames = new Map<string, string>();
 
-	for (const relative of matches) {
+	for (const relative of await listDeclaredServerFiles(appConfig)) {
 		const source = path.resolve(appConfig.rootDir, relative);
-		if (!fileSystem.exists(source) || fileSystem.isDirectory(source)) {
-			continue;
-		}
 		const name = path.basename(relative);
 		const key = name.toLowerCase();
 		if (BUILD_WRITTEN_SERVER_FILES.has(key)) {
@@ -64,6 +68,11 @@ export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Pro
 				`serverFiles copy collision: "${existing}" and "${relative}" both copy to ${name} in dist/server/. Use unique names, or move the files to public/.`,
 			);
 		}
+		if (!fileSystem.stat(source).isFile) {
+			throw new Error(
+				`serverFiles cannot copy "${relative}": it is not a regular file, such as a pipe. Name only files in serverFiles.`,
+			);
+		}
 		const destination = path.join(serverOutdir, name);
 		if (fileSystem.exists(destination)) {
 			throw new Error(
@@ -71,6 +80,6 @@ export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Pro
 			);
 		}
 		copiedNames.set(key, relative);
-		fileSystem.copyFile(source, destination);
+		fileSystem.cloneFile(source, destination);
 	}
 }

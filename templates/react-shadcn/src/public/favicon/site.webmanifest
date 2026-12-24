@@ -1,6 +1,6 @@
 {
-	"name": "MyWebSite",
-	"short_name": "MySite",
+	"name": "Ecopages React shadcn",
+	"short_name": "React shadcn",
 	"icons": [
 		{
 			"src": "web-app-manifest-192x192.png",

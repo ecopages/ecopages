@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 import { eco, toPagePath, withBasePath } from '@ecopages/core';
 import { SocialSignIn } from './social-sign-in';
@@ -13,8 +13,8 @@ type LoginFormProps = {
 	oauthError?: string | null;
 };
 
-export const LoginForm = eco.component<LoginFormProps, ReactNode>({
-	render: ({ githubEnabled = false, oauthError = null }) => {
+export const LoginForm = eco.component({
+	render: ({ githubEnabled = false, oauthError = null }: LoginFormProps) => {
 		const [email, setEmail] = useState('');
 		const [password, setPassword] = useState('');
 		const [error, setError] = useState<string | null>(oauthError);
@@ -36,7 +36,7 @@ export const LoginForm = eco.component<LoginFormProps, ReactNode>({
 			setIsLoading(true);
 
 			try {
-				const { data, error: err } = await authClient.signIn.email({
+				const { error: err } = await authClient.signIn.email({
 					email,
 					password,
 				});
@@ -46,10 +46,7 @@ export const LoginForm = eco.component<LoginFormProps, ReactNode>({
 					return;
 				}
 
-				if (data) {
-					await new Promise((resolve) => setTimeout(resolve, 100));
-					window.location.assign(withBasePath(toPagePath('/dashboard')));
-				}
+				window.location.assign(withBasePath(toPagePath('/dashboard')));
 			} catch (caught) {
 				setError(caught instanceof Error ? caught.message : 'Sign in failed.');
 			} finally {

@@ -17,7 +17,7 @@ export type PageAssetInjection = {
 	contributions?: HtmlDocumentContribution[];
 	/** Set when content follows that this HTML does not hold, so every asset an attribute requires is injected. */
 	hasLateContent?: boolean;
-	/** The CSP nonce of the request, set on every inline script of the assets. */
+	/** The CSP nonce of the request, set on every tag written for the assets. */
 	nonce?: string;
 };
 
@@ -37,26 +37,30 @@ export class HtmlTransformerService {
 	}
 
 	private generateScriptTag(dep: ProcessedAsset & { kind: 'script' }, nonce: string | undefined): string {
+		const attributes = this.formatAttributes(withNonce(dep.attributes, nonce));
 		return dep.inline
-			? `<script${this.formatAttributes(nonce === undefined ? dep.attributes : { ...dep.attributes, nonce })}>${dep.content}</script>`
-			: `<script src="${escapeHtmlAttribute(String(dep.srcUrl))}"${this.formatAttributes(dep.attributes)}></script>`;
+			? `<script${attributes}>${dep.content}</script>`
+			: `<script src="${escapeHtmlAttribute(String(dep.srcUrl))}"${attributes}></script>`;
 	}
 
-	private generateStylesheetTag(dep: ProcessedAsset): string {
+	private generateStylesheetTag(dep: ProcessedAsset, nonce: string | undefined): string {
+		const attributes = this.formatAttributes(withNonce(dep.attributes, nonce));
 		return dep.inline
-			? `<style${this.formatAttributes(dep.attributes)}>${dep.content}</style>`
-			: `<link rel="stylesheet" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${this.formatAttributes(dep.attributes)}>`;
+			? `<style${attributes}>${dep.content}</style>`
+			: `<link rel="stylesheet" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${attributes}>`;
 	}
 
 	/** `modulepreload` links for each preloaded module that stays out of the document, then the chunks it imports. */
-	private buildPreloadTags(dependencies: ProcessedAsset[]): string {
+	private buildPreloadTags(dependencies: ProcessedAsset[], nonce: string | undefined): string {
 		const urls = new Set<string>();
 		for (const dep of dependencies) {
 			if (dep.kind !== 'script' || !dep.excludeFromHtml || !dep.preload || !dep.srcUrl) continue;
 			urls.add(dep.srcUrl);
 			for (const imported of dep.preloadImports ?? []) urls.add(imported);
 		}
-		return [...urls].map((url) => `<link rel="modulepreload" href="${escapeHtmlAttribute(url)}">`).join('');
+		return [...urls]
+			.map((href) => `<link${this.formatAttributes(withNonce({ rel: 'modulepreload', href }, nonce))}>`)
+			.join('');
 	}
 
 	private buildDependencyTags(dependencies: ProcessedAsset[], nonce: string | undefined): string {
@@ -64,7 +68,7 @@ export class HtmlTransformerService {
 			.map((dep) =>
 				dep.kind === 'script'
 					? this.generateScriptTag(dep as ScriptAsset, nonce)
-					: this.generateStylesheetTag(dep),
+					: this.generateStylesheetTag(dep, nonce),
 			)
 			.join('');
 	}
@@ -123,7 +127,7 @@ export class HtmlTransformerService {
 		nonce: string | undefined,
 	) {
 		const { head, body } = this.groupDependenciesByPosition(dependencies);
-		const preloads = this.buildPreloadTags(preloadDependencies);
+		const preloads = this.buildPreloadTags(preloadDependencies, nonce);
 		const slots = {
 			head: {
 				prepend: this.joinContributions(contributions, 'head-prepend'),
@@ -167,6 +171,16 @@ export class HtmlTransformerService {
 		);
 	}
 
+	/**
+	 * The HTML Assets of a page in document order: those of its Dependencies, then the entries of its Page Browser Graph.
+	 *
+	 * @remarks
+	 * `htmlAssets` holds the entries too, so an entry is one of the Dependencies as well when it is there twice. A script
+	 * of both keeps its first place, since module scripts run in document order: the setup of React Refresh, which a Page
+	 * and its islands share, has to run before the bootstrap of the islands loads React DOM. Every other entry takes the
+	 * place the graph gives it: a stylesheet stays among those of the page, so its rules win over the global ones before
+	 * it, and a script of the page stays after the stylesheets it can read.
+	 */
 	private resolvePagePackageHtmlDependencies(pagePackage: PagePackageResult): ProcessedAsset[] {
 		if (!pagePackage.pageBrowserGraph) {
 			return pagePackage.htmlAssets;
@@ -175,20 +189,30 @@ export class HtmlTransformerService {
 		const chunkKeys = new Set(
 			pagePackage.pageBrowserGraph.chunkAssets.map((asset) => buildProcessedAssetDedupeKey(asset)),
 		);
-		const graphKeys = new Set(
-			[...pagePackage.pageBrowserGraph.entryAssets, ...pagePackage.pageBrowserGraph.chunkAssets].map((asset) =>
-				buildProcessedAssetDedupeKey(asset),
-			),
-		);
-		const nonGraphHtmlAssets = pagePackage.htmlAssets.filter(
-			(asset) => !graphKeys.has(buildProcessedAssetDedupeKey(asset)),
-		);
-		const entryHtmlAssets = pagePackage.pageBrowserGraph.entryAssets.filter(
+		const { entryAssets } = pagePackage.pageBrowserGraph;
+		const entryKeys = new Set(entryAssets.map((asset) => buildProcessedAssetDedupeKey(asset)));
+		const seen = new Set<string>();
+		const sharedScriptKeys = new Set<string>();
+		for (const asset of pagePackage.htmlAssets) {
+			const key = buildProcessedAssetDedupeKey(asset);
+			if (asset.kind === 'script' && seen.has(key)) sharedScriptKeys.add(key);
+			seen.add(key);
+		}
+		const dependencies = pagePackage.htmlAssets.filter((asset) => {
+			const key = buildProcessedAssetDedupeKey(asset);
+			return !entryKeys.has(key) || sharedScriptKeys.has(key);
+		});
+		return dedupeProcessedAssets([...dependencies, ...entryAssets]).filter(
 			(asset) => !chunkKeys.has(buildProcessedAssetDedupeKey(asset)),
 		);
-
-		return dedupeProcessedAssets([...nonGraphHtmlAssets, ...entryHtmlAssets]);
 	}
+}
+
+function withNonce(
+	attributes: Record<string, string> | undefined,
+	nonce: string | undefined,
+): Record<string, string> | undefined {
+	return nonce === undefined ? attributes : { ...attributes, nonce };
 }
 
 /**
@@ -221,17 +245,21 @@ function stampableEntries(attributes: Record<string, string>): Array<[string, st
 /** @remarks The text check avoids parsing documents that cannot contain any required attribute. */
 function matchDocumentRequirements(html: string, assets: ProcessedAsset[]): (asset: ProcessedAsset) => boolean {
 	const required = new Set(assets.flatMap((asset) => asset.requiredElementAttribute?.toLowerCase() ?? []));
-	const present = new Set<string>();
+	const present = new Map<string, Set<string>>();
 	if (required.size > 0) {
 		const source = html.toLowerCase();
 		if ([...required].some((attribute) => source.includes(attribute))) {
 			walkElements(parseHtml(html), (element) => {
-				for (const { name } of element.attributes) {
-					if (required.has(name)) present.add(name);
+				for (const { name, value } of element.attributes) {
+					if (required.has(name)) present.set(name, (present.get(name) ?? new Set()).add(value));
 				}
 			});
 		}
 	}
-	return (asset) =>
-		asset.requiredElementAttribute === undefined || present.has(asset.requiredElementAttribute.toLowerCase());
+	return ({ requiredElementAttribute, requiredElementNamesUrl, srcUrl }) => {
+		if (requiredElementAttribute === undefined) return true;
+		const values = present.get(requiredElementAttribute.toLowerCase());
+		if (values === undefined) return false;
+		return !requiredElementNamesUrl || (srcUrl !== undefined && values.has(srcUrl));
+	};
 }

@@ -12,6 +12,7 @@ import {
 } from './component-graph.ts';
 
 export type {
+	IslandClientAssets,
 	PageClientPlan,
 	PageClientPlanIslandEntry,
 	PageClientBrowserAssets,
@@ -189,17 +190,14 @@ export function uniqueIslandIntegrationNames(plan: PageClientPlan): string[] {
  *
  * @remarks
  * `islandEntries` lists components whose Integration differs from their parent's,
- * excluding the Html shell. This returns the ones owned by `integrationName`
- * when that integration is not the page owner.
+ * excluding the Html shell. This returns the ones owned by `integrationName`, also when
+ * it owns the page: such an island sits inside a component of another Integration, which
+ * no page hydration reaches.
  */
 export function selectHydrationIslandEntries(
-	plan: Pick<PageClientPlan, 'currentIntegrationName' | 'islandEntries'>,
+	plan: Pick<PageClientPlan, 'islandEntries'>,
 	integrationName: string,
 ): PageClientPlanIslandEntry[] {
-	if (plan.currentIntegrationName === integrationName) {
-		return [];
-	}
-
 	return plan.islandEntries.filter((entry) => entry.integrationName === integrationName);
 }
 

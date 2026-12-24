@@ -52,5 +52,5 @@ export async function renderRuntimeBaseUrlFiles(input: {
 export function rebaseSitemap(sitemap: string, fromBaseUrl: string, toBaseUrl: string): string {
 	const from = fromBaseUrl.replace(/\/+$/, '');
 	const to = toBaseUrl.replace(/\/+$/, '');
-	return sitemap.replace(new RegExp(`<loc>${escapeRegExp(from)}(?=[/<])`, 'g'), () => `<loc>${to}`);
+	return sitemap.replace(new RegExp(`<loc>${escapeRegExp(from)}(?=[/?#<])`, 'g'), () => `<loc>${to}`);
 }

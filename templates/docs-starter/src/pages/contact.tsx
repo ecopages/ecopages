@@ -1,11 +1,10 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { docsBaseLayout } from '@ecopages/docs-kit/layouts';
 import { TextPage } from '@/components/text-page';
 import { docs } from '@/docs.config';
 
 /** A starting point: replace the channels with the ones you answer on, and set `site.organization.email` to match. */
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: docsBaseLayout(docs),
 	metadata: () => ({
 		title: `Contact | ${docs.site.title}`,

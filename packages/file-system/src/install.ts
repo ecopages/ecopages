@@ -33,6 +33,7 @@ export const fileSystem: FileSystem = {
 	mkdtemp: (prefix) => target().mkdtemp(prefix),
 	tempDir: () => target().tempDir(),
 	rename: (source, destination) => target().rename(source, destination),
+	moveDirectory: (source, destination) => target().moveDirectory(source, destination),
 	isDirectoryAsync: (path) => target().isDirectoryAsync(path),
 	exists: (path) => target().exists(path),
 	existsAsync: (path) => target().existsAsync(path),

@@ -117,7 +117,7 @@
 .chat-lab__message-user {
 	font-size: 0.8125rem;
 	font-weight: 600;
-	color: var(--color-sky-600, #0284c7);
+	color: light-dark(var(--color-sky-700, #0369a1), var(--color-sky-400, #38bdf8));
 	white-space: nowrap;
 }
 
@@ -168,7 +168,7 @@
 	padding: 0.5rem 1.25rem;
 	border: none;
 	border-radius: 0.5rem;
-	background: var(--color-sky-600, #0284c7);
+	background: var(--color-sky-700, #0369a1);
 	color: #fff;
 	font-size: 0.875rem;
 	font-weight: 600;
@@ -179,7 +179,7 @@
 }
 
 .chat-lab__send-btn:hover:not(:disabled) {
-	background: var(--color-sky-700, #0369a1);
+	background: var(--color-sky-800, #075985);
 }
 
 .chat-lab__send-btn:disabled {

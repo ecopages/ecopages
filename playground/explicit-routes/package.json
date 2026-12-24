@@ -15,12 +15,12 @@
 		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@kitajs/html": "^5.0.1",
-		"@tailwindcss/node": "^4.3.0",
-		"@tailwindcss/oxide": "^4.3.0",
+		"@tailwindcss/node": "^4.3.5",
+		"@tailwindcss/oxide": "^4.3.5",
 		"ecopages": "workspace:*",
-		"tailwindcss": "^4.3.0"
+		"tailwindcss": "^4.3.5"
 	},
 	"dependencies": {
-		"zod": "^4.4.3"
+		"zod": "^4.6.7"
 	}
 }

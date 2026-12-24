@@ -1,4 +1,4 @@
-import { Suspense, use, useId, type ReactElement, type ReactNode } from 'react';
+import { Suspense, use, useId, ViewTransition, type ReactElement, type ReactNode } from 'react';
 import type { LateFrame } from '@ecopages/core/integration';
 import { describe, expect, it, vi } from 'vitest';
 import { ReactRenderError } from './errors.ts';
@@ -305,7 +305,9 @@ describe('streamReactHtml', () => {
 			<main>
 				<form action={() => {}} />
 				<Suspense fallback="f">
-					<link rel="stylesheet" href="/a.css" precedence="default" />
+					<ViewTransition>
+						<img src="/a.png" alt="" />
+					</ViewTransition>
 					<p>ready</p>
 				</Suspense>
 				<Late Gated={Gated}>late</Late>

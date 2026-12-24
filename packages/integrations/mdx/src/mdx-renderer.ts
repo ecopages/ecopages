@@ -4,7 +4,11 @@
  */
 
 import type { EcoComponent, EcoComponentConfig, EcoPageFile, EcoPagesElement } from '@ecopages/core';
-import { createIntegrationRenderer, type PageBrowserGraphContributionContext } from '@ecopages/core/integration';
+import {
+	awaitForeignChildren,
+	createIntegrationRenderer,
+	type PageBrowserGraphContributionContext,
+} from '@ecopages/core/integration';
 import { attachEcoFileMetadataToConfig } from '@ecopages/core/integration';
 import { ensurePageConfigLayouts, moveMdxMetadataOntoPage } from '@ecopages/core/integration';
 import { MDX_PLUGIN_NAME } from './mdx.constants.ts';
@@ -65,4 +69,5 @@ function collectMdxPageComponents(
 export const MDXRenderer = createIntegrationRenderer<EcoPagesElement>(MDX_PLUGIN_NAME, () => ({
 	collectPageBrowserGraphContribution: async (context) => ({ components: collectMdxPageComponents(context) }),
 	normalizePageModule: normalizeImportedMdxPage,
+	normalizeForeignChildProps: awaitForeignChildren,
 }));

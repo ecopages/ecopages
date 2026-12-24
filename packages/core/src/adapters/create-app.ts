@@ -14,6 +14,7 @@ import { createDevHost } from '../dev.ts';
 
 export { EcopagesApp } from './node/create-app.ts';
 export type { AppStartInfo, OnAppStartCallback } from './node/create-app.ts';
+export type { OnStopCallback } from './node/app-stop.ts';
 export type { EcopagesAppOptions } from './create-app-from-server-graph.ts';
 
 async function resolveAppConfig(options: EcopagesAppOptions): Promise<EcoPagesAppConfig> {

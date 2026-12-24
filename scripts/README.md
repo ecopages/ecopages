@@ -10,7 +10,7 @@ Official templates ship agent skill packs under `.agents/skills`. After changing
 
 `check-ignored-files.ts` (`pnpm check:ignored`) lists tracked files that an ignore rule matches, with the rule, since those are missing from the tarballs. `build-npm-packages.ts` also fails when a packed file imports a file the tarball does not contain. `pnpm smoke:templates` builds every template under `templates/` from the workspace with its own `build` script. These three run on every pull request.
 
-`smoke-packed-templates.ts` (`pnpm smoke:packed`) is the slow release check: it installs the official templates from the `pnpm pack` tarballs of every public package, with `overrides` in the project's `pnpm-workspace.yaml` so sibling packages cannot resolve from the registry, then builds them and serves `html` with `preview`. Run it locally before a release; CI runs it only for the `changeset-release/main` pull request and on manual dispatch.
+`smoke-packed-templates.ts` (`pnpm smoke:packed`) is the slow release check: it installs the official templates from the `pnpm pack` tarballs of every public package, with `overrides` in the project's `pnpm-workspace.yaml` so sibling packages cannot resolve from the registry. Install scripts are approved only by the file `ecopages init` writes. It then builds them and serves `html` with `preview`. Run it locally before a release; CI runs it only for the `changeset-release/main` pull request and on manual dispatch.
 
 ## Test guardrails
 
@@ -93,4 +93,4 @@ Keep product-specific notes (DB, auth seeds, ports) in the product repo — not 
 
 `smoke-start.ts` (`pnpm smoke:start`) builds `playground/explicit-routes`, runs `ecopages start` under Node on a free port and expects `GET /` to return 200. It uses `explicit-routes` because the static templates have no server bundle for `start` and `kitchen-sink` needs React islands. The `windows` job in CI runs it after the typecheck.
 
-`test-vitest-windows.ts` runs every non-browser vitest project for that job, with no file left out.
+`test-vitest-windows.ts` runs the vitest projects except `browser` for that job; its TSDoc says why that one is left out.

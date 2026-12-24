@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Server as NodeHttpServer } from 'node:http';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appLogger } from '../global/app-logger.ts';
 import { createApp } from './create-app.ts';
 import { EcopagesApp } from './node/create-app.ts';
 import type { NodeServerAdapter } from './node/server-adapter.ts';
@@ -74,7 +75,7 @@ describe('EcopagesApp disposal', () => {
 		await app.stop();
 
 		expect(runtimeStop).toHaveBeenCalledTimes(1);
-		expect(runtimeStop).toHaveBeenCalledWith(server, { force: true });
+		expect(runtimeStop).toHaveBeenCalledWith(server, { drainResponsesForMs: 0 });
 		expect(dispose).toHaveBeenCalledTimes(1);
 	});
 
@@ -148,8 +149,8 @@ describe('EcopagesApp disposal', () => {
 		await app.stop();
 
 		expect(runtimeStop).toHaveBeenCalledTimes(2);
-		expect(runtimeStop).toHaveBeenNthCalledWith(1, firstServer, { force: true });
-		expect(runtimeStop).toHaveBeenNthCalledWith(2, secondServer, { force: true });
+		expect(runtimeStop).toHaveBeenNthCalledWith(1, firstServer, { drainResponsesForMs: 0 });
+		expect(runtimeStop).toHaveBeenNthCalledWith(2, secondServer, { drainResponsesForMs: 0 });
 		expect(createServerAdapter).toHaveBeenCalledTimes(2);
 		expect(dispose).toHaveBeenCalledTimes(2);
 	});
@@ -225,7 +226,7 @@ describe('EcopagesApp disposal', () => {
 		await app.stop();
 
 		expect(completeInitialization).not.toHaveBeenCalled();
-		expect(runtimeHost.stop).toHaveBeenCalledExactlyOnceWith(server, { force: true });
+		expect(runtimeHost.stop).toHaveBeenCalledExactlyOnceWith(server, { drainResponsesForMs: 0 });
 		expect(dispose).toHaveBeenCalledOnce();
 	});
 
@@ -280,7 +281,7 @@ describe('EcopagesApp disposal', () => {
 
 		expect(runtimeHost.start).toHaveBeenCalledOnce();
 		expect(createServerAdapter).toHaveBeenCalledOnce();
-		expect(runtimeHost.stop).toHaveBeenCalledExactlyOnceWith(firstServer, { force: true });
+		expect(runtimeHost.stop).toHaveBeenCalledExactlyOnceWith(firstServer, { drainResponsesForMs: 0 });
 	});
 
 	it('does not run the start callback when stop() is called during the preview build', async () => {
@@ -344,8 +345,211 @@ describe('EcopagesApp disposal', () => {
 		await expect(app.start()).rejects.toThrow('watcher failed');
 		const response = await app.fetch(new Request('http://localhost:3000/'));
 
-		expect(runtimeHost.stop).toHaveBeenCalledWith(server, { force: true });
+		expect(runtimeHost.stop).toHaveBeenCalledWith(server);
 		expect(firstDispose).toHaveBeenCalledOnce();
 		expect(await response.text()).toBe('generation 2');
+	});
+});
+
+describe('EcopagesApp onStop', () => {
+	/** An app whose stop records its steps in `steps`. */
+	function createRecordingApp({
+		pageCache,
+		dispose = async () => {},
+		start = true,
+		dev,
+	}: {
+		pageCache?: { waitForInFlightRegenerations(): Promise<void> };
+		dispose?: () => Promise<void>;
+		start?: boolean;
+		dev?: { restart?: (reason: string) => void; exitForRestart: () => void };
+	} = {}) {
+		const steps: string[] = [];
+		const server = { id: 'node-server' } as unknown as NodeHttpServer;
+		const stop = vi.fn<RuntimeHost['stop']>(async () => void steps.push('responses'));
+		const devServerGraph = dev && {
+			setRestartHandler: (handler: (reason: string) => void) => void (dev.restart = handler),
+			restartResponse: () => undefined,
+		};
+		const app = new EcopagesApp(
+			{
+				appConfig: {
+					appRuntime: { origin: 'http://localhost:3000', hmr: null, pageCache, devServerGraph },
+				} as never,
+				cliArgs: { ...defaultCliArgs, start, dev: dev !== undefined },
+				host: dev && ({ dev: { takeRestartReason: () => undefined, ...dev } } as never),
+			},
+			{
+				runtimeHost: {
+					start: vi.fn().mockResolvedValue(server),
+					stop,
+					getOrigin: vi.fn().mockReturnValue('http://localhost:3000'),
+				},
+				createServerAdapter: async () =>
+					createMockServerAdapter(
+						vi.fn(async () => {
+							steps.push('teardown');
+							await dispose();
+						}),
+					),
+			},
+		);
+		return { app, steps, stop };
+	}
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it('runs the callbacks one after another, after responses and page rebuilds and before the teardown', async () => {
+		const rebuilt = Promise.withResolvers<void>();
+		const { app, steps } = createRecordingApp({
+			pageCache: {
+				waitForInFlightRegenerations: async () => {
+					await rebuilt.promise;
+					steps.push('rebuild');
+				},
+			},
+		});
+		app.onStop(async () => {
+			await Promise.resolve();
+			steps.push('first');
+			app.onStop(() => void steps.push('added late'));
+		}).onStop(() => void steps.push('second'));
+		await app.start();
+
+		const stopped = app.stop();
+		await vi.waitFor(() => expect(steps).toEqual(['responses']));
+		rebuilt.resolve();
+		await stopped;
+
+		expect(steps).toEqual(['responses', 'rebuild', 'first', 'second', 'added late', 'teardown']);
+	});
+
+	it('runs the callbacks once for each stop, not for a second call of the same one', async () => {
+		const { app } = createRecordingApp();
+		const close = vi.fn();
+		app.onStop(close);
+		await app.start();
+
+		await Promise.all([app.stop(), app.stop()]);
+		await app.stop();
+		expect(close).toHaveBeenCalledTimes(1);
+
+		await app.start();
+		await app.stop();
+		expect(close).toHaveBeenCalledTimes(2);
+	});
+
+	it('runs the callbacks when the stop comes while the app starts', async () => {
+		const { app, stop } = createRecordingApp();
+		const close = vi.fn();
+		app.onStop(close);
+
+		const started = app.start();
+		await app.stop();
+
+		await expect(started).resolves.toBeUndefined();
+		expect(close).toHaveBeenCalledOnce();
+		expect(stop).not.toHaveBeenCalled();
+	});
+
+	it('runs the other callbacks and the teardown when one throws, then rejects with its name', async () => {
+		const { app, steps } = createRecordingApp();
+		const failure = new Error('connection lost');
+		app.onStop(function closeDatabase() {
+			throw failure;
+		}).onStop(() => void steps.push('second'));
+		await app.start();
+
+		const error = await app.stop().catch((reason: unknown) => reason);
+
+		expect(error).toMatchObject({ message: 'onStop callback 1 (closeDatabase) failed', cause: failure });
+		expect(steps).toEqual(['responses', 'second', 'teardown']);
+	});
+
+	it.each([
+		['app.stop()', (app: EcopagesApp) => app.stop(), 0],
+		['app.stop(false)', (app: EcopagesApp) => app.stop(false), 6_000],
+	])(
+		'ends %s after 9 seconds and names the callback that still runs',
+		async (_name, stopApp, drainResponsesForMs) => {
+			const { app, stop } = createRecordingApp();
+			app.onStop(async function flushQueue() {
+				await app.stop();
+			});
+			await app.start();
+			vi.useFakeTimers();
+
+			const stopped = stopApp(app).then(
+				() => 'stopped',
+				(error: Error) => error.message,
+			);
+			await vi.advanceTimersByTimeAsync(8_999);
+			expect(await Promise.race([stopped, Promise.resolve('open')])).toBe('open');
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(await stopped).toBe(
+				'The app did not stop within 9 seconds: onStop callback 1 (flushQueue) did not end.',
+			);
+			expect(stop).toHaveBeenCalledWith(expect.anything(), { drainResponsesForMs });
+		},
+	);
+
+	it('runs the callbacks though a page rebuild does not end within 6 seconds, and warns about it', async () => {
+		const warned = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { app } = createRecordingApp({
+			pageCache: { waitForInFlightRegenerations: () => new Promise(() => {}) },
+		});
+		const close = vi.fn();
+		app.onStop(close);
+		await app.start();
+		vi.useFakeTimers();
+
+		const stopped = app.stop(false);
+		await vi.advanceTimersByTimeAsync(5_999);
+		expect(close).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		await stopped;
+
+		expect(close).toHaveBeenCalledOnce();
+		expect(warned).toHaveBeenCalledExactlyOnceWith('The stop goes on, but a page rebuild did not finish.');
+	});
+
+	it('does not warn when no page is being rebuilt, though the open requests used up the 6 seconds', async () => {
+		const warned = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { app, stop } = createRecordingApp({
+			pageCache: { waitForInFlightRegenerations: async () => {} },
+		});
+		stop.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 6_000)));
+		await app.start();
+		vi.useFakeTimers();
+
+		const stopped = app.stop(false);
+		await vi.advanceTimersByTimeAsync(6_001);
+		await stopped;
+
+		expect(warned).not.toHaveBeenCalled();
+	});
+
+	it('restarts the development server after 3 seconds though a callback hangs, and names it', async () => {
+		const logged = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const dev: { restart?: (reason: string) => void; exitForRestart: () => void } = { exitForRestart: vi.fn() };
+		const { app, stop } = createRecordingApp({ start: false, dev });
+		app.onStop(function flushQueue() {
+			return new Promise<void>(() => {});
+		});
+		await app.start();
+		vi.useFakeTimers();
+
+		dev.restart?.('app.ts changed');
+		await vi.advanceTimersByTimeAsync(2_999);
+		expect(dev.exitForRestart).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(dev.exitForRestart).toHaveBeenCalledOnce();
+		expect(stop).toHaveBeenCalledWith(expect.anything(), { drainResponsesForMs: 1_000 });
+		expect(logged).toHaveBeenCalledWith(expect.stringContaining('onStop callback 1 (flushQueue) did not end'));
 	});
 });

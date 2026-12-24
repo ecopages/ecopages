@@ -20,7 +20,7 @@ One-shot examples:
 # Minimal JSX starter
 npx ecopages init ecopages-app && cd ecopages-app && pnpm install && pnpm dev
 
-# Blog (KitaJS)
+# Blog (Ecopages JSX)
 npx ecopages init blog-jsx --template blog-jsx && cd blog-jsx && pnpm install && pnpm dev
 
 # Blog (React)
@@ -40,6 +40,8 @@ Ecopages needs Node `^24.22.0 || >=26.0.0`. The app runs on Node by default. Lau
 pnpm add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant
 pnpm add -D ecopages @ecopages/lightningcss-processor @tailwindcss/node @tailwindcss/oxide tailwindcss typescript @types/node
 ```
+
+pnpm 11 stops at the unapproved install script of esbuild, which `ecopages` brings in. `ecopages init` approves it; in a project made by hand, put `allowBuilds:` with `esbuild: true` in `pnpm-workspace.yaml` first.
 
 `ecopages` provides the CLI. `@ecopages/jsx` and `@ecopages/radiant` are required peers of `@ecopages/ecopages-jsx`.
 
@@ -74,7 +76,7 @@ export default defineConfig({
 });
 ```
 
-Resolve the app root from the working directory (`process.cwd()`, which is also the default `rootDir`), not `import.meta.dirname`. The production build bundles the config into `dist/server/`, so `import.meta.dirname` there is the bundle directory, not the app folder.
+`rootDir` defaults to the working directory. The config runs at build only and keeps its source `import.meta`, so `import.meta.dirname` in it names the app folder; in app code it names the emitted file in `dist/server/`.
 
 `baseUrl` in the config is the canonical origin. It wins when set; otherwise `--base-url` or `ECOPAGES_BASE_URL` (the flag exports the variable) supplies it, then the default: the origin `ecopages dev` listens on, after any port fallback, or `http://localhost:3000` for `ecopages build` and `ecopages start`. Set it to the production URL when canonical links or the Sitemap need it, and build absolute URLs with `toAbsoluteUrl(path)` from `@ecopages/core`, which adds `basePath` to the origin `getBaseUrl()` returns, or from `appConfig.baseUrl`, which a Page's `metadata` hook and a Generated File's `content` receive, instead of reading `process.env.ECOPAGES_BASE_URL` in each component. In the browser `getBaseUrl()` is `location.origin`, so use it in head metadata, not in markup a client hydrates.
 

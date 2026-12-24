@@ -153,8 +153,7 @@ function assertHtmlModuleScriptUrls(): void {
 	const buildCall = required(setPrebuiltUrls.mock.calls[0]);
 	const urls = buildCall[1] as Map<string, string> | undefined;
 	const htmlUrl = required(urls?.get('src/shell.ts'));
-	assert.ok(htmlUrl.startsWith('/assets/html-'));
-	assert.ok(htmlUrl.endsWith('-hash.js'));
+	assert.equal(htmlUrl, `/assets/html-${contentHash('src/shell.ts', 16)}-hash.js`);
 }
 
 let rootDir = '';
@@ -238,6 +237,33 @@ test('buildAppBrowserClient builds a script two Integrations declare once and re
 	assert.equal(ledger.hasBrowserBuild, true);
 	assert.ok(ledger.serialize().browserOutputs?.includes('client/assets/shared-chunk.js'));
 	assertHtmlModuleScriptUrls();
+});
+
+test('buildAppBrowserClient builds a file once, whatever its declarations differ in and also when an HTML Page links it', async () => {
+	const declare = (filepath: string, excludeFromHtml: boolean) => ({
+		integrationName: 'react',
+		dependency: { ...createIslandEntry(rootDir, 'counter').dependency, filepath, excludeFromHtml },
+	});
+	const counter = path.join(rootDir, 'src', 'counter.tsx');
+	const declarations = [declare(counter, true), declare(counter, false)];
+	const linked = declare(htmlScript, true);
+	const appConfig = createTestAppConfig(rootDir);
+	const plan = createPlan(appConfig, 'react', [{ pageClientEntries: [...declarations, linked] }]);
+
+	await buildAppBrowserClient(appConfig, [plan]);
+
+	const [entries] = required(bundleGroupedEntries.mock.calls[0]);
+	assert.deepEqual(
+		entries.map(({ entrypoint }: { entrypoint: string }) => entrypoint),
+		[counter, htmlScript],
+	);
+	const ledger = ledgerOf(appConfig);
+	const [first, second] = declarations.map(({ dependency }) => required(ledger.lookup(dependency)));
+	assert.ok(first?.srcUrl);
+	assert.equal(first.srcUrl, second?.srcUrl);
+	assert.deepEqual([first.excludeFromHtml, second?.excludeFromHtml], [true, false]);
+	const htmlUrls = required(setPrebuiltUrls.mock.calls[0])[1] as Map<string, string>;
+	assert.equal(htmlUrls.get('src/shell.ts'), required(ledger.lookup(linked.dependency)).srcUrl);
 });
 
 for (const form of ['node-module', 'file'] as const) {

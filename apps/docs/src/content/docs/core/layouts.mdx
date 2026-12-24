@@ -19,18 +19,24 @@ Defines the overall HTML envelope:
 ```tsx
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { Head } from './head';
 
-export const Html = eco.html<JsxRenderable>({
+export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./html.css'],
 	},
-	render: ({ children }) => <html lang="en">{children}</html>,
+	render: ({ children, metadata, language = 'en' }) => (
+		<html lang={language}>
+			<Head metadata={metadata} />
+			<body>{children}</body>
+		</html>
+	),
 });
 ```
 
 ### head.tsx
 
-Defines `<head>` content — title, meta, icons:
+A component the HTML template renders for `<head>` content — title, meta, icons:
 
 ```tsx
 import { eco, type PageHeadProps } from '@ecopages/core';
@@ -50,7 +56,9 @@ export const Head = eco.component({
 });
 ```
 
-Includes are applied automatically. Pages and route layouts render **inside** this shell — they do not replace it.
+Ecopages applies the HTML template automatically. Pages and route layouts render **inside** this shell — they do not replace it.
+
+A React Page that [hydrates](/docs/integrations/react#hydration) needs `<body>` in the HTML template: a layout of such a Page that renders `<body>` or `<html>` is an error.
 
 ## Layout components
 

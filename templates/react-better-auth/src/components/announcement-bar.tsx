@@ -24,15 +24,15 @@ export function AnnouncementBar({ slideDown = false }: AnnouncementBarProps): Re
 	}
 
 	return (
-		<div className={slideDown ? 'announcement-bar announcement-bar--slide-down' : 'announcement-bar'} role="alert">
+		<div className={slideDown ? 'announcement-bar announcement-bar--slide-down' : 'announcement-bar'}>
 			<div className="announcement-bar__content">
 				<span className="announcement-bar__badge">New</span>
 				<span className="announcement-bar__text">
-					Check out our new{' '}
+					This template ships{' '}
 					<a href={withBasePath('/skills/')} className="announcement-bar__link">
-						Skills Guide
+						agent skills
 					</a>{' '}
-					to master Ecopages!
+					for your coding agent.
 				</span>
 			</div>
 			<button

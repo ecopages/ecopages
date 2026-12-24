@@ -1,13 +1,12 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { SubcategoryListing } from '@/components/subcategory-listing/subcategory-listing';
 import { BaseLayout } from '@/layouts/base-layout/base-layout';
 import { getCommerceBackend } from '@/lib/commerce/index.server';
 import { pageTitle } from '@/lib/store';
-import { loadSubcategoryPage, type SubcategoryPageProps } from '@/lib/storefront/subcategory-page.server';
+import { loadSubcategoryPage } from '@/lib/storefront/subcategory-page.server';
 import { subcategoryUrl } from '@/lib/storefront/urls';
 
-export default eco.page<SubcategoryPageProps, JsxRenderable>({
+export default eco.page({
 	layout: {
 		component: BaseLayout,
 		props: ({ params }) => ({

@@ -13,17 +13,19 @@ import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
 import {
 	DEV_BUILD_VERSION_URL,
+	DEV_CHANGE_PARAM,
 	DEV_CONFIRM_EVENT,
 	DEV_RECOVER_EVENT,
 	DEV_RELOAD_EVENT,
 } from '../dev-recovery-events.ts';
-import { getHmrHandlers } from './hmr-handler-registry.ts';
+import { getHmrHandlers, recordUnhandledUpdate, recordUpdate } from './hmr-handler-registry.ts';
 import { setHmrConnected } from './hmr-session.ts';
 import { getActivePageModule } from '../../client/active-page-module.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
+import { findCurrentUrl } from './refused-import.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
-import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { DEV_CHANGE_META, ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 interface HMRPayload {
 	type: 'reload' | 'error' | 'errors-changed' | 'update' | 'css-update' | 'layout-update';
@@ -31,25 +33,46 @@ interface HMRPayload {
 	message?: string;
 	timestamp?: number;
 	moduleUrl?: string;
-	reason?: 'outdated-build';
+	reason?: 'outdated-build' | 'missed-change';
 	fallback?: HMRPayload[];
 	batch?: number;
+	change?: number;
 }
+
+const RECONNECT_MIN_DELAY_MS = 100;
+const RECONNECT_MAX_DELAY_MS = 5_000;
+/** How long a connection must last to count as the server being back. */
+const STABLE_CONNECTION_MS = 1_000;
 
 (function () {
 	let socket: WebSocket;
-	let reconnectAttempts = 0;
+	/** When the server was last lost, or `undefined` while it is known to be back. */
+	let disconnectedAt: number | undefined;
+	/** When the current connection opened, or `undefined` while there is none. */
+	let connectedAt: number | undefined;
 	let hasConnected = false;
+	/** Whether the server asked this document to recover, so its version does not end the count of the reloads. */
+	let recovers = false;
+	/**
+	 * The newest change of the source this page holds: the one its document names, then that of each event received.
+	 *
+	 * @remarks
+	 * The document is read once, before a router can swap its head. A soft navigation brings the `<meta>` of another
+	 * document while Layouts and islands of the first one can stay.
+	 */
+	let latestChange = document.querySelector(`meta[name="${DEV_CHANGE_META}"]`)?.getAttribute('content') ?? null;
 
 	/**
 	 * @remarks
 	 * The URL carries the vendor graph version the page was rendered at, so the server tells a page rendered against
-	 * an earlier vendor build to reload even when the rebuild committed before the socket opened.
+	 * an earlier vendor build to reload even when the rebuild committed before the socket opened. It also carries the
+	 * newest change the page holds, so the server does the same for a save the page could not hear of.
 	 */
 	function socketUrl(): string {
 		const url = new URL(`ws://${location.host}/_hmr`);
 		const version = readBrowserBuild(document);
 		if (version !== null) url.searchParams.set(BROWSER_BUILD_PARAM, version);
+		if (latestChange !== null) url.searchParams.set(DEV_CHANGE_PARAM, latestChange);
 		return url.href;
 	}
 
@@ -67,7 +90,7 @@ interface HMRPayload {
 		if (held === null) return;
 		try {
 			const response = await fetch(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
-			if (response.ok && (await response.text()).trim() === held) {
+			if (response.ok && (await response.text()).trim() === held && !recovers) {
 				window.dispatchEvent(new Event(DEV_CONFIRM_EVENT));
 			}
 		} catch {
@@ -89,10 +112,11 @@ interface HMRPayload {
 			hasConnected = true;
 			setHmrConnected(true);
 			void confirmBuild();
-			reconnectAttempts = 0;
+			connectedAt = performance.now();
 		});
 
 		socket.addEventListener('message', async (event) => {
+			disconnectedAt = undefined;
 			try {
 				const payload: HMRPayload = JSON.parse(event.data);
 				await handleMessage(payload);
@@ -103,11 +127,26 @@ interface HMRPayload {
 
 		socket.addEventListener('close', () => {
 			setHmrConnected(false);
-			if (reconnectAttempts < 10) {
-				setTimeout(connect, 1000 * 2 ** reconnectAttempts);
-				reconnectAttempts++;
-			}
+			setTimeout(connect, reconnectDelay());
 		});
+	}
+
+	/**
+	 * How long to wait before the next connection: a quarter of the time the server has been away, within
+	 * {@link RECONNECT_MIN_DELAY_MS} and {@link RECONNECT_MAX_DELAY_MS}.
+	 *
+	 * @remarks
+	 * The page shows an edit that restarted the server only once it connects again, so it waits at most a quarter
+	 * longer than the restart took. It never gives up: a tab left open recovers whenever the server comes back.
+	 * A connection that is accepted and dropped at once, as a proxy in front of a stopped server does, is not the
+	 * server being back: only a message, or {@link STABLE_CONNECTION_MS} of being open, ends the time away.
+	 */
+	function reconnectDelay(): number {
+		const now = performance.now();
+		if (connectedAt !== undefined && now - connectedAt >= STABLE_CONNECTION_MS) disconnectedAt = undefined;
+		connectedAt = undefined;
+		disconnectedAt ??= now;
+		return Math.min(RECONNECT_MAX_DELAY_MS, Math.max(RECONNECT_MIN_DELAY_MS, (now - disconnectedAt) / 4));
 	}
 
 	/**
@@ -121,6 +160,10 @@ interface HMRPayload {
 	async function handleMessage(payload: HMRPayload) {
 		if (payload.type !== 'error') {
 			resetBuildErrors();
+		}
+		if (payload.reason !== undefined) recovers = true;
+		if (payload.change !== undefined) {
+			latestChange = String(payload.change);
 		}
 		if (payload.batch !== undefined) {
 			recordHmrUpdateBatch(payload.batch);
@@ -139,9 +182,7 @@ interface HMRPayload {
 		switch (payload.type) {
 			case 'reload':
 				await waitForNavigationToSettle(navigationRuntime);
-				window.dispatchEvent(
-					new Event(payload.reason === 'outdated-build' ? DEV_RECOVER_EVENT : DEV_RELOAD_EVENT),
-				);
+				window.dispatchEvent(new Event(payload.reason === undefined ? DEV_RELOAD_EVENT : DEV_RECOVER_EVENT));
 				break;
 			case 'layout-update': {
 				await waitForNavigationToSettle(navigationRuntime);
@@ -185,6 +226,10 @@ interface HMRPayload {
 				importModule: (url) => import(/* @vite-ignore */ url),
 				waitForSettled: async () => waitForNavigationToSettle(navigationRuntime),
 				reloadPage,
+				findCurrentUrl,
+				isDocumentLoading: () => document.readyState !== 'complete',
+				recordUpdate,
+				recordUnhandledUpdate,
 				graphVersion: readBrowserBuild(document),
 			},
 			update,

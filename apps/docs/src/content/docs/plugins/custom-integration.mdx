@@ -174,7 +174,7 @@ export class TemplateIntegration extends IntegrationPlugin {
 
 ## Creating a Custom Renderer
 
-`createIntegrationRenderer(name, hooks)` returns an `IntegrationRenderer` class without requiring a renderer subclass. Pass a hook object when its callbacks need no renderer-specific setup, or pass a factory that receives the renderer's app config, asset resolver (`assetResolver`, an `AssetResolver`), and dependency helpers. Core calls that factory once for each renderer instance, then supplies the route `render()` implementation, shared document shell, per-render session, dependency handling, and final document transform. A renderer instance can provide a second hook factory through its `hooks` option; that factory receives the generated hooks and its returned hooks override matching entries. Use `beforeImportPageModule` to prepare a runtime before a Page module loads, `normalizePageModule` to adapt the loaded module, and `renderRoute` to scope work around core's full route render. `normalizeForeignChildProps` transforms props before core queues a foreign child. `resolveDependencies()` processes a component list with this renderer's dependency rules and returns its Component assets; core places every Integration's global assets on the Page, in config order, before them. Use `applyPendingLazyTriggers(assets, configs)` to resolve this render session's lazy triggers from processed assets and component configs. `resolveDependencyPath()` applies core's path rules to a declared relative asset. Core resolves queued children and finalizes island host attributes after the hook returns. Use `finalizeDocument` only when an Integration must reconcile its document markup after core transforms the response.
+`createIntegrationRenderer(name, hooks)` returns an `IntegrationRenderer` class, so you need no subclass. Core supplies the route `render()`, the document shell, the per-render session, dependency handling and the final document transform. Pass a hook object:
 
 ```typescript
 import { createIntegrationRenderer } from '@ecopages/core/integration';
@@ -184,7 +184,7 @@ export const CustomRenderer = createIntegrationRenderer('custom-integration', {
 });
 ```
 
-Use a factory when hooks depend on app-owned renderer state:
+Pass a factory when hooks depend on the app. Core calls it once for each renderer instance, with the app config, the asset resolver (`assetResolver`) and dependency helpers:
 
 ```typescript
 export const CustomRenderer = createIntegrationRenderer('custom-integration', ({ appConfig }) => ({
@@ -192,9 +192,29 @@ export const CustomRenderer = createIntegrationRenderer('custom-integration', ({
 }));
 ```
 
-The hook surface includes `renderComponent`, `streamComponent`, `renderQueuedChildren`, `composePage`, `normalizePageModule`, `collectPageBrowserGraphContribution`, `documentContributions`, `documentAttributes`, `documentShellProps`, `buildIslandClientAssets`, `collectAppBrowserClientBuildEntries`, `beforeRender`, `transformDocumentHtml`, `finalizeDocument`, and `renderRemote`. `beforeRender` receives route-resolved components from the page dependency resolver as `pageDependencyComponents`, so an Integration can prepare assets for components outside the page's declared component tree. `documentShellProps` can supply Integration-specific browser `pageProps` and top-level `documentProps` to the shared document shell. An executable inline script that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second. `collectAppBrowserClientBuildEntries` contributes raw Integration-owned client entries to the app-wide browser build during static production export. `collectPageBrowserGraphContribution` names what a Page adds to its Page Browser Graph and processes nothing: the production build calls it while it plans routes, before the app-wide browser build exists. It returns a `PageBrowserGraphDeclaration`: `dependencies`, a custom component list in `components` and scripts declared outside any component in `bundledScripts`; core processes all three when it resolves the graph and bundles their scripts in the app-wide build. The declaration has no `assets`, since the hook processes nothing. Omit hooks whose behavior core already supplies. `renderComponent` returns a `ComponentRenderResult`: the component's HTML and root attributes, without assets. Core collects a page's stylesheets and scripts once before rendering, from the Dependencies of every component the route declares and from the Page's `dependencies`. A component rendered without being declared contributes no assets, so a component's stylesheets and scripts belong in its Dependencies. `renderQueuedChildren` lets a renderer serialize or preserve structured children while core resolves the owning renderer.
+`resolveDependencies()` returns the assets of a component list, and `resolveDependencyPath()` applies core's path rules to a declared relative asset. A renderer instance can take a second factory in its `hooks` option, whose hooks override the first ones.
 
-The shared string renderer serializes string and markup children itself. A framework with structured child values can provide `renderQueuedChildren`; a framework with its own component result can provide `renderComponent` while keeping core's route pipeline.
+Every hook is optional. Leave out the ones whose behavior core already supplies:
+
+| Hook | Use it to |
+| --- | --- |
+| `beforeImportPageModule`, `normalizePageModule` | Prepare a runtime before a Page module loads, and adapt the loaded module. |
+| `renderRoute`, `beforeRender` | Scope work around the route render, or prepare for it. `beforeRender` gets the Page's resolved components as `pageDependencyComponents`. |
+| `renderComponent` | Render a component to HTML and root attributes. It returns no assets. |
+| `streamComponent`, `composePage` | See the next two sections. |
+| `renderQueuedChildren`, `normalizeForeignChildProps` | Serialize the children of a Foreign Child, and change its props before core queues it. |
+| `documentShellProps`, `documentAttributes`, `documentContributions` | Add browser `pageProps`, attributes or markup to the document. |
+| `transformDocumentHtml`, `finalizeDocument` | Change the document HTML before, or reconcile it after, core transforms the response. |
+| `collectPageBrowserGraphContribution` | Name what a Page adds to its Page Browser Graph: `dependencies`, `components` and `bundledScripts`. It must process nothing, since the build calls it while it plans routes. |
+| `buildIslandClientAssets` | Build the browser modules of your islands on a Page, whoever owns the Page. It returns `{ processedAssets }`. |
+| `collectAppBrowserClientBuildEntries` | Name the same modules for the app-wide production build. |
+| `renderRemote` | Answer a route from elsewhere. |
+
+A script or style tag that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.
+
+Core collects a page's stylesheets and scripts once, before rendering, from the Dependencies of every component the route declares. A component rendered without being declared contributes no assets.
+
+The shared string renderer serializes children that are a string, markup or a list of these itself. A framework with structured child values can provide `renderQueuedChildren`; a framework with its own component result can provide `renderComponent` while keeping core's route pipeline. If your framework renders async components to a promise, call `awaitForeignChildren`, from `@ecopages/core/integration`, in `normalizeForeignChildProps`, so that a promise in the children is awaited and not printed as text.
 
 ## Compose a Page with its Layouts
 
@@ -256,7 +276,7 @@ export const CustomRenderer = createIntegrationRenderer('custom-integration', {
 - **Ids.** Start each id with `delivery.renderId`, which is unique in the document.
 - **Frames.** Put the content in `html` and your own markup in `before` and `after`. Core completes only `html`: it resolves Foreign Children and renders custom elements there. Send a frame only after the shell or frame that holds its fallback.
 - **Failures.** Report a failed part with `delivery.onError(error, { retriesInBrowser })`. An error thrown from `frames` loses every frame after it.
-- **Time limit.** Stop waiting when `delivery.signal` aborts. `renderFinished` must do the same with `input.delivery?.signal`.
+- **Time limit and disconnects.** Stop waiting when `delivery.signal` aborts: the render passed its time limit, or the visitor left. `renderFinished` must do the same with `input.delivery?.signal`. If your framework has no fallback to leave in place, return `waitForContent(renderFinished(input), input.delivery)`, from `@ecopages/core/integration`: it fails the render then. An Integration without a `renderComponent` hook gets that from core. Fail the parts still waiting with `signal.reason`, or an error that has it as its `cause`, so core does not log them. A finished render with a time limit of its own, or none, reads `clientSignal` instead: it aborts only when the visitor leaves, and is missing when the result is cached.
 - **Finished HTML.** Core calls `renderComponent` when the response does not stream, as in `ecopages dev`. It must wait for the slow content and return it in place.
 
 The types are `RenderDelivery`, `StreamedRender` and `LateFrame` from `@ecopages/core/integration`.
@@ -343,7 +363,7 @@ To support HMR in a custom integration, implement an `HmrStrategy` and register 
 
 ### Creating an HMR Strategy
 
-The strategy determines how file changes are handled. It should identify matches and process the updates:
+The strategy determines how file changes are handled. It should identify matches and process the updates. Send a `reload` event when an update is not safe:
 
 ```typescript
 import type { DefaultHmrContext, HmrAction } from '@ecopages/core/integration';
@@ -420,12 +440,6 @@ class CustomIntegration extends IntegrationPlugin {
 
 Core calls `teardown()` for activated Integrations when the app stops or the development server restarts, after any in-progress `setup()` call and route prewarm render finish. During `ecopages build`, core calls it after static export releases resources, including when route discovery or generation fails. Keep `setup()` safe to run more than once. Override `teardown()` only when the integration owns watchers, compiler handles, workers, or other resources that outlive individual requests.
 
-`plugins(app)` runs during config finalization, before `setup()`. Use that split consistently:
-
-1. `plugins(app)` for loaders, manifest-facing plugins, and other build declarations
-2. `setup()` for runtime side effects
-3. `teardown()` for explicit cleanup when the app stops, restarts, or finishes a static export
-
 ## Static Export
 
 Override `staticExport(context)` when `ecopages build` needs work that spans every page, such as starting a render worker or preloading modules. It runs before the first page renders and may return a function that undoes what it started:
@@ -460,14 +474,6 @@ export default defineConfig({
 ```
 
 Config finalization, when `ecopages build` or `ecopages dev` loads `eco.config.ts`, is the app-owned boundary. This is where Ecopages derives paths, reads each `plugins(app)`, and prepares the shared runtime state used later by startup and rendering. A production start never loads the config: it runs each Integration's serve entry with the options the build recorded.
-
-## Best Practices
-
-1. Keep the constructor declarative. Build declarations go in `plugins(app)`, which must not do I/O. Runtime side effects go in `setup()`.
-2. Keep the renderer focused on framework semantics. Core already owns route orchestration, dependency assembly, and marker-graph resolution.
-3. Declare plugins with `environments: ['browser']` for browser-only transforms and runtime specifier aliasing in browser bundles.
-4. Fall back to full reload when a hot update is not safe. Correctness matters more than partial HMR.
-5. Document any required foreign-child ownership rules. Cross-integration rendering is the first place future readers will get lost.
 
 ## Example: Complete Integration
 

@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { RuiRadio, RuiRadioGroup } from '@ecopages/radiant-ui/radio-group';
 import {
@@ -27,11 +26,11 @@ export type AddToCartProps = {
  * quantity input carry native names. With JavaScript, `<add-to-cart>` sends it with `fetch`, opens the cart
  * drawer, and offers the `add_to_cart` and `select_variant` agent tools.
  */
-export const AddToCart = eco.component<AddToCartProps, JsxRenderable>({
+export const AddToCart = eco.component({
 	dependencies: {
 		scripts: ['./add-to-cart.script.ts'],
 	},
-	render: ({ variants }) => (
+	render: ({ variants }: AddToCartProps) => (
 		<add-to-cart>
 			<form method="post" action="/cart/add" class="add-to-cart" data-ref="form">
 				<fieldset class="add-to-cart__variants">

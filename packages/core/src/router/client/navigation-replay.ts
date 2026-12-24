@@ -15,7 +15,7 @@ export function decideQueuedNavigationReplay(input: DecideQueuedNavigationReplay
 		return { kind: 'none' };
 	}
 	if (isSamePageHref(input.queuedHref, input.committedHref)) {
-		const baseHref = typeof window === 'undefined' ? 'http://localhost/' : window.location.href;
+		const baseHref = globalThis.window?.location?.href ?? 'http://localhost/';
 		const committedUrl = new URL(input.committedHref, baseHref);
 		const queuedUrl = new URL(input.queuedHref, committedUrl);
 		if (queuedUrl.hash === committedUrl.hash) return { kind: 'none' };

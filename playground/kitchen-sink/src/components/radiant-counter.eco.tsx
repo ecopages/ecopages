@@ -1,18 +1,17 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import type { RadiantCounterProps } from './radiant-counter-element.script';
 
 type EcopagesJsxRadiantCounterProps = RadiantCounterProps & {
 	id?: string;
 };
 
-export const RadiantCounterComponent = eco.component<EcopagesJsxRadiantCounterProps, JsxRenderable>({
+export const RadiantCounterComponent = eco.component({
 	dependencies: {
 		stylesheets: ['./integration-counter.css', './radiant-counter.css'],
 		scripts: [{ src: './radiant-counter-element.script.ts', ssr: true }],
 	},
-	render: ({ id = '', value = 0 }) => (
+	render: ({ id = '', value = 0 }: EcopagesJsxRadiantCounterProps) => (
 		<radiant-counter id={id || undefined} data-radiant-counter data-counter-kind="radiant" attr:value={value}>
 			<button
 				class="integration-counter__button"

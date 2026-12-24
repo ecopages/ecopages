@@ -7,6 +7,6 @@ import { getWikiRawContent } from './collection';
  * Reads the mirrored collection under `src/content/wiki` (link-rewritten), not
  * the raw files in `wiki/`.
  */
-export function getWikiMarkdown(slug: string): Promise<string | null> {
-	return getWikiRawContent(slug);
+export function getWikiMarkdown(slug: string, contentRoot?: string): Promise<string | null> {
+	return getWikiRawContent(slug, contentRoot);
 }

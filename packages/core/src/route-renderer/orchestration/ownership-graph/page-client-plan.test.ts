@@ -106,6 +106,18 @@ test('selectHydrationIslandEntries hydrates only Foreign Children of a contribut
 	assert.deepEqual(selectHydrationIslandEntries(plan, 'kitajs'), []);
 });
 
+test('selectHydrationIslandEntries hydrates an island of the page owner inside a component of another integration', () => {
+	const island = createComponent({ integration: 'react', file: '/app/island.tsx' });
+	const box = createComponent({ integration: 'kitajs', file: '/app/box.kita.tsx', children: [island] });
+	const page = createComponent({ integration: 'react', file: '/app/page.tsx', children: [box] });
+	const plan = collectPageClientPlan([{ component: page }], 'react');
+
+	assert.deepEqual(
+		selectHydrationIslandEntries(plan, 'react').map((entry) => entry.file),
+		['/app/island.tsx'],
+	);
+});
+
 test('collectPageClientPlan collects pending lazy client entries from the declared graph', () => {
 	const lazyAsset = {
 		kind: 'script' as const,

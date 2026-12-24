@@ -14,7 +14,7 @@ order: 11
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-`@ecopages/ecopages-jsx`, which `withDocs()` registers, and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.9) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
+`@ecopages/ecopages-jsx`, which `withDocs()` registers, and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.10) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
 
 ## Define the site
 
@@ -94,6 +94,18 @@ Fenced blocks are highlighted at build, each with a Copy button. The fence meta 
 export default defineConfig(withDocs(docs));
 ```
 ````
+
+### Tables
+
+Each Markdown table is put in `<div class="docs-table-scroll">`, which fills the article, scrolls sideways when the table is wider than the screen, and can be reached with the keyboard. The heading above the table names it for screen readers. Draw a border around the table on `.docs-table-scroll`, and give the `table` itself its full width.
+
+A `<table>` written as JSX, in the page or in a component, gets none of this. Put it in an element of its own:
+
+```mdx
+<div class="docs-table-scroll" tabindex="0" role="group" aria-label="Plans">
+	<table>...</table>
+</div>
+```
 
 ### Your own MDX plugins
 

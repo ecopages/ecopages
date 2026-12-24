@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
@@ -205,6 +205,185 @@ test.describe('eco-commerce template', () => {
 			.toBe(true);
 	});
 
+	test('a material checked just before the listing of the one before it arrives is filtered too', async ({
+		page,
+	}) => {
+		await page.goto(SUBCATEGORY);
+		await page.waitForFunction(
+			() => customElements.get('product-filters') && customElements.get('rui-checkbox-group'),
+		);
+		const release = Promise.withResolvers<void>();
+		await page.route('**/search/?*', async (route) => {
+			const response = await fetchRoute(route);
+			await release.promise;
+			await route.fulfill({ response }).catch(() => {});
+		});
+		const menu = page.locator('product-filters details[data-menu="material"]');
+		await menu.locator('summary').click();
+		const materials = menu.locator('input[name="material"]');
+		const [first, second] = await materials.evaluateAll((inputs) =>
+			inputs.map((input) => (input as HTMLInputElement).value),
+		);
+
+		const answered = page.waitForRequest((request) => request.url().includes(`material=${first}`));
+		await materials.nth(0).check({ force: true });
+		await answered;
+		await materials.nth(1).check({ force: true });
+		release.resolve();
+
+		await expect(page).toHaveURL(new RegExp(`material=${first}&material=${second}&`));
+		await expect(materials.nth(0)).toBeChecked();
+		await expect(materials.nth(1)).toBeChecked();
+	});
+
+	/** Opens a listing and its price dropdown, and returns the two prices and a count of the pages opened since. */
+	async function openPrices(page: Page) {
+		await page.goto(SUBCATEGORY);
+		await page.waitForFunction(
+			() => customElements.get('product-filters') && customElements.get('rui-checkbox-group'),
+		);
+		await page.locator('product-filters summary', { hasText: 'Price' }).click();
+		const entries = await page.evaluate(() => history.length);
+		return {
+			min: page.getByRole('spinbutton', { name: 'Min' }),
+			max: page.getByRole('spinbutton', { name: 'Max' }),
+			pagesOpened: async () => (await page.evaluate(() => history.length)) - entries,
+		};
+	}
+
+	test('prices typed one after the other are applied together when the visitor moves on', async ({ page }) => {
+		const { min, max, pagesOpened } = await openPrices(page);
+
+		await min.pressSequentially('50', { delay: 120 });
+		await min.press('Tab');
+		await max.pressSequentially('1500', { delay: 120 });
+		for (let press = 0; press < 10; press++) await max.press('ArrowUp');
+		await expect(max).toHaveValue('1510');
+		expect(await pagesOpened()).toBe(0);
+		await max.press('Tab');
+
+		await expect(page).toHaveURL(/min=50&max=1510&/);
+		await expect(max).toHaveValue('1510');
+		await expect(page.locator('product-filters summary', { hasText: 'Material' })).toBeFocused();
+		expect(await pagesOpened()).toBe(1);
+
+		await max.fill('1200');
+		await max.press('Enter');
+		await expect(page).toHaveURL(/min=50&max=1200&/);
+		await expect(max).toBeFocused();
+		expect(await pagesOpened()).toBe(2);
+		await page.keyboard.type('0');
+		await expect(max).toHaveValue('12000');
+	});
+
+	test('a price with decimals is applied with the material checked after it', async ({ page }) => {
+		const { min } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('1.5');
+		await material.locator('summary').click();
+		await material.locator('input[name="material"]').first().check({ force: true });
+
+		await expect(page).toHaveURL(/min=1\.5&max=&material=/);
+	});
+
+	test('a price the browser refuses is shown when another filter is chosen, and both apply once it is corrected', async ({
+		page,
+	}) => {
+		const { min, pagesOpened } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('-5');
+		await material.locator('summary').click();
+		await expect(material).toHaveAttribute('open', '');
+		await material.locator('input[name="material"]').first().check({ force: true });
+
+		await expect(min).toBeFocused();
+		await expect(material).not.toHaveAttribute('open');
+		expect(await pagesOpened()).toBe(0);
+		await min.fill('5');
+		await min.press('Enter');
+		await expect(page).toHaveURL(/min=5&max=&material=/);
+	});
+
+	test('a material chosen beside a price the browser refuses applies once the price is cleared', async ({ page }) => {
+		const { min, pagesOpened } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('-5');
+		await material.locator('summary').click();
+		await material.locator('input[name="material"]').first().check({ force: true });
+		await expect(min).toBeFocused();
+		expect(await pagesOpened()).toBe(0);
+		await min.clear();
+		await min.press('Tab');
+		await page.keyboard.press('Tab');
+
+		await expect(page).toHaveURL(/min=&max=&material=/);
+		await expect(material.locator('input[name="material"]').first()).toBeChecked();
+		expect(await pagesOpened()).toBe(1);
+	});
+
+	test('a price is applied when its field loses the focus to nothing, as "Done" on a phone does', async ({
+		page,
+	}) => {
+		const { min } = await openPrices(page);
+
+		await min.fill('50');
+		await min.blur();
+
+		await expect(page).toHaveURL(/min=50&max=&/);
+	});
+
+	test('a slow click on the next dropdown applies a price and opens that dropdown', async ({ page }) => {
+		const { min, max } = await openPrices(page);
+		const material = page.locator('product-filters details[data-menu="material"]');
+
+		await min.fill('50');
+		await max.fill('1500');
+		await material.locator('summary').hover();
+		await page.mouse.down();
+		await page.waitForTimeout(500);
+		await page.mouse.up();
+
+		await expect(page).toHaveURL(/min=50&max=1500&/);
+		await expect(material).toHaveAttribute('open', '');
+	});
+
+	test('a price typed while the page of another filter arrives is kept', async ({ page }) => {
+		const { min } = await openPrices(page);
+		const release = Promise.withResolvers<void>();
+		await page.route('**/search/?*', async (route) => {
+			const response = await fetchRoute(route);
+			await release.promise;
+			await route.fulfill({ response }).catch(() => {});
+		});
+
+		const asked = page.waitForRequest((request) => request.url().includes('sort=price-asc'));
+		await page.getByLabel('Sort by').selectOption('price-asc');
+		await asked;
+		await min.pressSequentially('12');
+		release.resolve();
+		await expect(page).toHaveURL(/min=&max=&sort=price-asc$/);
+		await expect(min).toBeFocused();
+		await page.keyboard.type('5');
+		await expect(min).toHaveValue('125');
+		await min.press('Enter');
+
+		await expect(page).toHaveURL(/min=125&max=&sort=price-asc$/);
+	});
+
+	test('a visitor who types a price and follows a link gets the page of the link', async ({ page }) => {
+		const { min } = await openPrices(page);
+
+		await min.fill('50');
+		await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Seating' }).click();
+
+		await expect(page.getByRole('heading', { level: 1, name: 'Seating' })).toBeVisible();
+		await page.waitForTimeout(500);
+		await expect(page).toHaveURL(/\/collections\/living\/seating\/$/);
+	});
+
 	test('the header count goes up when a visitor adds a product, without a page load', async ({ page }) => {
 		const [first] = (await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
 		const { variants } = await (await pageRequest(page).get(`/api/products/${first.handle}`)).json();
@@ -360,6 +539,149 @@ test.describe('eco-commerce template', () => {
 		await expect.poll(async () => (await cartJson(page)).itemCount).toBe(3);
 		await expect(quantity).toHaveValue('3');
 		await expect(page.locator('cart-link [data-ref="count"]')).toHaveText('3');
+	});
+
+	/** Adds one of each of the first two lounge chairs, opens the order page, and returns their lines. */
+	async function openOrderWithTwoLines(
+		page: Page,
+		islands = ['order-lines', 'rui-number-field', 'cart-link', 'cart-drawer'],
+	) {
+		const { items } = await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=2')).json();
+		const lines: Array<{ title: string; variantId: string }> = [];
+		for (const { handle, title } of items as Array<{ handle: string; title: string }>) {
+			const { variants } = await (await pageRequest(page).get(`/api/products/${handle}`)).json();
+			await pageRequest(page).post('/cart/add', {
+				form: { variantId: variants[0].id, quantity: '1' },
+				headers: { 'Sec-Fetch-Site': 'same-origin' },
+			});
+			lines.push({ title, variantId: variants[0].id });
+		}
+		await page.goto('/order');
+		await waitForIslands(page, ...islands);
+		return lines as [(typeof lines)[number], (typeof lines)[number]];
+	}
+
+	test('quick changes on two lines and a removal in between reach a slow store in order', async ({ page }) => {
+		const [chair, lounger] = await openOrderWithTwoLines(page);
+		const expectNoReload = await watchForDocumentReload(page);
+		const isLoungerQuantity = (body: string | null) =>
+			Boolean(body?.includes(lounger.variantId)) && !/name="quantity"\s+0\s/u.test(body!);
+		await page.route('**/cart/update', async (route) => {
+			const delay = isLoungerQuantity(route.request().postData()) ? 1_500 : 200;
+			await new Promise((resolve) => setTimeout(resolve, delay));
+			await route.fulfill({ response: await fetchRoute(route) });
+		});
+		const line = (title: string) => page.locator('main .order-line', { hasText: title });
+		const loungerSent = page.waitForRequest(
+			(request) => request.url().endsWith('/cart/update') && isLoungerQuantity(request.postData()),
+		);
+
+		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
+		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
+		const loungerAnswered = (await loungerSent).response();
+		expect(await line(lounger.title).getByRole('spinbutton').inputValue()).toBe('2');
+		await line(lounger.title)
+			.getByRole('button', { name: `Remove ${lounger.title}` })
+			.click();
+		await loungerAnswered;
+
+		await expect(line(lounger.title)).toHaveCount(0);
+		await expect(line(chair.title).getByRole('spinbutton')).toHaveValue('2');
+		expect((await cartJson(page)).lines).toMatchObject([{ title: chair.title, quantity: 2 }]);
+		await expectNoReload();
+	});
+
+	test('leaving the page sends a change on its way, one that waits and one that rests', async ({ page }) => {
+		const [chair, lounger] = await openOrderWithTwoLines(page);
+		const held: Route[] = [];
+		await page.route('**/cart/update', (route) => void held.push(route));
+		const line = (title: string) => page.locator('main .order-line', { hasText: title });
+		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
+		await expect.poll(() => held.length).toBe(1);
+
+		await line(chair.title)
+			.getByRole('button', { name: `Remove ${chair.title}` })
+			.click();
+		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
+		await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+
+		await expect.poll(() => held.length).toBe(3);
+		const sent = held.slice(1).map((route) => route.request().postData() ?? '');
+		expect(sent.find((body) => body.includes(chair.variantId))).toMatch(/name="quantity"\s+0\s/u);
+		expect(sent.find((body) => body.includes(lounger.variantId))).toMatch(/name="quantity"\s+2\s/u);
+	});
+
+	test('a change made right before a reload is saved', async ({ page }) => {
+		const [chair] = await openOrderWithTwoLines(page);
+		const line = page.locator('main .order-line', { hasText: chair.title });
+		await line.getByRole('button', { name: 'Increment' }).click();
+		await page.evaluate(() => location.reload());
+
+		await expect
+			.poll(async () => (await cartJson(page)).lines.find(({ title }) => title === chair.title)?.quantity)
+			.toBe(2);
+	});
+
+	test('a change is saved when the visitor leaves before the cart drawer has loaded', async ({ page }) => {
+		await page.route(/cart-drawer\.script/u, (route) => route.abort());
+		const [chair] = await openOrderWithTwoLines(page, ['order-lines', 'rui-number-field']);
+		const line = page.locator('main .order-line', { hasText: chair.title });
+		await line.getByRole('button', { name: 'Increment' }).click();
+		expect(await page.evaluate(() => customElements.get('cart-drawer') === undefined)).toBe(true);
+		await page.evaluate(() => location.assign('/api/cart'));
+
+		await expect
+			.poll(async () => (await cartJson(page)).lines.find(({ title }) => title === chair.title)?.quantity)
+			.toBe(2);
+	});
+
+	/** The page's clock moves only when the test moves it, so the second change rests until the test ends its rest. */
+	test('a line removed while its change rests stays removed after the answer to another line', async ({ page }) => {
+		const [chair, lounger] = await openOrderWithTwoLines(page);
+		await page.clock.install();
+		await page.clock.pauseAt(Date.now() + 60_000);
+		const line = (title: string) => page.locator('main .order-line', { hasText: title });
+		const chairAnswered = page.waitForResponse('**/cart/update');
+		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
+		await page.clock.runFor(250);
+		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
+		await page.clock.runFor(150);
+		await (await chairAnswered).finished();
+		await page.clock.runFor(100);
+		await line(lounger.title)
+			.getByRole('button', { name: `Remove ${lounger.title}` })
+			.click();
+		await page.clock.resume();
+		await page.waitForTimeout(1_000);
+
+		expect((await cartJson(page)).lines).toMatchObject([{ title: chair.title, quantity: 2 }]);
+		await expect(line(lounger.title)).toHaveCount(0);
+	});
+
+	test('changes in the drawer over a slow order page keep the drawer open', async ({ page }) => {
+		const lines = await openOrderWithTwoLines(page);
+		const expectNoReload = await watchForDocumentReload(page);
+		await page.route(/\/order\/?$/u, async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 1_500));
+			await route.fulfill({ response: await fetchRoute(route) });
+		});
+		await page.locator('cart-link').getByRole('link').click();
+		const drawer = page.getByRole('dialog', { name: 'Your cart' });
+		for (const { title } of lines) {
+			const answered = page.waitForResponse('**/cart/update');
+			await drawer
+				.locator('.cart-lines__line', { hasText: title })
+				.getByRole('button', { name: 'Increment' })
+				.click();
+			await answered;
+		}
+
+		for (const { title } of lines) {
+			const line = page.locator('main .order-line', { hasText: title });
+			await expect(line.locator('.order-line__quantity input[name="quantity"]')).toHaveValue('2');
+		}
+		await expect(drawer).toBeVisible();
+		await expectNoReload();
 	});
 
 	test('a product the visitor opened shows under "Recently viewed" on the next product page', async ({ page }) => {

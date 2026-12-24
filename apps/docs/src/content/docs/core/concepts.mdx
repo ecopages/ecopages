@@ -74,6 +74,7 @@ In modules that declare `eco.component()`, `eco.layout()`, `eco.html()`, or `eco
 - Cascade order: explicit `dependencies.stylesheets` come first, then each declaration's own imported CSS, each before the CSS of the plain components it imports. A stylesheet that plain components reach from several declarations on the page takes the position of its last occurrence, after the CSS of every declaration importing it.
 - In development and in `ecopages build`, the build fails, naming the file and the import, for a plain module's side-effect CSS import inside the app that no declaration reaches, and for a CSS Module import when no stylesheet Processor scopes CSS Modules (it names the importer, the specifier and `@ecopages/lightningcss-processor`). Modules outside the app root, such as linked workspace packages, are treated as packages and not checked.
 - `import styles from './card.module.css'` gives the component a map of its local class names to scoped ones, and the scoped CSS reaches the Page like side-effect CSS, from the declaration that imports the module. It needs a Processor that scopes CSS Modules, such as [Lightning CSS](/docs/ecosystem/lightningcss-processor); a CSS Module imported from a package works the same way. A browser script that imports a CSS Module gets the same class names, but the CSS reaches the Page only when the component that uses the script also imports the module or lists it in `dependencies.stylesheets`.
+- A browser script delivers no CSS, so the stylesheets of a component it mounts, such as a React app started with `createRoot()`, do not follow the import in the script. Import that component in the module that declares the script as well: its stylesheets then reach the page, also when nothing else in that module uses it. If it is an `eco.component()`, you can list it in `dependencies.components` instead of leaving the import unused; a plain function there throws.
 - Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. A layout is a plain function typed with `LayoutProps` unless it needs one of those, then `eco.layout()`; the document shell uses `eco.html()`.
 - Browser scripts stay explicit in `dependencies.scripts`. Ecopages does **not** detect script files by name pattern.
 - Explicit `dependencies.stylesheets` entries override discovered references to the same resolved file (for example `media="print"`). Discovered CSS is not copied into that array.
@@ -116,7 +117,7 @@ The supported triggers are:
 - `on:visible`: Loads when the element enters the viewport.
 - `on:interaction`: Loads when the user interacts with the element (e.g. mouseover, click, focus).
 
-```typescript
+```tsx
 const MyComponent = eco.component({
 	dependencies: {
 		scripts: [{ src: './heavy-script.ts', lazy: { 'on:visible': true } }], // or provide a specific selector string
@@ -139,12 +140,15 @@ Ecopages provides a way to load CSS directly into your JavaScript files as strin
 
 Ecopages allows you to import MDX files as components. This is useful for creating reusable content and components that can be used across your site.
 
-This capability is provided by the [MDX Integration](/docs/integrations/mdx), which automatically handles MDX transformations.
+MDX is compiled by the Integration you enable it in: `ecopagesJsxPlugin({ mdx: {} })`, `reactPlugin({ mdx: {} })`, or the standalone [MDX Integration](/docs/integrations/mdx) for other JSX runtimes. Import the file with its extension:
 
-```typescript
-import Component from '@/components/mdx-component';
+```tsx
+import { eco } from '@ecopages/core';
+import Notice from '@/components/notice.mdx';
 
-const MyPage = () => Component();
+export default eco.page({
+	render: () => <Notice />,
+});
 ```
 
 ## Project Structure

@@ -1,11 +1,10 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { pageCacheDemo } from '@/data/page-cache-demo';
 import { getPageTestId } from '@/data/primary-links';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<{ renderedAt: string }, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	cache: { revalidate: pageCacheDemo.revalidateSeconds, tags: [pageCacheDemo.tag] },
 	dependencies: { scripts: ['./page-cache.script.ts'] },

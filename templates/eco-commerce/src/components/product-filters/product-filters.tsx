@@ -88,8 +88,8 @@ function PriceInput({ name, label, value }: { name: string; label: string; value
 					type="number"
 					name={name}
 					min="0"
-					step="1"
-					inputmode="numeric"
+					step="any"
+					inputmode="decimal"
 					placeholder="Any"
 					value={value === undefined ? '' : String(value)}
 				/>
@@ -141,11 +141,11 @@ function ActiveFilters({ filters }: { filters: ListingFilters }): JsxRenderable 
  * Without JavaScript the Apply button submits it. With JavaScript `<product-filters>` applies each change as a
  * client navigation, the stylesheet hides Apply, and the element offers the `filter_products` agent tool.
  */
-export const ProductFilters = eco.component<ProductFiltersProps, JsxRenderable>({
+export const ProductFilters = eco.component({
 	dependencies: {
 		scripts: ['./product-filters.script.ts'],
 	},
-	render: ({ filters, facets, total }) => (
+	render: ({ filters, facets, total }: ProductFiltersProps) => (
 		<product-filters class="product-filters">
 			<form action={searchUrl()} method="get" data-ref="form" aria-label="Filter products">
 				{filters.q ? <input type="hidden" name="q" value={filters.q} /> : null}

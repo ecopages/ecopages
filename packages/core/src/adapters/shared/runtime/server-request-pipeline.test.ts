@@ -12,6 +12,7 @@ import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
 import { attachDevServerGraph } from '../../../build/server/dev-server-graph.test-helpers.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
+import { DEV_CHANGE_META } from '../../../client/navigation-attributes.ts';
 import type { ApiHandler, ErrorHandler, IHmrManager, StaticRoute } from '../../../types/contracts.ts';
 import { eco } from '../../../eco/eco.ts';
 import { testIntegration } from '../../../__fixtures__/test-integration.ts';
@@ -44,8 +45,13 @@ const HMR_CLIENT_URL = '/assets/vendors/hmr-client.js';
 
 /** Serves dev documents as `HmrManager` does, through whatever `injectDevClientRuntimes` the fake defines. */
 const servesDevDocuments = {
-	serveDevDocument(this: Pick<IHmrManager, 'injectDevClientRuntimes'>, request: Request, response: Response) {
-		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document));
+	serveDevDocument(
+		this: Pick<IHmrManager, 'injectDevClientRuntimes'>,
+		request: Request,
+		response: Response,
+		change: number,
+	) {
+		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document, change));
 	},
 };
 
@@ -68,8 +74,10 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getWatchedFiles: vi.fn(() => new Map()),
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
-		injectDevClientRuntimes: (response: Response) =>
+		getLatestChange: vi.fn(() => 0),
+		injectDevClientRuntimes: (response: Response, change: number) =>
 			injectDevClientRuntimes(response, {
+				change,
 				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [HMR_CLIENT_URL] }),
 				isCurrentSnapshot: () => true,
 				isVendorOutput: (pathname) => pathname === HMR_CLIENT_URL,
@@ -302,7 +310,11 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
 	const text = await response.text();
 
-	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" data-eco-dev></script>`));
+	assert.ok(
+		text.includes(
+			`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" blocking="render" data-eco-dev></script>`,
+		),
+	);
 	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
@@ -349,6 +361,25 @@ test('ServerRequestPipeline keeps an HTML error response out of the browser cach
 	assert.equal(inWatch.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 
+test('ServerRequestPipeline names the change a page was asked for at, not one that came while it rendered', async () => {
+	vi.stubEnv('NODE_ENV', 'development');
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
+	const adapter = new TestServerRequestPipeline(createTempRoot('ecopages-shared-server-change-stamp'));
+	adapter.setWatchModeForTest(true);
+	let latestChange = 4;
+	const hmrManager = { ...createHmrAssetManager(), getLatestChange: () => latestChange };
+	adapter.setRouteHandlerForTest(async () => {
+		latestChange = 5;
+		return new Response('<html><head></head></html>', { headers: { 'Content-Type': 'text/html' } });
+	});
+
+	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
+
+	assert.ok((await response.text()).includes(`<meta name="${DEV_CHANGE_META}" content="4"`));
+});
+
 test('ServerRequestPipeline refuses a page whose vendor script an install moved, with the error document that recovers, and renders it once', async () => {
 	vi.stubEnv('NODE_ENV', 'development');
 	onTestFinished(() => {
@@ -358,8 +389,9 @@ test('ServerRequestPipeline refuses a page whose vendor script an install moved,
 	adapter.setWatchModeForTest(true);
 	const hmrManager = {
 		...createHmrAssetManager(),
-		injectDevClientRuntimes: (response: Response) =>
+		injectDevClientRuntimes: (response: Response, change: number) =>
 			injectDevClientRuntimes(response, {
+				change,
 				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
 				isCurrentSnapshot: () => true,
 				isVendorOutput: () => false,
@@ -744,10 +776,12 @@ describe('ServerRequestPipeline endpoint files', () => {
 			});
 			app.appConfig.appRuntime!.build!.hmr = {
 				isEnabled: () => true,
+				getLatestChange: () => 0,
 				tryHandleDevClientRequest: async () => null,
 				...servesDevDocuments,
-				injectDevClientRuntimes: (response: Response) =>
+				injectDevClientRuntimes: (response: Response, change: number) =>
 					injectDevClientRuntimes(response, {
+						change,
 						resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
 						isCurrentSnapshot: () => true,
 						isVendorOutput: () => false,
@@ -805,10 +839,12 @@ describe('ServerRequestPipeline endpoint files', () => {
 		});
 		app.appConfig.appRuntime!.build!.hmr = {
 			isEnabled: () => true,
+			getLatestChange: () => 0,
 			tryHandleDevClientRequest: async () => null,
 			...servesDevDocuments,
-			injectDevClientRuntimes: (response: Response) =>
+			injectDevClientRuntimes: (response: Response, change: number) =>
 				injectDevClientRuntimes(response, {
+					change,
 					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
 					isCurrentSnapshot: () => true,
 					isVendorOutput: () => false,

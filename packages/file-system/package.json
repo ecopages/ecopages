@@ -47,7 +47,7 @@
 		}
 	},
 	"devDependencies": {
-		"@types/node": "^24.12.4",
+		"@types/node": "^24.19.5",
 		"mitata": "^1.0.34"
 	}
 }

@@ -12,7 +12,7 @@ See [Plugin Lifecycle](/docs/core/plugin-lifecycle) for the full ordering across
 
 ## Basic Structure
 
-A processor extends the `Processor` abstract class from `@ecopages/core`:
+A processor extends the `Processor` abstract class from `@ecopages/core/processor`:
 
 ```typescript
 import type { EcoPagesAppConfig } from '@ecopages/core';
@@ -362,6 +362,6 @@ The `IClientBridge` contract provides:
 2. Register `capabilities` when the processor owns asset kinds
 3. Keep `plugins(app)` free of I/O; do generation and config loading in `setup()` or lazily in the plugin's callbacks
 4. Cache expensive operations
-6. Use `bridge` for live updates instead of full reloads when possible
-7. Export a factory function for `eco.config.ts` registration
-8. See [PostCSS Processor](/docs/ecosystem/postcss-processor) for a production reference implementation
+5. Use `bridge` for live updates instead of full reloads when possible
+6. Export a factory function for `eco.config.ts` registration
+7. See [PostCSS Processor](/docs/ecosystem/postcss-processor) for a production reference implementation

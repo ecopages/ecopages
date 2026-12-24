@@ -361,10 +361,11 @@ export type ClientBridgeEvent = {
 	 */
 	moduleUrl?: string;
 	/**
-	 * For a `reload`, why: `outdated-build` says the page holds files of a vendor graph the server has replaced, which
-	 * the page reloads for through the recovery script's budget.
+	 * For a `reload`, why, when the page has to recover, which it does through the recovery script's budget:
+	 * `outdated-build` says it holds files of a vendor graph the server has replaced, and `missed-change` that the
+	 * source changed after the page was rendered and before the page could hear of it.
 	 */
-	reason?: 'outdated-build';
+	reason?: 'outdated-build' | 'missed-change';
 	/**
 	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
 	 * every handler of the module declined it, or the module has none.
@@ -381,6 +382,25 @@ export type ClientBridgeEvent = {
 	 * refetches the page after an update can share one refetch among the updates of a batch.
 	 */
 	batch?: number;
+	/**
+	 * The number of the change of the page the event asks for, higher for each later event. An event that changes
+	 * nothing on the page, such as an `error`, has none, unless it carries that of an `update` that was not sent.
+	 *
+	 * @internal
+	 *
+	 * @remarks
+	 * A page tells the server the newest number it knows when it connects, so the server can tell which pages missed
+	 * an event. It is apart from `batch`, since a page can lose its connection between two events of one batch.
+	 */
+	change?: number;
+};
+
+/** What a page says about itself when it connects to the dev server; `null` for what it does not know. */
+export type ConnectingPage = {
+	/** The vendor graph version it was rendered at, which also names the server process. */
+	build: string | null;
+	/** The newest {@link ClientBridgeEvent.change} it received, or that its document was rendered after. */
+	change: number | null;
 };
 
 export interface HmrAction {
@@ -577,14 +597,21 @@ export interface IHmrManager {
 	/**
 	 * Loads the browser dev runtimes (the HMR client and, when configured, the Dev Toolbar client) from an
 	 * HTML response. Returns the response unchanged while HMR is disabled.
+	 *
+	 * @param change - What {@link getLatestChange} returned before the response was made.
 	 */
-	injectDevClientRuntimes(response: Response): Promise<Response>;
+	injectDevClientRuntimes(response: Response, change: number): Promise<Response>;
 
 	/**
 	 * Answers an HTML response as an uncached dev document with the dev runtimes, or, when they cannot load, with the
 	 * error document that names why.
+	 *
+	 * @param change - What {@link getLatestChange} returned before the response was made.
 	 */
-	serveDevDocument(request: Request, response: Response): Promise<Response>;
+	serveDevDocument(request: Request, response: Response, change: number): Promise<Response>;
+
+	/** The number of the newest {@link ClientBridgeEvent.change}, `0` before the first. */
+	getLatestChange(): number;
 
 	/** The dev toolbar manifest a route's HTML carries, or `undefined` while the toolbar is off. */
 	getDevToolbarContribution(input: DevToolbarRouteInput): DevToolbarContribution | undefined;
@@ -779,15 +806,13 @@ type ForeignChildInterceptionResult =
  *
  * @remarks
  * Inline results stay in the current renderer. Resolved results contain serialized
- * output or a queue token for renderer-owned completion.
+ * output or a queue token for renderer-owned completion. A result that needs no waiting is
+ * returned as it is, not in a promise, so a synchronous host can use it.
  */
 export interface ForeignChildRuntime {
-	interceptForeignChild?(
+	interceptForeignChild(
 		input: ForeignChildInterceptionInput,
 	): ForeignChildInterceptionResult | Promise<ForeignChildInterceptionResult>;
-	interceptForeignChildSync?(
-		input: ForeignChildInterceptionInput,
-	): Exclude<ForeignChildInterceptionResult, undefined>;
 }
 
 /**
@@ -838,11 +863,11 @@ export interface SitemapConfig {
 	/** Output file name. @default "sitemap.xml" */
 	fileName?: string;
 	/**
-	 * Extra, non-page URLs to include (e.g. "/rss.xml").
+	 * URLs to include that the build does not list itself, such as "/rss.xml" or a Dynamic Page's.
 	 *
 	 * @remarks
 	 * Relative paths are resolved against `baseUrl`. Absolute `http(s)` URLs pass
-	 * through. Always appended after page URLs; not filtered by `exclude` or page robots.
+	 * through. Both keep the trailing slash as written. Always appended after page URLs; not filtered by `exclude` or page robots.
 	 */
 	extraUrls?: string[];
 	/**
@@ -889,15 +914,6 @@ export interface HtmlTemplateProps<T = EcoPagesElement> extends PageHeadProps<T>
 	language?: string;
 	headContent?: T;
 	pageProps: Record<string, unknown>;
-	/**
-	 * Browser-importable page module URL for router-enabled documents.
-	 *
-	 * @remarks
-	 * Transport-only: threaded into HTML shells (for example `EcoPropsScript`
-	 * `moduleUrl`) and serialized as the page-data envelope `moduleUrl`. Not page
-	 * component state.
-	 */
-	pageModuleUrl?: string;
 }
 
 /**
@@ -1281,7 +1297,14 @@ export type RouteRendererOptions = {
 	 */
 	request?: Request;
 	/**
-	 * The CSP nonce for the inline scripts of this render.
+	 * Aborts when the client that asked for this render disconnects.
+	 *
+	 * @remarks
+	 * Core ignores it for a render whose result is cached, since other requests can wait for that one.
+	 */
+	signal?: AbortSignal;
+	/**
+	 * The CSP nonce for the script and style tags of this render.
 	 *
 	 * @remarks
 	 * Only a Dynamic Page or an explicit view can take one; the render of any other Page fails with it.
@@ -1350,6 +1373,9 @@ export type PageClientBrowserAssets = {
 	processedAssets: ProcessedAsset[];
 	lazyTriggers: ResolvedLazyTrigger[];
 };
+
+/** What one Integration's `buildIslandClientAssets` hook built. Core resolves the lazy triggers from all of them. */
+export type IslandClientAssets = Pick<PageClientBrowserAssets, 'processedAssets'>;
 
 export type PageClientBuildEntry = {
 	dependency: AssetDefinition;
@@ -1558,8 +1584,8 @@ export interface ResponseOptions {
  */
 export interface RenderOptions extends ResponseOptions {
 	/**
-	 * The CSP nonce of this request, as its `Content-Security-Policy` header names it. It goes on the inline scripts of
-	 * the response, in place of the `nonce` of the handler's context.
+	 * The CSP nonce of this request, as its `Content-Security-Policy` header names it. It goes on the script and
+	 * style tags core writes in the response, in place of the `nonce` of the handler's context.
 	 */
 	nonce?: string;
 }
@@ -1624,7 +1650,7 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 *
 	 * @remarks
 	 * Middleware sets it, before `next()`, where it writes the `Content-Security-Policy` header that names it. Core puts
-	 * it on the inline scripts of the Page, or of the view a handler renders.
+	 * it on every script, preload and stylesheet tag it writes for the Page, or for the view a handler renders.
 	 */
 	nonce?: string;
 	/**

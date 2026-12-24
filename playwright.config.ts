@@ -10,12 +10,48 @@ import {
 import type { AppOptions } from './e2e/app-fixture.ts';
 import { configurePlaywrightColorEnv } from './e2e/playwright/playwright-color-env.mjs';
 import './e2e/playwright/strip-inherited-pwdebug.mjs';
+import { readTemplateManifest } from './scripts/template-manifest.ts';
 
 configurePlaywrightColorEnv(process.env);
 
 const chrome = devices['Desktop Chrome'];
 
-const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>[] = [
+type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
+
+/**
+ * Opens every template: from its production build, and also in development when it uses React, whose hydration differs
+ * between the two. The production build also has every page checked for its width and its contrast.
+ *
+ * @remarks
+ * The projects come from the template manifest, so a new template is tested without a change here.
+ */
+const templateProjects = readTemplateManifest().templates.flatMap((template) => {
+	const serves = template.integrations.includes('react')
+		? (['dev', 'moved-start'] as const)
+		: (['moved-start'] as const);
+	return serves.map((serve): AppProject => ({
+		name: `template-${template.id}-control-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+		testMatch: [
+			'e2e/fixtures/templates/controls.test.e2e.ts',
+			`e2e/fixtures/templates/${template.id}.test.e2e.ts`,
+			...(serve === 'moved-start' ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
+		],
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: `templates/${template.source}`,
+				appPath: template.packageDirectory,
+				serve,
+				...(template.id === 'electrobun' ? { runtime: 'bun', host: '127.0.0.1' } : {}),
+				env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests', CATALOG_SIZE: 'small' },
+			},
+		},
+	}));
+});
+
+const projects: AppProject[] = [
+	...templateProjects,
 	{
 		name: 'browser-router-e2e',
 		testMatch: 'e2e/fixtures/browser-router/**/*.test.e2e.ts',
@@ -272,6 +308,31 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		testMatch: 'e2e/fixtures/streaming/streaming.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/streaming' } },
+	},
+	{
+		name: 'react-islands-dev-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-islands' } },
+	},
+	{
+		name: 'react-islands-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.start.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-islands', serve: 'moved-start' } },
+	},
+	{
+		name: 'react-islands-router-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.router.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/react-islands',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_REACT_ROUTER: 'true' },
+			},
+		},
 	},
 	{
 		name: 'react-streaming-dev-e2e',
@@ -619,6 +680,7 @@ const projectWebServers: ProjectWebServer[] = [
 			ECOPAGES_PORT: '4622',
 			ECOPAGES_BASE_URL: 'http://localhost:4622',
 			BETTER_AUTH_URL: 'http://localhost:4622',
+			BETTER_AUTH_SECRET: 'a-secret-for-the-eco-blog-browser-tests',
 			DATABASE_URL: 'file:e2e.db',
 		},
 	},

@@ -36,8 +36,8 @@ export type RenderDelivery = {
 	/** Goes on every inline script the render emits. */
 	nonce?: string;
 	/**
-	 * Aborts when the time limit passes, when the client leaves a response that already streams, or when the render
-	 * throws.
+	 * Aborts when the time limit passes, when the client leaves before the render has ended, or when the render
+	 * throws. A client that leaves never aborts a render whose result is cached.
 	 *
 	 * @remarks
 	 * The time limit starts at the first read, and at the latest when the response starts to stream. When it passes,
@@ -45,6 +45,14 @@ export type RenderDelivery = {
 	 * finished render has to settle by itself, so a render that waits must stop waiting when this signal aborts.
 	 */
 	signal: AbortSignal;
+	/**
+	 * Aborts only when the client leaves. Missing when the result is cached or the render answers no request.
+	 *
+	 * @remarks
+	 * For a finished render that has a time limit of its own, or none: reading it does not start the one of
+	 * {@link signal}. The render must fail with its reason.
+	 */
+	clientSignal?: AbortSignal;
 	/** Reports a boundary that failed while the rest of the render goes on. */
 	onError: (error: unknown, failure: { retriesInBrowser: boolean }) => void;
 };

@@ -1,19 +1,20 @@
 import { execFile } from 'node:child_process';
 import { fileSystem } from '@ecopages/file-system';
 import { createClient } from '@libsql/client';
-import { drizzle } from 'drizzle-orm/libsql';
-import { migrate } from 'drizzle-orm/libsql/migrator';
 import { path } from '@ecopages/file-system/path';
 import { count, eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { drizzle } from 'drizzle-orm/libsql';
+import { migrate as migrateWithDrizzle } from 'drizzle-orm/libsql/migrator';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { CATALOG_SIZES, generateCatalog, type CatalogSize } from './seed/generator.ts';
-import { createTempDir, migrationsFolder } from './database.fixture.ts';
+import { createTempDir } from './database.fixture.ts';
 import { openCatalogDatabase, resolveDatabaseUrl } from './database.server.ts';
-import * as schema from './schema.ts';
+import { migrate } from './migrate.server.ts';
+import { migrations } from './migrations.generated.ts';
 import { carts, catalogMeta, products } from './schema.ts';
 
-vi.mock('drizzle-orm/libsql/migrator', async (importOriginal) => {
-	const original = await importOriginal<typeof import('drizzle-orm/libsql/migrator')>();
+vi.mock('./migrate.server.ts', async (importOriginal) => {
+	const original = await importOriginal<typeof import('./migrate.server.ts')>();
 	return { ...original, migrate: vi.fn(original.migrate) };
 });
 
@@ -45,20 +46,15 @@ describe('resolveDatabaseUrl', () => {
 });
 
 describe('openCatalogDatabase', () => {
-	let temp: ReturnType<typeof createTempDir>;
 	let filePath: string;
 
 	beforeEach(() => {
-		temp = createTempDir();
-		filePath = path.join(temp.dir, 'nested', 'catalog.db');
+		filePath = path.join(createTempDir(), 'nested', 'catalog.db');
 	});
-
-	afterEach(() => temp.remove());
 
 	test('creates and seeds the database when the file is missing', async () => {
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		const [row] = await db.select({ value: count() }).from(products);
@@ -71,7 +67,6 @@ describe('openCatalogDatabase', () => {
 	test('reuses a database seeded with the same size', async () => {
 		const first = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		await first.db.insert(catalogMeta).values({ key: 'marker', value: 'kept' });
@@ -79,7 +74,6 @@ describe('openCatalogDatabase', () => {
 
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		const [marker] = await db.select().from(catalogMeta).where(eq(catalogMeta.key, 'marker'));
@@ -89,13 +83,10 @@ describe('openCatalogDatabase', () => {
 	});
 
 	test('regenerates the catalog when the size changes', async () => {
-		(
-			await openCatalogDatabase({ url: path.toFileUrl(filePath).href, migrationsFolder, sizeName: 'small' })
-		).close();
+		(await openCatalogDatabase({ url: path.toFileUrl(filePath).href, sizeName: 'small' })).close();
 
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'medium',
 		});
 		const [meta] = await db.select().from(catalogMeta).where(eq(catalogMeta.key, 'size'));
@@ -106,6 +97,27 @@ describe('openCatalogDatabase', () => {
 		expect(row?.value).toBe(productTotal(CATALOG_SIZES.medium));
 	});
 
+	test('a database that Drizzle migrated gets only the migrations it does not have', async () => {
+		const client = createClient({ url: 'file::memory:' });
+		const later = { sql: ['CREATE TABLE later (id INTEGER)'], bps: true, folderMillis: Date.now(), hash: 'later' };
+		const recorded = async () =>
+			(await client.execute('SELECT hash FROM __drizzle_migrations ORDER BY created_at')).rows.map(
+				(row) => row.hash,
+			);
+		await migrateWithDrizzle(drizzle(client), {
+			migrationsFolder: path.join(path.fromNative(import.meta.dirname), 'migrations'),
+		});
+		const before = await recorded();
+
+		await migrate(client, migrations);
+		expect(await recorded()).toEqual(before);
+
+		await migrate(client, [...migrations, later]);
+		await migrate(client, [...migrations, later]);
+		expect(await recorded()).toEqual([...before, 'later']);
+		client.close();
+	});
+
 	test('a migration that lost a race to another process is retried once and then succeeds', async () => {
 		vi.mocked(migrate).mockClear();
 		vi.mocked(migrate).mockImplementationOnce(async () => {
@@ -114,7 +126,6 @@ describe('openCatalogDatabase', () => {
 
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		const [row] = await db.select({ value: count() }).from(products);
@@ -126,25 +137,24 @@ describe('openCatalogDatabase', () => {
 
 	test('any other migration error is reported at once, without a retry', async () => {
 		vi.mocked(migrate).mockClear();
+		vi.mocked(migrate).mockRejectedValueOnce(new Error('SQLITE_READONLY: attempt to write a readonly database'));
 
 		await expect(
 			openCatalogDatabase({
 				url: path.toFileUrl(filePath).href,
-				migrationsFolder: path.join(temp.dir, 'no-migrations'),
 				sizeName: 'small',
 			}),
-		).rejects.toThrow(/_journal\.json/u);
+		).rejects.toThrow(/SQLITE_READONLY/u);
 		expect(vi.mocked(migrate)).toHaveBeenCalledTimes(1);
 	});
 
 	test('an unseeded file is seeded in place, so a connection already open on it sees the catalog', async () => {
 		fileSystem.ensureDir(path.dirname(filePath));
 		const holder = createClient({ url: path.toFileUrl(filePath).href });
-		await migrate(drizzle(holder, { schema }), { migrationsFolder });
+		await migrate(holder, migrations);
 
 		const { close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		const { rows } = await holder.execute('SELECT count(*) AS total FROM products');
@@ -161,9 +171,7 @@ describe('openCatalogDatabase', () => {
 		await client.execute("INSERT INTO products VALUES (1, 'kept')");
 		client.close();
 
-		await expect(
-			openCatalogDatabase({ url: path.toFileUrl(filePath).href, migrationsFolder, sizeName: 'small' }),
-		).rejects.toThrow();
+		await expect(openCatalogDatabase({ url: path.toFileUrl(filePath).href, sizeName: 'small' })).rejects.toThrow();
 
 		const check = createClient({ url: path.toFileUrl(filePath).href });
 		const { rows } = await check.execute('SELECT title FROM products');
@@ -174,7 +182,6 @@ describe('openCatalogDatabase', () => {
 	test('reseeding for another size clears the carts', async () => {
 		const first = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		await first.db.insert(carts).values({ id: '00000000-0000-4000-8000-000000000000', updatedAt: Date.now() });
@@ -182,7 +189,6 @@ describe('openCatalogDatabase', () => {
 
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'medium',
 		});
 		const remaining = await db.select().from(carts);
@@ -201,7 +207,6 @@ describe('openCatalogDatabase', () => {
 		await expect(
 			openCatalogDatabase({
 				url: path.toFileUrl(filePath).href,
-				migrationsFolder,
 				sizeName: 'small',
 			}),
 		).rejects.toThrow();
@@ -212,7 +217,6 @@ describe('openCatalogDatabase', () => {
 
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		const [row] = await db.select({ value: count() }).from(products);
@@ -224,7 +228,6 @@ describe('openCatalogDatabase', () => {
 	test('still waits for a lock after the seed transaction', async () => {
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 
@@ -238,7 +241,6 @@ describe('openCatalogDatabase', () => {
 	test('a transaction takes the write lock before its first statement', async () => {
 		const first = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'small',
 		});
 		const other = createClient({ url: path.toFileUrl(filePath).href });
@@ -273,7 +275,6 @@ describe('openCatalogDatabase', () => {
 
 		const { db, close } = await openCatalogDatabase({
 			url: path.toFileUrl(filePath).href,
-			migrationsFolder,
 			sizeName: 'medium',
 		});
 		const [total] = await db.select({ value: count() }).from(products);

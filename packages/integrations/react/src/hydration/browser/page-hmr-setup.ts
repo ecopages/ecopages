@@ -12,12 +12,15 @@
  * @module
  */
 
+import { recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
 import { handlePageHmr } from './page-hydration-hmr.ts';
 import { enablePageHmr } from './page-hydration.ts';
 import { clearPageRootFailure, markPageRootFailed } from './page-root-failure.ts';
 
 enablePageHmr({
 	handleUpdate: handlePageHmr,
+	registerHandler: registerHmrHandler,
+	recoverRefusedImport,
 	markRootFailed: markPageRootFailed,
 	clearRootFailure: clearPageRootFailure,
 });

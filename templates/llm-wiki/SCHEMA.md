@@ -4,7 +4,7 @@ Conventions and workflows for maintaining this wiki. Co-evolve this file as we l
 
 ## Layers
 
-- `sources/` — raw, immutable inputs. Never edit these after adding them; if a source is superseded, add a new one and note the supersession in the wiki page. Sources are copied into `app/src/public/sources/` during ingest and linked from wiki pages.
+- `sources/` — raw, immutable inputs. Never edit these after adding them; if a source is superseded, add a new one and note the supersession in the wiki page. The site serves each one at `/sources/<name>.md`, linked from the wiki pages that cite it.
 - `wiki/` — LLM-maintained markdown pages organized by category directories. This is the layer you read; the agent writes and keeps it current.
 - `index.md` — generated catalog of every wiki page, one line each, grouped by category. Edit page `summary` frontmatter, not this file.
 - `log.md` — append-only chronological record of ingests, queries, and lint passes.
@@ -129,7 +129,7 @@ Each category directory contains a `sortspec.md` with the `sorting-spec` YAML ke
 
 ## Operations
 
-**Ingest.** Given a new source: read it, discuss key takeaways with the user, save the raw source under `sources/` with a dated filename, then update/create the relevant `wiki/` pages (including `summary`), and append an entry to `log.md`. Ingest regenerates `index.md`. Flag contradictions with existing pages instead of silently overwriting. Sources are automatically copied to `app/src/public/sources/` and linked from wiki pages that reference them.
+**Ingest.** Given a new source: read it, discuss key takeaways with the user, save the raw source under `sources/` with a dated filename, then update/create the relevant `wiki/` pages (including `summary`), and append an entry to `log.md`. Ingest regenerates `index.md`. Flag contradictions with existing pages instead of silently overwriting. The site serves every source at `/sources/<name>.md` and links it from the wiki pages that cite it.
 
 **Query.** Read `index.md` first to find candidate pages, then read those pages before answering. Cite which wiki pages the answer draws from. If the answer synthesizes something new and reusable, offer to file it back as a new or updated page.
 

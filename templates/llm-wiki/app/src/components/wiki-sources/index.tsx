@@ -1,5 +1,4 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 
 export type WikiSourcesProps = {
 	/** Source names from the page's `sources` frontmatter, each served at `/sources/<name>.md`. */
@@ -12,11 +11,11 @@ export type WikiSourcesProps = {
  * @remarks
  * Marked `data-toc-exclude`, so the table of contents lists only the page's own headings.
  */
-export const WikiSources = eco.component<WikiSourcesProps, JsxRenderable>({
+export const WikiSources = eco.component({
 	dependencies: {
 		stylesheets: ['./wiki-sources.css'],
 	},
-	render: ({ sources }) =>
+	render: ({ sources }: WikiSourcesProps) =>
 		sources.length === 0 ? null : (
 			<section class="wiki-sources" aria-label="Sources" data-toc-exclude>
 				<h2>Sources</h2>

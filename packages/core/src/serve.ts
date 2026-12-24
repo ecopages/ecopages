@@ -16,6 +16,7 @@ export { loadServeConfigFromServerGraph } from './config/load-serve-config.ts';
 export type { ServeConfig, ServeConfigData } from './deployment/serve-config.ts';
 export { EcopagesApp } from './adapters/node/create-app.ts';
 export type { AppStartInfo, OnAppStartCallback } from './adapters/node/create-app.ts';
+export type { OnStopCallback } from './adapters/node/app-stop.ts';
 export type { AppHost, BuildHost, DevHost } from './adapters/app-host.ts';
 export type { AssetResolver } from './assets/asset-processing-service/asset-resolver.ts';
 export {

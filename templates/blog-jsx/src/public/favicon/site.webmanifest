@@ -1,6 +1,6 @@
 {
-	"name": "MyWebSite",
-	"short_name": "MySite",
+	"name": "Ecopages Blog JSX",
+	"short_name": "Blog JSX",
 	"icons": [
 		{
 			"src": "web-app-manifest-192x192.png",

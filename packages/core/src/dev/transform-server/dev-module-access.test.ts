@@ -68,6 +68,17 @@ describe('DevModuleAccess', () => {
 			expect(access.authorize(path.join(root, 'env.json'))).toBeUndefined();
 		});
 
+		it.each(['.env', 'settings.json'])(
+			'denies %s, which leads through a link named .env to another name',
+			(name) => {
+				const { root, access } = rootAccess(['env/production']);
+				fs.symlinkSync('env/production', path.join(root, '.env'));
+				if (name !== '.env') fs.symlinkSync('.env', path.join(root, name));
+
+				expect(access.authorize(path.join(root, name))).toBeUndefined();
+			},
+		);
+
 		it('denies it though a browser graph allowed it', () => {
 			const { root, access } = rootAccess(['node_modules/acme/.env']);
 			const file = path.join(root, 'node_modules/acme/.env');

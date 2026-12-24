@@ -15,12 +15,10 @@ import { readCartId } from '@/lib/cart/cart-cookie';
 import { shortageNotice, statusNotice } from '@/lib/cart/cart-messages';
 import { formatMoney } from '@/lib/commerce/money';
 import { getCommerce } from '@/lib/commerce/provider.server';
-import { type Cart, type CartLine, DEFAULT_VARIANT_TITLE, MAX_LINE_QUANTITY } from '@/lib/commerce/types';
+import { type CartLine, DEFAULT_VARIANT_TITLE, MAX_LINE_QUANTITY } from '@/lib/commerce/types';
 import { storePaths } from '@/lib/store-urls';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
 import './cart.css';
-
-type CartPageProps = { cart: Cart | null; notice: string | null };
 
 function LineItem({ line }: { line: CartLine }): JsxRenderable {
 	return (
@@ -35,30 +33,28 @@ function LineItem({ line }: { line: CartLine }): JsxRenderable {
 				) : null}
 				<p class="cart-line__unit">{formatMoney(line.unitPrice)} each</p>
 			</div>
-			<cart-line-quantity class="cart-line__quantity-host">
-				<form method="post" action={storePaths.cartApi} class="cart-line__form">
-					<input type="hidden" name="intent" value="set" />
-					<input type="hidden" name="variantId" value={line.variantId} />
-					<RuiNumberField
-						name="quantity"
-						label={`Quantity of ${line.productTitle}`}
-						minValue={0}
-						maxValue={MAX_LINE_QUANTITY}
-						class="cart-line__quantity"
-					>
-						<RuiNumberFieldGroup>
-							<RuiNumberFieldInput value={line.quantity} />
-							<RuiNumberFieldSteppers>
-								<RuiNumberFieldDecrementButton />
-								<RuiNumberFieldIncrementButton />
-							</RuiNumberFieldSteppers>
-						</RuiNumberFieldGroup>
-					</RuiNumberField>
-					<RuiButton type="submit" variant="outline" size="sm" class="cart-line__update">
-						Update
-					</RuiButton>
-				</form>
-			</cart-line-quantity>
+			<form method="post" action={storePaths.cartApi} class="cart-line__form">
+				<input type="hidden" name="intent" value="set" />
+				<input type="hidden" name="variantId" value={line.variantId} />
+				<RuiNumberField
+					name="quantity"
+					label={`Quantity of ${line.productTitle}`}
+					minValue={0}
+					maxValue={MAX_LINE_QUANTITY}
+					class="cart-line__quantity"
+				>
+					<RuiNumberFieldGroup>
+						<RuiNumberFieldInput value={line.quantity} />
+						<RuiNumberFieldSteppers>
+							<RuiNumberFieldDecrementButton />
+							<RuiNumberFieldIncrementButton />
+						</RuiNumberFieldSteppers>
+					</RuiNumberFieldGroup>
+				</RuiNumberField>
+				<RuiButton type="submit" variant="outline" size="sm" class="cart-line__update">
+					Update
+				</RuiButton>
+			</form>
 			<form method="post" action={storePaths.cartApi}>
 				<input type="hidden" name="intent" value="set" />
 				<input type="hidden" name="variantId" value={line.variantId} />
@@ -77,9 +73,9 @@ function LineItem({ line }: { line: CartLine }): JsxRenderable {
  *
  * @remarks
  * Its forms post to `/api/cart`, which redirects back here, so the page works without JavaScript. With it, each
- * line's quantity saves as it changes, through `cart-line-quantity`.
+ * line's quantity saves as it changes, through `cart-editor`.
  */
-export default eco.page<CartPageProps, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	dependencies: { scripts: ['./cart.script.ts'] },
 	cache: 'dynamic',
@@ -98,7 +94,7 @@ export default eco.page<CartPageProps, JsxRenderable>({
 				</RuiAlert>
 			) : null}
 			{cart && cart.lines.length ? (
-				<div class="cart__content">
+				<cart-editor class="cart__content">
 					<ul class="cart__lines" aria-label="Cart items">
 						{cart.lines.map((line) => (
 							<LineItem line={line} />
@@ -110,11 +106,11 @@ export default eco.page<CartPageProps, JsxRenderable>({
 							<span>{formatMoney(cart.subtotal)}</span>
 						</p>
 						<p class="cart__note">Shipping and taxes are calculated at checkout.</p>
-						<RuiButton href={cart.checkoutUrl} class="cart__checkout">
+						<RuiButton href={cart.checkoutUrl} class="cart__checkout" data-eco-reload>
 							Check out
 						</RuiButton>
 					</aside>
-				</div>
+				</cart-editor>
 			) : (
 				<div class="cart__empty">
 					<p>Your cart is empty.</p>

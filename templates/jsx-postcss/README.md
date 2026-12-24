@@ -1,10 +1,10 @@
 # Ecopages JSX template with PostCSS
 
-The [JSX template](../jsx) with its styling run by [`@ecopages/postcss-processor`](../../packages/processors/postcss-processor) instead of Lightning CSS. Pages, components and look are the same; only the stylesheet pipeline differs.
+The [JSX template](https://github.com/ecopages/ecopages/tree/main/templates/jsx) with its styling run by [`@ecopages/postcss-processor`](https://github.com/ecopages/ecopages/tree/main/packages/processors/postcss-processor) instead of Lightning CSS. Pages, components and look are the same; only the stylesheet pipeline differs.
 
 ## When to pick it
 
-Pick this starter when you rely on PostCSS plugins, or on Tailwind v3, which needs the PostCSS pipeline. Otherwise pick the [JSX template](../jsx), whose Lightning CSS Processor is the default. `eco.config.ts` registers `postcssProcessorPlugin` with the `tailwindV4Preset` from `@ecopages/postcss-processor/presets/tailwind-v4`; add more PostCSS plugins there.
+Pick this starter when you rely on PostCSS plugins, or on Tailwind v3, which needs the PostCSS pipeline. Otherwise pick the [JSX template](https://github.com/ecopages/ecopages/tree/main/templates/jsx), whose Lightning CSS Processor is the default. `eco.config.ts` registers `postcssProcessorPlugin` with the `tailwindV4Preset` from `@ecopages/postcss-processor/presets/tailwind-v4`; add more PostCSS plugins there.
 
 ## Overview
 
@@ -29,7 +29,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Start customization in `src/pages/index.tsx` and `eco.config.ts`. The counter and theme toggle are plain custom elements (`HTMLElement` subclasses with `connectedCallback`); only the 500 Page script uses Radiant. Add Radiant (see the skill pack below) when a component needs reactive properties.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
 ## Agent skills
 

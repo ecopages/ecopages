@@ -50,7 +50,7 @@ import { eco } from '@ecopages/core';
 
 const PostListView = eco.page({
   render: ({ posts }: { posts: any[] }) => (
-    `<ul>${posts.map(p => `<li>${p.title}</li>`).join('')}</ul>`
+    <ul>{posts.map((post) => <li>{post.title}</li>)}</ul>
   )
 });
 
@@ -61,7 +61,10 @@ import { eco } from '@ecopages/core';
 
 const PostView = eco.page({
   render: ({ title, content }: { title: string; content: string }) => (
-    `<article><h1>${title}</h1><p>${content}</p></article>`
+    <article>
+      <h1>{title}</h1>
+      <p>{content}</p>
+    </article>
   )
 });
 
@@ -821,7 +824,7 @@ export const DELETE = defineDelete({
 	schema: { params },
 	handler: async ({ params, response }) => {
 		await db.posts.delete({ where: { slug: params.slug } });
-		return response.status(204).text('');
+		return response.empty();
 	},
 });
 ```

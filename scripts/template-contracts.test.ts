@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, test, vi } from 'vitest';
@@ -70,6 +81,55 @@ describe('official template contracts', () => {
 			[],
 		);
 	});
+
+	/**
+	 * @remarks
+	 * `electrobun prepare` downloads the devkit, so the test writes the part of its tsconfig that matters: a `baseUrl`,
+	 * which TypeScript 7 rejects, beside `paths` relative to the devkit. An empty `@types/bun` stands in for the one the
+	 * template's `types` names.
+	 */
+	test(
+		'the electrobun desktop code type-checks against the tsconfig Electrobun generates',
+		{ timeout: 30_000 },
+		() => {
+			const templateDir = path.join(templatesRoot, 'electrobun');
+			const projectDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'electrobun-desktop-')));
+			try {
+				const write = (file: string, contents: string) => {
+					mkdirSync(path.dirname(path.join(projectDir, file)), { recursive: true });
+					writeFileSync(path.join(projectDir, file), contents);
+				};
+				mkdirSync(path.join(projectDir, 'desktop'));
+				for (const file of ['tsconfig.json', 'desktop/tsconfig.json'])
+					copyFileSync(path.join(templateDir, file), path.join(projectDir, file));
+				write(
+					'.hutch/devkit/tsconfig.json',
+					'{ "compilerOptions": { "baseUrl": ".", "paths": { "electrobun/main": ["./api/main.ts"] } } }',
+				);
+				write('.hutch/devkit/api/main.ts', 'export const title: string = "Workspace";\n');
+				write('node_modules/@types/bun/index.d.ts', 'export {};\n');
+				write('electrobun.config.ts', 'export default {};\n');
+				write(
+					'desktop/main.ts',
+					`import { title } from 'electrobun/main';\nexport const wrong: number = title;\n`,
+				);
+
+				const tsc = path.resolve(import.meta.dirname, '../node_modules/typescript/bin/tsc');
+				const { stdout } = spawnSync(
+					process.execPath,
+					[tsc, '-p', 'desktop/tsconfig.json', '--pretty', 'false'],
+					{
+						cwd: projectDir,
+						encoding: 'utf8',
+					},
+				);
+
+				assert.deepEqual(stdout.match(/^.*error TS\d+/gmu), ['desktop/main.ts(2,14): error TS2322']);
+			} finally {
+				rmSync(projectDir, { recursive: true, force: true });
+			}
+		},
+	);
 
 	test('counters serialize count as an attribute', () => {
 		for (const file of ['jsx/src/components/counter.tsx', 'radiant/src/components/radiant-counter.tsx']) {
@@ -208,5 +268,22 @@ describe('official template contracts', () => {
 				`${entry} passes an inline config`,
 			);
 		}
+	});
+
+	test('the better-auth client loads on a server whose DOM defines a window without a location', async () => {
+		vi.stubGlobal('window', {});
+		const { authClient } = await import('../templates/react-better-auth/src/lib/auth-client.ts');
+		assert.ok(authClient);
+	});
+
+	test('the better-auth client of the agent skill evaluates on a server whose DOM defines a window without a location', () => {
+		vi.stubGlobal('window', {});
+		const guide = readFileSync(
+			path.resolve(templatesRoot, '../apps/docs/src/agent-skills/building-with-ecopages/reference/full-stack.md'),
+			'utf8',
+		);
+		const options = /createAuthClient\((\{.*?\})\);/su.exec(guide)?.[1];
+		assert.ok(options, 'the guide shows no createAuthClient() call');
+		assert.deepEqual(new Function(`return (${options});`)(), { baseURL: '' });
 	});
 });

@@ -3,10 +3,10 @@ import type { ErrorPageTemplateProps } from '@ecopages/core';
 import { ErrorMessage } from '@/components/error-message.kita';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<ErrorPageTemplateProps>({
+export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({ title: 'Sign in required', description: 'This Page needs a signed-in visitor.' }),
-	render: ({ message }) => (
+	render: ({ message }: ErrorPageTemplateProps) => (
 		<ErrorMessage
 			status={401}
 			title="Sign in required"

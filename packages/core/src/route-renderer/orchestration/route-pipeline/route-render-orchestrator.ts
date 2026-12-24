@@ -22,6 +22,8 @@ import type {
 import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
+import { isPathInside } from '../../../utils/path-containment.ts';
+import { getStylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import {
@@ -603,7 +605,29 @@ export class RouteRenderOrchestrator {
 		for (const sourcePath of sourceDependencyPaths) {
 			buildInputIndex.recordWatchPath(sourcePath);
 		}
+		this.recordLinkedStylesheets(input.processedAssets);
 		return sourceDependencyPaths;
+	}
+
+	/**
+	 * Records each stylesheet outside `srcDir` that the page links, with its partials.
+	 *
+	 * @remarks
+	 * The development stylesheet service rebuilds the stylesheets of `srcDir` alone, so an edit to one of these files
+	 * restarts the dev server even when a stylesheet of the app imports it too.
+	 */
+	private recordLinkedStylesheets(
+		processedAssets: Parameters<typeof collectHtmlCacheSourceDependencyPaths>[0]['processedAssets'],
+	): void {
+		const { buildInputIndex } = requireBuildRuntime(this.appConfig);
+		const { sourceKeys } = requireAppRuntime(this.appConfig);
+		const kinds = getStylesheetKinds(this.appConfig);
+		for (const asset of processedAssets) {
+			const file = asset.sourceKey ? sourceKeys.locate(asset.sourceKey) : undefined;
+			if (!file || !kinds.isStylesheet(file) || isPathInside(file, this.appConfig.absolutePaths.srcDir)) continue;
+			const partials = (asset.bundledSourceKeys ?? []).flatMap((key) => sourceKeys.locate(key) ?? []);
+			buildInputIndex.add({ consumer: 'linked-stylesheet', key: file }, [file, ...partials]);
+		}
 	}
 
 	/**

@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { requireAppRuntime } from '../utils/app-runtime.ts';
+import { getDevelopmentStylesheetService } from '../dev/stylesheets/development-stylesheet.service.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
@@ -88,6 +89,23 @@ class ContentScanningProcessor extends InliningProcessor {
 	override async transformStylesheet(css: string, file: string) {
 		const result = await super.transformStylesheet(css, file);
 		return { ...result, css: `${result.css}${this.extra}` };
+	}
+}
+
+/** An {@link InliningProcessor} that reports what it inlined as Tailwind does, among the files it scanned. */
+class InlinedAsContentProcessor extends InliningProcessor {
+	private readonly sources = new Map<string, readonly string[]>();
+
+	override async transformStylesheet(css: string, file: string) {
+		const { dependencies = [], ...result } = await super.transformStylesheet(css, file);
+		this.sources.set(file, dependencies);
+		return { ...result, contentSources: dependencies };
+	}
+
+	override invalidateStylesheets(files: readonly string[]): StylesheetInvalidation {
+		return [...this.sources]
+			.filter(([, sources]) => files.some((file) => sources.includes(file)))
+			.map(([css]) => css);
 	}
 }
 
@@ -342,5 +360,76 @@ describe('a stylesheet of a linked package the app read, when one of its partial
 		await emit('change', tokens);
 
 		await vi.waitFor(() => expect(onRestartRequest).toHaveBeenCalledWith(tokens));
+	});
+});
+
+describe('a stylesheet of a linked package that stylesheets of the app read', () => {
+	/** An app with `src/app.css` importing `ui/tokens.css` of a linked package, both processed by `processor`. */
+	async function startApp(processor: InliningProcessor) {
+		vi.stubEnv('NODE_ENV', 'development');
+		const root = fs.realpathSync(createTempRoot('ecopages-watcher-linked-partial'));
+		const rootDir = `${root}/app`;
+		const packageDir = `${root}/ui`;
+		fs.mkdirSync(`${rootDir}/node_modules`, { recursive: true });
+		fs.writeFileSync(`${rootDir}/package.json`, JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+		fs.mkdirSync(packageDir, { recursive: true });
+		fs.writeFileSync(`${packageDir}/package.json`, JSON.stringify({ name: 'ui' }));
+		fs.symlinkSync(packageDir, `${rootDir}/node_modules/ui`, 'dir');
+		const tokens = writeSourceFile(packageDir, 'tokens.css', ':root { --accent: red; }\n');
+		const appCss = writeSourceFile(rootDir, 'src/app.css', "@import '../../ui/tokens.css';\n");
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [processor] });
+		const { manager } = startHmrManager(config, 1);
+		const cssUpdate = vi.fn<(file: string) => void>();
+		const onRestartRequest = vi.fn(async (_filePath: string) => {});
+		const { emit, handle } = await subscribeWithFakeFileSystemWatch({
+			config,
+			refreshRouterRoutesCallback: vi.fn(async () => {}),
+			hmrManager: manager,
+			bridge: { ...createMockBridge(), cssUpdate },
+			changeDebounceMs: 0,
+			onRestartRequest,
+		});
+		await getDevelopmentStylesheetService(config).prewarm();
+		const { buildInputIndex } = requireBuildRuntime(config);
+		return { appCss, buildInputIndex, cssUpdate, emit, handle, onRestartRequest, packageDir, tokens };
+	}
+
+	test('updates the CSS in place when it changes, though a page recorded it', async () => {
+		const { appCss, buildInputIndex, cssUpdate, emit, onRestartRequest, tokens } = await startApp(
+			new InliningProcessor(),
+		);
+		buildInputIndex.recordWatchPath(tokens);
+		buildInputIndex.register({ consumer: 'html-cache', key: '/' }, [appCss, tokens]);
+
+		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
+		await emit('change', tokens);
+
+		await vi.waitFor(() => expect(cssUpdate).toHaveBeenCalledWith(appCss));
+		expect(onRestartRequest).not.toHaveBeenCalled();
+	});
+
+	test.each(['entrypoint', 'server-route-module', 'vendor-bundle', 'linked-stylesheet'] as const)(
+		'restarts the dev server when a %s reads it too',
+		async (consumer) => {
+			const { buildInputIndex, emit, onRestartRequest, tokens } = await startApp(new InliningProcessor());
+			buildInputIndex.register({ consumer, key: 'reader' }, [tokens]);
+
+			fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
+			await emit('change', tokens);
+
+			await vi.waitFor(() => expect(onRestartRequest).toHaveBeenCalledWith(tokens));
+		},
+	);
+
+	test('watches the package and updates the CSS when the Processor only names it as a content source', async () => {
+		const processor = new InlinedAsContentProcessor();
+		const { appCss, cssUpdate, emit, handle, onRestartRequest, packageDir, tokens } = await startApp(processor);
+		expect(handle.paths).toContain(packageDir);
+
+		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
+		await emit('change', tokens);
+
+		await vi.waitFor(() => expect(cssUpdate).toHaveBeenCalledWith(appCss));
+		expect(onRestartRequest).not.toHaveBeenCalled();
 	});
 });

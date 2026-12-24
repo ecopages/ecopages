@@ -995,12 +995,14 @@ export class DevTransformVendorRegistry {
 	private recordBundledInputs({ dependencyGraph }: Extract<BuildResult, { success: true }>): void {
 		const buildInputIndex = this.appConfig.appRuntime?.build?.buildInputIndex;
 		if (!buildInputIndex) return;
+		const files = new Set<string>();
 		for (const moduleIds of Object.values(dependencyGraph.entrypoints)) {
 			for (const moduleId of moduleIds) {
 				const file = fileFromRolldownModuleId(moduleId);
-				if (file && !file.split('/').includes('node_modules')) buildInputIndex.recordWatchPath(file);
+				if (file && !file.split('/').includes('node_modules')) files.add(file);
 			}
 		}
+		buildInputIndex.add({ consumer: 'vendor-bundle', key: 'dev' }, [...files]);
 	}
 
 	private async findIsolatedBuildErrors(

@@ -369,12 +369,17 @@ export class DevelopmentInvalidationService {
 	 * Only such a file restarts the dev server: its server imports and browser vendor bundle are built from it. Any
 	 * other file in the package, such as a test, a story or a screenshot a test run writes, is classified like a file
 	 * of the app, so it restarts nothing. A file the app starts to import is recorded when the importer is rebuilt.
+	 *
+	 * A stylesheet that only stylesheets of the app import is no such input: the development stylesheet service
+	 * rebuilds them and the browser swaps the CSS in place.
 	 */
 	private isLinkedPackageInput(filePath: string, context: DevelopmentInvalidationPlanningContext): boolean {
 		const root = context.workspacePackageRoots?.find((candidate) => isPathInside(filePath, candidate));
 		if (!root) return false;
 		if (path.resolve(filePath) === path.join(root, 'package.json')) return true;
-		return requireBuildRuntime(this.appConfig).buildInputIndex.hasWatchPath(filePath);
+		const { buildInputIndex, developmentStylesheets } = requireBuildRuntime(this.appConfig);
+		if (!buildInputIndex.hasWatchPath(filePath)) return false;
+		return !developmentStylesheets?.isPartial(filePath) || buildInputIndex.stylesheetNeedsRestart(filePath);
 	}
 
 	private classifyFileChange(

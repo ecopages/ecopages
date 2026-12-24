@@ -3,8 +3,21 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
 /**
  * Cached result kinds that share one reverse index from recorded build inputs.
+ *
+ * @remarks
+ * `vendor-bundle` is one build of the dev vendor graph. `linked-stylesheet` is a stylesheet outside `srcDir` that a
+ * page links, with the partials it inlined.
  */
-export type BuildInputConsumer = 'page-browser-graph' | 'html-cache' | 'entrypoint' | 'server-route-module';
+export type BuildInputConsumer =
+	'page-browser-graph' | 'html-cache' | 'entrypoint' | 'server-route-module' | 'vendor-bundle' | 'linked-stylesheet';
+
+/** The consumers a development restart alone brings up to date when a stylesheet of a linked package changes. */
+const RESTART_ONLY_STYLESHEET_CONSUMERS: ReadonlySet<BuildInputConsumer> = new Set([
+	'entrypoint',
+	'server-route-module',
+	'vendor-bundle',
+	'linked-stylesheet',
+]);
 
 /**
  * One cached result bound to the files it read.
@@ -36,6 +49,7 @@ export class BuildInputDependencyIndex {
 	private readonly bindingToSources = new Map<string, Set<string>>();
 	private readonly bindings = new Map<string, BuildInputBinding>();
 	private readonly watchPaths = new Set<string>();
+	private readonly contentSources = new Set<string>();
 	private readonly watchListeners = new Set<(filePath: string) => void>();
 	private readonly changeListeners = new Set<(filePaths: readonly string[]) => void>();
 
@@ -72,6 +86,20 @@ export class BuildInputDependencyIndex {
 		for (const listener of this.watchListeners) {
 			listener(normalized);
 		}
+	}
+
+	/**
+	 * Records a file or folder a stylesheet Processor scanned, so the Project Watcher can subscribe to it.
+	 *
+	 * @remarks
+	 * It is not a read of the app ({@link hasWatchPath}): the Processor's `invalidateStylesheets` hook answers for an
+	 * edit to it.
+	 */
+	recordContentSource(sourcePath: string): void {
+		const normalized = normalizeSourcePath(sourcePath);
+		if (this.contentSources.has(normalized) || this.watchPaths.has(normalized)) return;
+		this.contentSources.add(normalized);
+		for (const listener of this.watchListeners) listener(normalized);
 	}
 
 	/**
@@ -197,6 +225,14 @@ export class BuildInputDependencyIndex {
 	}
 
 	/**
+	 * Returns whether something other than a stylesheet of the app read the stylesheet `filePath`: a module, a vendor
+	 * bundle, or a page that links it from outside `srcDir`.
+	 */
+	stylesheetNeedsRestart(filePath: string): boolean {
+		return this.resolve(filePath).some(({ consumer }) => RESTART_ONLY_STYLESHEET_CONSUMERS.has(consumer));
+	}
+
+	/**
 	 * Paths the watcher should subscribe to, including processor watch roots.
 	 */
 	recordedWatchPaths(): string[] {
@@ -212,7 +248,7 @@ export class BuildInputDependencyIndex {
 	 */
 	subscribeToWatchPaths(listener: (filePath: string) => void): () => void {
 		this.watchListeners.add(listener);
-		for (const filePath of this.watchPaths) {
+		for (const filePath of [...this.watchPaths, ...this.contentSources]) {
 			listener(filePath);
 		}
 		return () => {

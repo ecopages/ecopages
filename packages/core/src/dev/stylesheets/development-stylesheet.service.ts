@@ -22,6 +22,7 @@ import {
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
+import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 
 /** One watcher batch, by kind. Paths are absolute. */
 export interface StylesheetChanges {
@@ -78,6 +79,7 @@ export class DevelopmentStylesheetService {
 	private readonly classMapKept = new Map<string, boolean>();
 	private readonly dependencies = new Map<string, ReadonlySet<string>>();
 	private readonly dependents = new Map<string, Set<string>>();
+	private linkedPackageRoots?: readonly string[];
 	private queue: Promise<unknown> = Promise.resolve();
 
 	constructor(appConfig: EcoPagesAppConfig) {
@@ -142,8 +144,7 @@ export class DevelopmentStylesheetService {
 	 * another stylesheet reads, is rebuilt on its own for a Page that links it, and a failure there is silent. A created
 	 * stylesheet also retries every stylesheet that failed, partials on their own included, since one may have failed
 	 * on the missing import the new file satisfies, and a failed transform reports no dependencies. The changed files
-	 * that are not stylesheets go to the Processor's `invalidateStylesheets` hook, which names the stylesheets they make
-	 * stale. The processed stylesheet cache is emptied first, and again after the hook, so every path of this edit
+	 * also go to the Processor's `invalidateStylesheets` hook, which names the stylesheets they make stale. The processed stylesheet cache is emptied first, and again after the hook, so every path of this edit
 	 * transforms with the current inputs.
 	 */
 	applyChanges(changes: StylesheetChanges, bridge: IClientBridge): Promise<string[]> {
@@ -259,8 +260,13 @@ export class DevelopmentStylesheetService {
 		return this.classMapKept.get(path.resolve(file)) ?? false;
 	}
 
+	/** Whether a stylesheet the service processed read the stylesheet `file`. */
+	isPartial(file: string): boolean {
+		return this.dependents.has(path.resolve(file));
+	}
+
 	/**
-	 * The stylesheets the Processor's invalidation hook names for the files of a batch that are not stylesheets.
+	 * The stylesheets the Processor's invalidation hook names for the files of a batch.
 	 *
 	 * @remarks
 	 * A hook that throws is logged and shown, and invalidates nothing, so the rest of the batch still updates.
@@ -270,11 +276,10 @@ export class DevelopmentStylesheetService {
 		files: readonly string[],
 		bridge: IClientBridge,
 	): Promise<string[]> {
-		const content = files.filter((file) => !kinds.isStylesheet(file));
-		if (content.length === 0 || !processor?.invalidateStylesheets) return [];
+		if (files.length === 0 || !processor?.invalidateStylesheets) return [];
 		let invalidated: StylesheetInvalidation;
 		try {
-			invalidated = await processor.invalidateStylesheets(content);
+			invalidated = await processor.invalidateStylesheets(files);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			appLogger.error(`Processor ${processor.name} failed to invalidate stylesheets: ${message}`);
@@ -353,9 +358,10 @@ export class DevelopmentStylesheetService {
 		} catch (error) {
 			return error instanceof Error ? error.message : String(error);
 		}
-		const { css, dependencies, exports } = processed;
+		const { css, dependencies, contentSources, exports } = processed;
 		const classMap = exports ? JSON.stringify(exports) : undefined;
 		this.recordDependencies(file, dependencies);
+		this.watchLinkedContent(contentSources ?? []);
 		const previous = this.outputs.get(file);
 		if (classMap !== undefined)
 			this.classMapKept.set(file, previous !== undefined && previous.classMap === classMap);
@@ -365,6 +371,25 @@ export class DevelopmentStylesheetService {
 		this.outputs.set(file, { css, classMap, digest: contentHash(classMap ?? css) });
 		bridge?.cssUpdate(file);
 		return true;
+	}
+
+	/**
+	 * Has the Project Watcher watch each linked package that holds one of `contentSources`.
+	 *
+	 * @remarks
+	 * It subscribes to a linked package only once the app reads a file of it, which no build does for a package whose
+	 * CSS or templates the Processor alone reads. Sources elsewhere are left out, since the Processor also names files
+	 * of the app root that lie outside `srcDir`.
+	 */
+	private watchLinkedContent(contentSources: readonly string[]): void {
+		if (contentSources.length === 0) return;
+		this.linkedPackageRoots ??= resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
+		const { buildInputIndex } = requireBuildRuntime(this.appConfig);
+		for (const source of contentSources) {
+			if (this.linkedPackageRoots.some((root) => source === root || isPathInside(source, root))) {
+				buildInputIndex.recordContentSource(source);
+			}
+		}
 	}
 
 	private recordDependencies(file: string, dependencies: readonly string[]): void {

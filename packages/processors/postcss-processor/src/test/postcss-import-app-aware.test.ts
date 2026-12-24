@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { PostCssProcessor } from '../postcss-processor';
+import { transformWithPostcss } from '../postcss-processor';
 import { createAppAwarePostcssImport, resolveAppRootFromPath } from '../postcss-import-app-aware';
 
 const tempDirs: string[] = [];
@@ -52,6 +53,29 @@ describe('createAppAwarePostcssImport', () => {
 		});
 
 		expect(result).toContain('.theme{color:red}');
+	});
+
+	test('reports a stylesheet a linked package exports under its real path', async () => {
+		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'ecopages-postcss-import-'))));
+		tempDirs.push(root);
+		const appRoot = path.join(root, 'app');
+		const packageDir = path.join(root, 'packages/ui');
+		mkdirSync(path.join(appRoot, 'node_modules/@acme'), { recursive: true });
+		mkdirSync(path.join(packageDir, 'src'), { recursive: true });
+		writeFileSync(path.join(appRoot, 'package.json'), '{}');
+		writeFileSync(
+			path.join(packageDir, 'package.json'),
+			JSON.stringify({ name: '@acme/ui', exports: { './styles.css': './src/styles.css' } }),
+		);
+		writeFileSync(path.join(packageDir, 'src/styles.css'), '.ui{color:red}');
+		symlinkSync(packageDir, path.join(appRoot, 'node_modules/@acme/ui'), 'junction');
+
+		const { dependencies } = await transformWithPostcss('@import "@acme/ui/styles.css";', {
+			filePath: path.join(appRoot, 'app.css'),
+			plugins: [createAppAwarePostcssImport(appRoot)],
+		});
+
+		expect(dependencies).toEqual([path.join(packageDir, 'src/styles.css')]);
 	});
 
 	test('rebases the relative urls of inlined files onto the importing stylesheet', async () => {

@@ -58,7 +58,10 @@ function withoutStyleAttributeReports(reports: string[]): string[] {
 }
 
 /** The paths of the modules a document preloads, and of those its islands name. */
-async function readModules(request: APIRequestContext, url: string): Promise<{ preloads: string[]; islands: string[] }> {
+async function readModules(
+	request: APIRequestContext,
+	url: string,
+): Promise<{ preloads: string[]; islands: string[] }> {
 	const html = await (await request.get(url)).text();
 	const readPaths = (pattern: RegExp) =>
 		Array.from(html.matchAll(pattern), ([, href]) => new URL(href!, url).pathname);
@@ -96,7 +99,11 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 		});
 	}
 
-	test('preloads the module of each island a page shows, once, and of no other island', async ({ page, request, app }) => {
+	test('preloads the module of each island a page shows, once, and of no other island', async ({
+		page,
+		request,
+		app,
+	}) => {
 		const all = await readModules(request, `${app.url}/all-islands/`);
 		expect(all.islands).toHaveLength(2);
 		expect(all.preloads).toEqual([...new Set(all.preloads)]);

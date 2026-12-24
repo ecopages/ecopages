@@ -15,11 +15,11 @@ type PackageJson = {
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const templatesRoot = path.join(repoRoot, 'templates');
 const latestCompatibleExternalRanges: Record<string, string> = {
-	'@ecopages/jsx': '^0.16.0',
-	'@ecopages/radiant': '^0.16.0',
-	'@ecopages/radiant-themes': '^0.9.0',
-	'@ecopages/radiant-ui': '^0.9.0',
-	'@ecopages/signals': '^0.16.0',
+	'@ecopages/jsx': '^0.16.3',
+	'@ecopages/radiant': '^0.16.3',
+	'@ecopages/radiant-themes': '^0.10.0',
+	'@ecopages/radiant-ui': '^0.10.0',
+	'@ecopages/signals': '^0.16.3',
 };
 
 function readJson<T>(filePath: string): T {

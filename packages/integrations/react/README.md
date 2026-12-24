@@ -288,9 +288,9 @@ Server rendering waits for every `<Suspense>` boundary before it returns HTML, i
 
 React's own error handling applies. A component that throws, or a `React.lazy()` import that rejects, inside a boundary is logged on the server with `console.error`, and that boundary's fallback is served for the browser to retry. The rest of the Page renders normally. An error outside every boundary fails the render.
 
-A boundary that renders a `<link rel="stylesheet" precedence>` also fails the render: React moves that content after its fallback and reveals it with an inline script. Declare the stylesheet as a Dependency instead.
+Some boundaries also fail the render, because React moves their content after the fallback and reveals it with an inline script: one with an image inside a `<ViewTransition>`, unless the image has `loading="lazy"`, and, in React 19.2 only, one that renders a `<link rel="stylesheet" precedence>`. For that one, declare the stylesheet as a Dependency instead.
 
-- [src/test/react-ssr-suspense.test.tsx](src/test/react-ssr-suspense.test.tsx): lazy content in Pages, Layouts, Island Hosts and around Foreign Children, concurrent renders, failing boundaries and shells, the render time limit, and a precedence stylesheet that fails the render.
+- [src/test/react-ssr-suspense.test.tsx](src/test/react-ssr-suspense.test.tsx): lazy content in Pages, Layouts, Island Hosts and around Foreign Children, concurrent renders, failing boundaries and shells, the render time limit, and a boundary React moves out of line, which fails the render.
 
 ### Client-only code in SSR trees
 

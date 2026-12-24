@@ -39,13 +39,13 @@
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/logger": "^0.3.0",
 		"react": "^19.2.6",
-		"sharp": "^0.35.3"
+		"sharp": "^0.35.6"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@ecopages/jsx": "^0.16.0",
-		"@types/react": "^19.2.14",
-		"@types/react-dom": "^19.2.3"
+		"@ecopages/jsx": "^0.16.3",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0"
 	},
 	"exports": {
 		".": {

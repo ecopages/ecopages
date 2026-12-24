@@ -31,7 +31,7 @@
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/logger": "^0.3.0",
-		"browserslist": "^4.28.2",
+		"browserslist": "^4.30.0",
 		"lightningcss": "1.33.0"
 	},
 	"peerDependencies": {
@@ -42,11 +42,11 @@
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@tailwindcss/node": "^4.3.0",
-		"@tailwindcss/oxide": "^4.3.0",
-		"postcss": "^8.5.33",
+		"@tailwindcss/node": "^4.3.5",
+		"@tailwindcss/oxide": "^4.3.5",
+		"postcss": "^8.5.35",
 		"postcss-nested": "^8.0.1",
-		"tailwindcss": "^4.3.0"
+		"tailwindcss": "^4.3.5"
 	},
 	"exports": {
 		".": {

@@ -87,13 +87,20 @@ export type DocsLayoutProps = DocsShellSlots & {
 	children: JsxRenderable;
 };
 
-/** The sidebar toggles the docs header shows on small screens. A custom `header` renders them to keep them. */
+/**
+ * The sidebar toggles the docs header shows on small screens. A custom `header` renders them to keep them.
+ *
+ * @remarks
+ * The open drawer is modal and covers the screen, so the page around it is `inert`. `data-modal-keep` leaves the
+ * toggle that closes it usable; it is the only way out for someone without a keyboard who opens no link.
+ */
 export function DocsSidebarTriggers({ docs, sidebarId }: { docs: Docs; sidebarId: string }): JsxRenderable {
 	return (
 		<>
 			<RuiSidebarTrigger
 				class="docs-layout__trigger"
 				placement="header"
+				data-modal-keep=""
 				controls={sidebarId}
 				triggerLabel={docs.labels.closeNavigation}
 			/>

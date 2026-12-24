@@ -19,6 +19,7 @@ import {
 	Suspense,
 	useContext,
 	useId,
+	ViewTransition,
 	type ComponentType,
 	type JSX,
 	type ReactNode,
@@ -716,11 +717,9 @@ describe('React server rendering waits for Suspense', () => {
 		}
 	});
 
-	it('fails the render when a boundary renders a precedence stylesheet', async () => {
-		const pageFile = path.join(testDir, 'pages/index.tsx');
+	it('keeps a boundary that renders a precedence stylesheet in place', async () => {
 		const Page = eco.page<Record<string, unknown>, JSX.Element>({
 			integration: 'react',
-			identity: { id: 'index', file: pageFile, integration: 'react' },
 			render: () => (
 				<main>
 					<p>rest of the page</p>
@@ -734,30 +733,57 @@ describe('React server rendering waits for Suspense', () => {
 			),
 		});
 
-		const render = renderPage(await createRenderer(), Page);
+		const html = await renderPage(await createRenderer(), Page);
 
-		await expect(render).rejects.toThrow(pageFile);
-		await expect(render).rejects.toThrow(/Dependency/);
+		expect(html).toContain('<link rel="stylesheet" href="/theme.css" data-precedence="default"/>');
+		expect(html).toContain('<p>rest of the page</p><!--$--><p>styled</p><!--/$-->');
 	});
 
-	it('fails the render when a boundary inside a table renders a precedence stylesheet', async () => {
+	it('fails the render when a boundary holds an eager image inside a view transition', async () => {
+		const pageFile = path.join(testDir, 'pages/index.tsx');
+		const createPage = (loading: 'eager' | 'lazy') =>
+			eco.page<Record<string, unknown>, JSX.Element>({
+				integration: 'react',
+				identity: { id: 'index', file: pageFile, integration: 'react' },
+				render: () => (
+					<main>
+						<Suspended>
+							<ViewTransition>
+								<img src="/photo.png" alt="" loading={loading} />
+							</ViewTransition>
+						</Suspended>
+					</main>
+				),
+			});
+
+		const render = renderPage(await createRenderer(), createPage('eager'));
+
+		await expect(render).rejects.toThrow(pageFile);
+		await expect(render).rejects.toThrow(/loading="lazy"/);
+		expect(await renderPage(await createRenderer(), createPage('lazy'))).toContain('<!--$--><img src="/photo.png"');
+	});
+
+	it('fails the render when React moves a boundary inside a table out of line', async () => {
 		const Page = eco.page<Record<string, unknown>, JSX.Element>({
 			integration: 'react',
 			render: () => (
 				<table>
 					<Suspense fallback={<tbody />}>
-						<link rel="stylesheet" href="/table.css" precedence="default" />
-						<tbody>
-							<tr>
-								<td>styled cell</td>
-							</tr>
-						</tbody>
+						<ViewTransition>
+							<tbody>
+								<tr>
+									<td>
+										<img src="/photo.png" alt="" />
+									</td>
+								</tr>
+							</tbody>
+						</ViewTransition>
 					</Suspense>
 				</table>
 			),
 		});
 
-		await expect(renderPage(await createRenderer(), Page)).rejects.toThrow(/Dependency/);
+		await expect(renderPage(await createRenderer(), Page)).rejects.toThrow(/out of line/);
 	});
 
 	it('renders user markup that mentions an outlined segment id and the reveal function', async () => {

@@ -21,7 +21,7 @@
 		"@ecopages/radiant": "^0.16.0"
 	},
 	"devDependencies": {
-		"@ecopages/jsx": "^0.16.0",
-		"@ecopages/radiant": "^0.16.0"
+		"@ecopages/jsx": "^0.16.3",
+		"@ecopages/radiant": "^0.16.3"
 	}
 }

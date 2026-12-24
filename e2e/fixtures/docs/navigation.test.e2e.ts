@@ -158,3 +158,30 @@ test.describe('Docs sidebar navigation', () => {
 		expect(analyticsLoads).toBe(1);
 	});
 });
+
+test.describe('Docs sidebar drawer on a small screen', () => {
+	test.use({ viewport: { width: 390, height: 780 } });
+
+	test('opens from the header, and closes from the header, with Escape and on a link', async ({ page }) => {
+		await gotoAndWait(page, '/docs/getting-started/introduction');
+		const open = page.getByRole('button', { name: 'Open documentation navigation' });
+		const close = page.getByRole('button', { name: 'Close documentation navigation' });
+		const link = page.locator('rui-sidebar#docs-sidebar').getByRole('link', { name: 'Installation', exact: true });
+
+		await open.click();
+		await expect(link).toBeInViewport();
+		await expect(page.locator('rui-sidebar-trigger[placement="inset"]')).toHaveCSS('opacity', '0');
+		await close.click();
+		await expect(link).toBeHidden();
+
+		await open.click();
+		await expect(link).toBeInViewport();
+		await page.keyboard.press('Escape');
+		await expect(link).toBeHidden();
+		await expect(open).toBeFocused();
+
+		await open.click();
+		await link.click();
+		await expect(page).toHaveURL(/\/docs\/getting-started\/installation\/?$/);
+	});
+});

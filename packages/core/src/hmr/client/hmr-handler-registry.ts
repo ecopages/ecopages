@@ -1,4 +1,5 @@
-import { stripModuleUrlQuery } from '../hmr-asset-paths.ts';
+import { DEV_RECOVER_EVENT } from '../dev-recovery-events.ts';
+import { MODULE_VERSION_PARAM, stripModuleUrlQuery } from '../hmr-asset-paths.ts';
 
 /**
  * Applies a hot update of one browser module, given the cache-busted URL of its new version.
@@ -32,6 +33,37 @@ export function toHmrModulePath(moduleUrl: string): string {
 		: new URL(moduleUrl).pathname;
 }
 
+/** The newest version of each module path that was imported for an update no handler took. */
+const unhandledVersions = new Map<string, number>();
+
+function readModuleVersion(moduleUrl: string): number | undefined {
+	const version = URL.parse(moduleUrl, 'http://localhost')?.searchParams.get(MODULE_VERSION_PARAM);
+	return version ? Number(version) : undefined;
+}
+
+/** Records that no handler took the update of the module at `moduleUrl`, the URL its new version has. */
+export function recordUnhandledUpdate(moduleUrl: string): void {
+	const version = readModuleVersion(moduleUrl);
+	if (version !== undefined) unhandledVersions.set(toHmrModulePath(moduleUrl), version);
+}
+
+/**
+ * Reloads the page, through the recovery script, when it starts to use the module at `moduleUrl` at an earlier version
+ * than an update already brought.
+ *
+ * @remarks
+ * An update can arrive while the page still loads the module: no handler is there yet, so the update is only imported,
+ * and the page then runs the version it asked for first. No later event would tell it. Called for each handler that is
+ * registered, and by a runtime that takes a module it already has a handler for.
+ */
+export function reloadIfModuleIsOutdated(moduleUrl: string): void {
+	const version = readModuleVersion(moduleUrl);
+	const newest = unhandledVersions.get(toHmrModulePath(moduleUrl));
+	if (version !== undefined && newest !== undefined && version < newest) {
+		window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
+	}
+}
+
 /**
  * Registers `handler` for the hot updates of the module at `moduleUrl`, and returns the function that removes it.
  *
@@ -40,6 +72,7 @@ export function toHmrModulePath(moduleUrl: string): string {
  * its components; each one runs on every update of the module.
  */
 export function registerHmrHandler(moduleUrl: string, handler: HmrHandler): () => void {
+	reloadIfModuleIsOutdated(moduleUrl);
 	const modulePath = toHmrModulePath(moduleUrl);
 	let handlers = handlersByPath.get(modulePath);
 	if (!handlers) {

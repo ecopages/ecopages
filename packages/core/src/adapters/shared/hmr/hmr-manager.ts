@@ -119,6 +119,8 @@ export class HmrManager implements IHmrManager {
 	private broadcastTail: Promise<void> = Promise.resolve();
 	private pendingBroadcasts = 0;
 	private latestChange = 0;
+	/** The change of an update that was not sent, which the next event sent carries; see {@link broadcast}. */
+	private unsentChange?: number;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
@@ -388,7 +390,7 @@ export class HmrManager implements IHmrManager {
 	 * Loads the HMR client and the runtimes that built successfully from an HTML response, and leaves it alone while
 	 * HMR is off.
 	 */
-	public async injectDevClientRuntimes(response: Response, change?: number): Promise<Response> {
+	public async injectDevClientRuntimes(response: Response, change: number): Promise<Response> {
 		if (!this.enabled) {
 			return response;
 		}
@@ -438,7 +440,9 @@ export class HmrManager implements IHmrManager {
 	 * could not load, because a module of it never compiled, is not sent; see {@link DevTransformServer.resolveUpdate}.
 	 *
 	 * An event that changes the page gets its number here, when the server already renders the change, and not when it
-	 * leaves: a document made while the event waits for the crawl holds the change.
+	 * leaves: a document made while the event waits for the crawl holds the change. The number of an `update` that is
+	 * not sent goes with the next event, such as the error of the save that broke the module, since a page has to know
+	 * it: a page one number behind would reload when it reconnects, and lose the state it kept.
 	 *
 	 * An `error` sent here belongs to no file the server can check, such as a Processor that failed on a batch, so it
 	 * stands until the next change of a file.
@@ -459,7 +463,8 @@ export class HmrManager implements IHmrManager {
 		this.deliver(async () => {
 			try {
 				const resolved = await this.resolveModuleEvent(event, since);
-				if (resolved !== undefined) this.send(resolved);
+				if (resolved === undefined) this.unsentChange = event.change;
+				else this.send(resolved);
 			} catch (error) {
 				appLogger.error(error instanceof Error ? error : new Error(String(error)));
 				this.send(event);
@@ -473,7 +478,10 @@ export class HmrManager implements IHmrManager {
 	}
 
 	/** Hands `event` to the pages, and keeps {@link shownErrors} as the client does: any event but an `error` clears it. */
-	private send(event: ClientBridgeEvent): void {
+	private send(announced: ClientBridgeEvent): void {
+		const change = announced.change ?? this.unsentChange;
+		const event = change === undefined ? announced : { ...announced, change };
+		this.unsentChange = undefined;
 		if (event.type !== 'error') this.shownErrors.clear();
 		else if (event.message !== undefined) this.shownErrors.add(event.message);
 		this.bridge.broadcast(event);

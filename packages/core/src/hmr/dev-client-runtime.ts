@@ -84,9 +84,9 @@ export async function injectDevClientRuntimes(
 		isCurrentSnapshot: (snapshot: VendorSnapshot) => boolean;
 		/**
 		 * The newest change of the source when the response was asked for. Taken later, it would hide a change that
-		 * came during the render. Without it, the page is never told that it missed one.
+		 * came during the render.
 		 */
-		change?: number;
+		change: number;
 	} & StampOptions,
 ): Promise<Response> {
 	if (response.body === null) return response;
@@ -105,9 +105,7 @@ export async function injectDevClientRuntimes(
 	const at = findDevScriptInsertion(nodes);
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
-		...(options.change === undefined
-			? []
-			: [`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`]),
+		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,
 		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
 		...runtimes.urls.map(
 			(url) =>

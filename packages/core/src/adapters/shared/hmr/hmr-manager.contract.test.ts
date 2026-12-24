@@ -342,6 +342,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 				new Response('<html><head><title>x</title></head><body></body></html>', {
 					headers: { 'Content-Type': 'text/html' },
 				}),
+				0,
 			)
 		).text();
 
@@ -362,6 +363,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 				new Response(`<html><head>${importMap}<script type="module">import 'widget';</script></head></html>`, {
 					headers: { 'Content-Type': 'text/html' },
 				}),
+				0,
 			)
 		).text();
 
@@ -510,7 +512,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			const logged = inspect(errorSpy.mock.calls.flat(), { depth: 5 });
 			assert.match(logged, /\[dev-transform\].*broken-dev-toolbar/);
 			assert.match(logged, /bootstrap\.js/);
-			const html = await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'));
+			const html = await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'), 0);
 			const body = await html.text();
 			assert.match(body, /<script type="module" src="\/assets\/vendors\/[^"]*hmr-runtime\./);
 			assert.equal(body.match(/<script type="module" /gu)?.length, 1);
@@ -528,6 +530,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 					new Response(
 						'<html><head></head><script src="/assets/__eco_dev__/a.js?v=abc&g=stale.0"></script></html>',
 					),
+					0,
 				)
 			).text();
 
@@ -553,7 +556,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			manager.setEnabled(true);
 			assert.equal(await manager.ensureRuntimeReady(), true);
 			const page = async () =>
-				await (await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'))).text();
+				await (await manager.injectDevClientRuntimes(new Response('<html><head></head></html>'), 0)).text();
 			const before = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await page())?.[1];
 			assert.ok(before);
 
@@ -591,7 +594,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			const { manager, broadcasts } = await create(config);
 			manager.setEnabled(true);
 			assert.equal(await manager.ensureRuntimeReady(), true);
-			const page = () => manager.injectDevClientRuntimes(new Response('<html><head></head></html>'));
+			const page = () => manager.injectDevClientRuntimes(new Response('<html><head></head></html>'), 0);
 			const toolbarUrl = /src="([^"]*toolbar-fixture[^"]*)"/.exec(await (await page()).text())?.[1];
 			assert.ok(toolbarUrl);
 

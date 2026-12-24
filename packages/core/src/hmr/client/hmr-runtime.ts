@@ -18,10 +18,11 @@ import {
 	DEV_RECOVER_EVENT,
 	DEV_RELOAD_EVENT,
 } from '../dev-recovery-events.ts';
-import { getHmrHandlers } from './hmr-handler-registry.ts';
+import { getHmrHandlers, recordUnhandledUpdate } from './hmr-handler-registry.ts';
 import { setHmrConnected } from './hmr-session.ts';
 import { getActivePageModule } from '../../client/active-page-module.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
+import { findCurrentUrl } from './refused-import.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
 import { DEV_CHANGE_META, ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
@@ -42,6 +43,8 @@ interface HMRPayload {
 	let socket: WebSocket;
 	let reconnectAttempts = 0;
 	let hasConnected = false;
+	/** Whether the server asked this document to recover, so its version does not end the count of the reloads. */
+	let recovers = false;
 	/**
 	 * The newest change of the source this page holds: the one its document names, then that of each event received.
 	 *
@@ -79,7 +82,7 @@ interface HMRPayload {
 		if (held === null) return;
 		try {
 			const response = await fetch(DEV_BUILD_VERSION_URL, { cache: 'no-store' });
-			if (response.ok && (await response.text()).trim() === held) {
+			if (response.ok && (await response.text()).trim() === held && !recovers) {
 				window.dispatchEvent(new Event(DEV_CONFIRM_EVENT));
 			}
 		} catch {
@@ -134,6 +137,7 @@ interface HMRPayload {
 		if (payload.type !== 'error') {
 			resetBuildErrors();
 		}
+		if (payload.reason !== undefined) recovers = true;
 		if (payload.change !== undefined) {
 			latestChange = String(payload.change);
 		}
@@ -198,6 +202,9 @@ interface HMRPayload {
 				importModule: (url) => import(/* @vite-ignore */ url),
 				waitForSettled: async () => waitForNavigationToSettle(navigationRuntime),
 				reloadPage,
+				findCurrentUrl,
+				isDocumentLoading: () => document.readyState !== 'complete',
+				recordUnhandledUpdate,
 				graphVersion: readBrowserBuild(document),
 			},
 			update,

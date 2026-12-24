@@ -103,6 +103,28 @@ describe('handleFileChanges dispatch', () => {
 		assert.ok(third! > first!);
 	});
 
+	test('sends the change of an update that only broke its module with the error that follows', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-broken-change');
+		const file = path.join(rootDir, 'src/widget.script.ts');
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, 'export const widget = 1;\n', 'utf8');
+		const { manager, broadcasts, changes } = await startHmrManagerAt(rootDir, 1);
+		const url = await manager.registerEntrypoint(file);
+		await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`));
+		broadcasts.length = 0;
+		changes.length = 0;
+
+		fs.writeFileSync(file, 'export const widget = ;\n', 'utf8');
+		await manager.handleFileChanges([file]);
+
+		assert.deepEqual(
+			broadcasts.map(({ type }) => type),
+			['error'],
+		);
+		assert.deepEqual(changes, [manager.getLatestChange()]);
+		assert.ok(manager.getLatestChange() > 0);
+	});
+
 	test('counts the change of a batch that no connected browser hears of', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-unheard-change');
 		const file = path.join(rootDir, 'src/first.tsx');

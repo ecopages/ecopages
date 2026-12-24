@@ -384,7 +384,7 @@ export type ClientBridgeEvent = {
 	batch?: number;
 	/**
 	 * The number of the change of the page the event asks for, higher for each later event. An event that changes
-	 * nothing on the page, such as an `error`, has none.
+	 * nothing on the page, such as an `error`, has none, unless it carries that of an `update` that was not sent.
 	 *
 	 * @internal
 	 *
@@ -597,8 +597,10 @@ export interface IHmrManager {
 	/**
 	 * Loads the browser dev runtimes (the HMR client and, when configured, the Dev Toolbar client) from an
 	 * HTML response. Returns the response unchanged while HMR is disabled.
+	 *
+	 * @param change - What {@link getLatestChange} returned before the response was made.
 	 */
-	injectDevClientRuntimes(response: Response, change?: number): Promise<Response>;
+	injectDevClientRuntimes(response: Response, change: number): Promise<Response>;
 
 	/**
 	 * Answers an HTML response as an uncached dev document with the dev runtimes, or, when they cannot load, with the

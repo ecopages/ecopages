@@ -112,7 +112,7 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 	function reloadOnce() {
 		if (scheduled) return;
 		if (env.storage === null) {
-			env.log.warn('[ecopages] This page loaded an outdated build and sessionStorage is unavailable, so it will not reload on its own. Reload it.');
+			env.log.warn('[ecopages] This page is out of date and sessionStorage is unavailable, so it will not reload on its own. Reload it.');
 			return;
 		}
 		var now = env.now();
@@ -125,7 +125,7 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 		try {
 			env.storage.setItem(${JSON.stringify(DEV_RECOVERY_STORAGE_KEY)}, JSON.stringify(times));
 		} catch (error) {
-			env.log.warn('[ecopages] This page loaded an outdated build and its reloads cannot be counted, so it will not reload on its own. Reload it.');
+			env.log.warn('[ecopages] This page is out of date and its reloads cannot be counted, so it will not reload on its own. Reload it.');
 			return;
 		}
 		scheduled = true;

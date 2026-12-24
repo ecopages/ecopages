@@ -75,7 +75,7 @@ function createHmrAssetManager(enabled = true): IHmrManager {
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		tryHandleDevClientRequest: vi.fn(async () => null),
 		getLatestChange: vi.fn(() => 0),
-		injectDevClientRuntimes: (response: Response, change?: number) =>
+		injectDevClientRuntimes: (response: Response, change: number) =>
 			injectDevClientRuntimes(response, {
 				change,
 				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [HMR_CLIENT_URL] }),
@@ -385,8 +385,9 @@ test('ServerRequestPipeline refuses a page whose vendor script an install moved,
 	adapter.setWatchModeForTest(true);
 	const hmrManager = {
 		...createHmrAssetManager(),
-		injectDevClientRuntimes: (response: Response) =>
+		injectDevClientRuntimes: (response: Response, change: number) =>
 			injectDevClientRuntimes(response, {
+				change,
 				resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
 				isCurrentSnapshot: () => true,
 				isVendorOutput: () => false,
@@ -774,8 +775,9 @@ describe('ServerRequestPipeline endpoint files', () => {
 				getLatestChange: () => 0,
 				tryHandleDevClientRequest: async () => null,
 				...servesDevDocuments,
-				injectDevClientRuntimes: (response: Response) =>
+				injectDevClientRuntimes: (response: Response, change: number) =>
 					injectDevClientRuntimes(response, {
+						change,
 						resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
 						isCurrentSnapshot: () => true,
 						isVendorOutput: () => false,
@@ -836,8 +838,9 @@ describe('ServerRequestPipeline endpoint files', () => {
 			getLatestChange: () => 0,
 			tryHandleDevClientRequest: async () => null,
 			...servesDevDocuments,
-			injectDevClientRuntimes: (response: Response) =>
+			injectDevClientRuntimes: (response: Response, change: number) =>
 				injectDevClientRuntimes(response, {
+					change,
 					resolveRuntimes: async () => ({ snapshot: { version: 'test.1', reset: 0 }, urls: [] }),
 					isCurrentSnapshot: () => true,
 					isVendorOutput: () => false,

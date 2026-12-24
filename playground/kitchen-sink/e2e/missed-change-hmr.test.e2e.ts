@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page, WebSocketRoute } from '@playwright/test';
 import { expect, test } from '../../../e2e/app-fixture';
+import { fetchRoute } from '../../../e2e/base-test';
 import { trackHmrBatches, waitForHmrConnected } from '../../../e2e/utils/hmr';
 import { getPrimaryLinkTestId } from '../src/data/primary-links';
 import { HMR_FULL_RELOAD_ASSERT_TIMEOUT_MS } from './helpers';
@@ -91,6 +92,38 @@ test.describe('A source change while a page is not connected @hmr', () => {
 			await edit('MISSED');
 			connection.release();
 
+			await expect(page.locator('main')).toContainText('MISSED', { timeout });
+		});
+	}
+
+	for (const { name, url, module, ...entry } of [
+		{ ...cases[2], module: '**/react-notes.react.tsx*' },
+		{ ...cases[3], module: '**/react-counter.react.tsx*' },
+	]) {
+		test(`reaches ${name}, while the page still loads the module at its earlier version`, async ({ app, page }) => {
+			const edit = editorOf(app.dir, entry);
+			const loading = Promise.withResolvers<void>();
+			const edited = Promise.withResolvers<void>();
+			await page.route(
+				module,
+				async (route) => {
+					const response = await fetchRoute(route);
+					loading.resolve();
+					await edited.promise;
+					await route.fulfill({ response });
+				},
+				{ times: 1 },
+			);
+			const connected = waitForHmrConnected(page);
+			await page.goto(url, { waitUntil: 'commit' });
+			await Promise.all([loading.promise, connected]);
+
+			await edit('MISSED');
+			await page.waitForTimeout(300);
+			edited.resolve();
+
+			await expect(page.locator('main')).toContainText('MISSED', { timeout });
+			await page.waitForTimeout(500);
 			await expect(page.locator('main')).toContainText('MISSED', { timeout });
 		});
 	}

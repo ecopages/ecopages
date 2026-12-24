@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { ConnectingPage } from '../../types/contracts.ts';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -90,7 +91,7 @@ const devRuntime = vi.hoisted(() => ({
 	hmrManager: {
 		setEnabled: () => undefined,
 		ensureRuntimeReady: async () => undefined,
-		greetClient: (_ws: unknown, _pageVersion: string | null) => undefined,
+		greetClient: (_ws: unknown, _page: ConnectingPage) => undefined,
 		isEnabled: () => true,
 		stop: () => undefined,
 		warmupBrowserGraph: async () => undefined,
@@ -998,7 +999,7 @@ describe('NodeServerAdapter', () => {
 			}
 		});
 
-		it('greets an HMR socket with the vendor graph version of its page right after subscribing it', async () => {
+		it('greets an HMR socket with what its page says about itself right after subscribing it', async () => {
 			const wiringDone = new Error('stop after upgrade wiring');
 			upgrades.attach.mockImplementationOnce(() => {
 				throw wiringDone;
@@ -1016,10 +1017,10 @@ describe('NodeServerAdapter', () => {
 				preflight: (req: { url: string }, socket: unknown, head: unknown) => boolean;
 			};
 
-			expect(preflight({ url: '/_hmr?browserBuild=abc.2' }, {}, Buffer.alloc(0))).toBe(true);
+			expect(preflight({ url: '/_hmr?browserBuild=abc.2&change=7' }, {}, Buffer.alloc(0))).toBe(true);
 
 			expect(calls).toEqual(['subscribe', 'greetClient']);
-			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, 'abc.2');
+			expect(greetClient).toHaveBeenCalledWith(devRuntime.socket, { build: 'abc.2', change: 7 });
 		});
 	});
 

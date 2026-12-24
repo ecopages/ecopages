@@ -17,9 +17,12 @@ export const DEV_BUILD_VERSION_URL = `${DEV_TRANSFORM_URL_PREFIX}/@build`;
  */
 export const DEV_BUILD_URL_PARAM = 'url';
 
+/** The query parameter of the `/_hmr` URL that names the newest `ClientBridgeEvent.change` the page holds. */
+export const DEV_CHANGE_PARAM = 'change';
+
 /**
- * The event the HMR client dispatches on `window` to reload a document the server says holds an outdated build, so
- * that reload counts against the same budget as the ones the recovery script starts.
+ * The event the HMR client dispatches on `window` to reload a document the server says holds an outdated build or
+ * missed a change, so that reload counts against the same budget as the ones the recovery script starts.
  */
 export const DEV_RECOVER_EVENT = 'eco:dev-recover';
 

@@ -22,3 +22,6 @@ export const ECO_HMR_HREF_ATTRIBUTE = 'data-eco-hmr-href';
 
 /** The name of the `<meta>` element that carries the identity of the browser build a document was rendered for. */
 export const BROWSER_BUILD_META = 'eco-browser-build';
+
+/** The `<meta>` that names the newest change of the source a development document can hold; see `ClientBridgeEvent.change`. */
+export const DEV_CHANGE_META = 'eco-dev-change';

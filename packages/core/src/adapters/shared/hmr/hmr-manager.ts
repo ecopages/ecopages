@@ -30,6 +30,7 @@ import {
 import { appLogger } from '../../../global/app-logger.ts';
 import type {
 	ClientBridgeEvent,
+	ConnectingPage,
 	DevToolbarContribution,
 	DevToolbarRouteInput,
 	HmrFileChangeOptions,
@@ -55,6 +56,11 @@ type HmrManagerParams = {
 	/** The clock of the vendor registry's retry cooldown; a test moves it past the cooldown. */
 	now?: () => number;
 };
+
+/** Whether a page that never gets `event` shows something older than the source; an outdated build has a version. */
+function changesPage({ type, reason }: ClientBridgeEvent): boolean {
+	return type !== 'error' && type !== 'errors-changed' && reason === undefined;
+}
 
 export class HmrManager implements IHmrManager {
 	public readonly appConfig: EcoPagesAppConfig;
@@ -112,6 +118,7 @@ export class HmrManager implements IHmrManager {
 	/** The events that wait for a module URL, in order; see {@link broadcast}. */
 	private broadcastTail: Promise<void> = Promise.resolve();
 	private pendingBroadcasts = 0;
+	private latestChange = 0;
 	protected readonly devTransformServer: DevTransformServer;
 	private stylesheetKinds?: StylesheetKinds;
 
@@ -373,21 +380,22 @@ export class HmrManager implements IHmrManager {
 		return buildDevToolbarManifestContribution(this.appConfig, { watch: this.enabled }, input);
 	}
 
-	public serveDevDocument(request: Request, response: Response): Promise<Response> {
-		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document));
+	public serveDevDocument(request: Request, response: Response, change: number): Promise<Response> {
+		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document, change));
 	}
 
 	/**
 	 * Loads the HMR client and the runtimes that built successfully from an HTML response, and leaves it alone while
 	 * HMR is off.
 	 */
-	public async injectDevClientRuntimes(response: Response): Promise<Response> {
+	public async injectDevClientRuntimes(response: Response, change?: number): Promise<Response> {
 		if (!this.enabled) {
 			return response;
 		}
 
 		return injectDevClientRuntimes(response, {
 			resolveRuntimes: () => this.resolveRuntimes(),
+			change,
 			isCurrentSnapshot: (snapshot) => this.devTransformServer.isCurrentVendorSnapshot(snapshot),
 			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
 			isRetiredVendorOutput: (pathname) => this.devTransformServer.isRetiredVendorEntryUrl(pathname),
@@ -429,10 +437,14 @@ export class HmrManager implements IHmrManager {
 	 * An `update` that gives a page nothing, because the change broke a module that keeps its last good code, or that
 	 * could not load, because a module of it never compiled, is not sent; see {@link DevTransformServer.resolveUpdate}.
 	 *
+	 * An event that changes the page gets its number here, when the server already renders the change, and not when it
+	 * leaves: a document made while the event waits for the crawl holds the change.
+	 *
 	 * An `error` sent here belongs to no file the server can check, such as a Processor that failed on a batch, so it
 	 * stands until the next change of a file.
 	 */
-	public broadcast(event: ClientBridgeEvent) {
+	public broadcast(sent: ClientBridgeEvent) {
+		const event = changesPage(sent) ? { ...sent, change: ++this.latestChange } : sent;
 		appLogger.debug(
 			`[HMR] Broadcasting ${event.type} event, path=${event.path || 'all'}, subscribers=${this.bridge.subscriberCount}`,
 		);
@@ -636,10 +648,9 @@ export class HmrManager implements IHmrManager {
 
 	/**
 	 * @remarks
-	 * With no browser connected the events are dropped, not queued. A tab opened later loads its page after the
-	 * change, so its HTML and versioned module URLs are already current. A tab that was reconnecting keeps its old
-	 * page until the next change; replaying a `reload` for it would also reload every freshly opened tab, because
-	 * the server cannot tell the two apart. Every event of the batch carries the batch's number, and
+	 * With no browser connected the events are dropped, not queued, and only their change is counted. A page that was
+	 * loading or reconnecting meanwhile is then told to reload when it connects, and a tab opened later is not; see
+	 * {@link greetClient}. Every event of the batch carries the batch's number, and
 	 * the errors that stand after it come last.
 	 */
 	private broadcastBatchEvents(
@@ -652,6 +663,7 @@ export class HmrManager implements IHmrManager {
 
 		if (this.bridge.subscriberCount === 0) {
 			if (batchEvents.length === 0) return;
+			this.latestChange += 1;
 			const changeLabel = filePaths.length === 1 ? filePaths[0] : 'this file batch';
 			appLogger.debug(`[${this.constructor.name}] No browser connected; dropping HMR events for ${changeLabel}`);
 			return;
@@ -728,6 +740,10 @@ export class HmrManager implements IHmrManager {
 		return this.entrypointRegistry.getRegisteredEntrypoints();
 	}
 
+	public getLatestChange(): number {
+		return this.latestChange;
+	}
+
 	/** The vendor graph version a page rendered now is stamped with; see {@link DevTransformServer.getVendorGraphVersion}. */
 	public getBrowserBuildId(): string {
 		return this.devTransformServer.getVendorGraphVersion();
@@ -735,17 +751,23 @@ export class HmrManager implements IHmrManager {
 
 	/**
 	 * Greets a client that just connected: tells it to reload when its page was rendered at another vendor graph
-	 * version, and sends the build errors it missed.
+	 * version or missed a change of the source, and sends the build errors it missed.
 	 *
 	 * @remarks
 	 * A vendor rebuild that moves the version broadcasts `reload` only to connected clients, and a page's socket
 	 * connects after the page loads, so such a rebuild can commit before the page can hear about it. The page sends
 	 * its version on connect, and a stale one gets the reload then, so it is never lost.
+	 *
+	 * A change of the source is announced to connected clients too, and one can come while a page loads, such as a
+	 * second save during the reload the first one caused. The page sends the number of the newest change it knows, and
+	 * the reload covers whatever it missed. The numbers start again with each server process, which the version of the
+	 * vendor graph names, so they are compared only for a page of this process.
 	 */
-	public greetClient(client: { send(payload: string): void }, pageVersion: string | null): void {
-		if (pageVersion !== null && pageVersion !== this.getBrowserBuildId()) {
-			client.send(JSON.stringify({ type: 'reload', reason: 'outdated-build' } satisfies ClientBridgeEvent));
-		}
+	public greetClient(client: { send(payload: string): void }, { build, change }: ConnectingPage): void {
+		const reload = (reason: ClientBridgeEvent['reason']) =>
+			client.send(JSON.stringify({ type: 'reload', reason } satisfies ClientBridgeEvent));
+		if (build !== null && build !== this.getBrowserBuildId()) reload('outdated-build');
+		else if (change !== null && change < this.latestChange) reload('missed-change');
 		this.sendPendingBuildErrors(client);
 	}
 

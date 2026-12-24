@@ -73,9 +73,9 @@ export type DevRecoveryEnvironment = {
  * which the console already shows, and the tab is left alone. A dev module script refused with `409` for a version
  * the module no longer has is asked for again, and a `409` the second time reloads the tab as well. The HMR client
  * asks for the same reload with {@link DEV_RECOVER_EVENT} when the server says the document holds an outdated
- * build, so every reload for an outdated build shares one budget. Reloads are counted in `sessionStorage`: a tab
- * reloads at most {@link DEV_RECOVERY_RELOAD_LIMIT} times in {@link DEV_RECOVERY_WINDOW_MS}, with a doubling delay,
- * so a graph that keeps moving ends in a message instead of a loop. A tab whose count cannot be written does not
+ * build or missed a change, so every reload that recovers a page shares one budget. Reloads are counted in
+ * `sessionStorage`: a tab reloads at most {@link DEV_RECOVERY_RELOAD_LIMIT} times in
+ * {@link DEV_RECOVERY_WINDOW_MS}, with a doubling delay, so a graph that keeps moving ends in a message instead of a loop. A tab whose count cannot be written does not
  * reload on its own, since it could not tell a recovery from a loop. The HMR client ends the count with
  * {@link DEV_CONFIRM_EVENT} once the server names the version of the document, and the script keeps it while a reload
  * it scheduled is pending. An error document the server sent because the graph moved while the page was made carries

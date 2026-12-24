@@ -13,6 +13,7 @@ import { recordServerHead } from '../../router/client/navigation-head.ts';
 import { applyModuleUpdate } from './module-update.ts';
 import {
 	DEV_BUILD_VERSION_URL,
+	DEV_CHANGE_PARAM,
 	DEV_CONFIRM_EVENT,
 	DEV_RECOVER_EVENT,
 	DEV_RELOAD_EVENT,
@@ -23,7 +24,7 @@ import { getActivePageModule } from '../../client/active-page-module.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
-import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { DEV_CHANGE_META, ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 
 interface HMRPayload {
 	type: 'reload' | 'error' | 'errors-changed' | 'update' | 'css-update' | 'layout-update';
@@ -31,25 +32,36 @@ interface HMRPayload {
 	message?: string;
 	timestamp?: number;
 	moduleUrl?: string;
-	reason?: 'outdated-build';
+	reason?: 'outdated-build' | 'missed-change';
 	fallback?: HMRPayload[];
 	batch?: number;
+	change?: number;
 }
 
 (function () {
 	let socket: WebSocket;
 	let reconnectAttempts = 0;
 	let hasConnected = false;
+	/**
+	 * The newest change of the source this page holds: the one its document names, then that of each event received.
+	 *
+	 * @remarks
+	 * The document is read once, before a router can swap its head. A soft navigation brings the `<meta>` of another
+	 * document while Layouts and islands of the first one can stay.
+	 */
+	let latestChange = document.querySelector(`meta[name="${DEV_CHANGE_META}"]`)?.getAttribute('content') ?? null;
 
 	/**
 	 * @remarks
 	 * The URL carries the vendor graph version the page was rendered at, so the server tells a page rendered against
-	 * an earlier vendor build to reload even when the rebuild committed before the socket opened.
+	 * an earlier vendor build to reload even when the rebuild committed before the socket opened. It also carries the
+	 * newest change the page holds, so the server does the same for a save the page could not hear of.
 	 */
 	function socketUrl(): string {
 		const url = new URL(`ws://${location.host}/_hmr`);
 		const version = readBrowserBuild(document);
 		if (version !== null) url.searchParams.set(BROWSER_BUILD_PARAM, version);
+		if (latestChange !== null) url.searchParams.set(DEV_CHANGE_PARAM, latestChange);
 		return url.href;
 	}
 
@@ -122,6 +134,9 @@ interface HMRPayload {
 		if (payload.type !== 'error') {
 			resetBuildErrors();
 		}
+		if (payload.change !== undefined) {
+			latestChange = String(payload.change);
+		}
 		if (payload.batch !== undefined) {
 			recordHmrUpdateBatch(payload.batch);
 		}
@@ -139,9 +154,7 @@ interface HMRPayload {
 		switch (payload.type) {
 			case 'reload':
 				await waitForNavigationToSettle(navigationRuntime);
-				window.dispatchEvent(
-					new Event(payload.reason === 'outdated-build' ? DEV_RECOVER_EVENT : DEV_RELOAD_EVENT),
-				);
+				window.dispatchEvent(new Event(payload.reason === undefined ? DEV_RELOAD_EVENT : DEV_RECOVER_EVENT));
 				break;
 			case 'layout-update': {
 				await waitForNavigationToSettle(navigationRuntime);

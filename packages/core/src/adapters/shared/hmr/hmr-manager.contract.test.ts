@@ -8,9 +8,7 @@ import { DEV_TRANSFORM_URL_PREFIX } from '../../../dev/transform-server/dev-tran
 import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
-import type { ClientBridgeEvent } from '../../../types/contracts.ts';
 import { createTempRoot, startHmrManager, writeSourceFile } from './hmr-manager.test-helpers.ts';
-import type { HmrManager } from './hmr-manager.ts';
 import { createBuildSuccess } from '../../../__fixtures__/build/build-result.ts';
 import { contentHash } from '../../../utils/content-hash.ts';
 
@@ -26,10 +24,7 @@ const PAGE_SOURCE = 'export default function Page() { return null; }';
 const runtimes = [
 	{
 		name: 'node',
-		async create(
-			config: EcoPagesAppConfig,
-			subscriberCount = 0,
-		): Promise<{ manager: HmrManager; broadcasts: ClientBridgeEvent[] }> {
+		async create(config: EcoPagesAppConfig, subscriberCount = 0): Promise<ReturnType<typeof startHmrManager>> {
 			return startHmrManager(config, subscriberCount);
 		},
 	},
@@ -379,13 +374,52 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 		const { manager } = await createAt(rootDir);
 		const sent = (pageVersion: string | null) => {
 			const messages: unknown[] = [];
-			manager.greetClient({ send: (payload) => messages.push(JSON.parse(payload)) }, pageVersion);
+			manager.greetClient(
+				{ send: (payload) => messages.push(JSON.parse(payload)) },
+				{ build: pageVersion, change: null },
+			);
 			return messages;
 		};
 
 		assert.deepEqual(sent('stale.0'), [{ type: 'reload', reason: 'outdated-build' }]);
 		assert.deepEqual(sent(manager.getBrowserBuildId()), []);
 		assert.deepEqual(sent(null), []);
+	});
+
+	test('tells a connecting client that missed a change of the source to reload, and no other', async () => {
+		const rootDir = createTempRoot('ecopages-hmr-contract-missed-change');
+		const { manager, changes } = await createAt(rootDir);
+		const build = manager.getBrowserBuildId();
+		const sent = (change: number | null, pageBuild = build) => {
+			const messages: unknown[] = [];
+			manager.greetClient(
+				{ send: (payload) => messages.push(JSON.parse(payload)) },
+				{ build: pageBuild, change },
+			);
+			return messages;
+		};
+		const rendered = manager.getLatestChange();
+		assert.deepEqual(sent(rendered), []);
+
+		manager.broadcast({ type: 'reload' });
+
+		assert.deepEqual(changes, [rendered + 1]);
+		assert.equal(manager.getLatestChange(), rendered + 1);
+		assert.deepEqual(sent(rendered), [{ type: 'reload', reason: 'missed-change' }]);
+		assert.deepEqual(sent(rendered, 'other-process.0'), [{ type: 'reload', reason: 'outdated-build' }]);
+		assert.deepEqual(sent(manager.getLatestChange()), []);
+		assert.deepEqual(sent(null), []);
+	});
+
+	test('counts no change for an event that leaves the page as it is', async () => {
+		const { manager } = await createAt(createTempRoot('ecopages-hmr-contract-no-change'));
+		const before = manager.getLatestChange();
+
+		manager.broadcast({ type: 'error', message: 'broken' });
+		manager.broadcast({ type: 'errors-changed' });
+		manager.broadcast({ type: 'reload', reason: 'outdated-build' });
+
+		assert.equal(manager.getLatestChange(), before);
 	});
 
 	test('reports an alternate core copy imported by a vendor through the dev build-error overlay', async () => {
@@ -578,7 +612,7 @@ describe.each(runtimes)('shared HMR manager contract: $name', ({ create }) => {
 			const outdated = await manager.tryHandleDevClientRequest(new Request(`http://localhost${toolbarUrl}`));
 			assert.equal(outdated?.status, 409);
 			const sent: string[] = [];
-			manager.greetClient({ send: (payload) => sent.push(payload) }, null);
+			manager.greetClient({ send: (payload) => sent.push(payload) }, { build: null, change: null });
 			assert.deepEqual(sent, []);
 			assert.deepEqual(
 				broadcasts.filter((event) => event.type === 'error'),

@@ -361,10 +361,11 @@ export type ClientBridgeEvent = {
 	 */
 	moduleUrl?: string;
 	/**
-	 * For a `reload`, why: `outdated-build` says the page holds files of a vendor graph the server has replaced, which
-	 * the page reloads for through the recovery script's budget.
+	 * For a `reload`, why, when the page has to recover, which it does through the recovery script's budget:
+	 * `outdated-build` says it holds files of a vendor graph the server has replaced, and `missed-change` that the
+	 * source changed after the page was rendered and before the page could hear of it.
 	 */
-	reason?: 'outdated-build';
+	reason?: 'outdated-build' | 'missed-change';
 	/**
 	 * For an `update`, the events the client applies instead when the module cannot take the update in place:
 	 * every handler of the module declined it, or the module has none.
@@ -381,6 +382,25 @@ export type ClientBridgeEvent = {
 	 * refetches the page after an update can share one refetch among the updates of a batch.
 	 */
 	batch?: number;
+	/**
+	 * The number of the change of the page the event asks for, higher for each later event. An event that changes
+	 * nothing on the page, such as an `error`, has none.
+	 *
+	 * @internal
+	 *
+	 * @remarks
+	 * A page tells the server the newest number it knows when it connects, so the server can tell which pages missed
+	 * an event. It is apart from `batch`, since a page can lose its connection between two events of one batch.
+	 */
+	change?: number;
+};
+
+/** What a page says about itself when it connects to the dev server; `null` for what it does not know. */
+export type ConnectingPage = {
+	/** The vendor graph version it was rendered at, which also names the server process. */
+	build: string | null;
+	/** The newest {@link ClientBridgeEvent.change} it received, or that its document was rendered after. */
+	change: number | null;
 };
 
 export interface HmrAction {
@@ -578,13 +598,18 @@ export interface IHmrManager {
 	 * Loads the browser dev runtimes (the HMR client and, when configured, the Dev Toolbar client) from an
 	 * HTML response. Returns the response unchanged while HMR is disabled.
 	 */
-	injectDevClientRuntimes(response: Response): Promise<Response>;
+	injectDevClientRuntimes(response: Response, change?: number): Promise<Response>;
 
 	/**
 	 * Answers an HTML response as an uncached dev document with the dev runtimes, or, when they cannot load, with the
 	 * error document that names why.
+	 *
+	 * @param change - What {@link getLatestChange} returned before the response was made.
 	 */
-	serveDevDocument(request: Request, response: Response): Promise<Response>;
+	serveDevDocument(request: Request, response: Response, change: number): Promise<Response>;
+
+	/** The number of the newest {@link ClientBridgeEvent.change}, `0` before the first. */
+	getLatestChange(): number;
 
 	/** The dev toolbar manifest a route's HTML carries, or `undefined` while the toolbar is off. */
 	getDevToolbarContribution(input: DevToolbarRouteInput): DevToolbarContribution | undefined;

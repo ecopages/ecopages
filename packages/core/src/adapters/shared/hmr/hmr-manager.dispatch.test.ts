@@ -103,6 +103,26 @@ describe('handleFileChanges dispatch', () => {
 		assert.ok(third! > first!);
 	});
 
+	test('counts the change of a batch that no connected browser hears of', async () => {
+		const rootDir = createTempRoot('ecopages-dispatch-unheard-change');
+		const file = path.join(rootDir, 'src/first.tsx');
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, 'export const first = true;\n', 'utf8');
+		const { manager, broadcasts } = await startHmrManagerAt(rootDir, 0);
+		manager.registerStrategy(
+			new FakeHmrStrategy(HmrStrategyType.INTEGRATION, (filePath) => filePath === file, {
+				type: 'broadcast',
+				events: [{ type: 'layout-update' }],
+			}),
+		);
+		const rendered = manager.getLatestChange();
+
+		await manager.handleFileChanges([file]);
+
+		assert.deepEqual(broadcasts, []);
+		assert.ok(manager.getLatestChange() > rendered);
+	});
+
 	test('a reload from one file in a batch replaces the updates from the others', async () => {
 		const rootDir = createTempRoot('ecopages-dispatch-reload-wins');
 		const srcDir = path.join(rootDir, 'src');

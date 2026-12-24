@@ -144,17 +144,21 @@ function syncHeadElement(current: Element, incoming: Element): void {
 }
 
 /**
+ * @remarks
+ * The CSP nonce of `current` stays as it is. The browser hides it from the attribute once the element is connected, and
+ * writing it back would show it to the page's CSS.
+ *
  * @param kept - The attributes `current` keeps as they are, such as the `href` of a stylesheet the HMR client
  * refreshed, which names a newer version than the incoming one.
  */
 function syncAttributes(current: Element, incoming: Element, kept: readonly string[] = []): void {
 	const incomingNames = new Set(Array.from(incoming.attributes, (attribute) => attribute.name));
 	for (const attribute of Array.from(current.attributes)) {
-		if (!incomingNames.has(attribute.name) && !kept.includes(attribute.name))
+		if (!incomingNames.has(attribute.name) && attribute.name !== 'nonce' && !kept.includes(attribute.name))
 			current.removeAttribute(attribute.name);
 	}
 	for (const attribute of Array.from(incoming.attributes)) {
-		if (kept.includes(attribute.name)) continue;
+		if (attribute.name === 'nonce' || kept.includes(attribute.name)) continue;
 		if ((incoming.tagName === 'LINK' || incoming.tagName === 'BASE') && attribute.name === 'href') {
 			const href = (incoming as HTMLLinkElement).href;
 			if ((current as HTMLLinkElement).href !== href) current.setAttribute('href', href);

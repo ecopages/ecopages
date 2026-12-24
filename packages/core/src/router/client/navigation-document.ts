@@ -1,5 +1,6 @@
 import { REVALIDATE_HEADER } from '../../page-cache/revalidate-header.ts';
 import { FINISHED_HTML_HEADER } from '../../route-renderer/orchestration/streaming/finished-html-header.ts';
+import { adoptDocumentNonce } from '../../client/document-nonce.ts';
 import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isHtmlPageResponse } from './link-navigation-policy.ts';
 
@@ -216,8 +217,9 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
  * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a
- * failed or non-HTML response and for one whose final URL, after redirects, lies outside the app's `basePath`,
- * which another app may own.
+ * failed or non-HTML response, for one whose final URL, after redirects, is on another origin or outside the app's
+ * `basePath`, which another app may own, and for a page whose CSP nonce the live document cannot take over. When it
+ * can, the page's tags get the live document's, whose policy stays in force ({@link adoptDocumentNonce}).
  */
 export async function fetchNavigationPage(
 	href: string | URL,
@@ -325,6 +327,21 @@ function isReusableResponse(response: Response): boolean {
 }
 
 /**
+ * Returns the HTML of a response the router can show in the live document, or `null` for one that needs its own.
+ *
+ * @remarks
+ * A redirect can end on another site, which the browser lets a script read when that site allows it. Its scripts would
+ * run as part of this one, with the live document's CSP nonce, so it always loads as a document.
+ */
+async function readNavigationHtml(response: Response, finalUrl: URL): Promise<string | null> {
+	const isOwnPage = finalUrl.origin === location.origin && isWithinBasePath(finalUrl.pathname);
+	if (!response.ok || !isHtmlPageResponse(response) || !isOwnPage) {
+		return null;
+	}
+	return adoptDocumentNonce(await response.text(), response.headers);
+}
+
+/**
  * @param onHeaders - Told, as soon as the response headers arrive, whether the response may be reused, so a
  * navigation waiting for this prefetch can request a page that forbids reuse without waiting for its body.
  */
@@ -356,15 +373,11 @@ async function loadNavigationPage(
 		const response = await fetch(requestUrl.href, fetchOptions);
 		onHeaders?.(isReusableResponse(response));
 
-		if (!response.ok || !isHtmlPageResponse(response)) {
-			return null;
-		}
-
 		finalUrl = new URL(response.url || requestUrl.href, requestUrl);
-		if (!isWithinBasePath(finalUrl.pathname)) {
+		html = await readNavigationHtml(response, finalUrl);
+		if (html === null) {
 			return null;
 		}
-		html = await response.text();
 		if (requestedUrl.hash) {
 			finalUrl.hash = requestedUrl.hash;
 		}

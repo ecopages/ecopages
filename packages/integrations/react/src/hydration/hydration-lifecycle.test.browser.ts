@@ -752,6 +752,69 @@ describe('React page first hydration keeps server HTML', () => {
 		expect(document.body.lastChild).toBe(widget);
 	});
 
+	it('keeps what the visitor filled in when it restores the server HTML', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
+		const fields =
+			'<input name="title"/><input name="tag"/><input name="tag"/><input type="checkbox" name="draft"/><textarea name="text"></textarea><select name="size"><option>s</option><option>l</option></select>';
+		document.body.innerHTML = `<main><form>${fields}</form><!--$--><p>heavy</p><!--/$--></main>`;
+		let rejectChunk!: (error: Error) => void;
+		const Heavy = lazy(
+			() =>
+				new Promise<{ default: ComponentType }>((_resolve, reject) => {
+					rejectChunk = reject;
+				}),
+		);
+		let hydrated = false;
+		const Page = () => {
+			useEffect(() => {
+				hydrated = true;
+			}, []);
+			return createElement(
+				'main',
+				null,
+				createElement(
+					'form',
+					null,
+					createElement('input', { name: 'title' }),
+					createElement('input', { name: 'tag' }),
+					createElement('input', { name: 'tag' }),
+					createElement('input', { type: 'checkbox', name: 'draft' }),
+					createElement('textarea', { name: 'text' }),
+					createElement(
+						'select',
+						{ name: 'size' },
+						createElement('option', null, 's'),
+						createElement('option', null, 'l'),
+					),
+				),
+				createElement(Suspense, { fallback: null }, createElement(Heavy)),
+			);
+		};
+		startPageHydration(createRealPageHydrationOptions(Page));
+		await vi.waitFor(() => expect(hydrated).toBe(true));
+		const typedIn = document.querySelector('form')!;
+		typedIn.querySelector<HTMLInputElement>('[name="title"]')!.value = 'a title';
+		typedIn.querySelectorAll<HTMLInputElement>('[name="tag"]')[1]!.value = 'second';
+		typedIn.querySelector<HTMLInputElement>('[name="draft"]')!.checked = true;
+		typedIn.querySelector('textarea')!.value = 'some text';
+		typedIn.querySelector('select')!.value = 'l';
+
+		rejectChunk(new Error('chunk failed'));
+
+		await vi.waitFor(() => expect(getPageRoot()).toBeNull());
+		const restored = document.querySelector('form')!;
+		expect(restored).not.toBe(typedIn);
+		expect([...new FormData(restored)]).toEqual([
+			['title', 'a title'],
+			['tag', ''],
+			['tag', 'second'],
+			['draft', 'on'],
+			['text', 'some text'],
+			['size', 'l'],
+		]);
+	});
+
 	it('keeps the root in development when it restores the server HTML, so the next update renders into it', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.spyOn(globalThis, 'reportError').mockImplementation(() => {});
@@ -869,7 +932,6 @@ describe('React Island Host lifecycle', () => {
 		modules: Record<string, Record<string, unknown>>,
 		runtimeState: IslandHydrationRuntime = {
 			hosts: new WeakMap(),
-			islandRoots: {},
 			islandComponents: {},
 			hmr: createIslandHmr(),
 		},
@@ -929,9 +991,14 @@ describe('React Island Host lifecycle', () => {
 		expect(calls.recoverableErrors).toBe(1);
 
 		const NextComponent = () => null;
-		updateIslandHosts(options, '/assets/island.js', { default: NextComponent });
+		expect(updateIslandHosts(options, '/assets/island.js', { default: NextComponent })).toBe(true);
 		expect(calls.render).toBe(1);
 		expect(hydratedComponents[hydratedComponents.length - 1]).toBe(NextComponent);
+
+		setPageRoot({ render: () => {}, unmount: () => {} });
+		onTestFinished(() => setPageRoot(null));
+		expect(updateIslandHosts(options, '/assets/island.js', { default: NextComponent })).toBe('partial');
+		setPageRoot(null);
 
 		const secondHost = host.cloneNode(false) as HTMLElement;
 		document.body.appendChild(secondHost);

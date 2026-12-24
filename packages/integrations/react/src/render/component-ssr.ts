@@ -26,6 +26,8 @@ export type ReactForeignSubtreeResolutionContext = {
 	rawChildrenHtml?: string;
 	/** The delivery of the render, for the React children of Foreign Subtrees in it. */
 	delivery?: RenderDelivery;
+	/** How many times React children of Foreign Subtrees rendered so far, which tells their ids apart. */
+	renderedChildrenCount?: number;
 	/** The tracker of the composed Page, when this is its render. */
 	renderTracker?: LayoutRenderTracker;
 };

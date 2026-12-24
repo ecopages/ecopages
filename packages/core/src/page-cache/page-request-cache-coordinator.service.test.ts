@@ -65,7 +65,7 @@ describe('PageRequestCacheCoordinator', () => {
 
 		expect(await response.text()).toBe('<html><body>cached</body></html>');
 		expect(response.headers.get('X-Cache')).toBe('HIT');
-		expect(response.headers.get('Cache-Control')).toContain('max-age=60');
+		expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, s-maxage=60, must-revalidate');
 		expect(cacheService.getOrCreate).toHaveBeenCalledWith('/cached', expect.any(Function));
 	});
 
@@ -116,6 +116,28 @@ describe('PageRequestCacheCoordinator', () => {
 		expect(notModified.status).toBe(304);
 		expect(notModified.headers.get('ETag')).toBe(etag);
 		expect(await notModified.text()).toBe('');
+	});
+
+	it('answers 304 to the ETag of a timed page until the page is invalidated', async () => {
+		const cacheService = new PageCacheService({ store: new MemoryCacheStore() });
+		const service = new PageRequestCacheCoordinator(cacheService, 'static', createRequestPipelineMetricsState());
+		let html = '<html><body>nine posts</body></html>';
+		const visit = (ifNoneMatch?: string | null) =>
+			service.render({
+				cacheKey: '/',
+				bypassCache: false,
+				renderFn: async () => ({ html, strategy: { revalidate: 60, tags: ['posts'] } }),
+				ifNoneMatch,
+			});
+		const etag = (await visit()).headers.get('ETag');
+		html = '<html><body>ten posts</body></html>';
+
+		expect((await visit(etag)).status).toBe(304);
+		await cacheService.invalidateByTags(['posts']);
+		const updated = await visit(etag);
+
+		expect(updated.status).toBe(200);
+		expect(await updated.text()).toBe(html);
 	});
 
 	it('passes a streamed body through without reading it', async () => {

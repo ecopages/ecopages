@@ -99,26 +99,23 @@ describe('cache fixture app', () => {
 			expect(response.headers.get('cache-control')).toBe('no-store, must-revalidate');
 		});
 
-		it('allows a revalidate page to be served stale while it renews', async () => {
+		it('gives the time of a revalidate page to shared caches only', async () => {
 			const response = await site.get('/revalidate/');
 
-			expect(response.headers.get('cache-control')).toContain('max-age=2');
-			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
+			expect(response.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=2, must-revalidate');
 		});
 
 		it('uses the page revalidate interval for a tagged page', async () => {
 			const response = await site.get('/tagged-page/');
 
-			expect(response.headers.get('cache-control')).toContain('max-age=60');
-			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
+			expect(response.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60, must-revalidate');
 		});
 
 		it('uses the page revalidate interval for a dynamic route', async () => {
 			const response = await site.get('/dynamic/blog-post/');
 
 			expect(response.status).toBe(200);
-			expect(response.headers.get('cache-control')).toContain('max-age=10');
-			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
+			expect(response.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=10, must-revalidate');
 		});
 	});
 

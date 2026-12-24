@@ -144,7 +144,7 @@ export class PageRequestCacheCoordinator {
 	 * @param html Rendered page HTML.
 	 * @param strategy Effective cache strategy for the response.
 	 * @param cacheStatus Status used for `X-Cache` and `Cache-Control` generation.
-	 * @param ifNoneMatch Incoming `If-None-Match` value for static HTML revalidation.
+	 * @param ifNoneMatch Incoming `If-None-Match` value for the revalidation of static and timed HTML.
 	 * @returns HTTP response ready to send to the client.
 	 */
 	private createCachedResponse(
@@ -165,7 +165,7 @@ export class PageRequestCacheCoordinator {
 			);
 		}
 
-		if (typeof html === 'string' && strategy === 'static' && cacheStatus !== 'disabled') {
+		if (typeof html === 'string' && strategy !== 'dynamic' && cacheStatus !== 'disabled') {
 			const etag = `"${contentHash(html, 16)}"`;
 			headers.ETag = etag;
 			if (ifNoneMatchSatisfied(ifNoneMatch, etag)) {

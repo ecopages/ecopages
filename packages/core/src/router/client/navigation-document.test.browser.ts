@@ -164,7 +164,7 @@ describe('shared navigation document loading', () => {
 		it.each([
 			null,
 			'public, max-age=0, must-revalidate',
-			'public, max-age=60, stale-while-revalidate=120',
+			'public, max-age=0, s-maxage=60, must-revalidate',
 			'private',
 			'no-cache="set-cookie"',
 			'public, no-cache="set-cookie, authorization", max-age=60',
@@ -228,8 +228,8 @@ describe('shared navigation document loading', () => {
 				vi.useRealTimers();
 			});
 
-			it('fetches a page again once it is older than its max-age', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60, stale-while-revalidate=120'));
+			it('fetches a page again once its revalidate time has passed', async () => {
+				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=0, s-maxage=60, must-revalidate'));
 				vi.stubGlobal('fetch', fetchMock);
 
 				await fetchNavigationPage('https://example.test/news');
@@ -239,8 +239,8 @@ describe('shared navigation document loading', () => {
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
 
-			it('reuses a page that is younger than its max-age', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60, stale-while-revalidate=120'));
+			it('reuses a page within its revalidate time', async () => {
+				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=0, s-maxage=60, must-revalidate'));
 				vi.stubGlobal('fetch', fetchMock);
 
 				await fetchNavigationPage('https://example.test/news');
@@ -301,8 +301,8 @@ describe('shared navigation document loading', () => {
 				expect(fetchMock).toHaveBeenCalledOnce();
 			});
 
-			it('ignores s-maxage, which is for shared caches', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, s-maxage=10'));
+			it('prefers a positive max-age to s-maxage', async () => {
+				const fetchMock = vi.fn(async () => htmlResponse('public, s-maxage=10, max-age=90'));
 				vi.stubGlobal('fetch', fetchMock);
 
 				await fetchNavigationPage('https://example.test/about');

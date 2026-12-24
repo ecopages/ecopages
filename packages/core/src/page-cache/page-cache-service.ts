@@ -469,7 +469,10 @@ export class PageCacheService {
  * Generate Cache-Control header value from cache strategy.
  *
  * @remarks
- * `'static'` HTML is revalidated with ETag (`max-age=0, must-revalidate`).
+ * The browser revalidates static and timed HTML with an ETag on every use (`max-age=0, must-revalidate`): an
+ * invalidation clears the server's copy and cannot reach the browser's. The `revalidate` time goes to shared caches
+ * only, as `s-maxage`. There is no `stale-while-revalidate`: RFC 9111 forbids a shared cache to serve stale what carries
+ * `s-maxage` or `must-revalidate`, so CDNs would disagree on it, and without `must-revalidate` browsers would follow it.
  * `immutable` belongs on content-hashed asset URLs, not on HTML.
  */
 export function getCacheControlHeader(strategy: CacheStrategy | 'disabled'): string {
@@ -485,8 +488,7 @@ export function getCacheControlHeader(strategy: CacheStrategy | 'disabled'): str
 	}
 
 	if (typeof strategy === 'object') {
-		const swr = strategy.revalidate * 2;
-		return `public, max-age=${strategy.revalidate}, stale-while-revalidate=${swr}`;
+		return `public, max-age=0, s-maxage=${strategy.revalidate}, must-revalidate`;
 	}
 
 	return 'no-store';

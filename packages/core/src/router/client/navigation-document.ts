@@ -55,7 +55,7 @@ function getCacheKey(href: string | URL): string {
 }
 
 /**
- * Returns the cached document for a URL, or `null` when none is held or the copy outlived its `max-age`.
+ * Returns the cached document for a URL, or `null` when none is held or the copy outlived its reuse time.
  *
  * @remarks
  * An expired copy is dropped with its redirect aliases, so the caller fetches the page again.
@@ -127,7 +127,7 @@ type NavigationCacheControl = {
 	forbidsReuse: boolean;
 	/** Seconds the body may be reused for, or `undefined` when the response sets no limit. */
 	maxAge: number | undefined;
-	/** Whether a shared cache's `Age` had already used up the `max-age` when the body arrived. */
+	/** Whether a shared cache's `Age` had already used up `maxAge` when the body arrived. */
 	staleOnArrival: boolean;
 };
 
@@ -138,21 +138,24 @@ type NavigationCacheControl = {
  * `no-store` and an unqualified `no-cache` forbid reuse. The navigation cache never revalidates, so a
  * response that must be revalidated on every use cannot come from it. `max-age=0` and `must-revalidate`
  * alone do not: a static page is sent that way and is meant to be reused for the session, so only a positive
- * `max-age` limits reuse. A qualified `no-cache="field"` only covers the named header fields and leaves the
+ * `max-age`, or else an `s-maxage`, limits reuse. `s-maxage` is meant for shared caches, but a page with a
+ * `revalidate` time states it there alone, and without it the page would look static. A qualified `no-cache="field"` only covers the named header fields and leaves the
  * body reusable. A shared cache in front of the server reports the time it already held the body in `Age`,
- * which counts against the `max-age`; a body that arrives with none of it left is stale on arrival. `s-maxage`
- * is for shared caches and is ignored.
+ * which counts against that time; a body that arrives with none of it left is stale on arrival.
  */
 function readCacheControl(headers: Headers): NavigationCacheControl {
 	let forbidsReuse = false;
-	let maxAge = 0;
+	let browserMaxAge = 0;
+	let sharedMaxAge: number | undefined;
 	for (const directive of (headers.get('Cache-Control') ?? '').toLowerCase().split(',')) {
 		const name = directive.trim();
 		if (name === 'no-store' || name === 'no-cache') forbidsReuse = true;
-		const match = /^max-age\s*=\s*"?(\d+)"?$/.exec(name);
-		if (match) maxAge = Number(match[1]);
+		const match = /^(s-maxage|max-age)\s*=\s*"?(\d+)"?$/.exec(name);
+		if (match?.[1] === 'max-age') browserMaxAge = Number(match[2]);
+		if (match?.[1] === 's-maxage') sharedMaxAge = Number(match[2]);
 	}
-	if (maxAge <= 0) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
+	const maxAge = browserMaxAge || sharedMaxAge;
+	if (!maxAge) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
 
 	const age = Number.parseInt(headers.get('Age') ?? '', 10);
 	const remaining = maxAge - (Number.isFinite(age) && age > 0 ? age : 0);
@@ -210,7 +213,7 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * sent in HTTP requests. Cached HTML is shared by browser-router prefetch and
  * both navigation runtimes. A response with `Cache-Control: no-store` or an unqualified `no-cache` is parsed
  * and returned but not cached, and any copy held for its URLs is dropped, so the next navigation to that URL
- * fetches it again, a `prefetch` included. A copy older than the positive `max-age` of its response counts as
+ * fetches it again, a `prefetch` included. A copy older than the reuse time of its response counts as
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
  * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a

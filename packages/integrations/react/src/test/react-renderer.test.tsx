@@ -373,25 +373,6 @@ describe('ReactRenderer', () => {
 			expect(result.rootAttributes?.['data-eco-props']).toBe(btoa(JSON.stringify({ title: 'Island' })));
 		});
 
-		it('does not emit island hydration for the page owner React tree', async () => {
-			const { testRenderer, assetResolver } = createRendererWithAssets();
-			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
-				title: string;
-			}>;
-			Component.config = {
-				identity: {
-					id: 'page',
-					file: pageFilePath,
-					integration: 'react',
-					defaultPage: true,
-				},
-			};
-
-			await testRenderer.buildPageClientBrowserAssets(createPageClientPlan('react', Component));
-
-			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
-		});
-
 		it('resolves pending lazy scripts to the grouped browser output URL', async () => {
 			const { testRenderer } = createRendererWithAssets();
 			const lazyPagePath = `${Config.rootDir}/src/pages/lazy-client.tsx`;

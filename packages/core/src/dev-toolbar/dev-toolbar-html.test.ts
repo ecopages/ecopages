@@ -7,8 +7,8 @@ import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 
 const toolbarPackageDir = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../dev-toolbar');
 /** The import of the HMR client, which loads from the browser-first vendor graph. */
-const HMR_CLIENT_SCRIPT = String.raw`<script type="module" src="/assets/vendors/[\w.-]*hmr-runtime\.[0-9a-f]+\.js\?g=[\w.]+" data-eco-dev></script>`;
-const DEV_TOOLBAR_RUNTIME_SCRIPT = String.raw`<script type="module" src="/assets/vendors/ecopages-dev-toolbar\.[0-9a-f]+\.js\?g=[\w.]+" data-eco-dev></script>`;
+const HMR_CLIENT_SCRIPT = String.raw`<script type="module" src="/assets/vendors/[\w.-]*hmr-runtime\.[0-9a-f]+\.js\?g=[\w.]+" blocking="render" data-eco-dev></script>`;
+const DEV_TOOLBAR_RUNTIME_SCRIPT = String.raw`<script type="module" src="/assets/vendors/ecopages-dev-toolbar\.[0-9a-f]+\.js\?g=[\w.]+" blocking="render" data-eco-dev></script>`;
 /** The meta and the recovery script, which come before the runtimes. */
 const DEV_DOCUMENT_PREAMBLE = (version: string) =>
 	String.raw`<meta name="eco-browser-build" content="${version}" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover\.js\?g=[\w.]+" data-eco-dev></script>`;

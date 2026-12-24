@@ -46,6 +46,17 @@ function link(id: string): HTMLAnchorElement {
 	return container.querySelector<HTMLAnchorElement>(`#${id}`)!;
 }
 
+/**
+ * Moves the pointer onto or off `target` at once.
+ *
+ * @remarks
+ * For tests with fake timers: Vitest moves the fake clock on while `userEvent.hover()` is pending, so the delay under
+ * test would run out sooner the slower the machine is.
+ */
+function pointer(type: 'mouseover' | 'mouseout', target: HTMLElement): void {
+	target.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+}
+
 function requestedTests(): string[] {
 	return fetchSpy.mock.calls.map(
 		([url]) => new URL(String(url), window.location.href).searchParams.get('test') ?? '',
@@ -473,7 +484,7 @@ describe('PrefetchManager', () => {
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(64);
 			expect(requestedTests()).toEqual([]);
 			vi.advanceTimersByTime(1);
@@ -486,7 +497,7 @@ describe('PrefetchManager', () => {
 				`<a id="slow" href="${destination('delay')}" data-eco-prefetch="hover" data-eco-prefetch-delay="500">Slow</a>`,
 			);
 
-			await userEvent.hover(link('slow'));
+			pointer('mouseover', link('slow'));
 			vi.advanceTimersByTime(499);
 			expect(requestedTests()).toEqual([]);
 			vi.advanceTimersByTime(1);
@@ -499,7 +510,7 @@ describe('PrefetchManager', () => {
 				delay: 200,
 			});
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(199);
 			expect(requestedTests()).toEqual([]);
 			vi.advanceTimersByTime(1);
@@ -510,9 +521,9 @@ describe('PrefetchManager', () => {
 		it('cancels the prefetch when the pointer leaves before the delay', async () => {
 			startManager(`<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(30);
-			await userEvent.unhover(link('hover'));
+			pointer('mouseout', link('hover'));
 			vi.advanceTimersByTime(5_000);
 
 			expect(requestedTests()).toEqual([]);
@@ -521,7 +532,7 @@ describe('PrefetchManager', () => {
 		it('prefetches an intent link when it is hovered', async () => {
 			startManager(`<a id="intent" href="${destination('intent')}" data-eco-prefetch="intent">Intent</a>`);
 
-			await userEvent.hover(link('intent'));
+			pointer('mouseover', link('intent'));
 			vi.advanceTimersByTime(65);
 
 			expect(requestedTests()).toEqual(['intent']);
@@ -555,7 +566,7 @@ describe('PrefetchManager', () => {
 		it('prefetches a link that follows the strategy of the manager when it is hovered', async () => {
 			startManager(`<a id="plain" href="${destination('plain')}">Plain</a>`, { strategy: 'intent' });
 
-			await userEvent.hover(link('plain'));
+			pointer('mouseover', link('plain'));
 			vi.advanceTimersByTime(65);
 
 			expect(requestedTests()).toEqual(['plain']);
@@ -571,11 +582,11 @@ describe('PrefetchManager', () => {
 			startManager(`<a id="none" href="${destination('none')}" data-eco-no-prefetch>None</a>
 				<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('none'));
+			pointer('mouseover', link('none'));
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(65);
 			expect(requestedTests()).toEqual(['hover']);
 		});
@@ -584,11 +595,11 @@ describe('PrefetchManager', () => {
 			startManager(`<a id="reload" href="${destination('reload')}" data-eco-reload data-eco-prefetch="hover">Reload</a>
 				<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('reload'));
+			pointer('mouseover', link('reload'));
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(65);
 			expect(requestedTests()).toEqual(['hover']);
 		});
@@ -598,11 +609,11 @@ describe('PrefetchManager', () => {
 			startManager(`<a id="self" href="${here}" data-eco-prefetch="hover">Self</a>
 				<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('self'));
+			pointer('mouseover', link('self'));
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(65);
 			expect(requestedTests()).toEqual(['hover']);
 		});

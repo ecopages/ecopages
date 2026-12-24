@@ -46,7 +46,7 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/file-system": "workspace:*",
 		"@ecopages/logger": "^0.3.0",
-		"giget": "^2.0.0",
+		"giget": "^3.3.2",
 		"tsx": "^4.23.16"
 	},
 	"peerDependencies": {

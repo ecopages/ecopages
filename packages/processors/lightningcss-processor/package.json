@@ -45,7 +45,7 @@
 		"@tailwindcss/node": "^4.3.5",
 		"@tailwindcss/oxide": "^4.3.5",
 		"postcss": "^8.5.35",
-		"postcss-nested": "^8.0.1",
+		"postcss-nested": "^9.0.1",
 		"tailwindcss": "^4.3.5"
 	},
 	"exports": {

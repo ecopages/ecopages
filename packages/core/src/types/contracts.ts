@@ -1304,7 +1304,7 @@ export type RouteRendererOptions = {
 	 */
 	signal?: AbortSignal;
 	/**
-	 * The CSP nonce for the inline scripts of this render.
+	 * The CSP nonce for the script and style tags of this render.
 	 *
 	 * @remarks
 	 * Only a Dynamic Page or an explicit view can take one; the render of any other Page fails with it.
@@ -1584,8 +1584,8 @@ export interface ResponseOptions {
  */
 export interface RenderOptions extends ResponseOptions {
 	/**
-	 * The CSP nonce of this request, as its `Content-Security-Policy` header names it. It goes on the inline scripts of
-	 * the response, in place of the `nonce` of the handler's context.
+	 * The CSP nonce of this request, as its `Content-Security-Policy` header names it. It goes on the script and
+	 * style tags core writes in the response, in place of the `nonce` of the handler's context.
 	 */
 	nonce?: string;
 }
@@ -1650,7 +1650,7 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 *
 	 * @remarks
 	 * Middleware sets it, before `next()`, where it writes the `Content-Security-Policy` header that names it. Core puts
-	 * it on the inline scripts of the Page, or of the view a handler renders.
+	 * it on every script, preload and stylesheet tag it writes for the Page, or for the view a handler renders.
 	 */
 	nonce?: string;
 	/**

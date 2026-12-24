@@ -14,7 +14,7 @@ export type RouteDeliveryOptions = {
 	streams: boolean;
 	/** Whether a boundary the browser cannot retry fails the render, so a broken Page is never stored. */
 	rejectsFailedBoundaries: boolean;
-	/** The CSP nonce every render puts on its inline scripts. */
+	/** The CSP nonce of every script and style tag of the document. */
 	nonce?: string;
 	/** Aborts when the client this render is for disconnects. Left out for a render whose result others share. */
 	clientSignal?: AbortSignal;

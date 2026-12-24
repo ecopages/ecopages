@@ -116,7 +116,7 @@ An Integration without boundaries, such as Lit or standalone MDX, can send nothi
 
 ### CSP nonce
 
-Middleware sets `context.nonce`, for a Page or for the views a handler renders, and `ctx.render()` and `ctx.renderPartial()` take it as an option. Both reach `RouteRendererOptions.nonce`, then the `RouteDelivery`, which rejects a value that is not a CSP nonce and gives it to every `RenderDelivery`. `documentContributions` reads it from `renderOptions`, and `HtmlTransformerService` writes it on inline asset scripts. `createRouteDelivery` fails a nonce during static generation, and on any Page that is not a Dynamic Page, so neither the static export nor the page cache stores one. A view's response with a nonce is `no-store` by default.
+Middleware sets `context.nonce`, for a Page or for the views a handler renders, and `ctx.render()` and `ctx.renderPartial()` take it as an option. Both reach `RouteRendererOptions.nonce`, then the `RouteDelivery`, which rejects a value that is not a CSP nonce and gives it to every `RenderDelivery`. `documentContributions` reads it from `renderOptions`, and `HtmlTransformerService` writes it on every script, preload and stylesheet tag. In development, `injectDevClientRuntimes` reads the nonce for its scripts from the policy header of the response, which it changes last. `createRouteDelivery` fails a nonce during static generation, and on any Page that is not a Dynamic Page, so neither the static export nor the page cache stores one. A view's response with a nonce is `no-store` by default.
 
 ### Disconnects
 

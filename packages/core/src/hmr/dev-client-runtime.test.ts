@@ -32,6 +32,26 @@ describe('injectDevClientRuntimes', () => {
 		expect(document).not.toContain('old.0');
 	});
 
+	it('gives its scripts the nonce of the policy the response carries', async () => {
+		const response = new Response('<html><head></head></html>', {
+			headers: { 'Content-Security-Policy': "script-src 'nonce-YWJj' 'strict-dynamic'" },
+		});
+
+		const document = await (
+			await injectDevClientRuntimes(response, {
+				change: 0,
+				resolveRuntimes,
+				isCurrentSnapshot,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
+		).text();
+
+		const scripts = document.match(/<script[^>]*>/g)!;
+		expect(scripts).toHaveLength(3);
+		for (const script of scripts) expect(script).toContain(' nonce="YWJj"');
+	});
+
 	it('changes a document once, however many development layers it passes through', async () => {
 		const resolve = vi.fn(resolveRuntimes);
 		const html = '<html><head></head></html>';

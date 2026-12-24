@@ -17,7 +17,7 @@ export type PageAssetInjection = {
 	contributions?: HtmlDocumentContribution[];
 	/** Set when content follows that this HTML does not hold, so every asset an attribute requires is injected. */
 	hasLateContent?: boolean;
-	/** The CSP nonce of the request, set on every inline script of the assets. */
+	/** The CSP nonce of the request, set on every tag written for the assets. */
 	nonce?: string;
 };
 
@@ -37,26 +37,30 @@ export class HtmlTransformerService {
 	}
 
 	private generateScriptTag(dep: ProcessedAsset & { kind: 'script' }, nonce: string | undefined): string {
+		const attributes = this.formatAttributes(withNonce(dep.attributes, nonce));
 		return dep.inline
-			? `<script${this.formatAttributes(nonce === undefined ? dep.attributes : { ...dep.attributes, nonce })}>${dep.content}</script>`
-			: `<script src="${escapeHtmlAttribute(String(dep.srcUrl))}"${this.formatAttributes(dep.attributes)}></script>`;
+			? `<script${attributes}>${dep.content}</script>`
+			: `<script src="${escapeHtmlAttribute(String(dep.srcUrl))}"${attributes}></script>`;
 	}
 
-	private generateStylesheetTag(dep: ProcessedAsset): string {
+	private generateStylesheetTag(dep: ProcessedAsset, nonce: string | undefined): string {
+		const attributes = this.formatAttributes(withNonce(dep.attributes, nonce));
 		return dep.inline
-			? `<style${this.formatAttributes(dep.attributes)}>${dep.content}</style>`
-			: `<link rel="stylesheet" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${this.formatAttributes(dep.attributes)}>`;
+			? `<style${attributes}>${dep.content}</style>`
+			: `<link rel="stylesheet" href="${escapeHtmlAttribute(String(dep.srcUrl))}"${attributes}>`;
 	}
 
 	/** `modulepreload` links for each preloaded module that stays out of the document, then the chunks it imports. */
-	private buildPreloadTags(dependencies: ProcessedAsset[]): string {
+	private buildPreloadTags(dependencies: ProcessedAsset[], nonce: string | undefined): string {
 		const urls = new Set<string>();
 		for (const dep of dependencies) {
 			if (dep.kind !== 'script' || !dep.excludeFromHtml || !dep.preload || !dep.srcUrl) continue;
 			urls.add(dep.srcUrl);
 			for (const imported of dep.preloadImports ?? []) urls.add(imported);
 		}
-		return [...urls].map((url) => `<link rel="modulepreload" href="${escapeHtmlAttribute(url)}">`).join('');
+		return [...urls]
+			.map((href) => `<link${this.formatAttributes(withNonce({ rel: 'modulepreload', href }, nonce))}>`)
+			.join('');
 	}
 
 	private buildDependencyTags(dependencies: ProcessedAsset[], nonce: string | undefined): string {
@@ -64,7 +68,7 @@ export class HtmlTransformerService {
 			.map((dep) =>
 				dep.kind === 'script'
 					? this.generateScriptTag(dep as ScriptAsset, nonce)
-					: this.generateStylesheetTag(dep),
+					: this.generateStylesheetTag(dep, nonce),
 			)
 			.join('');
 	}
@@ -123,7 +127,7 @@ export class HtmlTransformerService {
 		nonce: string | undefined,
 	) {
 		const { head, body } = this.groupDependenciesByPosition(dependencies);
-		const preloads = this.buildPreloadTags(preloadDependencies);
+		const preloads = this.buildPreloadTags(preloadDependencies, nonce);
 		const slots = {
 			head: {
 				prepend: this.joinContributions(contributions, 'head-prepend'),
@@ -189,6 +193,13 @@ export class HtmlTransformerService {
 
 		return dedupeProcessedAssets([...nonGraphHtmlAssets, ...entryHtmlAssets]);
 	}
+}
+
+function withNonce(
+	attributes: Record<string, string> | undefined,
+	nonce: string | undefined,
+): Record<string, string> | undefined {
+	return nonce === undefined ? attributes : { ...attributes, nonce };
 }
 
 /**

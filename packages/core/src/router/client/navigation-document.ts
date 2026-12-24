@@ -1,4 +1,5 @@
 import { FINISHED_HTML_HEADER } from '../../route-renderer/orchestration/streaming/finished-html-header.ts';
+import { adoptDocumentNonce } from '../../client/document-nonce.ts';
 import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isHtmlPageResponse } from './link-navigation-policy.ts';
 
@@ -214,8 +215,9 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
  * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a
- * failed or non-HTML response and for one whose final URL, after redirects, lies outside the app's `basePath`,
- * which another app may own.
+ * failed or non-HTML response, for one whose final URL, after redirects, lies outside the app's `basePath`,
+ * which another app may own, and for a page that has a CSP nonce when the live document has none, or the reverse. When
+ * both have one, the page's tags get the live document's, whose policy stays in force ({@link adoptDocumentNonce}).
  */
 export async function fetchNavigationPage(
 	href: string | URL,
@@ -322,6 +324,14 @@ function isReusableResponse(response: Response): boolean {
 	return !forbidsReuse && !staleOnArrival;
 }
 
+/** Returns the HTML of a response the router can show in the live document, or `null` for one that needs its own. */
+async function readNavigationHtml(response: Response, finalUrl: URL): Promise<string | null> {
+	if (!response.ok || !isHtmlPageResponse(response) || !isWithinBasePath(finalUrl.pathname)) {
+		return null;
+	}
+	return adoptDocumentNonce(await response.text(), response.headers);
+}
+
 /**
  * @param onHeaders - Told, as soon as the response headers arrive, whether the response may be reused, so a
  * navigation waiting for this prefetch can request a page that forbids reuse without waiting for its body.
@@ -354,15 +364,11 @@ async function loadNavigationPage(
 		const response = await fetch(requestUrl.href, fetchOptions);
 		onHeaders?.(isReusableResponse(response));
 
-		if (!response.ok || !isHtmlPageResponse(response)) {
-			return null;
-		}
-
 		finalUrl = new URL(response.url || requestUrl.href, requestUrl);
-		if (!isWithinBasePath(finalUrl.pathname)) {
+		html = await readNavigationHtml(response, finalUrl);
+		if (html === null) {
 			return null;
 		}
-		html = await response.text();
 		if (requestedUrl.hash) {
 			finalUrl.hash = requestedUrl.hash;
 		}

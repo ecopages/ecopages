@@ -365,12 +365,14 @@ describe('HtmlTransformerService', () => {
 });
 
 describe('HtmlTransformerService with a CSP nonce', () => {
-	it('sets it, escaped, on inline scripts only', () => {
+	it('sets it, escaped, on every tag it writes', () => {
 		const assets: ProcessedAsset[] = [
 			{ kind: 'script', inline: true, content: 'head()', position: 'head', attributes: { id: 'boot' } },
 			{ kind: 'script', inline: true, content: 'body()' },
 			{ kind: 'script', inline: false, srcUrl: '/external.js' },
 			{ kind: 'stylesheet', inline: true, content: 'a{}' },
+			{ kind: 'stylesheet', inline: false, srcUrl: '/page.css' },
+			{ kind: 'script', inline: false, srcUrl: '/module.js', excludeFromHtml: true, preload: true },
 		];
 
 		const html = new HtmlTransformerService().transform('<html><head></head><body></body></html>', {
@@ -379,7 +381,7 @@ describe('HtmlTransformerService with a CSP nonce', () => {
 		});
 
 		expect(html).toBe(
-			'<html><head><script id="boot" nonce="a&quot;&lt;b">head()</script><style>a{}</style></head><body><script nonce="a&quot;&lt;b">body()</script><script src="/external.js"></script></body></html>',
+			'<html><head><link rel="modulepreload" href="/module.js" nonce="a&quot;&lt;b"><script id="boot" nonce="a&quot;&lt;b">head()</script><style nonce="a&quot;&lt;b">a{}</style><link rel="stylesheet" href="/page.css" nonce="a&quot;&lt;b"></head><body><script nonce="a&quot;&lt;b">body()</script><script src="/external.js" nonce="a&quot;&lt;b"></script></body></html>',
 		);
 	});
 });

@@ -210,7 +210,7 @@ Every hook is optional. Leave out the ones whose behavior core already supplies:
 | `collectAppBrowserClientBuildEntries` | Name the same modules for the app-wide production build. |
 | `renderRemote` | Answer a route from elsewhere. |
 
-An inline script that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.
+A script or style tag that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.
 
 Core collects a page's stylesheets and scripts once, before rendering, from the Dependencies of every component the route declares. A component rendered without being declared contributes no assets.
 

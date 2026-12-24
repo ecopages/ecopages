@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { stubBasePath } from '../../utils/base-path.test-utils.ts';
 import {
 	cacheNavigationHtml,
@@ -48,6 +48,52 @@ describe('shared navigation document loading', () => {
 				expect.objectContaining({ headers: { Accept: 'text/html', 'x-ecopages-finished-html': '1' } }),
 			);
 		}
+	});
+
+	describe('with a CSP nonce', () => {
+		const servePage = (nonce: string | undefined) =>
+			vi.stubGlobal('fetch', async () => {
+				const tag = nonce ? ` nonce="${nonce}"` : '';
+				return new Response(
+					`<html><head><script${tag}></script><script></script></head><body>it</body></html>`,
+					{
+						headers: {
+							'Content-Type': 'text/html',
+							...(nonce && { 'Content-Security-Policy': `script-src 'nonce-${nonce}' 'strict-dynamic'` }),
+						},
+					},
+				);
+			});
+		const renderLiveDocument = (nonce: string) => {
+			const script = document.createElement('script');
+			script.nonce = nonce;
+			script.setAttribute('nonce', nonce);
+			document.head.append(script);
+			onTestFinished(() => script.remove());
+		};
+
+		it('gives the tags that carry the nonce of the page the one of the live document', async () => {
+			renderLiveDocument('bGl2ZQ==');
+			servePage('bmV4dA==');
+
+			const page = await fetchNavigationPage('https://example.test/next');
+
+			const nonces = Array.from(page!.document.querySelectorAll('script'), (script) => script.nonce);
+			expect(nonces).toEqual(['bGl2ZQ==', '']);
+			expect(page!.html).not.toContain('bmV4dA==');
+		});
+
+		it('asks for a full navigation to a page with a policy from a document without one', async () => {
+			servePage('bmV4dA==');
+			expect(await fetchNavigationPage('https://example.test/next')).toBeNull();
+			expect(getCachedNavigationHtml('https://example.test/next')).toBeNull();
+		});
+
+		it('asks for a full navigation to a page without a policy from a document with one', async () => {
+			renderLiveDocument('bGl2ZQ==');
+			servePage(undefined);
+			expect(await fetchNavigationPage('https://example.test/next')).toBeNull();
+		});
 	});
 
 	it('returns null, without caching, for a page that redirects outside the Base Path', async () => {

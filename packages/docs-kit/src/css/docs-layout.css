@@ -57,6 +57,14 @@
 	}
 }
 
+/**
+ * The region the MDX preset puts around a Markdown table. The table keeps its own layout, so it fills the region, and
+ * the region scrolls when the table is wider. How the table looks is the site's.
+ */
+.docs-table-region {
+	overflow-x: auto;
+}
+
 .docs-layout__bar {
 	display: flex;
 	min-height: 2rem;

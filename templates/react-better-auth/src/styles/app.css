@@ -139,8 +139,12 @@
 			}
 		}
 
+		.table-region {
+			@apply my-6 rounded-lg overflow-x-auto;
+		}
+
 		table {
-			@apply block w-full text-sm my-6 border-collapse border-(--color-border) rounded-lg overflow-x-auto;
+			@apply w-full text-sm border-collapse;
 		}
 
 		thead {

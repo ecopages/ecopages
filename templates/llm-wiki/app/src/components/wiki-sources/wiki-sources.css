@@ -15,7 +15,7 @@
 		@apply m-0 list-none p-0;
 	}
 
-	a {
-		@apply bg-background-accent/10 hover:bg-background-accent/40 inline-flex items-center gap-1.5 rounded-md border border-border/40 px-3 py-1.5 font-mono text-xs no-underline transition-all duration-200 hover:border-border/80;
+	li a {
+		@apply text-on-background bg-background-accent/10 hover:bg-background-accent/40 inline-flex items-center gap-1.5 rounded-md border border-border/40 px-3 py-1.5 font-mono text-xs no-underline transition-all duration-200 hover:border-border/80;
 	}
 }

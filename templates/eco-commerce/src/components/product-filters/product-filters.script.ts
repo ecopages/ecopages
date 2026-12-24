@@ -1,6 +1,6 @@
 import '@ecopages/radiant-ui/checkbox-group';
 import '@ecopages/radiant-ui/radio-group';
-import { RadiantElement, customElement, debounce, onEvent, ref } from '@ecopages/radiant';
+import { RadiantElement, customElement, onEvent, ref } from '@ecopages/radiant';
 import { agentTool } from '@ecopages/radiant/decorators/agent-tool';
 import type { AgentToolExecuteOptions } from '@ecopages/radiant/helpers/register-agent-tool';
 import { navigate } from '@/lib/browser/navigation';
@@ -46,10 +46,11 @@ function controlKey(element: Element | null): string | undefined {
  *
  * @remarks
  * The form inside is a plain `GET /search`, so filters work without JavaScript and every filtered listing has a
- * shareable URL. A change and Enter submit that form, so each gives the URL the browser builds from it. Each
- * filter is a `<details>` dropdown: one is open at a time, and a click outside or Escape closes it. A navigation can
- * render the bar again between a change and its submit; the form is then off the page and cannot be submitted, so the
- * change opens its URL directly. The `filter_products` agent tool changes the same filters and returns the first page.
+ * shareable URL. A change and Enter submit that form, so each gives the URL the browser builds from it. A change is
+ * submitted at once: the router drops the navigation of the change before it, whose choice the form still holds, while
+ * a submit that waited could find its bar replaced by the one that navigation brought. Each filter is a `<details>`
+ * dropdown: one is open at a time, and a click outside or Escape closes it. The `filter_products` agent tool changes
+ * the same filters and returns the first page.
  */
 @customElement('product-filters')
 export class ProductFiltersElement extends RadiantElement {
@@ -77,12 +78,10 @@ export class ProductFiltersElement extends RadiantElement {
 	}
 
 	@onEvent({ ref: 'form', type: 'change' })
-	@debounce(250)
 	onChange(): void {
 		const open = this.menus().find((menu) => menu.open);
 		restore = open?.dataset.menu ? { menu: open.dataset.menu, control: controlKey(document.activeElement) } : null;
-		if (this.form?.isConnected) this.form.requestSubmit();
-		else if (this.form && document.querySelector('product-filters')) void navigate(listingUrl(readForm(this.form)));
+		this.form?.requestSubmit();
 	}
 
 	@onEvent({ selector: 'summary', type: 'click' })

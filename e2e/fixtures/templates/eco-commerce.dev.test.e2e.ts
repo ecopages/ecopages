@@ -205,6 +205,37 @@ test.describe('eco-commerce template', () => {
 			.toBe(true);
 	});
 
+	test('a material checked just before the listing of the one before it arrives is filtered too', async ({
+		page,
+	}) => {
+		await page.goto(SUBCATEGORY);
+		await page.waitForFunction(
+			() => customElements.get('product-filters') && customElements.get('rui-checkbox-group'),
+		);
+		const release = Promise.withResolvers<void>();
+		await page.route('**/search/?*', async (route) => {
+			const response = await fetchRoute(route);
+			await release.promise;
+			await route.fulfill({ response }).catch(() => {});
+		});
+		const menu = page.locator('product-filters details[data-menu="material"]');
+		await menu.locator('summary').click();
+		const materials = menu.locator('input[name="material"]');
+		const [first, second] = await materials.evaluateAll((inputs) =>
+			inputs.map((input) => (input as HTMLInputElement).value),
+		);
+
+		const answered = page.waitForRequest((request) => request.url().includes(`material=${first}`));
+		await materials.nth(0).check({ force: true });
+		await answered;
+		await materials.nth(1).check({ force: true });
+		release.resolve();
+
+		await expect(page).toHaveURL(new RegExp(`material=${first}&material=${second}&`));
+		await expect(materials.nth(0)).toBeChecked();
+		await expect(materials.nth(1)).toBeChecked();
+	});
+
 	test('the header count goes up when a visitor adds a product, without a page load', async ({ page }) => {
 		const [first] = (await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=1')).json()).items;
 		const { variants } = await (await pageRequest(page).get(`/api/products/${first.handle}`)).json();

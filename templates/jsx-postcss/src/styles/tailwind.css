@@ -100,7 +100,7 @@ body {
 	}
 
 	pre:not(.unstyled, .unstyled *) {
-		@apply p-4 rounded-lg overflow-x-auto my-6 bg-background-accent text-on-background-accent;
+		@apply p-4 rounded-lg whitespace-pre-wrap wrap-anywhere my-6 bg-background-accent text-on-background-accent;
 
 		code {
 			@apply bg-transparent p-0 text-inherit;

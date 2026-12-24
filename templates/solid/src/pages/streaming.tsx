@@ -17,8 +17,8 @@ export default eco.page<object, JSX.Element>({
 			<div>
 				<h1 class="section-title">Streaming</h1>
 				<p class="section-desc">
-					This text is sent at once. The forecast follows after one second and the tides after three. Run{' '}
-					<code>pnpm start</code> and reload this page to watch it.
+					This text is sent at once. The forecast follows after one second and the tides after three. Run the{' '}
+					<code>start</code> script and reload this page to watch it.
 				</p>
 			</div>
 			<div class="showcase-grid">

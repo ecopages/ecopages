@@ -22,7 +22,7 @@ This template is a small Ecopages app: config declares processors and integratio
 
 ```ts
 // eco.config.ts
-sitemap: { enabled: true, extraUrls: ['/rss.xml'] },
+sitemap: { enabled: true, extraUrls: ['/rss.xml', ...postPaths] },
 ```
 
 ### 2. Boot with createApp
@@ -40,7 +40,7 @@ Pages under `src/pages/` become URLs. The home page imports `entries` from the c
 
 ### 4. Export static HTML
 
-During `ecopages build`, static pages such as the home page render to `dist/client/`. The server renders a post for each request, because its comments change. Both are listed in `sitemap.xml`.
+During `ecopages build`, static pages such as the home page render to `dist/client/`. The server renders a post for each request, because its comments change. `sitemap.xml` lists both: the static pages by itself, and the posts because the config adds them.
 
 ## The collection behind the feed
 

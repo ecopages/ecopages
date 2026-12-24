@@ -25,7 +25,7 @@
 
 - It is Solid 2: `<Loading>` and `<Errored>` from `solid-js` replace `<Suspense>` and `<ErrorBoundary>`, `createEffect` takes two functions, and JSX types come from `@solidjs/web`. Read `node_modules/solid-js/CHEATSHEET.md` first.
 - Type a Page as `eco.page<Props, JSX.Element>` and read `props.name` in the JSX. Do not destructure `props`.
-- Load async data with `createMemo(async () => ...)` and read it inside a `<Loading>`. The browser gets the result and does not load it again.
+- Load async data with `createMemo(async () => ...)` and read it inside a `<Loading>`. Put `<Errored>` around that `<Loading>`, or one failed part stops the whole Page. The loader's code ships to the browser and runs there too: put no secret or database query in it. `fetch` an API handler instead, or load what only one visitor may see in `props`.
 - `<html>`, `<head>` and `<body>` go in the Html template only, and page metadata in `metadata`, not `useHead`.
 - Details: [/docs/integrations/solid.md](/docs/integrations/solid.md).
 

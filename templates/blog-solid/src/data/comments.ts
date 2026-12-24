@@ -15,8 +15,9 @@ const COMMENTS: Record<string, Comment[]> = {
  * Stands in for a slow comment service.
  *
  * @remarks
- * The server runs it while the Page renders, and the browser gets the result with the HTML. The browser runs it only
- * when the server could not finish the comments, so replace it with a `fetch` that works in both.
+ * This module is in the browser bundle, so put no secret or database query in it. Replace the wait with a `fetch` of
+ * an API handler that both the server and the browser can call. The server runs it while the Page renders. The browser
+ * runs it when the Page hydrates, and shows the comments the server sent.
  */
 export async function loadComments(slug: string): Promise<Comment[]> {
 	await new Promise((resolve) => setTimeout(resolve, 2000));

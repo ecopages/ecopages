@@ -1,9 +1,9 @@
 import type { JSX } from '@solidjs/web';
-import { createMemo, Loading } from 'solid-js';
+import { createMemo, Errored, Loading } from 'solid-js';
 
 type LateCardProps = {
 	title: string;
-	/** Runs on the server while the Page renders. The browser gets the result with the HTML and does not run it. */
+	/** Runs on the server and in the browser, so its module holds nothing private. The browser shows the server's result. */
 	load: () => Promise<string>;
 	children?: JSX.Element;
 };
@@ -19,10 +19,12 @@ export function LateCard(props: LateCardProps) {
 		<article class="showcase-card" aria-label={props.title}>
 			<div class="card-body">
 				<h2 class="section-title">{props.title}</h2>
-				<Loading fallback={<p class="late-fallback">Loading {props.title.toLowerCase()}</p>}>
-					<LateText load={props.load} />
-					{props.children}
-				</Loading>
+				<Errored fallback={<p class="section-desc">{props.title} did not load.</p>}>
+					<Loading fallback={<p class="late-fallback">Loading {props.title.toLowerCase()}</p>}>
+						<LateText load={props.load} />
+						{props.children}
+					</Loading>
+				</Errored>
 			</div>
 		</article>
 	);

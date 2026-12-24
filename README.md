@@ -28,8 +28,6 @@ Ecopages supports multiple rendering libraries via plug-and-play integrations. B
   `pnpm add -D @ecopages/react react react-dom`
 - **[Solid](https://www.solidjs.com/)** – Solid 2 with streaming and fine-grained hydration
   `pnpm add -D @ecopages/solid solid-js @solidjs/web`
-- **[Solid](https://www.solidjs.com/)** – Solid 2 Pages and islands with streaming
-  `pnpm add -D @ecopages/solid solid-js @solidjs/web`
 
 For styling, use [Tailwind CSS](https://tailwindcss.com/) with `@apply` directives or plain CSS.
 

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture.ts';
+import { pageRequest } from '../../base-test.ts';
 import { trackRuntimeErrors } from '../../utils/runtime-error-tracker.ts';
 
 /** Waits until the browser hydrated every Solid root of the Page. */
@@ -92,8 +93,13 @@ test('a Page with slow content shows it, after a fallback in production', async 
 	const { path, fallback, content } = checkOf(appOptions?.source).streamed;
 	const errors = trackRuntimeErrors(page);
 
-	await page.goto(path, { waitUntil: 'commit' });
-	if (appOptions?.serve !== 'dev') await expect(page.getByText(fallback)).toBeVisible();
+	if (appOptions?.serve !== 'dev') {
+		const response = await pageRequest(page).get(path);
+		const body = (await response.text()).replace(/<!--.*?-->/gs, '');
+		expect(body).toContain(fallback);
+		expect(body.indexOf(content)).toBeGreaterThan(body.indexOf(fallback));
+	}
+	await page.goto(path);
 	await expect(page.getByText(content)).toBeVisible();
 	await expect(page.getByText(fallback)).toHaveCount(0);
 	await waitForHydration(page);

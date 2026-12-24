@@ -1,3 +1,4 @@
+import { globSync } from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from '@ecopages/core/config';
 import { POSTS_CONTENT_DIR, comparePosts, postsFrontmatterSchema } from './src/content/posts';
@@ -12,11 +13,16 @@ import { siteOrigin } from './src/lib/site-origin';
 
 const appRoot = process.cwd();
 
+/** The server renders each post per request, and the sitemap lists only static Pages by itself. */
+const postPaths = globSync('*.mdx', { cwd: path.resolve(appRoot, 'src', POSTS_CONTENT_DIR) }).map(
+	(file) => `/posts/${path.basename(file, '.mdx')}`,
+);
+
 export default defineConfig({
 	baseUrl: siteOrigin,
 	sitemap: {
 		enabled: true,
-		extraUrls: ['/rss.xml'],
+		extraUrls: ['/rss.xml', ...postPaths],
 		exclude: ['/404', '/500'],
 	},
 	integrations: [

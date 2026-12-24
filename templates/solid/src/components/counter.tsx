@@ -6,7 +6,7 @@ type CounterProps = {
 };
 
 export function Counter(props: CounterProps) {
-	const [count, setCount] = createSignal(props.defaultValue ?? 0);
+	const [count, setCount] = createSignal(() => props.defaultValue ?? 0);
 
 	return (
 		<div class="counter">

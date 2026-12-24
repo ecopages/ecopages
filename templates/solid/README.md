@@ -22,7 +22,7 @@ Open [http://localhost:3000](http://localhost:3000).
 - `src/components` — Solid components
 - `src/data` — the stand-in for a slow service
 - `src/layouts` — Layout shell
-- `src/lib` — shared utilities such as `cx` and the theme hotkey
+- `src/lib` — shared utilities such as the theme hotkey
 - `.agents/skills` — agent skill packs for this app
 
 No external services are required. Start customization in `src/pages/index.tsx` and `eco.config.ts`.
@@ -35,6 +35,7 @@ No external services are required. Start customization in `src/pages/index.tsx` 
 
 ```bash
 pnpm start
+# or npm start / yarn start / bun run start
 ```
 
 `pnpm dev` and a followed link get the finished Page. `pnpm preview` serves only the static Pages, so it has no `/streaming/`.

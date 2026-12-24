@@ -8,7 +8,7 @@ export const SolidCounter = eco.component<{ start?: number }, JSX.Element>({
 		stylesheets: ['./integration-counter.css', './solid-counter.css'],
 	},
 	render: (props) => {
-		const [count, setCount] = createSignal(props.start ?? 0);
+		const [count, setCount] = createSignal(() => props.start ?? 0);
 
 		return (
 			<div class="integration-counter" data-solid-counter data-counter-kind="solid">

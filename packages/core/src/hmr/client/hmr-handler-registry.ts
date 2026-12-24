@@ -41,10 +41,37 @@ function readModuleVersion(moduleUrl: string): number | undefined {
 	return version ? Number(version) : undefined;
 }
 
-/** Records that no handler took the update of the module at `moduleUrl`, the URL its new version has. */
+/** How many updates of each module path the page received. */
+const updateCounts = new Map<string, number>();
+
+/** Counts an update of the module at `moduleUrl`, whatever becomes of it; see {@link watchModuleImport}. */
+export function recordUpdate(moduleUrl: string): void {
+	const modulePath = toHmrModulePath(moduleUrl);
+	updateCounts.set(modulePath, (updateCounts.get(modulePath) ?? 0) + 1);
+}
+
+/**
+ * Starts to watch an import of the module at `moduleUrl`, and returns the check to call once it resolved, which reloads
+ * the page, through the recovery script, when an update of the module arrived in between.
+ *
+ * @remarks
+ * For an import whose URL names no version, such as the one an Island Host carries: the answer may hold the source
+ * before the update, and nothing in the module says so.
+ */
+export function watchModuleImport(moduleUrl: string): () => void {
+	const modulePath = toHmrModulePath(moduleUrl);
+	const before = updateCounts.get(modulePath);
+	return () => {
+		if (updateCounts.get(modulePath) !== before) window.dispatchEvent(new Event(DEV_RECOVER_EVENT));
+	};
+}
+
+/** Records that no handler took the update of the module at `moduleUrl`, unless a newer one is recorded. */
 export function recordUnhandledUpdate(moduleUrl: string): void {
 	const version = readModuleVersion(moduleUrl);
-	if (version !== undefined) unhandledVersions.set(toHmrModulePath(moduleUrl), version);
+	if (version === undefined) return;
+	const modulePath = toHmrModulePath(moduleUrl);
+	unhandledVersions.set(modulePath, Math.max(version, unhandledVersions.get(modulePath) ?? version));
 }
 
 /**

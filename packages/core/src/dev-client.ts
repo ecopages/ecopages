@@ -5,7 +5,12 @@
  * Kept apart from `@ecopages/core/client`, which server-rendered packages such as `@ecopages/react-router` import,
  * so a production start never loads HMR or dev toolbar code.
  */
-export { type HmrHandler, registerHmrHandler, reloadIfModuleIsOutdated } from './hmr/client/hmr-handler-registry.ts';
+export {
+	type HmrHandler,
+	registerHmrHandler,
+	reloadIfModuleIsOutdated,
+	watchModuleImport,
+} from './hmr/client/hmr-handler-registry.ts';
 export { isHmrConnected, readHydrationDuration, reportHydrationDuration } from './hmr/client/hmr-session.ts';
 export { reportBuildError } from './hmr/client/build-error-presentation.ts';
 export {

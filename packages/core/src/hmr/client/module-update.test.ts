@@ -6,6 +6,7 @@ import { applyModuleUpdate } from './module-update.ts';
 const loadedPage = {
 	findCurrentUrl: async () => undefined,
 	isDocumentLoading: () => false,
+	recordUpdate: () => undefined,
 	recordUnhandledUpdate: () => undefined,
 };
 
@@ -293,32 +294,46 @@ describe('applyModuleUpdate', () => {
 		expect(reloadPage).not.toHaveBeenCalled();
 	});
 
-	it('reloads the page for a module without a handler while the document loads, and records it afterwards', async () => {
+	it('reloads the page for a module without a handler while the document loads', async () => {
 		const reloadPage = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(`${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js`, {
+			...loadedPage,
+			isDocumentLoading: () => true,
+			getHandlers: () => [],
+			reloadCurrentPage: vi.fn(async () => true),
+			importModule: vi.fn(async () => ({})),
+			waitForSettled: async () => undefined,
+			reloadPage,
+		});
+
+		expect(reloadPage).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		{ name: 'imports the module', loading: false, applyFallback: undefined },
+		{ name: 'reloads while the document loads', loading: true, applyFallback: undefined },
+		{ name: 'applies the fallback', loading: false, applyFallback: async () => undefined },
+	])('records an update no handler took when it $name', async ({ loading, applyFallback }) => {
 		const recordUnhandledUpdate = vi.fn();
 		const url = `${DEV_TRANSFORM_URL_PREFIX}/components/clicker.js?v=8`;
-		const update = (loading: boolean) =>
-			applyModuleUpdate(
-				url,
-				{
-					...loadedPage,
-					isDocumentLoading: () => loading,
-					recordUnhandledUpdate,
-					getHandlers: () => [],
-					reloadCurrentPage: vi.fn(async () => true),
-					importModule: vi.fn(async () => ({})),
-					waitForSettled: async () => undefined,
-					reloadPage,
-				},
-				{ moduleUrl: url },
-			);
 
-		await update(true);
-		expect(reloadPage).toHaveBeenCalledTimes(1);
-		expect(recordUnhandledUpdate).not.toHaveBeenCalled();
+		await applyModuleUpdate(
+			url,
+			{
+				...loadedPage,
+				isDocumentLoading: () => loading,
+				recordUnhandledUpdate,
+				getHandlers: () => [],
+				reloadCurrentPage: vi.fn(async () => true),
+				importModule: vi.fn(async () => ({})),
+				waitForSettled: async () => undefined,
+				reloadPage: async () => undefined,
+			},
+			{ moduleUrl: url },
+			applyFallback,
+		);
 
-		await update(false);
-		expect(reloadPage).toHaveBeenCalledTimes(1);
 		expect(recordUnhandledUpdate).toHaveBeenCalledWith(url);
 	});
 

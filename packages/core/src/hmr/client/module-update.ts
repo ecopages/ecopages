@@ -18,6 +18,8 @@ export type ApplyModuleUpdateContext = {
 	findCurrentUrl: (url: string) => Promise<string | undefined>;
 	/** Whether scripts of the document may still be loading, at the version the document named. */
 	isDocumentLoading: () => boolean;
+	/** Counts an update of a module; see {@link recordUpdate}. */
+	recordUpdate: (url: string) => void;
 	/** Records an update no handler took; see {@link recordUnhandledUpdate}. */
 	recordUnhandledUpdate: (url: string) => void;
 	/** The vendor graph version of the document, which the update URL names so the server can refuse a stale one. */
@@ -96,9 +98,10 @@ export async function applyModuleUpdate(
  * Every handler of the module runs, in registration order, with the same URL, so the browser evaluates the new
  * version once. The update is applied when one handler applies it.
  *
- * A module without a handler is one the page does not show, or one it still loads at an earlier version. While the
- * document loads, the two cannot be told apart, so the page reloads; later, the module says so itself when it registers
- * its handler ({@link recordUnhandledUpdate}).
+ * A module without a handler is one the page does not show, or one it still loads at an earlier version. The update is
+ * therefore recorded whatever happens next, a fallback included, and the module says so itself when it registers its
+ * handler ({@link recordUnhandledUpdate}), or the import of an Island Host finds that an update came in between
+ * ({@link recordUpdate}). While the document loads, an update without a fallback reloads the page.
  */
 async function applyHotUpdate(
 	basePath: string,
@@ -106,6 +109,7 @@ async function applyHotUpdate(
 	context: ApplyModuleUpdateContext,
 	hasFallback: boolean,
 ): Promise<'applied' | 'fallback' | 'failed'> {
+	context.recordUpdate(url);
 	const handlers = context.getHandlers(basePath);
 	if (handlers.length > 0) {
 		let applied = false;
@@ -115,6 +119,8 @@ async function applyHotUpdate(
 		if (applied) return 'applied';
 		return hasFallback ? 'fallback' : 'failed';
 	}
+
+	context.recordUnhandledUpdate(url);
 
 	if (hasFallback) {
 		return 'fallback';
@@ -129,7 +135,6 @@ async function applyHotUpdate(
 		}
 
 		if (context.isDocumentLoading()) return 'failed';
-		context.recordUnhandledUpdate(url);
 		await context.importModule(url);
 		return 'applied';
 	}

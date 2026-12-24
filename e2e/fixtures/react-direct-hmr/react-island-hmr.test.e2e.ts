@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../app-fixture';
 import { watchForDocumentReload } from '../../utils/document-reload';
-import { trackHmrBatches } from '../../utils/hmr';
+import { holdModule, trackHmrBatches, waitForHmrConnected, waitForHmrUpdate } from '../../utils/hmr';
 import { gotoAndWait, type LoadedRoute } from '../../utils/test-helpers';
 
 const HMR_TIMEOUT_MS = 15_000;
@@ -98,6 +98,43 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		await page.goto('/kita/island');
 		await expect(page.getByTestId('island-counter')).toHaveText('Tally 0');
 	});
+
+	/** @remarks Once the server rendered a React Page that imports the component, its update is the fallback of the component's. */
+	for (const { name, visited, module } of [
+		{ name: 'an island', visited: undefined, module: '**/island-counter.tsx*' },
+		{
+			name: 'an island whose component a visited React Page imports too',
+			visited: '/island-reader',
+			module: '**/island-counter.tsx*',
+		},
+		{ name: 'an island whose host names no version', visited: undefined, module: /island-counter\.tsx$/u },
+	]) {
+		test(`shows an edit of ${name}, while the page still loads the module at its earlier version`, async ({
+			page,
+			app,
+		}) => {
+			if (visited) await gotoAndWait(page, visited);
+			const connected = waitForHmrConnected(page);
+			const hold = await holdModule(page, module);
+			const updated = waitForHmrUpdate(page);
+			await gotoAndWait(page, '/kita/island');
+			await Promise.all([hold.requested, connected]);
+			await page.waitForFunction(() => document.readyState === 'complete');
+
+			edit(
+				app,
+				ISLAND_COUNTER_FILE,
+				(source) => source.replace('Count {count}', 'Tally {count}'),
+				() => expect(page.getByTestId('island-counter')).toHaveText('Count 0', { timeout: HMR_TIMEOUT_MS }),
+			);
+			await updated;
+			hold.release();
+
+			await expect(page.getByTestId('island-counter')).toHaveText('Tally 0', { timeout: HMR_TIMEOUT_MS });
+			await waitForIslands(page);
+			await expect(page.getByTestId('island-counter')).toHaveText('Tally 0');
+		});
+	}
 
 	test('reloads when an island component is declared under another name, which changes its component id', async ({
 		page,

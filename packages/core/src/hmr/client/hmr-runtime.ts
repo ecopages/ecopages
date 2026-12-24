@@ -18,7 +18,7 @@ import {
 	DEV_RECOVER_EVENT,
 	DEV_RELOAD_EVENT,
 } from '../dev-recovery-events.ts';
-import { getHmrHandlers, recordUnhandledUpdate } from './hmr-handler-registry.ts';
+import { getHmrHandlers, recordUnhandledUpdate, recordUpdate } from './hmr-handler-registry.ts';
 import { setHmrConnected } from './hmr-session.ts';
 import { getActivePageModule } from '../../client/active-page-module.ts';
 import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
@@ -204,6 +204,7 @@ interface HMRPayload {
 				reloadPage,
 				findCurrentUrl,
 				isDocumentLoading: () => document.readyState !== 'complete',
+				recordUpdate,
 				recordUnhandledUpdate,
 				graphVersion: readBrowserBuild(document),
 			},

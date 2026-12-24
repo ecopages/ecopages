@@ -35,8 +35,8 @@ export type AppOptions = {
 	 * Host name the app answers on. Defaults to `localhost`.
 	 *
 	 * @remarks
-	 * For an app that builds its origin from this host and `ECOPAGES_PORT`: with `host` set, the port is chosen before
-	 * the build and passed to both the build and the server in that variable.
+	 * For an app that builds its origin from this host and `ECOPAGES_PORT`: with `host` set, the server gets its port
+	 * in that variable too.
 	 */
 	host?: string;
 	/**
@@ -208,19 +208,17 @@ function copyApp(options: AppOptions, copyDir: string, appDir: string, workerDir
 /**
  * Copies the app of `options` into `workerDir`, and builds and moves it for `moved-start`.
  *
- * @returns The folder to serve the app from, the environment of its server, and its port when the build already knows it.
+ * @returns The folder to serve the app from and the environment of its server.
  */
-async function prepareApp(options: AppOptions, workerDir: string) {
+function prepareApp(options: AppOptions, workerDir: string) {
 	const appPath = options.appPath ?? '';
 	const servedCopy = path.join(workerDir, 'app');
 	const dir = path.join(servedCopy, appPath);
-	const fixedPort = options.host ? await reservePort() : undefined;
 	const { NODE_PATH: _inheritedNodePath, ...inheritedEnv } = process.env;
 	const envFor = (appDir: string): NodeJS.ProcessEnv => ({
 		...inheritedEnv,
 		NODE_ENV: options.serve === 'moved-start' ? 'production' : 'development',
 		...(options.configFile ? { [ECOPAGES_CONFIG_FILE_ENV]: path.join(appDir, options.configFile) } : {}),
-		...(fixedPort ? { ECOPAGES_PORT: String(fixedPort) } : {}),
 		...options.env,
 	});
 
@@ -229,7 +227,7 @@ async function prepareApp(options: AppOptions, workerDir: string) {
 		if (existsSync(path.join(dir, '.eco'))) {
 			throw new Error(`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`);
 		}
-		return { dir, builtDir: undefined, env: envFor(dir), fixedPort, linkedPackages };
+		return { dir, builtDir: undefined, env: envFor(dir), linkedPackages };
 	}
 
 	const builtCopy = path.join(workerDir, 'build', 'app');
@@ -237,7 +235,7 @@ async function prepareApp(options: AppOptions, workerDir: string) {
 	const linkedPackages = copyApp(options, builtCopy, builtDir, workerDir);
 	build(builtDir, options.runtime ?? 'node', envFor(builtDir));
 	renameSync(builtCopy, servedCopy);
-	return { dir, builtDir, env: envFor(dir), fixedPort, linkedPackages };
+	return { dir, builtDir, env: envFor(dir), linkedPackages };
 }
 
 /**
@@ -277,8 +275,8 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 			const workerDir = createWorkerDir(`${workerInfo.project.name}-w${workerInfo.workerIndex}`);
 			let child: ChildProcess | undefined;
 			try {
-				const { dir, builtDir, env, fixedPort, linkedPackages } = await prepareApp(appOptions, workerDir);
-				const port = fixedPort ?? (await reservePort());
+				const { dir, builtDir, env, linkedPackages } = prepareApp(appOptions, workerDir);
+				const port = await reservePort();
 				const command = appOptions.serve === 'moved-start' ? productionCommand(dir) : ['dev'];
 				child = spawn(
 					process.execPath,
@@ -286,7 +284,7 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 					{
 						cwd: dir,
 						detached: true,
-						env,
+						env: appOptions.host ? { ...env, ECOPAGES_PORT: String(port) } : env,
 						stdio: ['ignore', 'pipe', 'pipe'],
 					},
 				);

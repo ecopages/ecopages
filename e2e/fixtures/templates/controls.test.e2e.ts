@@ -4,10 +4,17 @@ import { expect, test } from '../../app-fixture.ts';
 import { trackRuntimeErrors } from '../../utils/runtime-error-tracker.ts';
 
 type Visit = {
-	/** Uses the control and expects it to respond. Runs on the home page and on the page `link` opens. */
-	use: (page: Page) => Promise<void>;
+	/**
+	 * Uses a control that only works with the page's scripts, and expects it to respond. Runs on the home page and on
+	 * the page `link` opens.
+	 */
+	use?: (page: Page) => Promise<void>;
+	/** The home page has the starters' counter. */
+	hasCounter?: true;
 	/** Accessible name of the link on the home page that the visitor follows. */
-	link: string | RegExp;
+	link: string;
+	/** The `h1` of the page `link` opens. A client router changes the URL before that page is on screen. */
+	linkedHeading: string;
 	/** Uses what only the page `link` opens has. */
 	useLinkedPage?: (page: Page) => Promise<void>;
 };
@@ -41,49 +48,65 @@ async function useCartDrawer(page: Page): Promise<void> {
 	await expect(drawer).toBeHidden();
 }
 
-/** Types in the email field of the sign-in or sign-up form. */
-async function useEmailField(page: Page): Promise<void> {
+/** Types in the sign-in form, and expects it to say that GitHub sign-in is not set up. */
+async function useSignInForm(page: Page): Promise<void> {
 	const email = page.getByLabel('Email');
 	await email.pressSequentially('ada@example.com');
 	await expect(email).toHaveValue('ada@example.com');
-}
-
-/** Types in the sign-in form, and expects it to say that GitHub sign-in is not set up. */
-async function useSignInForm(page: Page): Promise<void> {
-	await useEmailField(page);
 	await expect(page.getByText('GitHub sign-in is off.')).toBeVisible();
 }
 
+/** Returns to the sign-in page with the window header's button, which its script enables once there is history. */
+async function useGoBack(page: Page): Promise<void> {
+	const goBack = page.getByRole('button', { name: 'Go back' });
+	await expect(goBack).toBeEnabled();
+	await goBack.click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible();
+}
+
+/** The home page of a starter, whose link opens its page of images. */
+const starter = {
+	use: useThemeToggle,
+	hasCounter: true,
+	link: 'See image optimization',
+	linkedHeading: 'Images',
+} as const;
+const blog = { use: useThemeToggle, link: 'How this blog works', linkedHeading: 'How this blog works' };
+
 /** What a visitor uses in each template, by its id in the manifest. */
 const visits: Readonly<Record<string, Visit>> = {
-	'blog-jsx': { use: useThemeToggle, link: 'How this blog works' },
-	'blog-react': { use: useThemeToggle, link: 'How this blog works' },
-	'docs-starter': { use: useSearch, link: 'Read introduction' },
-	'eco-commerce': { use: useCartDrawer, link: 'Your order' },
-	ecoshop: { use: useThemeToggle, link: 'Shipping, returns and other policies' },
-	electrobun: { use: useEmailField, link: 'Create an account' },
-	html: { use: useThemeToggle, link: 'About' },
-	jsx: { use: useThemeToggle, link: 'See image optimization' },
-	'jsx-css-modules': { use: useThemeToggle, link: 'See image optimization' },
-	'jsx-postcss': { use: useThemeToggle, link: 'See image optimization' },
-	'lit-jsx': { use: useThemeToggle, link: 'See image optimization' },
-	'llm-wiki': { use: useSearch, link: 'Wiki structure' },
-	radiant: { use: useThemeToggle, link: 'See image optimization' },
-	react: { use: useThemeToggle, link: 'See image optimization' },
-	'react-better-auth': { use: useThemeToggle, link: 'Sign in', useLinkedPage: useSignInForm },
-	'react-postcss': { use: useThemeToggle, link: 'See image optimization' },
-	'react-shadcn': { use: useThemeToggle, link: 'See image optimization' },
+	'blog-jsx': blog,
+	'blog-react': blog,
+	'docs-starter': { use: useSearch, link: 'Read introduction', linkedHeading: 'Introduction' },
+	'eco-commerce': { use: useCartDrawer, link: 'Your order', linkedHeading: 'Your order' },
+	ecoshop: { use: useThemeToggle, link: 'Shipping, returns and other policies', linkedHeading: 'Store policies' },
+	electrobun: { link: 'Create an account', linkedHeading: 'Create an account', useLinkedPage: useGoBack },
+	html: { ...starter, link: 'Open the about page', linkedHeading: 'About' },
+	jsx: starter,
+	'jsx-css-modules': starter,
+	'jsx-postcss': starter,
+	'lit-jsx': starter,
+	'llm-wiki': { use: useSearch, link: 'Wiki structure', linkedHeading: 'Wiki structure' },
+	radiant: starter,
+	react: starter,
+	'react-better-auth': {
+		use: useThemeToggle,
+		link: 'Sign in',
+		linkedHeading: 'Sign in',
+		useLinkedPage: useSignInForm,
+	},
+	'react-postcss': starter,
+	'react-shadcn': starter,
 };
 
 /**
- * Clicks the counter of a starter's home page, when it has one, and expects its number to change.
+ * Clicks the counter of a starter's home page, and expects its number to change.
  *
  * @remarks
  * Some starters load the counter's script on the first interaction, which must still count the click that starts it.
  */
 async function useCounter(page: Page): Promise<void> {
 	const increment = page.getByRole('button', { name: 'Increment' });
-	if ((await increment.count()) === 0) return;
 	const count = increment.locator('xpath=preceding-sibling::*[1]');
 	await expect(count).toHaveText('0');
 	await increment.click();
@@ -132,15 +155,14 @@ test('a control responds on the home page and after a link, and the console has 
 	await page.goto('/');
 	await waitForHydration(page, template.integrations);
 	if (template.integrations.includes('react')) await typeInAddedField(page);
-	await useCounter(page);
-	await visit.use(page);
+	if (visit.hasCounter) await useCounter(page);
+	await visit.use?.(page);
 
-	const home = page.url();
 	await page.getByRole('link', { name: visit.link }).first().click();
-	await expect(page).not.toHaveURL(home);
+	await expect(page.getByRole('heading', { level: 1, name: visit.linkedHeading, exact: true })).toBeVisible();
 	await page.waitForLoadState('load');
 	await waitForHydration(page, template.integrations);
-	await visit.use(page);
+	await visit.use?.(page);
 	await visit.useLinkedPage?.(page);
 
 	errors.assertClean();

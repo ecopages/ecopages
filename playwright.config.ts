@@ -40,7 +40,7 @@ const templateProjects = readTemplateManifest().templates.flatMap((template) => 
 				appPath: template.packageDirectory,
 				serve,
 				...(template.id === 'electrobun' ? { runtime: 'bun', host: '127.0.0.1' } : {}),
-				env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests' },
+				env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests', CATALOG_SIZE: 'small' },
 			},
 		},
 	}));

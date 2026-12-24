@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commitNavigationPage } from '../../router/client/navigation-pipeline.ts';
 import { registerRerunScript } from '../../client.ts';
 import { isNonExecutableHeadScript } from './classification.ts';
-import { activateScriptsInOrder } from './activation.ts';
+import { activateScriptsInOrder, collectBodyScripts } from './activation.ts';
 import { collectRerunScripts, toRerunScriptActivation } from './rerun-queue.ts';
 import { RERUN_SRC_ATTR } from './registry.ts';
 
@@ -137,6 +137,18 @@ describe('collectRerunScripts and script activations', () => {
 			expect(counterScripts()[0]?.getAttribute('src')).toMatch(/__eco_rerun=\d+/);
 			expect(counterScripts()[0]?.getAttribute('src')).not.toBe(firstSrc);
 		});
+	});
+
+	it('runs a body script again with the CSP nonce the browser hides from its attribute', () => {
+		const script = document.createElement('script');
+		script.setAttribute('nonce', '');
+		script.nonce = 'YWJj';
+		document.body.append(script);
+
+		const [activation] = collectBodyScripts();
+		script.remove();
+
+		expect(Object.fromEntries(activation!.attributes)).toEqual({ nonce: 'YWJj' });
 	});
 
 	it('appends a unique nonce on each module rerun url', () => {

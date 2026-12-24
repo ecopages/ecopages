@@ -4,6 +4,7 @@ import { findElements, parseHtml, type HtmlNode } from '../html/html-source-pars
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
 import type { VendorSnapshot } from '../types/dev-transform-types.ts';
 import { stripModuleUrlQuery } from './hmr-asset-paths.ts';
+import { readPolicyNonces } from '../utils/csp-nonce.ts';
 
 /** The Browser Runtimes a document loads and the state of the vendor graph they were resolved at, taken together. */
 export type DevRuntimes = {
@@ -109,13 +110,15 @@ export async function injectDevClientRuntimes(
 
 	const { version } = runtimes.snapshot;
 	const at = findDevScriptInsertion(nodes);
+	const [nonce] = readPolicyNonces(headers);
+	const scriptAttributes = nonce ? `${DEV_INJECTED_ATTRIBUTE} nonce="${nonce}"` : DEV_INJECTED_ATTRIBUTE;
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
 		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,
-		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
+		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${scriptAttributes}></script>`,
 		...runtimes.urls.map(
 			(url) =>
-				`<script type="module" src="${withCurrentGraphVersion(url, version)}" blocking="render" ${DEV_INJECTED_ATTRIBUTE}></script>`,
+				`<script type="module" src="${withCurrentGraphVersion(url, version)}" blocking="render" ${scriptAttributes}></script>`,
 		),
 	].join('');
 	const { html, retiredVendorUrls } = stampGraphVersionUrls(body, version, options, {

@@ -4,7 +4,7 @@ import {
 	withGraphVersion,
 	withModuleCacheBust,
 } from '../hmr-asset-paths.ts';
-import type { HmrHandler } from './hmr-handler-registry.ts';
+import type { HmrHandler, HmrHandlerResult } from './hmr-handler-registry.ts';
 
 export type ApplyModuleUpdateContext = {
 	/** The handlers registered for a module path; see {@link registerHmrHandler}. */
@@ -43,8 +43,8 @@ function hotImportUrl(
  * @param applyFallback - Applies the update's fallback events, when the server sent any.
  *
  * @remarks
- * A module whose handlers all decline the update, or that has no handler, takes `applyFallback` when the update has
- * one: the server named those events for the case where the module itself cannot take the update in place.
+ * A module whose handlers all decline the update or take part of it, or that has no handler, takes `applyFallback` when
+ * the update has one: the server named those events for the case where the module itself cannot take the update in place.
  *
  * A hot update that cannot be applied leaves the page running stale modules, so every failure path ends in
  * `reloadPage`: a handler, import or fallback that throws, an active page module the navigation owner does not
@@ -96,7 +96,8 @@ export async function applyModuleUpdate(
 /**
  * @remarks
  * Every handler of the module runs, in registration order, with the same URL, so the browser evaluates the new
- * version once. The update is applied when one handler applies it.
+ * version once. The update is applied when one handler applies it. When the best answer is `'partial'`, the fallback
+ * updates the rest of the page, and without one there is no rest to update.
  *
  * A module without a handler is one the page does not show, or one it still loads at an earlier version. The update is
  * therefore recorded whatever happens next, a fallback included, and the module says so itself when it registers its
@@ -112,12 +113,11 @@ async function applyHotUpdate(
 	context.recordUpdate(url);
 	const handlers = context.getHandlers(basePath);
 	if (handlers.length > 0) {
-		let applied = false;
-		for (const handler of handlers) {
-			if ((await handler(url)) !== false) applied = true;
-		}
-		if (applied) return 'applied';
-		return hasFallback ? 'fallback' : 'failed';
+		const results: HmrHandlerResult[] = [];
+		for (const handler of handlers) results.push(await handler(url));
+		if (results.some((result) => result !== false && result !== 'partial')) return 'applied';
+		if (hasFallback) return 'fallback';
+		return results.includes('partial') ? 'applied' : 'failed';
 	}
 
 	context.recordUnhandledUpdate(url);

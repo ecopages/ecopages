@@ -323,6 +323,28 @@ describe('resolveReactNavigation', () => {
 		expect(outcome).toEqual({ kind: 'hard-navigation', href: '/removed', mode: 'location' });
 	});
 
+	it.each([
+		{ name: 'a link', isPopState: false },
+		{ name: 'back and forward', isPopState: true },
+	])('uses a full navigation for a page that redirects to another site, on $name', async ({ isPopState }) => {
+		const moduleUrl = new URL('./fixtures/page-from-props.tsx', import.meta.url).toString();
+		const response = htmlPageResponse(
+			`<script id="__ECO_PAGE_DATA__" type="application/json">{"schemaVersion":2,"moduleUrl":"${moduleUrl}"}</script>`,
+		);
+		Object.defineProperty(response, 'url', { value: 'https://other.test/page' });
+		vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
+
+		const outcome = await resolveReactNavigation({
+			url: '/leave',
+			signal: new AbortController().signal,
+			isStale: () => false,
+			isPopState,
+			pushHistory: !isPopState,
+		});
+
+		expect(outcome).toEqual({ kind: 'hard-navigation', href: '/leave', mode: 'location' });
+	});
+
 	it('loads a URL outside the Base Path as a full document, with no fetch', async () => {
 		stubBasePath('/sub');
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');

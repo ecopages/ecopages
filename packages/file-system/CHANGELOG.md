@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+### Minor Changes
+
+- [#1581](https://github.com/ecopages/ecopages/pull/1581) [`6fe9b5c`](https://github.com/ecopages/ecopages/commit/6fe9b5c0bd348f80a86833e7177dfa7d1703cb1a) Thanks [@andeeplus](https://github.com/andeeplus)! - `fileSystem.moveDirectory(source, destination)` moves a directory to a path that holds nothing. It fails with `EEXIST` when anything is there, an empty directory or a link that leads nowhere included. A custom `FileSystem` passed to `installFileSystem` or `createRecordingFileSystem` needs the new method.
+
 ## 0.16.2
 
 No changes in this release.

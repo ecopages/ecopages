@@ -18,6 +18,7 @@ export const TRANSFORMS = {
 	'migrate-to-eco-component': 'Component.config assignments to eco.component()',
 	'migrate-core-entrypoints': '@ecopages/core imports to the role-based entry points',
 	'migrate-middleware-locals': 'ctx.locals assignments of middleware to createMiddleware and next({ ... })',
+	'migrate-react-html-template': 'EcoPropsScript and pageModuleUrl out of the Html template',
 	'migrate-radiant-bindings': 'Radiant $name companion bindings and the bind option to this.$',
 	'migrate-radiant-refs': 'Radiant @query options to @ref, @refAll, @query(selector) and @queryAll(selector)',
 } as const;
@@ -26,6 +27,15 @@ export const TRANSFORMS = {
  * Notes printed after a transform runs, for the breaking changes it cannot see in the source.
  */
 export const AFTER_RUN_NOTES: Partial<Record<keyof typeof TRANSFORMS, string>> = {
+	'migrate-react-html-template': [
+		'NOTE: move <body> to the Html template by hand',
+		'',
+		'This codemod does not edit <body>. A React Page that hydrates can no longer render it, so if yours do:',
+		'  1. In the Html template (src/includes/html.tsx), render <body>{children}</body>.',
+		'  2. In each Layout of those Pages, return a fragment in place of <body>, and move its attributes to the new <body>.',
+		'',
+		"`ecopages build` fails on a Page that still renders <body> and lists the files to look in. It does not render Pages with `cache: 'dynamic'` or `ctx.render` views: open those in `ecopages dev`.",
+	].join('\n'),
 	'migrate-radiant-refs': [
 		'NOTE: Radiant ref/query split',
 		'',

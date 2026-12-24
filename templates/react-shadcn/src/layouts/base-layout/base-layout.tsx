@@ -22,13 +22,13 @@ export const BaseLayout = eco.layout<ReactNode, BaseLayoutProps>({
 	},
 	render: ({ children, class: className, prose = false }) => {
 		return (
-			<body>
+			<>
 				<ThemeHotkey />
 				<header className="site-header">
 					<Logo href={withBasePath('/')} title="Ecopages" />
 				</header>
 				<main className={cn('layout-main', prose && 'prose', className)}>{children}</main>
-			</body>
+			</>
 		);
 	},
 });

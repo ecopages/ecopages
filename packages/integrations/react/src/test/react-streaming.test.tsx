@@ -7,7 +7,7 @@ import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/
 import { Suspense, use, useId, type ComponentType, type JSX, type ReactNode } from 'react';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_ROOT_SCRIPT_ID } from '../hydration/page-root-id.ts';
-import { requireAppRuntime } from '@ecopages/core/integration';
+import { AssetFactory, requireAppRuntime, type AssetDefinition } from '@ecopages/core/integration';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import {
 	CLOSING_FRAMES_MS,
@@ -65,10 +65,16 @@ async function createRenderer(reactConfig?: ReactRendererConfig) {
 				}),
 			],
 		}),
-		assetResolver: { processDependencies: vi.fn(async () => []) } as unknown as AssetProcessingService,
+		assetResolver: {
+			processDependencies: vi.fn(async (dependencies: AssetDefinition[]) =>
+				dependencies.map((dependency) => ({ ...dependency, srcUrl: '/assets/page.js' })),
+			),
+		} as unknown as AssetProcessingService,
 		reactConfig,
 	});
-	vi.spyOn(renderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
+	vi.spyOn(renderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([
+		AssetFactory.createFileScript({ position: 'head', filepath: FILE, packageRole: 'page-module' }),
+	]);
 	return renderer;
 }
 

@@ -8,9 +8,5 @@ export interface BaseLayoutProps extends LayoutProps<ReactNode> {
 }
 
 export function BaseLayout({ children, className }: BaseLayoutProps) {
-	return (
-		<body>
-			<main className={className}>{children}</main>
-		</body>
-	);
+	return <main className={className}>{children}</main>;
 }

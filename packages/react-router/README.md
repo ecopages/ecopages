@@ -174,27 +174,11 @@ Router-enabled documents emit a JSON script that SPA navigation reads without pa
 </script>
 ```
 
-In a React HTML shell, pass the transport field explicitly:
-
-```tsx
-import { EcoPropsScript } from '@ecopages/react-router';
-
-render: ({ children, metadata, headContent, language = 'en', pageProps, pageModuleUrl }) => (
-	<html lang={language}>
-		<head>
-			{/* … */}
-			<EcoPropsScript data={pageProps} moduleUrl={pageModuleUrl} />
-		</head>
-		<body>{children}</body>
-	</html>
-);
-```
+The React renderer writes it into `<head>`, so the HTML shell renders only the document. Keep `<body>` in the shell: a Layout that renders it is an error.
 
 Important:
 
 - Hydration imports the Page module at envelope `moduleUrl` and renders it with envelope `props`; navigation reads the same `moduleUrl` to discover the module of the next document.
-- Pass `HtmlTemplateProps.pageModuleUrl` into `<EcoPropsScript moduleUrl={...} />`.
-- `pageModuleUrl` is transport-only; it is not page component state.
 - For the live document, if `#__ECO_PAGE_DATA__` yields no valid envelope `moduleUrl`, discovery uses the active Page module URL that hydration published.
 - An HMR reload discovers the Page module from the fetched document like a navigation: the dev server names the Page by the URL its importers name, so the reload does not create a second instance.
 - To wait for hydration in a browser test, use `body[data-eco-hydrated]`. The Page root gains the attribute after React's first commit and loses it on cleanup.

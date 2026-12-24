@@ -28,7 +28,7 @@ export default eco.html<JsxRenderable>({
 	render: ({ children, metadata, language = 'en' }) => (
 		<html lang={language}>
 			<Head metadata={metadata} />
-			{children}
+			<body>{children}</body>
 		</html>
 	),
 });
@@ -57,6 +57,8 @@ export const Head = eco.component({
 ```
 
 Ecopages applies the HTML template automatically. Pages and route layouts render **inside** this shell — they do not replace it.
+
+A React Page that [hydrates](/docs/integrations/react#hydration) needs `<body>` in the HTML template: a layout of such a Page that renders `<body>` or `<html>` is an error.
 
 ## Layout components
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { toPagePath, withBasePath } from '@ecopages/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 import { Github, X } from './icons';
 
@@ -17,13 +17,15 @@ type SocialSignInProps = {
  * Shown when GitHub OAuth env vars are missing.
  *
  * @remarks
- * Remove this warning (and the `enabled === false` branch) if the app should
+ * `localStorage` is read after mount, so the first browser render matches the server HTML. Remove this warning (and the `enabled === false` branch) if the app should
  * only offer email/password login.
  */
 function GithubAuthWarning() {
-	const [visible, setVisible] = useState(
-		() => typeof localStorage !== 'undefined' && localStorage.getItem(WARNING_STORAGE_KEY) !== 'true',
-	);
+	const [visible, setVisible] = useState(false);
+
+	useEffect(() => {
+		setVisible(localStorage.getItem(WARNING_STORAGE_KEY) !== 'true');
+	}, []);
 
 	if (!visible) {
 		return null;

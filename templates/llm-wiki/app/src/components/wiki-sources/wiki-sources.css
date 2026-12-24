@@ -4,7 +4,7 @@
 	@apply mt-12 border-t border-border/40 pt-8;
 
 	h2 {
-		@apply text-on-background/60 m-0 font-mono text-xs font-normal tracking-widest uppercase;
+		@apply text-on-background/70 m-0 font-mono text-xs font-normal tracking-widest uppercase;
 	}
 
 	ul {

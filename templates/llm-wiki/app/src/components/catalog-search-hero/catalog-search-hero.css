@@ -21,9 +21,9 @@
 }
 
 .catalog-search-hero__placeholder {
-	@apply text-on-background/50 min-w-0 flex-1;
+	@apply text-on-background/70 min-w-0 flex-1;
 }
 
 .catalog-search-hero__shortcut {
-	@apply text-on-background/50 rounded border border-border/60 px-1.5 py-px font-mono text-[0.7rem];
+	@apply text-on-background/70 rounded border border-border/60 px-1.5 py-px font-mono text-[0.7rem];
 }

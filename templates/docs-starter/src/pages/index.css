@@ -49,7 +49,7 @@
 }
 
 .home-card__section {
-	@apply m-0 text-xs font-medium tracking-wide text-on-background/60 uppercase;
+	@apply m-0 text-xs font-medium tracking-wide text-on-background/70 uppercase;
 }
 
 .home-card__title {

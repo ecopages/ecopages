@@ -62,7 +62,7 @@ body {
 	}
 
 	code:not(.unstyled, .unstyled *) {
-		@apply rounded bg-background-code px-1.5 py-0.5 font-mono text-sm;
+		@apply rounded bg-on-background/8 px-1.5 py-0.5 font-mono text-sm text-on-background;
 	}
 
 	pre:not(.unstyled, .unstyled *) {
@@ -74,7 +74,7 @@ body {
 	}
 
 	table:not(.unstyled, .unstyled *) {
-		@apply my-6 w-full border-collapse text-sm;
+		@apply my-6 block w-full overflow-x-auto border-collapse text-sm;
 	}
 
 	th:not(.unstyled, .unstyled *),

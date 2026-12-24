@@ -34,7 +34,11 @@ export default eco.page({
 		return (
 			<div className="page" data-testid="page-post">
 				<div className="flex items-center justify-between">
-					<a href="/react-content/" className="text-sm text-sky-600 hover:underline" data-testid="back-link">
+					<a
+						href="/react-content/"
+						className="text-sm text-sky-700 hover:underline dark:text-sky-400"
+						data-testid="back-link"
+					>
 						← Back to React Content
 					</a>
 					<nav className="flex gap-3 text-sm" data-testid="posts-nav">
@@ -45,7 +49,7 @@ export default eco.page({
 								className={
 									item.slug === entry.slug
 										? 'font-bold underline text-on-background'
-										: 'text-sky-600 hover:underline'
+										: 'text-sky-700 hover:underline dark:text-sky-400'
 								}
 								data-testid={`post-link-${item.slug}`}
 							>

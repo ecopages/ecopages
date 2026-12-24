@@ -44,6 +44,7 @@ body {
 
 :root {
 	color-scheme: light;
+	--color-accent: oklch(0.52 0.11 220);
 	--color-background: var(--color-white);
 	--color-on-background: var(--color-surface-900);
 	--color-muted: var(--color-surface-500);
@@ -54,6 +55,7 @@ body {
 
 [data-theme='dark'] {
 	color-scheme: dark;
+	--color-accent: oklch(0.7 0.15 220);
 	--color-background: var(--color-surface-950);
 	--color-on-background: var(--color-surface-100);
 

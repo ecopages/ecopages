@@ -155,7 +155,7 @@ img {
 	}
 
 	table:not(.unstyled, .unstyled *) {
-		@apply my-6 w-full border-collapse text-sm;
+		@apply my-6 block w-full overflow-x-auto border-collapse text-sm;
 	}
 
 	th:not(.unstyled, .unstyled *),

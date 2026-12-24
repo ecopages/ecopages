@@ -22,7 +22,7 @@ export default eco.page({
 					<h2 class="section-title">Buttons</h2>
 					<div class="flex flex-wrap gap-3">
 						<button class="button button--primary rounded-full">Primary (inline utilities)</button>
-						<button class="button button--secondary border-fuchsia-500 text-fuchsia-600 hover:bg-fuchsia-50">
+						<button class="button button--secondary border-fuchsia-500 text-fuchsia-700 hover:bg-fuchsia-50 dark:text-fuchsia-400 dark:hover:bg-fuchsia-950">
 							Secondary (inline colors)
 						</button>
 					</div>

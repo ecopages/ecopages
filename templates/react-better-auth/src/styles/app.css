@@ -140,7 +140,7 @@
 		}
 
 		table {
-			@apply w-full text-sm my-6 border-collapse border-(--color-border) rounded-lg overflow-hidden;
+			@apply block w-full text-sm my-6 border-collapse border-(--color-border) rounded-lg overflow-x-auto;
 		}
 
 		thead {

@@ -56,7 +56,10 @@ export default eco.page({
 					<RuiHeadingTitle as="h2">Start here</RuiHeadingTitle>
 				</RuiHeading>
 				<ol class="home-path__list">
-					<li>Open a docs page and switch the colour scheme with the toggle in the header.</li>
+					<li>
+						Open a docs page and switch the colour scheme with the toggle, in the header or, on a phone, in
+						the menu.
+					</li>
 					<li>
 						Add MDX under <code>src/content/docs/&lt;section&gt;/&lt;slug&gt;.mdx</code>.
 					</li>

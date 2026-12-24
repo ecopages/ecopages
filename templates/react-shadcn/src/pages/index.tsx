@@ -1,10 +1,10 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/react';
 import { logoOnGhDarkPng } from 'ecopages:images';
+import { ComponentSamples } from '@/components/component-samples';
 import { Counter } from '@/components/counter';
-import { Button, LinkButton } from '@/components/ui/button';
+import { LinkButton } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { BaseLayout } from '@/layouts/base-layout';
 import ShowcaseMdx from '@/components/showcase.mdx';
 import './index.css';
@@ -53,20 +53,7 @@ export default eco.page({
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
-					<form
-						className="flex flex-col gap-3 sm:flex-row"
-						onSubmit={(event) => {
-							event.preventDefault();
-						}}
-					>
-						<Input type="email" name="email" placeholder="name@example.com" aria-label="Email" />
-						<Button type="submit">Continue</Button>
-					</form>
-					<div className="flex flex-wrap items-center gap-2">
-						<Button variant="secondary">Secondary</Button>
-						<Button variant="outline">Outline</Button>
-						<Button variant="ghost">Ghost</Button>
-					</div>
+					<ComponentSamples />
 				</CardContent>
 				<CardFooter>
 					<LinkButton href="https://ui.shadcn.com/docs/components/aria/button" variant="link">

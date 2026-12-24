@@ -1,3 +1,4 @@
+import { rm } from 'node:fs/promises';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { TestProject } from 'vitest/node';
@@ -14,10 +15,11 @@ declare module 'vitest' {
  *
  * @remarks
  * A test cannot delete its own folder on Windows: right after the database's `close()`, Windows refuses with `EPERM`.
- * The teardown runs once the workers that opened the files have ended.
+ * Vitest runs this teardown before it ends the workers that opened the files, so a refusal is possible here too, and
+ * the deletion is tried again for a few seconds.
  */
-export default function setup(project: TestProject): () => void {
+export default function setup(project: TestProject): () => Promise<void> {
 	const tempRoot = fileSystem.mkdtemp(path.join(fileSystem.tempDir(), 'eco-commerce-'));
 	project.provide('tempRoot', tempRoot);
-	return () => fileSystem.remove(tempRoot);
+	return () => rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

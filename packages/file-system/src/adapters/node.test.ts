@@ -40,6 +40,35 @@ test('NodeFileSystem.glob uses native Node glob semantics with ignore support', 
 	}
 });
 
+test('NodeFileSystem.moveDirectory moves a directory to a free path and refuses a taken one', () => {
+	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-move-')));
+	const fileSystem = new NodeFileSystem();
+	const source = path.join(rootDir, 'source');
+	const at = (name: string) => path.join(rootDir, name);
+	try {
+		fs.mkdirSync(source);
+		fs.writeFileSync(path.join(source, 'file.txt'), 'content');
+		fs.mkdirSync(at('empty'));
+		fs.writeFileSync(at('file'), 'kept');
+		fs.symlinkSync(at('nowhere'), at('dangling'), 'junction');
+
+		for (const taken of ['empty', 'file', 'dangling']) {
+			expect(() => fileSystem.moveDirectory(source, at(taken))).toThrow(
+				expect.objectContaining({ code: 'EEXIST' }),
+			);
+		}
+		expect(fs.readdirSync(at('empty'))).toEqual([]);
+		expect(fs.readFileSync(at('file'), 'utf8')).toBe('kept');
+		expect(fs.lstatSync(at('dangling')).isSymbolicLink()).toBe(true);
+
+		fileSystem.moveDirectory(source, at('free'));
+		expect(fs.readFileSync(path.join(at('free'), 'file.txt'), 'utf8')).toBe('content');
+		expect(fs.existsSync(source)).toBe(false);
+	} finally {
+		fs.rmSync(rootDir, { recursive: true, force: true });
+	}
+});
+
 test('NodeFileSystem.cloneFile writes the content a link leads to as a regular file, never a link', () => {
 	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-clone-')));
 	const fileSystem = new NodeFileSystem();

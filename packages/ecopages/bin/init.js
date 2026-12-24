@@ -211,7 +211,9 @@ function updateProjectManifest(targetDir, packageDirectory, isOfficial) {
 			if (
 				Object.values(block).some((version) => typeof version === 'string' && version.startsWith('workspace:'))
 			) {
-				throw new Error(`Template package still contains workspace dependencies in ${packagePath}.`);
+				throw new Error(
+					`Template package still contains workspace dependencies in ${path.join(packageDirectory, 'package.json')}.`,
+				);
 			}
 		}
 	}
@@ -354,6 +356,50 @@ async function collectInitAnswers(parsed) {
 	return { dir, templateId, source, packageManager, install, start };
 }
 
+/** Whether anything is at `entryPath`, a link that leads nowhere included. */
+function entryExists(entryPath) {
+	try {
+		fileSystem.lstat(entryPath);
+		return true;
+	} catch (error) {
+		if (error.code === 'ENOENT') return false;
+		throw error;
+	}
+}
+
+/**
+ * Creates the project folder `dir` from what `prepare` writes, or leaves nothing behind.
+ *
+ * @remarks
+ * `prepare` gets a new folder with the name of the target, inside a temporary one in the nearest folder that exists
+ * above it. That is on the target's volume, so the finished project moves into place in one step, and below the same
+ * workspace. Whatever appears at the target in the meantime is refused and kept, since a failure removes only the
+ * temporary folder.
+ */
+async function createProjectFolder(dir, prepare) {
+	const target = path.resolve(dir);
+	const taken = () => new Error(`Target directory already exists: ${dir}`);
+	if (entryExists(target)) throw taken();
+
+	const name = path.basename(target);
+	let existingParent = path.dirname(target);
+	while (!fileSystem.isDirectory(existingParent)) existingParent = path.dirname(existingParent);
+	const stagingRoot = fileSystem.mkdtemp(path.join(existingParent, `.${name}-`));
+	try {
+		const stagedProject = path.join(stagingRoot, name);
+		fileSystem.ensureDir(stagedProject);
+		await prepare(stagedProject);
+		fileSystem.ensureDir(path.dirname(target));
+		try {
+			fileSystem.moveDirectory(stagedProject, target);
+		} catch (error) {
+			throw error.code === 'EEXIST' ? taken() : error;
+		}
+	} finally {
+		fileSystem.remove(stagingRoot);
+	}
+}
+
 export async function runInitCommand(rawArgs, logger) {
 	const parsed = parseInitCommandArgs(rawArgs);
 	if (parsed.help) return;
@@ -363,24 +409,19 @@ export async function runInitCommand(rawArgs, logger) {
 	if (!answers) return;
 
 	const { dir, templateId, source, packageManager, install, start } = answers;
-	if (fileSystem.exists(dir)) throw new Error(`Target directory already exists: ${dir}`);
-
 	const officialTemplate = source ? null : findOfficialTemplate(templateId);
 	const templateSource = getTemplateSource(templateId, source);
 	const packageDirectory = officialTemplate?.packageDirectory ?? '.';
 	const packageCwd = path.join(dir, packageDirectory);
 
 	if (!parsed.interactive) prompts.log.step(`Resolved template source: ${templateSource}`);
-	prompts.log.step(`Downloading ${officialTemplate?.displayName ?? 'community template'}...`);
-	try {
-		await downloadTemplate(templateSource, { dir, force: true });
+	await createProjectFolder(dir, async (stagedProject) => {
+		prompts.log.step(`Downloading ${officialTemplate?.displayName ?? 'community template'}...`);
+		await downloadTemplate(templateSource, { dir: stagedProject, force: true });
 		prompts.log.step('Preparing project manifest...');
-		updateProjectManifest(dir, packageDirectory, Boolean(officialTemplate));
-		approvePnpmBuilds(packageCwd);
-	} catch (error) {
-		fileSystem.remove(dir);
-		throw error;
-	}
+		updateProjectManifest(stagedProject, packageDirectory, Boolean(officialTemplate));
+		approvePnpmBuilds(path.join(stagedProject, packageDirectory));
+	});
 	prompts.log.step(`Project created in ${dir}.`);
 
 	const installCommand = `${packageManager} install`;

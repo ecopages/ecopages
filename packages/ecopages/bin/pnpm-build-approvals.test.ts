@@ -41,13 +41,20 @@ describe('approvePnpmBuilds', () => {
 		expect(fs.readFileSync(approvals, 'utf8')).toBe("packages:\n  - 'app'\n");
 	});
 
-	it.each([
-		['pnpm-workspace.yaml', "packages:\n  - 'group/*'\n"],
-		['package.json', '{"workspaces":["group/*"]}'],
-	])('leaves a project inside a workspace declared by %s in that workspace', (file, content) => {
-		fs.writeFileSync(path.join(root, file), content);
+	it('leaves a project inside a pnpm workspace in that workspace', () => {
+		fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), "packages:\n  - 'group/*'\n");
 		writeManifest({ devDependencies: { ecopages: '1.0.0' } });
 		approvePnpmBuilds(project);
 		expect(fs.existsSync(approvals)).toBe(false);
+	});
+
+	it.each([
+		['package.json', '{"workspaces":["group/*"]}'],
+		['lerna.json', '{"packages":["group/*"]}'],
+	])('approves esbuild below a workspace declared by %s, which pnpm does not read', (file, content) => {
+		fs.writeFileSync(path.join(root, file), content);
+		writeManifest({ devDependencies: { ecopages: '1.0.0' } });
+		approvePnpmBuilds(project);
+		expect(fs.existsSync(approvals)).toBe(true);
 	});
 });

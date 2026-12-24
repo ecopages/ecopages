@@ -18,6 +18,7 @@ import {
 	symlinkSync,
 	realpathSync,
 	renameSync,
+	rmdirSync,
 	rmSync,
 	statSync,
 	type Stats,
@@ -241,6 +242,19 @@ export abstract class BaseFileSystem {
 	}
 
 	rename(source: string, destination: string): void {
+		renameSync(source, destination);
+	}
+
+	/**
+	 * @remarks
+	 * `mkdir` fails on any existing entry, so it tells a free path from a taken one in one step, where a check before a
+	 * rename could be out of date. On POSIX the rename then replaces that new directory, and fails if something was put
+	 * in it. Windows renames no directory onto another, so the new one is removed first; an entry that takes its place
+	 * makes the rename fail.
+	 */
+	moveDirectory(source: string, destination: string): void {
+		mkdirSync(destination);
+		if (process.platform === 'win32') rmdirSync(destination);
 		renameSync(source, destination);
 	}
 

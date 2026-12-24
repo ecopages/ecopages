@@ -38,17 +38,19 @@ flowchart TD
   S --> O{"--from given?"}
   O -- "yes" --> N["normalizeGitSource"]
   O -- "no" --> T["github:ecopages/ecopages/templates/source#vCLI-version"]
-  N --> G["giget downloadTemplate into dir"]
+  N --> G["giget downloadTemplate into a temporary folder"]
   T --> G
   G --> W["Rewrite package.json: name, workspace versions"]
   W --> B["Write pnpm-workspace.yaml"]
-  B --> I{"install?"}
+  B --> V["Move the project to dir"]
+  V --> I{"install?"}
   I -- "yes" --> PM["Run the package manager install, then dev if start"]
   I -- "no" --> Done["Log the next steps"]
   PM --> Done
-  G -. "failure" .-> R["Remove the target directory"]
+  G -. "failure" .-> R["Remove the temporary folder"]
   W -. "failure" .-> R
   B -. "failure" .-> R
+  V -. "failure" .-> R
   PM -. "failure" .-> K["Keep the project, log the command to continue"]
 ```
 
@@ -73,15 +75,15 @@ A community source goes through `normalizeGitSource`. A string that already star
 
 ### The project manifest
 
-After the download, `updateProjectManifest` reads `<dir>/<packageDirectory>/package.json` and fails if it is missing. It sets `name` to the directory's base name. For an official template it also replaces each `workspace:*` in the four dependency blocks with the CLI's version, because templates live in the monorepo and depend on its packages by workspace link; if any `workspace:` range remains, it fails. A community template's `package.json` is left otherwise as it was.
+After the download, `updateProjectManifest` reads `<packageDirectory>/package.json` in the downloaded project and fails if it is missing. It sets `name` to the directory's base name. For an official template it also replaces each `workspace:*` in the four dependency blocks with the CLI's version, because templates live in the monorepo and depend on its packages by workspace link; if any `workspace:` range remains, it fails. A community template's `package.json` is left otherwise as it was.
 
 ### Install scripts
 
-pnpm 11 fails an install that meets an install script nobody approved, and the CLI brings in esbuild, which has one, through `tsx`. `approvePnpmBuilds` writes a `pnpm-workspace.yaml` with `allowBuilds: esbuild` beside the project's `package.json`, whichever package manager ran `init`, because npm, Yarn and Bun ignore the file. It approves nothing else. A template that ships its own `pnpm-workspace.yaml` keeps it. A project created inside a workspace gets none: the file would make the project its own workspace, and pnpm reads the approvals from the outer root.
+pnpm 11 fails an install that meets an install script nobody approved, and the CLI brings in esbuild, which has one, through `tsx`. `approvePnpmBuilds` writes a `pnpm-workspace.yaml` with `allowBuilds: esbuild` beside the project's `package.json`, whichever package manager ran `init`, because npm, Yarn and Bun ignore the file. It approves nothing else. A template that ships its own `pnpm-workspace.yaml` keeps it. A project created inside a pnpm workspace gets none: the file would make the project its own workspace, and pnpm reads the approvals from the outer root. Below an npm, Yarn or Bun workspace the project does get it, because pnpm reads neither `workspaces` in a `package.json` nor `lerna.json`. `findWorkspaceRoot` then ends at the project ([Routing](/dev/routing)).
 
 ### Failures
 
-A failure up to this point, in the download or in the files `init` writes, removes the target directory, which did not exist before the command. From then on the project belongs to the user: when the install or the dev server fails, `runProjectCommand` keeps the directory, and the error names the command that failed and the one to continue with.
+`createProjectFolder` downloads and prepares the project in a new temporary folder (`.<name>-` and six random characters) in the nearest folder that exists above the target, then moves it to the target with `fileSystem.moveDirectory`. A failure up to that point removes the temporary folder and nothing else. A target that exists is refused before the download, a link that leads nowhere included, and so is one that appears during it: the move never merges into it or replaces it. A process killed during the download leaves the temporary folder. From the move on the project belongs to the user: when the install or the dev server fails, `runProjectCommand` keeps the directory, and the error names the command that failed and the one to continue with.
 
 ## Keeping templates valid
 

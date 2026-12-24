@@ -31,6 +31,7 @@ export type PageReactRuntime = {
 
 export type { PageData };
 
+import { copyFieldValues } from './field-values.ts';
 import { createElement, useEffect, type ReactNode } from 'react';
 import { getEcoNavigationRuntime, registerRerunScript, setActivePageModule } from '@ecopages/core/client';
 import type { recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
@@ -278,7 +279,8 @@ function PageCommit({ target, children }: { target: HTMLElement; children?: Reac
  * chunk that never loads with no Page-level error boundary, and would leave the
  * body empty. This snapshots the target before `hydrateRoot` and puts that
  * server HTML back on a microtask after `onUncaughtError`, so the Page stays
- * readable but not interactive. Without hot updates the root is released, and
+ * readable but not interactive. What the visitor filled in is taken from the
+ * nodes React removed ({@link copyFieldValues}). Without hot updates the root is released, and
  * `React.lazy` caches a rejection, so nothing is retried. With them, in
  * development, the root stays and is marked failed (`markRootFailed`), so the
  * next update renders into it: React Refresh cannot retry a root `hydrateRoot`
@@ -326,6 +328,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		} else {
 			cleanupPageRoot();
 		}
+		copyFieldValues(serverNodes, serverClones);
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 

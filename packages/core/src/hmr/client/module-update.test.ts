@@ -125,6 +125,49 @@ describe('applyModuleUpdate', () => {
 		expect(reloadPage).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ name: 'the only answer', others: [] },
+		{ name: 'beside a handler that declines', others: [false as const] },
+	])('applies the fallback too when a handler takes part of the update, $name', async ({ others }) => {
+		const applyFallback = vi.fn(async () => undefined);
+		const reloadPage = vi.fn(async () => undefined);
+		const context = {
+			...loadedPage,
+			getHandlers: () => [...others, 'partial' as const].map((result) => () => result),
+			reloadCurrentPage: async () => true,
+			importModule: async () => ({}),
+			waitForSettled: async () => undefined,
+			reloadPage,
+		};
+		const module = `${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`;
+
+		await applyModuleUpdate(module, context, { timestamp: 1 }, applyFallback);
+		expect(applyFallback).toHaveBeenCalledOnce();
+
+		await applyModuleUpdate(module, context, { timestamp: 2 });
+		expect(reloadPage).not.toHaveBeenCalled();
+	});
+
+	it('leaves the fallback out when another handler applies what one takes part of', async () => {
+		const applyFallback = vi.fn(async () => undefined);
+
+		await applyModuleUpdate(
+			`${DEV_TRANSFORM_URL_PREFIX}/components/counter.js`,
+			{
+				...loadedPage,
+				getHandlers: () => [() => true, () => 'partial'],
+				reloadCurrentPage: async () => true,
+				importModule: async () => ({}),
+				waitForSettled: async () => undefined,
+				reloadPage: async () => undefined,
+			},
+			{ timestamp: 1 },
+			applyFallback,
+		);
+
+		expect(applyFallback).not.toHaveBeenCalled();
+	});
+
 	it('applies the fallback when every handler of the module declines the update', async () => {
 		const applyFallback = vi.fn(async () => undefined);
 		const reloadPage = vi.fn(async () => undefined);

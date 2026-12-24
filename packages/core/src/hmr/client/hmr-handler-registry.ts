@@ -7,9 +7,17 @@ import { MODULE_VERSION_PARAM, stripModuleUrlQuery } from '../hmr-asset-paths.ts
  * @remarks
  * Returning `false` declines the update: the module cannot take it in place. When every handler of the module
  * declines, the HMR client applies the events the server sent as the update's fallback, or reloads the page when
- * it sent none. Any other result, including `undefined`, applies the update.
+ * it sent none.
+ *
+ * Returning `'partial'` says the handler updated what it owns, such as the Island Hosts of the module, while another
+ * part of the page can show the module too. Unless another handler applies the update, the client then applies the
+ * fallback as well, when the server sent one, and never reloads.
+ *
+ * Any other result, including `undefined`, applies the update.
  */
-export type HmrHandler = (url: string) => Promise<boolean | void> | boolean | void;
+export type HmrHandler = (url: string) => Promise<HmrHandlerResult> | HmrHandlerResult;
+
+export type HmrHandlerResult = boolean | 'partial' | void;
 
 /**
  * The handlers of each module path.

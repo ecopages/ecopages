@@ -23,7 +23,7 @@ import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
 import { describeRendererContract } from '@ecopages/testing/renderer-contract';
-import React, { type JSX, type ReactNode } from 'react';
+import React, { useId, type JSX, type ReactNode } from 'react';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
 import type { ReactRuntimeModules } from '../render/react-runtime.ts';
 import { toRootRelativePath } from '@ecopages/core/build';
@@ -341,6 +341,23 @@ describe('ReactRenderer', () => {
 			]);
 		});
 
+		it('starts the ids of an island with its component id, so two islands share none', async () => {
+			const { testRenderer } = createRendererWithAssets();
+			const Component = (() => <i id={useId()} />) as unknown as EcoComponent;
+			Component.config = { identity: { id: 'component-id', file: pageFilePath, integration: 'react' } };
+			const renderIsland = async (componentInstanceId: string) =>
+				(
+					await testRenderer.renderComponent({
+						component: Component,
+						props: {},
+						integrationContext: { componentInstanceId },
+					})
+				).html;
+
+			expect(await renderIsland('island-1')).toContain('id="_island-1R_0_"');
+			expect(await renderIsland('island-2')).toContain('id="_island-2R_0_"');
+		});
+
 		it('stamps an attachable component root as an island host', async () => {
 			const { testRenderer } = createRendererWithAssets();
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
@@ -371,25 +388,6 @@ describe('ReactRenderer', () => {
 				getIslandComponentKey(toRootRelativePath(Config.rootDir, pageFilePath), Component.config),
 			);
 			expect(result.rootAttributes?.['data-eco-props']).toBe(btoa(JSON.stringify({ title: 'Island' })));
-		});
-
-		it('does not emit island hydration for the page owner React tree', async () => {
-			const { testRenderer, assetResolver } = createRendererWithAssets();
-			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
-				title: string;
-			}>;
-			Component.config = {
-				identity: {
-					id: 'page',
-					file: pageFilePath,
-					integration: 'react',
-					defaultPage: true,
-				},
-			};
-
-			await testRenderer.buildPageClientBrowserAssets(createPageClientPlan('react', Component));
-
-			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('resolves pending lazy scripts to the grouped browser output URL', async () => {

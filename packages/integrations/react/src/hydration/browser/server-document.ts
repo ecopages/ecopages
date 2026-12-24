@@ -24,6 +24,7 @@
 
 import {
 	activateScriptsInOrder,
+	adoptDocumentNonce,
 	DEV_PAGE_REFETCH_HEADER,
 	getEcoNavigationRuntime,
 	invalidateNavigationHtml,
@@ -146,5 +147,6 @@ async function fetchServerDocument(href: string, signal: AbortSignal): Promise<D
 	if (!response.ok) {
 		throw new Error(`the server answered ${response.status} for ${window.location.pathname}`);
 	}
-	return parseNavigationDocument(await response.text(), new URL(response.url || href));
+	const html = await response.text();
+	return parseNavigationDocument(adoptDocumentNonce(html, response.headers) ?? html, new URL(response.url || href));
 }

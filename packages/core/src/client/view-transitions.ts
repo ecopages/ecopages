@@ -3,6 +3,7 @@
  * @module
  */
 
+import { applyDocumentNonce } from './document-nonce.ts';
 import { ECO_PERSIST_ATTRIBUTE } from './navigation-attributes.ts';
 
 const VIEW_TRANSITION_ATTR = 'data-view-transition';
@@ -51,6 +52,7 @@ export function ensureRootViewTransitionStyles(): void {
 		styleEl = document.createElement('style');
 		styleEl.id = ROOT_STYLES_ID;
 		styleEl.setAttribute(ECO_PERSIST_ATTRIBUTE, '');
+		applyDocumentNonce(styleEl);
 		document.head.append(styleEl);
 	}
 
@@ -120,6 +122,7 @@ function injectDynamicStyles(morphNames: string[], customDurations: { name: stri
 		 * Head morphing must not drop this tag between navigations.
 		 */
 		styleEl.setAttribute(ECO_PERSIST_ATTRIBUTE, '');
+		applyDocumentNonce(styleEl);
 		document.head.append(styleEl);
 	}
 

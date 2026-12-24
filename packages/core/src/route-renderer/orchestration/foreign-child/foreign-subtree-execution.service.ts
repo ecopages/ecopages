@@ -104,6 +104,11 @@ export interface ForeignSubtreeQueuedRuntimeOptions<TContext extends QueuedForei
 	rendererCache: Map<string, ForeignSubtreeExecutionOwningRenderer>;
 	/** The Integration whose render queues the tokens; it names the token prefix and the runtime context key. */
 	integrationName: string;
+	/**
+	 * Starts the instance ids of the Foreign Subtrees the render queues when the render is not itself one, whose id
+	 * they then start with.
+	 */
+	renderId?: string;
 	createRuntimeContext?: (
 		integrationContext: BaseIntegrationContext & Record<string, unknown>,
 		rendererCache: Map<string, unknown>,
@@ -181,6 +186,7 @@ export function createQueuedRuntime<TContext extends QueuedForeignSubtreeResolut
 		renderInput: options.renderInput,
 		rendererCache: options.rendererCache as Map<string, unknown>,
 		integrationName: options.integrationName,
+		renderId: options.renderId,
 		shouldQueueForeignChild: (input) => shouldDelegateForeignChild(input),
 		createRuntimeContext: options.createRuntimeContext,
 	});
@@ -190,6 +196,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 	renderInput: ComponentRenderInput;
 	rendererCache: Map<string, unknown>;
 	integrationName: string;
+	renderId?: string;
 	shouldQueueForeignChild: (input: QueuedForeignChildDecisionInput) => boolean;
 	createRuntimeContext?: (
 		integrationContext: QueuedForeignSubtreeIntegrationContext,
@@ -201,6 +208,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 		runtimeContextKey: getForeignSubtreeResolutionContextKey(options.integrationName),
 	});
 	const tokenPrefix = getForeignSubtreeTokenPrefix(options.integrationName);
+	const instanceScope = runtimeContext.componentInstanceScope ?? options.renderId;
 
 	const interceptForeignChild: ForeignChildRuntime['interceptForeignChild'] = (input) => {
 		if (!options.shouldQueueForeignChild(input)) {
@@ -221,9 +229,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 			token,
 			component: input.component,
 			props: { ...input.props },
-			componentInstanceId: runtimeContext.componentInstanceScope
-				? `${runtimeContext.componentInstanceScope}_n_${foreignSubtreeId}`
-				: `n_${foreignSubtreeId}`,
+			componentInstanceId: instanceScope ? `${instanceScope}_n_${foreignSubtreeId}` : `n_${foreignSubtreeId}`,
 		});
 
 		return {

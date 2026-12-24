@@ -260,16 +260,20 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * Renders a tree to finished HTML, within the time limit of core alone in a document that streams.
 	 *
 	 * @param tree - What the tree renders, named in the timeout warning.
+	 * @param identifierPrefix - Starts the ids of `useId`. Left out for a finished Page alone, which the browser
+	 * hydrates without one.
 	 */
 	private renderReactTree(
 		element: ReactNode,
 		tree: EcoComponent | 'queued children',
 		delivery: RenderDelivery | undefined,
+		identifierPrefix: string | undefined,
 	): Promise<string> {
 		return renderReactHtml(this.getReactRuntimeModules(), element, {
 			timeoutMs: this.getRuntimeState().renderTimeoutMs,
 			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
 			nonce: delivery?.nonce,
+			identifierPrefix,
 			signal: delivery?.streams ? delivery.signal : undefined,
 			clientSignal: delivery?.clientSignal,
 		});
@@ -322,7 +326,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			element: react.createElement(react.Fragment, null, content),
 			mark: (html: string) => html,
 		};
-		const html = await this.renderReactTree(element, 'queued children', runtimeContext.delivery);
+		runtimeContext.renderedChildrenCount = (runtimeContext.renderedChildrenCount ?? 0) + 1;
+		const { delivery, renderedChildrenCount } = runtimeContext;
+		const identifierPrefix = delivery && `${delivery.renderId}_c_${renderedChildrenCount}`;
+		const html = await this.renderReactTree(element, 'queued children', delivery, identifierPrefix);
 
 		return await resolveTokens(mark(restoreRuntimeChildHtml(html, runtimeContext)));
 	}
@@ -451,7 +458,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const hasResolvedChildHtml = input.children !== undefined;
 		const { react } = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react });
-		const rendered = await this.renderReactTree(element, input.component, input.delivery);
+		const identifierPrefix =
+			componentInstanceId ?? (input.documentPart === 'page' ? undefined : input.delivery?.renderId);
+		const rendered = await this.renderReactTree(element, input.component, input.delivery, identifierPrefix);
 		this.assertLeavesDocumentToHtml(rendered, input);
 		let html = restoreChildren(rendered);
 		const componentFile = getComponentIdentity(componentConfig)?.file;

@@ -11,7 +11,7 @@ The LLM wiki separates immutable evidence from maintained interpretation and gen
 
 ## Layers
 
-- `sources/` contains immutable raw inputs. A page can name a source file in frontmatter; the site copies it to `/sources/<name>.md`.
+- `sources/` contains immutable raw inputs. A page can name a source file in frontmatter; the site serves it at `/sources/<name>.md`.
 - `wiki/` contains maintained Markdown pages. It is the source of truth for the site and the layer agents update.
 - `index.md` is generated on ingest from page `summary` fields. `log.md` is the append-only operational record.
 - `app/src/content/wiki/` and `app/src/content/wiki-sort-order.json` are generated during ingestion. Do not edit them.

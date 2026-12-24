@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { compareWikiEntries, type WikiContentEntry } from '../../content/wiki';
-import { copySources, ingestVault } from './ingest.ts';
+import { ingestVault } from './ingest.ts';
 
 const roots: string[] = [];
 
@@ -43,28 +43,11 @@ test('ingest overwrites pages, and deletes only the pages whose vault page is go
 
 	await ingestVault({ appRoot, sourceDir });
 
-	const files = await readdir(outputDir, { recursive: true });
+	const files = (await readdir(outputDir, { recursive: true })).map((file) => file.split(path.sep).join('/'));
 	expect(files.filter((file) => path.extname(file)).sort()).toEqual(['app/demo.mdx', ...foreignFiles].sort());
 	const replaced = await readFile(path.join(appRoot, 'src/content/wiki/app/demo.mdx'), 'utf8');
 	expect(replaced).toContain('title: "Demo"');
 	expect(replaced).not.toContain('previous page');
-});
-
-test('copySources deletes the copy of a source that is gone', async () => {
-	const root = await tempRoot();
-	const sourcesDir = path.join(root, 'sources');
-	const outputDir = path.join(root, 'public-sources');
-	await mkdir(sourcesDir, { recursive: true });
-	await mkdir(outputDir, { recursive: true });
-	await writeFile(path.join(sourcesDir, 'kept.md'), 'kept', 'utf8');
-	await writeFile(path.join(outputDir, 'kept.md'), 'previous copy', 'utf8');
-	await writeFile(path.join(outputDir, 'removed.md'), 'old copy', 'utf8');
-	await writeFile(path.join(outputDir, 'chart.png'), 'not generated', 'utf8');
-
-	await copySources({ sourcesDir, outputDir });
-
-	expect((await readdir(outputDir)).sort()).toEqual(['chart.png', 'kept.md']);
-	expect(await readFile(path.join(outputDir, 'kept.md'), 'utf8')).toBe('kept');
 });
 
 test('ingest refuses a dot directory instead of using it', async () => {
@@ -116,28 +99,18 @@ test('ingest sorts the collection by the sortspec it just read, not the one this
 	}
 });
 
-test('a second ingest and copy of the same input leave the generated page and the source copy untouched', async () => {
+test('a second ingest of the same input leaves the generated page untouched', async () => {
 	const root = await tempRoot();
 	const appRoot = path.join(root, 'app');
 	const sourceDir = path.join(root, 'wiki');
-	const sourcesDir = path.join(root, 'sources');
-	const sourcesOutputDir = path.join(root, 'public-sources');
 	await mkdir(path.join(sourceDir, 'app'), { recursive: true });
-	await mkdir(sourcesDir, { recursive: true });
 	await writeFile(path.join(sourceDir, 'app/demo.md'), demoPage, 'utf8');
-	await writeFile(path.join(sourcesDir, 'cited.md'), 'cited', 'utf8');
 	const generated = path.join(appRoot, 'src/content/wiki/app/demo.mdx');
-	const copied = path.join(sourcesOutputDir, 'cited.md');
-	const run = async () => {
-		await ingestVault({ appRoot, sourceDir });
-		await copySources({ sourcesDir, outputDir: sourcesOutputDir });
-	};
 
-	await run();
+	await ingestVault({ appRoot, sourceDir });
 	const past = new Date('2020-01-01T00:00:00Z');
-	await Promise.all([utimes(generated, past, past), utimes(copied, past, past)]);
-	await run();
+	await utimes(generated, past, past);
+	await ingestVault({ appRoot, sourceDir });
 
 	expect((await stat(generated)).mtimeMs).toBe(past.getTime());
-	expect((await stat(copied)).mtimeMs).toBe(past.getTime());
 });

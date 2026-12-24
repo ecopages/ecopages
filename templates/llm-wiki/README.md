@@ -33,7 +33,7 @@ llm-wiki/
   app/               # optional Ecopages site (self-contained Node package)
 ```
 
-Do not edit `app/src/content/wiki`, `app/src/content/wiki-sort-order.json`, or `app/src/public/sources/*.md` by hand. They are generated from `wiki/` and `sources/` during `pnpm dev` and `pnpm build`, and a page or source you delete disappears from them on the next run. `index.md` is also generated on ingest from page `summary` fields; do not edit it by hand.
+Do not edit `app/src/content/wiki` or `app/src/content/wiki-sort-order.json` by hand. They are generated from `wiki/` during `pnpm dev` and `pnpm build`, and a page you delete disappears from them on the next run. The site serves each file in `sources/` as it is, at `/sources/<name>.md`. `index.md` is also generated on ingest from page `summary` fields; do not edit it by hand.
 
 ## Site commands
 

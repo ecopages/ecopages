@@ -6,8 +6,9 @@ import { env } from '@/lib/env';
 
 /**
  * @remarks
- * Do not resolve from `import.meta.dirname`: in production this module runs from `dist/server/`, where
- * dirname no longer points at `src/lib`.
+ * The default is for a build, `dev` and the vault scripts, which run in the app folder. `app.ts` passes the folder,
+ * since a server may start from another one. Do not resolve from `import.meta.dirname`: in production this module
+ * runs from `dist/server/`, where dirname no longer points at `src/lib`.
  */
 export function resolveWikiContentRoot(contentRoot?: string): string {
 	return contentRoot ?? path.join(process.cwd(), 'src/content/wiki');
@@ -56,13 +57,13 @@ export async function getWikiRawContent(slug: string, contentRoot?: string): Pro
  * Default is the catalog at `/`. `WIKI_HOME_SLUG` opts back into a wiki page, at its kit URL: a category's `index`
  * page is its section landing page, `/wiki/<category>`.
  */
-export async function getWikiHomePath(): Promise<string> {
+export async function getWikiHomePath(contentRoot?: string): Promise<string> {
 	const configuredSlug = env.WIKI_HOME_SLUG;
 	if (!configuredSlug) {
 		return '/';
 	}
 
-	const entries = await getWikiScanner().getManifest();
+	const entries = await getWikiScanner(contentRoot).getManifest();
 	const entry = entries.find((candidate) => candidate.slug === configuredSlug);
 
 	if (!entry) {

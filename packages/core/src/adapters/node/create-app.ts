@@ -32,7 +32,16 @@ import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
-import { NodeRuntimeHost, type NodeRuntimeStopOptions, type RuntimeHost } from './runtime-host.ts';
+import {
+	AppStop,
+	DEV_RESTART_STOP_LIMITS,
+	describeStopFailure,
+	SERVER_STOP_LIMITS,
+	type OnStopCallback,
+	type StopLimits,
+} from './app-stop.ts';
+import { NodeRuntimeHost, type RuntimeHost } from './runtime-host.ts';
+import { stopOnSignals } from './stop-signals.ts';
 import { NodeServerAdapter, type NodeServerAdapterParams, type NodeServerInstance } from './server-adapter.ts';
 import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
@@ -66,6 +75,8 @@ export type EcopagesAppRuntimeOptions = {
 	host?: AppHost;
 	/** The page cache's store; without one the app keeps pages in memory. */
 	cacheStore?: CacheStore;
+	/** Whether a production start stops on SIGTERM and SIGINT. `true` by default. */
+	stopSignals?: boolean;
 };
 
 /**
@@ -93,37 +104,16 @@ type AppLifecycle =
 	| { phase: 'idle' | 'stopped' }
 	| { phase: 'starting'; ready: Promise<AppSession>; session?: AppSession }
 	| { phase: 'ready'; session: AppSession }
-	| { phase: 'stopping'; stopped: Promise<void> };
-
-const DEV_RESTART_RESPONSE_DRAIN_MS = 1000;
-
-function formatRestartStopFailure(error: unknown): string {
-	if (error instanceof Error) {
-		const nested = error instanceof AggregateError ? error.errors : [];
-		const causes = error.cause === undefined ? [] : [`Caused by: ${formatRestartStopFailure(error.cause)}`];
-		return [error.stack ?? error.message, ...nested.map(formatRestartStopFailure), ...causes].join('\n');
-	}
-
-	if (typeof error === 'string') {
-		return error;
-	}
-
-	if (typeof error === 'object' && error !== null) {
-		try {
-			return JSON.stringify(error) ?? String(error);
-		} catch {
-			return String(error);
-		}
-	}
-
-	return String(error);
-}
+	| { phase: 'stopping'; stopped: Promise<void>; finished: Promise<void> };
 
 export class EcopagesApp implements AsyncDisposable {
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly serverOptions: Record<string, unknown>;
 	private readonly cliArgs: ReturnParseCliArgs;
 	private readonly requireCompleteDist: boolean;
+	private readonly stopsOnSignals: boolean;
+	private releaseStopSignals?: () => void;
+	private readonly stopCallbacks: OnStopCallback[] = [];
 	private readonly host: AppHost | undefined;
 	private readonly cacheStore: CacheStore | undefined;
 	private readonly apiHandlers: ApiHandler<string, Request, unknown>[] = [];
@@ -160,6 +150,7 @@ export class EcopagesApp implements AsyncDisposable {
 		this.host = options.host;
 		this.cacheStore = options.cacheStore;
 		this.requireCompleteDist = this.cliArgs.start && options.serverBundleDir !== undefined;
+		this.stopsOnSignals = this.requireCompleteDist && options.stopSignals !== false;
 		this.runtimeHost = dependencies.runtimeHost;
 		this.createServerAdapter =
 			dependencies.createServerAdapter ?? (async (params) => new NodeServerAdapter(params));
@@ -470,6 +461,27 @@ export class EcopagesApp implements AsyncDisposable {
 		return this;
 	}
 
+	/**
+	 * Adds work that ends with the app, such as closing a database or flushing a queue.
+	 *
+	 * @remarks
+	 * The callbacks run once per stop: on SIGTERM or SIGINT, for `app.stop()` and before `ecopages dev` restarts the
+	 * server. They run one after another, in the order they were added, once no response is open and no page is being
+	 * rebuilt, and before the Integrations are torn down. One that throws is reported, and the others still run.
+	 *
+	 * The whole stop has 9 seconds, 3 in a development restart, and a callback that is still running then is cut off
+	 * when the process ends. Do not wait for `app.stop()` in one: it waits for the callback.
+	 *
+	 * @example
+	 * ```typescript
+	 * app.onStop(() => database.close());
+	 * ```
+	 */
+	onStop(callback: OnStopCallback): this {
+		this.stopCallbacks.push(callback);
+		return this;
+	}
+
 	private resolveRuntimeAssetSetup(): 'start' | 'export' | 'none' {
 		const { build, preview, serveOnly } = this.cliArgs;
 		if (preview && serveOnly) {
@@ -539,6 +551,7 @@ export class EcopagesApp implements AsyncDisposable {
 		if (onAppStart) {
 			this.onAppStartCallback = onAppStart;
 		}
+		if (this.stopsOnSignals) this.releaseStopSignals ??= stopOnSignals(() => this.stopSession(SERVER_STOP_LIMITS));
 
 		return await this.bootServer();
 	}
@@ -588,7 +601,7 @@ export class EcopagesApp implements AsyncDisposable {
 		}
 		if (current.phase === 'stopping') {
 			const stopCount = this.stopCount;
-			await current.stopped;
+			await current.finished;
 			if (this.stopCount !== stopCount) return undefined;
 			return await this.getReadySession();
 		}
@@ -663,7 +676,7 @@ export class EcopagesApp implements AsyncDisposable {
 		const failedServer = session.server;
 		session.server = undefined;
 		try {
-			if (failedServer) await this.runtimeHost.stop(failedServer, { force: true });
+			if (failedServer) await this.runtimeHost.stop(failedServer);
 		} catch (stopError) {
 			errors.push(stopError);
 		}
@@ -729,57 +742,60 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	/**
-	 * Stops the application server and releases runtime resources.
+	 * Stops the application server, runs the {@link onStop} callbacks and releases runtime resources.
 	 *
 	 * @remarks
-	 * Shutdown releases the bound HTTP server and adapter-owned runtime resources.
-	 * During startup it waits for the step in flight, which then stops, and
-	 * releases whatever that step created.
+	 * It closes every open connection at once. With `force` set to `false`, open requests may first finish for up to 6
+	 * seconds, as they may on a stop signal. Page rebuilds get as long either way.
+	 * During startup it waits for the step in flight, which then stops, and releases whatever that step created.
+	 *
+	 * It rejects when a step failed, or when the stop takes longer than 9 seconds. Whatever did not end by then goes on,
+	 * and a later `start()` waits for it.
 	 */
 	public stop(force = true): Promise<void> {
-		return this.stopSession({ force });
+		return this.stopSession(SERVER_STOP_LIMITS, { force });
 	}
 
-	private stopSession(options: NodeRuntimeStopOptions): Promise<void> {
+	private stopSession(limits: StopLimits, { force = false } = {}): Promise<void> {
 		this.stopCount += 1;
 		const current = this.lifecycle;
 		if (current.phase === 'idle' || current.phase === 'stopped') return Promise.resolve();
 		if (current.phase === 'stopping') return current.stopped;
 		if (current.phase !== 'ready' && current.phase !== 'starting') return Promise.resolve();
 
-		const stopped = Promise.resolve().then(() => this.disposeSession(current, options));
-		this.lifecycle = { phase: 'stopping', stopped };
+		const stop = new AppStop(limits);
+		const finished = Promise.resolve().then(() =>
+			this.disposeSession(current, stop, force ? 0 : limits.openWorkMs),
+		);
+		const stopped = stop.withinLimit(finished);
+		this.lifecycle = { phase: 'stopping', stopped, finished };
 		return stopped;
 	}
 
 	private async disposeSession(
 		current: Extract<AppLifecycle, { phase: 'ready' | 'starting' }>,
-		options: NodeRuntimeStopOptions,
+		stop: AppStop,
+		drainResponsesForMs: number,
 	): Promise<void> {
 		const session =
 			current.phase === 'starting' ? await current.ready.catch(() => current.session) : current.session;
 
-		const errors: unknown[] = [];
-		if (session?.server) {
-			const activeServer = session.server;
+		const server = session?.server;
+		if (server) {
 			session.server = undefined;
-			try {
-				await this.runtimeHost.stop(activeServer, options);
-			} catch (error) {
-				errors.push(error);
-			}
+			await stop.step('an open request', () => this.runtimeHost.stop(server, { drainResponsesForMs }));
 		}
+		const { pageCache } = requireAppRuntime(this.appConfig);
+		await stop.waitForOpenWork('a page rebuild', pageCache?.waitForInFlightRegenerations());
+		await stop.runCallbacks(this.stopCallbacks);
 		if (session) {
-			try {
-				await session.adapter.dispose();
-			} catch (error) {
-				errors.push(error);
-			}
+			await stop.step('the teardown of the Integrations', () => session.adapter.dispose());
 			if (this.serverAdapter === session.adapter) this.serverAdapter = undefined;
 		}
 		this.lifecycle = { phase: 'stopped' };
-		if (errors.length === 1) throw errors[0];
-		if (errors.length > 1) throw new AggregateError(errors, 'Failed to stop the Ecopages app');
+		this.releaseStopSignals?.();
+		this.releaseStopSignals = undefined;
+		stop.finish();
 	}
 
 	public async [Symbol.asyncDispose](): Promise<void> {
@@ -816,9 +832,9 @@ export class EcopagesApp implements AsyncDisposable {
 	private async restartDevelopmentServer(dev: DevHost, reason: string): Promise<void> {
 		appLogger.info(`Restarting the development server (${reason})...`);
 		try {
-			await this.stopSession({ drainResponsesForMs: DEV_RESTART_RESPONSE_DRAIN_MS });
+			await this.stopSession(DEV_RESTART_STOP_LIMITS);
 		} catch (error) {
-			appLogger.error(`Failed to stop the development server before restart: ${formatRestartStopFailure(error)}`);
+			appLogger.error(`Failed to stop the development server before restart: ${describeStopFailure(error)}`);
 		}
 		dev.exitForRestart();
 	}

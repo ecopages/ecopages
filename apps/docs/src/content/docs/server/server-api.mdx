@@ -40,7 +40,31 @@ await app.start(({ origin, routes }) => {
 
 The `OnAppStartCallback` type is exported from `@ecopages/core/create-app`. The callback receives `{ origin, routes }`; `app.start()` binds the port, prepares watch-mode resources when enabled, then runs the callback once the server can accept traffic.
 
-Concurrent `start()` and `fetch()` calls share app initialization. `app.fetch()` does not bind a network server. `app.stop()` closes open connections, WebSocket clients included. Calling it while `start()` is still running stops the startup and leaves nothing listening; that `start()` resolves without a server, or rejects with the startup error if the step it was running fails, such as the server failing to bind. After `app.stop()`, a later `start()` or `fetch()` initializes a fresh server adapter. A `start()` or `fetch()` called while `app.stop()` is still running waits for it, and a further `app.stop()` during that wait cancels it: the `start()` resolves without a server and the `fetch()` rejects.
+Concurrent `start()` and `fetch()` calls share app initialization. `app.fetch()` does not bind a network server. Calling `app.stop()` while `start()` is still running stops the startup and leaves nothing listening; that `start()` resolves without a server, or rejects with the startup error if the step it was running fails, such as the server failing to bind. After `app.stop()`, a later `start()` or `fetch()` initializes a fresh server adapter. A `start()` or `fetch()` called while `app.stop()` is still running waits for it, and a further `app.stop()` during that wait cancels it: the `start()` resolves without a server and the `fetch()` rejects.
+
+## Stopping the server
+
+Put work that ends with the app, such as closing a database, into `app.onStop()`:
+
+```typescript
+app.onStop(async () => {
+	await database.close();
+});
+
+await app.start();
+```
+
+The callbacks run on `SIGTERM` or `SIGINT` in production, for `app.stop()`, and before `ecopages dev` restarts the server. They run one after another, in the order you added them, once no request is open and no page is being rebuilt in the background. One that throws is reported, and the others still run. The `OnStopCallback` type is exported from `@ecopages/core/create-app`.
+
+The whole stop has 9 seconds, and 3 in a development restart. A callback that is still running then is named in the log, and the process ends without it. Do not wait for `app.stop()` inside a callback, since it waits for the callback.
+
+`app.stop()` closes every open connection at once, WebSocket clients included. `app.stop(false)` first lets open requests finish for up to 6 seconds. Both reject when a callback failed or the stop took too long.
+
+The server of a build stops and ends its process on `SIGTERM` and `SIGINT` by itself (see [Stopping the server](/docs/reference/deployment#5-stopping-the-server)). To handle the signals yourself, pass `stopSignals: false`:
+
+```typescript
+const app = await createApp({ stopSignals: false });
+```
 
 ## HTTP Methods
 

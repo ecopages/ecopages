@@ -3,39 +3,18 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Agent, get, type IncomingMessage } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
-import { setTimeout as delay } from 'node:timers/promises';
 import { path } from '@ecopages/file-system/path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 const repoRoot = path.fromFileUrl(new URL('../../../../../../', import.meta.url));
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
-const hasBun = spawnSync('bun', ['--version']).status === 0;
 
 const APP_SOURCE = `
 import { createApp } from '@ecopages/core/create-app';
 import { readNote } from './src/lib/note.ts';
 if (process.env.TEST_HOLD_OPEN) setInterval(() => {}, 1000);
-if (process.env.TEST_OWN_HANDLER) {
-	process.on('SIGTERM', () => {
-		console.log('own handler');
-		setTimeout(() => process.exit(7), 700);
-	});
-}
 const app = await createApp({ serverOptions: { hostname: 'localhost', port: Number(process.env.TEST_PORT) } });
-app.get('/api/quick', async (ctx) => ctx.response.text('quick'));
 app.get('/api/note', async (ctx) => ctx.response.text(readNote()));
-app.get('/api/slow', async (ctx) => {
-	console.log('slow started');
-	await new Promise((resolve) => setTimeout(resolve, 1200));
-	return ctx.response.text('slow done');
-});
-app.get('/api/endless', async (ctx) => {
-	ctx.request.signal.addEventListener('abort', () => console.log('stream aborted'));
-	const encoder = new TextEncoder();
-	return new Response(new ReadableStream({
-		start: (controller) => controller.enqueue(encoder.encode('first')),
-	}));
-});
 await app.start();
 `;
 
@@ -148,79 +127,4 @@ it('says what keeps the process of a finished build open', { timeout: 90_000 }, 
 	await build.printed('The build is finished, but its process does not end: 1 Timeout is still open.');
 
 	expect(build.child.exitCode).toBeNull();
-});
-
-/** Windows ends a process on `kill()` without a signal it can handle, so an orderly stop cannot be asked for there. */
-describe.skipIf(process.platform === 'win32')('ecopages start on a stop signal', () => {
-	for (const runtime of ['node', 'bun'] as const) {
-		it.skipIf(runtime === 'bun' && !hasBun)(
-			`finishes an open request, closes idle connections and exits with 0 on ${runtime}`,
-			{ timeout: 60_000 },
-			async () => {
-				const { child, exited, origin, printed } = await start(runtime);
-				const agent = new Agent({ keepAlive: true });
-				expect(await bodyOf(`${origin}/api/quick`, agent)).toBe('quick');
-				const slow = bodyOf(`${origin}/api/slow`);
-				await printed('slow started');
-
-				const signalled = performance.now();
-				child.kill('SIGTERM');
-
-				expect(await slow).toBe('slow done');
-				expect(await exited).toBe(0);
-				expect(performance.now() - signalled).toBeLessThan(5_000);
-				agent.destroy();
-			},
-		);
-	}
-
-	it('takes a Ctrl-C the terminal sends to the CLI and the server for one signal', { timeout: 60_000 }, async () => {
-		const { child, exited, origin, printed } = await start();
-		const slow = bodyOf(`${origin}/api/slow`);
-		await printed('slow started');
-
-		process.kill(-child.pid!, 'SIGINT');
-
-		expect(await slow).toBe('slow done');
-		expect(await exited).toBe(0);
-	});
-
-	it('aborts a stream that is still open after 8 seconds, then exits with 0', { timeout: 60_000 }, async () => {
-		const { child, exited, origin, output } = await start();
-		const response = await open(`${origin}/api/endless`);
-		response.on('error', () => {}).resume();
-
-		const signalled = performance.now();
-		child.kill('SIGTERM');
-
-		expect(await exited).toBe(0);
-		const stoppedAfter = performance.now() - signalled;
-		expect(stoppedAfter).toBeGreaterThan(7_500);
-		expect(stoppedAfter).toBeLessThan(10_000);
-		expect(output()).toContain('stream aborted');
-	});
-
-	it('ends at once on a second signal', { timeout: 60_000 }, async () => {
-		const { child, exited, origin } = await start();
-		const response = await open(`${origin}/api/endless`);
-		response.on('error', () => {}).resume();
-
-		child.kill('SIGTERM');
-		await delay(900);
-		const signalled = performance.now();
-		child.kill('SIGTERM');
-
-		expect(await exited).toBe(143);
-		expect(performance.now() - signalled).toBeLessThan(2_000);
-	});
-
-	it('leaves the stop to an app that listens for the signal itself', { timeout: 60_000 }, async () => {
-		const { child, exited, output } = await start('node', { TEST_OWN_HANDLER: '1' });
-
-		child.kill('SIGTERM');
-
-		expect(await exited).toBe(7);
-		expect(output()).toContain('own handler');
-		expect(output()).not.toContain('finishing open requests');
-	});
 });

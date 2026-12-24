@@ -172,13 +172,9 @@ Once sealed, each Integration's `setup()` takes a `LedgerAssetResolver` as its a
 | A manifest that names no serve config | Startup fails: ``dist/server/manifest.json names no serve config, so an older @ecopages/core built it. Run `ecopages build` again.`` |
 | A listed file outside `dist/`, or a file of `dist/` that links out of it | Startup fails: ``<manifest> lists <file>, which is outside dist. ...`` or ``The production <kind> <file> links outside dist. ...`` |
 
-## Stopping
+## A build that stays open
 
-A process that runs `app.mjs` as its main module belongs to the app (`runsAsMainModule()` in `adapters/shared/runtime/app-process.ts`), so `EcopagesApp.start()` installs the handlers for `SIGTERM` and `SIGINT` there (`stopOnSignals()`), in `start` mode only: the dev child and a program that calls `createApp()` or imports `app.mjs` get none. The first signal runs `stopSession()` with `STOP_SIGNAL_DRAIN_MS`, 8 seconds, because Docker kills a container 10 seconds after it asks. `NodeRuntimeHost.stop()` closes the listener and the idle connections, waits for the open responses, then destroys the remaining sockets, which aborts their `request.signal`. The adapter is disposed next, and the process exits with 0.
-
-A signal that repeats within half a second counts as the same one, since a terminal sends Ctrl-C to the whole process group and the CLI forwards it as well. A later one exits at once with `128` plus the signal number. When the app has a listener for the signal, the handler does nothing and the app decides when the process ends.
-
-`warnWhenBuildStaysOpen()` belongs to the same file: `ecopages build` runs `app.ts`, so a timer or connection a module opens keeps the finished build alive. An unreferenced timer then logs the kinds of open resources; the build never calls `process.exit()`, which would hide the cause and could cut off a write.
+`warnWhenBuildStaysOpen()` lives in `adapters/shared/runtime/app-process.ts`: `ecopages build` runs `app.ts`, so a timer or connection a module opens keeps the finished build alive. An unreferenced timer then logs the kinds of open resources; the build never calls `process.exit()`, which would hide the cause and could cut off a write.
 
 ## A moved build
 

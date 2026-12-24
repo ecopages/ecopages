@@ -30,12 +30,7 @@ import {
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
-import {
-	runsAsMainModule,
-	STOP_SIGNAL_DRAIN_MS,
-	stopOnSignals,
-	warnWhenBuildStaysOpen,
-} from '../shared/runtime/app-process.ts';
+import { runsAsMainModule, warnWhenBuildStaysOpen } from '../shared/runtime/app-process.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost, type NodeRuntimeStopOptions, type RuntimeHost } from './runtime-host.ts';
@@ -131,7 +126,6 @@ export class EcopagesApp implements AsyncDisposable {
 	private readonly cliArgs: ReturnParseCliArgs;
 	private readonly requireCompleteDist: boolean;
 	private readonly serverBundleDir: string | undefined;
-	private handlesStopSignals = false;
 	private readonly host: AppHost | undefined;
 	private readonly cacheStore: CacheStore | undefined;
 	private readonly apiHandlers: ApiHandler<string, Request, unknown>[] = [];
@@ -548,21 +542,13 @@ export class EcopagesApp implements AsyncDisposable {
 		if (onAppStart) {
 			this.onAppStartCallback = onAppStart;
 		}
-		this.handleStopSignals();
 
 		return await this.bootServer();
 	}
 
-	/** Whether the process runs the app as its main module, so the app handles its stop signals and its end. */
+	/** Whether the process runs the app as its main module, so nothing else keeps it running. */
 	private ownsProcess(): boolean {
 		return this.serverBundleDir !== undefined && runsAsMainModule(this.serverBundleDir);
-	}
-
-	/** Stops a production server in order on SIGTERM and SIGINT, in a process of its own ({@link stopOnSignals}). */
-	private handleStopSignals(): void {
-		if (!this.cliArgs.start || this.handlesStopSignals || !this.ownsProcess()) return;
-		this.handlesStopSignals = true;
-		stopOnSignals(() => this.stopSession({ drainResponsesForMs: STOP_SIGNAL_DRAIN_MS }));
 	}
 
 	private async bootServer(): Promise<NodeServerInstance | void> {

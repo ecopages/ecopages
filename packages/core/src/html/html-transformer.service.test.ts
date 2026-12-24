@@ -320,6 +320,21 @@ describe('HtmlTransformerService', () => {
 		]);
 	});
 
+	it('writes a stylesheet that a page shares with its browser graph among those of the page', async () => {
+		const stylesheet = (srcUrl: string) => ({ kind: 'stylesheet', inline: false, srcUrl }) as ProcessedAsset;
+		const pagePackage = createPagePackage([stylesheet('/page.css'), stylesheet('/global.css')], {
+			pageBrowserGraph: { entryAssets: [stylesheet('/page.css'), stylesheet('/layout.css')], chunkAssets: [] },
+		});
+
+		const html = await injectPageAssets('<html><head></head><body></body></html>', { pagePackage });
+
+		expect([...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
+			'/global.css',
+			'/page.css',
+			'/layout.css',
+		]);
+	});
+
 	it('writes an authored classic script into the head, ahead of the body it must run before', () => {
 		const themeScript = {
 			kind: 'script',

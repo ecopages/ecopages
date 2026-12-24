@@ -175,8 +175,9 @@ export class HtmlTransformerService {
 	 * The HTML Assets of a page in document order: those of its Dependencies, then the entries of its Page Browser Graph.
 	 *
 	 * @remarks
-	 * An asset both have keeps its first place, since module scripts run in document order: the setup of React Refresh,
-	 * which a Page and its islands share, has to run before the bootstrap of the islands loads React DOM.
+	 * A script both have keeps its first place, since module scripts run in document order: the setup of React Refresh,
+	 * which a Page and its islands share, has to run before the bootstrap of the islands loads React DOM. A stylesheet
+	 * both have takes the later place, among those of the page, so its rules win over the global ones before it.
 	 */
 	private resolvePagePackageHtmlDependencies(pagePackage: PagePackageResult): ProcessedAsset[] {
 		if (!pagePackage.pageBrowserGraph) {
@@ -186,7 +187,14 @@ export class HtmlTransformerService {
 		const chunkKeys = new Set(
 			pagePackage.pageBrowserGraph.chunkAssets.map((asset) => buildProcessedAssetDedupeKey(asset)),
 		);
-		return dedupeProcessedAssets([...pagePackage.htmlAssets, ...pagePackage.pageBrowserGraph.entryAssets]).filter(
+		const { entryAssets } = pagePackage.pageBrowserGraph;
+		const entryStylesheetKeys = new Set(
+			entryAssets.filter(({ kind }) => kind === 'stylesheet').map((asset) => buildProcessedAssetDedupeKey(asset)),
+		);
+		const dependencies = pagePackage.htmlAssets.filter(
+			(asset) => !entryStylesheetKeys.has(buildProcessedAssetDedupeKey(asset)),
+		);
+		return dedupeProcessedAssets([...dependencies, ...entryAssets]).filter(
 			(asset) => !chunkKeys.has(buildProcessedAssetDedupeKey(asset)),
 		);
 	}

@@ -171,6 +171,13 @@ export class HtmlTransformerService {
 		);
 	}
 
+	/**
+	 * The HTML Assets of a page in document order: those of its Dependencies, then the entries of its Page Browser Graph.
+	 *
+	 * @remarks
+	 * An asset both have keeps its first place, since module scripts run in document order: the setup of React Refresh,
+	 * which a Page and its islands share, has to run before the bootstrap of the islands loads React DOM.
+	 */
 	private resolvePagePackageHtmlDependencies(pagePackage: PagePackageResult): ProcessedAsset[] {
 		if (!pagePackage.pageBrowserGraph) {
 			return pagePackage.htmlAssets;
@@ -179,19 +186,9 @@ export class HtmlTransformerService {
 		const chunkKeys = new Set(
 			pagePackage.pageBrowserGraph.chunkAssets.map((asset) => buildProcessedAssetDedupeKey(asset)),
 		);
-		const graphKeys = new Set(
-			[...pagePackage.pageBrowserGraph.entryAssets, ...pagePackage.pageBrowserGraph.chunkAssets].map((asset) =>
-				buildProcessedAssetDedupeKey(asset),
-			),
-		);
-		const nonGraphHtmlAssets = pagePackage.htmlAssets.filter(
-			(asset) => !graphKeys.has(buildProcessedAssetDedupeKey(asset)),
-		);
-		const entryHtmlAssets = pagePackage.pageBrowserGraph.entryAssets.filter(
+		return dedupeProcessedAssets([...pagePackage.htmlAssets, ...pagePackage.pageBrowserGraph.entryAssets]).filter(
 			(asset) => !chunkKeys.has(buildProcessedAssetDedupeKey(asset)),
 		);
-
-		return dedupeProcessedAssets([...nonGraphHtmlAssets, ...entryHtmlAssets]);
 	}
 }
 

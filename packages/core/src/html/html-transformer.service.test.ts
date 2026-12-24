@@ -304,6 +304,22 @@ describe('HtmlTransformerService', () => {
 		expect(html).not.toContain('/page-chunk.js');
 	});
 
+	it('keeps a script that a page shares with its islands ahead of the scripts of the islands', async () => {
+		const script = (srcUrl: string) =>
+			({ kind: 'script', inline: false, srcUrl, position: 'head' }) as ProcessedAsset;
+		const pagePackage = createPagePackage([script('/setup.js'), script('/islands.js')], {
+			pageBrowserGraph: { entryAssets: [script('/setup.js'), script('/page.js')], chunkAssets: [] },
+		});
+
+		const html = await injectPageAssets('<html><head></head><body></body></html>', { pagePackage });
+
+		expect([...html.matchAll(/src="([^"]+)"/g)].map(([, src]) => src)).toEqual([
+			'/setup.js',
+			'/islands.js',
+			'/page.js',
+		]);
+	});
+
 	it('writes an authored classic script into the head, ahead of the body it must run before', () => {
 		const themeScript = {
 			kind: 'script',

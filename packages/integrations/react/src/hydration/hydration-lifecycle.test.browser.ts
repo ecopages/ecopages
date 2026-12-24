@@ -991,9 +991,14 @@ describe('React Island Host lifecycle', () => {
 		expect(calls.recoverableErrors).toBe(1);
 
 		const NextComponent = () => null;
-		updateIslandHosts(options, '/assets/island.js', { default: NextComponent });
+		expect(updateIslandHosts(options, '/assets/island.js', { default: NextComponent })).toBe(true);
 		expect(calls.render).toBe(1);
 		expect(hydratedComponents[hydratedComponents.length - 1]).toBe(NextComponent);
+
+		setPageRoot({ render: () => {}, unmount: () => {} });
+		onTestFinished(() => setPageRoot(null));
+		expect(updateIslandHosts(options, '/assets/island.js', { default: NextComponent })).toBe('partial');
+		setPageRoot(null);
 
 		const secondHost = host.cloneNode(false) as HTMLElement;
 		document.body.appendChild(secondHost);

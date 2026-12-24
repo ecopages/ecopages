@@ -42,7 +42,7 @@ function isSameDocument(page: Page): Promise<boolean> {
 	return page.evaluate(() => (window as MarkedWindow).__beforeEdit__ === true);
 }
 
-test.describe('React islands on a Kita Page @hmr', () => {
+test.describe('React islands @hmr', () => {
 	const sources = new Map<string, string>();
 	let showsRestoredSource: (() => Promise<void>) | undefined;
 	let saveAndAwaitBatch: ReturnType<typeof trackHmrBatches>;
@@ -260,5 +260,57 @@ test.describe('React islands on a Kita Page @hmr', () => {
 		await expect(page.getByTestId('island-badge')).toHaveText('Token', { timeout: HMR_TIMEOUT_MS });
 		await expect(page.getByTestId('static-badge')).toContainText('Token', { timeout: HMR_TIMEOUT_MS });
 		expect(await isSameDocument(page)).toBe(false);
+	});
+
+	test('updates a React Page that prints a constant of an island on it, when the constant changes', async ({
+		page,
+		app,
+	}) => {
+		await openMarked(page, '/island-label');
+
+		edit(
+			app,
+			LABELED_ISLAND_FILE,
+			(source) => source.replace("'Votes'", "'Ballots'"),
+			() => expect(page.getByTestId('page-label')).toHaveText('Votes', { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(page.getByTestId('page-label')).toHaveText('Ballots', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('labeled-island')).toHaveText('Ballots 0');
+	});
+
+	test('updates a Kita Component on a React Page that prints a constant of its island, when the constant changes', async ({
+		page,
+		app,
+	}) => {
+		await openMarked(page, '/label-box');
+
+		edit(
+			app,
+			LABELED_ISLAND_FILE,
+			(source) => source.replace("'Votes'", "'Ballots'"),
+			() => expect(page.getByTestId('kita-label')).toHaveText('Votes', { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(page.getByTestId('kita-label')).toHaveText('Ballots', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.getByTestId('labeled-island')).toHaveText('Ballots 0');
+	});
+
+	test('applies an edit to an island on a React Page in place and keeps its state', async ({ page, app }) => {
+		await openMarked(page, '/island-label');
+		const counter = page.getByTestId('island-counter');
+		await counter.click();
+		await expect(counter).toHaveText('Count 1');
+		const expectNoReload = await watchForDocumentReload(page);
+
+		edit(
+			app,
+			ISLAND_COUNTER_FILE,
+			(source) => source.replace('Count {count}', 'Tally {count}'),
+			() => expect(page.getByTestId('island-counter')).toHaveText(/^Count/, { timeout: HMR_TIMEOUT_MS }),
+		);
+
+		await expect(counter).toHaveText('Tally 1', { timeout: HMR_TIMEOUT_MS });
+		await expectNoReload();
 	});
 });

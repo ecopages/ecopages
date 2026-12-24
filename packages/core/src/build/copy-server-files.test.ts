@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
@@ -37,6 +38,13 @@ describe('copyDeclaredServerFiles', () => {
 		await copyDeclaredServerFiles(appConfig);
 
 		expect(readFileSync(path.join(appConfig.rootDir, 'dist/server/messages.json'), 'utf8')).toBe('{"ok":true}\n');
+	});
+
+	it.skipIf(process.platform === 'win32')('names a declared pipe instead of waiting for its content', async () => {
+		const appConfig = createApp(['queue.pipe']);
+		execFileSync('mkfifo', [path.join(appConfig.rootDir, 'queue.pipe')]);
+
+		await expect(copyDeclaredServerFiles(appConfig)).rejects.toThrow(/"queue\.pipe": it is not a regular file/u);
 	});
 
 	it('copies the content a declared link leads to, never the link, which would lead out of dist/', async () => {

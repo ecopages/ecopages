@@ -45,7 +45,8 @@ export async function listDeclaredServerFiles(appConfig: EcoPagesAppConfig): Pro
  * @remarks
  * Production `import.meta.dirname` is the emitted module directory, so declared
  * files land next to those modules. Two matches that share a basename fail the
- * build. A link is copied as the file it leads to, since `dist/` is deployed
+ * build, and so does a match that is not a regular file, since a copy of a pipe
+ * waits for a writer. A link is copied as the file it leads to, since `dist/` is deployed
  * without what lies outside it.
  */
 export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<void> {
@@ -65,6 +66,11 @@ export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Pro
 		if (existing) {
 			throw new Error(
 				`serverFiles copy collision: "${existing}" and "${relative}" both copy to ${name} in dist/server/. Use unique names, or move the files to public/.`,
+			);
+		}
+		if (!fileSystem.stat(source).isFile) {
+			throw new Error(
+				`serverFiles cannot copy "${relative}": it is not a regular file, such as a pipe. Name only files in serverFiles.`,
 			);
 		}
 		const destination = path.join(serverOutdir, name);

@@ -127,7 +127,7 @@ In production, app code's `import.meta.url`, `import.meta.dirname` and `import.m
 const font = await readFile(new URL('./assets/inter.woff2', import.meta.url));
 ```
 
-The build copies one file for each such URL, from anywhere in the workspace, and never into the public `dist/client/`. The leading `./` is optional, and the URL keeps its query and hash. Each build replaces the copy, so use it for reading only: a file the server writes to, such as a SQLite database, belongs outside `dist/`, at an absolute path from an environment variable.
+The build copies one file for each such URL, from anywhere in the workspace, and never into the public `dist/client/`. The leading `./` is optional, and the URL keeps its query and hash. Each build replaces the copy, so use it for reading only: a file the server writes to, such as a SQLite database, belongs outside `dist/`, at an absolute path from an environment variable. Named by such a URL, a local database would be copied with the data in it.
 
 The build does not copy, and warns with the module and line instead:
 

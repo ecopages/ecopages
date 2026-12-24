@@ -1,3 +1,4 @@
+import { REVALIDATE_HEADER } from '../../page-cache/revalidate-header.ts';
 import { FINISHED_HTML_HEADER } from '../../route-renderer/orchestration/streaming/finished-html-header.ts';
 import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isHtmlPageResponse } from './link-navigation-policy.ts';
@@ -132,33 +133,31 @@ type NavigationCacheControl = {
 };
 
 /**
- * Reads what a response's `Cache-Control` and `Age` let the navigation cache do with its body.
+ * Reads what a response's `Cache-Control`, `Age` and {@link REVALIDATE_HEADER} let the navigation cache do with its body.
  *
  * @remarks
  * `no-store` and an unqualified `no-cache` forbid reuse. The navigation cache never revalidates, so a
  * response that must be revalidated on every use cannot come from it. `max-age=0` and `must-revalidate`
  * alone do not: a static page is sent that way and is meant to be reused for the session, so only a positive
- * `max-age`, or else an `s-maxage`, limits reuse. `s-maxage` is meant for shared caches, but a page with a
- * `revalidate` time states it there alone, and without it the page would look static. A qualified `no-cache="field"` only covers the named header fields and leaves the
- * body reusable. A shared cache in front of the server reports the time it already held the body in `Age`,
- * which counts against that time; a body that arrives with none of it left is stale on arrival.
+ * `max-age`, or else the page's `revalidate` time in {@link REVALIDATE_HEADER}, limits reuse. A qualified
+ * `no-cache="field"` only covers the named header fields and leaves the body reusable. A shared cache in front of the
+ * server reports the time it already held the body in `Age`, which counts against that time; a body that arrives with
+ * none of it left is stale on arrival. `s-maxage` is for shared caches and is ignored.
  */
 function readCacheControl(headers: Headers): NavigationCacheControl {
 	let forbidsReuse = false;
-	let browserMaxAge = 0;
-	let sharedMaxAge: number | undefined;
+	let maxAge = 0;
 	for (const directive of (headers.get('Cache-Control') ?? '').toLowerCase().split(',')) {
 		const name = directive.trim();
 		if (name === 'no-store' || name === 'no-cache') forbidsReuse = true;
-		const match = /^(s-maxage|max-age)\s*=\s*"?(\d+)"?$/.exec(name);
-		if (match?.[1] === 'max-age') browserMaxAge = Number(match[2]);
-		if (match?.[1] === 's-maxage') sharedMaxAge = Number(match[2]);
+		const match = /^max-age\s*=\s*"?(\d+)"?$/.exec(name);
+		if (match) maxAge = Number(match[1]);
 	}
-	const maxAge = browserMaxAge || sharedMaxAge;
-	if (!maxAge) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
+	const reuseTime = maxAge > 0 ? maxAge : Number.parseInt(headers.get(REVALIDATE_HEADER) ?? '', 10);
+	if (Number.isNaN(reuseTime)) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
 
 	const age = Number.parseInt(headers.get('Age') ?? '', 10);
-	const remaining = maxAge - (Number.isFinite(age) && age > 0 ? age : 0);
+	const remaining = reuseTime - (Number.isFinite(age) && age > 0 ? age : 0);
 	return { forbidsReuse, maxAge: remaining, staleOnArrival: remaining <= 0 };
 }
 

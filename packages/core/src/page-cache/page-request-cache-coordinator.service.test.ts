@@ -3,6 +3,7 @@ import { createRequestPipelineMetricsState } from '../diagnostics/request-pipeli
 import { MemoryCacheStore } from './memory-cache-store.js';
 import { PageCacheService } from './page-cache-service.js';
 import { PageRequestCacheCoordinator } from './page-request-cache-coordinator.service.ts';
+import { REVALIDATE_HEADER } from './revalidate-header.ts';
 
 describe('PageRequestCacheCoordinator', () => {
 	it('should key entries by pathname and query only', () => {
@@ -66,6 +67,7 @@ describe('PageRequestCacheCoordinator', () => {
 		expect(await response.text()).toBe('<html><body>cached</body></html>');
 		expect(response.headers.get('X-Cache')).toBe('HIT');
 		expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, s-maxage=60, must-revalidate');
+		expect(response.headers.get(REVALIDATE_HEADER)).toBe('60');
 		expect(cacheService.getOrCreate).toHaveBeenCalledWith('/cached', expect.any(Function));
 	});
 
@@ -102,6 +104,7 @@ describe('PageRequestCacheCoordinator', () => {
 		expect(first.status).toBe(200);
 		expect(first.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate');
 		expect(first.headers.get('Cache-Control')).not.toContain('immutable');
+		expect(first.headers.has(REVALIDATE_HEADER)).toBe(false);
 		const etag = first.headers.get('ETag');
 		expect(etag).toMatch(/^"[a-f0-9]{16}"$/);
 		expect(await first.text()).toBe(html);
@@ -132,12 +135,26 @@ describe('PageRequestCacheCoordinator', () => {
 		const etag = (await visit()).headers.get('ETag');
 		html = '<html><body>ten posts</body></html>';
 
-		expect((await visit(etag)).status).toBe(304);
+		const notModified = await visit(etag);
+		expect(notModified.status).toBe(304);
+		expect(notModified.headers.get(REVALIDATE_HEADER)).toBe('60');
 		await cacheService.invalidateByTags(['posts']);
 		const updated = await visit(etag);
 
 		expect(updated.status).toBe(200);
 		expect(await updated.text()).toBe(html);
+	});
+
+	it('sends no revalidate time for a timed page whose cache is disabled', async () => {
+		const service = new PageRequestCacheCoordinator(null, 'static', createRequestPipelineMetricsState());
+
+		const response = await service.render({
+			cacheKey: '/',
+			bypassCache: false,
+			renderFn: async () => ({ html: '<html></html>', strategy: { revalidate: 60 } }),
+		});
+
+		expect(response.headers.has(REVALIDATE_HEADER)).toBe(false);
 	});
 
 	it('passes a streamed body through without reading it', async () => {

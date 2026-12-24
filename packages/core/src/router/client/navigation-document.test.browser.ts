@@ -8,6 +8,7 @@ import {
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 } from './navigation-document.ts';
+import { REVALIDATE_HEADER } from '../../page-cache/revalidate-header.ts';
 
 afterEach(() => {
 	clearNavigationHtmlCache();
@@ -228,8 +229,8 @@ describe('shared navigation document loading', () => {
 				vi.useRealTimers();
 			});
 
-			it('fetches a page again once its revalidate time has passed', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=0, s-maxage=60, must-revalidate'));
+			it('fetches a page again once it is older than its max-age', async () => {
+				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60'));
 				vi.stubGlobal('fetch', fetchMock);
 
 				await fetchNavigationPage('https://example.test/news');
@@ -239,8 +240,8 @@ describe('shared navigation document loading', () => {
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
 
-			it('reuses a page within its revalidate time', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=0, s-maxage=60, must-revalidate'));
+			it('reuses a page that is younger than its max-age', async () => {
+				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60'));
 				vi.stubGlobal('fetch', fetchMock);
 
 				await fetchNavigationPage('https://example.test/news');
@@ -248,6 +249,51 @@ describe('shared navigation document loading', () => {
 				await fetchNavigationPage('https://example.test/news');
 
 				expect(fetchMock).toHaveBeenCalledOnce();
+			});
+
+			describe('of a page with a revalidate time, whose s-maxage a CDN removed', () => {
+				function stubTimedPage(revalidate: number, age?: number) {
+					const fetchMock = vi.fn(async () => {
+						const response = htmlResponse('public, max-age=0, must-revalidate');
+						response.headers.set(REVALIDATE_HEADER, String(revalidate));
+						if (age !== undefined) response.headers.set('Age', String(age));
+						return response;
+					});
+					vi.stubGlobal('fetch', fetchMock);
+					return fetchMock;
+				}
+
+				it('reuses the page until that time has passed', async () => {
+					const fetchMock = stubTimedPage(60);
+
+					await fetchNavigationPage('https://example.test/news');
+					at(59);
+					await fetchNavigationPage('https://example.test/news');
+					expect(fetchMock).toHaveBeenCalledOnce();
+
+					at(61);
+					await fetchNavigationPage('https://example.test/news');
+					expect(fetchMock).toHaveBeenCalledTimes(2);
+				});
+
+				it('counts the Age of a shared cache against that time', async () => {
+					const fetchMock = stubTimedPage(60, 50);
+
+					await fetchNavigationPage('https://example.test/news');
+					at(11);
+					await fetchNavigationPage('https://example.test/news');
+
+					expect(fetchMock).toHaveBeenCalledTimes(2);
+				});
+
+				it('does not keep a page whose time is zero', async () => {
+					const fetchMock = stubTimedPage(0);
+
+					await fetchNavigationPage('https://example.test/news');
+					await fetchNavigationPage('https://example.test/news');
+
+					expect(fetchMock).toHaveBeenCalledTimes(2);
+				});
 			});
 
 			it('reports an expired copy as missing', async () => {
@@ -301,8 +347,8 @@ describe('shared navigation document loading', () => {
 				expect(fetchMock).toHaveBeenCalledOnce();
 			});
 
-			it('prefers a positive max-age to s-maxage', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, s-maxage=10, max-age=90'));
+			it('ignores s-maxage, which is for shared caches', async () => {
+				const fetchMock = vi.fn(async () => htmlResponse('public, s-maxage=10'));
 				vi.stubGlobal('fetch', fetchMock);
 
 				await fetchNavigationPage('https://example.test/about');

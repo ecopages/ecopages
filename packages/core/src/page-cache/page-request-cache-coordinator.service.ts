@@ -1,4 +1,5 @@
 import { getCacheControlHeader, type PageCacheService } from './page-cache-service.ts';
+import { REVALIDATE_HEADER } from './revalidate-header.ts';
 import type { CacheStrategy, RenderResult } from './cache.types.ts';
 import {
 	getRequestPipelineMetricsHeaderName,
@@ -158,6 +159,10 @@ export class PageRequestCacheCoordinator {
 			'Cache-Control': getCacheControlHeader(cacheStatus === 'disabled' ? 'disabled' : strategy),
 			'X-Cache': cacheStatus.toUpperCase(),
 		};
+
+		if (typeof strategy === 'object' && cacheStatus !== 'disabled') {
+			headers[REVALIDATE_HEADER] = String(strategy.revalidate);
+		}
 
 		if (isRequestPipelineMetricsEnabled()) {
 			headers[getRequestPipelineMetricsHeaderName()] = serializeRequestPipelineMetricsHeader(

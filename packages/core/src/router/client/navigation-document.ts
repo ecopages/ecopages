@@ -217,9 +217,9 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
  * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a
- * failed or non-HTML response, for one whose final URL, after redirects, lies outside the app's `basePath`,
- * which another app may own, and for a page that has a CSP nonce when the live document has none, or the reverse. When
- * both have one, the page's tags get the live document's, whose policy stays in force ({@link adoptDocumentNonce}).
+ * failed or non-HTML response, for one whose final URL, after redirects, is on another origin or outside the app's
+ * `basePath`, which another app may own, and for a page whose CSP nonce the live document cannot take over. When it
+ * can, the page's tags get the live document's, whose policy stays in force ({@link adoptDocumentNonce}).
  */
 export async function fetchNavigationPage(
 	href: string | URL,
@@ -326,9 +326,16 @@ function isReusableResponse(response: Response): boolean {
 	return !forbidsReuse && !staleOnArrival;
 }
 
-/** Returns the HTML of a response the router can show in the live document, or `null` for one that needs its own. */
+/**
+ * Returns the HTML of a response the router can show in the live document, or `null` for one that needs its own.
+ *
+ * @remarks
+ * A redirect can end on another site, which the browser lets a script read when that site allows it. Its scripts would
+ * run as part of this one, with the live document's CSP nonce, so it always loads as a document.
+ */
 async function readNavigationHtml(response: Response, finalUrl: URL): Promise<string | null> {
-	if (!response.ok || !isHtmlPageResponse(response) || !isWithinBasePath(finalUrl.pathname)) {
+	const isOwnPage = finalUrl.origin === location.origin && isWithinBasePath(finalUrl.pathname);
+	if (!response.ok || !isHtmlPageResponse(response) || !isOwnPage) {
 		return null;
 	}
 	return adoptDocumentNonce(await response.text(), response.headers);

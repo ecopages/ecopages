@@ -116,11 +116,12 @@ const DOCTYPE = '<!DOCTYPE html>';
  * @remarks
  * It only feeds React's client reveal timing for streamed boundaries, which a complete document
  * never uses. Left in, it makes the output two root nodes, so an Island Host loses its host
- * attributes and never hydrates, and it is an inline script a strict CSP blocks. The pattern is
- * React's exact output, so user markup is never matched.
+ * attributes and never hydrates, and it is an inline script a strict CSP blocks. React gives it an id on an `<html>`
+ * root, which starts with the `identifierPrefix` of the render. The rest of the pattern is React's exact output, so
+ * user markup is never matched.
  */
 const REVEAL_TIMING_SCRIPT =
-	/<script(?: id="_R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
+	/<script(?: id="_[^"]*R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
 
 /**
  * Puts `nonce` on the script React adds to HTML with a form whose action is a function.

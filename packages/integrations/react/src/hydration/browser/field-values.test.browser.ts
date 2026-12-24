@@ -49,6 +49,12 @@ describe('copyFieldValues', () => {
 		expect(copy(`${form}${form}`, ['a', 'b'], form)).toEqual(['']);
 	});
 
+	it('keeps the value of a hidden input, such as a new token of the server', () => {
+		const form = (token: string) => `<form><input type="hidden" name="token" value="${token}">${q}</form>`;
+
+		expect(copy(form('old'), ['old', 'a'], form('new'))).toEqual(['new', 'a']);
+	});
+
 	it('does not take a field outside every form for one inside a form', () => {
 		expect(copy(`${q}<form>${q}</form>`, ['a', 'b'], `<form>${q}</form>${q}`)).toEqual(['b', 'a']);
 	});

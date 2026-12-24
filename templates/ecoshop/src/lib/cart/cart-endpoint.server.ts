@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { CartInputError } from '@/lib/commerce/errors';
 import { formatMoney } from '@/lib/commerce/money';
-import { type Cart, type CommerceProvider, MAX_LINE_QUANTITY } from '@/lib/commerce/types';
+import { type Cart, type CartMessage, type CommerceProvider, MAX_LINE_QUANTITY } from '@/lib/commerce/types';
 import { storePaths } from '@/lib/store-urls';
 import { cartCookieFor, readCartId } from './cart-cookie';
-import { describeLine, noticeQuery, shortageQuery } from './cart-messages';
+import { LINES_REFUSED, noticeQuery, shortageQuery } from './cart-messages';
 import type { CartTotals } from './cart-events';
 
 /**
@@ -57,12 +57,11 @@ export type SavedLines = CartTotals & { cartUrl: string };
 /** What `set-lines` answers with status 409 when the provider refuses a line, and so the whole change. */
 export type RefusedLines = { error: string };
 
-/** The provider's reason, with the title of a cart line in place of its variant id, which Shopify's reasons name. */
-function describeRefusal(reason: string, cart: Cart | null): string {
-	return reason.replace(/gid:\/\/\w+\/\w+\/[\w-]+/gu, (id) => {
-		const line = cart?.lines.find((candidate) => candidate.variantId === id);
-		return line ? describeLine(line) : id;
-	});
+/** The query of the notice about a change that went through only in part, if it did. */
+function changeNotice(messages: CartMessage[] = []): string | undefined {
+	if (messages.some(({ code }) => code === 'change_incomplete')) return noticeQuery('incomplete');
+	const shortages = messages.filter(({ code }) => code === 'quantity_reduced');
+	return shortages.length > 0 ? shortageQuery(shortages) : undefined;
 }
 
 /**
@@ -81,7 +80,7 @@ export async function handleCartPost(
 ): Promise<Response> {
 	const cartId = readCartId(request.headers);
 	const headers = new Headers({ 'Cache-Control': 'no-store' });
-	let cart: Cart | null;
+	let cart: Cart | null = null;
 	let query: string | undefined;
 	try {
 		cart =
@@ -89,14 +88,14 @@ export async function handleCartPost(
 				? await provider.addToCart(cartId ? await provider.getCart(cartId) : null, [action])
 				: await provider.setCartQuantities(cartId, action.intent === 'set' ? [action] : action.lines);
 		headers.set('Set-Cookie', cartCookieFor(cart.id, request));
-		const shortage = cart.messages?.find((message) => message.code === 'quantity_reduced');
-		if (shortage?.variantId && shortage.wanted) query = shortageQuery(shortage.variantId, shortage.wanted);
+		query = changeNotice(cart.messages);
 	} catch (error) {
 		if (!(error instanceof CartInputError)) throw error;
-		cart = cartId ? await provider.getCart(cartId) : null;
 		if (action.intent === 'set-lines') {
-			const refusal = { error: describeRefusal(error.message, cart) } satisfies RefusedLines;
-			return Response.json(refusal, { status: 409, headers });
+			return Response.json({ error: LINES_REFUSED } satisfies RefusedLines, {
+				status: 409,
+				headers,
+			});
 		}
 		query = noticeQuery('refused');
 	}

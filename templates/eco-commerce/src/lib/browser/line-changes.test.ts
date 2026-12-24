@@ -72,6 +72,39 @@ test('a change waits for the answer to the previous one, and the cart shows afte
 	expect(log).toEqual(['send chair 1', 'send lamp 2', 'show']);
 });
 
+test('a newer change of a line that waits takes its place', async () => {
+	let answerFirst!: (answer: CartJson) => void;
+	const { log, changes } = recordedChanges((variantId) =>
+		variantId === 'chair' ? new Promise((resolve) => (answerFirst = resolve)) : Promise.resolve(cart),
+	);
+
+	const all = Promise.all([changes.save('chair', 1), changes.save('lamp', 2), changes.save('lamp', 0)]);
+	await vi.runAllTimersAsync();
+	answerFirst(cart);
+	await all;
+
+	expect(log).toEqual(['send chair 1', 'send lamp 0', 'show']);
+});
+
+test('leaving sends each change that rests or waits at once, and never again', async () => {
+	let answerFirst!: (answer: CartJson) => void;
+	const { log, changes } = recordedChanges((variantId) =>
+		variantId === 'chair' ? new Promise((resolve) => (answerFirst = resolve)) : Promise.resolve(cart),
+	);
+	void changes.save('chair', 2);
+	await vi.advanceTimersByTimeAsync(0);
+	void changes.save('lamp', 5);
+	changes.saveAfterRest('sofa', 3);
+
+	changes.sendNow();
+	expect(log).toEqual(['send chair 2', 'send lamp 5', 'send sofa 3']);
+
+	void changes.save('lamp', 6);
+	answerFirst(cart);
+	await vi.runAllTimersAsync();
+	expect(log).toEqual(['send chair 2', 'send lamp 5', 'send sofa 3', 'send lamp 6', 'show']);
+});
+
 test('a refused change is reported, and the changes after it are still sent', async () => {
 	const { log, changes } = recordedChanges(async (variantId) => (variantId === 'chair' ? { error: 'full' } : cart));
 

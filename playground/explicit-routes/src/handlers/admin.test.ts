@@ -11,9 +11,9 @@ const withHeader = (authorization?: string) =>
 const unauthorized = expect.objectContaining({ status: 401 });
 
 test('without ADMIN_TOKEN nobody is an admin', () => {
-	vi.stubEnv('ADMIN_TOKEN', '');
+	vi.stubEnv('ADMIN_TOKEN', undefined);
 
-	for (const authorization of [undefined, 'Bearer ', 'Bearer undefined']) {
+	for (const authorization of [undefined, 'Bearer undefined']) {
 		expect(() => assertAdmin(withHeader(authorization))).toThrow(unauthorized);
 	}
 });

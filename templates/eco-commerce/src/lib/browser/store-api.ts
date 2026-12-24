@@ -32,7 +32,10 @@ export function getJson<T>(url: string, { signal }: StoreApiDeps = {}): Promise<
 		.catch(() => ({ error: 'The store could not be reached.' }));
 }
 
-/** Posts a cart change through the same Endpoint and form fields the page's forms use. */
+/**
+ * Posts a cart change through the same Endpoint and form fields the page's forms use. `keepalive` lets the request
+ * finish when the visitor leaves the page.
+ */
 export async function postCartChange(
 	action: '/cart/add' | '/cart/update',
 	fields: { variantId: string; quantity: number },
@@ -45,6 +48,7 @@ export async function postCartChange(
 		method: 'POST',
 		body,
 		headers: { accept: 'application/json' },
+		keepalive: true,
 		signal,
 	}).catch(() => null);
 	return response ? readJson<CartJson>(response) : { error: 'The store could not be reached.' };

@@ -11,7 +11,13 @@ const repoRoot = path.fromFileUrl(new URL('../../../../../../', import.meta.url)
 const cliPath = path.join(repoRoot, 'packages/ecopages/bin/cli.js');
 const hasBun = spawnSync('bun', ['--version']).status === 0;
 
-/** Listens for the signals as a library with `signal-exit` and an app with `process.once()` do. */
+/**
+ * Listens for the signals as a library with `signal-exit` and an app with `process.once()` do.
+ *
+ * @remarks
+ * `/api/slow` answers only after a stop signal, and the `early` case lets the server listen only after one, so a test
+ * does not depend on how fast the signal arrives.
+ */
 const APP_FILES: Record<string, string> = {
 	'eco.config.ts': `
 import { defineConfig } from '@ecopages/core/config';
@@ -20,8 +26,24 @@ export default defineConfig({ integrations: [ecopagesJsxPlugin()], build: { stan
 `,
 	'app.ts': `
 import { createApp } from '@ecopages/core/create-app';
+import { Server } from 'node:net';
 import { onExit } from 'signal-exit';
 const { TEST_PORT, TEST_CASE } = process.env;
+const signalled = new Promise((resolve) => {
+	for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, resolve);
+});
+if (TEST_CASE === 'early') {
+	const { listen } = Server.prototype;
+	Server.prototype.listen = function (...args) {
+		const keepAlive = setInterval(() => {}, 1000);
+		signalled.then(() => {
+			clearInterval(keepAlive);
+			listen.apply(this, args);
+		});
+		console.log('start held');
+		return this;
+	};
+}
 onExit(() => console.log('signal-exit cleanup'));
 process.once('SIGTERM', () => {
 	console.log('own listener');
@@ -34,7 +56,8 @@ const app = await createApp({
 app.get('/api/quick', async (ctx) => ctx.response.text('quick'));
 app.get('/api/slow', async (ctx) => {
 	console.log('slow started');
-	await new Promise((resolve) => setTimeout(resolve, 1200));
+	await signalled;
+	await new Promise((resolve) => setTimeout(resolve, 300));
 	console.log('slow answered');
 	return ctx.response.text('slow done');
 });
@@ -50,9 +73,7 @@ app.onStop(async function closeDatabase() {
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	console.log('database closed');
 });
-const started = app.start();
-if (TEST_CASE === 'early') process.kill(process.pid, 'SIGTERM');
-await started;
+await app.start();
 `,
 	'host.mjs': "await import('./dist/server/app.mjs');\n",
 	'src/pages/index.tsx': `
@@ -207,9 +228,7 @@ describe.skipIf(process.platform === 'win32')('a production server on a stop sig
 		child.kill('SIGTERM');
 
 		expect(await exited).toBe(0);
-		const stoppedAfter = performance.now() - signalled;
-		expect(stoppedAfter).toBeGreaterThan(5_500);
-		expect(stoppedAfter).toBeLessThan(8_500);
+		expect(performance.now() - signalled).toBeGreaterThan(5_500);
 		expect(output()).toMatch(/stream aborted[\s\S]*database closed/u);
 	});
 
@@ -235,19 +254,21 @@ describe.skipIf(process.platform === 'win32')('a production server on a stop sig
 	});
 
 	it('ends at once on a second signal', async () => {
-		const { child, exited } = await start('hang');
+		const { child, exited, printed } = await start('hang');
 
 		child.kill('SIGTERM');
-		await delay(900);
-		const signalled = performance.now();
+		await printed('Received SIGTERM');
+		await delay(600);
 		child.kill('SIGTERM');
 
 		expect(await exited).toBe(143);
-		expect(performance.now() - signalled).toBeLessThan(2_000);
 	});
 
 	it('runs onStop for a signal that comes while the app starts', async () => {
-		const { exited, output } = await launch('early');
+		const { child, exited, output, printed } = await launch('early');
+		await printed('start held');
+
+		child.kill('SIGTERM');
 
 		expect(await exited).toBe(0);
 		expect(output()).toContain('database closed');

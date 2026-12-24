@@ -15,7 +15,7 @@ const appRoot = process.cwd();
 
 /** The server renders each post per request, and the sitemap lists only static Pages by itself. */
 const postPaths = globSync('*.mdx', { cwd: path.resolve(appRoot, 'src', POSTS_CONTENT_DIR) }).map(
-	(file) => `/posts/${path.basename(file, '.mdx')}`,
+	(file) => `/posts/${path.basename(file, '.mdx')}/`,
 );
 
 export default defineConfig({

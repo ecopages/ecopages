@@ -45,7 +45,7 @@ export class SolidHmrStrategy extends HmrStrategy {
 
 	/** A module that is not refreshable reloads every page; an update in place renders the Pages of Solid. */
 	override updatesPage(filePath: string, pageFile: string): boolean {
-		return !this.isRefreshable(filePath) || this.owns(pageFile);
+		return this.owns(pageFile) || !this.isRefreshable(filePath);
 	}
 
 	override appliesInPlaceOnForeignPages(filePath: string): boolean {

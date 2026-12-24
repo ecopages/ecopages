@@ -50,6 +50,11 @@ class MyCustomStrategy extends HmrStrategy {
         return filePath.endsWith('.myext');
     }
 
+    // Any other page that reads the file is reloaded.
+    updatesPage(_filePath: string, pageFile: string) {
+        return pageFile.endsWith('.myext');
+    }
+
     async process(filePath: string): Promise<HmrAction> {
         // Return a broadcast action to the client
         return {

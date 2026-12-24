@@ -118,7 +118,7 @@ The browser gets the result of `loadReviews` with the HTML and makes no second r
 
 **Put nothing private in a loader.** Its code, and that of the modules it imports, is in the browser bundle, where anyone can read it. That rules out API keys, database queries and other secrets. Where private code goes depends on the data:
 
-- **The same for every visitor:** put the code in an [API handler](/docs/server/api-handlers) and `fetch` the handler from the loader, with its full URL, since the server runs the loader too. Anyone can call the handler, so it returns only what every visitor may see.
+- **The same for every visitor:** put the code in an [API handler](/docs/server/api-handlers) and `fetch` the handler from the loader, with a URL from `toAbsoluteUrl()` of `@ecopages/core`, since the server runs the loader too. Anyone can call the handler, so it returns only what every visitor may see.
 - **For one visitor:** load it in [`props`](/docs/core/data-fetching), whose code never ships. The Page waits for it. A `fetch` in a loader does not carry the visitor's cookies on the server.
 
 Name a module that holds a secret `*.server.ts`: the build then [fails](/docs/core/routing#files-that-are-not-routes) when browser code imports it.

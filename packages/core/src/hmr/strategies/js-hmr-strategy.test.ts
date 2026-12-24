@@ -31,7 +31,6 @@ function createMockContext(overrides: Partial<JsHmrContext> = {}): JsHmrContext 
 		getSrcDir: () => srcDir,
 		getTemplateExtensions: () => ['.kita.tsx', '.react.tsx'],
 		isStylesheet: (filePath) => filePath.endsWith('.css'),
-		pageLoadsModule: () => true,
 		...overrides,
 	};
 }
@@ -220,6 +219,25 @@ describe('JsHmrStrategy', () => {
 			expect(strategy.matches(path.join(srcDir, 'data.json'))).toBe(false);
 			expect(strategy.matches(path.join(srcDir, 'readme.md'))).toBe(false);
 		});
+	});
+
+	it('updates the page of an entrypoint its update goes to, not one that only reads the file too', () => {
+		const [page, claimedPage, shared] = ['page.ts', 'claimed.solid.tsx', 'shared.ts'].map((name) =>
+			path.join(srcDir, name),
+		) as [string, string, string];
+		const dependencyGraph = createDependencyGraph();
+		dependencyGraph.setEntrypointDependencies(page, [shared]);
+		dependencyGraph.setEntrypointDependencies(claimedPage, [shared]);
+		const strategy = new JsHmrStrategy(
+			createMockContext({
+				getWatchedFiles: () => new Map([page, claimedPage].map((file) => [file, devTransformUrl(file)])),
+				getEntrypointDependencyGraph: () => dependencyGraph,
+				shouldProcessEntrypoint: (entrypoint) => entrypoint !== claimedPage,
+			}),
+		);
+
+		expect(strategy.updatesPage(shared, page)).toBe(true);
+		expect(strategy.updatesPage(shared, claimedPage)).toBe(false);
 	});
 
 	describe('process', () => {

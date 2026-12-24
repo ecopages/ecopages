@@ -321,12 +321,13 @@ export class DevelopmentInvalidationService {
 	 * modules that read the file, with its old markup.
 	 *
 	 * @remarks
-	 * Two kinds of reader depend on the Integration's islands applying the edit in place
+	 * Two kinds of page depend on the Integration's islands applying the edit in place
 	 * ({@link appliesInPlaceOnForeignPages}):
-	 * - a module the browser does not load, when a browser module reads the file too, so the update goes to that module;
-	 * - a module that rendered, or the Html template, which the update does not reach (`updatesPage`). A hydrated Solid
-	 *   Page that shows a React Component is one: it holds the Component as an island or as static HTML, whether the
-	 *   Page, one of its Components or another React module imports the file.
+	 * - one whose module the browser does not load, when a browser module reads the file too, so the update goes to
+	 *   that module;
+	 * - one that rendered, or the Html template, which the update does not reach (`updatesPage`). A hydrated Solid Page
+	 *   that shows a React Component is one: it holds the Component as an island or as static HTML, whether the Page,
+	 *   one of its Components or another React module imports the file.
 	 */
 	private leavesPageStale(
 		filePath: string,
@@ -336,15 +337,33 @@ export class DevelopmentInvalidationService {
 		const { buildInputIndex, staticComponentRenders } = requireBuildRuntime(this.appConfig);
 		const htmlTemplate = path.resolve(this.appConfig.absolutePaths.htmlTemplatePath);
 		const readByBrowserModule = buildInputIndex.resolveKeys('entrypoint', filePath).length > 0;
-		const isServerOnly = (reader: string) =>
-			buildInputIndex.sourcePaths({ consumer: 'entrypoint', key: reader }).length === 0;
-		const isMissedByUpdate = (reader: string) =>
-			(staticComponentRenders.rendered(reader) || path.resolve(reader) === htmlTemplate) &&
-			context.updatesPage?.(filePath, reader) === false;
-		const dependent = readers.filter(
-			(reader) => (readByBrowserModule && isServerOnly(reader)) || isMissedByUpdate(reader),
+		const isServerOnly = (page: string) =>
+			buildInputIndex.sourcePaths({ consumer: 'entrypoint', key: page }).length === 0;
+		const isMissedByUpdate = (page: string) =>
+			(staticComponentRenders.rendered(page) || path.resolve(page) === htmlTemplate) &&
+			context.updatesPage?.(filePath, page) === false;
+		const pages = new Set(readers.flatMap((reader) => this.pagesOf(reader)));
+		const dependent = [...pages].filter(
+			(page) => (readByBrowserModule && isServerOnly(page)) || isMissedByUpdate(page),
 		);
 		return dependent.length > 0 && !this.appliesInPlaceOnForeignPages(filePath, dependent, context);
+	}
+
+	/**
+	 * The files whose renders show what the server route module `reader` reads: `reader` itself, or the views it renders.
+	 *
+	 * @remarks
+	 * A handler file, such as `src/pages/report.api.ts`, imports the view it passes to `ctx.render()`, so the view has
+	 * no closure of its own, while its renders are recorded under the view's file.
+	 */
+	private pagesOf(reader: string): string[] {
+		const { buildInputIndex, staticComponentRenders } = requireBuildRuntime(this.appConfig);
+		const sourcesOf = (key: string) => buildInputIndex.sourcePaths({ consumer: 'server-route-module', key });
+		if (staticComponentRenders.rendered(reader)) return [reader];
+		const views = sourcesOf(reader).filter(
+			(file) => staticComponentRenders.rendered(file) && sourcesOf(file).length === 0,
+		);
+		return views.length > 0 ? views : [reader];
 	}
 
 	/**

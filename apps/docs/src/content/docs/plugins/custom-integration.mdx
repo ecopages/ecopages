@@ -443,6 +443,10 @@ class CustomHmrStrategy extends HmrStrategy {
 		return filePath.endsWith('.custom.tsx');
 	}
 
+	updatesPage(_filePath: string, pageFile: string): boolean {
+		return pageFile.endsWith('.custom.tsx');
+	}
+
 	async process(filePath: string): Promise<HmrAction> {
 		const watchedFiles = this.context.getWatchedFiles();
 		const outputUrl = watchedFiles.get(filePath) || filePath;
@@ -460,6 +464,8 @@ class CustomHmrStrategy extends HmrStrategy {
 	}
 }
 ```
+
+`updatesPage` says whether the update shows the edit on the page rendered from `pageFile`. Return `false` for a page your `update` events do not render again, such as a Page of another Integration that holds your component as HTML: Ecopages then reloads it. The default is `true`, which is right for `reload` and `layout-update`.
 
 ### Registering the Strategy
 
@@ -574,6 +580,10 @@ class CustomHmrStrategy extends HmrStrategy {
 
 	matches(filePath: string) {
 		return filePath.endsWith('.custom.tsx');
+	}
+
+	updatesPage(_filePath: string, pageFile: string) {
+		return pageFile.endsWith('.custom.tsx');
 	}
 
 	async process(filePath: string): Promise<HmrAction> {

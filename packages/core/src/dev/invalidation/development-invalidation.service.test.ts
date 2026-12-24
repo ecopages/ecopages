@@ -374,6 +374,20 @@ describe('DevelopmentInvalidationService', () => {
 				);
 			});
 
+			it('reloads when a handler file reads it through a view that rendered it as static HTML', async () => {
+				const handler = path.resolve('/test/project/src/pages/report.api.ts');
+				const view = path.resolve('/test/project/src/views/report.kita.tsx');
+				const { service, renders, inputIndex } = await createService([handler]);
+				inputIndex.unregister({ consumer: 'entrypoint', key: island });
+				inputIndex.register({ consumer: 'server-route-module', key: handler }, [handler, view, island]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(false);
+
+				renders.record(view, [staticReact(panel)]);
+
+				expect(service.planFileChange(island, missed).reloadBrowser).toBe(true);
+			});
+
 			it('reloads when the update misses the Page and does not apply in place, also for a file no browser module reads', async () => {
 				const { service, renders, inputIndex } = await createService([islandPage]);
 				inputIndex.unregister({ consumer: 'entrypoint', key: island });

@@ -171,6 +171,17 @@ devTest.describe('Edits of Solid modules', () => {
 		}
 	}
 
+	devTest('shows an edit of a module that the Page and a script of it read', async ({ page, edit }) => {
+		await page.goto('/shared-text/');
+		await hydrated(page);
+		await expect(page.locator('html')).toHaveAttribute('data-shared-text', 'Shared');
+
+		await edit('lib/shared-text.ts', "'Shared'", "'Edited'");
+
+		await expect(page.locator('h1')).toHaveText('Edited');
+		await expect(page.locator('html')).toHaveAttribute('data-shared-text', 'Edited');
+	});
+
 	devTest('recovers once a module that did not compile is fixed', async ({ page, edit }) => {
 		await page.goto('/finished/');
 		await hydrated(page);

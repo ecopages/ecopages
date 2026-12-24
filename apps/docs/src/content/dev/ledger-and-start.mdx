@@ -6,6 +6,7 @@ order: 4
 sources:
   - packages/core/src/adapters/node/server-adapter.ts
   - packages/core/src/adapters/shared/runtime/runtime-base-url-files.ts
+  - packages/core/src/adapters/shared/runtime/app-process.ts
   - packages/core/src/adapters/shared/http/dist-file-handler.ts
   - packages/core/src/adapters/shared/runtime/restore-production-browser-build.ts
   - packages/core/src/assets/asset-processing-service/asset-resolver.ts
@@ -170,6 +171,12 @@ Once sealed, each Integration's `setup()` takes a `LedgerAssetResolver` as its a
 | The graph's `eco.serve.mjs` | Startup fails: ``The production serve config dist/server/eco.serve.mjs is missing. Run `ecopages build` again.`` A start never falls back to `eco.config.ts` |
 | A manifest that names no serve config | Startup fails: ``dist/server/manifest.json names no serve config, so an older @ecopages/core built it. Run `ecopages build` again.`` |
 | A listed file outside `dist/`, or a file of `dist/` that links out of it | Startup fails: ``<manifest> lists <file>, which is outside dist. ...`` or ``The production <kind> <file> links outside dist. ...`` |
+
+## Stopping
+
+A process that runs `app.mjs` as its main module belongs to the app (`runsAsMainModule()` in `adapters/shared/runtime/app-process.ts`), so `EcopagesApp.start()` installs the handlers for `SIGTERM` and `SIGINT` there (`stopOnSignals()`), in `start` mode only: the dev child and a program that calls `createApp()` or imports `app.mjs` get none. The first signal runs `stopSession()` with `STOP_SIGNAL_DRAIN_MS`, 8 seconds, because Docker kills a container 10 seconds after it asks. `NodeRuntimeHost.stop()` closes the listener and the idle connections, waits for the open responses, then destroys the remaining sockets, which aborts their `request.signal`. The adapter is disposed next, and the process exits with 0.
+
+A signal that repeats within half a second counts as the same one, since a terminal sends Ctrl-C to the whole process group and the CLI forwards it as well. A later one exits at once with `128` plus the signal number. When the app has a listener for the signal, the handler does nothing and the app decides when the process ends.
 
 ## A moved build
 

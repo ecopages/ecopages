@@ -127,7 +127,7 @@ Yarn Plug'n'Play installs are not supported for a server you move after building
 
 ### 3. Docker Deployment
 
-You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#5-hosts-and-reverse-proxies)):
+You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#6-hosts-and-reverse-proxies)):
 
 ```dockerfile
 FROM node:24-slim AS build
@@ -170,7 +170,23 @@ CMD ["bun", "--no-install", "dist/server/app.mjs"]
 
 Deploy `dist/` as listed above. Point the platform at `dist/server/app.mjs`, or run `ecopages start` from the folder that holds it. Do not use `app.ts` as the production entry.
 
-### 5. Hosts and reverse proxies
+### 5. Stopping the server
+
+On `SIGTERM`, which a container platform sends before it replaces the server, and on `SIGINT` (Ctrl-C), the server takes no new connections, closes the idle ones and lets open requests finish for up to 8 seconds. It then closes what is left, which aborts `request.signal` of a response that still streams, tears the Integrations down and exits with code 0. A second signal ends the process at once. Docker waits 10 seconds before it kills a container, so give a platform with a shorter wait at least 10.
+
+To do the shutdown yourself, for example to close a database pool, listen for the signal in `app.ts`. The server then leaves that signal to your listener, which has to end the process:
+
+```ts
+process.on('SIGTERM', async () => {
+	await app.stop(false);
+	await database.end();
+	process.exit(0);
+});
+```
+
+`app.stop(false)` waits until every connection ends on its own, and `app.stop()` closes them at once. A program that imports `dist/server/app.mjs` instead of running it keeps its own signal handling too. Windows has no `SIGTERM`: ending the process there stops it without this shutdown.
+
+### 6. Hosts and reverse proxies
 
 The production server answers only the host of `ECOPAGES_BASE_URL`, or of `baseUrl` when the variable is unset. A request for any other `Host` gets HTTP 400 before routing, and so does a WebSocket upgrade, which stops a DNS rebinding attacker who points their own domain at your server. Three things follow:
 

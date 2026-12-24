@@ -171,19 +171,27 @@ export class NodeRuntimeHost {
 		await Promise.all([closed, forceClose]);
 	}
 
+	/**
+	 * Destroys every open socket, after `drainResponsesForMs` at most when responses are in flight.
+	 *
+	 * @remarks
+	 * It resolves once the responses it cut off have closed, so their `request.signal` has aborted before a caller
+	 * ends the process. A pipelined response that has no socket yet never closes, so it is not waited for.
+	 */
 	private async closeConnections(server: NodeServerInstance, drainResponsesForMs?: number): Promise<void> {
-		const responses = this.activeResponses.get(server);
-		if (drainResponsesForMs && responses?.size) {
+		const responses = this.activeResponses.get(server) ?? new Set<ServerResponse>();
+		const closed = (open: ServerResponse[]) =>
+			Promise.all(open.map((response) => new Promise<void>((resolve) => response.once('close', resolve))));
+		if (drainResponsesForMs && responses.size > 0) {
 			const deadline = Promise.withResolvers<void>();
 			const timeout = setTimeout(deadline.resolve, drainResponsesForMs);
-			const drained = Promise.all(
-				Array.from(responses, (response) => new Promise<void>((resolve) => response.once('close', resolve))),
-			);
-			await Promise.race([drained, deadline.promise]);
+			await Promise.race([closed([...responses]), deadline.promise]);
 			clearTimeout(timeout);
 		}
+		const cutOff = closed([...responses].filter((response) => response.socket));
 		server.closeAllConnections();
 		for (const socket of this.sockets.get(server) ?? []) socket.destroy();
+		await cutOff;
 	}
 
 	/**

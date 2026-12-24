@@ -6,7 +6,7 @@ import { openTestCatalog } from '../commerce/drizzle/database.fixture.ts';
 export async function openTestBackend(): Promise<{ backend: CommerceBackend; dispose: () => void }> {
 	const database = await openTestCatalog();
 	const backend = createDrizzleBackend({ getDb: async () => database.db });
-	return { backend, dispose: database.dispose };
+	return { backend, dispose: database.close };
 }
 
 /** The first variant of the first product in the first subcategory. */

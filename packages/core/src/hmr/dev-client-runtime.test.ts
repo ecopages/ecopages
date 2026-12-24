@@ -26,13 +26,13 @@ describe('injectDevClientRuntimes', () => {
 		).text();
 
 		expect(document).toContain(
-			'<head><meta name="eco-browser-build" content="new.1" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/hmr.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" data-eco-dev></script><title>',
+			'<head><meta name="eco-browser-build" content="new.1" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/hmr.js?g=new.1" blocking="render" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" blocking="render" data-eco-dev></script><title>',
 		);
 		expect(document).toContain('src="/assets/vendors/a.js?g=new.1"');
 		expect(document).not.toContain('old.0');
 	});
 
-	it('gives its scripts the nonce of the policy the response carries', async () => {
+	it('gives its scripts the nonce of the policy the response carries, beside the attribute that blocks rendering', async () => {
 		const response = new Response('<html><head></head></html>', {
 			headers: { 'Content-Security-Policy': "script-src 'nonce-YWJj' 'strict-dynamic'" },
 		});
@@ -50,6 +50,7 @@ describe('injectDevClientRuntimes', () => {
 		const scripts = document.match(/<script[^>]*>/g)!;
 		expect(scripts).toHaveLength(3);
 		for (const script of scripts) expect(script).toContain(' nonce="YWJj"');
+		expect(scripts.map((script) => script.includes(' blocking="render"'))).toEqual([false, true, true]);
 	});
 
 	it('changes a document once, however many development layers it passes through', async () => {

@@ -366,18 +366,23 @@ describe('HtmlTransformerService', () => {
 		]);
 	});
 
-	it('writes a stylesheet that a page shares with its browser graph among those of the page', async () => {
+	it('writes the browser graph of a page in its own order, with a stylesheet it shares with the shell', async () => {
 		const stylesheet = (srcUrl: string) => ({ kind: 'stylesheet', inline: false, srcUrl }) as ProcessedAsset;
+		const pageScript = { kind: 'script', inline: false, srcUrl: '/page.js', position: 'head' } as ProcessedAsset;
 		const pagePackage = createPagePackage([stylesheet('/page.css'), stylesheet('/global.css')], {
-			pageBrowserGraph: { entryAssets: [stylesheet('/page.css'), stylesheet('/layout.css')], chunkAssets: [] },
+			pageBrowserGraph: {
+				entryAssets: [stylesheet('/page.css'), stylesheet('/layout.css'), pageScript],
+				chunkAssets: [],
+			},
 		});
 
 		const html = await injectPageAssets('<html><head></head><body></body></html>', { pagePackage });
 
-		expect([...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)).toEqual([
+		expect([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map(([, url]) => url)).toEqual([
 			'/global.css',
 			'/page.css',
 			'/layout.css',
+			'/page.js',
 		]);
 	});
 

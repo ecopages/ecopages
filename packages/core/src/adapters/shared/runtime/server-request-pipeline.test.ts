@@ -310,7 +310,11 @@ test('ServerRequestPipeline injects HMR script into HTML responses in watch mode
 	const response = await adapter.handleSharedRequestForTest(new Request('http://localhost/test'), [], hmrManager);
 	const text = await response.text();
 
-	assert.ok(text.includes(`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" data-eco-dev></script>`));
+	assert.ok(
+		text.includes(
+			`<script type="module" src="${HMR_CLIENT_URL}?g=test.1" blocking="render" data-eco-dev></script>`,
+		),
+	);
 	assert.equal(response.headers.get('Cache-Control'), 'no-store, must-revalidate');
 });
 

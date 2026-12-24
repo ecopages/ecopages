@@ -13,6 +13,7 @@ export default defineConfig({
 	test: {
 		name: 'eco-commerce',
 		environment: 'node',
+		globalSetup: ['./vitest.global-setup.ts'],
 		include: ['src/**/*.test.ts'],
 	},
 });

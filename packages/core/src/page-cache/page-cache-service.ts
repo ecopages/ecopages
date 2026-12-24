@@ -471,8 +471,9 @@ export class PageCacheService {
  * @remarks
  * The browser revalidates static and timed HTML with an ETag on every use (`max-age=0, must-revalidate`): an
  * invalidation clears the server's copy and cannot reach the browser's. The `revalidate` time goes to shared caches
- * only, as `s-maxage`; client routers read it from `REVALIDATE_HEADER`. There is no `stale-while-revalidate`: RFC 9111 forbids a shared cache to serve stale what carries
- * `s-maxage` or `must-revalidate`, so CDNs would disagree on it, and without `must-revalidate` browsers would follow it.
+ * only, as `s-maxage`; client routers read it from `REVALIDATE_HEADER`. There is no `stale-while-revalidate`: RFC 9111
+ * forbids a shared cache to serve stale what carries `s-maxage` or `must-revalidate`, so CDNs would disagree on it, and
+ * without `must-revalidate` browsers would follow it.
  * `immutable` belongs on content-hashed asset URLs, not on HTML.
  */
 export function getCacheControlHeader(strategy: CacheStrategy | 'disabled'): string {

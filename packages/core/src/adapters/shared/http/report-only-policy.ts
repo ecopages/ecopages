@@ -1,4 +1,4 @@
-import { readPolicyNonce, readReportOnlyNonce, REPORT_ONLY_POLICY_TIMING } from '../../../utils/csp-nonce.ts';
+import { readPolicyNonces, readReportOnlyNonces, REPORT_ONLY_POLICY_TIMING } from '../../../utils/csp-nonce.ts';
 
 /**
  * Tells the client routers that the nonce of a document belongs to a policy that only reports.
@@ -10,7 +10,7 @@ import { readPolicyNonce, readReportOnlyNonce, REPORT_ONLY_POLICY_TIMING } from 
  * middleware and the `headers` option write policies.
  */
 export function announceReportOnlyPolicy(response: Response): Response {
-	if (readReportOnlyNonce(response.headers) === undefined || readPolicyNonce(response.headers) !== undefined) {
+	if (readReportOnlyNonces(response.headers).length === 0 || readPolicyNonces(response.headers).length > 0) {
 		return response;
 	}
 	if (!response.headers.get('Content-Type')?.includes('text/html')) return response;

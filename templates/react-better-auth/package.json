@@ -19,22 +19,22 @@
 		"@ecopages/mdx": "workspace:*",
 		"@ecopages/react": "workspace:*",
 		"@ecopages/react-router": "workspace:*",
-		"@tailwindcss/node": "^4.1.18",
-		"@tailwindcss/oxide": "^4.1.18",
-		"@types/node": "^24.12.4",
-		"@types/react": "^19.0.0",
-		"@types/react-dom": "^19.0.0",
+		"@tailwindcss/node": "^4.3.5",
+		"@tailwindcss/oxide": "^4.3.5",
+		"@types/node": "^24.19.5",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
 		"drizzle-kit": "^0.31.11",
 		"ecopages": "workspace:*",
 		"remark-gfm": "^4.0.1",
-		"tailwindcss": "^4.1.18",
+		"tailwindcss": "^4.3.5",
 		"typescript": "^7.1.2"
 	},
 	"dependencies": {
-		"@libsql/client": "^0.17.4",
-		"better-auth": "^1.7.2",
-		"drizzle-orm": "^0.45.1",
-		"react": "^19.0.0",
-		"react-dom": "^19.0.0"
+		"@libsql/client": "^0.18.0",
+		"better-auth": "^1.7.31",
+		"drizzle-orm": "^0.45.4",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
 	}
 }

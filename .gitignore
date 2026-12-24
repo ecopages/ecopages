@@ -39,7 +39,7 @@ packages/docs-kit/lib/
 # Testing
 test-results/
 playwright-report/
-.vitest-attachments/
+.vitest/
 playground/kitchen-sink/bench/results/hmr-e2e-bench.json
 
 # local improvement tracking (details in ~/.gemini artifacts)

@@ -81,7 +81,7 @@ describe('EcoRouter link navigation', () => {
 		await userEvent.click(nonLink);
 		slowFetch.resolve();
 
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^slow$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^slow$/);
 		expect(getPageState()?.props).toEqual({ label: 'slow' });
 		const fetchUrls = fetchSpy.mock.calls.map((call) => getRequestPath(call[0]));
 		expect(fetchUrls).not.toContain('/fast');
@@ -152,7 +152,7 @@ describe('EcoRouter link navigation', () => {
 		}
 
 		slowFetch.resolve();
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^clicked$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^clicked$/);
 		expect(getPageState()?.props).toEqual({ label: 'clicked' });
 		const fetchUrls = fetchSpy.mock.calls.map((call) => getRequestPath(call[0]));
 		expect(fetchUrls).toContain('/clicked');
@@ -205,7 +205,7 @@ describe('EcoRouter link navigation', () => {
 		await flushTasks();
 
 		expect(getPageState()?.props).toEqual({ label: 'fast' });
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fast$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^fast$/);
 	});
 
 	it('ignores stale browser-router handoff when a newer React route finishes first', async () => {
@@ -264,7 +264,7 @@ describe('EcoRouter link navigation', () => {
 
 		expect(cleanupSpy).not.toHaveBeenCalled();
 		expect(handoffSpy).not.toHaveBeenCalled();
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fast$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^fast$/);
 		unregister();
 	});
 
@@ -327,14 +327,14 @@ describe('EcoRouter link navigation', () => {
 		);
 
 		await ctx.ready();
-		await expect.element(page.getByTestId('is-navigating')).toHaveTextContent('no');
+		await expect.element(page.getByTestId('is-navigating')).toMatchTextContent('no');
 
 		const link = ctx.container.querySelector('[data-testid="NavTerminal-next-link"]') as HTMLAnchorElement | null;
 		expect(link).not.toBeNull();
 		await userEvent.click(link as HTMLAnchorElement);
 
 		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: 'next' }));
-		await expect.element(page.getByTestId('is-navigating')).toHaveTextContent('no');
+		await expect.element(page.getByTestId('is-navigating')).toMatchTextContent('no');
 	});
 
 	it.each([

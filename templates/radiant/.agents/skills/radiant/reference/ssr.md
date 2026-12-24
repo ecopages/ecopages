@@ -6,6 +6,7 @@ Use the server pipeline as the integration boundary. Prefer explicit server entr
 
 - Entrypoints
 - Hydration
+- Async components and streaming
 - Render scope
 - Authoring notes
 
@@ -29,6 +30,13 @@ SSR bundlers must externalize `@ecopages/*` so Node resolves one module instance
 - In hydrate mode that nested host renders its children itself. Plain mode renders them as Authored Children, because the parent may never render on the client.
 - A host the server rendered outside every host's view gets Authored Children, serialized once where its view places them (between `<!--radiant-slotted-->` comments, or in a `<template data-radiant-slotted>` when the view does not place them yet); the client adopts those nodes in place. When page-level JSX hydrates over it, the host takes the page JSX's Children Value, with live bindings, and follows later page renders.
 - Page hydration keeps a server-rendered host's node only when its tag was defined before the page JSX was created. Otherwise the host is rebuilt.
+
+## Async components and streaming
+
+- An async function component renders with `renderToStringAsync(() => <Page />)` (waits for everything; rejects on any error unless you pass `onError`) or `renderToStream(() => <Page />)` (`{ shell, chunks }`), both from `@ecopages/jsx/server`. Pass a function, not an element.
+- Wrap content that may arrive late in `<Loading fallback={...} error={...}>` from `@ecopages/jsx`. Send each chunk as `before + html + after`, with `renderReveal(id, { nonce })`.
+- Async content is fine in a host's JSX children. It throws in a host's own `render()`, in attributes, in `title`, `textarea`, `style` and `script`, in `renderToString(...)` and in the browser.
+- On a streamed page, define hosts from deferred scripts (`type="module"`), so they hydrate after the late content is in place.
 
 ## Render scope
 

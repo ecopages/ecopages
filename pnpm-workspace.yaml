@@ -21,4 +21,3 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
     - '@ecopages/*'
-    - postcss-nested@8.0.1

@@ -1,27 +1,21 @@
 import { type ComponentType, type LazyExoticComponent, lazy } from 'react';
 
-/**
- * Dynamically loads a React component with optional SSR support.
- *
- * @param importFn - Function returning a promise that resolves to a React component.
- * @param options - Options for SSR behavior.
- * @returns Lazy loaded component or a null fallback for non-client environments.
- */
-type DynamicLoaderOptions = {
+export type DynamicImport = () => Promise<{ default: ComponentType<any> }>;
+
+export type DynamicLoaderOptions = {
+	/** Whether the server renders the component too. Defaults to `false`. */
 	ssr?: boolean;
 };
 
-const NullComponent: ComponentType = () => null;
-
+/**
+ * Loads a React component on demand. The server renders nothing in its place unless `ssr` is `true`.
+ *
+ * @remarks
+ * The `node` export condition selects the server's version, `dynamic-server.ts`.
+ */
 export function dynamic(
-	importFn: () => Promise<{ default: ComponentType<any> }>,
-	options: DynamicLoaderOptions = {},
+	importFn: DynamicImport,
+	_options: DynamicLoaderOptions = {},
 ): LazyExoticComponent<ComponentType<any>> | ComponentType {
-	const { ssr = false } = options;
-
-	if (ssr || typeof window !== 'undefined') {
-		return lazy(importFn);
-	}
-
-	return NullComponent;
+	return lazy(importFn);
 }

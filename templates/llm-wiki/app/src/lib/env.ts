@@ -7,7 +7,7 @@ import { join } from 'node:path';
  * variables at startup. Fails fast on invalid configuration.
  */
 function loadAndValidateEnv() {
-	config({ path: join(import.meta.dirname, '../../.env') });
+	config({ path: join(import.meta.dirname, '../../.env'), quiet: true });
 
 	const envSchema = z.object({
 		ECOPAGES_BASE_URL: z.string().url().default('http://localhost:3333'),

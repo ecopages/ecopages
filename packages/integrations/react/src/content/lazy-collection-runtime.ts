@@ -1,99 +1,20 @@
-import { createElement, lazy, useSyncExternalStore, type ComponentType, type LazyExoticComponent } from 'react';
-import type { EcoComponent } from '@ecopages/core';
-
-type CollectionComponent = EcoComponent<Record<string, unknown>>;
-
-/** Structural copy of the content-processor `ContentCollectionLoader`, which this package does not depend on. */
-type CollectionLoader = {
-	(slug: string): Promise<CollectionComponent>;
-	readonly collection: string;
-};
-
-export type LazyCollectionComponents = {
-	get(slug: string): LazyExoticComponent<ComponentType<Record<string, unknown>>>;
-};
-
-type CollectionLookup = LazyCollectionComponents & {
-	loader: CollectionLoader;
-	refresh(): void;
-};
-
-type LoadedEntry = {
-	Host: ComponentType<Record<string, unknown>>;
-	set(component: CollectionComponent): void;
-};
+import {
+	createLookup,
+	type CollectionLoader,
+	type CollectionLookup,
+	type LazyCollectionComponents,
+} from './lazy-collection-lookup.ts';
 
 const lookups = new Map<string, CollectionLookup>();
 
 /**
  * @remarks
- * The lazy type resolves to `Host` once, so React keeps it mounted. A newer component for the
- * entry re-renders `Host` instead of suspending again, so the Suspense fallback is not shown.
+ * React renders a Page again before it hands an error to an error boundary. That render must get the
+ * rejected component: a new one would load again and suspend, so while the load keeps failing the
+ * boundary would never see the error and the requests would never stop.
  */
-function createLoadedEntry(initial: CollectionComponent): LoadedEntry {
-	let current = initial;
-	const listeners = new Set<() => void>();
-	const subscribe = (listener: () => void) => {
-		listeners.add(listener);
-		return () => listeners.delete(listener);
-	};
-	const getSnapshot = () => current;
-
-	function LoadedCollectionEntry(props: Record<string, unknown>) {
-		return createElement(useSyncExternalStore(subscribe, getSnapshot, getSnapshot), props);
-	}
-
-	return {
-		Host: LoadedCollectionEntry,
-		set(component) {
-			if (component === current) return;
-			current = component;
-			for (const listener of listeners) listener();
-		},
-	};
-}
-
-function createLookup(loader: CollectionLoader): CollectionLookup {
-	const components = new Map<string, ReturnType<LazyCollectionComponents['get']>>();
-	const loaded = new Map<string, LoadedEntry>();
-
-	const lookup: CollectionLookup = {
-		loader,
-		get(slug) {
-			let component = components.get(slug);
-			if (!component) {
-				component = lazy(async () => {
-					try {
-						const entry = createLoadedEntry(await lookup.loader(slug));
-						loaded.set(slug, entry);
-						return { default: entry.Host };
-					} catch (error) {
-						components.delete(slug);
-						throw error;
-					}
-				});
-				components.set(slug, component);
-			}
-			return component;
-		},
-		refresh() {
-			const current = lookup.loader;
-			for (const [slug, entry] of loaded) {
-				current(slug).then(
-					(component) => {
-						if (lookup.loader === current) entry.set(component);
-					},
-					(error: unknown) => {
-						console.error(
-							`[ecopages] Reloading collection entry "${slug}" failed; keeping the loaded entry:`,
-							error,
-						);
-					},
-				);
-			}
-		},
-	};
-	return lookup;
+function keepFailedUntilNavigation(dropFailed: () => void): void {
+	document.addEventListener('eco:before-swap', dropFailed, { once: true });
 }
 
 /**
@@ -113,8 +34,11 @@ function createLookup(loader: CollectionLoader): CollectionLookup {
  * re-renders in place when its module changed, which is how an edited MDX file shows up;
  * a failed reload keeps the entry on screen.
  * On the server a new loader means the server module graph was reloaded, so the call
- * starts a new lookup instead of serving entries from the old graph. A failed load is
- * dropped from the lookup, so a later render retries instead of replaying the rejection.
+ * starts a new lookup instead of serving entries from the old graph.
+ *
+ * A failed load is tried again by the next render on the server, and in the browser after the
+ * next client navigation or a new loader. Until then the entry keeps throwing the same error, so
+ * an error boundary receives it.
  *
  * The component suspends, so a Suspense boundary above it decides what shows
  * meanwhile. Keep the boundary at a stable position in the Page: when a client
@@ -124,12 +48,12 @@ function createLookup(loader: CollectionLoader): CollectionLookup {
 export function createLazyCollectionComponents(loadComponent: CollectionLoader): LazyCollectionComponents {
 	const existing = lookups.get(loadComponent.collection);
 	if (existing?.loader === loadComponent) return existing;
-	if (existing && typeof window !== 'undefined') {
+	if (existing) {
 		existing.loader = loadComponent;
 		existing.refresh();
 		return existing;
 	}
-	const created = createLookup(loadComponent);
+	const created = createLookup(loadComponent, keepFailedUntilNavigation);
 	lookups.set(loadComponent.collection, created);
 	return created;
 }

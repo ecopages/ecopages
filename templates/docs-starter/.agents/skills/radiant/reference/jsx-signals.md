@@ -43,6 +43,7 @@ createRoot(document.querySelector('#app') as HTMLElement).render(
 - To group several nodes under one key, use `<Fragment key={id}>`; the group moves as one entry when keyed siblings reorder.
 - Keep the header and other static parts out of the list, so a list change touches only the rows.
 - Delegate row events: one `on:click` on the list container, reading the row from `event.target.closest(...)`, instead of a handler per row.
+- Each `set(...)` patches the DOM before it returns. Wrap a burst of writes in `batch(() => { ... })` from `@ecopages/signals` to patch once, with the last values.
 - For a source with its own notifications but no `get()`/`subscribe(...)`, wrap it with `createSubscribableJsxValue({ getValue, subscribe })`.
 - A same-tag element at the same position is kept when its bound attributes change (a spread gaining or losing `aria-describedby` keeps focus and caret). Give elements that must stay distinct a `key`. A custom element's dropped spread key is set to `undefined`. A JSX-attached listener cannot be removed with `removeEventListener(type, yourHandler)`.
 - `ref={(node) => ...}` on any element is called with the node once it is in the page and with `null` when it leaves; return a function to clean up instead. Attaches run child before parent, as in React 19; a ref never runs on the server.

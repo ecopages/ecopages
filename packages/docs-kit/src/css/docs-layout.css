@@ -17,6 +17,15 @@
 		@media (width >= 48rem) {
 			display: none;
 		}
+
+		/**
+		 * The other toggle closes an open drawer, under its own name. This one is inert meanwhile; it leaves the row but
+		 * stays laid out, since the drawer returns focus to it as it closes.
+		 */
+		&[placement='inset'][data-sidebar-state='expanded'] {
+			position: absolute;
+			opacity: 0;
+		}
 	}
 
 	.docs-layout__content {

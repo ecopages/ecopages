@@ -68,8 +68,8 @@ export type ServerGraphBuildOptions = {
 	 * or an Ecopages build entry ({@link createBuildOnlyImportGuardPlugin}).
 	 */
 	serveConfigSource?: string;
-	/** The names of the files `serverFiles` copies beside the graph, which code reads there as written. */
-	serverFileNames?: ReadonlySet<string>;
+	/** The real paths of the files `serverFiles` copies beside the graph, which code reads there by basename. */
+	serverFiles?: ReadonlySet<string>;
 	/** Called with a warning for each path next to a module that will not lead to its file in the emitted graph. */
 	onUnresolvedModuleFile?: (warning: string) => void;
 	/** The source config, an absolute path, which app code must not reach build-only packages through. */

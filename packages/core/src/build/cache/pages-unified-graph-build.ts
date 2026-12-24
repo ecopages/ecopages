@@ -284,7 +284,7 @@ export async function buildServerGraph(
 		...ssrScripts,
 	];
 	let found: ReadonlyMap<string, string> | undefined;
-	const serverFileNames = await declaredServerFileNames(appConfig, serverEntry);
+	const serverFiles = await declaredServerFiles(appConfig, serverEntry);
 	const moduleFileWarnings = new Set<string>();
 	const buildGraph = (sharedModules: ReadonlyMap<string, string> | undefined) => {
 		views.clear();
@@ -315,7 +315,7 @@ export async function buildServerGraph(
 												createServeConfigData(appConfig, outdir),
 											),
 											configModule: serverEntry.sourceConfig,
-											serverFileNames,
+											serverFiles,
 											onUnresolvedModuleFile: (warning: string) =>
 												moduleFileWarnings.add(warning),
 										}
@@ -376,13 +376,13 @@ function realpathOf(file: string): string {
 	return fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file);
 }
 
-/** The names `serverFiles` copies beside the graph `ecopages start` runs; none for a development graph. */
-async function declaredServerFileNames(
+/** The real paths of the files `serverFiles` copies beside the graph `ecopages start` runs; none for a development graph. */
+async function declaredServerFiles(
 	appConfig: EcoPagesAppConfig,
 	serverEntry: ServerGraphEntry | undefined,
 ): Promise<Set<string>> {
 	const files = serverEntry?.serveConfig ? await listDeclaredServerFiles(appConfig) : [];
-	return new Set(files.map((file) => path.basename(file)));
+	return new Set(files.map((file) => fileSystem.realpath(path.resolve(appConfig.rootDir, file))));
 }
 
 async function emitRolldownServerModules(

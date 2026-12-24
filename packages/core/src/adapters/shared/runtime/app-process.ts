@@ -29,7 +29,7 @@ const BUILD_EXIT_GRACE_MS = 5_000;
  * Warns when the process of a finished build has not ended a while later, with the kinds of work that hold it open.
  *
  * @remarks
- * The timer does not hold the process open itself. The build never ends the process: that would hide the work, and
+ * Bun does not name the open resources, so the message says that there. The timer does not hold the process open itself. The build never ends the process: that would hide the work, and
  * cut off what a module may still be writing.
  */
 export function warnWhenBuildStaysOpen(): void {
@@ -38,9 +38,10 @@ export function warnWhenBuildStaysOpen(): void {
 		for (const kind of process.getActiveResourcesInfo()) {
 			if (kind !== 'TTYWrap' && kind !== 'PipeWrap') counts.set(kind, (counts.get(kind) ?? 0) + 1);
 		}
-		const held = [...counts].map(([kind, count]) => `${count} ${kind}`).join(', ');
+		const kinds = [...counts].map(([kind, count]) => `${count} ${kind}`).join(', ');
+		const held = kinds ? `${kinds} is open` : 'it does not say what is open';
 		appLogger.warn(
-			`The build is finished, but its process does not end: ${held || 'something'} is still open. ecopages build runs app.ts and every module it imports, so a timer, a queue or a connection one of them opens runs during the build too. Open it in the callback of app.start(), which runs only when the server listens.`,
+			`The build is finished, but its process still runs: ${held}. Work that app.ts does after app.start() ends by itself. A timer, a queue or a connection that app.ts or a module it imports opens does not: ecopages build runs them too. Open it in the callback of app.start(), which runs only when the server listens.`,
 		);
 	}, BUILD_EXIT_GRACE_MS).unref();
 }

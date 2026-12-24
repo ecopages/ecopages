@@ -95,7 +95,7 @@ To match your site chrome, register `eco.page` views with `app.notFound()` / `ap
 
 Use your layout (for shared header/footer), Tailwind utility classes, and/or `dependencies.stylesheets` for a dedicated CSS file. The `playground/explicit-routes` app registers styled views under `src/views/`.
 
-In development, the built-in 500 page includes a **Copy error** button with escaped `message` and `stack` text. Custom 500 views receive the same props from the runtime when a render failure occurs.
+In development, the built-in 500 page includes a **Copy error** button with escaped `message` and `stack` text. When the browser refuses the clipboard, the button says so and selects the text. Custom 500 views receive the same props from the runtime when a render failure occurs.
 
 ### Partial Rendering
 

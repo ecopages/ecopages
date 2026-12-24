@@ -12,6 +12,9 @@ export const ServerErrorView = eco.page({
 		title: 'Server Error | Explicit Routes',
 		description: 'The page for an error while rendering.',
 	}),
+	dependencies: {
+		scripts: ['./server-error-view.script.ts'],
+	},
 	render: ({ message, stack }: ErrorPageTemplateProps) => {
 		const copyPayload = buildCopyPayload(message, stack);
 		const showCopy = Boolean(copyPayload);
@@ -38,7 +41,8 @@ export const ServerErrorView = eco.page({
 						<button
 							type="button"
 							class="px-4 py-2 rounded-lg border border-border bg-surface-elevated hover:text-accent transition-colors"
-							onclick={`navigator.clipboard?.writeText(${JSON.stringify(copyPayload)})`}
+							data-copy-error={copyPayload}
+							aria-live="polite"
 						>
 							Copy error
 						</button>

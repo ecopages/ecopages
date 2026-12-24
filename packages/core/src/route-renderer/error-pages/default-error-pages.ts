@@ -61,6 +61,13 @@ const clipboardIconSvg =
 const checkIconSvg =
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 
+/**
+ * The copy button and the script that runs it.
+ *
+ * @remarks
+ * A browser may refuse the Clipboard API, for a denied permission or a frame without `clipboard-write`, and still allow
+ * the copy command, so the script tries both. When both fail it selects the shown text, so the keyboard can copy it.
+ */
 function buildDefaultCopyButtonMarkup(copyPayload: string): string {
 	const names = DEFAULT_ERROR_PAGE_CLASS_NAMES;
 	return `<pre id="eco-copy-error-payload" hidden>${escapeHtml(copyPayload)}</pre>
@@ -80,8 +87,8 @@ function buildDefaultCopyButtonMarkup(copyPayload: string): string {
  function setState(state) {
   button.classList.toggle('${names.copyButtonCopied}', state === 'copied');
   button.classList.toggle('${names.copyButtonFailed}', state === 'failed');
-  if (label) label.textContent = state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy error';
-  button.setAttribute('aria-label', state === 'copied' ? 'Error details copied' : state === 'failed' ? 'Could not copy error details' : 'Copy error details to clipboard');
+  if (label) label.textContent = state === 'copied' ? 'Copied' : state === 'failed' ? 'Not copied, text selected' : 'Copy error';
+  button.setAttribute('aria-label', state === 'copied' ? 'Error details copied' : state === 'failed' ? 'Could not copy. The error details are selected, so copy them with the keyboard' : 'Copy error details to clipboard');
  }
  function fallbackCopy(value) {
   var area = document.createElement('textarea');
@@ -96,8 +103,12 @@ function buildDefaultCopyButtonMarkup(copyPayload: string): string {
   } finally { document.body.removeChild(area); }
  }
  function copyToClipboard(value) {
-  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(value);
-  return Promise.resolve().then(function () { fallbackCopy(value); });
+  var asked = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(value) : Promise.reject();
+  return asked.catch(function () { fallbackCopy(value); });
+ }
+ function selectDetails() {
+  var details = document.querySelector('.${names.stack}') || document.querySelector('.${names.diagnosticMessage}');
+  if (details) window.getSelection().selectAllChildren(details);
  }
  button.addEventListener('click', function () {
   copyToClipboard(text).then(function () {
@@ -105,9 +116,9 @@ function buildDefaultCopyButtonMarkup(copyPayload: string): string {
    clearTimeout(resetTimer);
    resetTimer = setTimeout(function () { setState('idle'); }, 2000);
   }).catch(function () {
-   setState('failed');
    clearTimeout(resetTimer);
-   resetTimer = setTimeout(function () { setState('idle'); }, 3000);
+   setState('failed');
+   selectDetails();
   });
  });
 })();

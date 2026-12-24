@@ -72,8 +72,9 @@ export class LineChanges {
 	 * Sends every change that still rests or waits, without waiting for an answer.
 	 *
 	 * @remarks
-	 * For a visitor who leaves the page, whose timers and promises end with it. Each line has one change here, so the
-	 * order in which they reach the store does not matter.
+	 * For a visitor who leaves the page, whose timers and promises end with it. Each line has one change here, so these
+	 * can reach the store in any order. A request of the same line that is already on its way can still arrive after
+	 * them, and its older quantity then stays.
 	 */
 	sendNow(): void {
 		for (const [variantId, { quantity }] of this.resting) void this.save(variantId, quantity);

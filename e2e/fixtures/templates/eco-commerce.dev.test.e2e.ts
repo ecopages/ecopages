@@ -363,7 +363,10 @@ test.describe('eco-commerce template', () => {
 	});
 
 	/** Adds one of each of the first two lounge chairs, opens the order page, and returns their lines. */
-	async function openOrderWithTwoLines(page: Page) {
+	async function openOrderWithTwoLines(
+		page: Page,
+		islands = ['order-lines', 'rui-number-field', 'cart-link', 'cart-drawer'],
+	) {
 		const { items } = await (await pageRequest(page).get('/api/products?in=lounge-chairs&pageSize=2')).json();
 		const lines: Array<{ title: string; variantId: string }> = [];
 		for (const { handle, title } of items as Array<{ handle: string; title: string }>) {
@@ -375,7 +378,7 @@ test.describe('eco-commerce template', () => {
 			lines.push({ title, variantId: variants[0].id });
 		}
 		await page.goto('/order');
-		await waitForIslands(page, 'order-lines', 'rui-number-field', 'cart-link', 'cart-drawer');
+		await waitForIslands(page, ...islands);
 		return lines as [(typeof lines)[number], (typeof lines)[number]];
 	}
 
@@ -434,6 +437,19 @@ test.describe('eco-commerce template', () => {
 		const line = page.locator('main .order-line', { hasText: chair.title });
 		await line.getByRole('button', { name: 'Increment' }).click();
 		await page.evaluate(() => location.reload());
+
+		await expect
+			.poll(async () => (await cartJson(page)).lines.find(({ title }) => title === chair.title)?.quantity)
+			.toBe(2);
+	});
+
+	test('a change is saved when the visitor leaves before the cart drawer has loaded', async ({ page }) => {
+		await page.route(/cart-drawer\.script/u, (route) => route.abort());
+		const [chair] = await openOrderWithTwoLines(page, ['order-lines', 'rui-number-field']);
+		const line = page.locator('main .order-line', { hasText: chair.title });
+		await line.getByRole('button', { name: 'Increment' }).click();
+		expect(await page.evaluate(() => customElements.get('cart-drawer') === undefined)).toBe(true);
+		await page.evaluate(() => location.assign('/api/cart'));
 
 		await expect
 			.poll(async () => (await cartJson(page)).lines.find(({ title }) => title === chair.title)?.quantity)

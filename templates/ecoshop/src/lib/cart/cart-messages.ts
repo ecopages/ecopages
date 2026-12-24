@@ -53,12 +53,13 @@ export function statusNotice(query: Record<string, unknown>): string | null {
 }
 
 /**
- * What the cart page's script says when the store refuses a line, and so the whole change.
+ * What the cart page's script says when the store refuses a change.
  *
  * @remarks
- * The provider's own reason is for agents and names the lines by variant id.
+ * The provider's own reason is for agents and names the lines by variant id. A refusal can follow a part of the change
+ * that went through, so the sentence does not say that nothing was saved.
  */
-export const LINES_REFUSED = 'One of the products may be sold out. Load the page again to see your cart.';
+export const LINES_REFUSED = 'Not every change was saved. Load the page again to see your cart.';
 
 /**
  * The query the cart form's redirect carries for a notice.

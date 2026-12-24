@@ -80,12 +80,6 @@ export class CartDrawerElement extends RadiantElement {
 		if (variantId) void lineChanges.save(variantId, 0);
 	}
 
-	/** Sends the changes still waiting on any page, since every page has this one drawer. */
-	@onEvent({ window: true, type: 'pagehide' })
-	onPageHide(): void {
-		lineChanges.sendNow();
-	}
-
 	@agentTool(openCartTool)
 	openCartTool(input: unknown, { signal }: AgentToolExecuteOptions) {
 		const values = readToolInput(openCartTool, input);

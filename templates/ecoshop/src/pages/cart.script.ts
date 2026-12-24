@@ -16,7 +16,7 @@ const SAVE_DELAY_MS = 400;
  *
  * @remarks
  * The state of a save belongs to the module, not to an element: the shopper can leave the cart page and return to a
- * new `<cart-editor>` while a save is on its way.
+ * new `<cart-editor>`, or close the tab on another page, while a save is on its way.
  */
 const unsaved = new Map<string, number>();
 let saving: Promise<string | null> | undefined;
@@ -45,7 +45,7 @@ async function saveChanges(): Promise<string | null> {
 		if (signal.aborted) return null;
 		clearTimeout(timer);
 		if (!saved || 'error' in saved) {
-			toast.error(`Your quantities were not saved. ${saved?.error ?? 'Try again.'}`);
+			toast.error(saved?.error ?? 'Your quantities were not saved. Try again.');
 			if (!document.querySelector('cart-editor')) unsaved.clear();
 			return null;
 		}
@@ -71,6 +71,14 @@ function post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
 		.then((response) => (response.ok || response.status === 409 ? response.json() : null))
 		.catch(() => null);
 }
+
+/** Sends the unsaved lines and forgets them, since the browser can bring this page back after newer changes. */
+window.addEventListener('pagehide', () => {
+	request.abort();
+	request = new AbortController();
+	if (unsaved.size > 0) void post();
+	unsaved.clear();
+});
 
 /**
  * Saves the cart page's lines as the shopper changes them.
@@ -114,15 +122,6 @@ export class CartEditor extends RadiantElement {
 		else if (cartUrl) await createRouter().navigate(cartUrl, { replace: true });
 	}
 
-	/** Sends the unsaved lines and forgets them, since the browser can bring this page back after newer changes. */
-	@onEvent({ window: true, type: 'pagehide' })
-	onPageHide() {
-		request.abort();
-		request = new AbortController();
-		if (unsaved.size > 0) void post();
-		unsaved.clear();
-	}
-
 	override disconnectedCallback(): void {
 		super.disconnectedCallback();
 		void this.saveAndRefresh();
@@ -145,13 +144,16 @@ export class CartEditor extends RadiantElement {
 		return cartUrl;
 	}
 
-	/** Saves, and loads the cart page again unless the shopper has moved on. */
+	/** Saves, and loads the cart page again, once for all who waited for the save, unless the shopper has moved on. */
 	private async saveAndRefresh(): Promise<void> {
 		const cartUrl = await this.save();
-		if (!cartUrl || location.pathname !== storePaths.cart()) return;
+		if (!cartUrl || refreshing || location.pathname !== storePaths.cart()) return;
 		refreshing = true;
-		await createRouter().navigate(cartUrl, { replace: true });
-		refreshing = false;
+		await createRouter()
+			.navigate(cartUrl, { replace: true })
+			.finally(() => {
+				refreshing = false;
+			});
 	}
 }
 

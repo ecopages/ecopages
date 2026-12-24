@@ -9,7 +9,8 @@ import { isStoreError, postCartChange } from './store-api';
  *
  * @remarks
  * It belongs to the module, not to an element: the order page renders again after a change, which replaces
- * `<order-lines>` while changes still wait.
+ * `<order-lines>` while changes still wait. For the same reason it listens itself for the visitor leaving, and sends
+ * what is left.
  */
 export const lineChanges = new LineChanges({
 	send: (variantId, quantity, signal) => postCartChange('/cart/update', { variantId, quantity }, { signal }),
@@ -19,3 +20,5 @@ export const lineChanges = new LineChanges({
 	},
 	refuse: (reason) => toast.error(reason),
 });
+
+window.addEventListener('pagehide', () => lineChanges.sendNow());

@@ -8,7 +8,8 @@ import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { REPORT_ENV, type MiddlewareReport } from './transforms/migrate-middleware-locals.ts';
-import { PATHS_ENV } from './transforms/react-document-plan.ts';
+import { PLAN_ENV } from './transforms/migrate-react-html-template.ts';
+import { planDocument } from './transforms/react-document-plan.ts';
 
 /**
  * Transforms the CLI can run, each described for `--list`.
@@ -88,13 +89,7 @@ export function run(argv: string[]): number {
 		...(hasPath ? [] : ['src']),
 	];
 
-	if (name !== 'migrate-middleware-locals') {
-		const env = { ...process.env, [PATHS_ENV]: JSON.stringify(readWholePaths(rest)) };
-		const status = spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
-		const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
-		if (note) process.stdout.write(`\n${note}\n`);
-		return status;
-	}
+	if (name !== 'migrate-middleware-locals') return runWithNote(name as keyof typeof TRANSFORMS, args, rest);
 
 	const reportDir = mkdtempSync(join(tmpdir(), 'ecopages-codemod-'));
 	const reportFile = join(reportDir, 'report.jsonl');
@@ -107,6 +102,17 @@ export function run(argv: string[]): number {
 	} finally {
 		rmSync(reportDir, { recursive: true, force: true });
 	}
+}
+
+/** Runs a transform, with the plan it needs, and prints what is left to do by hand. */
+function runWithNote(name: keyof typeof TRANSFORMS, args: string[], userArgs: string[]): number {
+	const plan: Partial<ReturnType<typeof planDocument>> =
+		name === 'migrate-react-html-template' ? planDocument(process.cwd(), readWholePaths(userArgs)) : {};
+	const { note = AFTER_RUN_NOTES[name], ...changes } = plan;
+	const env = { ...process.env, [PLAN_ENV]: JSON.stringify(changes) };
+	const status = spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
+	if (note) process.stdout.write(`\n${note}\n`);
+	return status;
 }
 
 /**

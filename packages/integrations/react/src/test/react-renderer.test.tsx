@@ -1189,9 +1189,12 @@ describe('ReactRenderer', () => {
 			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
 			vi.spyOn(testRenderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
 
-			await expect(renderPage(testRenderer, Page, HtmlTemplate)).rejects.toThrow(
+			const rendering = renderPage(testRenderer, Page, HtmlTemplate);
+
+			await expect(rendering).rejects.toThrow(
 				`${pageFilePath} hydrates in the browser, but its Page Package has no Page module`,
 			);
+			await expect(rendering).rejects.toThrow('an earlier build or asset error in the log');
 		});
 
 		it('keeps a <body> in the Layout of a Page that never hydrates', async () => {

@@ -45,15 +45,17 @@ npx @ecopages/codemod migrate-react-html-template
 
 It removes `<EcoPropsScript>`, its import, and the `pageModuleUrl` and `pageProps` parameters only it read. It then turns `<body>` in React layouts into a fragment and wraps the `{children}` of `src/includes/html.tsx` in `<body>`.
 
-It moves `<body>` for the whole app or not at all, so no page ends with none or with two. It changes neither file, and prints the reason and the manual step, when:
+It moves `<body>` for the whole app or not at all, so no page ends with none or with two. It reads the app before it changes a file. When it is not sure of one, it leaves every `<body>` where it is and prints the reasons and the manual steps. That happens when:
 
 - a layout's `<body>` has attributes, since they may belong on the new `<body>` or inside the layout;
-- another Integration renders `<body>` in a layout, a file writes `<body>` without JSX, or a layout comes from a package;
+- a layout renders `<html>`, belongs to another Integration, or writes `<body>` without JSX;
+- a layout comes from a package or from outside the source folder;
 - the template's `<html>` holds more than a head and `{children}`, or `src/includes` has no single `html.*` file;
-- `eco.config` does not say in plain values that `reactPlugin` has a `router` or `explicitGraph: true`;
+- `eco.config` does not show that `reactPlugin` has a `router` or `explicitGraph: true`;
+- a file that may hold a layout cannot be parsed;
 - the paths you pass leave out one of the files, or you pass an option that can, such as `--ignore-pattern`.
 
-An app whose React Pages do not hydrate keeps its layouts as they are. When it is done, open the pages with `cache: 'dynamic'` and the views you render with `ctx.render` in `ecopages dev`, since `ecopages build` does not render them.
+An app whose React Pages do not hydrate keeps its layouts as they are. Run it through the command above: jscodeshift alone does not see the whole app, so the transform then leaves `<body>` and says so. When it is done, open the pages with `cache: 'dynamic'` and the views you render with `ctx.render` in `ecopages dev`, since `ecopages build` does not render them.
 
 ### `migrate-radiant-bindings`
 

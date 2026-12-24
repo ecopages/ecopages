@@ -81,11 +81,15 @@ export function applyEdits(source: string, edits: Edit[]): string {
 	return result;
 }
 
-/** Removes a node with its leading comments, and its line when nothing else is on it. */
+/**
+ * Removes a node with its leading comments, and its line when nothing else is on it.
+ *
+ * @remarks
+ * The comments above an import stay: a licence header or a JSX pragma belongs to the file.
+ */
 export function removeNode(source: string, pos: Offsets, node: NodeLike): Edit {
-	const comments = ((node.leadingComments ?? []) as NodeLike[]).filter(
-		(comment) => pos.start(comment) < pos.start(node),
-	);
+	const leading = node.type === 'ImportDeclaration' ? [] : ((node.leadingComments ?? []) as NodeLike[]);
+	const comments = leading.filter((comment) => pos.start(comment) < pos.start(node));
 	let start = pos.start(comments.length > 0 ? comments[0] : node);
 	let end = pos.end(node);
 	const lineStart = source.lastIndexOf('\n', start - 1) + 1;

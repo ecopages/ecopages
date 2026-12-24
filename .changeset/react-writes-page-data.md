@@ -33,7 +33,8 @@ The codemod does both changes below. It leaves an app it cannot migrate safely, 
 
 1. Render `<body>{children}</body>` in `src/includes/html.tsx`, and return a fragment from the layout.
 2. Move the class and other attributes of the layout's `<body>` to the new `<body>`, or to an element inside the layout when layouts differ.
-3. Open every page with `cache: 'dynamic'` and every view you render with `ctx.render` in `ecopages dev`. `ecopages build` does not render those, so it passes, and they fail on request.
+3. Take `<html>` and `<body>` out of HTML you insert with `dangerouslySetInnerHTML`, such as a full document from a CMS. It fails like a layout does, although the browser ignores the tags there. Insert only what is inside `<body>`. Tags in escaped text, such as a code sample, are fine.
+4. Open every page with `cache: 'dynamic'` and every view you render with `ctx.render` in `ecopages dev`. `ecopages build` does not render those, so it passes, and they fail on request.
 
 An HTML template with no `<head>` is also an error around a React Page that hydrates.
 

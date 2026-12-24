@@ -700,7 +700,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const moduleUrl = this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage);
 		if (!moduleUrl) {
 			throw new ReactRenderError(
-				`${renderOptions.file} hydrates in the browser, but its Page Package has no Page module, so nothing on it would respond.`,
+				`${renderOptions.file} hydrates in the browser, but its Page Package has no Page module, so nothing on it would respond. The likely cause is an earlier build or asset error in the log: fix that one first.`,
 			);
 		}
 		const { params, query, pageProps } = renderOptions;

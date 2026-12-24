@@ -5,7 +5,7 @@ import { path } from '@ecopages/file-system/path';
 import { count, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
 import { migrate as migrateWithDrizzle } from 'drizzle-orm/libsql/migrator';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { CATALOG_SIZES, generateCatalog, type CatalogSize } from './seed/generator.ts';
 import { createTempDir } from './database.fixture.ts';
 import { openCatalogDatabase, resolveDatabaseUrl } from './database.server.ts';
@@ -46,15 +46,11 @@ describe('resolveDatabaseUrl', () => {
 });
 
 describe('openCatalogDatabase', () => {
-	let temp: ReturnType<typeof createTempDir>;
 	let filePath: string;
 
 	beforeEach(() => {
-		temp = createTempDir();
-		filePath = path.join(temp.dir, 'nested', 'catalog.db');
+		filePath = path.join(createTempDir(), 'nested', 'catalog.db');
 	});
-
-	afterEach(() => temp.remove());
 
 	test('creates and seeds the database when the file is missing', async () => {
 		const { db, close } = await openCatalogDatabase({

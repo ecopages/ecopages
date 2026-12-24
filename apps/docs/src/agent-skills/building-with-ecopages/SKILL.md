@@ -25,14 +25,15 @@ For the page index, use [/llms.txt](/llms.txt). Follow its links to `/docs/<sect
 
 Default to **Ecopages JSX** (`ecopagesJsxPlugin()`, `.tsx`). Use **KitaJS** (`kitajsPlugin()`, `.kita.tsx`) when Pages should compile with `@kitajs/html`. Plain `.html` Pages are built into core: an app made only of HTML Pages registers no Integration.
 
-| Integration        | Owns                    | Notes                                                                                |
-| ------------------ | ----------------------- | ------------------------------------------------------------------------------------ |
-| **Ecopages JSX**   | `.tsx` Pages (default)  | Radiant on by default; optional MDX via `ecopagesJsxPlugin({ mdx: {} })`             |
-| **React**          | React Pages and islands | Use `reactPlugin({ mdx: {} })` for React MDX                                         |
-| **Lit**            | Web components, SSR     | Foreign-child ownership in the renderer                                              |
-| **Standalone MDX** | Third-party JSX runtime | `mdxPlugin({ compilerOptions: { jsxImportSource } })` — not React or `@ecopages/jsx` |
-| **KitaJS**         | `.kita.tsx` Pages       | `@kitajs/html`                                                                       |
-| **HTML Pages**     | `.html` Pages           | Built into core; no plugin, props, or Layout. See `reference/core.md`                |
+| Integration        | Owns                    | Notes                                                                                    |
+| ------------------ | ----------------------- | ---------------------------------------------------------------------------------------- |
+| **Ecopages JSX**   | `.tsx` Pages (default)  | Radiant on by default; optional MDX via `ecopagesJsxPlugin({ mdx: {} })`                 |
+| **React**          | React Pages and islands | Use `reactPlugin({ mdx: {} })` for React MDX                                             |
+| **Solid**          | Solid 2 Pages, islands  | `.tsx`; `solid-js` and `@solidjs/web` `~2.0.6`. Not Solid 1: `reference/integrations.md` |
+| **Lit**            | Web components, SSR     | Foreign-child ownership in the renderer                                                  |
+| **Standalone MDX** | Third-party JSX runtime | `mdxPlugin({ compilerOptions: { jsxImportSource } })` — not React or `@ecopages/jsx`     |
+| **KitaJS**         | `.kita.tsx` Pages       | `@kitajs/html`                                                                           |
+| **HTML Pages**     | `.html` Pages           | Built into core; no plugin, props, or Layout. See `reference/core.md`                    |
 
 Do not treat Ecopages as a React-only framework.
 
@@ -58,7 +59,7 @@ Read only the modules relevant to the task. Each file is one level deep from thi
 4. Register processors with factory functions: `lightningCssProcessorPlugin()`, `imageProcessorPlugin({ options })`.
 5. Processor and Integration build plugins are `EcoBuildPlugin` objects returned from `plugins(app)`.
 6. Core owns plugin lifecycle ordering — see `reference/processors-and-plugins.md` before authoring custom plugins.
-7. In mixed-integration apps, render a Foreign Child through the owning Integration's `EcoEmbed` (`@ecopages/ecopages-jsx/eco-embed`, `@ecopages/react/eco-embed`, `@ecopages/kitajs/eco-embed`), which wraps `eco.embed()`. Plain opaque objects fail fast at core foreign-subtree queue boundaries — pass already-serialized HTML or use `EcoEmbed` instead of ad-hoc object children.
+7. In mixed-integration apps, render a Foreign Child through the owning Integration's `EcoEmbed` (`@ecopages/ecopages-jsx/eco-embed`, `@ecopages/react/eco-embed`, `@ecopages/solid/eco-embed`, `@ecopages/kitajs/eco-embed`), which wraps `eco.embed()`. Plain opaque objects fail fast at core foreign-subtree queue boundaries — pass already-serialized HTML or use `EcoEmbed` instead of ad-hoc object children.
 8. Type-check with `ecopages types && tsc --noEmit`. Bare `tsc` on a fresh checkout has no types for `ecopages:images` or `ecopages:content/*`.
 
 ## Resources

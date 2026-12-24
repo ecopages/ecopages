@@ -55,14 +55,14 @@ function restoreSubtree(key: string | undefined, props: Props): HTMLElement | un
  * @remarks
  * It holds the server HTML anew. The element Solid removed is not used again, because an Integration may have emptied
  * it: React unmounts an island that leaves the document. A subtree the server never rendered with these props has no
- * HTML, and stays empty.
+ * HTML, and stays empty. So does one whose owner did not keep the children, or the comments around them, in its HTML.
  */
 function createSubtree(key: string | undefined, id: string, props: Props): HTMLElement {
 	const element = restoreSubtree(key, props);
 	if (element) return element;
 	if (!isProductionRuntime()) {
 		console.warn(
-			`[ecopages] ${id} belongs to another Integration and has no server HTML for these props, so it renders empty. Render it on the server with the same props. Props with functions or class instances cannot be compared.`,
+			`[ecopages] ${id} belongs to another Integration and renders empty, because Solid cannot restore its server HTML. Either the server did not render it with these props, and props with functions or class instances cannot be compared, or it has children and its HTML does not hold them, or the comments around them.`,
 		);
 	}
 	return createElement();

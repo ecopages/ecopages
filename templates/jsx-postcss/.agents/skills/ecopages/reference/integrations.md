@@ -16,9 +16,18 @@
 | Ecopages JSX          | `@ecopages/jsx` + Radiant (on by default) | `.tsx`            | Default: Pages, optional MDX                            |
 | KitaJS                | `@kitajs/html`                            | `.kita.tsx`       | String-rendered Pages                                   |
 | React                 | React 19                                  | `.tsx`            | Dashboards, rich interactivity                          |
+| Solid                 | Solid 2 (`solid-js`, `@solidjs/web`)      | `.tsx`            | Interactive Pages, fine-grained updates                 |
 | Lit                   | Web Components                            | `.lit.tsx`        | Portable UI, micro-frontends                            |
 | Standalone MDX        | `@ecopages/mdx`                           | `.mdx`            | Third-party JSX runtime with explicit `jsxImportSource` |
 | HTML Pages (built in) | Plain HTML                                | `.html`           | Pages with no props or Layout; no plugin needed         |
+
+## Solid
+
+- It is Solid 2: `<Loading>` and `<Errored>` from `solid-js` replace `<Suspense>` and `<ErrorBoundary>`, `createEffect` takes two functions, and JSX types come from `@solidjs/web`. Read `node_modules/solid-js/CHEATSHEET.md` first.
+- Type a Page as `eco.page<Props, JSX.Element>` and read `props.name` in the JSX. Do not destructure `props`.
+- Load async data with `createMemo(async () => ...)` and read it inside a `<Loading>`. The browser gets the result and does not load it again.
+- `<html>`, `<head>` and `<body>` go in the Html template only, and page metadata in `metadata`, not `useHead`.
+- Details: [/docs/integrations/solid.md](/docs/integrations/solid.md).
 
 ## MDX ownership rules
 
@@ -63,7 +72,7 @@ Multiple Integrations can coexist in one `eco.config.ts`. A Page belongs to the 
 
 ## Cross-integration rendering
 
-Authoring rule: when a Component renders a Foreign Child (a Component owned by another Integration), wrap it in that Integration's `EcoEmbed`. `@ecopages/ecopages-jsx`, `@ecopages/react` and `@ecopages/kitajs` export `./eco-embed`; it wraps `eco.embed()` so the owning renderer renders the subtree.
+Authoring rule: when a Component renders a Foreign Child (a Component owned by another Integration), wrap it in that Integration's `EcoEmbed`. `@ecopages/ecopages-jsx`, `@ecopages/react`, `@ecopages/solid` and `@ecopages/kitajs` export `./eco-embed`; it wraps `eco.embed()` so the owning renderer renders the subtree.
 
 ```tsx
 import { EcoEmbed } from '@ecopages/react/eco-embed';

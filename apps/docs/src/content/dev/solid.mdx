@@ -53,6 +53,8 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 - **Outside a root.** A Solid Layout or Html template that is not in one render with the Page renders without hydration keys.
 - **Several roots.** Solid marks its state done after the first hydration and renders later roots anew, so `reopenHydration` clears the mark before each one. Once hydration ends, `forgetHydrationData` drops the server data of the root by its render id, because the next document uses the same ids.
 
+- **The document stays outside.** A root is inside `<body>`, where a browser drops a second `<html>`, `<head>` or `<body>`, and Solid would look for an element that is not there. `assertLeavesDocumentToHtml` reads the HTML of a Page and fails with the files of the Page and its Layouts. `assertDocumentHead` fails for an Html template without `<head>`, where core writes the bootstrap script.
+
 ## Islands and Foreign Children
 
 **An Island** is a Solid Component that another Integration renders. It becomes a root of kind `component`, and its element is the Island Host, when the app's browser build has its module. Without one it is plain HTML with no root. In production that is a Component only `ctx.renderPartial` renders. The dev server serves every module, so there each partial has a root. A partial's root hydrates only at the next client navigation.
@@ -95,7 +97,8 @@ If a view throws in its first pass, `renderToStream` throws too and leaves any `
 `streamView` turns what Solid's `pipe` writes into the shell and late frames ([streamed Pages](/dev/route-rendering#streamed-pages)).
 
 - **The end of the shell.** Solid joins writes that follow each other closely, so its first write can hold late content too. A random mark, written in `onCompleteShell`, ends the shell.
-- **Frames.** Solid sends the content of each `<Loading>` as `<template id="KEY">`, where `KEY` starts with the render id, and a script that puts it in place. `readFragments` makes each one a frame: core completes the content as `html`, and the template tags and the script stay around it. Late content can hold any markup, so its end cannot be found without parsing as a browser does. `mark-fragments.ts` puts random comments around the content where a `<Loading>` hands it to Solid's render context (`registerFragment`), and `readFragments` cuts there and takes them off. A Solid without that function, or marks in another place, is an error, so an update of Solid cannot corrupt a Page silently.
+- **Frames.** Solid sends the content of each `<Loading>` as `<template id="KEY">`, where `KEY` starts with the render id, and a script that puts it in place. `readFragments` makes each one a frame: core completes the content as `html`, and the template tags and the script stay around it. Late content can hold any markup, so its end cannot be found without parsing as a browser does. `mark-fragments.ts` puts random comments around the content where a `<Loading>` hands it to Solid's render context (`registerFragment`), and `readFragments` cuts there and takes them off. A Solid without that function, or marks in another place, is an error. Late content without any marks is not noticed: a later 2.0.x that has the function but sends its content another way would pass it on unchecked, so run the streaming tests with each update of Solid.
+- **Failed content.** Solid sends the error of failed content to the browser, where the nearest `<Errored>` takes it. With none, Solid stops all updates of the root (`REACTIVITY_HALTED`): the fallback stays, or an empty place in a finished render, and nothing on the Page responds.
 - **Dropped frames.** Solid writes its functions once, in the first script. When core drops a frame, its script is still sent. The call for the lost content finds no template and does nothing, and the browser renders that content when it hydrates.
 - **Documents.** Solid holds `</body></html>` back until the stream ends. The shell gets it at once, so core can place late content before it.
 - **Time limit.** After the shell, a `<Loading>` that still waits keeps its fallback in the browser too, because the stream that would complete it has ended. Before the shell, the view renders as a finished one does at its limit.
@@ -105,7 +108,7 @@ Solid also offers an `options.sink` that hands over fragments as data. Its types
 
 ## The document head
 
-Solid splices the tags of `useHead` into the `<head>` its own render writes, or hands them to `onHead`. The Html template owns the `<head>` and core has no place for the tags of a Page, so `rejectHeadTags` makes `useHead` throw in every render but the template's. Late content that calls it fails like any late error: its `<Errored>` or the browser takes over, and core logs it.
+Solid splices the tags of `useHead` into the `<head>` its own render writes, or hands them to `onHead`. The Html template owns the `<head>` and core has no place for the tags of a Page, so `rejectHeadTags` makes `useHead` throw in every render but the template's. Late content that calls it fails like any late error: its `<Errored>` shows, and core logs it.
 
 ## The time limit
 

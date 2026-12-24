@@ -1297,12 +1297,18 @@ importers:
       '@ecopages/jsx':
         specifier: ^0.16.0
         version: 0.16.1(@ecopages/signals@0.16.1)
+      '@solidjs/web':
+        specifier: ~2.0.6
+        version: 2.0.6(solid-js@2.0.6)
       '@types/react':
         specifier: ^19.2.14
         version: 19.2.18
       '@types/react-dom':
         specifier: ^19.2.3
         version: 19.2.5(@types/react@19.2.18)
+      solid-js:
+        specifier: ~2.0.6
+        version: 2.0.6
 
   packages/processors/lightningcss-processor:
     dependencies:
@@ -1703,6 +1709,9 @@ importers:
       '@ecopages/scripts-injector':
         specifier: ^0.1.6
         version: 0.1.6
+      '@ecopages/solid':
+        specifier: workspace:*
+        version: link:../../packages/integrations/solid
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../packages/__internals/testing
@@ -1715,6 +1724,9 @@ importers:
       '@playwright/test':
         specifier: ^1.60.0
         version: 1.62.1
+      '@solidjs/web':
+        specifier: ~2.0.6
+        version: 2.0.6(solid-js@2.0.6)
       '@tailwindcss/node':
         specifier: ^4.3.0
         version: 4.3.3
@@ -1754,6 +1766,9 @@ importers:
       react-dom:
         specifier: ^19.2.6
         version: 19.2.8(react@19.2.8)
+      solid-js:
+        specifier: ~2.0.6
+        version: 2.0.6
       tailwindcss:
         specifier: ^4.3.0
         version: 4.3.3
@@ -2150,6 +2165,73 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.5.4
+
+  templates/blog-solid:
+    dependencies:
+      '@solidjs/web':
+        specifier: ~2.0.6
+        version: 2.0.6(solid-js@2.0.6)
+      solid-js:
+        specifier: ~2.0.6
+        version: 2.0.6
+    devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../packages/browser-router
+      '@ecopages/content-processor':
+        specifier: workspace:*
+        version: link:../../packages/processors/content-processor
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ecopages/ecopages-jsx':
+        specifier: workspace:*
+        version: link:../../packages/integrations/ecopages-jsx
+      '@ecopages/image-processor':
+        specifier: workspace:*
+        version: link:../../packages/processors/image-processor
+      '@ecopages/jsx':
+        specifier: ^0.16.0
+        version: 0.16.1(@ecopages/signals@0.16.1)
+      '@ecopages/lightningcss-processor':
+        specifier: workspace:*
+        version: link:../../packages/processors/lightningcss-processor
+      '@ecopages/mdx':
+        specifier: workspace:*
+        version: link:../../packages/integrations/mdx
+      '@ecopages/radiant':
+        specifier: ^0.16.0
+        version: 0.16.1(@ecopages/jsx@0.16.1(@ecopages/signals@0.16.1))(@ecopages/signals@0.16.1)
+      '@ecopages/solid':
+        specifier: workspace:*
+        version: link:../../packages/integrations/solid
+      '@mdx-js/mdx':
+        specifier: ^3.1.1
+        version: 3.1.1(supports-color@7.2.0)
+      '@tailwindcss/node':
+        specifier: ^4.1.18
+        version: 4.3.3
+      '@tailwindcss/oxide':
+        specifier: ^4.1.18
+        version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
+      ecopages:
+        specifier: workspace:*
+        version: link:../../packages/ecopages
+      remark-gfm:
+        specifier: ^4.0.1
+        version: 4.0.1(supports-color@7.2.0)
+      tailwindcss:
+        specifier: ^4.1.18
+        version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      zod:
+        specifier: ^4.4.3
+        version: 4.6.7
 
   templates/docs-starter:
     devDependencies:
@@ -2982,6 +3064,49 @@ importers:
       '@types/react-dom':
         specifier: ^19
         version: 19.2.5(@types/react@19.2.18)
+      ecopages:
+        specifier: workspace:*
+        version: link:../../packages/ecopages
+      tailwindcss:
+        specifier: ^4.0.0
+        version: 4.3.3
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  templates/solid:
+    dependencies:
+      '@solidjs/web':
+        specifier: ~2.0.6
+        version: 2.0.6(solid-js@2.0.6)
+      solid-js:
+        specifier: ~2.0.6
+        version: 2.0.6
+    devDependencies:
+      '@ecopages/browser-router':
+        specifier: workspace:*
+        version: link:../../packages/browser-router
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ecopages/image-processor':
+        specifier: workspace:*
+        version: link:../../packages/processors/image-processor
+      '@ecopages/lightningcss-processor':
+        specifier: workspace:*
+        version: link:../../packages/processors/lightningcss-processor
+      '@ecopages/solid':
+        specifier: workspace:*
+        version: link:../../packages/integrations/solid
+      '@tailwindcss/node':
+        specifier: ^4.0.0
+        version: 4.3.3
+      '@tailwindcss/oxide':
+        specifier: ^4.0.0
+        version: 4.3.3
+      '@types/node':
+        specifier: ^24.12.4
+        version: 24.13.3
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages

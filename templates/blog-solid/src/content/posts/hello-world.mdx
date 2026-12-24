@@ -1,0 +1,61 @@
+---
+title: How this blog works
+description: A guided tour of the routes, layouts, and build output of this template.
+excerpt: Explore how pages, config, and static export fit together in Ecopages.
+date: 2024-01-15
+image: ezi76Gu53NklsuUnsplashJpg
+---
+
+This post is part of the **EcoBlog** template. Instead of placeholder copy, each article walks through one slice of the stack you are running right now.
+
+## What you are looking at
+
+The home page, this article, and the other posts all come from the same Ecopages app. Filesystem routes render HTML, MDX posts live in a content collection, and the build adds SEO files such as `sitemap.xml`.
+
+## Ecopages building blocks
+
+This template is a small Ecopages app: config declares processors and integrations, pages render routes, and the build writes static HTML plus SEO files.
+
+### 1. Configure the app
+
+`eco.config.ts` sets the base URL, registers Solid for the pages, Ecopages JSX for the MDX posts, the content processor, image processor, and sitemap options.
+
+```ts
+// eco.config.ts
+sitemap: { enabled: true, extraUrls: ['/rss.xml'] },
+```
+
+### 2. Boot with createApp
+
+The CLI loads the config before `app.ts` starts the app. The blog declares its RSS feed alongside its Pages in `src/pages/`.
+
+```ts
+const app = await createApp();
+await app.start();
+```
+
+### 3. Render filesystem routes
+
+Pages under `src/pages/` become URLs. The home page imports `entries` from the content collection; `[slug].tsx` renders one MDX file per post and streams its comments.
+
+### 4. Export static HTML
+
+During `ecopages build`, static pages such as the home page render to `dist/client/`. The server renders a post for each request, because its comments change. Both are listed in `sitemap.xml`.
+
+## The collection behind the feed
+
+When you open the home page, it imports `entries` from `ecopages:content/posts`. That manifest is generated from the MDX files in `src/content/posts/`, validated against a Zod schema, and sorted by ISO date.
+
+| slug | title | date | excerpt |
+| --- | --- | --- | --- |
+| ssr-benefits | RSS and sitemap generation | 2024-03-01 | Wire feeds and crawl maps without maintaining XML by hand. |
+| browser-router | Content processor collections | 2024-02-01 | Scan MDX frontmatter once and reuse it in pages, RSS, and the feed. |
+| hello-world | How this blog works | 2024-01-15 | Explore how pages, config, and static export fit together in Ecopages. |
+
+Each row is validated frontmatter from the same manifest the feed, post routes, RSS generator, and sitemap read at build time.
+
+## Where to go next
+
+- Read [Content processor collections](/posts/browser-router) to see how frontmatter becomes virtual modules.
+- Read [RSS and sitemap generation](/posts/ssr-benefits) for the export-time SEO pipeline.
+- Open the [RSS feed](/rss.xml).

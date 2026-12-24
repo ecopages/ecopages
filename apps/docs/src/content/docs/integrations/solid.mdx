@@ -1,0 +1,163 @@
+---
+title: 'Solid'
+description: 'Render Solid 2 Pages and islands on the server, hydrate them in place, and stream slow content.'
+order: 5
+---
+
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+
+# Solid Integration
+
+`@ecopages/solid` renders [Solid](https://www.solidjs.com/) 2 Pages, Layouts and components. The server sends finished HTML, and Solid takes over the same elements in the browser. An update then changes only the text or attribute that reads the changed value.
+
+## Installation
+
+<CodeTabs
+	name="solid-install"
+	tabs={[
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/solid solid-js @solidjs/web' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/solid solid-js @solidjs/web' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/solid solid-js @solidjs/web' },
+	]}
+	defaultSelectedKey="npm"
+/>
+
+It needs `solid-js` and `@solidjs/web` `~2.0.6`. Solid 1 and later minor versions of Solid 2 are not supported.
+
+## Usage
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import { solidPlugin } from '@ecopages/solid';
+
+export default defineConfig({
+	baseUrl: 'https://example.com',
+	integrations: [solidPlugin()],
+});
+```
+
+Set Solid's JSX types in `tsconfig.json`:
+
+```json
+{ "compilerOptions": { "jsx": "preserve", "jsxImportSource": "@solidjs/web" } }
+```
+
+Solid owns `.tsx` files. In an app where another Integration owns them, give Solid its own extension and start each of its files with `/** @jsxImportSource @solidjs/web */`:
+
+```typescript
+solidPlugin({ extensions: ['.solid.tsx'] });
+```
+
+To start a new app, use the [`solid` or `blog-solid` template](/docs/ecosystem/ecopages#initialize-projects).
+
+## Creating a Page
+
+Every Page hydrates, so its components need no wrapper to be interactive.
+
+```tsx
+import { eco } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+import { createSignal } from 'solid-js';
+import { BaseLayout } from '@/layouts/base-layout';
+
+function Counter() {
+	const [count, setCount] = createSignal(0);
+	return <button onClick={() => setCount(count() + 1)}>Clicked {count()} times</button>;
+}
+
+export default eco.page<object, JSX.Element>({
+	layout: BaseLayout,
+	metadata: () => ({ title: 'Home', description: 'A Solid Page' }),
+	render: () => <Counter />,
+});
+```
+
+Read `props` where you use them and do not take them apart in the parameter list, or Solid cannot follow their changes.
+
+- **`<html>`, `<head>` and `<body>` belong in the Html template**, `src/includes/html.tsx`. The Page hydrates inside `<body>`, so a Page or a Layout that renders one of them is an error that names its file. A Layout can return a fragment.
+- **Title and description** come from the `metadata` of the Page. Solid's `useHead` works in the Html template only. In a Page, a Layout or an island it is an error on the server.
+- **Props reach the browser.** What the `props` option returns, and the Params and Query, are in the HTML, so return nothing private. Request `locals` stay on the server.
+- **Plain components work.** Use `eco.component()` for one that a Page of another Integration renders, or that declares `dependencies`. The stylesheets a plain component imports load with the Page.
+
+## Streaming
+
+A Solid Page can [stream](/docs/core/streaming). Each `<Loading>` sends its fallback at once, and its content when it is ready. The content works as soon as the Page hydrates.
+
+```tsx
+import { eco } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+import { createMemo, Errored, For, Loading } from 'solid-js';
+import { loadReviews } from '@/data/reviews';
+
+function Reviews() {
+	const reviews = createMemo(() => loadReviews());
+	return (
+		<ul>
+			<For each={reviews()}>{(review) => <li>{review.text}</li>}</For>
+		</ul>
+	);
+}
+
+export default eco.page<object, JSX.Element>({
+	cache: 'dynamic',
+	stream: true,
+	render: () => (
+		<main>
+			<h1>Lantern</h1>
+			<Errored fallback={<p>Reviews are unavailable</p>}>
+				<Loading fallback={<p>Loading reviews</p>}>
+					<Reviews />
+				</Loading>
+			</Errored>
+		</main>
+	),
+});
+```
+
+The browser gets the result of `loadReviews` with the HTML and does not load it again. It runs the function only when the server could not finish it, so the function has to work in both, as a `fetch` does.
+
+Limits:
+
+- **Read async values in the JSX.** A component that reads one in its body, outside every `<Loading>`, is an error that says so.
+- **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are kept and run then.
+- **Failures.** Put `<Errored>` around a `<Loading>` whose content can fail. Its fallback then shows in place of the content. Without one, the failure stops the whole Page in the browser: the fallback stays and no control responds. In development, Solid logs the error in the browser unless the fallback is a function that takes it: `fallback={(error) => ...}`.
+- **Nested `<Loading>`.** When inner content is ready long before the content around it, the server can leave it out, and the browser loads it after the Page hydrates.
+- **Time limit.** A render has 10 seconds. After that, a `<Loading>` that still waits keeps its fallback. In a Page that does not stream, the browser loads the content instead.
+- **Components of another Integration.** They work in late content. A `<Loading>` among the `children` you pass to one fails when it has to wait. Put it around that component.
+
+## Mixed rendering
+
+A Solid `eco.component()` works as an island on a Page of any other Integration. It can take children of that Integration, which it shows and hides but does not render again.
+
+In a Solid file, render a component of another Integration with `EcoEmbed`, which types its props:
+
+```tsx
+/** @jsxImportSource @solidjs/web */
+import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/solid/eco-embed';
+import type { JSX } from '@solidjs/web';
+import { ReactChart } from '@/components/react-chart.react';
+
+export default eco.page<object, JSX.Element>({
+	dependencies: {
+		components: [ReactChart],
+	},
+	render: () => <EcoEmbed component={ReactChart} props={{ year: 2026 }} />,
+});
+```
+
+The server renders that component, and its own Integration runs it in the browser. Solid never renders it there, so:
+
+- **Its props are fixed.** With props the server did not render, it shows nothing, and development logs a warning.
+- **A React component that Solid removes and shows again is static.** Hide it with CSS or the `hidden` attribute instead of a `<Show>`. A custom element starts again and works.
+- **Solid components in its `children` are static** until Solid renders it again.
+
+## Development
+
+In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page.
+
+## Related guides
+
+- [Streaming](/docs/core/streaming): what streams where, and a Content Security Policy
+- [Browser Router](/docs/ecosystem/browser-router): links that swap the page without a full load
+- [Image Processor](/docs/ecosystem/image-processor): `EcoImage` for Solid

@@ -47,6 +47,7 @@ const localPackageTargets: Record<string, string> = {
 	'@ecopages/react-router': 'packages/react-router/dist',
 	'@ecopages/solid': 'packages/integrations/solid/dist',
 	'@ecopages/image-processor': 'packages/processors/image-processor/dist',
+	'@ecopages/lightningcss-processor': 'packages/processors/lightningcss-processor/dist',
 	'@ecopages/postcss-processor': 'packages/processors/postcss-processor/dist',
 };
 

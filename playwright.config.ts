@@ -10,12 +10,33 @@ import {
 import type { AppOptions } from './e2e/app-fixture.ts';
 import { configurePlaywrightColorEnv } from './e2e/playwright/playwright-color-env.mjs';
 import './e2e/playwright/strip-inherited-pwdebug.mjs';
+import { readTemplateManifest } from './scripts/template-manifest.ts';
 
 configurePlaywrightColorEnv(process.env);
 
 const chrome = devices['Desktop Chrome'];
 
-const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>[] = [
+type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
+
+/**
+ * Opens every template that lists the Solid Integration, once in development and once from its production build.
+ *
+ * @remarks
+ * The projects come from the template manifest, so a new Solid template is tested without a change here.
+ */
+const solidTemplateProjects = readTemplateManifest()
+	.templates.filter((template) => template.integrations.includes('solid'))
+	.flatMap((template) =>
+		(['dev', 'moved-start'] as const).map((serve): AppProject => ({
+			name: `template-${template.id}-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+			testMatch: 'e2e/fixtures/templates/solid-control.test.e2e.ts',
+			timeout: 60_000,
+			use: { ...chrome, appOptions: { source: `templates/${template.source}`, serve } },
+		})),
+	);
+
+const projects: AppProject[] = [
+	...solidTemplateProjects,
 	{
 		name: 'browser-router-e2e',
 		testMatch: 'e2e/fixtures/browser-router/**/*.test.e2e.ts',
@@ -299,6 +320,12 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start' } },
+	},
+	{
+		name: 'solid-start-bun-e2e',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start', runtime: 'bun' } },
 	},
 	{
 		name: 'solid-dev-e2e',

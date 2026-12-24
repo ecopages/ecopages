@@ -34,21 +34,28 @@ export function writeSourceFile(rootDir: string, relativePath: string, source: s
  * @remarks
  * `subscriberCount` is what the bridge reports as connected browsers, and `now` the clock of the vendor registry's retry
  * cooldown. The manager stops when the test finishes.
- * `broadcasts` holds each event without its batch number, and `batches` the batch number of each, in the same order,
- * so a test compares what an event says apart from the batch it came in.
+ * `broadcasts` holds each event without its batch and change numbers, and `batches` and `changes` hold those, in the
+ * same order, so a test compares what an event says apart from the batch it came in.
  */
 export function startHmrManager(
 	config: EcoPagesAppConfig,
 	subscriberCount = 0,
 	now?: () => number,
-): { manager: HmrManager; broadcasts: ClientBridgeEvent[]; batches: Array<number | undefined> } {
+): {
+	manager: HmrManager;
+	broadcasts: ClientBridgeEvent[];
+	batches: Array<number | undefined>;
+	changes: Array<number | undefined>;
+} {
 	const broadcasts: ClientBridgeEvent[] = [];
 	const batches: Array<number | undefined> = [];
+	const changes: Array<number | undefined> = [];
 	const bridge: IClientBridge = {
 		subscriberCount,
-		broadcast: ({ batch, ...event }) => {
+		broadcast: ({ batch, change, ...event }) => {
 			broadcasts.push(event);
 			batches.push(batch);
+			changes.push(change);
 		},
 		reload: () => bridge.broadcast({ type: 'reload' }),
 		cssUpdate: () => {},
@@ -57,7 +64,7 @@ export function startHmrManager(
 	};
 	const manager = new HmrManager({ appConfig: config, bridge, now });
 	onTestFinished(() => manager.stop());
-	return { manager, broadcasts, batches };
+	return { manager, broadcasts, batches, changes };
 }
 
 /**

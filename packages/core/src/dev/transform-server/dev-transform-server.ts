@@ -27,7 +27,7 @@ import {
 	DEV_RECOVERY_SCRIPT_URL,
 } from '../../hmr/dev-recovery-script.ts';
 import { DEV_BUILD_URL_PARAM } from '../../hmr/dev-recovery-events.ts';
-import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM } from '../../hmr/hmr-asset-paths.ts';
+import { GRAPH_VERSION_PARAM, MODULE_VERSION_PARAM, withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { compileStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
 import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
@@ -514,7 +514,9 @@ export class DevTransformServer {
 		}
 		if (url.pathname === DEV_BUILD_VERSION_URL) {
 			const compared = url.searchParams.get(DEV_BUILD_URL_PARAM);
-			if (compared !== null && this.isOutdatedUrl(compared, url)) return createOutdatedModuleResponse();
+			if (compared !== null && this.isOutdatedUrl(compared, url)) {
+				return createOutdatedModuleResponse(this.currentModuleUrl(compared));
+			}
 			return this.createNoStoreResponse(this.vendorRegistry.graphVersion, 'text/plain');
 		}
 		if (this.isAssetRequestPath(url.pathname)) this.invalidateOnInstall();
@@ -605,6 +607,14 @@ export class DevTransformServer {
 		const sourcePath = this.urlToSource.get(url.pathname);
 		const variant = url.searchParams.get('eco-variant') ?? undefined;
 		return sourcePath !== undefined && this.namesOutdatedModuleVersion(url, sourcePath, variant);
+	}
+
+	/** The URL the module of `outdated` has now in the vendor graph of `outdated`, or `undefined` when that graph moved. */
+	private currentModuleUrl(outdated: string): string | undefined {
+		const graph = URL.parse(outdated, 'http://localhost')?.searchParams.get(GRAPH_VERSION_PARAM);
+		if (graph !== this.vendorRegistry.graphVersion) return undefined;
+		const url = this.getModuleUrl(outdated);
+		return url && withGraphVersion(url, graph);
 	}
 
 	/**

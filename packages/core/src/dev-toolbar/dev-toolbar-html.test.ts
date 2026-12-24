@@ -11,7 +11,7 @@ const HMR_CLIENT_SCRIPT = String.raw`<script type="module" src="/assets/vendors/
 const DEV_TOOLBAR_RUNTIME_SCRIPT = String.raw`<script type="module" src="/assets/vendors/ecopages-dev-toolbar\.[0-9a-f]+\.js\?g=[\w.]+" data-eco-dev></script>`;
 /** The meta and the recovery script, which come before the runtimes. */
 const DEV_DOCUMENT_PREAMBLE = (version: string) =>
-	String.raw`<meta name="eco-browser-build" content="${version}" data-eco-dev><script src="/assets/__eco_dev__/@recover\.js\?g=[\w.]+" data-eco-dev></script>`;
+	String.raw`<meta name="eco-browser-build" content="${version}" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover\.js\?g=[\w.]+" data-eco-dev></script>`;
 /** Creates a manager for an app whose `node_modules` holds the workspace Dev Toolbar package, or none. */
 async function createManager(options: { toolbarPackage: string; installToolbar: boolean }): Promise<HmrManager> {
 	const rootDir = createTempRoot('ecopages-dev-client-runtimes');
@@ -28,6 +28,7 @@ async function createManager(options: { toolbarPackage: string; installToolbar: 
 async function injectIntoHtml(manager: HmrManager): Promise<string> {
 	const response = await manager.injectDevClientRuntimes(
 		new Response('<html><body></body></html>', { headers: { 'Content-Type': 'text/html' } }),
+		0,
 	);
 	return await response.text();
 }
@@ -42,6 +43,7 @@ describe('dev client runtimes', () => {
 			new Response(
 				'<html><head lang="en"><script type="module" src="/page.js"></script></head><body></body></html>',
 			),
+			0,
 		);
 
 		expect(await response.text()).toMatch(
@@ -73,7 +75,7 @@ describe('dev client runtimes', () => {
 		manager.setEnabled(true);
 		await manager.ensureRuntimeReady();
 
-		const once = await manager.injectDevClientRuntimes(new Response(await injectIntoHtml(manager)));
+		const once = await manager.injectDevClientRuntimes(new Response(await injectIntoHtml(manager)), 0);
 
 		const document = await once.text();
 		expect(document.match(new RegExp(DEV_TOOLBAR_RUNTIME_SCRIPT, 'gu'))).toHaveLength(1);

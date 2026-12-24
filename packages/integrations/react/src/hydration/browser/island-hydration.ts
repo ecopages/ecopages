@@ -8,7 +8,7 @@
  */
 
 import { registerRerunScript } from '@ecopages/core/client';
-import { registerHmrHandler } from '@ecopages/core/dev-client';
+import { registerHmrHandler, watchModuleImport } from '@ecopages/core/dev-client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -250,13 +250,16 @@ function registerIslandHmr(options: IslandHydrationOptions, moduleUrl: string): 
  * @remarks
  * A host that already has a record is skipped, so a rerun after navigation hydrates only the hosts that
  * arrived, and a duplicate start never calls `hydrateRoot` twice for one host. Hosts of one module hydrate
- * together, after one import.
+ * together, after one import. An update that arrives during the import reloads the page, since a host names its module
+ * without a version and the import can bring the source before the update.
  */
 export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
 	ensureObserver(options.runtimeState);
 	await Promise.all(
 		[...collectPendingHosts(options.runtimeState)].map(async ([moduleUrl, hosts]) => {
+			const reloadIfUpdated = watchModuleImport(moduleUrl);
 			const module = await options.importModule(moduleUrl);
+			reloadIfUpdated();
 			registerIslandHmr(options, moduleUrl);
 			for (const host of hosts) {
 				if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;

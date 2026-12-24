@@ -126,14 +126,11 @@ test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', ()
 
 		/**
 		 * @remarks
-		 * The held response may carry the content from before the edit: the page's HMR socket connects after it, and
-		 * the handshake compares vendor graph versions only. So the edit is expected after a reload.
+		 * The held response may carry the content from before the edit, which the page then learns when it connects:
+		 * its document names the newest change of the source at the time of the request. The test uses the page only
+		 * after that reload: React can show the new text in the first document, from the module it loaded.
 		 */
-		test(`leaves a working page after an edit while the ${demo.name} demo is still rendering`, async ({
-			app,
-			page,
-			request,
-		}) => {
+		test(`shows an edit made while the ${demo.name} demo is still rendering`, async ({ app, page, request }) => {
 			const expectSameProcess = await watchForRestart(request);
 			const edit = editorOf(app.dir, entry);
 			const gate = crypto.randomUUID();
@@ -150,9 +147,12 @@ test.describe('Editing a streaming demo page while `ecopages dev` runs @hmr', ()
 			for (const part of demo.parts) await request.get(`/streaming/release?gate=${gate}&part=${part}`);
 			expect((await navigation)!.status()).toBe(200);
 
-			await expect(page.getByTestId(late)).toContainText(text);
-			await demo.interact(page);
-			await page.reload();
+			await page.waitForFunction(
+				() =>
+					performance.getEntriesByType('navigation').some((entry) => Reflect.get(entry, 'type') === 'reload'),
+				undefined,
+				{ timeout },
+			);
 			await expect(page.getByTestId(late)).toContainText(`${text}, edited in flight`, { timeout });
 			await demo.interact(page);
 			await expectSameProcess();

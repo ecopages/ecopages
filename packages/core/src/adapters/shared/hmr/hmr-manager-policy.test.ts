@@ -34,7 +34,7 @@ test('HmrManager serves the cause of a failed HMR client build, stays enabled, a
 
 	assert.equal(await manager.ensureRuntimeReady(), false);
 	await assert.rejects(
-		() => manager.injectDevClientRuntimes(html()),
+		() => manager.injectDevClientRuntimes(html(), 0),
 		/Failed to build the HMR client: .*Unexpected end of JSON/u,
 	);
 	const replayed: string[] = [];
@@ -46,10 +46,10 @@ test('HmrManager serves the cause of a failed HMR client build, stays enabled, a
 	assert.match(replayed[0]!, /Failed to build the HMR client/u);
 
 	bundle.mockRestore();
-	await assert.rejects(() => manager.injectDevClientRuntimes(html()), /Failed to build the HMR client/u);
+	await assert.rejects(() => manager.injectDevClientRuntimes(html(), 0), /Failed to build the HMR client/u);
 
 	now += 2_000;
-	const recovered = await (await manager.injectDevClientRuntimes(html())).text();
+	const recovered = await (await manager.injectDevClientRuntimes(html(), 0)).text();
 	const afterRecovery: string[] = [];
 	manager.sendPendingBuildErrors({ send: (payload) => afterRecovery.push(payload) });
 
@@ -66,7 +66,7 @@ test('HmrManager refuses a document whose HMR client resets kept from settling a
 	);
 
 	await assert.rejects(
-		() => manager.injectDevClientRuntimes(new Response('<html><head></head></html>')),
+		() => manager.injectDevClientRuntimes(new Response('<html><head></head></html>'), 0),
 		StaleDocumentError,
 	);
 	const replayed: string[] = [];

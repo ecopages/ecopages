@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, type ConsoleMessage, type Page } from '@playwright/test';
+import { fetchRoute } from '../base-test';
 
 const isHmrConnectedMessage = (message: ConsoleMessage) =>
 	message.type() === 'log' && message.text() === '[ecopages] HMR Connected';
@@ -7,6 +8,28 @@ const isHmrConnectedMessage = (message: ConsoleMessage) =>
 /** @remarks Start waiting before navigation. The HMR client logs this message from the WebSocket open handler. */
 export async function waitForHmrConnected(page: Page, timeout?: number): Promise<void> {
 	await page.waitForEvent('console', { predicate: isHmrConnectedMessage, timeout });
+}
+
+/** Waits until `page` receives an `update` on the next connection it opens. */
+export async function waitForHmrUpdate(page: Page): Promise<void> {
+	const socket = await page.waitForEvent('websocket');
+	await socket.waitForEvent('framereceived', ({ payload }) => String(payload).includes('"type":"update"'));
+}
+
+/** Holds each answer for a module that matches `url`, with the bytes it had when the browser asked, until `release()`. */
+export async function holdModule(
+	page: Page,
+	url: string | RegExp,
+): Promise<{ requested: Promise<void>; release: () => void }> {
+	const requested = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<void>();
+	await page.route(url, async (route) => {
+		const response = await fetchRoute(route);
+		requested.resolve();
+		await released.promise;
+		await route.fulfill({ response });
+	});
+	return { requested: requested.promise, release: released.resolve };
 }
 
 /** Longest wait for the page to connect, and for the dev server to announce a save. */

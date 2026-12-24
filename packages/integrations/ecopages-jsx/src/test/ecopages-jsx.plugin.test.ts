@@ -74,6 +74,7 @@ function createHmrManagerStub(): IHmrManager {
 		getRegisteredEntrypoints: vi.fn(() => new Map()),
 		injectDevClientRuntimes: vi.fn(async (response: Response) => response),
 		serveDevDocument: vi.fn(async (_request: Request, response: Response) => response),
+		getLatestChange: vi.fn(() => 0),
 		getDevToolbarContribution: vi.fn(),
 		getDefaultContext: vi.fn(() => ({
 			getWatchedFiles: () => new Map(),

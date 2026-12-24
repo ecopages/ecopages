@@ -4,12 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { REPORT_ENV, type MiddlewareReport } from './transforms/migrate-middleware-locals.ts';
-import { PLAN_ENV } from './transforms/migrate-react-html-template.ts';
-import { planDocument } from './transforms/react-document-plan.ts';
 
 /**
  * Transforms the CLI can run, each described for `--list`.
@@ -20,8 +18,7 @@ export const TRANSFORMS = {
 	'migrate-to-eco-component': 'Component.config assignments to eco.component()',
 	'migrate-core-entrypoints': '@ecopages/core imports to the role-based entry points',
 	'migrate-middleware-locals': 'ctx.locals assignments of middleware to createMiddleware and next({ ... })',
-	'migrate-react-html-template':
-		'EcoPropsScript and the <body> of React Layouts to an Html template that renders <body>',
+	'migrate-react-html-template': 'EcoPropsScript and pageModuleUrl out of the Html template',
 	'migrate-radiant-bindings': 'Radiant $name companion bindings and the bind option to this.$',
 	'migrate-radiant-refs': 'Radiant @query options to @ref, @refAll, @query(selector) and @queryAll(selector)',
 } as const;
@@ -30,6 +27,15 @@ export const TRANSFORMS = {
  * Notes printed after a transform runs, for the breaking changes it cannot see in the source.
  */
 export const AFTER_RUN_NOTES: Partial<Record<keyof typeof TRANSFORMS, string>> = {
+	'migrate-react-html-template': [
+		'NOTE: move <body> to the Html template by hand',
+		'',
+		'This codemod does not edit <body>. A React Page that hydrates can no longer render it, so if yours do:',
+		'  1. In the Html template (src/includes/html.tsx), render <body>{children}</body>.',
+		'  2. In each Layout of those Pages, return a fragment in place of <body>, and move its attributes to the new <body>.',
+		'',
+		'`ecopages build` or `ecopages dev` names any Layout that still renders <body>.',
+	].join('\n'),
 	'migrate-radiant-refs': [
 		'NOTE: Radiant ref/query split',
 		'',
@@ -89,7 +95,12 @@ export function run(argv: string[]): number {
 		...(hasPath ? [] : ['src']),
 	];
 
-	if (name !== 'migrate-middleware-locals') return runWithNote(name as keyof typeof TRANSFORMS, args, rest);
+	if (name !== 'migrate-middleware-locals') {
+		const status = spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1;
+		const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
+		if (note) process.stdout.write(`\n${note}\n`);
+		return status;
+	}
 
 	const reportDir = mkdtempSync(join(tmpdir(), 'ecopages-codemod-'));
 	const reportFile = join(reportDir, 'report.jsonl');
@@ -102,32 +113,6 @@ export function run(argv: string[]): number {
 	} finally {
 		rmSync(reportDir, { recursive: true, force: true });
 	}
-}
-
-/** Runs a transform, with the plan it needs, and prints what is left to do by hand. */
-function runWithNote(name: keyof typeof TRANSFORMS, args: string[], userArgs: string[]): number {
-	const plan: Partial<ReturnType<typeof planDocument>> =
-		name === 'migrate-react-html-template' ? planDocument(process.cwd(), readWholePaths(userArgs)) : {};
-	const { note = AFTER_RUN_NOTES[name], ...changes } = plan;
-	const env = { ...process.env, [PLAN_ENV]: JSON.stringify(changes) };
-	const status = spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
-	if (note) process.stdout.write(`\n${note}\n`);
-	return status;
-}
-
-/**
- * The paths jscodeshift visits whole, for a transform that changes two files together.
- *
- * @remarks
- * Empty when an option can leave files of a path out, or takes the next argument as its value, so the transform does
- * not count on a file the run may skip.
- */
-export function readWholePaths(args: readonly string[]): string[] {
-	const flags = args.filter((arg) => arg.startsWith('-'));
-	if (flags.some((flag) => !/^(?:--(?:dry|print|silent|run-in-band|verbose=\d|cpus=\d+)|-[dps]+)$/.test(flag)))
-		return [];
-	const paths = args.filter((arg) => !arg.startsWith('-'));
-	return (paths.length > 0 ? paths : ['src']).map((path) => resolve(path));
 }
 
 function readReports(reportFile: string): MiddlewareReport[] {

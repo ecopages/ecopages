@@ -617,8 +617,16 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);
+		const htmlTemplate = requireAppRuntime(this.appConfig).sourceKeys.toKey(
+			this.appConfig.absolutePaths.htmlTemplatePath,
+		);
 		throw new ReactRenderError(
-			`A React Page that hydrates, or one of its Layouts, renders <body> or <html>${files.length ? ` (${files.join(', ')})` : ''}. React hydrates the Page inside <body>, so a second one freezes the browser when a visitor types. Render <body>{children}</body> in the Html template (src/includes/html.*) and return a fragment or another element here. Raw markup that holds one of these tags counts too: remove the tag, which the browser ignores there.`,
+			[
+				'A React Page that hydrates cannot render <body> or <html>, and neither can its Layouts. React hydrates the Page inside <body>, so a second one freezes the browser when a visitor types.',
+				`1. In the Html template, ${htmlTemplate}, render <body>{children}</body> if it does not yet.`,
+				`2. Find <body> or <html> in the Page, its Layouts or a component they render, and return a fragment in its place: <>...</>. Move its attributes to the Html template.${files.map((file) => `\n   - ${file}`).join('')}`,
+				'HTML inserted with dangerouslySetInnerHTML counts too: remove the two tags from it and keep what is inside <body>.',
+			].join('\n'),
 		);
 	}
 

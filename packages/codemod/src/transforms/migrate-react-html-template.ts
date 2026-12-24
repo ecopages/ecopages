@@ -1,42 +1,37 @@
 /**
  * Codemod: migrate-react-html-template
  *
- * Ecopages writes the page data of a hydrating React Page itself, and `<body>` belongs to the Html template.
+ * Ecopages writes the page data of a hydrating React Page itself, so `EcoPropsScript` and `pageModuleUrl` are gone.
  *
  * Before:
- *   // src/includes/html.tsx
- *   render: ({ children, metadata, headContent, pageProps, pageModuleUrl }) => (
+ *   import { EcoPropsScript } from '@ecopages/react-router';
+ *   render: ({ children, headContent, pageProps, pageModuleUrl }) => (
  *     <html>
- *       <Head metadata={metadata}>
+ *       <head>
  *         {headContent}
  *         <EcoPropsScript data={pageProps} moduleUrl={pageModuleUrl} />
- *       </Head>
- *       {children}
- *     </html>
- *   )
- *   // src/layouts/base-layout.tsx
- *   render: ({ children }) => <body><main>{children}</main></body>
- *
- * After:
- *   // src/includes/html.tsx
- *   render: ({ children, metadata, headContent }) => (
- *     <html>
- *       <Head metadata={metadata}>{headContent}</Head>
+ *       </head>
  *       <body>{children}</body>
  *     </html>
  *   )
- *   // src/layouts/base-layout.tsx
- *   render: ({ children }) => <><main>{children}</main></>
  *
- * `<body>` moves only as the plan of the CLI says (see `react-document-plan.ts`), so an app never ends with none or with
- * two. Run through jscodeshift alone, this transform has no plan and leaves `<body>` where it is.
+ * After:
+ *   render: ({ children, headContent }) => (
+ *     <html>
+ *       <head>{headContent}</head>
+ *       <body>{children}</body>
+ *     </html>
+ *   )
+ *
+ * It does not edit `<body>`: which component is the Layout of a Page, and what it renders, does not show in its source.
+ * The CLI prints that step after the run.
  */
 
-import path from 'node:path';
 import type { API, ASTPath, Collection, FileInfo, JSCodeshift, JSXElement } from 'jscodeshift';
 import {
 	applyEdits,
 	isNode,
+	lineOf,
 	offsetsOf,
 	parseOptions,
 	removeNode,
@@ -47,58 +42,41 @@ import {
 
 export const parser = 'tsx';
 
-/** Names the variable that holds the {@link DocumentPlan} of the run as JSON, which the CLI sets. */
-export const PLAN_ENV = 'ECOPAGES_CODEMOD_DOCUMENT_PLAN';
-
-export type DocumentPlan = {
-	/** The Html template of the app. */
-	template?: string;
-	/** Whether to wrap the `{children}` of `template` in `<body>`. */
-	wraps?: boolean;
-	/** The Layouts whose `<body>` becomes a fragment. */
-	unwrap: string[];
-};
-
-type Context = { j: JSCodeshift; root: Collection; source: string; pos: Offsets; edits: Edit[] };
+type Context = { root: Collection; source: string; pos: Offsets; edits: Edit[] };
 
 const ROUTER_SOURCE = /^@ecopages\/react-router(?:\/|$)/;
+const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+const UP_TO_COMMA = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*,/;
 
 export default function transformer(file: FileInfo, api: API): string | null {
-	if (!/EcoPropsScript|pageModuleUrl|<body[\s/>]|<html[\s>]/.test(file.source)) return null;
-	const { j } = api;
-	const target = path.resolve(file.path);
-	const plan = process.env[PLAN_ENV] ? (JSON.parse(process.env[PLAN_ENV]) as DocumentPlan) : undefined;
-	const isTemplate = plan?.template === target;
-
-	const { source, hadScript } = removePropsScript(j, target, file.source, isTemplate);
-	let result = source;
-	if (isTemplate && plan.wraps) result = wrapChildren(j, target, source);
-	else if (plan?.unwrap.includes(target)) result = unwrapBody(j, target, source);
-	else if (!plan && /<(?:body|html)[\s/>]/.test(source)) {
-		api.report(
-			'<body> was not looked at, since that needs the whole app. Run npx @ecopages/codemod migrate-react-html-template from the project root.',
-		);
-	}
-
-	if (hadScript || isTemplate) {
-		for (const name of ['EcoPropsScript', 'pageModuleUrl']) {
-			if (new RegExp(`\\b${name}\\b`).test(result)) {
-				api.report(
-					`${name} is gone, and this file still names it. Remove it by hand: Ecopages writes the page data itself.`,
-				);
-			}
+	const { source, path } = file;
+	if (!/EcoPropsScript|pageModuleUrl/.test(source)) return null;
+	const j = api.j.withParser(/\.[cm]?ts$/.test(path) ? 'ts' : 'tsx');
+	const result = removePropsScript(j, source);
+	const root = j(result, parseOptions());
+	for (const name of ['EcoPropsScript', 'pageModuleUrl']) {
+		const lines = findLines(root, name);
+		if (lines.length > 0) {
+			api.report(
+				`${name} is gone, and this file still names it (line ${lines.join(', ')}). Remove it by hand: Ecopages writes the page data itself.`,
+			);
 		}
 	}
-	return result === file.source ? null : result;
+	return result === source ? null : result;
 }
 
-/** Parses a `.ts` file as TypeScript without JSX, where `<T>value` is a cast, and any other file with JSX. */
-export function parseFile(j: JSCodeshift, file: string, source: string): Collection {
-	return j.withParser(/\.[cm]?ts$/.test(file) ? 'ts' : 'tsx')(source, parseOptions());
-}
-
-function createContext(j: JSCodeshift, file: string, source: string): Context {
-	return { j, root: parseFile(j, file, source), source, pos: offsetsOf(source), edits: [] };
+/** The lines where code names `name`, in any form: a value, a type, a property or a string. */
+function findLines(root: Collection, name: string): number[] {
+	const lines = new Set<number>();
+	const visit = (node: NodeLike) => {
+		if (node.name === name || (/^(?:String)?Literal$/.test(node.type) && node.value === name)) {
+			const line = lineOf(node);
+			if (line) lines.add(line);
+		}
+		for (const child of childrenOf(node)) visit(child);
+	};
+	visit(root.get().node as NodeLike);
+	return [...lines].sort((a, b) => a - b);
 }
 
 function tagName(element: JSXElement): string | undefined {
@@ -106,77 +84,9 @@ function tagName(element: JSXElement): string | undefined {
 	return name.type === 'JSXIdentifier' ? name.name : undefined;
 }
 
-export function findElements(root: Collection, name: string): JSXElement[] {
-	const elements: JSXElement[] = [];
-	walk(root.get().node as NodeLike, new Set(), (node) => {
-		if (node.type === 'JSXElement' && tagName(node as unknown as JSXElement) === name) {
-			elements.push(node as unknown as JSXElement);
-		}
-	});
-	return elements;
-}
-
-/** The `{children}` to wrap in `<body>`, when `<html>` holds nothing but a head before it. */
-export function findBodyPlace(root: Collection): NodeLike | undefined {
-	const documents = findElements(root, 'html');
-	if (documents.length !== 1) return undefined;
-	const content = ((documents[0].children ?? []) as unknown as NodeLike[]).filter(
-		(child) =>
-			!(child.type === 'JSXText' && String(child.value).trim() === '') &&
-			!(child.type === 'JSXExpressionContainer' && (child.expression as NodeLike).type === 'JSXEmptyExpression'),
-	);
-	const children = content.pop();
-	const isHead = (child: NodeLike) =>
-		child.type === 'JSXElement' &&
-		/^(?:head|(?:[A-Z]\w*)?Head)$/.test(tagName(child as unknown as JSXElement) ?? '');
-	return children && rendersChildren(children) && content.every(isHead) ? children : undefined;
-}
-
-/** Whether a node is `{children}` or `{props.children}`, with or without a type assertion. */
-export function rendersChildren(node: NodeLike): boolean {
-	let expression = node.type === 'JSXExpressionContainer' ? (node.expression as NodeLike) : undefined;
-	while (expression?.type === 'TSAsExpression' || expression?.type === 'TSNonNullExpression') {
-		expression = expression.expression as NodeLike;
-	}
-	if (expression?.type === 'MemberExpression' && !expression.computed) expression = expression.property as NodeLike;
-	return expression?.type === 'Identifier' && expression.name === 'children';
-}
-
-function wrapChildren(j: JSCodeshift, file: string, source: string): string {
-	const { root, pos } = createContext(j, file, source);
-	const children = findBodyPlace(root);
-	if (!children) return source;
-	const start = pos.start(children);
-	const end = pos.end(children);
-	return applyEdits(source, [{ start, end, text: `<body>${source.slice(start, end)}</body>` }]);
-}
-
-function unwrapBody(j: JSCodeshift, file: string, source: string): string {
-	const { root, pos } = createContext(j, file, source);
-	const edits = findElements(root, 'body').flatMap(({ openingElement, closingElement }) => {
-		const opening = openingElement as unknown as NodeLike;
-		const closing = closingElement as unknown as NodeLike | null;
-		return [
-			{ start: pos.start(opening), end: pos.end(opening), text: closing ? '<>' : '<></>' },
-			...(closing ? [{ start: pos.start(closing), end: pos.end(closing), text: '</>' }] : []),
-		];
-	});
-	return applyEdits(source, edits);
-}
-
-/**
- * Removes `EcoPropsScript`, its import and the props only it read.
- *
- * @param isTemplate - Whether to take out an unread `pageModuleUrl` also where no script reads it.
- */
-export function removePropsScript(
-	j: JSCodeshift,
-	file: string,
-	source: string,
-	isTemplate: boolean,
-): { source: string; hadScript: boolean } {
-	if (!/EcoPropsScript|pageModuleUrl/.test(source)) return { source, hadScript: false };
-	const context = createContext(j, file, source);
+/** Removes `EcoPropsScript`, its import and the parameters only it read. */
+function removePropsScript(j: JSCodeshift, source: string): string {
+	const context: Context = { root: j(source, parseOptions()), source, pos: offsetsOf(source), edits: [] };
 	const { root, pos, edits } = context;
 	const specifiers = root.find(j.ImportSpecifier).filter((path) => {
 		const declaration = path.parent.node as { source: { value: unknown } };
@@ -210,13 +120,8 @@ export function removePropsScript(
 		if (uses <= inImport) removeSpecifier(context, specifier as unknown as ASTPath);
 	});
 
-	if (isTemplate) {
-		walk(root.get().node as NodeLike, removed, (node) => {
-			if (readPropsPattern(node)) functions.add(node);
-		});
-	}
 	for (const node of functions) removeUnreadProps(context, node, removed);
-	return { source: applyEdits(source, edits), hadScript: specifiers.length > 0 };
+	return applyEdits(source, edits);
 }
 
 /** The node to take out for an element: itself inside JSX, or a whole `{condition && <Element />}`. */
@@ -293,47 +198,79 @@ function removeSpecifier(context: Context, specifier: ASTPath): void {
 	}
 	const before = all[all.indexOf(named[0]) - 1];
 	const end = context.source.indexOf('}', context.pos.end(named[0])) + 1;
-	context.edits.push({ start: context.pos.end(before), end, text: '' });
+	const start = context.pos.end(before);
+	context.edits.push({ start, end, text: commentsIn(context.source.slice(start, end)) });
 }
 
-/** Removes the items that match from a comma-separated list, each run of them with the comma that joins it. */
+/**
+ * Removes the items that match from a comma-separated list, each run of them up to its comma.
+ *
+ * @remarks
+ * Every comment around an item stays: whether it is about the item or a neighbour does not show.
+ */
 function removeFromList(
-	{ edits, pos, source }: Context,
+	context: Context,
 	items: NodeLike[],
 	matches: (item: NodeLike) => boolean,
 	list: NodeLike,
 ): void {
+	const { edits, pos, source } = context;
 	const drops = items.map(matches);
-	if (!drops.includes(true)) return;
-	if (!drops.includes(false)) {
-		const end = pos.end(items[items.length - 1]);
-		const comma = source.slice(end, pos.end(list)).match(/^\s*,/)?.[0].length ?? 0;
-		edits.push({ start: pos.start(items[0]), end: end + comma, text: '' });
-		return;
-	}
-	for (let index = 0; index < items.length; index++) {
-		if (!drops[index]) continue;
-		const first = index;
-		while (drops[index + 1]) index++;
-		const next = items[index + 1];
-		edits.push(
-			next
-				? { start: pos.start(items[first]), end: pos.start(next), text: '' }
-				: { start: pos.end(items[first - 1]), end: pos.end(items[index]), text: '' },
-		);
+	const commaAfter = (item: NodeLike) => {
+		const end = pos.end(item);
+		return end + (source.slice(end, pos.end(list)).match(UP_TO_COMMA)?.[0].length ?? 0);
+	};
+	for (let first = 0; first < items.length; first++) {
+		if (!drops[first]) continue;
+		let last = first;
+		while (drops[last + 1]) last++;
+		const run = items.slice(first, last + 1);
+		const end = commaAfter(items[last]);
+		const comments = run
+			.map((item, index) =>
+				commentsIn(source.slice(pos.end(item), run[index + 1] ? pos.start(run[index + 1]) : end)),
+			)
+			.join('');
+		edits.push({ ...withSpaceAround(source, pos.start(items[first]), end), text: comments });
+		if (first > 0 && end === pos.end(items[last])) {
+			const comma = commaAfter(items[first - 1]);
+			edits.push({ start: comma - 1, end: comma, text: '' });
+		}
+		first = last;
 	}
 }
 
+/** The comments in a piece of source between two nodes, each on a line of its own. */
+function commentsIn(text: string): string {
+	return (text.match(COMMENT) ?? []).map((comment) => `${comment}\n`).join('');
+}
+
+/** Widens a range to its lines when nothing else is on them, or to the space on one side of it. */
+function withSpaceAround(source: string, start: number, end: number): { start: number; end: number } {
+	const before = source.slice(0, start).match(/[ \t]*$/)?.[0].length ?? 0;
+	const after = source.slice(end).match(/^[ \t]*/)?.[0].length ?? 0;
+	const lineEnd = source.slice(end + after).match(/^\r?\n/)?.[0].length ?? 0;
+	const startsLine = start === before || source[start - before - 1] === '\n';
+	if (startsLine && lineEnd > 0) return { start: start - before, end: end + after + lineEnd };
+	return startsLine || after > 0 ? { start, end: end + after } : { start: start - before, end };
+}
+
 /** Visits the nodes under `node`, without those in `skipped`, member names and the keys of plain properties. */
-export function walk(node: NodeLike, skipped: Set<unknown>, visit: (node: NodeLike) => void): void {
+function walk(node: NodeLike, skipped: Set<unknown>, visit: (node: NodeLike) => void): void {
 	if (skipped.has(node)) return;
 	visit(node);
-	for (const [name, value] of Object.entries(node)) {
-		if (/^(?:loc|original|comments|leadingComments|trailingComments|innerComments|tokens|extra)$/.test(name))
-			continue;
-		if ((name === 'property' || name === 'key') && !node.computed && node.type !== 'JSXMemberExpression') continue;
-		for (const child of Array.isArray(value) ? value : [value]) {
-			if (isNode(child)) walk(child, skipped, visit);
-		}
-	}
+	const isName = (name: string) =>
+		(name === 'property' || name === 'key') && !node.computed && node.type !== 'JSXMemberExpression';
+	for (const child of childrenOf(node, isName)) walk(child, skipped, visit);
+}
+
+function childrenOf(node: NodeLike, isSkipped: (name: string) => boolean = () => false): NodeLike[] {
+	return Object.entries(node)
+		.filter(
+			([name]) =>
+				!/^(?:loc|original|comments|leadingComments|trailingComments|innerComments|tokens|extra)$/.test(name) &&
+				!isSkipped(name),
+		)
+		.flatMap(([, value]) => value)
+		.filter(isNode);
 }

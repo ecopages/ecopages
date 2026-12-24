@@ -1181,8 +1181,11 @@ describe('ReactRenderer', () => {
 			});
 			const rendering = renderPage(createRenderer({ routerAdapter: mockRouterAdapter }), page, BodylessHtml);
 
-			await expect(rendering).rejects.toThrow(layoutFile);
-			await expect(rendering).rejects.toThrow('Render <body>{children}</body> in the Html template');
+			await expect(rendering).rejects.toThrow(
+				/In the Html template, src\/includes\/html\.\S+, render <body>{children}<\/body>/,
+			);
+			await expect(rendering).rejects.toThrow(`return a fragment in its place: <>...</>`);
+			await expect(rendering).rejects.toThrow(`\n   - ${pageFilePath}\n   - ${layoutFile}\n`);
 		});
 
 		it('fails and names the Page when its Page Package has no Page module', async () => {

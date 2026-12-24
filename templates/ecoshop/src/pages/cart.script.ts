@@ -12,6 +12,67 @@ import { storePaths } from '../lib/store-urls';
 const SAVE_DELAY_MS = 400;
 
 /**
+ * The changed lines the server has not answered for.
+ *
+ * @remarks
+ * The state of a save belongs to the module, not to an element: the shopper can leave the cart page and return to a
+ * new `<cart-editor>` while a save is on its way.
+ */
+const unsaved = new Map<string, number>();
+let saving: Promise<string | null> | undefined;
+let request = new AbortController();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let refreshing = false;
+
+/**
+ * Saves every changed line, those changed meanwhile included.
+ *
+ * @returns The address of the cart page, with the notice a save brought, or `null` when nothing was saved.
+ */
+function save(): Promise<string | null> {
+	saving ??= saveChanges().finally(() => {
+		saving = undefined;
+	});
+	return saving;
+}
+
+async function saveChanges(): Promise<string | null> {
+	const { signal } = request;
+	let cartUrl: string | null = null;
+	while (unsaved.size > 0) {
+		const sent = [...unsaved];
+		const saved = await post(signal);
+		if (signal.aborted) return null;
+		clearTimeout(timer);
+		if (!saved || 'error' in saved) {
+			toast.error(`Your quantities were not saved. ${saved?.error ?? 'Try again.'}`);
+			if (!document.querySelector('cart-editor')) unsaved.clear();
+			return null;
+		}
+		for (const [variantId, quantity] of sent) {
+			if (unsaved.get(variantId) === quantity) unsaved.delete(variantId);
+		}
+		if (!cartUrl || saved.cartUrl !== storePaths.cart()) cartUrl = saved.cartUrl;
+		window.dispatchEvent(new CustomEvent<CartTotals>(CART_CHANGE_EVENT, { detail: saved }));
+	}
+	return cartUrl;
+}
+
+/** Posts every unsaved line; one the store refuses refuses them all. `keepalive` lets the request finish when the shopper leaves the page. */
+function post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
+	const lines = Array.from(unsaved, ([variantId, quantity]) => ({ variantId, quantity }));
+	return fetch(storePaths.cartApi, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ intent: 'set-lines', lines }),
+		keepalive: true,
+		signal,
+	})
+		.then((response) => (response.ok || response.status === 409 ? response.json() : null))
+		.catch(() => null);
+}
+
+/**
  * Saves the cart page's lines as the shopper changes them.
  *
  * @remarks
@@ -26,12 +87,6 @@ const SAVE_DELAY_MS = 400;
  */
 @customElement('cart-editor')
 export class CartEditor extends RadiantElement {
-	private readonly unsaved = new Map<string, number>();
-	private timer: ReturnType<typeof setTimeout> | undefined;
-	private saving: Promise<string | null> | undefined;
-	private request = new AbortController();
-	private refreshing = false;
-
 	@onEvent({ selector: '.cart-line__form', type: 'change' })
 	onQuantityChange(event: Event) {
 		const form = (event.target as Element).closest('form')!;
@@ -51,7 +106,7 @@ export class CartEditor extends RadiantElement {
 	 */
 	@onEvent({ selector: '.cart__checkout', type: 'click' })
 	async onCheckout(event: MouseEvent) {
-		if (this.unsaved.size === 0) return;
+		if (unsaved.size === 0) return;
 		event.preventDefault();
 		const { href } = (event.target as Element).closest('a')!;
 		const cartUrl = await this.save();
@@ -59,11 +114,13 @@ export class CartEditor extends RadiantElement {
 		else if (cartUrl) await createRouter().navigate(cartUrl, { replace: true });
 	}
 
+	/** Sends the unsaved lines and forgets them, since the browser can bring this page back after newer changes. */
 	@onEvent({ window: true, type: 'pagehide' })
 	onPageHide() {
-		this.request.abort();
-		this.request = new AbortController();
-		if (this.unsaved.size > 0) void this.post();
+		request.abort();
+		request = new AbortController();
+		if (unsaved.size > 0) void post();
+		unsaved.clear();
 	}
 
 	override disconnectedCallback(): void {
@@ -74,68 +131,27 @@ export class CartEditor extends RadiantElement {
 	/** Takes the change a form holds, and stops a page load that would put the server's old quantity back. */
 	private addChange(form: HTMLFormElement, delay: number): void {
 		const fields = new FormData(form);
-		this.unsaved.set(String(fields.get('variantId')), Number(fields.get('quantity')));
-		if (this.refreshing) getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
-		clearTimeout(this.timer);
-		this.timer = setTimeout(() => void this.saveAndRefresh(), delay);
+		unsaved.set(String(fields.get('variantId')), Number(fields.get('quantity')));
+		if (refreshing) getEcoNavigationRuntime().cancelCurrentNavigationTransaction();
+		clearTimeout(timer);
+		timer = setTimeout(() => void this.saveAndRefresh(), delay);
 	}
 
-	/**
-	 * Saves every changed line, those changed meanwhile included.
-	 *
-	 * @returns The address of the cart page, with the notice a save brought, or `null` when nothing was saved.
-	 */
-	private save(): Promise<string | null> {
+	/** Saves the changed lines, and marks the page busy meanwhile. */
+	private async save(): Promise<string | null> {
 		this.setAttribute('aria-busy', 'true');
-		this.saving ??= this.saveChanges().finally(() => {
-			this.saving = undefined;
-			this.removeAttribute('aria-busy');
-		});
-		return this.saving;
-	}
-
-	private async saveChanges(): Promise<string | null> {
-		const { signal } = this.request;
-		let cartUrl: string | null = null;
-		while (this.unsaved.size > 0) {
-			const sent = [...this.unsaved];
-			const saved = await this.post(signal);
-			clearTimeout(this.timer);
-			if (!saved || 'error' in saved) {
-				const reason = saved?.error ?? 'Try again.';
-				if (!signal.aborted) toast.error(`Your quantities were not saved. ${reason}`);
-				return null;
-			}
-			for (const [variantId, quantity] of sent) {
-				if (this.unsaved.get(variantId) === quantity) this.unsaved.delete(variantId);
-			}
-			if (!cartUrl || saved.cartUrl !== storePaths.cart()) cartUrl = saved.cartUrl;
-			window.dispatchEvent(new CustomEvent<CartTotals>(CART_CHANGE_EVENT, { detail: saved }));
-		}
+		const cartUrl = await save();
+		this.removeAttribute('aria-busy');
 		return cartUrl;
-	}
-
-	/** Posts every unsaved line; one the store refuses refuses them all. `keepalive` lets the request finish when the shopper leaves the page. */
-	private post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
-		const lines = Array.from(this.unsaved, ([variantId, quantity]) => ({ variantId, quantity }));
-		return fetch(storePaths.cartApi, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ intent: 'set-lines', lines }),
-			keepalive: true,
-			signal,
-		})
-			.then((response) => (response.ok || response.status === 409 ? response.json() : null))
-			.catch(() => null);
 	}
 
 	/** Saves, and loads the cart page again unless the shopper has moved on. */
 	private async saveAndRefresh(): Promise<void> {
 		const cartUrl = await this.save();
 		if (!cartUrl || location.pathname !== storePaths.cart()) return;
-		this.refreshing = true;
+		refreshing = true;
 		await createRouter().navigate(cartUrl, { replace: true });
-		this.refreshing = false;
+		refreshing = false;
 	}
 }
 

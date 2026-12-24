@@ -1,4 +1,10 @@
-import { type Cart, type CartLine, DEFAULT_VARIANT_TITLE, MAX_LINE_QUANTITY } from '../commerce/types';
+import {
+	type Cart,
+	type CartLine,
+	type CartMessage,
+	DEFAULT_VARIANT_TITLE,
+	MAX_LINE_QUANTITY,
+} from '../commerce/types';
 
 /**
  * A cart line as a sentence names it: the product, and the variant unless it is the only one.
@@ -23,19 +29,21 @@ export function describeShortage(title: string, available: number, wanted: numbe
 
 /**
  * The codes the cart page reads from `?notice=` after a form post without JavaScript: `invalid` when the post failed
- * its schema, `refused` when the provider would not make the change, `short` when it left a line holding fewer than
- * asked.
+ * its schema, `refused` when the provider would not make the change, `incomplete` when it made only a part of it,
+ * `short` when it left lines holding fewer than asked.
  */
-export type CartNotice = 'invalid' | 'refused' | 'short';
+export type CartNotice = 'invalid' | 'refused' | 'incomplete' | 'short';
 
 const STATUS_NOTICES = {
 	invalid: `That cart change was not valid. Choose a variant and a quantity from 1 to ${MAX_LINE_QUANTITY}.`,
 	refused: 'That item could not be added. It may be sold out.',
+	incomplete:
+		'The new items were added, but the store refused the rest of the change. The cart shows what it holds now.',
 } as const satisfies Partial<Record<CartNotice, string>>;
 
 /**
- * The sentence the cart page shows for `?notice=invalid` and `?notice=refused`, or `null` for any other code;
- * `short` words its own with {@link shortageNotice}.
+ * The sentence the cart page shows for `?notice=`, or `null` for a code without one; `short`
+ * words its own with {@link shortageNotice}.
  */
 export function statusNotice(query: Record<string, unknown>): string | null {
 	const code = query.notice;
@@ -45,6 +53,14 @@ export function statusNotice(query: Record<string, unknown>): string | null {
 }
 
 /**
+ * What the cart page's script says when the store refuses a line, and so the whole change.
+ *
+ * @remarks
+ * The provider's own reason is for agents and names the lines by variant id.
+ */
+export const LINES_REFUSED = 'One of the products may be sold out. Load the page again to see your cart.';
+
+/**
  * The query the cart form's redirect carries for a notice.
  */
 export function noticeQuery(notice: CartNotice): string {
@@ -52,33 +68,34 @@ export function noticeQuery(notice: CartNotice): string {
 }
 
 /**
- * The query the cart form's redirect carries when a change left a line short: which variant, and how many the change
- * asked the cart to hold.
+ * The query the cart form's redirect carries when a change left lines short: for each, which variant, and how many the
+ * change asked the cart to hold.
  */
-export function shortageQuery(variantId: string, wanted: number): string {
-	return new URLSearchParams({
-		notice: 'short' satisfies CartNotice,
-		line: variantId,
-		wanted: String(wanted),
-	}).toString();
+export function shortageQuery(shortages: Pick<CartMessage, 'variantId' | 'wanted'>[]): string {
+	const query = new URLSearchParams({ notice: 'short' satisfies CartNotice });
+	for (const { variantId, wanted } of shortages) {
+		query.append('line', String(variantId));
+		query.append('wanted', String(wanted));
+	}
+	return query.toString();
 }
 
 /**
- * The shortage message for the cart page, or `null` when the query names none that the cart still shows.
+ * The shortage message for the cart page, one sentence for each line the query names, or `null` when it names none
+ * that the cart still shows short.
  *
  * @remarks
  * The page words the message from the cart it reads, not from text in the URL, so a crafted link can only make it say
  * what the cart really holds, and only for a line that is short.
  */
 export function shortageNotice(cart: Cart | null, query: Record<string, unknown>): string | null {
-	if (
-		query.notice !== ('short' satisfies CartNotice) ||
-		typeof query.line !== 'string' ||
-		typeof query.wanted !== 'string'
-	)
-		return null;
-	const wanted = Number(query.wanted);
-	if (!Number.isInteger(wanted) || wanted < 1 || wanted > MAX_LINE_QUANTITY) return null;
-	const line = cart?.lines.find((entry) => entry.variantId === query.line);
-	return line && line.quantity < wanted ? describeShortage(describeLine(line), line.quantity, wanted) : null;
+	if (query.notice !== ('short' satisfies CartNotice)) return null;
+	const wantedOf = new Map([query.line].flat().map((id, index) => [id, Number([query.wanted].flat()[index])]));
+	const sentences = (cart?.lines ?? []).flatMap((line) => {
+		const wanted = wantedOf.get(line.variantId);
+		return wanted && Number.isInteger(wanted) && wanted <= MAX_LINE_QUANTITY && line.quantity < wanted
+			? [describeShortage(describeLine(line), line.quantity, wanted)]
+			: [];
+	});
+	return sentences.length > 0 ? sentences.join(' ') : null;
 }

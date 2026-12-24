@@ -25,6 +25,7 @@ describe('store API', () => {
 
 		const [url, init] = fetch.mock.calls[0]!;
 		expect(url).toBe('/cart/update');
+		expect(init?.keepalive).toBe(true);
 		expect(init?.body).toBeInstanceOf(FormData);
 		expect(Object.fromEntries((init!.body as FormData).entries())).toEqual({ variantId: '7:sand', quantity: '2' });
 	});

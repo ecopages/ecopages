@@ -35,9 +35,10 @@ function cartWith(quantity: number, variantTitle = 'Default Title'): Cart {
 }
 
 describe('cart messages', () => {
-	it('words the invalid and refused notices only for their own codes', () => {
+	it('words the invalid, refused and incomplete notices only for their own codes', () => {
 		expect(statusNotice(Object.fromEntries(new URLSearchParams(noticeQuery('invalid'))))).toMatch(/not valid/u);
 		expect(statusNotice(Object.fromEntries(new URLSearchParams(noticeQuery('refused'))))).toMatch(/sold out/u);
+		expect(statusNotice({ notice: 'incomplete' })).toMatch(/refused the rest/u);
 		expect(statusNotice({ notice: 'short' })).toBeNull();
 		expect(statusNotice({})).toBeNull();
 	});
@@ -54,11 +55,27 @@ describe('cart messages', () => {
 	});
 
 	it('words the cart page notice from the cart, for a line that is short', () => {
-		const query = Object.fromEntries(new URLSearchParams(shortageQuery(tote, 5)));
+		const query = Object.fromEntries(new URLSearchParams(shortageQuery([{ variantId: tote, wanted: 5 }])));
 
 		expect(shortageNotice(cartWith(3), query)).toBe(describeShortage('Canvas Tote', 3, 5));
 		expect(shortageNotice(cartWith(5), query)).toBeNull();
 		expect(shortageNotice(null, query)).toBeNull();
+	});
+
+	it('names every line that is short, each with the quantity asked for', () => {
+		const cart = cartWith(3);
+		const second = {
+			...cart.lines[0]!,
+			variantId: 'gid://ecoshop/ProductVariant/mug',
+			productTitle: 'Mug',
+		};
+
+		const notice = shortageNotice(
+			{ ...cart, lines: [...cart.lines, second] },
+			{ notice: 'short', line: [second.variantId, tote], wanted: ['9', '5'] },
+		);
+
+		expect(notice).toBe(`${describeShortage('Canvas Tote', 3, 5)} ${describeShortage('Mug', 3, 9)}`);
 	});
 
 	it('says nothing for a link that names no short line or carries nonsense', () => {

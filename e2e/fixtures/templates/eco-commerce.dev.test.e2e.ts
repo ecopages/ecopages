@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { watchForDocumentReload } from '../../utils/document-reload';
@@ -409,18 +409,54 @@ test.describe('eco-commerce template', () => {
 		await expectNoReload();
 	});
 
+	test('leaving the page sends a change on its way, one that waits and one that rests', async ({ page }) => {
+		const [chair, lounger] = await openOrderWithTwoLines(page);
+		const held: Route[] = [];
+		await page.route('**/cart/update', (route) => void held.push(route));
+		const line = (title: string) => page.locator('main .order-line', { hasText: title });
+		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
+		await expect.poll(() => held.length).toBe(1);
+
+		await line(chair.title)
+			.getByRole('button', { name: `Remove ${chair.title}` })
+			.click();
+		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
+		await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+
+		await expect.poll(() => held.length).toBe(3);
+		const sent = held.slice(1).map((route) => route.request().postData() ?? '');
+		expect(sent.find((body) => body.includes(chair.variantId))).toMatch(/name="quantity"\s+0\s/u);
+		expect(sent.find((body) => body.includes(lounger.variantId))).toMatch(/name="quantity"\s+2\s/u);
+	});
+
+	test('a change made right before a reload is saved', async ({ page }) => {
+		const [chair] = await openOrderWithTwoLines(page);
+		const line = page.locator('main .order-line', { hasText: chair.title });
+		await line.getByRole('button', { name: 'Increment' }).click();
+		await page.evaluate(() => location.reload());
+
+		await expect
+			.poll(async () => (await cartJson(page)).lines.find(({ title }) => title === chair.title)?.quantity)
+			.toBe(2);
+	});
+
+	/** The page's clock moves only when the test moves it, so the second change rests until the test ends its rest. */
 	test('a line removed while its change rests stays removed after the answer to another line', async ({ page }) => {
 		const [chair, lounger] = await openOrderWithTwoLines(page);
+		await page.clock.install();
+		await page.clock.pauseAt(Date.now() + 60_000);
 		const line = (title: string) => page.locator('main .order-line', { hasText: title });
 		const chairAnswered = page.waitForResponse('**/cart/update');
 		await line(chair.title).getByRole('button', { name: 'Increment' }).click();
-		await page.waitForTimeout(250);
+		await page.clock.runFor(250);
 		await line(lounger.title).getByRole('button', { name: 'Increment' }).click();
-		await chairAnswered;
-		await page.waitForTimeout(100);
+		await page.clock.runFor(150);
+		await (await chairAnswered).finished();
+		await page.clock.runFor(100);
 		await line(lounger.title)
 			.getByRole('button', { name: `Remove ${lounger.title}` })
 			.click();
+		await page.clock.resume();
 		await page.waitForTimeout(1_000);
 
 		expect((await cartJson(page)).lines).toMatchObject([{ title: chair.title, quantity: 2 }]);

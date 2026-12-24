@@ -24,6 +24,13 @@ describe('buildSitemapLocation', () => {
 			'https://cdn.example.com/rss.xml',
 		);
 	});
+
+	test('adds the slash of a bare origin, and none after a query or a hash', () => {
+		expect(buildSitemapLocation('https://example.com', '', 'https://example.org')).toBe('https://example.org/');
+		for (const url of ['https://example.org?x=1', 'https://example.org#top']) {
+			expect(buildSitemapLocation('https://example.com', '', url)).toBe(url);
+		}
+	});
 });
 
 describe('renderSitemap', () => {

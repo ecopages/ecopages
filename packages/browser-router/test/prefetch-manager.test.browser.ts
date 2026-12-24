@@ -353,24 +353,37 @@ describe('PrefetchManager', () => {
 			);
 		}
 
+		/** Settles, one per image the manager created, once it loaded or failed. */
+		const warmed: Promise<void>[] = [];
+
 		/**
-		 * Waits until the requests of an earlier prefetch have started and settled.
+		 * The images requested by the prefetches so far.
 		 *
 		 * @remarks
-		 * A request that must not happen cannot be waited for. A page whose only image is the marker is
-		 * prefetched after it, and once the marker shows up, every earlier request has started.
+		 * The browser lists a request when it ends, and parallel requests end in any order, so this waits for every image
+		 * the manager created. A prefetch has created all of its images when it resolves.
 		 */
 		async function afterWarming(): Promise<string[]> {
-			pages.set('marker', `<img fetchpriority="high" src="${image('marker')}">`);
-			await prefetchPage('marker');
-			await vi.waitFor(() => expect(requestedImages()).toContain('marker'));
-			return requestedImages().filter((name) => name !== 'marker');
+			await Promise.all(warmed);
+			return requestedImages();
 		}
 
 		beforeEach(() => {
 			pages.clear();
 			heads.clear();
+			warmed.length = 0;
 			performance.clearResourceTimings();
+			const BrowserImage = globalThis.Image;
+			vi.spyOn(globalThis, 'Image').mockImplementation(function () {
+				const element = new BrowserImage();
+				warmed.push(
+					new Promise((resolve) => {
+						element.addEventListener('load', () => resolve());
+						element.addEventListener('error', () => resolve());
+					}),
+				);
+				return element;
+			});
 			fetchSpy.mockImplementation(async (input) => {
 				const test = new URL(String(input), window.location.href).searchParams.get('test') ?? '';
 				return new Response(

@@ -45,7 +45,7 @@ export default defineConfig({
 | `enabled` | `false` | Write a sitemap file during static export |
 | `fileName` | `sitemap.xml` | Output file name inside `dist/client/` |
 | `exclude` | `[]` | Pathname patterns to omit after eligibility checks |
-| `extraUrls` | `[]` | Additional URLs to append (feeds, manifests, integration artifacts) |
+| `extraUrls` | `[]` | Additional URLs to append (feeds, manifests, integration artifacts, Dynamic Pages) |
 
 Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. `ecopages start` with another `ECOPAGES_BASE_URL` serves the sitemap with that origin instead, without changing the built file ([One image, many environments](/docs/reference/deployment#one-image-many-environments)). Every page URL in the sitemap is resolved against that origin and the [`basePath`](/docs/getting-started/configuration), and written as the Page's URL ([Page URLs](/docs/core/routing#page-urls)), so with `basePath: '/docs'` the page `/intro` is listed as `https://example.com/docs/intro/`: the URL the Page is served at without a redirect. `exclude` patterns match the page pathname without the `basePath`, with or without its trailing slash; a relative `extraUrls` entry gets the `basePath` too, and an absolute URL keeps its origin. An `extraUrls` entry keeps the trailing slash you write. Files and endpoints have none, such as `/feed.xml`; a Page has one, such as `/posts/hello/`.
 

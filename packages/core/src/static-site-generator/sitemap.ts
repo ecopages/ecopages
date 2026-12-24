@@ -13,7 +13,7 @@ const ABSOLUTE_HTTP_URL = /^https?:\/\//iu;
 export function buildSitemapLocation(baseUrl: string, basePath: string, pathnameOrUrl: string): string {
 	const trimmed = pathnameOrUrl.trim();
 	if (ABSOLUTE_HTTP_URL.test(trimmed)) {
-		return /^https?:\/\/[^/]+$/iu.test(trimmed) ? `${trimmed}/` : trimmed;
+		return /^https?:\/\/[^/?#]+$/iu.test(trimmed) ? `${trimmed}/` : trimmed;
 	}
 
 	const origin = baseUrl.replace(/\/+$/, '');

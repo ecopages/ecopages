@@ -92,9 +92,20 @@ class BuildEntries {
 		return [...this.entriesByFile.values()];
 	}
 
-	/** The entry the build has for `file`, if a dependency declared one. */
-	find(file: string): BuildEntry | undefined {
-		return this.entriesByFile.get(requireAppRuntime(this.appConfig).sourceKeys.key(file));
+	/** The entry for a module script an HTML Page links: the declared one when a dependency declared the same file. */
+	addHtmlScript(script: string): BuildEntry {
+		const file = requireAppRuntime(this.appConfig).sourceKeys.key(script);
+		let entry = this.entriesByFile.get(file);
+		if (!entry) {
+			entry = {
+				entryName: `html-${hash(file)}`,
+				entrypoint: script,
+				bundleOptions: new Map(),
+				declarations: new Map(),
+			};
+			this.entriesByFile.set(file, entry);
+		}
+		return entry;
 	}
 
 	/**
@@ -328,19 +339,11 @@ export async function buildAppBrowserClient(
 	const entries = new BuildEntries(appConfig);
 	for (const plan of plans) addPlanEntries(plan, entries);
 	const htmlInputs = collectHtmlPageModuleScriptBuildInputs(appConfig);
-	const buildEntries = entries.entries;
 	const htmlEntryNames = new Map<string, string>();
 	for (const script of htmlInputs.scripts) {
-		if (!fileSystem.exists(script)) continue;
-		const declared = entries.find(script);
-		if (declared) {
-			htmlEntryNames.set(script, declared.entryName);
-			continue;
-		}
-		const entryName = `html-${hash(path.resolve(script))}`;
-		htmlEntryNames.set(script, entryName);
-		buildEntries.push({ entryName, entrypoint: script, bundleOptions: new Map(), declarations: new Map() });
+		if (fileSystem.exists(script)) htmlEntryNames.set(script, entries.addHtmlScript(script).entryName);
 	}
+	const buildEntries = entries.entries;
 
 	const build =
 		buildEntries.length > 0

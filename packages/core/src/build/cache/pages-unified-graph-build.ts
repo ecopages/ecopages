@@ -17,6 +17,7 @@ import { appLogger } from '../../global/app-logger.ts';
 import { findIntegrationForFile } from '../../plugins/find-integration-for-file.ts';
 import { requireBuildQueue } from '../runtime/build-queue.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
+import type { ModuleFilesOptions } from '../rolldown/module-files-plugin.ts';
 import { scanRolldownBuild } from '../rolldown/rolldown-build-adapter.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { listDeclaredServerFiles } from '../copy-server-files.ts';
@@ -284,8 +285,10 @@ export async function buildServerGraph(
 		...ssrScripts,
 	];
 	let found: ReadonlyMap<string, string> | undefined;
-	const serverFiles = await declaredServerFiles(appConfig, serverEntry);
-	const moduleFileWarnings = new Set<string>();
+	const moduleFileProblems = new Set<string>();
+	const moduleFiles = serverEntry?.serveConfig
+		? await createModuleFilesOptions(appConfig, moduleFileProblems)
+		: undefined;
 	const buildGraph = (sharedModules: ReadonlyMap<string, string> | undefined) => {
 		views.clear();
 		ssrScripts.clear();
@@ -315,9 +318,7 @@ export async function buildServerGraph(
 												createServeConfigData(appConfig, outdir),
 											),
 											configModule: serverEntry.sourceConfig,
-											serverFiles,
-											onUnresolvedModuleFile: (warning: string) =>
-												moduleFileWarnings.add(warning),
+											moduleFiles,
 										}
 									: {}),
 								integrations: serverGraphIntegrations(appConfig),
@@ -354,7 +355,7 @@ export async function buildServerGraph(
 	}
 	appLogger.debugTimeEnd('pagesUnifiedGraphBuild');
 	assertBuildSucceeded(buildResult, 'Pages unified graph build failed');
-	for (const warning of moduleFileWarnings) appLogger.warn(warning);
+	moduleFileProblems.forEach((problem) => appLogger.warn(problem));
 
 	return {
 		buildResult,
@@ -376,13 +377,16 @@ function realpathOf(file: string): string {
 	return fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file);
 }
 
-/** The real paths of the files `serverFiles` copies beside the graph `ecopages start` runs; none for a development graph. */
-async function declaredServerFiles(
+/** How a build of the graph `ecopages start` runs copies the files its modules name; `problems` gets the ones it does not. */
+async function createModuleFilesOptions(
 	appConfig: EcoPagesAppConfig,
-	serverEntry: ServerGraphEntry | undefined,
-): Promise<Set<string>> {
-	const files = serverEntry?.serveConfig ? await listDeclaredServerFiles(appConfig) : [];
-	return new Set(files.map((file) => fileSystem.realpath(path.resolve(appConfig.rootDir, file))));
+	problems: Set<string>,
+): Promise<ModuleFilesOptions> {
+	const declared = await listDeclaredServerFiles(appConfig);
+	return {
+		serverFiles: declared.map((file) => path.resolve(appConfig.rootDir, file)),
+		onProblem: (problem) => problems.add(problem),
+	};
 }
 
 async function emitRolldownServerModules(
@@ -477,6 +481,8 @@ export async function buildServerGraphEntries(
 		/** Whether the `ssr: true` scripts the new entries declare join them; see `createSsrScriptEntriesPlugin`. */
 		ssrScriptEntries?: boolean;
 		onReusedModule?: (file: string) => void;
+		/** Set for a graph `ecopages start` runs; see `ServerGraphBuildOptions.moduleFiles`. */
+		moduleFiles?: ModuleFilesOptions;
 	},
 ): Promise<ServerGraphEntriesOutput> {
 	const entrypoints: Record<string, string> = {};
@@ -501,6 +507,7 @@ export async function buildServerGraphEntries(
 				entryGraph: new Set(),
 				routeEntries: () => [],
 				reuseModules: input.reuseModules,
+				moduleFiles: input.moduleFiles,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
 				onPackageImport: recordPackageImport(appConfig),
@@ -546,13 +553,16 @@ export async function emitMissingServerModules(
 	if (missing.length === 0) return;
 	const rolldownEntries = missing.filter((entryPath) => isRolldownServerModuleEntry(entryPath, appConfig));
 	if (rolldownEntries.length > 0) {
+		const moduleFileProblems = new Set<string>();
 		const added = await buildServerGraphEntries(appConfig, {
 			entryPaths: rolldownEntries,
 			outdir: manifest.outdir,
 			serverEntryPath,
 			reuseModules: chunks,
 			sourceConfig: runtime.serverGraph?.sourceConfig,
+			moduleFiles: await createModuleFilesOptions(appConfig, moduleFileProblems),
 		});
+		moduleFileProblems.forEach((problem) => appLogger.warn(problem));
 		Object.assign(manifest.modules, added.modules);
 		for (const [source, file] of added.chunks) chunks.set(source, file);
 	}

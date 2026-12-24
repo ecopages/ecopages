@@ -1,5 +1,5 @@
 import { fileSystem } from '@ecopages/file-system';
-import { path } from '@ecopages/file-system/path';
+import { path, type PathApi } from '@ecopages/file-system/path';
 
 const DENIED_FILE_NAMES = new Set(['.env', '.npmrc', '.yarnrc.yml']);
 const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der']);
@@ -24,16 +24,24 @@ export function isDeniedFile(file: string): boolean {
 	);
 }
 
+/**
+ * Each folder on the way to the absolute path `file`, below its root, and `file` itself, in order.
+ *
+ * @remarks
+ * The root is a drive or, for a Windows network path, a server and its share, which are no folders to look at: asking
+ * for the server alone fails.
+ */
+export function pathsOnTheWay(file: string, { parse }: Pick<PathApi, 'parse'> = path): string[] {
+	const { root } = parse(file);
+	const segments = file.slice(root.length).split('/');
+	return segments.map((_, index) => `${root}${segments.slice(0, index + 1).join('/')}`);
+}
+
 /** `file` with the first symbolic link on its way replaced by the link's target, or `undefined` when it has none. */
 function followFirstLink(file: string): string | undefined {
-	const segments = file.split('/');
-	for (let count = 2; count <= segments.length; count++) {
-		const link = segments.slice(0, count).join('/');
-		if (!fileSystem.lstat(link).isSymbolicLink) continue;
-		const target = path.resolve(path.dirname(link), path.fromNative(fileSystem.readlink(link)));
-		return path.join(target, ...segments.slice(count));
-	}
-	return undefined;
+	const link = pathsOnTheWay(file).find((candidate) => fileSystem.lstat(candidate).isSymbolicLink);
+	if (link === undefined) return undefined;
+	return path.join(path.resolve(path.dirname(link), fileSystem.readlink(link)), file.slice(link.length));
 }
 
 /** The most links one path is followed through, as Linux limits it. */

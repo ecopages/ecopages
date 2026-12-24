@@ -17,7 +17,7 @@ import { parserLanguage } from './parser-language.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
-import { createModuleFilesPlugin } from './module-files-plugin.ts';
+import { createModuleFilesPlugin, type ModuleFilesOptions } from './module-files-plugin.ts';
 import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
 import { SERVE_CONFIG_FILENAME } from '../../deployment/serve-config.ts';
 
@@ -68,10 +68,8 @@ export type ServerGraphBuildOptions = {
 	 * or an Ecopages build entry ({@link createBuildOnlyImportGuardPlugin}).
 	 */
 	serveConfigSource?: string;
-	/** The real paths of the files `serverFiles` copies beside the graph, which code reads there by basename. */
-	serverFiles?: ReadonlySet<string>;
-	/** Called with a warning for each path next to a module that will not lead to its file in the emitted graph. */
-	onUnresolvedModuleFile?: (warning: string) => void;
+	/** Copies the files the modules name beside themselves ({@link createModuleFilesPlugin}); not for a dev graph. */
+	moduleFiles?: ModuleFilesOptions;
 	/** The source config, an absolute path, which app code must not reach build-only packages through. */
 	configModule?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
@@ -726,7 +724,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 		createViewReferencePlugin(options, emittedViews),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),
-		...(options.serveConfigSource === undefined ? [] : [createModuleFilesPlugin(options)]),
+		...(options.moduleFiles ? [createModuleFilesPlugin(options.appRoot, options.moduleFiles)] : []),
 		createModuleSignaturePlugin(),
 	];
 }

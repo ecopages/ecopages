@@ -29,8 +29,8 @@ const BUILD_EXIT_GRACE_MS = 5_000;
  * Warns when the process of a finished build has not ended a while later, with the kinds of work that hold it open.
  *
  * @remarks
- * Bun does not name the open resources, so the message says that there. The timer does not hold the process open itself. The build never ends the process: that would hide the work, and
- * cut off what a module may still be writing.
+ * The timer does not hold the process open itself. The build never ends the process: that would hide the work, and cut
+ * off what a module may still be writing. Bun does not name the open resources, so the message says so there.
  */
 export function warnWhenBuildStaysOpen(): void {
 	setTimeout(() => {

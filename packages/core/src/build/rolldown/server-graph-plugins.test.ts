@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
+	chmodSync,
+	lstatSync,
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
@@ -8,9 +12,11 @@ import {
 	writeFileSync,
 	mkdirSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { rolldown, type RolldownPlugin } from 'rolldown';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import {
 	createServerGraphPlugins,
@@ -762,35 +768,64 @@ describe('createServerGraphPlugins', () => {
 	});
 
 	describe('files a module names from its own location', () => {
-		const SERVE = { serveConfigSource: 'export default {};\n' };
+		type AppSetup = {
+			/** Symbolic links, by their path, with their target. */
+			links?: Record<string, string>;
+			/** The files `serverFiles` declares. */
+			serverFiles?: string[];
+			entry?: string;
+			/** Runs once the files and links are written, before the build. */
+			prepare?: (root: string) => void | Promise<void>;
+		};
 
-		async function buildApp(files: Record<string, string>, overrides: Partial<ServerGraphBuildOptions> = {}) {
+		async function buildApp(files: Record<string, string>, setup: AppSetup = {}) {
+			const { links = {}, serverFiles = [], entry = 'app.ts', prepare } = setup;
 			const root = createRoot();
 			write(root, 'package.json', '{}');
 			for (const [name, content] of Object.entries(files)) write(root, name, content);
+			for (const [name, target] of Object.entries(links)) symlinkSync(target, path.join(root, name));
+			await prepare?.(root);
 			const warnings: string[] = [];
+			const entryPath = path.join(root, entry);
 			const output = await buildGraph(
 				root,
-				{ app: path.join(root, 'app.ts') },
+				{ app: entryPath },
 				graphOptions(root, {
-					...SERVE,
-					onUnresolvedModuleFile: (warning) => warnings.push(warning),
-					...overrides,
+					entryPath,
+					entryGraph: new Set([entryPath]),
+					serveConfigSource: 'export default {};\n',
+					moduleFiles: {
+						serverFiles: serverFiles.map((file) => path.join(root, file)),
+						onProblem: (problem) => warnings.push(problem),
+					},
 				}),
 			);
-			return { root, output, warnings, app: output.get(fileFor(output, 'app'))! };
+			const file = path.join(root, 'out', fileFor(output, 'app'));
+			return {
+				root,
+				output,
+				warnings,
+				app: readFileSync(file, 'utf8'),
+				/** The URLs the emitted app exports, as the built server sees them. */
+				urls: async () => (await import(path.toFileUrl(file).href)) as Record<string, URL>,
+				/** Where a relative URL of the emitted app leads. */
+				beside: (url: string) => new URL(url, path.toFileUrl(file)).href,
+			};
 		}
 
+		const exportUrls = (urls: Record<string, string>) =>
+			Object.entries(urls)
+				.map(([name, url]) => `export const ${name} = new URL('${url}', import.meta.url);`)
+				.join('\n');
+
 		it('copies the file of a literal URL beside the graph and points the URL at the copy', async () => {
-			const { output, app, warnings } = await buildApp({
+			const { output, app, urls, warnings } = await buildApp({
 				'assets/my font.txt': 'glyphs',
-				'app.ts': "export const font = new URL('./assets/my%20font.txt', import.meta.url);\n",
+				'app.ts': exportUrls({ font: './assets/my%20font.txt' }),
 			});
 
-			const copy = [...output].find(([, content]) => content === 'glyphs')?.[0];
-			expect(copy).toBeDefined();
-			const url = /new URL\((.+)\);?/u.exec(app)?.[1];
-			expect(url).toContain(path.basename(copy!));
+			expect([...output.values()]).toContain('glyphs');
+			expect(readFileSync((await urls()).font!, 'utf8')).toBe('glyphs');
 			expect(app).not.toContain('./assets/my%20font.txt');
 			expect(warnings).toEqual([]);
 		});
@@ -801,73 +836,117 @@ describe('createServerGraphPlugins', () => {
 			['./note.txt?v=1', '?v=1'],
 			['./note.txt#part', '#part'],
 		])('copies the file of %s and keeps its query and hash', async (url, suffix) => {
-			const { root, output, warnings } = await buildApp({
+			const { urls, beside, warnings } = await buildApp({
 				'note.txt': 'the note',
-				'app.ts': `export const note = new URL('${url}', import.meta.url);\n`,
+				'app.ts': exportUrls({ note: url }),
 			});
 
-			const app = path.join(root, 'out', fileFor(output, 'app'));
-			const { note } = (await import(path.toFileUrl(app).href)) as { note: URL };
+			const { note } = await urls();
 
-			expect(readFileSync(note, 'utf8')).toBe('the note');
-			expect(note.href).not.toBe(new URL(url, path.toFileUrl(app)).href);
-			expect(`${note.search}${note.hash}`).toBe(suffix);
+			expect(readFileSync(note!, 'utf8')).toBe('the note');
+			expect(note!.href).not.toBe(beside(url));
+			expect(`${note!.search}${note!.hash}`).toBe(suffix);
 			expect(warnings).toEqual([]);
 		});
 
-		it('leaves a missing file, a package and a file serverFiles copies as written', async () => {
-			const root = createRoot();
-			const urls = ['./missing.txt', 'https://example.com/x', './declared.txt'];
-			write(root, 'package.json', '{}');
-			write(root, 'declared.txt', 'declared');
-			write(
-				root,
-				'app.ts',
-				urls.map((url, index) => `export const url${index} = new URL('${url}', import.meta.url);`).join('\n'),
-			);
-			const warnings: string[] = [];
-
-			const output = await buildGraph(
-				root,
-				{ app: path.join(root, 'app.ts') },
-				graphOptions(root, {
-					...SERVE,
-					serverFiles: new Set([path.join(root, 'declared.txt')]),
-					onUnresolvedModuleFile: (warning) => warnings.push(warning),
-				}),
+		it('copies the file a link leads to, under the name of the link', async () => {
+			const { urls, warnings } = await buildApp(
+				{ 'data/v1': '{"version":1}', 'app.ts': exportUrls({ data: './latest.json' }) },
+				{ links: { 'latest.json': 'data/v1' } },
 			);
 
-			for (const url of urls) expect(output.get(fileFor(output, 'app'))).toContain(url);
+			const { data } = await urls();
+
+			expect(lstatSync(data!).isFile()).toBe(true);
+			expect(readFileSync(data!, 'utf8')).toBe('{"version":1}');
+			expect(data!.pathname).toMatch(/\/latest-[^/]+\.json$/u);
+			expect(warnings).toEqual([]);
+		});
+
+		it('copies the file it checked when a link changes after the check', async () => {
+			const { urls } = await buildApp(
+				{ 'checked.txt': 'checked', 'later.txt': 'later', 'app.ts': exportUrls({ note: './note.txt' }) },
+				{
+					links: { 'note.txt': 'checked.txt' },
+					prepare: (root) => {
+						const link = path.join(root, 'note.txt');
+						const lstat = fileSystem.lstat;
+						vi.spyOn(fileSystem, 'lstat').mockImplementation((file) => {
+							const stats = lstat(file);
+							if (file === link) {
+								rmSync(link);
+								symlinkSync('later.txt', link);
+							}
+							return stats;
+						});
+					},
+				},
+			);
+
+			expect(readFileSync((await urls()).note!, 'utf8')).toBe('checked');
+		});
+
+		it('leaves a missing file and a package as written', async () => {
+			const written = { missing: './missing.txt', remote: 'https://example.com/x' };
+			const { output, app, warnings } = await buildApp({ 'app.ts': exportUrls(written) });
+
+			for (const url of Object.values(written)) expect(app).toContain(url);
 			expect([...output.keys()].filter((file) => file.endsWith('.txt'))).toEqual([]);
 			expect(warnings).toEqual([]);
 		});
 
-		it('copies the file beside the module though serverFiles copies another of the same name', async () => {
-			const root = createRoot();
-			write(root, 'package.json', '{}');
-			write(root, 'src/data.json', 'declared');
-			write(root, 'src/lib/data.json', 'beside');
-			write(
-				root,
-				'src/lib/app.ts',
-				[
-					"import { join } from 'node:path';",
-					"export const url = new URL('./data.json', import.meta.url);",
-					"export const joined = join(import.meta.dirname, 'data.json');",
-				].join('\n'),
+		it('points the URL of a file serverFiles declares at that copy, whatever folder it lies in', async () => {
+			const { output, urls, beside, warnings } = await buildApp(
+				{
+					'near.txt': 'near',
+					'certs/my ca.pem': 'CA',
+					'src/query.ts': 'export const text = 1;',
+					'app.ts': exportUrls({
+						near: './near.txt',
+						ca: './certs/my%20ca.pem',
+						source: './src/query.ts?raw',
+					}),
+				},
+				{ serverFiles: ['near.txt', 'certs/my ca.pem', 'src/query.ts'] },
 			);
-			const warnings: string[] = [];
 
-			const output = await buildGraph(
-				root,
-				{ app: path.join(root, 'src/lib/app.ts') },
-				graphOptions(root, {
-					entryPath: path.join(root, 'src/lib/app.ts'),
-					entryGraph: new Set([path.join(root, 'src/lib/app.ts')]),
-					...SERVE,
-					serverFiles: new Set([path.join(root, 'src/data.json')]),
-					onUnresolvedModuleFile: (warning) => warnings.push(warning),
-				}),
+			const { near, ca, source } = await urls();
+
+			expect(near!.href).toBe(beside('./near.txt'));
+			expect(ca!.href).toBe(beside('./my%20ca.pem'));
+			expect(source!.href).toBe(beside('./query.ts?raw'));
+			expect([...output.values()].filter((content) => ['near', 'CA'].includes(content))).toEqual([]);
+			expect(warnings).toEqual([]);
+		});
+
+		it.each([
+			{ declared: ['target.txt'], named: './link.txt', copy: './target.txt' },
+			{ declared: ['link.txt'], named: './target.txt', copy: './link.txt' },
+			{ declared: ['link.txt'], named: './other.txt', copy: './link.txt' },
+			{ declared: ['target.txt', 'link.txt'], named: './link.txt', copy: './link.txt' },
+			{ declared: ['link.txt', 'target.txt'], named: './target.txt', copy: './target.txt' },
+		])('finds the copy $copy of $named when serverFiles declares $declared', async ({ declared, named, copy }) => {
+			const { urls, beside, warnings } = await buildApp(
+				{ 'target.txt': 'text', 'app.ts': exportUrls({ note: named }) },
+				{ links: { 'link.txt': 'target.txt', 'other.txt': 'target.txt' }, serverFiles: declared },
+			);
+
+			expect((await urls()).note!.href).toBe(beside(copy));
+			expect(warnings).toEqual([]);
+		});
+
+		it('copies the file beside the module though serverFiles copies another of the same name', async () => {
+			const { output, warnings } = await buildApp(
+				{
+					'src/data.json': 'declared',
+					'src/lib/data.json': 'beside',
+					'src/lib/app.ts': [
+						"import { join } from 'node:path';",
+						"export const url = new URL('./data.json', import.meta.url);",
+						"export const joined = join(import.meta.dirname, 'data.json');",
+					].join('\n'),
+				},
+				{ entry: 'src/lib/app.ts', serverFiles: ['src/data.json'] },
 			);
 
 			expect([...output.values()]).toContain('beside');
@@ -877,42 +956,79 @@ describe('createServerGraphPlugins', () => {
 		it('refuses a denied file, a link to one or from one, a file outside the workspace and a source file', async () => {
 			const outside = createRoot();
 			write(outside, 'other.txt', 'outside');
-			const root = createRoot();
-			write(root, 'package.json', '{}');
-			write(root, 'env/production', 'TOKEN=1');
-			write(root, 'server.pem', 'KEY');
-			write(root, 'worker.ts', 'export const source = 1;');
-			symlinkSync('env/production', path.join(root, '.env'));
-			symlinkSync('.env', path.join(root, 'settings.txt'));
-			const urls = [
-				'./.env',
-				'./settings.txt',
-				'./server.pem',
-				`../${path.basename(outside)}/other.txt`,
-				'./worker.ts',
-			];
-			write(
-				root,
-				'app.ts',
-				urls.map((url, index) => `export const file${index} = new URL('${url}', import.meta.url);`).join('\n'),
-			);
-			const warnings: string[] = [];
+			const urls = {
+				env: './.env',
+				link: './settings.txt',
+				key: './server.pem',
+				outside: `../${path.basename(outside)}/other.txt`,
+				source: './worker.ts',
+			};
 
-			const output = await buildGraph(
-				root,
-				{ app: path.join(root, 'app.ts') },
-				graphOptions(root, { ...SERVE, onUnresolvedModuleFile: (warning) => warnings.push(warning) }),
+			const { output, warnings } = await buildApp(
+				{
+					'env/production': 'TOKEN=1',
+					'server.pem': 'KEY',
+					'worker.ts': 'export const source = 1;',
+					'app.ts': exportUrls(urls),
+				},
+				{ links: { '.env': 'env/production', 'settings.txt': '.env' } },
 			);
 
 			const contents = ['TOKEN=1', 'KEY', 'outside', 'export const source = 1;'];
 			expect([...output.values()].filter((content) => contents.includes(content))).toEqual([]);
 			expect(warnings.map((warning) => warning.split(': ')[0])).toEqual(
-				urls.map((_, index) => `app.ts:${index + 1}`),
+				Object.keys(urls).map((_, index) => `app.ts:${index + 1}`),
 			);
 			for (const warning of warnings) expect(warning).toContain('serverFiles');
 			expect(warnings[2]).toContain('key or certificate');
 			expect(warnings[3]).toContain('outside the workspace');
 			expect(warnings[4]).toContain('Import the module instead');
+			expect(warnings[4]).toContain('new Worker(new URL(');
+		});
+
+		/** Windows has neither these files nor a mode that keeps the owner from reading, and root reads every file. */
+		describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a file it cannot copy', () => {
+			it('leaves the URL of a socket as written and says so', async () => {
+				const server = createServer();
+				onTestFinished(() => void server.close());
+
+				const { app, warnings } = await buildApp(
+					{ 'app.ts': exportUrls({ socket: './app.sock' }) },
+					{
+						prepare: async (root) => {
+							server.listen(path.join(root, 'app.sock'));
+							await once(server, 'listening');
+						},
+					},
+				);
+
+				expect(app).toContain('./app.sock');
+				expect(warnings).toEqual([expect.stringMatching(/^app\.ts:1: .*not a regular file/u)]);
+			});
+
+			it('leaves the URL of a pipe as written and says so', async () => {
+				const { app, warnings } = await buildApp(
+					{ 'app.ts': exportUrls({ pipe: './app.pipe' }) },
+					{ prepare: (root) => void execFileSync('mkfifo', [path.join(root, 'app.pipe')]) },
+				);
+
+				expect(app).toContain('./app.pipe');
+				expect(warnings).toEqual([expect.stringMatching(/^app\.ts:1: .*not a regular file/u)]);
+			});
+
+			it('warns about a file it may not read, and builds the rest', async () => {
+				const { urls, warnings } = await buildApp(
+					{
+						'locked.txt': 'locked',
+						'note.txt': 'note',
+						'app.ts': exportUrls({ a: './locked.txt', b: './note.txt' }),
+					},
+					{ prepare: (root) => chmodSync(path.join(root, 'locked.txt'), 0o000) },
+				);
+
+				expect(warnings).toEqual([expect.stringMatching(/^app\.ts:1: .*could not copy \(EACCES\)/u)]);
+				expect(readFileSync((await urls()).b!, 'utf8')).toBe('note');
+			});
 		});
 
 		it('names the module and line of a path the built server will not find', async () => {
@@ -941,6 +1057,20 @@ describe('createServerGraphPlugins', () => {
 			expect(warnings[0]).toContain('serverFiles');
 		});
 
+		it('warns once about one expression, and about an escape no path can hold', async () => {
+			const { warnings } = await buildApp({
+				'content/a.md': 'a',
+				'app.ts': [
+					"export const joined = `${import.meta.dirname}/content/` + 'a.md';",
+					"export const added = import.meta.dirname + '/content/' + `a.md`;",
+					"export const escaped = new URL('./100%.txt', import.meta.url);",
+				].join('\n'),
+			});
+
+			expect(warnings.map((warning) => warning.split(': ')[0])).toEqual(['app.ts:1', 'app.ts:2', 'app.ts:3']);
+			expect(warnings[2]).toContain('%25');
+		});
+
 		it('reads script modules only, not text that mentions the form', async () => {
 			const text = "Write `new URL('./a.txt', import.meta.url)` in {braces.\n";
 			const { output, warnings } = await buildApp({
@@ -966,7 +1096,6 @@ describe('createServerGraphPlugins', () => {
 					"export const base = new URL('.', import.meta.url);",
 					'export const link = (id: string) => new URL(`/items/${id}`, import.meta.url);',
 					'export const label = `${import.meta.dirname}: ready`;',
-					'export const other = (name: string) => [openDatabase, statusOf, copyText].map((use) => use(join(import.meta.dirname, name)));',
 					'export const calls = (name: string) => [openDatabase(join(import.meta.dirname, name)), statusOf(join(import.meta.dirname, name)), copyText(join(import.meta.dirname, name))];',
 				].join('\n'),
 				'helpers.ts':

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -37,6 +37,18 @@ describe('copyDeclaredServerFiles', () => {
 		await copyDeclaredServerFiles(appConfig);
 
 		expect(readFileSync(path.join(appConfig.rootDir, 'dist/server/messages.json'), 'utf8')).toBe('{"ok":true}\n');
+	});
+
+	it('copies the content a declared link leads to, never the link, which would lead out of dist/', async () => {
+		const appConfig = createApp(['latest.json']);
+		writeFileSync(path.join(appConfig.rootDir, 'v1.json'), '{"version":1}\n');
+		symlinkSync('v1.json', path.join(appConfig.rootDir, 'latest.json'));
+
+		await copyDeclaredServerFiles(appConfig);
+
+		const copy = path.join(appConfig.rootDir, 'dist/server/latest.json');
+		expect(lstatSync(copy).isFile()).toBe(true);
+		expect(readFileSync(copy, 'utf8')).toBe('{"version":1}\n');
 	});
 
 	it('rejects a declared file that would overwrite an existing dist/server/ artifact', async () => {

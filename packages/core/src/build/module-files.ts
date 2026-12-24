@@ -171,17 +171,18 @@ function readJoinedPath(node: AstNode): Omit<ModuleFilePath, 'read' | 'start' | 
  * @remarks
  * A path is joined to the module's folder by `join()`, `resolve()`, a template literal or `+`. The folder is
  * `import.meta.dirname`, `dirname()` of the module's file, or a name bound to either. A path held in any other variable
- * is not followed.
+ * is not followed. Names are compared without their scope, so a parameter that shares the name counts as the folder.
  */
 export function findModuleFilePaths(program: unknown, code: string): ModuleFilePath[] {
 	const workers = findWorkerUrls(program, code).map(({ expression }) => expression.start);
 	const { isFolder } = createLocationReader(program);
+	/** The left operands of each `+`, which the whole expression reports. */
 	const concatenated = new Set<unknown>();
 
 	/** What a template literal or a `+` that starts with the module's folder names. */
 	const readConcatenation = (node: AstNode) => {
 		if (node.type === 'BinaryExpression') concatenated.add(unwrap(node.left));
-		if (concatenated.has(node) && node.type === 'BinaryExpression') return undefined;
+		if (concatenated.has(node)) return undefined;
 		const [folder, ...rest] = readPieces(node);
 		const leading = readLeadingText(rest);
 		if (!isFolder(folder) || !(leading.text.startsWith('/') || (leading.text === '' && !leading.complete)))

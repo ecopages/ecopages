@@ -1917,6 +1917,21 @@ describe('DevTransformServer', () => {
 				expect(response, file).toBeNull();
 			}
 		});
+
+		it('serves no file a denied link leads to, before or after a served module imports the link', async () => {
+			const { get, config } = await rootSourceApp();
+			const { rootDir } = config;
+			const settings = path.join(rootDir, 'node_modules/env/production.json');
+			fileSystem.write(settings, '{"token":"linked-secret"}');
+			fs.symlinkSync(settings, path.join(rootDir, '.env.json'));
+			fileSystem.write(path.join(rootDir, 'pages/leak.ts'), "import env from '../.env.json';\nexport { env };\n");
+			const target = `${DEV_TRANSFORM_URL_PREFIX}/@fs/${settings.replace(/^\//u, '')}`;
+
+			expect(await get(target)).toBeNull();
+			const page = await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/leak.ts`);
+			expect(await page?.text()).not.toContain('linked-secret');
+			expect(await get(target)).toBeNull();
+		});
 	});
 
 	describe('a linked package outside the app, keyed by a server compile', () => {

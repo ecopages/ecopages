@@ -14,7 +14,7 @@ import { defineConfig } from '@ecopages/core/config';
 import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 export default defineConfig({
 	integrations: [ecopagesJsxPlugin()],
-	serverFiles: ['src/data.json'],
+	serverFiles: ['src/data.json', 'certs/ca.pem'],
 	build: { standalone: false },
 });
 `,
@@ -32,10 +32,12 @@ const read = (url: URL) => readFileSync(url, 'utf8');
 export const readFiles = () => ({
 	note: read(new URL('../assets/note.txt', import.meta.url)),
 	bare: read(new URL('data.json?v=1', import.meta.url)),
+	declared: read(new URL('../../certs/ca.pem', import.meta.url)),
 	search: new URL('data.json?v=1', import.meta.url).search,
 });
 `,
 	'src/assets/note.txt': 'the note',
+	'certs/ca.pem': 'the certificate',
 	'src/data.json': 'declared in serverFiles',
 	'src/lib/data.json': 'beside the module',
 	'src/pages/index.tsx': `
@@ -123,7 +125,12 @@ it('serves the files a module names beside its source, not the one serverFiles c
 
 	const response = await fetch(`${origin}/api/files`);
 
-	expect(await response.json()).toEqual({ note: 'the note', bare: 'beside the module', search: '?v=1' });
+	expect(await response.json()).toEqual({
+		note: 'the note',
+		bare: 'beside the module',
+		declared: 'the certificate',
+		search: '?v=1',
+	});
 }, 60_000);
 
 it('says what keeps the process of a finished build running', async () => {

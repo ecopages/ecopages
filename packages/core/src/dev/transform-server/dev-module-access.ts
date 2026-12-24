@@ -68,11 +68,12 @@ function unlessDeleted<T>(read: () => T): T | undefined {
  *
  * @remarks
  * A file is judged by its real path, read again on every check, so a link retargeted after a request is judged by its
- * new target. A file whose real path cannot be read is denied, and so is one that Vite's default
- * `server.fs.deny` names by the path asked for, a link on the way or the real path ({@link reachesDeniedFile}), before any other rule: a key, a `.env` file or a file of a `.git` folder
- * is never served, whatever its extension, wherever it lies and however it was reached. JSON and the other files of the
- * allowed roots are served, as Vite serves them. Past the deny list, access is decided by how the file was reached, as
- * Vite serves the modules of its graph beside the folders of `server.fs.allow`:
+ * new target. A file whose real path cannot be read is denied. Before any other rule, so is one that Vite's default
+ * `server.fs.deny` names by the path asked for, a link on the way or the real path ({@link reachesDeniedFile}): a key,
+ * a `.env` file or a file of a `.git` folder is never served by such a path, whatever its extension, wherever it lies
+ * and however it was reached. JSON and the other files of the allowed roots are served, as Vite serves them. Past the
+ * deny list, access is decided by how the file was reached, as Vite serves the modules of its graph beside the folders
+ * of `server.fs.allow`:
  *
  * - **Server-driven.** A module the server registered itself, such as a Page, a template or an Integration's runtime
  *   entry, and every module the browser graph of a served module reaches, is served at its real path wherever it lies
@@ -120,11 +121,12 @@ export class DevModuleAccess {
 
 	/**
 	 * Allows the module at `filePath`, one the server registered or a served module's browser graph reached, by its real
-	 * path at this moment.
+	 * path at this moment. A path that reaches a denied file allows nothing, so the file it ends at stays as it was.
 	 */
 	allowServedModule(filePath: string): void {
 		const realFile = realpathOrUndefined(filePath);
-		if (realFile !== undefined) this.allowedModules.add(realFile);
+		if (realFile === undefined || reachesDeniedFile(path.resolve(filePath), realFile)) return;
+		this.allowedModules.add(realFile);
 	}
 
 	private authorizedRealPath(normalized: string): string | undefined {

@@ -28,7 +28,7 @@ const BUILD_WRITTEN_SERVER_FILES = new Set(
 	].map((name) => name.toLowerCase()),
 );
 
-/** The files the `serverFiles` globs match, relative to the app root. */
+/** The files and links to files the `serverFiles` globs match, relative to the app root. */
 export async function listDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<string[]> {
 	const patterns = appConfig.serverFiles;
 	if (!patterns || patterns.length === 0) return [];
@@ -45,7 +45,8 @@ export async function listDeclaredServerFiles(appConfig: EcoPagesAppConfig): Pro
  * @remarks
  * Production `import.meta.dirname` is the emitted module directory, so declared
  * files land next to those modules. Two matches that share a basename fail the
- * build.
+ * build. A link is copied as the file it leads to, since `dist/` is deployed
+ * without what lies outside it.
  */
 export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<void> {
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
@@ -73,6 +74,6 @@ export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Pro
 			);
 		}
 		copiedNames.set(key, relative);
-		fileSystem.copyFile(source, destination);
+		fileSystem.cloneFile(source, destination);
 	}
 }

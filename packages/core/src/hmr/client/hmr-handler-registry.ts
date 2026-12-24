@@ -36,7 +36,8 @@ export function toHmrModulePath(moduleUrl: string): string {
 /** The newest version of each module path that an update no handler took announced. */
 const unhandledVersions = new Map<string, number>();
 
-function readModuleVersion(moduleUrl: string): number | undefined {
+/** The version the URL of a dev module names, or `undefined` when it names none. */
+export function readModuleVersion(moduleUrl: string): number | undefined {
 	const version = URL.parse(moduleUrl, 'http://localhost')?.searchParams.get(MODULE_VERSION_PARAM);
 	return version ? Number(version) : undefined;
 }

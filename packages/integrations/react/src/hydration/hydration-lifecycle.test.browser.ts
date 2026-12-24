@@ -1215,6 +1215,7 @@ describe('React Island Host lifecycle', () => {
 
 		const left = show('/assets/moved.js', 1);
 		const hydrating = hydrateIslandHosts(options);
+		recordUpdate('/assets/moved.js?v=2');
 		recordUnhandledUpdate('/assets/moved.js?v=2');
 		left.remove();
 		await hydrating;
@@ -1228,6 +1229,33 @@ describe('React Island Host lifecycle', () => {
 		recordUnhandledUpdate('/assets/stayed.js?v=2');
 		await staying;
 		expect(reload).toHaveBeenCalledTimes(1);
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it('declines an update that comes while no host is shown, and gives it to the next host', async () => {
+		const [Counter, NextCounter] = [withIdentity(() => null, 'counter-id'), withIdentity(() => null, 'counter-id')];
+		const Removed = withIdentity(() => null, 'removed-id');
+		const showHost = (ref: string) => {
+			const host = createHost({ key: ref, ref, module: '/assets/late.js' });
+			document.body.appendChild(host);
+			return host;
+		};
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const options = createOptions(reactRuntime, {
+			'/assets/late.js': { Counter, Removed },
+			'/assets/late.js?v=2': { Counter: NextCounter },
+		});
+		const hosts = [showHost('counter-id'), showHost('removed-id')];
+		await hydrateIslandHosts(options);
+		for (const host of hosts) host.remove();
+
+		await expect(hmrHandler('/assets/late.js')!('/assets/late.js?v=2')).resolves.toBe(false);
+
+		expect(Object.values(options.runtimeState.islandComponents)).toEqual([NextCounter]);
+		const later = showHost('counter-id');
+		await hydrateIslandHosts(options);
+		expect(renderedComponents.get(later)).toBe(NextCounter);
+		await expect(hmrHandler('/assets/late.js')!('/assets/late.js?v=2')).resolves.toBe(true);
 		options.runtimeState.observer?.disconnect();
 	});
 

@@ -8,6 +8,7 @@
 export {
 	type HmrHandler,
 	registerHmrHandler,
+	readModuleVersion,
 	reloadIfModuleIsOutdated,
 	watchModuleImport,
 } from './hmr/client/hmr-handler-registry.ts';

@@ -497,7 +497,8 @@ describe('EcopagesApp onStop', () => {
 		},
 	);
 
-	it('runs the callbacks though a page rebuild does not end within 6 seconds', async () => {
+	it('runs the callbacks though a page rebuild does not end within 6 seconds, and warns about it', async () => {
+		const warned = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const { app } = createRecordingApp({
 			pageCache: { waitForInFlightRegenerations: () => new Promise(() => {}) },
 		});
@@ -513,6 +514,23 @@ describe('EcopagesApp onStop', () => {
 		await stopped;
 
 		expect(close).toHaveBeenCalledOnce();
+		expect(warned).toHaveBeenCalledExactlyOnceWith('The stop goes on, but a page rebuild did not finish.');
+	});
+
+	it('does not warn when no page is being rebuilt, though the open requests used up the 6 seconds', async () => {
+		const warned = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { app, stop } = createRecordingApp({
+			pageCache: { waitForInFlightRegenerations: async () => {} },
+		});
+		stop.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 6_000)));
+		await app.start();
+		vi.useFakeTimers();
+
+		const stopped = app.stop(false);
+		await vi.advanceTimersByTimeAsync(6_001);
+		await stopped;
+
+		expect(warned).not.toHaveBeenCalled();
 	});
 
 	it('restarts the development server after 3 seconds though a callback hangs, and names it', async () => {

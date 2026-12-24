@@ -1,3 +1,5 @@
+import { appLogger } from '../../global/app-logger.ts';
+
 /** Work that ends with the app, such as closing a database. A promise it returns is awaited, its value ignored. */
 export type OnStopCallback = () => unknown;
 
@@ -21,12 +23,13 @@ export const SERVER_STOP_LIMITS: StopLimits = { openWorkMs: 6_000, totalMs: 9_00
 /** The limits of a development restart, which the developer waits for. */
 export const DEV_RESTART_STOP_LIMITS: StopLimits = { openWorkMs: 1_000, totalMs: 3_000 };
 
-/** Resolves when `work` settles or after `ms`, whichever is first. */
-async function settledWithin(work: Promise<unknown>, ms: number): Promise<void> {
-	const expired = Promise.withResolvers<void>();
-	const timer = setTimeout(expired.resolve, ms);
-	await Promise.race([Promise.allSettled([work]), expired.promise]);
+/** Waits until `work` settles, for `ms` at most, and tells whether it settled. */
+async function settledWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+	const expired = Promise.withResolvers<false>();
+	const timer = setTimeout(() => expired.resolve(false), ms);
+	const settled = await Promise.race([Promise.allSettled([work]).then(() => true), expired.promise]);
 	clearTimeout(timer);
+	return settled;
 }
 
 /** The steps of one stop, run one after another; a failed step does not keep the next ones from running. */
@@ -50,10 +53,13 @@ export class AppStop {
 		}
 	}
 
-	/** Waits for `work` as long as open work may still run. */
+	/** Waits for `work` as long as open work may still run, and warns when it goes on without it. */
 	async waitForOpenWork(name: string, work: Promise<unknown> | undefined): Promise<void> {
-		const left = this.limits.openWorkMs - (performance.now() - this.startedAt);
-		if (work && left > 0) await this.step(name, () => settledWithin(work, left));
+		if (!work) return;
+		const left = Math.max(0, this.limits.openWorkMs - (performance.now() - this.startedAt));
+		await this.step(name, async () => {
+			if (!(await settledWithin(work, left))) appLogger.warn(`The stop goes on, but ${name} did not finish.`);
+		});
 	}
 
 	/**

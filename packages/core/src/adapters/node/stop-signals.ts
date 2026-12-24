@@ -23,7 +23,8 @@ type StopRegistry = {
  *
  * @remarks
  * Each standalone build holds its own copy of this module. Two of them in one process share the registry, so the first
- * app that stopped does not end the process while the other still stops.
+ * app that stopped does not end the process while the other still stops. Other versions of core read this shape too,
+ * so a changed shape needs a new symbol name.
  */
 const STOP_REGISTRY = Symbol.for('ecopages.stop-registry');
 

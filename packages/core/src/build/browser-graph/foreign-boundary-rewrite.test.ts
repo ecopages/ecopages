@@ -51,7 +51,7 @@ describe('rewriteForeignImports', () => {
 				"import Counter, { Named as Alias } from './components/counter.lit.tsx';\nexport default () => [Counter, Alias];",
 			)!;
 			expect(output).toContain('@ecopages/react/foreign-boundary');
-			expect(output).toMatch(/"default" as (__eco_foreign_\d+), "Named" as (__eco_foreign_\d+)/);
+			expect(output).toMatch(/default as (__eco_foreign_\d+), Named as (__eco_foreign_\d+)/);
 			expect(output).toContain('const Counter = __ecoForeignBoundary(');
 			expect(output).toContain('const Alias = __ecoForeignBoundary(');
 			expect(output.split('\n').length).toBe(2);
@@ -86,8 +86,8 @@ describe('rewriteForeignImports', () => {
 				root,
 				"import { Counter, Button } from './components/mixed.ts';\nexport default [Counter, Button];",
 			)!;
-			expect(output).toContain('"Button" as Button');
-			expect(output).toMatch(/"Counter" as __eco_foreign_0/);
+			expect(output).toContain('Button as Button');
+			expect(output).toMatch(/Counter as __eco_foreign_0/);
 			expect(output).toContain('const Counter = __ecoForeignBoundary(__eco_foreign_0);');
 			expect(output).not.toContain('const Button');
 			expect(
@@ -138,8 +138,8 @@ describe('rewriteForeignImports', () => {
 			expect(output).toContain('const Counter = __ecoForeignBoundary(');
 			expect(output).not.toContain('const Named');
 			expect(output).not.toContain('const Props');
-			expect(output).toContain('"Named" as Named');
-			expect(output).toContain('"Props" as Props');
+			expect(output).toContain('Named as Named');
+			expect(output).toContain('Props as Props');
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -270,7 +270,7 @@ describe('rewriteForeignImports with stub modules', () => {
 				'island.tsx',
 				{ watched },
 			);
-			expect(output).toBe(`import { "default" as Counter } from ${stub};\nexport default () => Counter;`);
+			expect(output).toBe(`import { default as Counter } from ${stub};\nexport default () => Counter;`);
 			expect(watched).toContain(path.join(root, 'components/counter.lit.tsx'));
 		} finally {
 			rmSync(root, { recursive: true, force: true });
@@ -284,9 +284,9 @@ describe('rewriteForeignImports with stub modules', () => {
 				root,
 				"import Counter, { Named } from './components/counter.lit.tsx';\nexport default () => [Counter, Named];",
 			)!;
-			expect(output).toContain(`import { "default" as Counter } from ${stub};`);
+			expect(output).toContain(`import { default as Counter } from ${stub};`);
 			expect(output).toMatch(
-				/import \{ "Named" as (__eco_foreign_\d+) \} from "\.\/components\/counter\.lit\.tsx";/,
+				/import \{ Named as (__eco_foreign_\d+) \} from "\.\/components\/counter\.lit\.tsx";/,
 			);
 			expect(output).toContain('const Named = __ecoForeignBoundary(');
 		} finally {
@@ -327,7 +327,7 @@ describe('rewriteForeignImports with stub modules', () => {
 				"import { Counter, Button } from './components/mixed.ts';\nexport default [Counter, Button];",
 			)!;
 			expect(importer).toMatch(
-				/import \{ "Counter" as (__eco_foreign_\d+), "Button" as Button \} from "\.\/components\/mixed\.ts";/,
+				/import \{ Counter as (__eco_foreign_\d+), Button as Button \} from "\.\/components\/mixed\.ts";/,
 			);
 			expect(importer).not.toContain('counter.lit.tsx');
 		} finally {
@@ -372,7 +372,7 @@ describe('rewriteForeignImports with stub modules', () => {
 				root,
 				`import __ecoPlainModuleComponent0 from ${JSON.stringify(counter)};\nexport const config = { components: () => [__ecoPlainModuleComponent0] };`,
 			);
-			expect(output).toContain(`import { "default" as __ecoPlainModuleComponent0 } from ${stub};`);
+			expect(output).toContain(`import { default as __ecoPlainModuleComponent0 } from ${stub};`);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

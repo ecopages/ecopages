@@ -295,6 +295,30 @@ const projects: Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOp
 		use: { ...chrome, baseURL: 'http://localhost:4652' },
 	},
 	{
+		name: 'solid-start-e2e',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start' } },
+	},
+	{
+		name: 'solid-dev-e2e',
+		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign}.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid' } },
+	},
+	{
+		name: 'solid-only-start-e2e',
+		testMatch: 'e2e/fixtures/solid-only/solid-only.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid-only', serve: 'moved-start' } },
+	},
+	{
+		name: 'solid-only-dev-e2e',
+		testMatch: 'e2e/fixtures/solid-only/solid-only.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid-only' } },
+	},
+	{
 		name: 'recipe-wasm-threads-dev-e2e',
 		testMatch: 'e2e/fixtures/recipes/wasm-threads.dev.test.e2e.ts',
 		timeout: 60_000,

@@ -1,0 +1,66 @@
+{
+	"name": "@ecopages/solid",
+	"version": "0.16.2",
+	"description": "Solid integration for Ecopages",
+	"keywords": [
+		"ecopages",
+		"plugin",
+		"solid"
+	],
+	"license": "MIT",
+	"engines": {
+		"node": "^24.22.0 || >=26.0.0"
+	},
+	"main": "./src/solid.plugin.ts",
+	"types": "./src/solid.plugin.ts",
+	"type": "module",
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"src"
+	],
+	"exports": {
+		".": {
+			"default": "./src/solid.plugin.ts",
+			"types": "./src/solid.plugin.ts"
+		},
+		"./serve": {
+			"default": "./src/serve.ts",
+			"types": "./src/serve.ts"
+		},
+		"./eco-embed": {
+			"default": "./src/eco-embed.ts",
+			"types": "./src/eco-embed.ts"
+		},
+		"./bootstrap": "./src/browser/bootstrap.ts",
+		"./foreign-boundary": "./src/browser/foreign-boundary.ts",
+		"./refresh": "./src/browser/refresh.ts"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ecopages/ecopages.git",
+		"directory": "packages/integrations/solid"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@ecopages/file-system": "workspace:*",
+		"@solidjs/compiler": "2.0.5",
+		"magic-string": "^1.4.3",
+		"oxc-resolver": "^11.24.2"
+	},
+	"devDependencies": {
+		"@ecopages/core": "workspace:*",
+		"@ecopages/testing": "workspace:*",
+		"@solidjs/web": "~2.0.6",
+		"oxc-parser": "^0.141.0",
+		"solid-js": "~2.0.6"
+	},
+	"peerDependencies": {
+		"@ecopages/core": "workspace:*",
+		"@solidjs/web": "~2.0.6",
+		"solid-js": "~2.0.6"
+	}
+}

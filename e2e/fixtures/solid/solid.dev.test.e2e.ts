@@ -1,0 +1,121 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../../app-fixture.ts';
+import { collectReports } from '../../utils/client-reports.ts';
+import { trackHmrBatches } from '../../utils/hmr.ts';
+import { expectCounter, hydrated } from './solid-page.ts';
+
+type Edit = (file: string, from: string, to: string) => Promise<void>;
+
+const markDocument = (page: Page) => page.evaluate(() => Object.assign(window, { sameDocument: true }));
+const isSameDocument = (page: Page) => page.evaluate(() => 'sameDocument' in window);
+
+const devTest = test.extend<{ edit: Edit }>({
+	edit: async ({ app, page }, use) => {
+		const save = trackHmrBatches(page);
+		const originals = new Map<string, string>();
+		await use(async (name, from, to) => {
+			const file = path.join(app.dir, 'src', name);
+			const source = readFileSync(file, 'utf8');
+			if (!originals.has(file)) originals.set(file, source);
+			expect(source).toContain(from);
+			await save([[file, source.replace(from, to)]]);
+		});
+		await save(originals);
+	},
+});
+
+devTest.describe('Edits of Solid modules', () => {
+	devTest('refreshes a component and keeps the state outside it', async ({ page, edit }) => {
+		const reports = collectReports(page);
+		await page.goto('/finished/');
+		await hydrated(page);
+		await markDocument(page);
+		await expectCounter(page, 'layout-counter', 0);
+
+		await edit('components/report.solid.tsx', '<h1>', '<h1 data-edited>');
+
+		await expect(page.locator('h1[data-edited]')).toHaveText('Report');
+		await expectCounter(page, 'layout-counter', 1);
+		await expectCounter(page, 'page-counter', 3);
+		expect(await isSameDocument(page)).toBe(true);
+		expect(reports).toEqual([]);
+	});
+
+	devTest('refreshes an Eco Component on a Page of another Integration', async ({ page, edit }) => {
+		await page.goto('/');
+		await hydrated(page);
+		await markDocument(page);
+		await expectCounter(page, 'react', 0);
+
+		await edit('components/counter.solid.tsx', '<section>', '<section data-edited>');
+
+		await expect(page.locator('section[data-edited]')).toHaveCount(2);
+		await expectCounter(page, 'react', 1);
+		await expectCounter(page, 'two', 5);
+		await expect(page.getByTestId('badge-child')).toHaveText('child');
+		expect(await isSameDocument(page)).toBe(true);
+	});
+
+	for (const [name, file, from, to, selector] of [
+		[
+			'a Page',
+			'pages/finished.solid.tsx',
+			'<Report query={props.query} />',
+			'<div data-edited><Report query={props.query} /></div>',
+			'div[data-edited]',
+		],
+		['a Layout', 'layouts/main.layout.solid.tsx', '<main>', '<main data-edited>', 'main[data-edited]'],
+		['a module without components', 'lib/titles.ts', "'Report'", "'Edited'", 'h1:text("Edited")'],
+	] as const) {
+		devTest(`shows an edit of ${name}`, async ({ page, edit }) => {
+			await page.goto('/finished/');
+			await hydrated(page);
+
+			await edit(file, from, to);
+
+			await expect(page.locator(selector)).toBeVisible();
+			await hydrated(page);
+			await expectCounter(page, 'page-counter', 3);
+		});
+	}
+
+	devTest('shows an edit of the dependencies of an Eco Component on the next load', async ({ page, edit }) => {
+		await page.goto('/');
+		await hydrated(page);
+		await markDocument(page);
+
+		await edit(
+			'components/counter.solid.tsx',
+			'	render: (props)',
+			"	dependencies: { stylesheets: ['./outlined.css'] },\n	render: (props)",
+		);
+		expect(await isSameDocument(page)).toBe(true);
+		await page.reload();
+		await hydrated(page);
+
+		await expect(page.locator('section').first()).toHaveCSS('outline-color', 'rgb(1, 2, 3)');
+	});
+
+	devTest('shows an edit of a Foreign Child', async ({ page, edit }) => {
+		await page.goto('/mixed/');
+		await hydrated(page);
+
+		await edit('components/badge.kita.tsx', '<b safe>', '<b safe data-edited>');
+
+		await expect(page.getByTestId('badge-shell').locator('b[data-edited]')).toBeVisible();
+	});
+
+	devTest('recovers once a module that did not compile is fixed', async ({ page, edit }) => {
+		await page.goto('/finished/');
+		await hydrated(page);
+
+		await edit('components/report.solid.tsx', '<h1>', '<h1 <');
+		await edit('components/report.solid.tsx', '<h1 <', '<h1 data-fixed>');
+
+		await expect(page.locator('h1[data-fixed]')).toBeVisible();
+		await hydrated(page);
+		await expectCounter(page, 'page-counter', 3);
+	});
+});

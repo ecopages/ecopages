@@ -53,6 +53,7 @@ const LOCAL_PACKAGE_DIST = {
 	'@ecopages/ecopages-jsx': path.join(repoRoot, 'packages', 'integrations', 'ecopages-jsx', 'dist'),
 	'@ecopages/kitajs': path.join(repoRoot, 'packages', 'integrations', 'kitajs', 'dist'),
 	'@ecopages/lit': path.join(repoRoot, 'packages', 'integrations', 'lit', 'dist'),
+	'@ecopages/solid': path.join(repoRoot, 'packages', 'integrations', 'solid', 'dist'),
 };
 
 const ALL_CASES = ['cold-at-listen', 'after-listen', 'warm-restart'];

@@ -771,14 +771,15 @@ type ForeignChildInterceptionInput = {
 };
 
 type ForeignChildInterceptionResult =
-	{ kind: 'inline'; props?: Record<string, unknown> } | { kind: 'resolved'; value: string } | undefined;
+	{ kind: 'inline'; props?: Record<string, unknown> } | { kind: 'resolved'; value: unknown } | undefined;
 
 /**
  * Renderer-provided policy for handing a component to its owning Integration.
  *
  * @remarks
- * Inline results stay in the current renderer. Resolved results contain serialized
- * output or a queue token for renderer-owned completion.
+ * Inline results stay in the current renderer. A resolved value is what the parent
+ * renders in the component's place, in a form its framework accepts: serialized
+ * output, or markup that holds a queue token the renderer completes later.
  */
 export interface ForeignChildRuntime {
 	interceptForeignChild?(

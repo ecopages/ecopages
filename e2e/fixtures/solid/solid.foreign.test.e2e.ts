@@ -1,0 +1,131 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../../app-fixture.ts';
+import { collectReports } from '../../utils/client-reports.ts';
+import { countReplaced, expectCounter, hydrated, markServerElements } from './solid-page.ts';
+
+const reactHydrated = (page: Page) =>
+	expect(page.locator('[data-eco-island-integration=react]:not([data-eco-hydrated])')).toHaveCount(0);
+
+test.describe('Solid beside other Integrations', () => {
+	test('hydrates Solid islands of a Kita Page and keeps their server children', async ({ page }) => {
+		const reports = collectReports(page);
+		await markServerElements(page);
+
+		await page.goto('/');
+		await hydrated(page);
+
+		await expect(page.locator('eco-solid-root[data-eco-island][data-eco-island-integration=solid]')).toHaveCount(2);
+		await expectCounter(page, 'one', 0);
+		await expectCounter(page, 'two', 5);
+		await expect(page.getByTestId('one')).toHaveText('one: 1');
+		await expect(page.getByTestId('badge-child')).toHaveText('child');
+		await expectCounter(page, 'react', 0);
+		expect(await countReplaced(page)).toBe(0);
+		expect(reports).toEqual([]);
+	});
+
+	test('hosts Components of every other Integration in a Solid Page', async ({ page }) => {
+		const reports = collectReports(page);
+		await markServerElements(page);
+
+		await page.goto('/mixed/');
+		await hydrated(page);
+		await reactHydrated(page);
+
+		await expect(page.getByTestId('badge-shell')).toHaveText('shellfrom Solid');
+		await expect(page.getByTestId('badge-late')).toHaveText('late');
+		expect(await countReplaced(page)).toBe(0);
+		for (const name of [
+			'after-badge',
+			'react-in-solid',
+			'lit-in-solid',
+			'jsx-in-solid',
+			'react-late',
+			'late-counter',
+		])
+			await expectCounter(page, name, 0);
+		expect(reports).toEqual([]);
+	});
+
+	test('shows the server HTML of a Foreign Child when Solid renders it again', async ({ page }) => {
+		await page.goto('/mixed/');
+		await hydrated(page);
+		await expectCounter(page, 'lit-toggled', 0);
+
+		await page.getByTestId('toggle').click();
+		await expect(page.getByTestId('lit-toggled')).toHaveCount(0);
+		await page.getByTestId('toggle').click();
+
+		await expectCounter(page, 'lit-toggled', 0);
+	});
+
+	test('shows each Foreign Child its own children when only those differ', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/shown-again/');
+		await hydrated(page);
+		const badges = (name: string) => page.getByTestId(name).getByTestId('badge-same');
+
+		await expect(badges('pair')).toHaveText(['samefirst', 'samesecond', 'samein-badge: 0']);
+		await page.getByTestId('toggle-pair').click();
+		await expect(badges('pair')).toHaveText(['samefirst']);
+		await page.getByTestId('toggle-pair').click();
+		await expect(badges('pair')).toHaveText(['samefirst', 'samesecond', 'samein-badge: 0']);
+		await expectCounter(page, 'in-badge', 0);
+
+		await page.getByTestId('toggle-door').click();
+		await expect(badges('door')).toHaveText(['sameclosed']);
+		await page.getByTestId('toggle-door').click();
+		await expect(badges('door')).toHaveText(['sameopen']);
+
+		const boxes = page.getByTestId('owners').getByTestId('box');
+		await expect(boxes).toHaveText(['in React', 'in Lit', 'in JSX']);
+		await reactHydrated(page);
+		await page.getByTestId('toggle-owners').click();
+		await expect(boxes).toHaveCount(0);
+		await page.getByTestId('toggle-owners').click();
+		await expect(boxes).toHaveText(['in React', 'in Lit', 'in JSX']);
+
+		await page.getByTestId('reverse').click();
+		await expect(badges('list')).toHaveText(['samec', 'sameb', 'samea']);
+		await page.getByTestId('only-b').click();
+		await expect(badges('list')).toHaveText(['sameb']);
+		await page.getByTestId('all').click();
+		await expect(badges('list')).toHaveText(['samec', 'sameb', 'samea', 'samed']);
+		expect(reports).toEqual([]);
+	});
+
+	for (const [path, counter, start] of [
+		['finished', 'page-counter', 3],
+		['mixed', 'after-badge', 0],
+	] as const) {
+		test(`navigates to ${path} in the browser and back`, async ({ page }) => {
+			const reports = collectReports(page);
+			await page.goto('/');
+			await hydrated(page);
+			await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+
+			await page.getByTestId(`to-${path}`).click();
+			await expect(page.getByTestId(counter)).toBeVisible();
+			await hydrated(page);
+			await expectCounter(page, counter, start);
+			if (path === 'mixed') {
+				await reactHydrated(page);
+				await expectCounter(page, 'react-late', 0);
+			}
+			await page.goBack();
+			await expect(page.getByTestId('two')).toBeVisible();
+			await hydrated(page);
+
+			await expectCounter(page, 'two', 5);
+			expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('renders a partial', async ({ request }) => {
+		const response = await request.get('/partial');
+
+		expect(response.status()).toBe(200);
+		expect((await response.text()).replace(/<!--.*?-->/g, '')).toMatch(/<button[^>]*>partial: 2<\/button>/);
+	});
+});

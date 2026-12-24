@@ -358,12 +358,12 @@ function rewriteNamedSpecifier(
 	const imported = specifier.type === 'ImportDefaultSpecifier' ? 'default' : moduleName(specifier.imported);
 	const wrapper = valueReads.has(local) ? boundaryHelperOf(foreignExports, target, imported) : undefined;
 	if (!wrapper) {
-		rewrite.imports.push(`${JSON.stringify(imported)} as ${local}`);
+		rewrite.imports.push(`${exportSpecifierName(imported)} as ${local}`);
 		return;
 	}
 	rewrite.foreign = true;
 	const temporary = `__eco_foreign_${uid()}`;
-	rewrite.imports.push(`${JSON.stringify(imported)} as ${temporary}`);
+	rewrite.imports.push(`${exportSpecifierName(imported)} as ${temporary}`);
 	rewrite.bindings.push(`const ${local} = ${wrapper}(${temporary});`);
 }
 
@@ -428,10 +428,10 @@ function rewriteForeignFileImport(
 		}
 		const imported = specifier.type === 'ImportDefaultSpecifier' ? 'default' : moduleName(specifier.imported);
 		if (module.identities.has(imported)) {
-			stubbed.push(`${JSON.stringify(imported)} as ${local}`);
+			stubbed.push(`${exportSpecifierName(imported)} as ${local}`);
 		} else if (valueReads.has(local)) {
 			const temporary = `__eco_foreign_${uid()}`;
-			real.push(`${JSON.stringify(imported)} as ${temporary}`);
+			real.push(`${exportSpecifierName(imported)} as ${temporary}`);
 			bindings.push(`const ${local} = ${HELPER_BINDING}(${temporary});`);
 		}
 	}

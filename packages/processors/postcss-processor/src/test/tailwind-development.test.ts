@@ -45,6 +45,7 @@ async function startDevelopment(files: Record<string, string>, entryPath = 'src/
 	const stylesheets = new DevelopmentStylesheetService(config);
 	await stylesheets.prewarm();
 	return {
+		stylesheets,
 		reads: (relativePath: string) =>
 			config.appRuntime?.build?.buildInputIndex.hasWatchPath(path.join(rootDir, relativePath)),
 		edit: async (relativePath: string, contents: string) => {
@@ -99,6 +100,32 @@ describe('Tailwind v4 stylesheets that use @apply, in development', () => {
 
 		expect(errors).toHaveLength(1);
 		expect(errors[0]).toContain('not-a-utility');
+	});
+
+	test('do not hide an error of the Tailwind entry while they build', async () => {
+		const files = { 'src/styles/theme.css': '', 'src/pages/card.css': '.card { @apply p-4; }\n' };
+		const app = await startDevelopment(files);
+		const entry = '@import "tailwindcss" source(none);\n';
+
+		const { errors } = await app.edit('src/styles/tailwind.css', `${entry}.a[ { color: red }\n`);
+
+		expect(errors).toHaveLength(1);
+		expect(app.stylesheets.failureMessages()).toEqual(errors);
+		await app.edit('src/styles/tailwind.css', entry);
+		expect(app.stylesheets.failureMessages()).toEqual([]);
+	});
+
+	test('show an error of the Tailwind entry once, however many fail with it', async () => {
+		const app = await startDevelopment({
+			'src/styles/theme.css': '',
+			'src/pages/card.css': '.card { @apply p-4; }\n',
+			'src/pages/list.css': '.list { @apply p-4; }\n',
+		});
+
+		const { errors } = await app.edit('src/styles/theme.css', '.x { color: red;\n');
+
+		expect(errors).toHaveLength(1);
+		expect(app.stylesheets.failureMessages()).toEqual(errors);
 	});
 
 	test('count a Tailwind entry outside srcDir, and what it imports, as read by the app', async () => {

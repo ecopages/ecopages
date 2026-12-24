@@ -8,6 +8,7 @@ import {
 	toClassMapModule,
 	toStylesheetModule,
 } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
+import { listImportedStylesheets } from '../../assets/asset-processing-service/processors/stylesheet/imported-stylesheets.ts';
 import { emptyStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-failure.ts';
 import { writeSourceRelativeStylesheet } from '../../assets/asset-processing-service/processors/stylesheet/source-relative-stylesheet.ts';
 import type { EcoPagesAppConfig, IClientBridge } from '../../config/internal-types.ts';
@@ -72,7 +73,7 @@ export class DevelopmentStylesheetService {
 	private readonly outputs = new Map<string, StylesheetOutput>();
 	/** The error message of each stylesheet whose latest transform failed. */
 	private readonly failed = new Map<string, string>();
-	/** Partials whose transform on their own failed, retried when a stylesheet is created. */
+	/** Stylesheets that failed while another one accounted for it, retried when a stylesheet is created. */
 	private readonly failedPartials = new Set<string>();
 	/** The CSS Modules the latest batch rebuilt, by whether their class map is the one the browser holds. */
 	private readonly classMapKept = new Map<string, boolean>();
@@ -266,10 +267,10 @@ export class DevelopmentStylesheetService {
 		return invalidated.map((file) => path.resolve(file)).filter((file) => this.owns({ processor, kinds }, file));
 	}
 
-	/** The stylesheets the service processed, or failed to, that no other stylesheet read. */
+	/** The stylesheets the service processed, or failed to, that no other stylesheet imports. */
 	private entries(): string[] {
 		return [...new Set([...this.outputs.keys(), ...this.failed.keys()])].filter(
-			(file) => !this.dependents.has(file),
+			(file) => ![...(this.dependents.get(file) ?? [])].some((reader) => this.imports(reader, file)),
 		);
 	}
 
@@ -300,18 +301,30 @@ export class DevelopmentStylesheetService {
 	 *
 	 * @remarks
 	 * A partial may only compile inside the stylesheets that import it, so its error is not shown while one of those
-	 * built, or shows an error of its own. When every stylesheet that reads it failed too without showing one, as in a
-	 * Tailwind entry and the partials that reference it back, the first error is shown.
+	 * built, or shows an error of its own. A stylesheet that only references another, as one with `@apply` does with
+	 * the Tailwind entry, accounts for nothing: it can build while the other fails. The other way round it does: when
+	 * the referenced stylesheet failed with it, the error of that one is shown and its own is not, so one mistake in a
+	 * Tailwind entry shows once.
 	 */
 	private recordFailures(failures: ReadonlyMap<string, string>, bridge?: IClientBridge): void {
-		for (const file of failures.keys()) this.failed.delete(file);
-		const isRead = (file: string) => Number(this.dependents.has(file));
-		for (const file of [...failures.keys()].sort((left, right) => isRead(left) - isRead(right))) {
-			const message = failures.get(file)!;
-			const readers = [...(this.dependents.get(file) ?? [])];
-			if (readers.some((reader) => this.failed.has(reader) || !failures.has(reader))) {
+		const failing = [...failures].map(([file, message]) => {
+			const importers = [...(this.dependents.get(file) ?? [])].filter((reader) => this.imports(reader, file));
+			const referenced = [...failures.keys()].filter(
+				(other) => this.dependents.get(other)?.has(file) && !this.imports(file, other),
+			);
+			return { file, message, importers, referenced };
+		});
+		for (const { file } of failing) this.failed.delete(file);
+		const dependsOnOthers = ({ importers, referenced }: (typeof failing)[number]) =>
+			(importers.length > 0 ? 2 : 0) + (referenced.length > 0 ? 1 : 0);
+		failing.sort((left, right) => dependsOnOthers(left) - dependsOnOthers(right));
+		for (const { file, message, importers, referenced } of failing) {
+			if (
+				importers.some((importer) => this.failed.has(importer) || !failures.has(importer)) ||
+				referenced.some((other) => this.failed.has(other))
+			) {
 				this.failedPartials.add(file);
-				appLogger.debug(`Stylesheet ${file} does not compile on its own: ${message}`);
+				appLogger.debug(`Another stylesheet accounts for the failure of ${file}: ${message}`);
 				continue;
 			}
 			this.failedPartials.delete(file);
@@ -319,6 +332,20 @@ export class DevelopmentStylesheetService {
 			appLogger.error(`Failed to process stylesheet ${file}: ${message}`);
 			bridge?.error(message);
 		}
+	}
+
+	/**
+	 * Whether `reader`, whose transform read `file`, imports it, directly or through another stylesheet, rather than
+	 * only referencing it.
+	 *
+	 * @remarks
+	 * A Processor reports both as dependencies, so the `@import`s of the source decide. Another syntax than CSS counts
+	 * as importing, since only its Processor can read it.
+	 */
+	private imports(reader: string, file: string): boolean {
+		if (path.extname(reader).toLowerCase() !== '.css' || !fileSystem.exists(reader)) return true;
+		const source = fileSystem.readFileSync(reader);
+		return listImportedStylesheets(this.appConfig.rootDir, source, reader, 'imports').includes(file);
 	}
 
 	/**

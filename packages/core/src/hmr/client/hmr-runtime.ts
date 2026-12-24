@@ -25,7 +25,11 @@ import { recordHmrUpdateBatch } from './hmr-update-batch.ts';
 import { findCurrentUrl } from './refused-import.ts';
 import { resetBuildErrors, reportBuildError } from './build-error-presentation.ts';
 import { readBrowserBuild, BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
-import { DEV_CHANGE_META, ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import {
+	DEV_CHANGE_META,
+	ECO_HMR_HREF_ATTRIBUTE,
+	ECO_HMR_INLINE_ATTRIBUTE,
+} from '../../client/navigation-attributes.ts';
 
 interface HMRPayload {
 	type: 'reload' | 'error' | 'errors-changed' | 'update' | 'css-update' | 'layout-update';
@@ -303,30 +307,35 @@ const STABLE_CONNECTION_MS = 1_000;
 		});
 		document.querySelectorAll<HTMLStyleElement>(`style[${ECO_HMR_HREF_ATTRIBUTE}]`).forEach((style) => {
 			const served = style.getAttribute(ECO_HMR_HREF_ATTRIBUTE)!;
-			if (new URL(served, location.href).pathname !== pathname) return;
+			if (linkedStyles.has(style) || new URL(served, location.href).pathname !== pathname) return;
 			linkInlineStylesheet(style, served);
 			console.log('[ecopages] CSS updated:', href);
 		});
 	}
+
+	/** The inline stylesheets that have a link in their place, which removes them once it has loaded. */
+	const linkedStyles = new WeakSet<HTMLStyleElement>();
 
 	/**
 	 * Replaces an inline stylesheet by a link to the same source, which later edits refresh as any other link.
 	 *
 	 * @remarks
 	 * The `url()`s of the served file are relative to it, so its text cannot stand in the `<style>`. The `<style>` stays
-	 * until the link has loaded, so the page is never without the rules, and gives up its attribute so an edit in between
-	 * refreshes that link.
+	 * until the link has loaded, so the page is never without the rules; an edit in between refreshes only the link. Both
+	 * carry the same `href` attribute, and the link {@link ECO_HMR_INLINE_ATTRIBUTE}, so a navigation knows them as one
+	 * stylesheet.
 	 */
 	function linkInlineStylesheet(style: HTMLStyleElement, href: string) {
 		const link = document.createElement('link');
 		for (const { name, value } of style.attributes) link.setAttribute(name, value);
 		link.nonce = style.nonce;
 		link.rel = 'stylesheet';
+		link.setAttribute(ECO_HMR_INLINE_ATTRIBUTE, '');
 		const url = new URL(href, location.href);
 		url.searchParams.set('t', Date.now().toString());
 		link.href = url.toString();
 		link.addEventListener('load', () => style.remove(), { once: true });
-		style.removeAttribute(ECO_HMR_HREF_ATTRIBUTE);
+		linkedStyles.add(style);
 		style.after(link);
 	}
 

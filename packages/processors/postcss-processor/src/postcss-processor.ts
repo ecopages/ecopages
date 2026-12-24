@@ -71,6 +71,8 @@ const CONTENT_SCANNING_PLUGINS = new Set(['tailwindcss', '@tailwindcss/postcss']
 /** The Tailwind v4 at-rule that reads another stylesheet for its theme and utilities, and emits nothing of it. */
 const TAILWIND_REFERENCE = /^\s*@reference\s/mu;
 
+const CSS_COMMENT = /\/\*[\s\S]*?\*\//gu;
+
 /** What a content scanning plugin read to generate a stylesheet: the files it scanned and the directories it watches. */
 export type ContentSources = {
 	files: string[];
@@ -100,7 +102,9 @@ export async function transformWithPostcss(
 	logWarnings(result, contents, options?.filePath);
 	const css = options?.transformOutput ? await options.transformOutput(result.css) : result.css;
 	const contentSources = collectContentSources(result.messages);
-	const referenced = TAILWIND_REFERENCE.test(contents.toString()) ? contentSources.files : [];
+	const referenced = TAILWIND_REFERENCE.test(contents.toString().replace(CSS_COMMENT, ''))
+		? contentSources.files
+		: [];
 	return {
 		css,
 		dependencies: [...new Set([...collectDependencies(result.messages), ...referenced])],

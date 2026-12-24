@@ -22,6 +22,15 @@ export const ECO_GLOBAL_SCRIPT_ATTRIBUTE = 'data-eco-global-script';
  */
 export const ECO_HMR_HREF_ATTRIBUTE = 'data-eco-hmr-href';
 
+/**
+ * Marks the link the HMR client put in place of a `<style>` after an edit to its source.
+ *
+ * @remarks
+ * A head update keys it as that `<style>`, so a page without the stylesheet removes it and one that has it brings its
+ * own `<style>` back in its place.
+ */
+export const ECO_HMR_INLINE_ATTRIBUTE = 'data-eco-hmr-inline';
+
 /** The name of the `<meta>` element that carries the identity of the browser build a document was rendered for. */
 export const BROWSER_BUILD_META = 'eco-browser-build';
 

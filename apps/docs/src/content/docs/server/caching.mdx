@@ -177,6 +177,8 @@ EcoPages automatically sets appropriate headers based on the chosen strategy.
 
 Static and ISR pages carry an `ETag`. The browser keeps its copy but asks the server before it shows it, and an unchanged page answers `304 Not Modified` with no body. `s-maxage`, the page's `revalidate` time, is for a cache that many visitors share, such as a CDN: it may serve its copy for that long without asking.
 
+An ISR page also carries `x-ecopages-revalidate` with the same time, which tells the [browser router](/docs/ecosystem/browser-router#caching) how long to keep it. A proxy that filters response headers must let this one through, or the router keeps the page until the visitor leaves the site.
+
 To keep a shared cache out as well, so that an invalidation reaches every visitor at once, have it ignore `s-maxage` for those pages, or purge it in the handler that invalidates.
 
 In development, HTML is always sent with `Cache-Control: no-store, must-revalidate`, whatever the strategy, so the browser never shows a page from before an edit.

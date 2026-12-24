@@ -15,6 +15,7 @@ export function registerReactScriptAppTests() {
 
 		const root = page.getByTestId('react-script-app');
 		await expect(root.locator('[data-react-value]')).toHaveText('0');
+		await expect(root.locator('[data-react-counter]')).toHaveCSS('display', 'inline-flex');
 
 		await incrementCounter(root.locator('[data-react-inc]'), root.locator('[data-react-value]'), '1');
 

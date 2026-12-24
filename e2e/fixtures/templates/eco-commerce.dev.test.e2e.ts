@@ -306,11 +306,11 @@ test.describe('eco-commerce template', () => {
 		await expect(page).toHaveURL(/min=5&max=&material=/);
 	});
 
-	test('a material chosen beside an unfinished price applies once the price is cleared', async ({ page }) => {
+	test('a material chosen beside a price the browser refuses applies once the price is cleared', async ({ page }) => {
 		const { min, pagesOpened } = await openPrices(page);
 		const material = page.locator('product-filters details[data-menu="material"]');
 
-		await min.pressSequentially('1.');
+		await min.fill('-5');
 		await material.locator('summary').click();
 		await material.locator('input[name="material"]').first().check({ force: true });
 		await expect(min).toBeFocused();

@@ -1462,7 +1462,7 @@ describe('FileSystemResponseMatcher', () => {
 			const { matcher } = createMatcher('dynamic');
 			const response = await matcher.handleMatch(productMatch('a'));
 			expect(response.headers.get('X-Cache')).toBe('MISS');
-			expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600, stale-while-revalidate=7200');
+			expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, s-maxage=3600, must-revalidate');
 			expect(await xCache(matcher, productMatch('a'))).toBe('HIT');
 		});
 

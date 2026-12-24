@@ -5,9 +5,11 @@ import {
 	findStylesheetProcessor,
 	getStylesheetKinds,
 } from '../../../../plugins/stylesheet-kinds.ts';
+import { isProductionRuntime } from '../../../../utils/runtime.ts';
 import { inlineStylesheetImports } from './app-stylesheet-imports.ts';
 import { listImportedStylesheets } from './imported-stylesheets.ts';
 import type { ProcessedStylesheet } from './processed-stylesheet-cache.ts';
+import { recordStylesheetReads } from './stylesheet-reads.ts';
 
 export type { ProcessedStylesheet } from './processed-stylesheet-cache.ts';
 
@@ -23,9 +25,9 @@ export type { ProcessedStylesheet } from './processed-stylesheet-cache.ts';
  * every file it scanned; a change to one reaches the stylesheet through the Processor's `invalidateStylesheets` hook
  * instead, so a content edit does not invalidate every Page and module that uses the stylesheet.
  *
- * The files the `@import`s of `content` reach count as dependencies whether or not the Processor reports them (see
- * {@link listImportedStylesheets}): Tailwind names an inlined stylesheet and one it only scanned in the same way, so
- * its Processor cannot report the first.
+ * In development the stylesheets the transform read are recorded as reads of the app (see
+ * {@link recordStylesheetReads}). Those the `@import`s of `content` reach are found by core, before the Processor runs:
+ * Tailwind names a stylesheet it inlined and one it only scanned in the same way, so its Processor reports neither.
  *
  * A CSS Module (see `StylesheetKinds.isCssModule`) needs a Processor that declares `cssModules`, and the result then
  * carries the `exports` the Processor returned: the class map, from the same transform as the scoped CSS. Without
@@ -62,8 +64,10 @@ export async function applyStylesheetProcessors(
 	}
 
 	const self = path.resolve(filepath);
-	const imported = listImportedStylesheets(appConfig.rootDir, content, self);
 	const process = async (): Promise<ProcessedStylesheet> => {
+		if (!isProductionRuntime()) {
+			recordStylesheetReads(appConfig, listImportedStylesheets(appConfig.rootDir, content, self));
+		}
 		const transformed = transformStylesheet ? await transformStylesheet(content, filepath) : { css: content };
 		if (isCssModule && !transformed.exports) {
 			throw new Error(
@@ -72,10 +76,11 @@ export async function applyStylesheetProcessors(
 		}
 		const inlined = inlineStylesheetImports(transformed.css, filepath);
 		const dependencies = new Set(
-			[...(transformed.dependencies ?? []), ...inlined.dependencies, ...imported]
+			[...(transformed.dependencies ?? []), ...inlined.dependencies]
 				.map((dependency) => path.resolve(dependency))
 				.filter((dependency) => dependency !== self && kinds.isStylesheet(dependency)),
 		);
+		recordStylesheetReads(appConfig, [...dependencies]);
 		return {
 			css: inlined.css,
 			dependencies: [...dependencies],

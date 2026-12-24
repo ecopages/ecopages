@@ -105,6 +105,13 @@ class SilentProcessor extends InliningProcessor {
 	}
 }
 
+/** A {@link SilentProcessor} whose filter leaves out the app's stylesheets, as the `filter` option can. */
+class FilteringProcessor extends SilentProcessor {
+	override canProcessAsset() {
+		return false;
+	}
+}
+
 class PlainRenderer extends StringMarkupRenderer {
 	name = 'plain';
 	override async getHtmlTemplate() {
@@ -376,6 +383,8 @@ describe('a stylesheet of a linked package that a stylesheet of the app imports'
 		processors?: InliningProcessor[];
 		/** The source of `tokens.css` before the edit. */
 		tokensSource?: string;
+		/** The stylesheet of the package that the edit changes, `tokens.css` by default. */
+		edited?: string;
 		read?: (config: EcoPagesAppConfig, manager: HmrManager, rootDir: string) => Promise<void>;
 	}
 
@@ -388,7 +397,7 @@ export default eco.page({ render: () => '<p>page</p>' });
 
 	/**
 	 * Starts the watcher of an app whose `src/app.css` imports `tokens.css` of the linked package `@acme/ui`, with
-	 * `files` added to the app, renders `pages`, edits `tokens.css` and returns what the watcher did.
+	 * `files` added to the app, renders `pages`, edits a stylesheet of the package and returns what the watcher did.
 	 */
 	async function editTokens({
 		files = {},
@@ -396,6 +405,7 @@ export default eco.page({ render: () => '<p>page</p>' });
 		processors = [new SilentProcessor()],
 		tokensSource = ':root { --accent: red; }\n',
 		inlineAppStylesheet = false,
+		edited = 'tokens.css',
 		read,
 	}: LinkedAppCase) {
 		vi.stubEnv('NODE_ENV', 'development');
@@ -421,7 +431,8 @@ export default eco.page({ render: () => '<p>page</p>' });
 		writeSourceFile(packageDir, 'styles.css', "@import './tokens.css';\n");
 		fs.mkdirSync(path.join(rootDir, 'node_modules/@acme'), { recursive: true });
 		fs.symlinkSync(packageDir, path.join(rootDir, 'node_modules/@acme/ui'), 'dir');
-		const tokens = writeSourceFile(packageDir, 'tokens.css', tokensSource);
+		writeSourceFile(packageDir, 'unread.css', '');
+		writeSourceFile(packageDir, 'tokens.css', tokensSource);
 		const appCss = writeSourceFile(rootDir, 'src/app.css', "@import '../../ui/tokens.css';\n");
 		for (const [file, source] of Object.entries(files)) writeSourceFile(rootDir, file, source);
 
@@ -466,74 +477,62 @@ export default eco.page({ render: () => '<p>page</p>' });
 		await read?.(config, manager, rootDir);
 		const watched = [...handle.paths];
 
-		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
-		await emit('change', tokens);
-		await vi.waitFor(() =>
-			expect(onRestartRequest.mock.calls.length + cssUpdate.mock.calls.length).toBeGreaterThan(0),
-		);
+		const changed = path.join(packageDir, edited);
+		fs.writeFileSync(changed, ':root { --accent: blue; }\n');
+		await emit('change', changed);
+		await vi
+			.waitFor(() => expect(onRestartRequest).toHaveBeenCalledWith(changed), { timeout: 2_000 })
+			.catch(() => undefined);
 		return {
 			watched,
 			packageDir,
-			manager,
-			rootDir,
 			restarted: onRestartRequest.mock.calls.length > 0,
 			updated: cssUpdate.mock.calls.map(([file]) => path.relative(rootDir, file)),
 		};
 	}
 
-	test('updates in place when the page links the stylesheet of the app, and nothing but it reads the package', async () => {
-		const result = await editTokens({
+	test.each<LinkedAppCase & { reader: string }>([
+		{
+			reader: 'a page links the stylesheet of the app',
 			files: { 'src/pages/index.plain.ts': pageSource('../app.css') },
 			pages: ['/'],
-		});
-
-		expect(result).toMatchObject({ restarted: false, updated: expect.arrayContaining(['src/app.css']) });
-		expect(result.watched).toContain(result.packageDir);
-	});
-
-	test('updates in place when the edit fixes the stylesheet that failed since the start', async () => {
-		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
-
-		const result = await editTokens({ tokensSource: ':root { --accent: red;\n' });
-
-		expect(result).toMatchObject({ restarted: false, updated: expect.arrayContaining(['src/app.css']) });
-	});
-
-	test('rebuilds the stylesheet without a restart in an app with no Processor', async () => {
-		const result = await editTokens({
+		},
+		{ reader: 'no page was opened yet' },
+		{
+			reader: 'the app has no Processor',
 			files: { 'src/pages/index.plain.ts': pageSource('../app.css') },
 			pages: ['/'],
 			processors: [],
-		});
-
-		expect(result).toMatchObject({ restarted: false, updated: expect.arrayContaining(['src/app.css']) });
-	});
-
-	test('hot-updates a browser module that imports the stylesheet of the app as text', async () => {
-		const requestScript = async (manager: HmrManager, rootDir: string) => {
-			const { outputUrl } = await manager.registerScriptEntrypoint(path.join(rootDir, 'src/theme.script.ts'));
-			const request = async (url: string) =>
-				(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))?.text();
-			const stylesheet = /from ['"]([^'"]+app\.css\?v=[^'"]+)['"]/u.exec((await request(outputUrl)) ?? '')?.[1];
-			return request(stylesheet!);
-		};
-		const { restarted, manager, rootDir } = await editTokens({
+		},
+		{
+			reader: 'the Processor leaves the stylesheet of the app out',
+			files: { 'src/pages/index.plain.ts': pageSource('../app.css') },
+			pages: ['/'],
+			processors: [new FilteringProcessor()],
+		},
+		{
+			reader: 'the stylesheet of the app names it in a @reference',
+			files: { 'src/app.css': "@reference '@acme/ui/tokens.css';\n" },
+		},
+		{
+			reader: 'a browser module imports the stylesheet of the app as text',
 			files: { 'src/theme.script.ts': "import css from './app.css';\nconsole.log(css);\n" },
 			read: async (_config, manager, rootDir) => {
-				expect(await requestScript(manager, rootDir)).toContain('--accent: red');
+				const { outputUrl } = await manager.registerScriptEntrypoint(path.join(rootDir, 'src/theme.script.ts'));
+				const request = async (url: string) =>
+					(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))?.text();
+				const stylesheet = /from ['"]([^'"]+app\.css\?v=[^'"]+)['"]/u.exec((await request(outputUrl)) ?? '');
+				expect(await request(stylesheet![1]!)).toContain('--accent: red');
 			},
-		});
-
-		expect(restarted).toBe(false);
-		expect(await requestScript(manager, rootDir)).toContain('--accent: blue');
-	});
-
-	test.each<LinkedAppCase & { reader: string }>([
+		},
+		{
+			reader: 'a page links it',
+			files: { 'src/app.css': '', 'src/pages/index.plain.ts': pageSource('@acme/ui/tokens.css') },
+			pages: ['/'],
+		},
 		{
 			reader: 'a page links a stylesheet of the package that imports it',
-			files: {
-				'src/pages/index.plain.ts': pageSource('../app.css', '@acme/ui/styles.css'),
-			},
+			files: { 'src/app.css': '', 'src/pages/index.plain.ts': pageSource('@acme/ui/styles.css') },
 			pages: ['/'],
 		},
 		{
@@ -545,6 +544,7 @@ export default eco.page({ render: () => '<p>page</p>' });
 		{
 			reader: 'a <style> of an HTML Page imports it',
 			files: {
+				'src/app.css': '',
 				'src/pages/index.html':
 					"<html><head><style>@import '../../../ui/tokens.css';</style></head><body></body></html>",
 			},
@@ -552,6 +552,7 @@ export default eco.page({ render: () => '<p>page</p>' });
 		},
 		{
 			reader: 'a vendor bundle holds it',
+			files: { 'src/app.css': '' },
 			read: async (config) => {
 				const registry = new DevTransformVendorRegistry({ appConfig: config });
 				const response = await registry.tryHandleVendorRequest(await registry.resolveVendorUrl('@acme/ui'));
@@ -559,6 +560,23 @@ export default eco.page({ render: () => '<p>page</p>' });
 			},
 		},
 	])('restarts the dev server when $reader', async (linkedApp) => {
-		expect(await editTokens(linkedApp)).toMatchObject({ restarted: true });
+		const { packageDir, ...result } = await editTokens(linkedApp);
+
+		expect(result).toMatchObject({ restarted: true, updated: [] });
+		expect(result.watched).toContain(packageDir);
+	});
+
+	test('restarts the dev server when the edit fixes the stylesheet that failed since the start', async () => {
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+
+		const result = await editTokens({ tokensSource: ':root { --accent: red;\n' });
+
+		expect(result).toMatchObject({ restarted: true, updated: [] });
+	});
+
+	test('restarts nothing when no stylesheet of the app reads the edited one', async () => {
+		const { restarted } = await editTokens({ edited: 'unread.css' });
+
+		expect(restarted).toBe(false);
 	});
 });

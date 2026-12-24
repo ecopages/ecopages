@@ -23,7 +23,6 @@ import { getAssetDependencyKey } from './asset-dependency-keys.ts';
 import { partitionGroupedScriptDependencies } from './grouped-script-bundles.ts';
 import type { AssetProcessor } from './processor.interface.ts';
 import { clearPageCacheForPageScriptChange } from '../page-script-page-cache.ts';
-import { locateAssetSources } from '../../utils/source-key.ts';
 import type { AssetProcessingIntegration } from './asset-processing-integration.ts';
 import { finalizeProcessedAsset } from './finalize-processed-asset.ts';
 import { isBundleableScript } from './bundleable-script.ts';
@@ -202,36 +201,9 @@ export class AssetProcessingService implements AssetResolver {
 			}
 		}
 		const results = await this.processDependenciesParallel(pending);
-		if (!isProductionRuntime()) this.recordReads(pending, results);
 
 		await this.optimizeDependencies(results);
 		return [...prebuilt, ...results];
-	}
-
-	/**
-	 * Records the files of `assets` as reads of the app, except those of a stylesheet a development edit updates in place.
-	 *
-	 * @remarks
-	 * That is a linked stylesheet in `srcDir`: the development stylesheet service rebuilds it and the page refetches
-	 * its `<link>`, and the service binds the files it inlined itself. An inline one has no link to refetch, and the
-	 * service does not rebuild one outside `srcDir`, so an edit to a linked package's file in either restarts the server.
-	 * A `declared` file outside `srcDir` is recorded even when it failed and gave no asset, so fixing it is noticed.
-	 */
-	private recordReads(declared: readonly ResolvedAssetDefinition[], assets: readonly ProcessedAsset[]): void {
-		const { build, sourceKeys } = requireAppRuntime(this.config);
-		if (!build) return;
-		const { srcDir } = this.config.absolutePaths;
-		for (const dep of declared) {
-			if ('filepath' in dep && !isPathInside(dep.filepath, srcDir))
-				build.buildInputIndex.recordWatchPath(dep.filepath);
-		}
-		for (const asset of assets) {
-			const source = asset.sourceKey === undefined ? undefined : sourceKeys.locate(asset.sourceKey);
-			const updatesInPlace =
-				asset.kind === 'stylesheet' && !asset.inline && source !== undefined && isPathInside(source, srcDir);
-			if (updatesInPlace) continue;
-			for (const file of locateAssetSources(asset, sourceKeys)) build.buildInputIndex.recordWatchPath(file);
-		}
 	}
 
 	/**

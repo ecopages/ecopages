@@ -581,13 +581,3 @@ function toRealPath(file: string): string {
 	}
 	return path.join(fileSystem.realpath(existing), ...missing);
 }
-
-/** The files a processed asset was made from. A source key `keys` cannot locate names a file no edit reaches. */
-export function locateAssetSources(
-	asset: { sourceKey?: string; bundledSourceKeys?: readonly string[] },
-	keys: SourceKeys,
-): string[] {
-	return [...(asset.sourceKey ? [asset.sourceKey] : []), ...(asset.bundledSourceKeys ?? [])].flatMap(
-		(sourceKey) => keys.locate(sourceKey) ?? [],
-	);
-}

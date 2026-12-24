@@ -17,7 +17,6 @@ function createTestConfig(overrides: Record<string, unknown> = {}): EcoPagesAppC
 		basePath: '',
 		absolutePaths: {
 			distDir: '/test/dist/client',
-			srcDir: '/test/src',
 		},
 		appRuntime: {
 			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,
@@ -366,11 +365,7 @@ test('AssetProcessingService - prefixes an emitted file with the Base Path once,
 test('AssetProcessingService - keeps a public srcUrl under the Base Path when rootDir starts with the same path', async () => {
 	fileSystem.exists = vi.fn(() => true);
 	const service = new AssetProcessingService(
-		createTestConfig({
-			rootDir: '/sub',
-			basePath: '/sub',
-			absolutePaths: { distDir: '/sub/dist/client', srcDir: '/sub/src' },
-		}),
+		createTestConfig({ rootDir: '/sub', basePath: '/sub', absolutePaths: { distDir: '/sub/dist/client' } }),
 	);
 	service.registerProcessor('script', 'file', {
 		process: vi.fn(async () => ({

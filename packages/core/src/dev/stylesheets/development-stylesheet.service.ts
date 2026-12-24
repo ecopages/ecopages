@@ -8,7 +8,6 @@ import {
 	toClassMapModule,
 	toStylesheetModule,
 } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
-import { listImportedStylesheets } from '../../assets/asset-processing-service/processors/stylesheet/imported-stylesheets.ts';
 import { emptyStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-failure.ts';
 import { writeSourceRelativeStylesheet } from '../../assets/asset-processing-service/processors/stylesheet/source-relative-stylesheet.ts';
 import type { EcoPagesAppConfig, IClientBridge } from '../../config/internal-types.ts';
@@ -343,24 +342,15 @@ export class DevelopmentStylesheetService {
 	/**
 	 * Transforms `file` and records its output and dependencies.
 	 *
-	 * @remarks
-	 * A failed transform reports no dependencies, so the files the source imports are added to the ones recorded: the
-	 * error may be in one of them, and an edit that fixes it must rebuild `file`.
-	 *
 	 * @returns Whether the output changed, which writes it and, with a `bridge`, sends `css-update`; or the error
 	 * message when the transform failed.
 	 */
 	private async transform(file: string, bridge?: IClientBridge): Promise<boolean | string> {
 		if (!fileSystem.exists(file)) return false;
-		const source = await fileSystem.readFile(file);
 		let processed: ProcessedStylesheet;
 		try {
-			processed = await applyStylesheetProcessors(this.appConfig, source, file);
+			processed = await applyStylesheetProcessors(this.appConfig, await fileSystem.readFile(file), file);
 		} catch (error) {
-			this.recordDependencies(file, [
-				...(this.dependencies.get(file) ?? []),
-				...listImportedStylesheets(this.appConfig.rootDir, source, file),
-			]);
 			return error instanceof Error ? error.message : String(error);
 		}
 		const { css, dependencies, exports } = processed;
@@ -377,10 +367,6 @@ export class DevelopmentStylesheetService {
 		return true;
 	}
 
-	/**
-	 * Records the stylesheets the transform of `file` read, and binds those outside `srcDir` to it in the build input
-	 * index, so the Project Watcher subscribes to the linked package that holds one and an edit to it updates in place.
-	 */
 	private recordDependencies(file: string, dependencies: readonly string[]): void {
 		for (const dependency of this.dependencies.get(file) ?? []) {
 			const dependents = this.dependents.get(dependency);
@@ -393,11 +379,6 @@ export class DevelopmentStylesheetService {
 			dependents.add(file);
 			this.dependents.set(dependency, dependents);
 		}
-		const { srcDir } = this.appConfig.absolutePaths;
-		requireBuildRuntime(this.appConfig).buildInputIndex.register(
-			{ consumer: 'app-stylesheet', key: file },
-			dependencies.filter((dependency) => !isPathInside(dependency, srcDir)),
-		);
 	}
 
 	/** Drops a deleted stylesheet's output and the files it read; the stylesheets that read it stay mapped to it. */

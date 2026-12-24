@@ -21,7 +21,6 @@ import type {
 } from '../../../assets/asset-processing-service/index.ts';
 import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
-import { locateAssetSources } from '../../../utils/source-key.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
@@ -447,11 +446,7 @@ export class RouteRenderOrchestrator {
 			: this.recordSourceDependencyPaths({
 					routeFile: routeOptions.file,
 					graph: preparedGraph,
-					processedAssets: [
-						...allDependencies,
-						...(pageBrowserGraph?.entryAssets ?? []),
-						...(pageBrowserGraph?.chunkAssets ?? []),
-					],
+					processedAssets: allDependencies,
 					graphDependencyPaths,
 				});
 
@@ -586,8 +581,6 @@ export class RouteRenderOrchestrator {
 	 * @remarks
 	 * These paths exist so development can evict the pages a changed file affects. A production
 	 * process has no watcher and no source edits, so it skips the collection on every request.
-	 * The files of `processedAssets` are not recorded here: `AssetProcessingService` did that, and knows which of
-	 * them an edit updates in place.
 	 */
 	private recordSourceDependencyPaths(input: {
 		routeFile: string;
@@ -596,11 +589,10 @@ export class RouteRenderOrchestrator {
 		graphDependencyPaths: ReadonlySet<string> | undefined;
 	}): string[] {
 		const buildInputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
-		const { sourceKeys } = requireAppRuntime(this.appConfig);
 		const sourceDependencyPaths = collectHtmlCacheSourceDependencyPaths({
 			routeFile: input.routeFile,
 			processedAssets: input.processedAssets,
-			keys: sourceKeys,
+			keys: requireAppRuntime(this.appConfig).sourceKeys,
 			graphDependencyPaths: input.graphDependencyPaths,
 			additionalSourcePaths: collectRenderShellSourcePaths(this.appConfig, input.graph),
 			routeModulePaths: buildInputIndex.sourcePaths({
@@ -608,13 +600,8 @@ export class RouteRenderOrchestrator {
 				key: path.resolve(input.routeFile),
 			}),
 		});
-		const assetSources = new Set(
-			input.processedAssets
-				.flatMap((asset) => locateAssetSources(asset, sourceKeys))
-				.map((file) => path.resolve(file)),
-		);
 		for (const sourcePath of sourceDependencyPaths) {
-			if (!assetSources.has(sourcePath)) buildInputIndex.recordWatchPath(sourcePath);
+			buildInputIndex.recordWatchPath(sourcePath);
 		}
 		return sourceDependencyPaths;
 	}

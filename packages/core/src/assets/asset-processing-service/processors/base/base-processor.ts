@@ -7,13 +7,6 @@ import { isDevelopmentRuntime, isProductionRuntime } from '../../../../utils/run
 import type { SourceKeys } from '../../../../utils/source-key.ts';
 import type { BaseAsset, ProcessedAsset } from '../../assets.types.ts';
 
-/** `dep` with the files its processing inlined added to its bundled sources, so an edit to one evicts the asset. */
-export function withBundledSources<T extends BaseAsset>(dep: T, files: readonly string[]): T {
-	return files.length > 0
-		? { ...dep, bundledSourceFilepaths: [...(dep.bundledSourceFilepaths ?? []), ...files] }
-		: dep;
-}
-
 export abstract class BaseProcessor<T extends BaseAsset> {
 	protected appConfig: EcoPagesAppConfig;
 

@@ -4,7 +4,7 @@ import { path } from '@ecopages/file-system/path';
 import { expect, onTestFinished, test } from 'vitest';
 import { listImportedStylesheets } from './imported-stylesheets.ts';
 
-test('lists the stylesheets the imports of a source reach, by the path a file watcher reports', () => {
+test('lists the stylesheets the imports and references of a source reach, by the path a file watcher reports', () => {
 	const root = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-imported-css-'))));
 	onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
 	const write = (file: string, source: string) => {
@@ -17,6 +17,7 @@ test('lists the stylesheets the imports of a source reach, by the path a file wa
 	write('ui/package.json', JSON.stringify({ name: '@acme/ui', exports: { './styles.css': './src/styles.css' } }));
 	const styles = write('ui/src/styles.css', "@import './tokens.css' layer(tokens);");
 	const tokens = write('ui/src/tokens.css', "@import './styles.css';\n:root { --accent: red; }");
+	const theme = write('ui/src/theme.css', '');
 	write('app/node_modules/installed/package.json', JSON.stringify({ name: 'installed' }));
 	write('app/node_modules/installed/index.css', '.installed {}');
 	fs.mkdirSync(path.join(root, 'app/node_modules/@acme'), { recursive: true });
@@ -30,6 +31,7 @@ test('lists the stylesheets the imports of a source reach, by the path a file wa
 		"@import '@/theme/aliased.css';",
 		'@import url("@acme/ui/styles.css") screen;',
 		"@import 'installed/index.css';",
+		'@reference "../../ui/src/theme.css";',
 		"@import './missing.css';",
 		"@import '@acme/missing/styles.css';",
 	].join('\n');
@@ -40,6 +42,7 @@ test('lists the stylesheets the imports of a source reach, by the path a file wa
 		aliased,
 		styles,
 		tokens,
+		theme,
 	]);
 	expect(listImportedStylesheets(path.join(root, 'app'), source, path.join(root, 'app/src/app.scss'))).toEqual([]);
 });

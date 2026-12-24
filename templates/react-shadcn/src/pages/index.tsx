@@ -1,5 +1,4 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { ReactNode } from 'react';
 import { EcoImage } from '@ecopages/image-processor/component/react';
 import { logoOnGhDarkPng } from 'ecopages:images';
 import { Counter } from '@/components/counter';
@@ -13,7 +12,7 @@ import './index.css';
 const CARDS = [
 	{
 		title: 'Interactive on demand',
-		description: 'Hover or focus the counter to load its script. Islands hydrate only when needed.',
+		description: 'The counter is a React component. React hydrates the page, so its buttons respond.',
 		cta: { href: 'https://ecopages.app/docs/reference/eco-namespace', label: 'Read about islands' },
 		demo: 'counter',
 	},
@@ -37,7 +36,7 @@ const CARDS = [
 	},
 ] as const;
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	layout: { component: BaseLayout, props: () => ({ prose: false }) },
 	metadata: () => ({
 		title: 'Ecopages React + shadcn',
@@ -75,22 +74,15 @@ export default eco.page<{}, ReactNode>({
 					</LinkButton>
 				</CardFooter>
 			</Card>
-			<div className="welcome-alert" role="alert">
-				<p className="welcome-alert__title">Welcome to Ecopages</p>
+			<div className="welcome-alert">
+				<h1 className="welcome-alert__title">Welcome to Ecopages</h1>
 				<p className="welcome-alert__desc">
 					A static-first foundation for expressive pages and islands of interactivity.
 				</p>
 			</div>
-			<div className="showcase-grid" role="feed" aria-label="Ecopages features">
-				{CARDS.map((card, index) => (
-					<article
-						key={card.title}
-						className="showcase-card"
-						role="article"
-						aria-posinset={index + 1}
-						aria-setsize={CARDS.length}
-						tabIndex={0}
-					>
+			<div className="showcase-grid">
+				{CARDS.map((card) => (
+					<article key={card.title} className="showcase-card">
 						<div className="card-body">
 							<h2 className="section-title">{card.title}</h2>
 							<p className="section-desc">{card.description}</p>

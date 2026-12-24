@@ -1,13 +1,13 @@
 import { eco } from '@ecopages/core';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { BaseLayout } from '@/layouts/base-layout';
 import './500.css';
 
-export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
+	metadata: () => ({ title: 'Something went wrong', description: 'The server hit an unexpected error.' }),
 
-	render: ({ message, stack }) => {
+	render: ({ message, stack }: ErrorPageTemplateProps) => {
 		return (
 			<div class="error500">
 				<h1>500 - Internal Server Error</h1>

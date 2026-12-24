@@ -1,6 +1,6 @@
 import '@ecopages/radiant-ui/dialog';
 import '@ecopages/radiant-ui/number-field';
-import { RadiantElement, bindTo, customElement, debounce, onEvent, state } from '@ecopages/radiant';
+import { RadiantElement, bindTo, customElement, onEvent, state } from '@ecopages/radiant';
 import { toast } from '@ecopages/radiant-ui/toast';
 import { agentTool } from '@ecopages/radiant/decorators/agent-tool';
 import type { AgentToolExecuteOptions } from '@ecopages/radiant/helpers/register-agent-tool';
@@ -11,6 +11,7 @@ import {
 	type CartChangeDetail,
 } from '@/lib/storefront/cart-events';
 import type { CartJson } from '@/lib/storefront/json';
+import { LineChanges } from '@/lib/browser/line-changes';
 import { isStoreError, postCartChange, type StoreError } from '@/lib/browser/store-api';
 import { getCart, readToolInput } from '@/lib/webmcp/catalog-tools';
 import { openCartTool } from '@/lib/webmcp/definitions';
@@ -32,6 +33,8 @@ export class CartDrawerElement extends RadiantElement {
 	@state
 	@bindTo<CartJson | null>({ selector: 'cart-lines', prop: 'cart' })
 	protected cart: CartJson | null = null;
+
+	private readonly lineChanges = new LineChanges((variantId, quantity) => this.sendLineChange(variantId, quantity));
 
 	/** Opens the drawer and resolves once it shows the current cart. */
 	async show(signal?: AbortSignal): Promise<CartJson | StoreError> {
@@ -69,38 +72,20 @@ export class CartDrawerElement extends RadiantElement {
 		if ('cart' in event.detail) this.cart = event.detail.cart;
 	}
 
-	/** Waits for the field to rest, so a run of stepper presses sends one change. */
 	@onEvent({ selector: 'rui-number-field', type: 'change' })
-	@debounce(400)
 	onQuantityChange(event: Event): void {
 		const field = event.target instanceof Element ? event.target.closest('rui-number-field') : null;
 		const input = field?.querySelector<HTMLInputElement>('input');
 		const quantity = Number(input?.value);
 		const variantId = field?.getAttribute('data-variant-id');
-		if (variantId && quantity >= 1) void this.changeLine(variantId, quantity);
+		if (variantId && quantity >= 1) this.lineChanges.sendAfterRest(variantId, quantity);
 	}
 
 	@onEvent({ selector: '[data-remove]', type: 'click' })
 	onRemove(event: Event): void {
 		const button = event.target instanceof Element ? event.target.closest('[data-remove]') : null;
 		const variantId = button?.getAttribute('data-remove');
-		if (variantId) void this.changeLine(variantId, 0);
-	}
-
-	/** The changes sent so far, chained so the next one waits for the answer to the previous one. */
-	private pendingChanges: Promise<void> = Promise.resolve();
-
-	/**
-	 * Queues a line change behind the ones already sent.
-	 *
-	 * @remarks
-	 * Sending one change at a time keeps the order the visitor made them in, both at the store and on screen, so
-	 * the last answer shown is the cart the store holds. Two changes in flight at once could reach the store in
-	 * either order, and their answers come back in either order too.
-	 */
-	private changeLine(variantId: string, quantity: number): Promise<void> {
-		this.pendingChanges = this.pendingChanges.then(() => this.sendLineChange(variantId, quantity));
-		return this.pendingChanges;
+		if (variantId) void this.lineChanges.sendNow(variantId, 0);
 	}
 
 	/**

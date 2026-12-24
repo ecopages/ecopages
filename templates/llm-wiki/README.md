@@ -33,30 +33,27 @@ llm-wiki/
   app/               # optional Ecopages site (self-contained Node package)
 ```
 
-Do not edit `app/src/content/wiki`, `app/src/content/wiki-sort-order.json`, or `app/src/public/sources/*.md` by hand. They are generated from `wiki/` and `sources/` during `pnpm dev` and `pnpm build`. `index.md` is also generated on ingest from page `summary` fields; do not edit it by hand.
+Do not edit `app/src/content/wiki`, `app/src/content/wiki-sort-order.json`, or `app/src/public/sources/*.md` by hand. They are generated from `wiki/` and `sources/` during `pnpm dev` and `pnpm build`, and a page or source you delete disappears from them on the next run. `index.md` is also generated on ingest from page `summary` fields; do not edit it by hand.
 
 ## Site commands
 
-From the monorepo root:
+From `app/`:
 
 ```bash
+cd app
 pnpm install
-pnpm --filter @ecopages/template-llm-wiki dev
-pnpm --filter @ecopages/template-llm-wiki build
-pnpm --filter @ecopages/template-llm-wiki preview
-pnpm --filter @ecopages/template-llm-wiki sync:obsidian
-pnpm --filter @ecopages/template-llm-wiki lint:wiki
-```
-
-Or from `app/`:
-
-```bash
-cd app && pnpm install && pnpm dev
+pnpm dev
+pnpm build
+pnpm preview
+pnpm sync:obsidian
+pnpm lint:wiki
 ```
 
 Open `/` after starting the dev server. That is the catalog of wiki pages.
 `/wiki` redirects there. Set `WIKI_HOME_SLUG` to land on a specific wiki page
 instead of the catalog.
+
+Before you publish the site, set `ECOPAGES_BASE_URL` to its public address, in the environment or in `app/.env`. Canonical links, `sitemap.xml` and `llms.txt` use it, and it defaults to `http://localhost:3333`.
 
 ## Diagrams
 

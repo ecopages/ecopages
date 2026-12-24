@@ -51,7 +51,7 @@ export default eco.page({
 							Try Demo
 						</a>
 						<a href={withBasePath('/skills/')} className="btn btn-lg btn-outline">
-							Skills Guide
+							Agent skills
 						</a>
 					</div>
 				</div>

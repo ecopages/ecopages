@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiBadge } from '@ecopages/radiant-ui/badge';
 import { orderUrl } from '@/lib/storefront/urls';
 import './cart-link.css';
@@ -12,7 +11,7 @@ import './cart-link.css';
  * `<cart-link>` can cancel the click to open the drawer instead. A click the element lets through, a modified
  * click or one before the drawer is defined, loads `/order` as a full page.
  */
-export const CartLink = eco.component<{}, JsxRenderable>({
+export const CartLink = eco.component({
 	dependencies: {
 		scripts: ['./cart-link.script.ts'],
 	},

@@ -1,6 +1,6 @@
 # Ecopages JSX template with CSS Modules
 
-The [JSX template](../jsx) restyled with plain CSS Modules on [`@ecopages/lightningcss-processor`](../../packages/processors/lightningcss-processor), with no Tailwind and no PostCSS. The pages and the look are the same, apart from a dashed border on the home card that has no demo.
+The [JSX template](https://github.com/ecopages/ecopages/tree/main/templates/jsx) restyled with plain CSS Modules on [`@ecopages/lightningcss-processor`](https://github.com/ecopages/ecopages/tree/main/packages/processors/lightningcss-processor), with no Tailwind and no PostCSS. The pages and the look are the same, apart from a dashed border on the home card that has no demo.
 
 ## What it shows
 
@@ -13,7 +13,7 @@ The [JSX template](../jsx) restyled with plain CSS Modules on [`@ecopages/lightn
 
 ## When to pick it
 
-Pick this starter for scoped, component-owned CSS without a utility framework. Pick the [JSX template](../jsx) to keep Tailwind v4 on the same processor, or [JSX with PostCSS](../jsx-postcss) for PostCSS plugins.
+Pick this starter for scoped, component-owned CSS without a utility framework. Pick the [JSX template](https://github.com/ecopages/ecopages/tree/main/templates/jsx) to keep Tailwind v4 on the same processor, or [JSX with PostCSS](https://github.com/ecopages/ecopages/tree/main/templates/jsx-postcss) for PostCSS plugins.
 
 ## Overview
 
@@ -39,7 +39,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Start customization in `src/pages/index.tsx` and `eco.config.ts`. The counter and theme toggle are plain custom elements (`HTMLElement` subclasses with `connectedCallback`); only the 500 Page script uses Radiant. Add Radiant (see the skill pack below) when a component needs reactive properties.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
 ## Agent skills
 

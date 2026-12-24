@@ -30,6 +30,10 @@ Open [http://localhost:3000](http://localhost:3000). The first request creates t
 
 `ecopages preview` serves `dist/client` alone, without Endpoints or request-time Pages, so search, filters and the cart need `pnpm start`.
 
+## Deployment
+
+`pnpm build` writes a server that runs without `node_modules` or the source, with one exception: at its first database access it applies the migrations it finds in `src/lib/commerce/drizzle/migrations`, relative to the folder it starts in. Deploy `dist/` together with that folder, at the same relative path, and run `node dist/server/app.mjs` from the folder that holds both. Without the migrations, every page the server renders answers 500.
+
 ## Pages
 
 | Route                                              | Rendered                                                                                                                                               |

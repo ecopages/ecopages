@@ -1,12 +1,11 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { storePaths } from '@/lib/store-urls';
 import './cart-count.css';
 
 /**
  * The header cart link with the live item count.
  */
-export const CartLink = eco.component<{}, JsxRenderable>({
+export const CartLink = eco.component({
 	dependencies: {
 		scripts: ['./cart-count.script.ts'],
 	},

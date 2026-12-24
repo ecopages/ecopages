@@ -1,16 +1,16 @@
 import { eco, isDevelopmentRuntime } from '@ecopages/core';
 import type { ErrorPageTemplateProps } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { BaseLayout } from '@/layouts/base-layout';
 import './500.css';
 
-export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
+	metadata: () => ({ title: 'Something went wrong', description: 'The server hit an unexpected error.' }),
 	dependencies: {
 		scripts: [{ src: './500.script.ts' }],
 	},
 
-	render: ({ message, stack }) => {
+	render: ({ message, stack }: ErrorPageTemplateProps) => {
 		const showDiagnostics = isDevelopmentRuntime() && Boolean(message || stack);
 		return (
 			<div class="error500">

@@ -1,5 +1,4 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { logoOnGhDarkPng } from 'ecopages:images';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -35,27 +34,21 @@ const CARDS = [
 	},
 ] as const;
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: { component: BaseLayout, props: () => ({ prose: false }) },
 	metadata: () => ({ title: 'Ecopages JSX', description: 'Build an HTML-first application with Ecopages JSX.' }),
 	render: () => (
 		<div class={styles.showcase}>
-			<div class={styles.welcome} role="alert">
-				<p class={styles['welcome-title']}>Welcome to Ecopages</p>
+			<div class={styles.welcome}>
+				<h1 class={styles['welcome-title']}>Welcome to Ecopages</h1>
 				<p class={styles['welcome-desc']}>
 					A static-first foundation for expressive pages and islands of interactivity.
 				</p>
 			</div>
 
-			<div class={styles.grid} role="feed" aria-label="Ecopages features">
-				{CARDS.map((card, index) => (
-					<article
-						classes={[panel, { [styles['is-plain']]: card.demo === null }]}
-						role="article"
-						aria-posinset={index + 1}
-						aria-setsize={CARDS.length}
-						tabindex={0}
-					>
+			<div class={styles.grid}>
+				{CARDS.map((card) => (
+					<article classes={[panel, { [styles['is-plain']]: card.demo === null }]}>
 						<div class={styles['card-body']}>
 							<h2 class={styles.title}>{card.title}</h2>
 							<p class={styles.desc}>{card.description}</p>

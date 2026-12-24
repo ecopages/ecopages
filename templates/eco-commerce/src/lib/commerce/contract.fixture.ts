@@ -119,6 +119,19 @@ export function describeCommerceBackendContract(name: string, open: () => Promis
 			expect(result.items.every((item) => item.title.toUpperCase().includes(word))).toBe(true);
 		});
 
+		test('a search finds a title that holds its words apart and in another order', async () => {
+			const products = (await backend.catalog.listProducts({ pageSize: 96 })).items;
+			const sample = products.find((item) => item.title.split(' ').length > 2)!;
+			const words = sample.title.split(' ');
+
+			const result = await backend.catalog.listProducts({ search: `${words.at(-1)} ${words[0]}`, pageSize: 96 });
+
+			expect(result.items.map((item) => item.handle)).toContain(sample.handle);
+			expect(
+				result.items.every((item) => [words[0]!, words.at(-1)!].every((word) => item.title.includes(word))),
+			).toBe(true);
+		});
+
 		test('a product has variants, its place in the tree, and related products that exclude it', async () => {
 			const { collection, subcategory } = await firstSubcategory();
 			const card = (await backend.catalog.listProducts({ subcategory: subcategory.handle })).items[0]!;

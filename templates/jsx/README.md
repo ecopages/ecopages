@@ -21,7 +21,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 Start customization in `src/pages/index.tsx` and `eco.config.ts`. The counter and theme toggle are plain custom elements (`HTMLElement` subclasses with `connectedCallback`); only the 500 Page script uses Radiant. Add Radiant (see the skill pack below) when a component needs reactive properties.
 
-The image showcase keeps the shared-element transition between `/image` and `/image-detail`; returning from `/image` to `/` uses a full-page navigation.
+The image showcase keeps the shared-element transition between `/image` and `/image-detail`.
 
 ## Agent skills
 

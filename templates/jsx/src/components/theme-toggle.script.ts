@@ -84,6 +84,7 @@ export class ThemeToggleElement extends HTMLElement {
 
 		iconContainer.innerHTML = iconMap[this.preference];
 		labelContainer.textContent = themeLabel(this.preference);
+		button.setAttribute('aria-label', `Theme: ${themeLabel(this.preference)}`);
 	}
 }
 

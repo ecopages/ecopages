@@ -3,11 +3,11 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"start": "pnpm run sync:font-assets && ecopages preview",
+		"start": "node ./scripts/copy-font-assets.ts && ecopages preview",
 		"sync:font-assets": "node ./scripts/copy-font-assets.ts",
-		"dev": "pnpm run sync:font-assets && ecopages dev",
-		"build": "pnpm run sync:font-assets && ecopages build",
-		"preview": "pnpm run sync:font-assets && ecopages preview",
+		"dev": "node ./scripts/copy-font-assets.ts && ecopages dev",
+		"build": "node ./scripts/copy-font-assets.ts && ecopages build",
+		"preview": "node ./scripts/copy-font-assets.ts && ecopages preview",
 		"test": "vitest run",
 		"typecheck": "ecopages types && tsc --noEmit"
 	},

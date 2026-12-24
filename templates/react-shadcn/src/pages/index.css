@@ -8,21 +8,16 @@
 	--showcase-border: color-mix(in oklab, var(--color-border) 75%, var(--color-background));
 }
 .welcome-alert {
-	@apply relative flex flex-col rounded-sm border p-3;
+	@apply flex flex-col rounded-sm border p-3;
 	border-color: var(--showcase-border);
 	background: color-mix(in oklab, var(--color-primary) 6%, var(--color-muted));
 }
-.welcome-alert::before {
-	content: '';
-	@apply absolute top-2 bottom-2 left-2 w-1 rounded-full;
-	background: var(--color-primary);
-}
 .welcome-alert__title {
-	@apply m-0 pl-4 text-sm font-semibold;
+	@apply m-0 text-sm font-semibold;
 	color: var(--color-foreground);
 }
 .welcome-alert__desc {
-	@apply m-0 pl-4 text-xs leading-snug;
+	@apply m-0 text-xs leading-snug;
 	color: var(--color-muted-foreground);
 }
 .showcase-grid {
@@ -42,11 +37,6 @@
 	background: color-mix(in oklab, var(--color-muted) 70%, var(--color-background));
 	border-color: color-mix(in oklab, var(--color-border) 35%, var(--color-background));
 	box-shadow: var(--shadow-control, 0 1px 3px 0 rgb(0 0 0 / 0.1));
-}
-.showcase-card:focus-visible {
-	@apply outline-none;
-	outline: 2px solid var(--color-ring);
-	outline-offset: 2px;
 }
 .card-body {
 	@apply flex flex-col gap-2 p-4;

@@ -1,18 +1,14 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import type { PostEntry, PostFrontmatter } from '@/content/posts';
+import type { PostEntry } from '@/content/posts';
 import { resolvePostImage } from '@/content/post-image';
 import { entries, getEntry } from 'ecopages:content/posts';
 import { getComponent, getEntryDependencies } from 'ecopages:content/posts/server';
 import { BaseLayout } from '@/layouts/base-layout';
 import './post.css';
 
-export default eco.page<
-	{ title: string; description: string; slug: string; image: PostFrontmatter['image'] },
-	JsxRenderable
->({
+export default eco.page({
 	layout: { component: BaseLayout, props: () => ({ prose: true }) },
 	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
 	props: async ({ params }) => {

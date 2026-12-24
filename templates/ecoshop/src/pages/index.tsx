@@ -1,20 +1,12 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { ProductGrid } from '@/components/product-card/product-card';
 import { CACHE_TAGS, CATALOG_REVALIDATE_SECONDS } from '@/lib/commerce/cache-tags';
 import { getCommerce } from '@/lib/commerce/provider.server';
-import type { Collection, ProductSummary, StoreInfo } from '@/lib/commerce/types';
 import { storePaths } from '@/lib/store-urls';
 import { StoreLayout } from '@/layouts/store-layout/store-layout';
 import './index.css';
 
-type HomeProps = {
-	store: StoreInfo;
-	collections: Collection[];
-	products: ProductSummary[];
-};
-
-export default eco.page<HomeProps, JsxRenderable>({
+export default eco.page({
 	layout: StoreLayout,
 	cache: {
 		revalidate: CATALOG_REVALIDATE_SECONDS,

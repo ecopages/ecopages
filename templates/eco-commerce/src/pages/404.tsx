@@ -1,9 +1,8 @@
-import { eco, type ErrorPageTemplateProps } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
+import { eco } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout/base-layout';
 import { pageTitle } from '@/lib/store';
 
-export default eco.page<ErrorPageTemplateProps, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({ title: pageTitle('Not found'), description: 'This page does not exist.' }),
 	render: () => (

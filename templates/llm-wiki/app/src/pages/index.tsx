@@ -1,12 +1,11 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { CatalogSearchHero } from '@/components/catalog-search-hero';
 import { docs } from '@/docs.config';
 import { entries } from 'ecopages:content/wiki';
 import { WikiLayout } from '@/layouts/wiki-layout';
 import './index.css';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: WikiLayout,
 	metadata: () => ({
 		title: docs.site.title,

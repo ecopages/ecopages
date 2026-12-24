@@ -637,9 +637,7 @@ test('a cart line saves its quantity as the stepper changes it, with no Update b
 	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('1');
 
 	await page.goto('/cart');
-	await page.waitForFunction(
-		() => customElements.get('cart-line-quantity') && customElements.get('rui-number-field'),
-	);
+	await page.waitForFunction(() => customElements.get('cart-editor') && customElements.get('rui-number-field'));
 	const line = page.locator('.cart-line').first();
 	await expect(line.getByRole('button', { name: 'Update' })).toBeHidden();
 	await line.getByRole('button', { name: 'Increment' }).click();
@@ -650,6 +648,35 @@ test('a cart line saves its quantity as the stepper changes it, with no Update b
 
 	for (let step = 0; step < 3; step += 1) await line.getByRole('button', { name: 'Decrement' }).click();
 	await expect(page.getByText('Your cart is empty.')).toBeVisible();
+});
+
+async function openCartWithTote(page: Page) {
+	await page.goto('/products/canvas-tote');
+	await page.waitForFunction(() => customElements.get('cart-form'));
+	await page.getByRole('button', { name: 'Add to cart' }).click();
+	await expect(page.locator('cart-count [data-ref="value"]')).toHaveText('1');
+	await page.goto('/cart');
+	await page.waitForFunction(() => customElements.get('cart-editor') && customElements.get('rui-number-field'));
+	return page.locator('.cart-line [data-number-field-input]');
+}
+
+test('the cart says so when it lowers a quantity to what is in stock', async ({ page }) => {
+	const quantity = await openCartWithTote(page);
+	await quantity.fill('10');
+	await quantity.press('Tab');
+
+	await expect(page.getByText('only 3 in stock')).toBeVisible();
+	await expect(quantity).toHaveValue('3');
+});
+
+test('checking out right after a change keeps the new quantity', async ({ page }) => {
+	const quantity = await openCartWithTote(page);
+	await quantity.fill('2');
+	await page.getByRole('link', { name: 'Check out' }).click();
+
+	await expect(page).toHaveURL(/\/demo-checkout\/?$/u);
+	await page.goto('/cart');
+	await expect(quantity).toHaveValue('2');
 });
 
 test('the shipping and returns panel on a product page opens and closes', async ({ page }) => {

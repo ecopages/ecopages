@@ -10,15 +10,6 @@ Develop the same app in a browser or an Electrobun window. Browser mode sends no
 
 Install Node.js 24.22+ on the 24.x line or Node.js 26+, plus Bun and pnpm.
 
-While the template is in development, run it from the Ecopages checkout that contains it:
-
-```sh
-pnpm install
-pnpm --filter @ecopages/template-electrobun dev
-```
-
-Once an Ecopages CLI release includes `electrobun`, generate a standalone project:
-
 ```sh
 npx ecopages init my-workspace --template electrobun
 cd my-workspace
@@ -30,7 +21,7 @@ Open [127.0.0.1:3210](http://127.0.0.1:3210), choose **Create an account**, and 
 
 ## Develop in a desktop window
 
-Stop the browser development server before switching to the desktop so the port is free. Run this from the project directory. From the monorepo root, use `pnpm --filter @ecopages/template-electrobun desktop:dev`.
+Stop the browser development server before switching to the desktop so the port is free.
 
 ```sh
 pnpm desktop:dev

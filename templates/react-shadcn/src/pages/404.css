@@ -1,0 +1,20 @@
+.error404 {
+	margin: 4rem auto;
+	text-align: center;
+}
+.error404 h1 {
+	margin: 0;
+	font-size: clamp(1.75rem, 5vw, 2.5rem);
+	font-weight: 600;
+	letter-spacing: -0.03em;
+	line-height: 1.1;
+}
+.error404 p {
+	margin: 1rem 0 0;
+	color: var(--color-muted-foreground);
+}
+.error404 a {
+	color: var(--color-primary);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}

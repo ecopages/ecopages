@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -26,27 +26,31 @@ updated: 2026-09-13
 # Demo
 `;
 
-test('ingest overwrites pages and leaves directories it did not write', async () => {
+test('ingest overwrites pages, and deletes only the pages whose vault page is gone', async () => {
 	const root = await tempRoot();
 	const appRoot = path.join(root, 'app');
 	const sourceDir = path.join(root, 'wiki');
-	const staleContent = path.join(appRoot, 'src/content/wiki/old/gone.mdx');
-	await mkdir(path.dirname(staleContent), { recursive: true });
+	const outputDir = path.join(appRoot, 'src/content/wiki');
+	const foreignFiles = ['note.mdx', 'old/note.txt', 'old/deeper/note.mdx'];
+	await mkdir(path.join(outputDir, 'old/deeper'), { recursive: true });
 	await mkdir(path.join(sourceDir, 'app'), { recursive: true });
 	await mkdir(path.join(appRoot, 'src/content/wiki/app'), { recursive: true });
-	await writeFile(staleContent, 'stale content', 'utf8');
+	await writeFile(path.join(outputDir, 'old/gone.mdx'), 'deleted from the vault', 'utf8');
+	await writeFile(path.join(outputDir, 'app/gone.mdx'), 'deleted from the vault', 'utf8');
+	for (const file of foreignFiles) await writeFile(path.join(outputDir, file), 'not generated', 'utf8');
 	await writeFile(path.join(appRoot, 'src/content/wiki/app/demo.mdx'), 'previous page', 'utf8');
 	await writeFile(path.join(sourceDir, 'app/demo.md'), demoPage, 'utf8');
 
 	await ingestVault({ appRoot, sourceDir });
 
-	expect(await readFile(staleContent, 'utf8')).toBe('stale content');
+	const files = await readdir(outputDir, { recursive: true });
+	expect(files.filter((file) => path.extname(file)).sort()).toEqual(['app/demo.mdx', ...foreignFiles].sort());
 	const replaced = await readFile(path.join(appRoot, 'src/content/wiki/app/demo.mdx'), 'utf8');
 	expect(replaced).toContain('title: "Demo"');
 	expect(replaced).not.toContain('previous page');
 });
 
-test('copySources leaves files that are no longer in the source directory', async () => {
+test('copySources deletes the copy of a source that is gone', async () => {
 	const root = await tempRoot();
 	const sourcesDir = path.join(root, 'sources');
 	const outputDir = path.join(root, 'public-sources');
@@ -54,11 +58,12 @@ test('copySources leaves files that are no longer in the source directory', asyn
 	await mkdir(outputDir, { recursive: true });
 	await writeFile(path.join(sourcesDir, 'kept.md'), 'kept', 'utf8');
 	await writeFile(path.join(outputDir, 'kept.md'), 'previous copy', 'utf8');
-	await writeFile(path.join(outputDir, 'removed.md'), 'still here', 'utf8');
+	await writeFile(path.join(outputDir, 'removed.md'), 'old copy', 'utf8');
+	await writeFile(path.join(outputDir, 'chart.png'), 'not generated', 'utf8');
 
 	await copySources({ sourcesDir, outputDir });
 
-	expect(await readFile(path.join(outputDir, 'removed.md'), 'utf8')).toBe('still here');
+	expect((await readdir(outputDir)).sort()).toEqual(['chart.png', 'kept.md']);
 	expect(await readFile(path.join(outputDir, 'kept.md'), 'utf8')).toBe('kept');
 });
 

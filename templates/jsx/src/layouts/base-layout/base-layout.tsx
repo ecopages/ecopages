@@ -12,7 +12,7 @@ export interface BaseLayoutProps extends LayoutProps<JsxRenderable> {
 
 export const BaseLayout = eco.layout<JsxRenderable, BaseLayoutProps>({
 	dependencies: {
-		scripts: [{ src: './base-layout.script.ts', attributes: { 'data-eco-rerun': '' } }],
+		scripts: ['./base-layout.script.ts'],
 	},
 	render: ({ children, class: className, prose = false }) => {
 		return (

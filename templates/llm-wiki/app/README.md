@@ -9,7 +9,7 @@ Framework skill packs live in the vault root at [`../.agents`](../.agents). See 
 - Source of truth: `../wiki/`. The default auto mode accepts either category
   directories (`wiki/<category>/<page>.md`) or flat files with `category` in
   frontmatter; mixed layouts fail fast.
-- Generated: `src/content/wiki` is written from the vault on every `pnpm dev` / `pnpm build`. Ingest replaces a file that already exists and does not delete directories. A page you remove from the vault stays in the generated folders until you delete that file.
+- Generated: `src/content/wiki` is written from the vault on every `pnpm dev` / `pnpm build`. Ingest replaces a file that already exists, and deletes the generated file of a page or source you removed from the vault.
 - Ingest: `src/lib/wiki/ingest.ts` validates frontmatter, normalizes both layouts to
   category/page slugs, and regenerates `../index.md`. Link rewrite lives in `src/lib/wiki/links.ts`.
 - Diagrams: the docs kit's `mermaid` feature renders `mermaid` code blocks to inline SVG with Pele while the page compiles, so no diagram JavaScript reaches the browser. An invalid diagram fails `dev` and `build` with the file and line:column. Diagram colours follow the light and dark theme, with no re-render.

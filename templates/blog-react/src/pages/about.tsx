@@ -1,13 +1,12 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { BaseLayout } from '@/layouts/base-layout';
-import type { ReactNode } from 'react';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	layout: BaseLayout,
 
 	metadata: () => ({
 		title: 'About | Blog',
-		description: 'About the EcoPages React Router project',
+		description: 'What this blog is built with.',
 	}),
 
 	render: () => {
@@ -18,14 +17,12 @@ export default eco.page<{}, ReactNode>({
 				</a>
 
 				<article className="post-content">
-					<h1>About This Project</h1>
+					<h1>About this blog</h1>
 					<p>
-						This is a proof-of-concept for SPA navigation in EcoPages. We fetch full HTML, parse it for the
-						component and props, then dynamically import and render without a full page reload.
+						The posts are MDX files in <code>src/content/posts</code>. A build writes every page as static
+						HTML, and the React Router loads the next page without a full page reload.
 					</p>
 				</article>
-
-				<div style={{ marginTop: '3rem' }}></div>
 			</>
 		);
 	},

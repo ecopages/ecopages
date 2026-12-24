@@ -19,31 +19,35 @@ const chrome = devices['Desktop Chrome'];
 type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
 
 /**
- * Opens every template that lists the React Integration, once in development and once from its production build.
+ * Opens every template: from its production build, and also in development when it uses React, whose hydration differs
+ * between the two.
  *
  * @remarks
- * The projects come from the template manifest, so a new React template is tested without a change here.
+ * The projects come from the template manifest, so a new template is tested without a change here.
  */
-const reactTemplateProjects = readTemplateManifest()
-	.templates.filter((template) => template.integrations.includes('react'))
-	.flatMap((template) =>
-		(['dev', 'moved-start'] as const).map((serve): AppProject => ({
-			name: `template-${template.id}-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
-			testMatch: 'e2e/fixtures/templates/react-control.test.e2e.ts',
-			timeout: 60_000,
-			use: {
-				...chrome,
-				appOptions: {
-					source: `templates/${template.source}`,
-					serve,
-					env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests' },
-				},
+const templateProjects = readTemplateManifest().templates.flatMap((template) => {
+	const serves = template.integrations.includes('react')
+		? (['dev', 'moved-start'] as const)
+		: (['moved-start'] as const);
+	return serves.map((serve): AppProject => ({
+		name: `template-${template.id}-control-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+		testMatch: 'e2e/fixtures/templates/controls.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: `templates/${template.source}`,
+				appPath: template.packageDirectory,
+				serve,
+				...(template.id === 'electrobun' ? { runtime: 'bun', host: '127.0.0.1' } : {}),
+				env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests' },
 			},
-		})),
-	);
+		},
+	}));
+});
 
 const projects: AppProject[] = [
-	...reactTemplateProjects,
+	...templateProjects,
 	{
 		name: 'browser-router-e2e',
 		testMatch: 'e2e/fixtures/browser-router/**/*.test.e2e.ts',
@@ -647,6 +651,7 @@ const projectWebServers: ProjectWebServer[] = [
 			ECOPAGES_PORT: '4622',
 			ECOPAGES_BASE_URL: 'http://localhost:4622',
 			BETTER_AUTH_URL: 'http://localhost:4622',
+			BETTER_AUTH_SECRET: 'a-secret-for-the-eco-blog-browser-tests',
 			DATABASE_URL: 'file:e2e.db',
 		},
 	},

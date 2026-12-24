@@ -29,6 +29,16 @@ const OUTPUT_TAIL_CHARS = 8_000;
 export type AppOptions = {
 	/** Repository-relative folder of the app to copy, such as `playground/kitchen-sink`. */
 	source: string;
+	/** Folder of the app inside `source`, for an app that reads files beside its own folder. Defaults to `source`. */
+	appPath?: string;
+	/**
+	 * Host name the app answers on. Defaults to `localhost`.
+	 *
+	 * @remarks
+	 * For an app that builds its origin from this host and `ECOPAGES_PORT`: with `host` set, the port is chosen before
+	 * the build and passed to both the build and the server in that variable.
+	 */
+	host?: string;
 	/**
 	 * What the worker serves. Defaults to `dev`, which runs `ecopages dev` in the copy.
 	 *
@@ -132,28 +142,18 @@ function createWorkerDir(workerName: string): string {
 	return realpathSync(workerDir);
 }
 
-/**
- * Runs `ecopages build` in `builtDir`, then moves that folder to `dir`, replacing any earlier copy.
- *
- * @remarks
- * The rename leaves nothing at `builtDir`, so the started server cannot read a file through a path the build
- * recorded. `builtDir` sits one folder deeper than `dir`, so a path the build recorded relative to the app root that
- * climbs out of it, to a workspace package that stays put, would name another file after the move.
- */
-function buildAndMove(builtDir: string, dir: string, runtime: string, env: NodeJS.ProcessEnv): void {
-	const build = spawnSync(process.execPath, [ecopagesCli, 'build', '--runtime', runtime], {
-		cwd: builtDir,
+/** Runs `ecopages build` in `dir`. */
+function build(dir: string, runtime: string, env: NodeJS.ProcessEnv): void {
+	const result = spawnSync(process.execPath, [ecopagesCli, 'build', '--runtime', runtime], {
+		cwd: dir,
 		env,
 		encoding: 'utf8',
 	});
-	if (build.status !== 0) {
-		rmSync(builtDir, { recursive: true, force: true });
+	if (result.status !== 0) {
 		throw new Error(
-			`ecopages build exited with ${build.status}.\n${`${build.stdout}${build.stderr}`.slice(-OUTPUT_TAIL_CHARS)}`,
+			`ecopages build exited with ${result.status}.\n${`${result.stdout}${result.stderr}`.slice(-OUTPUT_TAIL_CHARS)}`,
 		);
 	}
-	rmSync(dir, { recursive: true, force: true });
-	renameSync(builtDir, dir);
 }
 
 /** The CLI command that serves the build in `dir`: `start` needs the server a static-only build does not have. */
@@ -198,10 +198,46 @@ function linkPackagesOutside(appDir: string, names: readonly string[], workerDir
 	return linked;
 }
 
-/** Copies the app of `options` to `appDir` and links the packages of {@link AppOptions.linkOutside} into it. */
-function copyApp(options: AppOptions, appDir: string, workerDir: string): Record<string, string> {
-	copyFixtureApp(path.join(repoRoot, options.source), appDir);
+/** Copies the source of `options` to `copyDir`, with its app in `appDir`, and links the packages of {@link AppOptions.linkOutside} into it. */
+function copyApp(options: AppOptions, copyDir: string, appDir: string, workerDir: string): Record<string, string> {
+	copyFixtureApp(path.join(repoRoot, options.source), copyDir);
+	if (appDir !== copyDir) copyFixtureApp(path.join(repoRoot, options.source, options.appPath!), appDir);
 	return linkPackagesOutside(appDir, options.linkOutside ?? [], workerDir);
+}
+
+/**
+ * Copies the app of `options` into `workerDir`, and builds and moves it for `moved-start`.
+ *
+ * @returns The folder to serve the app from, the environment of its server, and its port when the build already knows it.
+ */
+async function prepareApp(options: AppOptions, workerDir: string) {
+	const appPath = options.appPath ?? '';
+	const servedCopy = path.join(workerDir, 'app');
+	const dir = path.join(servedCopy, appPath);
+	const fixedPort = options.host ? await reservePort() : undefined;
+	const { NODE_PATH: _inheritedNodePath, ...inheritedEnv } = process.env;
+	const envFor = (appDir: string): NodeJS.ProcessEnv => ({
+		...inheritedEnv,
+		NODE_ENV: options.serve === 'moved-start' ? 'production' : 'development',
+		...(options.configFile ? { [ECOPAGES_CONFIG_FILE_ENV]: path.join(appDir, options.configFile) } : {}),
+		...(fixedPort ? { ECOPAGES_PORT: String(fixedPort) } : {}),
+		...options.env,
+	});
+
+	if (options.serve !== 'moved-start') {
+		const linkedPackages = copyApp(options, servedCopy, dir, workerDir);
+		if (existsSync(path.join(dir, '.eco'))) {
+			throw new Error(`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`);
+		}
+		return { dir, builtDir: undefined, env: envFor(dir), fixedPort, linkedPackages };
+	}
+
+	const builtCopy = path.join(workerDir, 'build', 'app');
+	const builtDir = path.join(builtCopy, appPath);
+	const linkedPackages = copyApp(options, builtCopy, builtDir, workerDir);
+	build(builtDir, options.runtime ?? 'node', envFor(builtDir));
+	renameSync(builtCopy, servedCopy);
+	return { dir, builtDir, env: envFor(dir), fixedPort, linkedPackages };
 }
 
 /**
@@ -213,7 +249,9 @@ function copyApp(options: AppOptions, appDir: string, workerDir: string): Record
  * starts `ecopages dev` there on a free port, and waits for the ready line; a `dev` copy that carries a `.eco` cache
  * fails the start, so every dev server, and every `*.fresh-dev` spec, starts without one. With
  * `serve: 'moved-start'` ({@link AppOptions.serve}) it builds the copy in `build/app`, one folder deeper, moves that
- * to `app` and serves the build instead. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
+ * to `app` and serves the build instead. The rename leaves nothing where the build ran, so the server cannot read a file
+ * through a path the build recorded, and a recorded relative path that climbs out of the app names another file at the
+ * new depth. `baseURL` points at that server, so `page` and `request` reach it, and a worker whose tests never ask for a
  * page or for `app` starts nothing. Every worker has its own folder, so specs edit files under `app.dir` and parallel
  * workers never see each other's edits. The server stops and the folder is removed when the worker ends, unless
  * `ECOPAGES_KEEP_E2E_TMP=true`. The server runs in its own process group so the stop reaches the runtime processes the
@@ -236,38 +274,19 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 				throw new Error(`Project "${workerInfo.project.name}" does not set use.appOptions, so it has no app.`);
 			}
 
-			const runtime = appOptions.runtime ?? 'node';
-			const serve = appOptions.serve ?? 'dev';
 			const workerDir = createWorkerDir(`${workerInfo.project.name}-w${workerInfo.workerIndex}`);
-			const dir = path.join(workerDir, 'app');
-			const { NODE_PATH: _inheritedNodePath, ...inheritedEnv } = process.env;
-			const envFor = (appDir: string): NodeJS.ProcessEnv => ({
-				...inheritedEnv,
-				NODE_ENV: serve === 'dev' ? 'development' : 'production',
-				...(appOptions.configFile
-					? { [ECOPAGES_CONFIG_FILE_ENV]: path.join(appDir, appOptions.configFile) }
-					: {}),
-				...appOptions.env,
-			});
-			const builtDir = serve === 'moved-start' ? path.join(workerDir, 'build', 'app') : undefined;
 			let child: ChildProcess | undefined;
 			try {
-				const linkedPackages = copyApp(appOptions, builtDir ?? dir, workerDir);
-				if (serve === 'dev' && existsSync(path.join(dir, '.eco'))) {
-					throw new Error(
-						`The copy at ${dir} carries a .eco cache, so its dev server would not start fresh.`,
-					);
-				}
-				if (builtDir) buildAndMove(builtDir, dir, runtime, envFor(builtDir));
-				const port = await reservePort();
-				const command = serve === 'dev' ? ['dev'] : productionCommand(dir);
+				const { dir, builtDir, env, fixedPort, linkedPackages } = await prepareApp(appOptions, workerDir);
+				const port = fixedPort ?? (await reservePort());
+				const command = appOptions.serve === 'moved-start' ? productionCommand(dir) : ['dev'];
 				child = spawn(
 					process.execPath,
-					[ecopagesCli, ...command, '--runtime', runtime, '--port', String(port)],
+					[ecopagesCli, ...command, '--runtime', appOptions.runtime ?? 'node', '--port', String(port)],
 					{
 						cwd: dir,
 						detached: true,
-						env: envFor(dir),
+						env,
 						stdio: ['ignore', 'pipe', 'pipe'],
 					},
 				);
@@ -283,7 +302,7 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 				await use({
 					dir,
 					builtDir,
-					url: `http://localhost:${port}`,
+					url: `http://${appOptions.host ?? 'localhost'}:${port}`,
 					getServerOutput: () => tail,
 					linkedPackages,
 				});

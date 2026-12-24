@@ -76,10 +76,11 @@ function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined 
  * a page script changes the markup the router records. In a document without one they come last, after the page's
  * scripts.
  *
- * The module scripts block rendering, for the cross-document view transitions of an app. Chrome drops the transition of
- * a navigation, as if the page had not opted in, when it fetches a stylesheet again while the imports of a module
- * script in `<head>` still load, unless that script blocks rendering. In development it does on nearly every
- * navigation, since the browser revalidates every stylesheet.
+ * The module scripts block rendering, so they do not cost an app its cross-document view transitions. Chrome drops the
+ * transition of a navigation, as if the page had not opted in, when it fetches a stylesheet again while a module script
+ * in `<head>` still loads, unless that script blocks rendering. In development it fetches them again on every
+ * navigation, since the browser revalidates every stylesheet. A module script of the app that is still loading once
+ * these are done drops the transition the same way: its attributes are the app's.
  */
 export async function injectDevClientRuntimes(
 	response: Response,

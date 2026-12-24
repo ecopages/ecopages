@@ -286,9 +286,10 @@ export class DevelopmentInvalidationService {
 	 * markup is refreshed when the same module is used by an island, unless the island applies the edit in place
 	 * (`appliesInPlaceOnForeignPages`). A server route module the browser loads too,
 	 * such as a hydrated React Page, has its markup rendered again in the browser on an update, so it needs no
-	 * reload, unless a Foreign Subtree on it shows the file ({@link showsInForeignSubtree}). A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
-	 * with the new CSS, while the Processor still refreshes the links that deliver it. Other categories keep their own
-	 * reload and processing behavior.
+	 * reload, unless a Foreign Subtree on it shows the file ({@link showsInForeignSubtree}). A processor-owned
+	 * stylesheet a browser module imports also goes to HMR, which hot-updates that module with the new CSS, while the
+	 * Processor still refreshes the links that deliver it. Other categories keep their own reload and processing
+	 * behavior.
 	 */
 	planFileChange(
 		filePath: string,
@@ -388,6 +389,17 @@ export class DevelopmentInvalidationService {
 		const inPlaceOwner = context.appliesInPlaceOnForeignPages?.(filePath)
 			? findIntegrationForFile(integrations, filePath)?.name
 			: undefined;
+		const answers = new Map<string, boolean>();
+		const reachesFile = (componentFile: string): boolean => {
+			const known = answers.get(componentFile);
+			if (known !== undefined) return known;
+			const answer = importsFile(componentFile, filePath, {
+				projectRoot: rootDir,
+				isTemplate: (file) => findIntegrationForFile(integrations, file) !== undefined,
+			});
+			answers.set(componentFile, answer);
+			return answer;
+		};
 		return readers.some((reader) =>
 			staticComponentRenders.rendersStatically(
 				reader,
@@ -395,7 +407,7 @@ export class DevelopmentInvalidationService {
 					componentFile !== undefined &&
 					path.resolve(componentFile) !== path.resolve(reader) &&
 					(inPlaceOwner === undefined || integrationName === inPlaceOwner) &&
-					importsFile(rootDir, componentFile, filePath),
+					reachesFile(componentFile),
 			),
 		);
 	}

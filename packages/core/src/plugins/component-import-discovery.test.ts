@@ -706,6 +706,17 @@ export const Button = eco.component({ render: () => '' });`,
 			expect(badge).toContain('"card-body.ts"');
 			expect(badge).toContain('components: () => []');
 		});
+		it('hands over the CSS of a component only a Browser Script of the declaration mounts', () => {
+			const { file, attribute } = plainFixture();
+			file(
+				'mount.ts',
+				`import { eco } from '@ecopages/core';\nimport { Card } from './card';\nexport const Mount = eco.component({ dependencies: { scripts: ['./mount.script.ts'] }, render: () => '' });`,
+			);
+
+			expect(attribute('mount.ts')).toContain(
+				`plainModuleStylesheets: ${JSON.stringify(['card.css', 'card-body.css'])}`,
+			);
+		});
 		it('strips the CSS import of a plain module', () => {
 			const { attribute } = plainFixture();
 			expect(attribute('card.ts')).not.toContain('card.css');

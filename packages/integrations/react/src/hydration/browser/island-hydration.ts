@@ -250,7 +250,6 @@ export async function hydrateIslandHosts(options: IslandHydrationOptions): Promi
 				? hmr.importModule(options, moduleUrl, isShown)
 				: options.importModule(moduleUrl));
 			if (!isShown()) return;
-			hmr?.takeUpdates(options, moduleUrl);
 			for (const host of hosts) {
 				if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;
 				const key = getComponentKey(host);

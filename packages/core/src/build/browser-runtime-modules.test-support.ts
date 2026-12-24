@@ -46,7 +46,7 @@ const BROWSER_SOURCE_FILES = ['packages/core/src/utils/static-file-extensions.ts
  * Browser Runtime modules that only the development vendor graph loads, so the production browser build never
  * contains them.
  */
-const DEVELOPMENT_ONLY_BROWSER_RUNTIME_MODULES = [
+export const DEVELOPMENT_ONLY_BROWSER_RUNTIME_MODULES = [
 	'packages/integrations/react/src/hydration/browser/page-hydration-hmr.ts',
 	'packages/integrations/react/src/hydration/browser/page-root-failure.ts',
 	'packages/integrations/react/src/hydration/browser/server-document.ts',

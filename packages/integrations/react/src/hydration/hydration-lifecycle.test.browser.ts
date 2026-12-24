@@ -33,7 +33,11 @@ import { cleanupPageRoot, getPageRoot, getPageState, setPageRoot } from './brows
 import type { PageData } from './page-data-reader.ts';
 import { handlePageHmr } from './browser/page-hydration-hmr.ts';
 import { clearPageRootFailure, hasFailedPageRoot, markPageRootFailed } from './browser/page-root-failure.ts';
-import { getHmrHandlers, recordUpdate } from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
+import {
+	getHmrHandlers,
+	recordUnhandledUpdate,
+	recordUpdate,
+} from '../../../../core/src/hmr/client/hmr-handler-registry.ts';
 import { DEV_RECOVER_EVENT } from '../../../../core/src/hmr/dev-recovery-events.ts';
 
 /** Turns on hot updates as `@ecopages/react/page-hmr-setup` does, and returns the function that turns them off. */
@@ -1161,7 +1165,7 @@ describe('React Island Host lifecycle', () => {
 		options.runtimeState.observer?.disconnect();
 	});
 
-	it('reloads for an update that came during an import once a host uses the module, not on the page a navigation led to', async () => {
+	it('watches the import of a module without a version until a host uses it, and reloads then for an update in between', async () => {
 		const reload = vi.fn();
 		window.addEventListener(DEV_RECOVER_EVENT, reload);
 		onTestFinished(() => window.removeEventListener(DEV_RECOVER_EVENT, reload));
@@ -1183,6 +1187,46 @@ describe('React Island Host lifecycle', () => {
 
 		document.body.appendChild(createHost({ key: 'left', module: '/assets/left.js' }));
 		await hydrateIslandHosts(options);
+		expect(reload).toHaveBeenCalledTimes(1);
+		options.runtimeState.observer?.disconnect();
+	});
+
+	it('reloads when a host uses a version an update already replaced, not when it uses the new one', async () => {
+		const reload = vi.fn();
+		window.addEventListener(DEV_RECOVER_EVENT, reload);
+		onTestFinished(() => window.removeEventListener(DEV_RECOVER_EVENT, reload));
+		const { reactRuntime, renderedComponents } = createRecordingIslandRuntime();
+		const module = { default: () => null };
+		const link = document.createElement('link');
+		link.rel = 'modulepreload';
+		document.head.append(link);
+		onTestFinished(() => link.remove());
+		const show = (path: string, version: number) => {
+			link.setAttribute('href', `${path}?v=${version}`);
+			const host = createHost({ key: path, module: path });
+			document.body.appendChild(host);
+			return host;
+		};
+		const options = createOptions(reactRuntime, {
+			'/assets/moved.js?v=1': module,
+			'/assets/moved.js?v=2': module,
+			'/assets/stayed.js?v=1': module,
+		});
+
+		const left = show('/assets/moved.js', 1);
+		const hydrating = hydrateIslandHosts(options);
+		recordUnhandledUpdate('/assets/moved.js?v=2');
+		left.remove();
+		await hydrating;
+		show('/assets/moved.js', 2);
+		await hydrateIslandHosts(options);
+		expect(renderedComponents.size).toBe(1);
+		expect(reload).not.toHaveBeenCalled();
+
+		show('/assets/stayed.js', 1);
+		const staying = hydrateIslandHosts(options);
+		recordUnhandledUpdate('/assets/stayed.js?v=2');
+		await staying;
 		expect(reload).toHaveBeenCalledTimes(1);
 		options.runtimeState.observer?.disconnect();
 	});

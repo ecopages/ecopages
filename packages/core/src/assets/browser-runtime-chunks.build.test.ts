@@ -15,6 +15,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { BuildSuccess } from '../build/build-adapter.ts';
 import {
 	BROWSER_RUNTIME_MODULES,
+	DEVELOPMENT_ONLY_BROWSER_RUNTIME_MODULES,
 	findTopLevelSideEffects,
 	hasTopLevelState,
 	isSourceFile,
@@ -203,7 +204,12 @@ test('a production build of the React bootstraps holds no module that only devel
 	const modules = Object.values(build.outputGraph).flatMap((chunk) => chunk.modules);
 
 	expect(modules).toContain(path.join(browser, 'island-hydration.ts'));
-	expect(modules.filter((file) => /\/hmr\/|-hmr(?:-setup)?\.ts$/u.test(file))).toEqual([]);
+	expect(
+		modules.filter(
+			(file) =>
+				/\/hmr\/|-hmr(?:-setup)?\.ts$/u.test(file) || DEVELOPMENT_ONLY_BROWSER_RUNTIME_MODULES.includes(file),
+		),
+	).toEqual([]);
 });
 
 test('Ecopages runtime chunks hold only imports, exports and declarations with pure initializers at the top level', () => {

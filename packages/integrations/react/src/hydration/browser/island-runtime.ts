@@ -9,14 +9,15 @@ export type IslandRecord = {
 
 /** What development hands island hydration to give islands hot updates; see `island-hmr-setup.ts`. */
 export type IslandHmr = {
-	/** Imports the module a host names; `isShown` says whether a host of it is still in the document. */
+	/**
+	 * Imports the module a host names, and applies its updates from then on. `isShown` says whether a host of the
+	 * module is still in the document; the updates wait for an import that ends with one.
+	 */
 	importModule: (
 		options: IslandHydrationOptions,
 		moduleUrl: string,
 		isShown: () => boolean,
 	) => Promise<Record<string, unknown>>;
-	/** Applies the updates of the module to its hosts from now on. */
-	takeUpdates: (options: IslandHydrationOptions, moduleUrl: string) => void;
 };
 
 export type IslandHydrationRuntime = {

@@ -73,34 +73,30 @@ export function updateIslandHosts(
  * Creates the hot updates of one document.
  *
  * @remarks
- * An update can arrive while a module is on its way, and the import then brings the source before it. The page
- * reloads for that once a host uses the module, not when the import resolves: a navigation may have removed the hosts
- * meanwhile, and the browser keeps the old module for the next host that names it.
+ * An update can arrive while a module is on its way, and the import then brings the source before it. The page reloads
+ * for that once a host uses the module. The version in the URL tells, when it has one: {@link registerHmrHandler}
+ * compares it. A URL without a version is watched from its first import, since the browser keeps that module for every
+ * later host that names it.
  */
 export function createIslandHmr(): IslandHmr {
-	const pendingChecks = new Map<string, () => void>();
-	const updated = new Set<string>();
+	const checks = new Map<string, () => void>();
+	const registered = new Set<string>();
 	return {
 		async importModule(options, moduleUrl, isShown) {
-			if (!updated.has(moduleUrl) && !pendingChecks.has(moduleUrl)) {
-				pendingChecks.set(moduleUrl, watchModuleImport(moduleUrl));
-			}
 			const url = findVersionedUrl(moduleUrl);
-			try {
-				return await options.importModule(url);
-			} catch (error) {
+			if (url === moduleUrl && !checks.has(moduleUrl)) checks.set(moduleUrl, watchModuleImport(moduleUrl));
+			const module = await options.importModule(url).catch(async (error: unknown) => {
 				if (isShown()) await recoverRefusedImport(url);
 				throw error;
-			}
-		},
-		takeUpdates(options, moduleUrl) {
-			if (updated.has(moduleUrl)) return;
-			updated.add(moduleUrl);
-			pendingChecks.get(moduleUrl)?.();
-			pendingChecks.delete(moduleUrl);
-			registerHmrHandler(moduleUrl, async (url) => {
-				updateIslandHosts(options, moduleUrl, await options.importModule(url));
 			});
+			if (isShown() && !registered.has(moduleUrl)) {
+				registered.add(moduleUrl);
+				if (url === moduleUrl) checks.get(moduleUrl)?.();
+				registerHmrHandler(url, async (updateUrl) => {
+					updateIslandHosts(options, moduleUrl, await options.importModule(updateUrl));
+				});
+			}
+			return module;
 		},
 	};
 }

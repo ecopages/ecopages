@@ -13,9 +13,9 @@ To migrate, run this from the project root:
 npx @ecopages/codemod migrate-react-html-template
 ```
 
-The codemod does both changes below. It leaves an app it cannot migrate safely, such as one whose layout has attributes on `<body>` or that renders `<body>` with another Integration, and prints the file and the step to do by hand.
+It removes `EcoPropsScript`, as below. It does not edit `<body>`: move that by hand, as the second step shows.
 
-**Breaking:** `EcoPropsScript` and the `pageModuleUrl` prop of the HTML template are gone. Remove both from `src/includes/html.tsx`:
+**Breaking:** `EcoPropsScript` and the `pageModuleUrl` prop of the HTML template are gone. The codemod removes the script, its import and the parameters nothing else reads from `src/includes/html.tsx`, and names each place it leaves to you:
 
 ```diff
 -import { EcoPropsScript } from '@ecopages/react-router';
@@ -29,12 +29,30 @@ The codemod does both changes below. It leaves an app it cannot migrate safely, 
  			</Head>
 ```
 
-**Breaking:** a React Page that hydrates, and its layouts, can no longer render `<body>` or `<html>`. Either froze the browser tab as soon as a visitor typed in a text field, and is now an error that names the page and its layouts. An app made from one of the three templates needs this change:
+**Breaking:** a React Page that hydrates, and its layouts, can no longer render `<body>` or `<html>`. Either froze the browser tab as soon as a visitor typed in a text field, and is now an error that names the page and its layouts. Every app made from one of the three templates needs this change by hand. Render `<body>` in `src/includes/html.tsx`:
 
-1. Render `<body>{children}</body>` in `src/includes/html.tsx`, and return a fragment from the layout.
-2. Move the class and other attributes of the layout's `<body>` to the new `<body>`, or to an element inside the layout when layouts differ.
-3. Take `<html>` and `<body>` out of HTML you insert with `dangerouslySetInnerHTML`, such as a full document from a CMS. It fails like a layout does, although the browser ignores the tags there. Insert only what is inside `<body>`. Tags in escaped text, such as a code sample, are fine.
-4. Open every page with `cache: 'dynamic'` and every view you render with `ctx.render` in `ecopages dev`. `ecopages build` does not render those, so it passes, and they fail on request.
+```diff
+ 		<html lang={language}>
+ 			<Head metadata={metadata}>{headContent}</Head>
+-			{children}
++			<body>{children}</body>
+ 		</html>
+```
+
+Return a fragment from each layout of those pages, such as `src/layouts/base-layout/base-layout.tsx`:
+
+```diff
+-		<body>
++		<>
+ 			<header className="site-header">...</header>
+ 			<main>{children}</main>
+-		</body>
++		</>
+```
+
+- Move the class and other attributes of the layout's `<body>` to the new `<body>`, or to an element inside the layout when layouts differ.
+- Take `<html>` and `<body>` out of HTML you insert with `dangerouslySetInnerHTML`, such as a full document from a CMS. It fails like a layout does, although the browser ignores the tags there. Insert only what is inside `<body>`. Tags in escaped text, such as a code sample, are fine.
+- Open every page with `cache: 'dynamic'` and every view you render with `ctx.render` in `ecopages dev`. `ecopages build` does not render those, so it passes, and they fail on request.
 
 An HTML template with no `<head>` is also an error around a React Page that hydrates.
 

@@ -18,7 +18,7 @@ Paths default to `src`. Extra flags pass through to jscodeshift, so `--dry --pri
 
 | Transform                     | Added in | Migrates                                                                                                                                                        |
 | ----------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `migrate-react-html-template` | 0.17.0   | `EcoPropsScript` and `pageModuleUrl` out of the HTML template, and the `<body>` of React layouts into it                                                        |
+| `migrate-react-html-template` | 0.17.0   | `EcoPropsScript` and `pageModuleUrl` out of the HTML template                                                                                                   |
 | `migrate-radiant-refs`        | 0.10.0   | `@ecopages/radiant` `@query` options and `createQuery` options to `@ref`, `@refAll`, `@query(selector)` and `@queryAll(selector)` (Radiant 0.11.0)              |
 | `migrate-radiant-bindings`    | 0.10.0   | `@ecopages/radiant` `$name` companion bindings and the `bind` option to `this.$` (Radiant 0.10.0)                                                               |
 | `migrate-data-hooks`          | 0.9.0    | `staticProps` and `staticPaths` of `eco.page()` to `props` and `paths`                                                                                          |
@@ -37,25 +37,15 @@ The release notes of each core version name the transform that goes with its bre
 
 ### `migrate-react-html-template`
 
-Since 0.17.0 Ecopages writes the page data of a React Page that hydrates, and only the HTML template may render `<body>` around one. Run it from the project root:
+Since 0.17.0 Ecopages writes the page data of a React Page that hydrates, and `EcoPropsScript` and the `pageModuleUrl` prop are gone:
 
 ```bash
 npx @ecopages/codemod migrate-react-html-template
 ```
 
-It removes `<EcoPropsScript>`, its import, and the `pageModuleUrl` and `pageProps` parameters only it read. It then turns `<body>` in React layouts into a fragment and wraps the `{children}` of `src/includes/html.tsx` in `<body>`.
+It removes `<EcoPropsScript>`, its import, and the `pageModuleUrl` and `pageProps` parameters nothing else reads. Comments stay. It reports, with the line, each place that still names `EcoPropsScript` or `pageModuleUrl`: a namespace import, a re-export, or a prop another file reads.
 
-It moves `<body>` for the whole app or not at all, so no page ends with none or with two. It reads the app before it changes a file. When it is not sure of one, it leaves every `<body>` where it is and prints the reasons and the manual steps. That happens when:
-
-- a layout's `<body>` has attributes, since they may belong on the new `<body>` or inside the layout;
-- a layout renders `<html>`, belongs to another Integration, or writes `<body>` without JSX;
-- a layout comes from a package or from outside the source folder;
-- the template's `<html>` holds more than a head and `{children}`, or `src/includes` has no single `html.*` file;
-- `eco.config` does not show that `reactPlugin` has a `router` or `explicitGraph: true`;
-- a file that may hold a layout cannot be parsed;
-- the paths you pass leave out one of the files, or you pass an option that can, such as `--ignore-pattern`.
-
-An app whose React Pages do not hydrate keeps its layouts as they are. Run it through the command above: jscodeshift alone does not see the whole app, so the transform then leaves `<body>` and says so. When it is done, open the pages with `cache: 'dynamic'` and the views you render with `ctx.render` in `ecopages dev`, since `ecopages build` does not render them.
+It does not edit `<body>`, which a React Page that hydrates and its layouts can no longer render. Do that by hand: render `<body>{children}</body>` in `src/includes/html.tsx`, and return a fragment in place of `<body>` from each layout of those pages. The CLI prints this step after every run, and `ecopages build` fails on a page that still renders `<body>` and lists the files to look in. The build does not render pages with `cache: 'dynamic'` or `ctx.render` views, so open those in `ecopages dev`.
 
 ### `migrate-radiant-bindings`
 

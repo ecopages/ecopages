@@ -188,6 +188,20 @@ describe('DevelopmentStylesheetService', () => {
 		expect(persisted('styles/b.css')).toContain('color: green');
 	});
 
+	it('rebuilds the partial between a nested partial and the stylesheet that imports it', async () => {
+		const main = write('src/styles/main.css', "@import './base.css';\n");
+		const base = write('src/styles/base.css', "@import './deep.css';\n.base {}\n");
+		const deep = write('src/styles/deep.css', '.deep { color: red; }\n');
+		const service = await createService();
+		await service.prewarm();
+
+		write('src/styles/deep.css', '.deep { color: blue; }\n');
+		const restyled = await service.applyChanges(changed(deep), createBridge().bridge);
+
+		expect(restyled.sort()).toEqual([base, deep, main].sort());
+		expect(persisted('styles/base.css')).toContain('color: blue');
+	});
+
 	it('refreshes the link of a stylesheet another one imports, and the link of its importer', async () => {
 		const main = write('src/styles/main.css', "@import './base.css';\n.main {}\n");
 		const base = write('src/styles/base.css', '.base { color: red; }\n');

@@ -121,14 +121,7 @@ export class DevelopmentStylesheetService {
 				const result = await this.transform(file);
 				if (typeof result === 'string') failures.set(file, result);
 			}
-			for (const [file, message] of failures) {
-				if (this.dependents.has(file)) {
-					this.failedPartials.add(file);
-					continue;
-				}
-				this.failed.set(file, message);
-				appLogger.error(`Failed to process stylesheet ${file}: ${message}`);
-			}
+			this.recordFailures(failures);
 		});
 	}
 
@@ -136,10 +129,9 @@ export class DevelopmentStylesheetService {
 	 * Rebuilds the stylesheets one watcher batch affects and returns those whose output changed, or that recovered.
 	 *
 	 * @remarks
-	 * A changed file rebuilds every stylesheet whose transform read it, except one that another of those stylesheets
-	 * reads in turn: a transform reports nested imports too, so that outer stylesheet is rebuilt already. Two
-	 * stylesheets that import each other are both rebuilt. A changed stylesheet is rebuilt itself too; a partial, one
-	 * another stylesheet reads, is rebuilt on its own for a Page that links it, and a failure there is silent. A created
+	 * A changed file rebuilds every stylesheet whose transform read it, and itself when it is a stylesheet. One that
+	 * another rebuilt stylesheet reads in turn is no exception: a Page can link both, as with a Tailwind entry that the
+	 * stylesheets with `@apply` read for its theme. Which failures show is up to {@link recordFailures}. A created
 	 * stylesheet also retries every stylesheet that failed, partials on their own included, since one may have failed
 	 * on the missing import the new file satisfies, and a failed transform reports no dependencies. The changed files
 	 * that are not stylesheets go to the Processor's `invalidateStylesheets` hook, which names the stylesheets they make
@@ -163,18 +155,15 @@ export class DevelopmentStylesheetService {
 				affected.add(file);
 			}
 			cache.evict();
-			const retried = created.some((file) => this.owns(scope, file)) ? [...this.failedPartials] : [];
-			const partials = [...new Set([...created, ...changed, ...retried])].filter(
-				(file) => this.owns(scope, file) && this.dependents.has(file) && !affected.has(file),
-			);
 
 			const restyled: string[] = [];
+			const failures = new Map<string, string>();
 			for (const file of affected) {
-				if (await this.rebuild(file, bridge)) restyled.push(file);
+				const result = await this.rebuild(file, bridge);
+				if (typeof result === 'string') failures.set(file, result);
+				else if (result) restyled.push(file);
 			}
-			for (const file of partials) {
-				if (await this.rebuildPartial(file, bridge)) restyled.push(file);
-			}
+			this.recordFailures(failures, bridge);
 			return restyled;
 		});
 	}
@@ -188,21 +177,13 @@ export class DevelopmentStylesheetService {
 	): Set<string> {
 		const affected = new Set<string>();
 		for (const file of [...created, ...changed, ...deleted]) {
-			const readers = this.dependents.get(file) ?? new Set<string>();
-			for (const reader of readers) {
-				const coveredByAnotherReader = [...(this.dependents.get(reader) ?? [])].some((outer) =>
-					readers.has(outer),
-				);
-				if (!coveredByAnotherReader) affected.add(reader);
-			}
+			for (const reader of this.dependents.get(file) ?? []) affected.add(reader);
 		}
 		for (const file of [...created, ...changed]) {
-			if (this.owns(scope, file) && !this.dependents.has(file)) affected.add(file);
+			if (this.owns(scope, file)) affected.add(file);
 		}
 		if (created.some((file) => this.owns(scope, file))) {
-			for (const file of this.failed.keys()) {
-				if (!this.dependents.has(file)) affected.add(file);
-			}
+			for (const file of [...this.failed.keys(), ...this.failedPartials]) affected.add(file);
 		}
 		return affected;
 	}
@@ -301,42 +282,43 @@ export class DevelopmentStylesheetService {
 		);
 	}
 
-	/** Processes `file`, reports a failure, and returns whether its output changed or recovered. */
-	private async rebuild(file: string, bridge: IClientBridge): Promise<boolean> {
-		const recovered = this.failed.has(file);
+	/**
+	 * Processes `file` and returns whether its output changed or it recovered from a failure that was shown, or the
+	 * error message when it failed.
+	 */
+	private async rebuild(file: string, bridge: IClientBridge): Promise<boolean | string> {
 		const result = await this.transform(file, bridge);
-		if (typeof result === 'string') {
-			this.failed.set(file, result);
-			appLogger.error(`Failed to process stylesheet ${file}: ${result}`);
-			bridge.error(result);
-			return false;
-		}
-		if (recovered) {
-			this.failed.delete(file);
-			if (!result) bridge.cssUpdate(file);
-			return true;
-		}
-		return result === true;
+		if (typeof result === 'string') return result;
+		this.failedPartials.delete(file);
+		const recovered = this.failed.delete(file);
+		if (recovered && !result) bridge.cssUpdate(file);
+		return recovered || result;
 	}
 
 	/**
-	 * Processes a stylesheet another stylesheet imports on its own, for a Page that links it, and returns whether its
-	 * output changed.
+	 * Records the stylesheets that failed together and shows the errors no other stylesheet accounts for.
 	 *
 	 * @remarks
-	 * A failure is not reported: the partial may only compile inside the stylesheets that import it, which report
-	 * their own errors, so its last good output, if any, stays.
+	 * A partial may only compile inside the stylesheets that import it, so its error is not shown while one of those
+	 * built, or shows an error of its own. When every stylesheet that reads it failed too without showing one, as in a
+	 * Tailwind entry and the partials that reference it back, the first error is shown.
 	 */
-	private async rebuildPartial(file: string, bridge: IClientBridge): Promise<boolean> {
-		const result = await this.transform(file, bridge);
-		if (typeof result === 'string') {
-			this.failedPartials.add(file);
-			appLogger.debug(`Stylesheet ${file} does not compile on its own: ${result}`);
-			return false;
+	private recordFailures(failures: ReadonlyMap<string, string>, bridge?: IClientBridge): void {
+		for (const file of failures.keys()) this.failed.delete(file);
+		const isRead = (file: string) => Number(this.dependents.has(file));
+		for (const file of [...failures.keys()].sort((left, right) => isRead(left) - isRead(right))) {
+			const message = failures.get(file)!;
+			const readers = [...(this.dependents.get(file) ?? [])];
+			if (readers.some((reader) => this.failed.has(reader) || !failures.has(reader))) {
+				this.failedPartials.add(file);
+				appLogger.debug(`Stylesheet ${file} does not compile on its own: ${message}`);
+				continue;
+			}
+			this.failedPartials.delete(file);
+			this.failed.set(file, message);
+			appLogger.error(`Failed to process stylesheet ${file}: ${message}`);
+			bridge?.error(message);
 		}
-		this.failedPartials.delete(file);
-		this.failed.delete(file);
-		return result;
 	}
 
 	/**

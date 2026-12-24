@@ -68,6 +68,9 @@ const getPlugins = (options?: PostCssProcessorOptions): postcss.AcceptedPlugin[]
  */
 const CONTENT_SCANNING_PLUGINS = new Set(['tailwindcss', '@tailwindcss/postcss']);
 
+/** The Tailwind v4 at-rule that reads another stylesheet for its theme and utilities, and emits nothing of it. */
+const TAILWIND_REFERENCE = /^\s*@reference\s/mu;
+
 /** What a content scanning plugin read to generate a stylesheet: the files it scanned and the directories it watches. */
 export type ContentSources = {
 	files: string[];
@@ -83,7 +86,9 @@ export type PostCssTransformResult = { css: string; dependencies: string[]; cont
  * @remarks
  * The dependencies are the `file` of each `dependency` message, which `postcss-import` sends for every stylesheet it
  * inlines, whatever the form of the `@import` (a `layer()`, a media query, an unquoted `url()` or an alias). The
- * messages of {@link CONTENT_SCANNING_PLUGINS} are in `contentSources`.
+ * messages of {@link CONTENT_SCANNING_PLUGINS} are in `contentSources`. A stylesheet with an `@reference` generates no
+ * utilities, so Tailwind scans nothing for it and reports only what it read: the referenced stylesheet and all that one
+ * imports. Those are dependencies too, since the theme and the utilities they define end up in the output.
  */
 export async function transformWithPostcss(
 	contents: string | Buffer,
@@ -94,10 +99,12 @@ export async function transformWithPostcss(
 	const result = await postcss(getPlugins(options)).process(contents, { from: options?.filePath });
 	logWarnings(result, contents, options?.filePath);
 	const css = options?.transformOutput ? await options.transformOutput(result.css) : result.css;
+	const contentSources = collectContentSources(result.messages);
+	const referenced = TAILWIND_REFERENCE.test(contents.toString()) ? contentSources.files : [];
 	return {
 		css,
-		dependencies: collectDependencies(result.messages),
-		contentSources: collectContentSources(result.messages),
+		dependencies: [...new Set([...collectDependencies(result.messages), ...referenced])],
+		contentSources,
 	};
 }
 

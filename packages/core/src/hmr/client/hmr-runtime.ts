@@ -263,7 +263,7 @@ interface HMRPayload {
 	 * @remarks
 	 * Both sides go through `URL`, so a path with a space or a non-ASCII character compares percent-encoded on both.
 	 * The first refresh records the `href` the server rendered in {@link ECO_HMR_HREF_ATTRIBUTE}, so a later head
-	 * update still knows the link as that one.
+	 * update still knows the link as that one. An inline stylesheet names its `href` in the same attribute.
 	 */
 	function refreshStylesheet(href: string) {
 		const pathname = new URL(href, location.href).pathname;
@@ -277,6 +277,33 @@ interface HMRPayload {
 			link.href = url.toString();
 			console.log('[ecopages] CSS updated:', href);
 		});
+		document.querySelectorAll<HTMLStyleElement>(`style[${ECO_HMR_HREF_ATTRIBUTE}]`).forEach((style) => {
+			const served = style.getAttribute(ECO_HMR_HREF_ATTRIBUTE)!;
+			if (new URL(served, location.href).pathname !== pathname) return;
+			linkInlineStylesheet(style, served);
+			console.log('[ecopages] CSS updated:', href);
+		});
+	}
+
+	/**
+	 * Replaces an inline stylesheet by a link to the same source, which later edits refresh as any other link.
+	 *
+	 * @remarks
+	 * The `url()`s of the served file are relative to it, so its text cannot stand in the `<style>`. The `<style>` stays
+	 * until the link has loaded, so the page is never without the rules, and gives up its attribute so an edit in between
+	 * refreshes that link.
+	 */
+	function linkInlineStylesheet(style: HTMLStyleElement, href: string) {
+		const link = document.createElement('link');
+		for (const { name, value } of style.attributes) link.setAttribute(name, value);
+		link.nonce = style.nonce;
+		link.rel = 'stylesheet';
+		const url = new URL(href, location.href);
+		url.searchParams.set('t', Date.now().toString());
+		link.href = url.toString();
+		link.addEventListener('load', () => style.remove(), { once: true });
+		style.removeAttribute(ECO_HMR_HREF_ATTRIBUTE);
+		style.after(link);
 	}
 
 	recordServerHead();

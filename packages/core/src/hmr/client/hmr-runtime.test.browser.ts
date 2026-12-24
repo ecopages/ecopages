@@ -363,6 +363,38 @@ it('marks a stylesheet it refreshes with the href the server rendered, however o
 	}
 });
 
+it('replaces an inline stylesheet by a link to its source once that has loaded, with one link for two edits', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const href = '/packages/core/src/router/client/navigation-head.fixture.css';
+	const style = document.createElement('style');
+	style.setAttribute(ECO_HMR_HREF_ATTRIBUTE, href);
+	style.setAttribute('media', 'all');
+	style.setAttribute('nonce', 'abc');
+	const other = document.createElement('style');
+	other.setAttribute(ECO_HMR_HREF_ATTRIBUTE, '/assets/other.css');
+	document.head.append(style, other);
+	const links = () => document.querySelectorAll<HTMLLinkElement>(`link[${ECO_HMR_HREF_ATTRIBUTE}="${href}"]`);
+
+	try {
+		socket.receive({ type: 'css-update', path: href });
+		socket.receive({ type: 'css-update', path: href });
+
+		expect(style.isConnected).toBe(true);
+		expect(links()).toHaveLength(1);
+		const [link] = links();
+		expect(style.nextElementSibling).toBe(link);
+		expect(link).toMatchObject({ rel: 'stylesheet', media: 'all', nonce: 'abc' });
+		await vi.waitFor(() => expect(style.isConnected).toBe(false));
+		expect(link!.sheet).not.toBeNull();
+		expect(other.isConnected).toBe(true);
+	} finally {
+		for (const element of [style, other, ...links()]) element.remove();
+	}
+});
+
 it('records the batch of an update before it runs the update', async () => {
 	vi.spyOn(console, 'log').mockImplementation(() => undefined);
 	vi.stubGlobal('WebSocket', FakeSocket);

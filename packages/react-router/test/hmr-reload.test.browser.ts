@@ -51,7 +51,7 @@ describe('EcoRouter HMR Integration', () => {
 
 		await ctx.ready();
 		await expect(getEcoNavigationRuntime().reloadCurrentPage({ clearCache: false })).resolves.toBe(true);
-		await expect.element(ctx.container).toHaveTextContent('Reloaded page');
+		await expect.element(ctx.container).toMatchTextContent('Reloaded page');
 	});
 
 	it('reloads fresh HTML instead of reusing the navigation cache', async () => {
@@ -78,7 +78,7 @@ describe('EcoRouter HMR Integration', () => {
 		await ctx.ready();
 		await expect(getEcoNavigationRuntime().reloadCurrentPage({ clearCache: false })).resolves.toBe(true);
 
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fresh$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^fresh$/);
 		expect(fetchSpy).toHaveBeenCalledOnce();
 	});
 
@@ -107,7 +107,7 @@ describe('EcoRouter HMR Integration', () => {
 		await ctx.ready();
 		await expect(getEcoNavigationRuntime().reloadCurrentPage({ clearCache: true })).resolves.toBe(true);
 
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^fresh$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^fresh$/);
 		expect(fetchSpy).toHaveBeenCalledOnce();
 		expect(getCachedNavigationHtml(cachedFinalUrl)).toBeNull();
 	});
@@ -150,7 +150,7 @@ describe('EcoRouter HMR Integration', () => {
 		expect(pushStateSpy.mock.calls.map(([, , href]) => href)).toEqual(['/docs']);
 		expect(window.location.hash).toBe('');
 		expect(fetchSpy).toHaveBeenCalledTimes(2);
-		await expect.element(page.getByTestId('page-label')).toHaveTextContent(/^queued$/);
+		await expect.element(page.getByTestId('page-label')).toMatchTextContent(/^queued$/);
 	});
 
 	it('ignores coordinator reloads while a navigation is still in flight', async () => {
@@ -216,7 +216,7 @@ describe('EcoRouter HMR Integration', () => {
 			}),
 		);
 
-		await expect.element(page.getByTestId('PersistentPageA-layout')).toHaveTextContent('Layout v1');
+		await expect.element(page.getByTestId('PersistentPageA-layout')).toMatchTextContent('Layout v1');
 
 		ctx.root.render(
 			createElement(EcoRouter, {
@@ -228,7 +228,7 @@ describe('EcoRouter HMR Integration', () => {
 			}),
 		);
 
-		await expect.element(page.getByTestId('PersistentPageB-layout')).toHaveTextContent('Layout v2');
+		await expect.element(page.getByTestId('PersistentPageB-layout')).toMatchTextContent('Layout v2');
 	});
 
 	it('does not refresh persisted layouts on the initial bootstrap prop sync', async () => {

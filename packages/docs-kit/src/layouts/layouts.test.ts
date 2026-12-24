@@ -1,6 +1,6 @@
 import '@ecopages/radiant/server/install-ssr-runtime';
 import { renderToString } from '@ecopages/jsx/server';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineDocs } from '@ecopages/docs-kit/config';
 import {
@@ -12,6 +12,8 @@ import {
 	docsColorSchemeBootScript,
 	docsLayout,
 } from '@ecopages/docs-kit/layouts';
+
+beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_PATH__', ''));
 
 const docs = defineDocs({
 	site: {

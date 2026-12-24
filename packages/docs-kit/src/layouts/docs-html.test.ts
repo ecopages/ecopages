@@ -27,7 +27,10 @@ function jsonLdBlocks(html: string): { '@type': string; itemListElement?: { posi
 	);
 }
 
-beforeEach(() => vi.stubEnv('__ECOPAGES_BASE_URL__', origin));
+beforeEach(() => {
+	vi.stubEnv('__ECOPAGES_BASE_PATH__', '');
+	vi.stubEnv('__ECOPAGES_BASE_URL__', origin);
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe('DocsSeo', () => {

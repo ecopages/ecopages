@@ -241,6 +241,11 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return isPathInside(sourcePath, this.context.getSrcDir());
 	}
 
+	/** React's updates render the Pages React hydrates, and no other page. */
+	override updatesPage(_filePath: string, pageFile: string): boolean {
+		return this.ownsWatchedEntrypoint(pageFile);
+	}
+
 	/**
 	 * @remarks
 	 * React Refresh renders an edited component again in every island that shows it, keeping its state, and the

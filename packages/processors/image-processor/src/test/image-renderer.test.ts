@@ -45,6 +45,16 @@ describe('ImageRenderer', () => {
 			});
 		});
 
+		it('adds a style object as CSS text, without the values that are not set', () => {
+			const attributes = renderer.generateAttributes({
+				...ImageProps,
+				unstyled: true,
+				style: { objectFit: 'contain', 'max-width': '10rem', '--tint': 'red', color: undefined },
+			});
+
+			expect(attributes?.style).toBe('object-fit:contain;max-width:10rem;--tint:red');
+		});
+
 		it('should handle priority images', () => {
 			const attributes = renderer.generateAttributes({
 				...ImageProps,

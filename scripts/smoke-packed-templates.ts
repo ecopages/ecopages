@@ -21,6 +21,8 @@ const defaultTemplateIds = [
 	'jsx-css-modules',
 	'react',
 	'react-postcss',
+	'solid',
+	'blog-solid',
 	'lit-jsx',
 	'electrobun',
 	'eco-commerce',

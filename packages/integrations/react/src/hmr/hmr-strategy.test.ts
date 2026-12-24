@@ -241,6 +241,13 @@ describe('ReactHmrStrategy', () => {
 			await expect(createStrategy({}).process(shell)).resolves.toEqual(layoutUpdate);
 		});
 
+		it('updates the Pages React hydrates and no other', () => {
+			const strategy = createStrategy({});
+
+			expect(strategy.updatesPage(unreferenced, pageEntrypoint)).toBe(true);
+			expect(strategy.updatesPage(unreferenced, path.resolve('/tmp/src/pages/other.solid.tsx'))).toBe(false);
+		});
+
 		it('does not take the layout path for a file in a layouts folder that no Page references', async () => {
 			await expect(createStrategy({}).process(unreferenced)).resolves.not.toEqual(layoutUpdate);
 		});

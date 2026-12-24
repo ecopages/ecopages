@@ -109,6 +109,14 @@ import { EcoImage } from '@ecopages/image-processor/component/react';
 <EcoImage {...heroImage} alt="Hero banner" layout="constrained" priority />;
 ```
 
+**Solid Component:**
+
+```jsx
+import { EcoImage } from '@ecopages/image-processor/component/solid';
+
+<EcoImage {...heroImage} alt="Hero banner" layout="constrained" priority />;
+```
+
 ### Component Props
 
 The components accept standard HTML/React attributes plus these specifics:

@@ -151,6 +151,7 @@ Two catches:
 | --- | --- | --- | --- |
 | Ecopages JSX (and Radiant) | `render: (props: Props) => <.../>` | `JsxRenderable` | error: needs `<Props, JsxRenderable>` |
 | React | `render: (props: Props) => <.../>` | `JSX.Element` | error: needs `<Props, ReactNode>` |
+| Solid | `render: (props: Props) => <.../>` | `JSX.Element` | error: needs `<Props, JSX.Element>` |
 | Lit | ``render: (props: Props) => html`...` `` | `TemplateResult<1>` | error: needs `<Props, TemplateResult>` |
 | KitaJS | `render: (props: Props) => <.../>` | `string` | works, because the default is already a string |
 | MDX | none: `.mdx` modules are typed `EcoComponent<Record<string, unknown>>` | not applicable | not applicable |

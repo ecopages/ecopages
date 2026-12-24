@@ -19,6 +19,17 @@ const sharedCoreOptions = {
 	restoreMocks: true,
 } as const;
 
+const STATIC_EXPORT_TEST = 'playground/kitchen-sink/bench/static-build-export.test.ts';
+
+/**
+ * The export conditions without `development`, for the test that runs a production build.
+ *
+ * @remarks
+ * Vitest resolves packages with the `development` condition, while the server modules a build emits import the
+ * production files. A renderer of a package with both, such as Lit or Solid, would then run two copies of it.
+ */
+const nonDevelopmentConditions = ['module', 'node'];
+
 export default defineConfig({
 	test: {
 		silent: 'passed-only',
@@ -65,8 +76,15 @@ export default defineConfig({
 						'packages/**/*.test.node.ts',
 						'packages/**/*.test.bun.ts',
 						'packages/integrations/solid/**',
+						STATIC_EXPORT_TEST,
 					],
 				},
+			},
+			{
+				ssr: {
+					resolve: { conditions: nonDevelopmentConditions, externalConditions: nonDevelopmentConditions },
+				},
+				test: { name: 'static-export', ...sharedCoreOptions, include: [STATIC_EXPORT_TEST] },
 			},
 		],
 	},

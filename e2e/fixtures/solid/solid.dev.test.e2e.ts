@@ -107,6 +107,81 @@ devTest.describe('Edits of Solid modules', () => {
 		await expect(page.getByTestId('badge-shell').locator('b[data-edited]')).toBeVisible();
 	});
 
+	devTest('shows an edit of a React Component the Page holds as static HTML', async ({ page, edit }) => {
+		await page.goto('/shown-again/');
+		await hydrated(page);
+
+		await edit('components/react-box.react.tsx', '<div data', '<div data-edited data');
+
+		await expect(page.getByTestId('owners').locator('div[data-edited]')).toHaveText('in React');
+	});
+
+	devTest(
+		'shows an edit of static HTML from a React module that exports more than Components',
+		async ({ page, edit }) => {
+			await page.goto('/shown-again/');
+			await hydrated(page);
+
+			await edit(
+				'components/react-box.react.tsx',
+				'<div data-testid="box">{children}</div>,\n});',
+				`<div data-edited data-testid="box">{children}</div>,\n});\n\nexport const LABEL = 'Box';`,
+			);
+
+			await expect(page.getByTestId('owners').locator('div[data-edited]')).toHaveText('in React');
+		},
+	);
+
+	for (const url of ['/framed/', '/view']) {
+		for (const [name, file, from, to, selector] of [
+			[
+				'a React module that a Solid Component imports',
+				'components/react-frame.react.tsx',
+				'<section data',
+				'<section data-edited data',
+				'section[data-edited]',
+			],
+			[
+				'a React module that a React module imports',
+				'components/react-frame-title.react.tsx',
+				'<h2>',
+				'<h2 data-edited>',
+				'h2[data-edited]',
+			],
+			[
+				'a module that only the React module reads there, while another Page loads it',
+				'lib/titles.ts',
+				"'Report'",
+				"'Edited'",
+				'section[aria-label="Edited"]',
+			],
+		] as const) {
+			devTest(`shows at ${url} an edit of ${name}`, async ({ page, edit }) => {
+				await page.goto('/finished/');
+				await hydrated(page);
+				await page.goto(url);
+				await hydrated(page);
+
+				await edit(file, from, to);
+
+				await expect(page.locator(selector)).toBeVisible();
+				await hydrated(page);
+				await expectCounter(page, 'framed-counter', 0);
+			});
+		}
+	}
+
+	devTest('shows an edit of a module that the Page and a script of it read', async ({ page, edit }) => {
+		await page.goto('/shared-text/');
+		await hydrated(page);
+		await expect(page.locator('html')).toHaveAttribute('data-shared-text', 'Shared');
+
+		await edit('lib/shared-text.ts', "'Shared'", "'Edited'");
+
+		await expect(page.locator('h1')).toHaveText('Edited');
+		await expect(page.locator('html')).toHaveAttribute('data-shared-text', 'Edited');
+	});
+
 	devTest('recovers once a module that did not compile is fixed', async ({ page, edit }) => {
 		await page.goto('/finished/');
 		await hydrated(page);

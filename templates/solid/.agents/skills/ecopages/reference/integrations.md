@@ -1,0 +1,87 @@
+# Integrations
+
+## Contents
+
+- Stack comparison
+- MDX ownership rules
+- Ecopages JSX
+- React
+- Mixing integrations
+- Cross-integration rendering
+
+## Stack comparison
+
+| Integration           | Technology                                | Default extension | Primary use                                             |
+| --------------------- | ----------------------------------------- | ----------------- | ------------------------------------------------------- |
+| Ecopages JSX          | `@ecopages/jsx` + Radiant (on by default) | `.tsx`            | Default: Pages, optional MDX                            |
+| KitaJS                | `@kitajs/html`                            | `.kita.tsx`       | String-rendered Pages                                   |
+| React                 | React 19                                  | `.tsx`            | Dashboards, rich interactivity                          |
+| Solid                 | Solid 2 (`solid-js`, `@solidjs/web`)      | `.tsx`            | Interactive Pages, fine-grained updates                 |
+| Lit                   | Web Components                            | `.lit.tsx`        | Portable UI, micro-frontends                            |
+| Standalone MDX        | `@ecopages/mdx`                           | `.mdx`            | Third-party JSX runtime with explicit `jsxImportSource` |
+| HTML Pages (built in) | Plain HTML                                | `.html`           | Pages with no props or Layout; no plugin needed         |
+
+## Solid
+
+- It is Solid 2: `<Loading>` and `<Errored>` from `solid-js` replace `<Suspense>` and `<ErrorBoundary>`, `createEffect` takes two functions, and JSX types come from `@solidjs/web`. Read `node_modules/solid-js/CHEATSHEET.md` first.
+- Type a Page as `eco.page<Props, JSX.Element>` and read `props.name` in the JSX. Do not destructure `props`.
+- Load async data with `createMemo(async () => ...)` and read it inside a `<Loading>`. Put `<Errored>` around that `<Loading>`, or one failed part stops the whole Page. The loader's code ships to the browser and runs there too: put no secret or database query in it. `fetch` an API handler instead, or load what only one visitor may see in `props`.
+- `<html>`, `<head>` and `<body>` go in the Html template only, and page metadata in `metadata`, not `useHead`.
+- Details: [/docs/integrations/solid.md](/docs/integrations/solid.md).
+
+## MDX ownership rules
+
+Pick the MDX path that matches the owning runtime:
+
+| Runtime                   | Plugin                                                                |
+| ------------------------- | --------------------------------------------------------------------- |
+| React                     | `reactPlugin({ mdx: {} })`                                            |
+| Ecopages JSX              | `ecopagesJsxPlugin({ mdx: {} })`                                      |
+| Third-party (e.g. KitaJS) | `mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } })` |
+
+Standalone `mdxPlugin()` requires `compilerOptions.jsxImportSource`. With `react` or `@ecopages/jsx` it throws; configure `reactPlugin({ mdx })` or `ecopagesJsxPlugin({ mdx })` instead.
+
+## Ecopages JSX
+
+```typescript
+import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
+
+ecopagesJsxPlugin({ mdx: {} });
+```
+
+Defaults: `extensions: ['.tsx']`, `radiant: true` (set `radiant: false` when Pages use no Radiant web components), and `.mdx` for MDX when `mdx` is set.
+
+Radiant hydration follows the Ecopages JSX SSR Policy, per Page or Component, not one global hydration bundle.
+
+## React
+
+```typescript
+import { reactPlugin } from '@ecopages/react';
+
+reactPlugin({ mdx: {} });
+```
+
+Use React only when the user requests it or a dependency requires the React ecosystem.
+
+## Mixing integrations
+
+Multiple Integrations can coexist in one `eco.config.ts`. A Page belongs to the Integration that registers its extension, and each extension belongs to exactly one Integration, or config fails. React and Ecopages JSX both default to `.tsx`: when you mix them, give one distinct `extensions` (for example `['.react.tsx']`).
+
+- Core adds the `.html` Integration unless one of yours registers `.html`.
+- No Integration may register `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`; they are reserved for Endpoints, and config fails naming the Integration.
+
+## Cross-integration rendering
+
+Authoring rule: when a Component renders a Foreign Child (a Component owned by another Integration), wrap it in that Integration's `EcoEmbed`. `@ecopages/ecopages-jsx`, `@ecopages/react`, `@ecopages/solid` and `@ecopages/kitajs` export `./eco-embed`; it wraps `eco.embed()` so the owning renderer renders the subtree.
+
+```tsx
+import { EcoEmbed } from '@ecopages/react/eco-embed';
+
+<EcoEmbed component={Widget} props={{ title: 'Hi' }}>
+	{children}
+</EcoEmbed>;
+```
+
+Plain opaque objects (values that would stringify to `[object Object]`) throw at the foreign-subtree queue. Pass already-serialized HTML strings, or use `EcoEmbed`. Template results, markup nodes, arrays, and framework element markers (`$$typeof`) are accepted.
+
+Runtime contract (for custom Integrations): renderers built with `createIntegrationRenderer()` (or `StringMarkupRenderer`) already queue Foreign Children and resolve the queued subtrees in their owning renderers; supply the `renderQueuedChildren` hook if needed.

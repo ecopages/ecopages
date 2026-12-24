@@ -35,6 +35,7 @@ export type HmrStrategyContract = {
 	readonly priorityOffset: number;
 	readonly priority: number;
 	matches(filePath: string): boolean;
+	updatesPage(filePath: string, pageFile: string): boolean;
 	appliesInPlaceOnForeignPages(filePath: string): boolean;
 	process(filePath: string): Promise<HmrAction>;
 };
@@ -597,6 +598,12 @@ export interface IHmrManager {
 	 * Handles all file changes from one watcher batch and coalesces their client update.
 	 */
 	handleFileChanges(paths: string[], options?: HmrFileChangeOptions): Promise<void>;
+
+	/**
+	 * Whether the update sent for a change to `filePath` shows it on the page rendered from `pageFile`; see
+	 * `HmrStrategy.updatesPage`.
+	 */
+	updatesPage(filePath: string, pageFile: string): boolean;
 
 	/**
 	 * Whether the strategy that handles a change to `filePath` applies it in place on a page another Integration

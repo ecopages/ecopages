@@ -49,6 +49,7 @@ describe('createServeConfigData and createServeConfigSource', () => {
 			'@ecopages/lit/serve',
 			'@ecopages/mdx/serve',
 			'@ecopages/react/serve',
+			'@ecopages/solid/serve',
 		]);
 		expect(JSON.parse(JSON.stringify(data))).toEqual(data);
 		expect(

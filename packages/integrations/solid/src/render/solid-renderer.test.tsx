@@ -16,17 +16,22 @@ const identity = (name: string) => ({
 	integration: 'solid',
 });
 
+const HtmlTemplate = eco.html<JSX.Element>({
+	identity: identity('html'),
+	integration: 'solid',
+	render: (props) => (
+		<html>
+			<head />
+			<body>{props.children}</body>
+		</html>
+	),
+});
+
 class TestRenderer extends SolidRenderer {
+	htmlTemplate = HtmlTemplate;
+
 	protected override async getHtmlTemplate() {
-		return eco.html<JSX.Element>({
-			identity: identity('html'),
-			integration: 'solid',
-			render: (props) => (
-				<html>
-					<body>{props.children}</body>
-				</html>
-			),
-		}) as never;
+		return this.htmlTemplate as never;
 	}
 
 	protected override async resolveDependencies() {
@@ -62,10 +67,8 @@ const createPage = ({ render, stream = false, layout }: PageOptions) =>
 		...(layout && { layout: layout as never }),
 	});
 
-async function execute(page: object, signal?: AbortSignal): Promise<BodyInit> {
-	const { body } = await (
-		await createRenderer()
-	).execute({
+async function execute(page: object, signal?: AbortSignal, htmlTemplate = HtmlTemplate): Promise<BodyInit> {
+	const { body } = await Object.assign(await createRenderer(), { htmlTemplate }).execute({
 		file: FILE,
 		pageModule: { default: page } as unknown as EcoPageFile,
 		request: new Request('http://localhost/report'),
@@ -113,7 +116,7 @@ describe('SolidRenderer', () => {
 			moduleUrl: expect.stringContaining('report'),
 			payload: { props: { name: 'Ada' }, layouts: [{}] },
 		});
-		expect(html).toMatch(/<html><body>/);
+		expect(html).toMatch(/<html><head>.*<\/head><body>/);
 	});
 
 	it('reports a Layout that does not render its children', async () => {
@@ -128,6 +131,36 @@ describe('SolidRenderer', () => {
 		await execute(createPage({ layout: Layout as never, render: () => <h1>Lost</h1> }));
 
 		expect(warn!.mock.calls.flat()).toContainEqual(expect.stringContaining('did not render its children'));
+	});
+
+	it.each([true, false])('names the files of a Page whose Layout renders <body>, with stream: %s', async (stream) => {
+		const Layout = eco.layout<JSX.Element>({
+			identity: identity('layout'),
+			integration: 'solid',
+			render: (props) => <body>{props.children}</body>,
+		});
+
+		await expect(
+			execute(createPage({ stream, layout: Layout as never, render: () => <h1>Report</h1> })),
+		).rejects.toThrow(
+			/renders <body> \(\/app\/src\/pages\/report\.tsx, \/app\/src\/layout\.tsx\)\..*Html template/,
+		);
+	});
+
+	it.each([true, false])('fails around an Html template without <head>, with stream: %s', async (stream) => {
+		const headless = eco.html<JSX.Element>({
+			identity: identity('html'),
+			integration: 'solid',
+			render: (props) => (
+				<html>
+					<body>{props.children}</body>
+				</html>
+			),
+		});
+
+		await expect(
+			execute(createPage({ stream, render: () => <h1>Report</h1> }), undefined, headless),
+		).rejects.toThrow('The Html template renders no <head>');
 	});
 
 	it.each([true, false])('keeps the status of an HttpError a Page throws, with stream: %s', async (stream) => {

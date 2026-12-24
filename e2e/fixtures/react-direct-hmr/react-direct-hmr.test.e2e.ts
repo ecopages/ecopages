@@ -387,3 +387,19 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expectNoReload();
 	});
 });
+
+test('shows an edit of a module that a Component of the Page and a script of it read @hmr', async ({ app, page }) => {
+	const file = path.join(app.dir, 'src/lib/shared-text.ts');
+	const source = fs.readFileSync(file, 'utf-8');
+	const save = trackHmrBatches(page);
+	await openPage(page, '/shared-text/');
+	await expect(page.locator('html')).toHaveAttribute('data-shared-text', 'Shared');
+
+	try {
+		await save([[file, source.replace('Shared', 'Edited')]]);
+		await expect(page.getByTestId('shared-text')).toHaveText('Edited', { timeout: HMR_TIMEOUT_MS });
+		await expect(page.locator('html')).toHaveAttribute('data-shared-text', 'Edited');
+	} finally {
+		await save([[file, source]]);
+	}
+});

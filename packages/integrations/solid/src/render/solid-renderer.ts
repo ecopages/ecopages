@@ -13,6 +13,7 @@ import { createRootAssets, type RootBootstrap } from '../root/root-assets.ts';
 import { rejectHeadTags } from '../solid-internals/head-tags.ts';
 import { foreignSubtree, openForeignSubtree } from '../solid-internals/server-markup.ts';
 import { BOOTSTRAP_PACKAGE, BOOTSTRAP_SCRIPT_ID, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
+import { assertDocumentHead, assertLeavesDocumentToHtml } from './document-elements.ts';
 import { renderFinished } from './finished-render.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
 import { streamView } from './streamed-render.ts';
@@ -29,6 +30,14 @@ function trackChildren(layouts: readonly ViewPart[]) {
 	const read = new Set<ViewPart>();
 	const tracked = layouts.map((layout) => ({ ...layout, onChildren: () => read.add(layout) }));
 	return { tracked, findUnread: () => layouts.find((layout) => !read.has(layout)) };
+}
+
+/** The files a hydrated Page came from: its own and those of its Layouts. */
+function getPageFiles({ config }: EcoComponent): string[] {
+	const { identity, layouts = [] } = config ?? {};
+	return [identity?.file, ...layouts.map((layout) => layout.config?.identity?.file)].filter(
+		(file) => file !== undefined,
+	);
 }
 
 let rendersOutsideRoutes = 0;
@@ -53,6 +62,7 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 			const { view, renderId, open, close, isIsland } = await prepare(input);
 			const componentInstanceId = input.integrationContext?.componentInstanceId;
 			const html = await renderFinished({ view, renderId, delivery: input.delivery });
+			if (input.documentPart === 'page') assertLeavesDocumentToHtml(html, getPageFiles(input.component));
 			return {
 				...RESULT,
 				html: `${open}${html}${close}`,
@@ -69,8 +79,10 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 			const { view, renderId, open, close } = await prepare({ ...input, delivery });
 			const isDocument = input.documentPart === 'html';
 			const { shell, frames } = await streamView({ view, renderId, delivery, isDocument });
+			if (input.documentPart === 'page') assertLeavesDocumentToHtml(shell, getPageFiles(input.component));
 			return { ...RESULT, shell: `${open}${shell}${close}`, frames };
 		},
+		transformDocumentHtml: assertDocumentHead,
 		composePage: ({ page, layouts }) => {
 			if (!isSolid(page.component) || !layouts.every(({ component }) => isSolid(component))) return undefined;
 			const { tracked, findUnread } = trackChildren(layouts);

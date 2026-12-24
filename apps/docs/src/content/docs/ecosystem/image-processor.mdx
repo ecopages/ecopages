@@ -89,6 +89,7 @@ The image processor provides several entry points:
 - HTML Component: `@ecopages/image-processor/component/html`
 - Ecopages JSX Component: `@ecopages/image-processor/component/jsx`
 - React Component: `@ecopages/image-processor/component/react`
+- Solid Component: `@ecopages/image-processor/component/solid`
 
 The app's types entry, `.eco/types.d.ts`, types `ecopages:images` with one named export per image. Ecopages
 writes it at dev and build time and with `ecopages types`; list it first in the `include` of `tsconfig.json`.
@@ -128,6 +129,17 @@ function MyComponent() {
 
 ```tsx
 import { EcoImage } from '@ecopages/image-processor/component/react';
+import { heroImage } from 'ecopages:images';
+
+function MyComponent() {
+	return <EcoImage {...heroImage} alt="Hero image" width={800} height={600} />;
+}
+```
+
+### Solid Component
+
+```tsx
+import { EcoImage } from '@ecopages/image-processor/component/solid';
 import { heroImage } from 'ecopages:images';
 
 function MyComponent() {

@@ -444,6 +444,7 @@ Integration-owned JSX wrappers expose the same contract:
 | :------------ | :------------------------------ |
 | Ecopages JSX  | `@ecopages/ecopages-jsx/eco-embed` |
 | React         | `@ecopages/react/eco-embed`     |
+| Solid         | `@ecopages/solid/eco-embed`     |
 | KitaJS        | `@ecopages/kitajs/eco-embed`      |
 
 ```tsx
@@ -537,7 +538,7 @@ See [Layouts](/docs/core/layouts#how-layouts-are-assigned) for what makes a modu
 
 **Streaming:**
 
-`stream: true` sends the fallbacks first and the slow content as it becomes ready. It is valid on a `cache: 'dynamic'` page and on a view passed to `ctx.render()`; on any other page it is an error. `ctx.renderPartial()` ignores it and sends finished HTML. Ecopages JSX, Kita and React stream; any other Integration sends finished HTML. See [Streaming](/docs/core/streaming).
+`stream: true` sends the fallbacks first and the slow content as it becomes ready. It is valid on a `cache: 'dynamic'` page and on a view passed to `ctx.render()`; on any other page it is an error. `ctx.renderPartial()` ignores it and sends finished HTML. Ecopages JSX, Kita, React and Solid stream; any other Integration sends finished HTML. See [Streaming](/docs/core/streaming).
 
 ### `eco.file()`
 

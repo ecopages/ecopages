@@ -55,6 +55,7 @@ The page options are the same in every Integration. The boundary differs:
 | [Ecopages JSX](/docs/integrations/ecopages-jsx#streaming) | `<Loading fallback>` from `@ecopages/jsx` | `error` |
 | [Kita](/docs/integrations/kitajs#streaming) | `<AutoSuspense fallback>` from `@kitajs/html/suspense` | `catch` |
 | [React](/docs/integrations/react#streaming) | `<Suspense fallback>` from `react` | None: the browser retries a page that hydrates |
+| [Solid](/docs/integrations/solid#streaming) | `<Loading fallback>` from `solid-js` | `<Errored fallback>` around it |
 | [Lit](/docs/integrations/lit#streaming) | None: a Lit Page is sent finished | |
 | [MDX](/docs/integrations/mdx#streaming) | That of the page that imports the MDX file | As that page |
 
@@ -103,7 +104,7 @@ Core adds the nonce to its own inline scripts and to those you declare in `depen
 
 - **JavaScript.** A script in the response replaces each fallback. Without JavaScript, the fallbacks stay.
 - **Status and headers.** They are sent with the first bytes. A part that fails later cannot change the status, set a header or redirect. Check what decides these, such as a missing record, in `props` or before the late content.
-- **Failures.** A part that fails shows its error view, or keeps its fallback when it has none. The other parts still arrive, and the server logs the page and the error. `ecopages build` does not find a broken part, since it does not render the page.
+- **Failures.** A part that fails shows its error view, or keeps its fallback when it has none. The other parts still arrive, and the server logs the page and the error. In Solid, put `<Errored>` around each `<Loading>`: without it, one failed part stops the whole Page in the browser, and no control responds. `ecopages build` does not find a broken part, since it does not render the page.
 - **Time limit.** A render has 10 seconds. After that, an unfinished part keeps its fallback, or shows its `error` view with `<Loading>`. The document closes and the server logs one warning. If content outside every boundary is still not ready, nothing has been sent yet, and the visitor gets an error response.
-- **A visitor who leaves.** React, KitaJS and Ecopages JSX stop waiting for content, before or after the first bytes, and nothing is logged for it. The same holds for a Dynamic Page that does not stream; a render whose result is cached always finishes. An async Lit component runs to its end. To stop your own queries, with any Integration, pass them [`request.signal`](/docs/server/explicit-routing#when-the-visitor-leaves): the `props` hook of a Dynamic Page receives it with the request.
+- **A visitor who leaves.** React, Solid, KitaJS and Ecopages JSX stop waiting for content, before or after the first bytes, and nothing is logged for it. The same holds for a Dynamic Page that does not stream; a render whose result is cached always finishes. An async Lit component runs to its end. To stop your own queries, with any Integration, pass them [`request.signal`](/docs/server/explicit-routing#when-the-visitor-leaves): the `props` hook of a Dynamic Page receives it with the request.
 - **Scripts.** Module and deferred scripts run after the whole response has arrived, so islands and hydrated pages become interactive only then. Keep scripts that define Radiant elements deferred: an element defined earlier can upgrade before its content arrives.

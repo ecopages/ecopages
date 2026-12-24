@@ -15,12 +15,12 @@ afterEach(() => {
 });
 
 /**
- * A running development stylesheet service on an app whose Tailwind entry imports `src/styles/theme.css`.
+ * A running development stylesheet service on an app whose Tailwind entry imports the `theme.css` beside it.
  *
  * @remarks
  * This package has Tailwind v3 installed, so the app's `node_modules` links the v4 package the preset uses.
  */
-async function startDevelopment(files: Record<string, string>) {
+async function startDevelopment(files: Record<string, string>, entryPath = 'src/styles/tailwind.css') {
 	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'postcss-tailwind-'))));
 	roots.push(rootDir);
 	const write = (relativePath: string, contents: string) => {
@@ -36,7 +36,7 @@ async function startDevelopment(files: Record<string, string>) {
 		'junction',
 	);
 	write('package.json', JSON.stringify({ name: 'tailwind-app', private: true }));
-	const entry = write('src/styles/tailwind.css', '@import "tailwindcss" source(none);\n@import "./theme.css";\n');
+	const entry = write(entryPath, '@import "tailwindcss" source(none);\n@import "./theme.css";\n');
 	for (const [file, contents] of Object.entries(files)) write(file, contents);
 
 	const processor = new PostCssProcessorPlugin({ options: tailwindV4Preset({ referencePath: entry }) });
@@ -45,9 +45,8 @@ async function startDevelopment(files: Record<string, string>) {
 	const stylesheets = new DevelopmentStylesheetService(config);
 	await stylesheets.prewarm();
 	return {
-		stylesheets,
-		entry,
-		write,
+		reads: (relativePath: string) =>
+			config.appRuntime?.build?.buildInputIndex.hasWatchPath(path.join(rootDir, relativePath)),
 		edit: async (relativePath: string, contents: string) => {
 			const { bridge, refreshed, errors } = createRecordingBridge();
 			await stylesheets.applyChanges(
@@ -100,5 +99,20 @@ describe('Tailwind v4 stylesheets that use @apply, in development', () => {
 
 		expect(errors).toHaveLength(1);
 		expect(errors[0]).toContain('not-a-utility');
+	});
+
+	test('count a Tailwind entry outside srcDir, and what it imports, as read by the app', async () => {
+		const app = await startDevelopment(
+			{
+				'theme/theme.css': '@utility boxed { padding: 1px; }\n',
+				'theme/unused.css': '',
+				'src/pages/card.css': '.card { @apply boxed; }\n',
+			},
+			'theme/tailwind.css',
+		);
+
+		expect(app.reads('theme/tailwind.css')).toBe(true);
+		expect(app.reads('theme/theme.css')).toBe(true);
+		expect(app.reads('theme/unused.css')).toBe(false);
 	});
 });

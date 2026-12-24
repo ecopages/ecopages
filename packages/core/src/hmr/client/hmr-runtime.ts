@@ -39,9 +39,17 @@ interface HMRPayload {
 	change?: number;
 }
 
+const RECONNECT_MIN_DELAY_MS = 100;
+const RECONNECT_MAX_DELAY_MS = 5_000;
+/** How long a connection must last to count as the server being back. */
+const STABLE_CONNECTION_MS = 1_000;
+
 (function () {
 	let socket: WebSocket;
-	let reconnectAttempts = 0;
+	/** When the server was last lost, or `undefined` while it is known to be back. */
+	let disconnectedAt: number | undefined;
+	/** When the current connection opened, or `undefined` while there is none. */
+	let connectedAt: number | undefined;
 	let hasConnected = false;
 	/** Whether the server asked this document to recover, so its version does not end the count of the reloads. */
 	let recovers = false;
@@ -104,10 +112,11 @@ interface HMRPayload {
 			hasConnected = true;
 			setHmrConnected(true);
 			void confirmBuild();
-			reconnectAttempts = 0;
+			connectedAt = performance.now();
 		});
 
 		socket.addEventListener('message', async (event) => {
+			disconnectedAt = undefined;
 			try {
 				const payload: HMRPayload = JSON.parse(event.data);
 				await handleMessage(payload);
@@ -118,11 +127,26 @@ interface HMRPayload {
 
 		socket.addEventListener('close', () => {
 			setHmrConnected(false);
-			if (reconnectAttempts < 10) {
-				setTimeout(connect, 1000 * 2 ** reconnectAttempts);
-				reconnectAttempts++;
-			}
+			setTimeout(connect, reconnectDelay());
 		});
+	}
+
+	/**
+	 * How long to wait before the next connection: a quarter of the time the server has been away, within
+	 * {@link RECONNECT_MIN_DELAY_MS} and {@link RECONNECT_MAX_DELAY_MS}.
+	 *
+	 * @remarks
+	 * The page shows an edit that restarted the server only once it connects again, so it waits at most a quarter
+	 * longer than the restart took. It never gives up: a tab left open recovers whenever the server comes back.
+	 * A connection that is accepted and dropped at once, as a proxy in front of a stopped server does, is not the
+	 * server being back: only a message, or {@link STABLE_CONNECTION_MS} of being open, ends the time away.
+	 */
+	function reconnectDelay(): number {
+		const now = performance.now();
+		if (connectedAt !== undefined && now - connectedAt >= STABLE_CONNECTION_MS) disconnectedAt = undefined;
+		connectedAt = undefined;
+		disconnectedAt ??= now;
+		return Math.min(RECONNECT_MAX_DELAY_MS, Math.max(RECONNECT_MIN_DELAY_MS, (now - disconnectedAt) / 4));
 	}
 
 	/**

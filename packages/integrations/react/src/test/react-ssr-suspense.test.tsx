@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { eco, type EcoComponent, type HtmlTemplateProps } from '@ecopages/core';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import type { AssetProcessingService } from '@ecopages/core/integration/build';
@@ -660,6 +660,30 @@ describe('React server rendering waits for Suspense', () => {
 			warn.mockRestore();
 		}
 	});
+
+	it.each([undefined, 'eco-1a2b3c4d-1'])(
+		'writes no script of its own for a document that shows a fallback, with the id prefix %s',
+		async (identifierPrefix) => {
+			const NeverContent = lazyNever();
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+			onTestFinished(() => warn.mockRestore());
+
+			const html = await renderReactHtml(
+				resolveReactRuntimeModules(undefined),
+				<html>
+					<body>
+						<Suspended>
+							<NeverContent />
+						</Suspended>
+					</body>
+				</html>,
+				{ timeoutMs: 50, label: 'document', identifierPrefix },
+			);
+
+			expect(html).toContain(FALLBACK);
+			expect(html).not.toContain('<script');
+		},
+	);
 
 	it.each([
 		['in a boundary', (content: ReactNode) => <Suspended>{content}</Suspended>],

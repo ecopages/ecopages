@@ -103,7 +103,8 @@ export function activateNavigationScripts(
  *
  * @remarks
  * Persisted subtrees stay untouched, while ordinary body scripts run again
- * because each committed body represents a new page visit.
+ * because each committed body represents a new page visit. The browser hides the CSP nonce of a connected script from
+ * its attribute, so the copy takes it from the property.
  */
 export function collectBodyScripts(persistAttribute: string = ECO_PERSIST_ATTRIBUTE): ScriptActivation[] {
 	const persistedSelector = `[${persistAttribute}], [${ECO_PERSIST_ATTRIBUTE}]`;
@@ -112,7 +113,7 @@ export function collectBodyScripts(persistAttribute: string = ECO_PERSIST_ATTRIB
 		.map((script) => ({
 			attributes: Array.from(script.attributes, (attribute): [string, string] => [
 				attribute.name,
-				attribute.value,
+				attribute.name === 'nonce' ? script.nonce : attribute.value,
 			]),
 			textContent: script.textContent ?? '',
 			insert: (replacement) => script.replaceWith(replacement),

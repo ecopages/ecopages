@@ -207,11 +207,11 @@ describe('a streamed Ecopages JSX Page', () => {
 
 		const shell = await response.next();
 
-		expect(shell).toMatch(/<main><template id="eco-\d+b0"><\/template>Loading<template id="\/eco-\d+b0">/);
+		expect(shell).toMatch(/<main><template id="eco-[\w-]+b0"><\/template>Loading<template id="\/eco-[\w-]+b0">/);
 		expect(shell).not.toContain('</body>');
 		content.resolve('Ready');
 		expect(await response.rest()).toMatch(
-			/^<template data-for="(eco-\d+b0)"><p>Ready<\/p><\/template><script>\(self\.\$jsxReveal[\s\S]*\("\1"\)<\/script><\/body><\/html>$/,
+			/^<template data-for="(eco-[\w-]+b0)"><p>Ready<\/p><\/template><script>\(self\.\$jsxReveal[\s\S]*\("\1"\)<\/script><\/body><\/html>$/,
 		);
 	});
 

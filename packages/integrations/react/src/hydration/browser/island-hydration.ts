@@ -14,7 +14,7 @@ import {
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
 	ISLAND_MODULE_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
-import { getIslandHydrationRuntime, releaseIslandRoot, type IslandHydrationRuntime } from './island-runtime.ts';
+import { getIslandHydrationRuntime, type IslandHydrationRuntime } from './island-runtime.ts';
 
 export type { IslandHydrationRuntime } from './island-runtime.ts';
 
@@ -24,7 +24,7 @@ export type IslandReactRuntime = {
 	hydrateRoot: (
 		target: HTMLElement,
 		tree: unknown,
-		options?: { onRecoverableError?: (error: unknown) => void },
+		options?: { identifierPrefix?: string; onRecoverableError?: (error: unknown) => void },
 	) => IslandRoot;
 	createElement: (type: unknown, props: Record<string, unknown>) => unknown;
 	useEffect: (effect: () => void, dependencies: unknown[]) => void;
@@ -154,7 +154,7 @@ function releaseIsland(target: HTMLElement, runtimeState: IslandHydrationRuntime
 	if (!record) return;
 	runtimeState.hosts.delete(target);
 	target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
-	releaseIslandRoot(runtimeState, getComponentId(target), record.root);
+	record.root.unmount();
 }
 
 /**
@@ -202,6 +202,7 @@ export function createIslandTree(
  * The record is attached immediately after `hydrateRoot` returns so
  * duplicate startup and HMR can see the host before React's initial effect runs. React reports an error for a root
  * unmounted before it hydrated, which is what leaving the page does, so a host already released reports none.
+ * The component id prefixes the ids of `useId`, as it did on the server.
  *
  * @internal
  */
@@ -211,14 +212,13 @@ export function hydrateTarget(
 	{ runtime, runtimeState }: IslandHydrationOptions,
 ): void {
 	const root = runtime.hydrateRoot(target, createIslandTree(target, component, { runtime, runtimeState }), {
+		identifierPrefix: getComponentId(target) ?? undefined,
 		onRecoverableError: (error) => {
 			if (runtimeState.hosts.has(target))
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
 	});
 	runtimeState.hosts.set(target, { root, hydrated: false });
-	const componentId = getComponentId(target);
-	if (componentId) runtimeState.islandRoots[componentId] = root;
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */

@@ -23,6 +23,7 @@ import {
 	type IslandHydrationOptions,
 } from './island-hydration.ts';
 import type { IslandHmr } from './island-runtime.ts';
+import { getPageRoot } from './page-runtime.ts';
 
 /**
  * The URL the document preloads the module of `moduleUrl` at, or `moduleUrl` when it preloads none.
@@ -48,7 +49,8 @@ function findUpdatedComponent(
 }
 
 /**
- * Applies a hot-reloaded component module to every live host that names it, and returns whether there was one.
+ * Applies a hot-reloaded component module to every live host that names it, and returns whether there was one, or
+ * `'partial'` when a React Page holds the document, since the Page can import the module too.
  *
  * @remarks
  * The components kept for later hosts are replaced too, or dropped when the new module no longer exports them, so a
@@ -65,7 +67,7 @@ export function updateIslandHosts(
 	options: IslandHydrationOptions,
 	moduleUrl: string,
 	newModule: Record<string, unknown>,
-): boolean {
+): boolean | 'partial' {
 	const { islandComponents } = options.runtimeState;
 	const keyPrefix = `${moduleUrl}#`;
 	for (const key of Object.keys(islandComponents)) {
@@ -94,7 +96,7 @@ export function updateIslandHosts(
 		if (record.hydrated) render();
 		else record.onHydrated = render;
 	}
-	return hasHost;
+	return hasHost && getPageRoot() ? 'partial' : hasHost;
 }
 
 /**

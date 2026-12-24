@@ -46,20 +46,12 @@ export class StaticComponentRenders {
 	}
 
 	/**
-	 * Whether a render of the route at `routeFile` showed a Component of `integrationName` as static HTML that
-	 * `reads` says may read the edited file, or rendered in another thread, where that is unknown.
+	 * Whether a render of the route at `routeFile` showed a static Component that `matches`, or rendered in another
+	 * thread, where that is unknown.
 	 */
-	rendersStatically(
-		routeFile: string,
-		integrationName: string,
-		reads: (componentFile: string | undefined) => boolean,
-	): boolean {
+	rendersStatically(routeFile: string, matches: (render: StaticComponentRender) => boolean): boolean {
 		const renders = this.byRoute.get(path.resolve(routeFile));
 		if (renders === undefined) return false;
-		if (renders === null) return true;
-		for (const render of renders.values()) {
-			if (render.integrationName === integrationName && reads(render.componentFile)) return true;
-		}
-		return false;
+		return renders === null || [...renders.values()].some(matches);
 	}
 }

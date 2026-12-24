@@ -28,6 +28,11 @@ export type RenderReactHtmlOptions = {
 	label: string;
 	/** The CSP nonce for the form replay script. */
 	nonce?: string;
+	/**
+	 * Starts every id `useId` makes, so several React trees can share a document. The browser has to hydrate with the
+	 * same prefix.
+	 */
+	identifierPrefix?: string;
 };
 
 /**
@@ -111,11 +116,12 @@ const DOCTYPE = '<!DOCTYPE html>';
  * @remarks
  * It only feeds React's client reveal timing for streamed boundaries, which a complete document
  * never uses. Left in, it makes the output two root nodes, so an Island Host loses its host
- * attributes and never hydrates, and it is an inline script a strict CSP blocks. The pattern is
- * React's exact output, so user markup is never matched.
+ * attributes and never hydrates, and it is an inline script a strict CSP blocks. React gives it an id on an `<html>`
+ * root, which starts with the `identifierPrefix` of the render. The rest of the pattern is React's exact output, so
+ * user markup is never matched.
  */
 const REVEAL_TIMING_SCRIPT =
-	/<script(?: id="_R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
+	/<script(?: id="_[^"]*R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
 
 /**
  * Puts `nonce` on the script React adds to HTML with a form whose action is a function.
@@ -186,6 +192,7 @@ export async function renderReactHtml(
 
 	try {
 		const { prelude } = await runtime.reactDomStatic.prerenderToNodeStream(element, {
+			identifierPrefix: options.identifierPrefix,
 			progressiveChunkSize: Number.POSITIVE_INFINITY,
 			signal,
 			onError(error) {
@@ -207,6 +214,7 @@ export async function renderReactHtml(
 						element,
 						options.label,
 						options.signal ? 'time limit of the streamed Page' : `${budget.timeoutMs}ms render time limit`,
+						options.identifierPrefix,
 					)
 				: prerendered;
 		if (timedOut && !options.signal && !budget.warned) {
@@ -240,9 +248,15 @@ function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: A
 	};
 }
 
-function renderFallbackHtml(runtime: ReactRuntimeModules, element: ReactNode, label: string, limit: string): string {
+function renderFallbackHtml(
+	runtime: ReactRuntimeModules,
+	element: ReactNode,
+	label: string,
+	limit: string,
+	identifierPrefix: string | undefined,
+): string {
 	try {
-		return runtime.reactDomServer.renderToString(element);
+		return runtime.reactDomServer.renderToString(element, { identifierPrefix });
 	} catch (error) {
 		throw new ReactRenderError(
 			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${limit}.`,

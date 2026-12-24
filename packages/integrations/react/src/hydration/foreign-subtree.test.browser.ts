@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createElement, useEffect, useState, type ElementType, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { eco } from '@ecopages/core';
+import { registerRerunScript } from '@ecopages/core/client';
 import { startPageHydration, type PageHydrationOptions } from './browser/page-hydration.ts';
 import { hydrateIslandHosts } from './browser/island-hydration.ts';
 import { foreignBoundary } from './browser/foreign-boundary.ts';
@@ -130,7 +131,7 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 				createElement(LitCounterBoundary as ElementType, { count: 1 }),
 			);
 		};
-		islandRuntimeState = { hosts: new WeakMap(), islandRoots: {}, islandComponents: {} };
+		islandRuntimeState = { hosts: new WeakMap(), islandComponents: {} };
 
 		await hydrateIslandHosts({
 			runtime: createReactRuntime(errors),
@@ -173,6 +174,29 @@ describe('Foreign Subtree in a hydrated React tree', () => {
 		expect(litCounter?.querySelector('template')).toBeNull();
 		expect(container.querySelector('lit-counter')).toBe(litCounter);
 		expect(errors).toEqual([]);
+		root.unmount();
+	});
+
+	it('A boundary filled in the browser runs the island bootstrap for the islands in it', () => {
+		const key = getForeignSubtreeKey(LitCounter, { count: 1 });
+		const fetched = new DOMParser().parseFromString(
+			`<main>${renderForeignSubtreeBoundary(key, '<eco-island data-eco-island=""></eco-island>')}</main>`,
+			'text/html',
+		);
+		setPageState({ module: '/assets/next.js', props: {}, document: fetched });
+		const islandsAtRun: number[] = [];
+		onTestFinished(
+			registerRerunScript('ecopages-react-island-bootstrap', () => {
+				islandsAtRun.push(document.querySelectorAll('eco-island').length);
+			}),
+		);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const root = createRoot(container);
+
+		flushSync(() => root.render(createElement(ReactPage)));
+
+		expect(islandsAtRun).toEqual([1]);
 		root.unmount();
 	});
 

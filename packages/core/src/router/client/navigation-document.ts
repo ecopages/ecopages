@@ -1,3 +1,4 @@
+import { REVALIDATE_HEADER } from '../../page-cache/revalidate-header.ts';
 import { FINISHED_HTML_HEADER } from '../../route-renderer/orchestration/streaming/finished-html-header.ts';
 import { isWithinBasePath } from '../../utils/base-path.ts';
 import { isHtmlPageResponse } from './link-navigation-policy.ts';
@@ -55,7 +56,7 @@ function getCacheKey(href: string | URL): string {
 }
 
 /**
- * Returns the cached document for a URL, or `null` when none is held or the copy outlived its `max-age`.
+ * Returns the cached document for a URL, or `null` when none is held or the copy outlived its reuse time.
  *
  * @remarks
  * An expired copy is dropped with its redirect aliases, so the caller fetches the page again.
@@ -127,21 +128,21 @@ type NavigationCacheControl = {
 	forbidsReuse: boolean;
 	/** Seconds the body may be reused for, or `undefined` when the response sets no limit. */
 	maxAge: number | undefined;
-	/** Whether a shared cache's `Age` had already used up the `max-age` when the body arrived. */
+	/** Whether a shared cache's `Age` had already used up `maxAge` when the body arrived. */
 	staleOnArrival: boolean;
 };
 
 /**
- * Reads what a response's `Cache-Control` and `Age` let the navigation cache do with its body.
+ * Reads what a response's `Cache-Control`, `Age` and {@link REVALIDATE_HEADER} let the navigation cache do with its body.
  *
  * @remarks
  * `no-store` and an unqualified `no-cache` forbid reuse. The navigation cache never revalidates, so a
  * response that must be revalidated on every use cannot come from it. `max-age=0` and `must-revalidate`
  * alone do not: a static page is sent that way and is meant to be reused for the session, so only a positive
- * `max-age` limits reuse. A qualified `no-cache="field"` only covers the named header fields and leaves the
- * body reusable. A shared cache in front of the server reports the time it already held the body in `Age`,
- * which counts against the `max-age`; a body that arrives with none of it left is stale on arrival. `s-maxage`
- * is for shared caches and is ignored.
+ * `max-age`, or else the page's `revalidate` time in {@link REVALIDATE_HEADER}, limits reuse. A qualified
+ * `no-cache="field"` only covers the named header fields and leaves the body reusable. A shared cache in front of the
+ * server reports the time it already held the body in `Age`, which counts against that time; a body that arrives with
+ * none of it left is stale on arrival. `s-maxage` is for shared caches and is ignored.
  */
 function readCacheControl(headers: Headers): NavigationCacheControl {
 	let forbidsReuse = false;
@@ -152,10 +153,11 @@ function readCacheControl(headers: Headers): NavigationCacheControl {
 		const match = /^max-age\s*=\s*"?(\d+)"?$/.exec(name);
 		if (match) maxAge = Number(match[1]);
 	}
-	if (maxAge <= 0) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
+	const reuseTime = maxAge > 0 ? maxAge : Number.parseInt(headers.get(REVALIDATE_HEADER) ?? '', 10);
+	if (Number.isNaN(reuseTime)) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
 
 	const age = Number.parseInt(headers.get('Age') ?? '', 10);
-	const remaining = maxAge - (Number.isFinite(age) && age > 0 ? age : 0);
+	const remaining = reuseTime - (Number.isFinite(age) && age > 0 ? age : 0);
 	return { forbidsReuse, maxAge: remaining, staleOnArrival: remaining <= 0 };
 }
 
@@ -210,7 +212,7 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * sent in HTTP requests. Cached HTML is shared by browser-router prefetch and
  * both navigation runtimes. A response with `Cache-Control: no-store` or an unqualified `no-cache` is parsed
  * and returned but not cached, and any copy held for its URLs is dropped, so the next navigation to that URL
- * fetches it again, a `prefetch` included. A copy older than the positive `max-age` of its response counts as
+ * fetches it again, a `prefetch` included. A copy older than the reuse time of its response counts as
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
  * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a

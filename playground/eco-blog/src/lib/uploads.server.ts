@@ -6,8 +6,6 @@ import sharp from 'sharp';
 const UPLOADS_DIR = path.resolve('uploads');
 const MAX_WIDTH = 1920;
 
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-
 /** The public URL of an uploaded image, which `src/pages/uploads/[id].api.ts` serves. */
 export function uploadUrl(id: string): string {
 	return `/uploads/${id}`;

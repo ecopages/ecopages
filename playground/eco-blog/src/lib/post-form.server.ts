@@ -2,7 +2,8 @@ import { HttpError } from '@ecopages/core/errors';
 import { z } from 'zod';
 import { postsService } from './posts.server';
 
-const postForm = z.object({
+/** The admin post form. `intent` comes from the submit button: `publish` or `draft`. */
+export const postForm = z.object({
 	title: z.string().trim().min(1),
 	slug: z
 		.string()
@@ -17,20 +18,11 @@ const postForm = z.object({
 	intent: z.enum(['publish', 'draft']).default('publish'),
 });
 
-/**
- * Reads the admin post form, answering 400 when a field is missing or the slug is not kebab-case, and 409 when a post
- * other than `postId` has the slug.
- *
- * @remarks
- * `intent` comes from the submit button: `publish` or `draft`.
- */
-export async function readPostForm(request: Request, postId?: number) {
-	const result = postForm.safeParse(Object.fromEntries(await request.formData()));
-	if (!result.success) throw HttpError.BadRequest('Invalid post', { issues: result.error.issues });
-	if (await postsService.isSlugTaken(result.data.slug, postId)) {
-		throw HttpError.Conflict(`Another post already uses the slug "${result.data.slug}". Choose a different one.`);
+/** Answers 409 when a post other than `postId` has the slug. */
+export async function assertSlugIsFree(slug: string, postId?: number): Promise<void> {
+	if (await postsService.isSlugTaken(slug, postId)) {
+		throw HttpError.Conflict(`Another post already uses the slug "${slug}". Choose a different one.`);
 	}
-	return result.data;
 }
 
 export const postIdParams = z.object({ id: z.coerce.number().int().positive() });

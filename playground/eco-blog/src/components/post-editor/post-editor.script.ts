@@ -1,3 +1,5 @@
+import { isSignedOut } from '@/lib/signed-out';
+
 (() => {
 	const form = document.querySelector<HTMLFormElement>('#post-form');
 	if (!form) return;
@@ -41,6 +43,12 @@
 			method: 'POST',
 			body: new FormData(form, event.submitter),
 		}).catch(() => null);
+
+		if (response && isSignedOut(response)) {
+			error.textContent = 'You are signed out. Sign in again in another tab, then save this post.';
+			error.hidden = false;
+			return;
+		}
 
 		if (response?.ok) {
 			window.location.assign(response.url);

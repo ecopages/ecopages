@@ -1,3 +1,4 @@
+import http from 'node:http';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, pageRequest, test } from '../../../e2e/base-test.ts';
 
@@ -103,12 +104,13 @@ test.describe.serial('Admin', () => {
 	let page: Page;
 
 	test.beforeAll(async ({ browser }) => {
-		page = await browser.newPage();
+		const context = await browser.newContext();
+		page = await context.newPage();
 		await signIn(page);
 	});
 
 	test.afterAll(async () => {
-		await page.close();
+		await page.context().close();
 	});
 
 	test('creates a post that the home page lists at once', async () => {
@@ -213,6 +215,84 @@ test.describe.serial('Admin', () => {
 
 		await expect(page.getByRole('alert')).toContainText(`already uses the slug "${slug}"`);
 		await expect(page.getByLabel('Title')).toHaveValue('Second post');
+	});
+
+	test('keeps the post and says to sign in again when the session has expired', async () => {
+		await page.goto('/admin/new');
+		await page.getByLabel('Title').fill('Written while signed out');
+		await page.locator('.ProseMirror').click();
+		await page.keyboard.type('A long text.');
+		await page.context().clearCookies();
+		await page.getByRole('button', { name: 'Save draft' }).click();
+
+		await expect(page.getByRole('alert')).toContainText('You are signed out.');
+		await expect(page.getByLabel('Title')).toHaveValue('Written while signed out');
+		await expect(page.locator('.ProseMirror')).toContainText('A long text.');
+
+		const otherTab = await page.context().newPage();
+		await signIn(otherTab);
+		await otherTab.close();
+		await page.getByRole('button', { name: 'Save draft' }).click();
+		await expect(page).toHaveURL(/\/admin\/?$/);
+		await pageRequest(page).post(`/api/posts/${await findPostId(page, 'Written while signed out')}/delete`, {
+			headers: formPostHeaders,
+			maxRedirects: 0,
+		});
+	});
+
+	test('says to sign in again when the session has expired before an image is inserted', async () => {
+		await page.goto('/admin/new');
+		await page.locator('.ProseMirror').click();
+		await page.keyboard.type('Text around an image.');
+		await page.context().clearCookies();
+		const chooser = page.waitForEvent('filechooser');
+		await page.getByRole('button', { name: 'Insert image' }).click();
+		await (await chooser).setFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: PIXEL_PNG });
+
+		await expect(page.locator('radiant-editor')).toContainText('You are signed out.');
+		await expect(page.locator('.ProseMirror')).toContainText('Text around an image.');
+		await signIn(page);
+	});
+
+	test('says that an image is too large and keeps the text', async () => {
+		await page.goto('/admin/new');
+		await page.locator('.ProseMirror').click();
+		await page.keyboard.type('Text around an image.');
+		const chooser = page.waitForEvent('filechooser');
+		await page.getByRole('button', { name: 'Insert image' }).click();
+		await (
+			await chooser
+		).setFiles({
+			name: 'large.png',
+			mimeType: 'image/png',
+			buffer: Buffer.alloc(11 * 1024 * 1024),
+		});
+
+		await expect(page.locator('radiant-editor')).toContainText('The image is larger than 10 MB.');
+		await expect(page.locator('.ProseMirror')).toContainText('Text around an image.');
+	});
+
+	test('refuses an upload over the limit before its body arrives', async () => {
+		const cookies = await page.context().cookies();
+		const status = await new Promise<number | undefined>((resolve, reject) => {
+			const upload = http.request(new URL('/api/upload', page.url()), {
+				method: 'POST',
+				headers: {
+					...formPostHeaders,
+					Cookie: cookies.map(({ name, value }) => `${name}=${value}`).join('; '),
+					'Content-Type': 'multipart/form-data; boundary=x',
+					'Content-Length': 11 * 1024 * 1024,
+				},
+			});
+			upload.once('error', reject);
+			upload.once('response', (response) => {
+				resolve(response.statusCode);
+				upload.destroy();
+			});
+			upload.flushHeaders();
+		});
+
+		expect(status).toBe(413);
 	});
 
 	test('serves an uploaded image and refuses a file that is not one', async () => {

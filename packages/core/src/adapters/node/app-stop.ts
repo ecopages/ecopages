@@ -1,5 +1,5 @@
-/** Work that ends with the app, such as closing a database. */
-export type OnStopCallback = () => void | Promise<void>;
+/** Work that ends with the app, such as closing a database. A promise it returns is awaited, its value ignored. */
+export type OnStopCallback = () => unknown;
 
 /** How long a stop may take. */
 export type StopLimits = {

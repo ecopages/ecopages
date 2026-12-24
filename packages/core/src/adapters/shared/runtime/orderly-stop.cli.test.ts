@@ -16,7 +16,8 @@ const hasBun = spawnSync('bun', ['--version']).status === 0;
  *
  * @remarks
  * `/api/slow` answers only after a stop signal, and the `early` case lets the server listen only after one, so a test
- * does not depend on how fast the signal arrives.
+ * does not depend on how fast the signal arrives. The `block` case gets a second signal that waits while its callback
+ * blocks the event loop.
  */
 const APP_FILES: Record<string, string> = {
 	'eco.config.ts': `
@@ -67,7 +68,13 @@ app.get('/api/endless', async (ctx) => {
 		start: (controller) => controller.enqueue(new TextEncoder().encode('first')),
 	}));
 });
+app.websocket('/ws', { onMessage() {}, onClose: () => console.log('websocket closed') });
 app.onStop(async function closeDatabase() {
+	if (TEST_CASE === 'block') {
+		process.kill(process.pid, 'SIGINT');
+		const end = performance.now() + 700;
+		while (performance.now() < end);
+	}
 	if (TEST_CASE === 'fail') throw new Error('connection lost');
 	if (TEST_CASE === 'hang') await new Promise(() => {});
 	await new Promise((resolve) => setTimeout(resolve, 50));
@@ -220,17 +227,43 @@ describe.skipIf(process.platform === 'win32')('a production server on a stop sig
 		expect(await exited).toBe(0);
 	});
 
-	it('aborts a stream that is still open after 6 seconds, then runs onStop', async () => {
-		const { child, exited, origin, output } = await start();
-		(await open(`${origin}/api/endless`)).on('error', () => {}).resume();
+	for (const [runtime, available] of [
+		['node', true],
+		['bun', hasBun],
+	] as const) {
+		const command = [cliPath, 'start', '--runtime', runtime];
 
-		const signalled = performance.now();
-		child.kill('SIGTERM');
+		it.skipIf(!available)(
+			`closes a stream and a WebSocket still open after 6 seconds, then runs onStop: ${runtime}`,
+			async () => {
+				const { child, exited, origin, output } = await start('', command);
+				(await open(`${origin}/api/endless`)).on('error', () => {}).resume();
+				const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws`);
+				await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
 
-		expect(await exited).toBe(0);
-		expect(performance.now() - signalled).toBeGreaterThan(5_500);
-		expect(output()).toMatch(/stream aborted[\s\S]*database closed/u);
-	});
+				const signalled = performance.now();
+				child.kill('SIGTERM');
+
+				expect(await exited).toBe(0);
+				expect(performance.now() - signalled).toBeGreaterThan(5_500);
+				expect(output()).toMatch(/stream aborted[\s\S]*database closed/u);
+				expect(output()).toMatch(/websocket closed[\s\S]*database closed/u);
+				expect(output()).not.toContain('MaxListenersExceededWarning');
+			},
+		);
+
+		it.skipIf(!available)(
+			`takes a signal that waited while a callback blocked for a repeated one: ${runtime}`,
+			async () => {
+				const { child, exited, output } = await start('block', command);
+
+				child.kill('SIGINT');
+
+				expect(await exited).toBe(0);
+				expect(output()).toContain('database closed');
+			},
+		);
+	}
 
 	it('exits with 1 after 9 seconds when a callback hangs, and names it', async () => {
 		const { child, exited, output } = await start('hang');

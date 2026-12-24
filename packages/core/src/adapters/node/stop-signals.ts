@@ -13,19 +13,49 @@ const REPEATED_SIGNAL_MS = 500;
 
 const STOP_SIGNALS = ['SIGTERM', 'SIGINT'] as const;
 
-const stops = new Set<() => Promise<void>>();
-let stoppingSince: number | undefined;
+type StopRegistry = {
+	stops: Set<() => Promise<void>>;
+	onSignal: (signal: NodeJS.Signals) => void;
+};
+
+/**
+ * Where the process keeps the apps to stop.
+ *
+ * @remarks
+ * Each standalone build holds its own copy of this module. Two of them in one process share the registry, so the first
+ * app that stopped does not end the process while the other still stops.
+ */
+const STOP_REGISTRY = Symbol.for('ecopages.stop-registry');
+
+function stopRegistry(): StopRegistry {
+	const holder = process as typeof process & { [STOP_REGISTRY]?: StopRegistry };
+	return (holder[STOP_REGISTRY] ??= { stops: new Set(), onSignal });
+}
+
+let phase: 'running' | 'stopping' | 'stopping, a further signal ends it' = 'running';
+
+/**
+ * Lets a further signal end the process, from {@link REPEATED_SIGNAL_MS} on.
+ *
+ * @remarks
+ * A callback that blocks the event loop holds back both this timer and the repeated signals. The timer then runs
+ * first, so the immediate lets the signals that already wait be read before.
+ */
+function acceptFurtherSignalLater(): void {
+	setTimeout(() => {
+		setImmediate(() => (phase = 'stopping, a further signal ends it'));
+	}, REPEATED_SIGNAL_MS);
+}
 
 function onSignal(signal: NodeJS.Signals): void {
-	if (stoppingSince !== undefined) {
-		if (performance.now() - stoppingSince >= REPEATED_SIGNAL_MS) process.exit(128 + constants.signals[signal]);
-		return;
-	}
-	stoppingSince = performance.now();
+	if (phase === 'stopping') return;
+	if (phase !== 'running') process.exit(128 + constants.signals[signal]);
+	phase = 'stopping';
+	acceptFurtherSignalLater();
 	appLogger.info(
 		`Received ${signal}: finishing open requests and stopping within ${SERVER_STOP_LIMITS.totalMs / 1000} seconds. Send it again to stop now.`,
 	);
-	void Promise.allSettled([...stops].map((stop) => stop())).then((results) => {
+	void Promise.allSettled([...stopRegistry().stops].map((stop) => stop())).then((results) => {
 		const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
 		for (const failure of failures) appLogger.error(`Failed to stop the server: ${describeStopFailure(failure)}`);
 		process.exit(failures.length > 0 ? 1 : 0);
@@ -42,10 +72,11 @@ function onSignal(signal: NodeJS.Signals): void {
  * @returns A function that gives the signals back, for an app that stopped by itself.
  */
 export function stopOnSignals(stop: () => Promise<void>): () => void {
-	if (stops.size === 0) for (const signal of STOP_SIGNALS) process.on(signal, onSignal);
-	stops.add(stop);
+	const registry = stopRegistry();
+	if (registry.stops.size === 0) for (const signal of STOP_SIGNALS) process.on(signal, registry.onSignal);
+	registry.stops.add(stop);
 	return () => {
-		if (!stops.delete(stop) || stops.size > 0) return;
-		for (const signal of STOP_SIGNALS) process.off(signal, onSignal);
+		if (!registry.stops.delete(stop) || registry.stops.size > 0) return;
+		for (const signal of STOP_SIGNALS) process.off(signal, registry.onSignal);
 	};
 }

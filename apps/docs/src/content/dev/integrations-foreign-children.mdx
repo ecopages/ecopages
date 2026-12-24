@@ -46,7 +46,7 @@ An Integration has two halves, in two package entries. The serve half, a `ServeI
 Core owns the order of these hooks; the public sequence is in [Plugin lifecycle](/docs/core/plugin-lifecycle). Two rules are not visible there:
 
 - Before any Integration's `setup()` continues, core installs the configured server DOM surfaces process-wide: every `complete` installer, then every `repair`, whatever the config order, serializing concurrent callers so a second app is not skipped (`installConfiguredServerDom`). [Lit](/dev/lit#why-serverdom-is-a-repair) explains why.
-- Shutdown and restart wait for in-flight `setup()` calls, prewarm renders and page-cache regenerations before calling `teardown()` on each activated Integration, so a late render cannot use released resources. A failed `teardown()` still clears activation, so the next start runs `setup()` again.
+- Shutdown and restart wait for in-flight `setup()` calls, prewarm renders and page-cache regenerations before calling `teardown()` on each activated Integration, so a late render cannot use released resources. For regenerations the wait has a limit (see [Starting and stopping](/dev/app-runtime#starting-and-stopping)). A failed `teardown()` still clears activation, so the next start runs `setup()` again.
 
 ## SSR Policy and hydration
 

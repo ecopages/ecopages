@@ -476,7 +476,7 @@ describe('NodeRuntimeHost', () => {
 		}
 	});
 
-	it('stops while a WebSocket client is still connected', async () => {
+	it('stops while a WebSocket client is still connected, after its onClose hook was called', async () => {
 		const host = new NodeRuntimeHost(new NodeHttpRequestBridge());
 		const server = await host.start({
 			hostPolicy: anyHostPolicy,
@@ -497,10 +497,10 @@ describe('NodeRuntimeHost', () => {
 		const clientClosed = once(client, 'close');
 
 		await host.stop(server);
-		await clientClosed;
 
+		expect(onClose).toHaveBeenCalledOnce();
+		await clientClosed;
 		expect(server.listening).toBe(false);
-		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 	}, 2000);
 
 	it('refuses a WebSocket handshake from a page of another site with 403, and lets the own origin and a client without Origin connect', async () => {

@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises';
+import type { EventEmitter } from 'node:events';
 import { createServer, type Server as NodeServerInstance, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT } from '../../constants.ts';
@@ -59,8 +60,8 @@ export class NodeRuntimeHost {
 	 * `closeAllConnections()` stops tracking a socket once it is upgraded, yet
 	 * `server.close()` still waits for it, so a forced stop destroys these too.
 	 */
-	private readonly sockets = new WeakMap<NodeServerInstance, Set<Socket>>();
-	private readonly activeResponses = new WeakMap<NodeServerInstance, Set<ServerResponse>>();
+	private readonly sockets = new WeakMap<NodeServerInstance, OpenItems<Socket>>();
+	private readonly activeResponses = new WeakMap<NodeServerInstance, OpenItems<ServerResponse>>();
 	private readonly stoppingServers = new WeakSet<NodeServerInstance>();
 
 	/**
@@ -93,11 +94,10 @@ export class NodeRuntimeHost {
 		const port = Number(serveOptions.port ?? DEFAULT_ECOPAGES_PORT);
 		const { address } = await lookup(hostname);
 
-		const responses = new Set<ServerResponse>();
+		const responses: OpenItems<ServerResponse> = new Map();
 		let server: NodeServerInstance;
 		server = this.serverFactory(async (req, res) => {
-			responses.add(res);
-			res.once('close', () => responses.delete(res));
+			trackUntilClosed(responses, res);
 			if (this.stoppingServers.has(server)) res.setHeader('connection', 'close');
 			let webRequest: Request | undefined;
 			try {
@@ -129,13 +129,10 @@ export class NodeRuntimeHost {
 			}
 		});
 
-		const sockets = new Set<Socket>();
+		const sockets: OpenItems<Socket> = new Map();
 		this.sockets.set(server, sockets);
 		this.activeResponses.set(server, responses);
-		server.on('connection', (socket) => {
-			sockets.add(socket);
-			socket.once('close', () => sockets.delete(socket));
-		});
+		server.on('connection', (socket) => trackUntilClosed(sockets, socket));
 
 		await new Promise<void>((resolve, reject) => {
 			server.once('error', reject);
@@ -174,16 +171,19 @@ export class NodeRuntimeHost {
 	 * Destroys every open socket, once no response is open or after `drainResponsesForMs`.
 	 *
 	 * @remarks
-	 * It resolves once the responses it cut off have closed, so their `request.signal` has aborted before a caller ends
-	 * the process. A pipelined response that has no socket yet never closes, so it is not waited for.
+	 * It resolves once what it cut off has closed, so each `request.signal` has aborted and each WebSocket `onClose`
+	 * hook has been called before a caller goes on. `ws` reports a close some ticks after its socket did, hence the
+	 * immediate. A pipelined response that has no socket yet never closes, so it is not waited for.
 	 */
 	private async closeConnections(server: NodeServerInstance, drainResponsesForMs: number): Promise<void> {
-		const responses = this.activeResponses.get(server) ?? new Set<ServerResponse>();
+		const responses: OpenItems<ServerResponse> = this.activeResponses.get(server) ?? new Map();
 		if (drainResponsesForMs > 0) await this.drainResponses(server, responses, drainResponsesForMs);
-		const cutOff = [...responses].filter((response) => response.socket).map(closeOf);
+		const cutOffResponses = [...responses].flatMap(([response, closed]) => (response.socket ? [closed] : []));
 		server.closeAllConnections();
-		for (const socket of this.sockets.get(server) ?? []) socket.destroy();
-		await Promise.all(cutOff);
+		const sockets = [...(this.sockets.get(server) ?? [])];
+		for (const [socket] of sockets) socket.destroy();
+		await Promise.all([...cutOffResponses, ...sockets.map(([, closed]) => closed)]);
+		if (sockets.length > 0) await new Promise((resolve) => setImmediate(resolve));
 	}
 
 	/**
@@ -195,14 +195,14 @@ export class NodeRuntimeHost {
 	 */
 	private async drainResponses(
 		server: NodeServerInstance,
-		responses: ReadonlySet<ServerResponse>,
+		responses: OpenItems<ServerResponse>,
 		ms: number,
 	): Promise<void> {
-		for (const response of responses) if (!response.headersSent) response.setHeader('connection', 'close');
+		for (const response of responses.keys()) if (!response.headersSent) response.setHeader('connection', 'close');
 		const expired = Promise.withResolvers<'expired'>();
 		const timer = setTimeout(() => expired.resolve('expired'), ms);
 		while (responses.size > 0) {
-			const settled = await Promise.race([Promise.all([...responses].map(closeOf)), expired.promise]);
+			const settled = await Promise.race([Promise.all(responses.values()), expired.promise]);
 			if (settled === 'expired') break;
 			server.closeIdleConnections();
 		}
@@ -235,6 +235,14 @@ export class NodeRuntimeHost {
 	}
 }
 
-function closeOf(response: ServerResponse): Promise<void> {
-	return new Promise((resolve) => response.once('close', () => resolve()));
+/** Open responses or sockets, each with a promise that resolves once it has closed. */
+type OpenItems<T extends EventEmitter> = Map<T, Promise<void>>;
+
+function trackUntilClosed<T extends EventEmitter>(open: OpenItems<T>, item: T): void {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	open.set(item, promise);
+	item.once('close', () => {
+		open.delete(item);
+		resolve();
+	});
 }

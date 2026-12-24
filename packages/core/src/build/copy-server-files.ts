@@ -28,6 +28,17 @@ const BUILD_WRITTEN_SERVER_FILES = new Set(
 	].map((name) => name.toLowerCase()),
 );
 
+/** The files the `serverFiles` globs match, relative to the app root. */
+export async function listDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<string[]> {
+	const patterns = appConfig.serverFiles;
+	if (!patterns || patterns.length === 0) return [];
+	const matches = await fileSystem.glob(patterns, { cwd: appConfig.rootDir });
+	return matches.filter((relative) => {
+		const source = path.resolve(appConfig.rootDir, relative);
+		return fileSystem.exists(source) && !fileSystem.isDirectory(source);
+	});
+}
+
 /**
  * Copies `serverFiles` globs into `dist/server/` under each file's basename.
  *
@@ -37,20 +48,11 @@ const BUILD_WRITTEN_SERVER_FILES = new Set(
  * build.
  */
 export async function copyDeclaredServerFiles(appConfig: EcoPagesAppConfig): Promise<void> {
-	const patterns = appConfig.serverFiles;
-	if (!patterns || patterns.length === 0) {
-		return;
-	}
-
 	const { serverOutdir } = getServerBundleOutputPaths(appConfig);
-	const matches = await fileSystem.glob(patterns, { cwd: appConfig.rootDir });
 	const copiedNames = new Map<string, string>();
 
-	for (const relative of matches) {
+	for (const relative of await listDeclaredServerFiles(appConfig)) {
 		const source = path.resolve(appConfig.rootDir, relative);
-		if (!fileSystem.exists(source) || fileSystem.isDirectory(source)) {
-			continue;
-		}
 		const name = path.basename(relative);
 		const key = name.toLowerCase();
 		if (BUILD_WRITTEN_SERVER_FILES.has(key)) {

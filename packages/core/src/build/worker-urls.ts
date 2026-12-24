@@ -28,16 +28,16 @@ export type WorkerUrl = {
 	expression: { start: number; end: number };
 };
 
-type AstNode = Record<string, unknown> & { type: string; start: number; end: number };
+export type AstNode = Record<string, unknown> & { type: string; start: number; end: number };
 
 /** Tells whether source text can hold a Worker URL, before it is parsed. */
 export const WORKER_CONSTRUCTOR_PATTERN = /\bnew\s+(?:Shared)?Worker\s*\(/;
 
-function isNode(value: unknown): value is AstNode {
+export function isNode(value: unknown): value is AstNode {
 	return Boolean(value) && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string';
 }
 
-function isIdentifier(node: unknown, name: string): boolean {
+export function isIdentifier(node: unknown, name: string): boolean {
 	return isNode(node) && node.type === 'Identifier' && node.name === name;
 }
 
@@ -50,13 +50,18 @@ const TYPE_WRAPPERS = new Set([
 ]);
 
 /** Drops type assertions and parentheses, which do not change the value of the expression they wrap. */
-function unwrap(value: unknown): unknown {
+export function unwrap(value: unknown): unknown {
 	let node = value;
 	while (isNode(node) && TYPE_WRAPPERS.has(node.type)) node = node.expression;
 	return node;
 }
 
 function isImportMetaUrl(value: unknown): boolean {
+	return isImportMetaProperty(value, 'url');
+}
+
+/** Whether `value` is `import.meta.<property>`. */
+export function isImportMetaProperty(value: unknown, property: string): boolean {
 	const node = unwrap(value);
 	if (!isNode(node) || node.type !== 'MemberExpression' || node.computed) return false;
 	const object = node.object;
@@ -65,11 +70,11 @@ function isImportMetaUrl(value: unknown): boolean {
 		object.type === 'MetaProperty' &&
 		isIdentifier(object.meta, 'import') &&
 		isIdentifier(object.property, 'meta') &&
-		isIdentifier(node.property, 'url')
+		isIdentifier(node.property, property)
 	);
 }
 
-function readLiteralString(node: AstNode): string | undefined {
+export function readLiteralString(node: AstNode): string | undefined {
 	if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
 	if (node.type === 'TemplateLiteral' && Array.isArray(node.expressions) && node.expressions.length === 0) {
 		const [quasi] = node.quasis as Array<{ value: { cooked: string | null } }>;

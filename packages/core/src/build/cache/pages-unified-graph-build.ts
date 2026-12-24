@@ -19,6 +19,7 @@ import { requireBuildQueue } from '../runtime/build-queue.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
 import { scanRolldownBuild } from '../rolldown/rolldown-build-adapter.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
+import { listDeclaredServerFiles } from '../copy-server-files.ts';
 import { createServerBuildRequest } from '../runtime/build-request-policy.ts';
 import type { BuildSuccess } from '../contracts/build-contracts.ts';
 import { getBuildEntryOutput } from '../build-graph.ts';
@@ -283,6 +284,8 @@ export async function buildServerGraph(
 		...ssrScripts,
 	];
 	let found: ReadonlyMap<string, string> | undefined;
+	const serverFileNames = await declaredServerFileNames(appConfig, serverEntry);
+	const moduleFileWarnings = new Set<string>();
 	const buildGraph = (sharedModules: ReadonlyMap<string, string> | undefined) => {
 		views.clear();
 		ssrScripts.clear();
@@ -312,6 +315,9 @@ export async function buildServerGraph(
 												createServeConfigData(appConfig, outdir),
 											),
 											configModule: serverEntry.sourceConfig,
+											serverFileNames,
+											onUnresolvedModuleFile: (warning: string) =>
+												moduleFileWarnings.add(warning),
 										}
 									: {}),
 								integrations: serverGraphIntegrations(appConfig),
@@ -348,6 +354,7 @@ export async function buildServerGraph(
 	}
 	appLogger.debugTimeEnd('pagesUnifiedGraphBuild');
 	assertBuildSucceeded(buildResult, 'Pages unified graph build failed');
+	for (const warning of moduleFileWarnings) appLogger.warn(warning);
 
 	return {
 		buildResult,
@@ -367,6 +374,15 @@ export async function buildServerGraph(
 
 function realpathOf(file: string): string {
 	return fileSystem.exists(file) ? fileSystem.realpath(file) : path.resolve(file);
+}
+
+/** The names `serverFiles` copies beside the graph `ecopages start` runs; none for a development graph. */
+async function declaredServerFileNames(
+	appConfig: EcoPagesAppConfig,
+	serverEntry: ServerGraphEntry | undefined,
+): Promise<Set<string>> {
+	const files = serverEntry?.serveConfig ? await listDeclaredServerFiles(appConfig) : [];
+	return new Set(files.map((file) => path.basename(file)));
 }
 
 async function emitRolldownServerModules(

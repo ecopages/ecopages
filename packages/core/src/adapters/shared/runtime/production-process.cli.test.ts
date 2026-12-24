@@ -13,6 +13,7 @@ const hasBun = spawnSync('bun', ['--version']).status === 0;
 
 const APP_SOURCE = `
 import { createApp } from '@ecopages/core/create-app';
+import { readNote } from './src/lib/note.ts';
 if (process.env.TEST_OWN_HANDLER) {
 	process.on('SIGTERM', () => {
 		console.log('own handler');
@@ -21,6 +22,7 @@ if (process.env.TEST_OWN_HANDLER) {
 }
 const app = await createApp({ serverOptions: { hostname: 'localhost', port: Number(process.env.TEST_PORT) } });
 app.get('/api/quick', async (ctx) => ctx.response.text('quick'));
+app.get('/api/note', async (ctx) => ctx.response.text(readNote()));
 app.get('/api/slow', async (ctx) => {
 	console.log('slow started');
 	await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -100,6 +102,9 @@ beforeAll(() => {
 		'eco.config.ts':
 			"import { defineConfig } from '@ecopages/core/config';\nimport { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';\nexport default defineConfig({ integrations: [ecopagesJsxPlugin()], build: { standalone: false } });\n",
 		'app.ts': APP_SOURCE,
+		'src/lib/note.ts':
+			"import { readFileSync } from 'node:fs';\nexport const readNote = () => readFileSync(new URL('../assets/note.txt', import.meta.url), 'utf8');\n",
+		'src/assets/note.txt': 'the note',
 		'src/pages/index.tsx':
 			"import { eco } from '@ecopages/core';\nexport default eco.page({ render: () => '<main>home</main>' });\n",
 		'src/includes/html.tsx':
@@ -128,6 +133,12 @@ afterEach(() => {
 
 afterAll(() => {
 	if (appDir) rmSync(appDir, { recursive: true, force: true });
+});
+
+it('serves a file a module names beside its source', { timeout: 60_000 }, async () => {
+	const { origin } = await start();
+
+	expect(await bodyOf(`${origin}/api/note`)).toBe('the note');
 });
 
 /** Windows ends a process on `kill()` without a signal it can handle, so an orderly stop cannot be asked for there. */

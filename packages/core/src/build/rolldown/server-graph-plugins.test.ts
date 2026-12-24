@@ -58,6 +58,7 @@ async function buildGraph(
 		input,
 		cwd: root,
 		platform: 'node',
+		moduleTypes: { '.md': 'text' },
 		external: (id) =>
 			id === '@ecopages/core/view-reference' ||
 			id.startsWith('@ecopages/image-processor') ||
@@ -758,5 +759,141 @@ describe('createServerGraphPlugins', () => {
 			/new Worker\(new URL\(new URL\("worker-[^"]+\.mjs", import\.meta\.url\)/u,
 		);
 		expect([...files.keys()].some((file) => file.startsWith('worker-'))).toBe(true);
+	});
+
+	describe('files a module names from its own location', () => {
+		const SERVE = { serveConfigSource: 'export default {};\n' };
+
+		async function buildApp(files: Record<string, string>, overrides: Partial<ServerGraphBuildOptions> = {}) {
+			const root = createRoot();
+			write(root, 'package.json', '{}');
+			for (const [name, content] of Object.entries(files)) write(root, name, content);
+			const warnings: string[] = [];
+			const output = await buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts') },
+				graphOptions(root, {
+					...SERVE,
+					onUnresolvedModuleFile: (warning) => warnings.push(warning),
+					...overrides,
+				}),
+			);
+			return { root, output, warnings, app: output.get(fileFor(output, 'app'))! };
+		}
+
+		it('copies the file of a literal URL beside the graph and points the URL at the copy', async () => {
+			const { output, app, warnings } = await buildApp({
+				'assets/my font.txt': 'glyphs',
+				'app.ts': "export const font = new URL('./assets/my%20font.txt', import.meta.url);\n",
+			});
+
+			const copy = [...output].find(([, content]) => content === 'glyphs')?.[0];
+			expect(copy).toBeDefined();
+			const url = /new URL\((.+)\);?/u.exec(app)?.[1];
+			expect(url).toContain(path.basename(copy!));
+			expect(app).not.toContain('./assets/my%20font.txt');
+			expect(warnings).toEqual([]);
+		});
+
+		it('leaves a missing file, a query, a package and a file serverFiles copies as written', async () => {
+			const lines = [
+				"export const missing = new URL('./missing.txt', import.meta.url);",
+				"export const query = new URL('./here.txt?raw', import.meta.url);",
+				"export const remote = new URL('https://example.com/x', import.meta.url);",
+				"export const declared = new URL('./declared.txt', import.meta.url);",
+			];
+			const { output, app, warnings } = await buildApp(
+				{ 'here.txt': 'here', 'declared.txt': 'declared', 'app.ts': lines.join('\n') },
+				{ serverFileNames: new Set(['declared.txt']) },
+			);
+
+			for (const url of ['./missing.txt', './here.txt?raw', 'https://example.com/x', './declared.txt']) {
+				expect(app).toContain(url);
+			}
+			expect([...output.keys()].filter((file) => file.endsWith('.txt'))).toEqual([]);
+			expect(warnings).toEqual([]);
+		});
+
+		it('never copies a file that may hold a secret or lies outside the workspace', async () => {
+			const outside = createRoot();
+			write(outside, 'other.txt', 'outside');
+			const root = createRoot();
+			write(root, 'package.json', '{}');
+			write(root, '.env.local', 'TOKEN=1');
+			write(root, 'server.pem', 'KEY');
+			const relative = `../${path.basename(outside)}/other.txt`;
+			write(
+				root,
+				'app.ts',
+				['./.env.local', './server.pem', relative]
+					.map((url, index) => `export const file${index} = new URL('${url}', import.meta.url);`)
+					.join('\n'),
+			);
+			const warnings: string[] = [];
+
+			const output = await buildGraph(
+				root,
+				{ app: path.join(root, 'app.ts') },
+				graphOptions(root, { ...SERVE, onUnresolvedModuleFile: (warning) => warnings.push(warning) }),
+			);
+
+			expect([...output.values()].filter((content) => ['TOKEN=1', 'KEY', 'outside'].includes(content))).toEqual(
+				[],
+			);
+			expect(warnings.map((warning) => warning.split(': ')[0])).toEqual(['app.ts:1', 'app.ts:2', 'app.ts:3']);
+			expect(warnings[0]).toContain('may hold a secret');
+		});
+
+		it('names the module and line of a path the built server will not find', async () => {
+			const { warnings } = await buildApp({
+				'content/a.md': 'a',
+				'app.ts': [
+					"import { readFileSync, readdirSync } from 'node:fs';",
+					"import { dirname, join } from 'node:path';",
+					"import { fileURLToPath } from 'node:url';",
+					'const here = dirname(fileURLToPath(import.meta.url));',
+					"export const byDirname = () => readFileSync(join(import.meta.dirname, 'content/a.md'));",
+					"export const byName = () => readdirSync(join(here, 'content'));",
+					'export const computed = (name: string) => new URL(`./content/${name}.md`, import.meta.url);',
+					'export const unknown = (name: string) => readFileSync(join(here, name));',
+				].join('\n'),
+			});
+
+			expect(warnings.map((warning) => warning.split(': ')[0])).toEqual([
+				'app.ts:5',
+				'app.ts:6',
+				'app.ts:7',
+				'app.ts:8',
+			]);
+			expect(warnings[0]).toContain("join(import.meta.dirname, 'content/a.md')");
+			expect(warnings[0]).toContain('serverFiles');
+		});
+
+		it('reads script modules only, not text that mentions the form', async () => {
+			const text = "Write `new URL('./a.txt', import.meta.url)` in {braces.\n";
+			const { output, warnings } = await buildApp({
+				'a.txt': 'copied',
+				'guide.md': text,
+				'app.ts': "import guide from './guide.md' with { type: 'text' };\nexport default guide;\n",
+			});
+
+			expect([...output.values()]).not.toContain('copied');
+			expect(warnings).toEqual([]);
+		});
+
+		it('stays silent about ordinary uses of the module location', async () => {
+			const { warnings } = await buildApp({
+				'app.ts': [
+					"import { join, resolve } from 'node:path';",
+					'export const isMain = process.argv[1] === import.meta.filename;',
+					"export const root = resolve(import.meta.dirname, '../..');",
+					"export const cache = join(import.meta.dirname, '.cache/data.json');",
+					'export const name = (key: string) => join(import.meta.dirname, key);',
+					"export const base = new URL('.', import.meta.url);",
+				].join('\n'),
+			});
+
+			expect(warnings).toEqual([]);
+		});
 	});
 });

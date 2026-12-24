@@ -1,5 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { isDeniedFile } from '../../utils/denied-files.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 
 export type DevModuleAccessOptions = {
@@ -60,28 +61,6 @@ function unlessDeleted<T>(read: () => T): T | undefined {
 		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
 		throw error;
 	}
-}
-
-const DENIED_FILE_NAMES = new Set(['.env', '.npmrc', '.yarnrc.yml']);
-const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der']);
-
-/**
- * Whether `realFile` is a file the dev server never serves, whatever folder holds it.
- *
- * @remarks
- * Vite 8's default `server.fs.deny`, matched as Vite matches it, without case and at any depth: `.env`, `.env.*`,
- * `*.{crt,pem,key,p12,pfx,cer,der}`, `.npmrc`, `.yarnrc.yml`, and any file inside a `.git` folder. A file named `.git`,
- * such as a worktree's pointer, is not inside one.
- */
-function isDeniedFile(realFile: string): boolean {
-	const segments = realFile.toLowerCase().split('/');
-	const name = segments.at(-1) ?? '';
-	return (
-		DENIED_FILE_NAMES.has(name) ||
-		name.startsWith('.env.') ||
-		DENIED_EXTENSIONS.has(path.extname(name)) ||
-		segments.slice(0, -1).includes('.git')
-	);
 }
 
 /**

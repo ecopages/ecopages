@@ -84,15 +84,42 @@ describe('streamView', () => {
 		expect(frame.after).toContain('nonce="n1"');
 	});
 
+	it.each([
+		['a self-closing SVG title', '<svg><title/></svg>'],
+		['a tag in the style of an SVG', '<svg><style><b></style></svg>'],
+		['a template in an SVG', '<svg><template></svg>'],
+		['HTML in a foreignObject', '<svg><foreignObject><style></template></style></foreignObject></svg>'],
+		['CDATA in an SVG', '<svg><![CDATA[</template>]]></svg>'],
+		['an SVG without an end', '<svg><title>'],
+		['a fragment of the same render', '<template id="eco-1-9">x</template><script>1</script>'],
+		['an end tag of a template', '</template><!-- </template> <p title="</template>">'],
+		['a script of 16 MB', `<script>${'x'.repeat(16 * 1024 * 1024)}</script>`],
+	])('keeps raw HTML whole that holds %s', async (_name, html) => {
+		const { frames } = await stream(
+			() => (
+				<Late name="raw" after={new Promise((resolve) => setTimeout(resolve, 5))}>
+					<div innerHTML={html} />
+				</Late>
+			),
+			createDelivery({ streams: true }),
+		);
+
+		const content = (await readAll(frames)).filter((frame) => frame.html);
+
+		expect(content).toHaveLength(1);
+		expect(content[0]!.html.includes(`${html}</div>`)).toBe(true);
+		expect(content[0]!.html).toMatch(/<\/section>$/);
+	});
+
 	it('keeps content that is ready at once out of the shell or in it, never in both', async () => {
 		const { shell, frames } = await stream(
 			() => <Late name="fast" after={Promise.resolve()} />,
 			createDelivery({ streams: true }),
 		);
 
-		expect(
-			`${shell}${join(await readAll(frames))}`.match(/<section[^>]*>(?:<!--.*?-->)?fast content/g),
-		).toHaveLength(1);
+		const text = `${shell}${join(await readAll(frames))}`;
+		expect(text.match(/<section[^>]*>(?:<!--.*?-->)?fast content/g)).toHaveLength(1);
+		expect(text).not.toContain('eco-fragment-');
 	});
 
 	it('nests a <Loading> in late content', async () => {

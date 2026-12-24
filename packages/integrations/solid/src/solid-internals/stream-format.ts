@@ -1,11 +1,10 @@
 import type { LateFrame } from '@ecopages/core/integration';
-import { readTag, readTags, skipTextContent } from './scan-html.ts';
+import { type FragmentMarks, removeMarks } from './mark-fragments.ts';
 import { UnsupportedSolidError } from './unsupported-solid-error.ts';
 
 const FRAGMENT_END = '</template>';
 
-/** The elements Solid writes around its fragments. */
-const SURROUNDINGS = new Set(['base', 'link', 'meta', 'script', 'style']);
+const FRAGMENT_START = /<template id="[^"]*"(?: e)?>$/;
 
 const DOCUMENT_TAIL = /(?:<\/body>)?<\/html>$/;
 
@@ -19,25 +18,14 @@ export function withoutDocumentTail(text: string): string {
 	return text.replace(DOCUMENT_TAIL, '');
 }
 
-/** The place behind the scripts, styles and links that start at `start`. */
-function skipSurroundings(text: string, start: number): number {
-	let position = start;
-	while (true) {
-		const tag = readTag(text, position);
-		if (!tag || tag.isEnd || !SURROUNDINGS.has(tag.name)) return position;
-		const end = skipTextContent(text, tag);
-		if (end < 0) return position;
-		position = end;
-	}
-}
-
-/** The place of the end tag of the `<template>` whose content starts at `position`, or -1. */
-function findTemplateEnd(text: string, position: number): number {
-	let depth = 1;
-	for (const { name, isEnd, start } of readTags(text, position)) {
-		if (name !== 'template') continue;
-		depth += isEnd ? -1 : 1;
-		if (depth === 0) return start;
+/** The place of the mark that ends the content whose start mark is at `start`, or -1. */
+function findContentEnd(text: string, start: number, marks: FragmentMarks): number {
+	const either = new RegExp(`${marks.start}|${marks.end}`, 'g');
+	either.lastIndex = start;
+	let depth = 0;
+	for (let mark = either.exec(text); mark; mark = either.exec(text)) {
+		depth += mark[0] === marks.start ? 1 : -1;
+		if (depth === 0) return mark.index;
 	}
 	return -1;
 }
@@ -46,28 +34,31 @@ function findTemplateEnd(text: string, position: number): number {
  * Cuts the text Solid writes after its shell into one frame for each `<Loading>` whose content is ready.
  *
  * @remarks
- * Solid sends the content in `<template id="KEY">`, where `KEY` starts with the render id, and then a script that puts
- * it in place. Core completes the `html` of a frame, so the template stays out of it. The content can hold anything,
- * a `<template>` with such an id included, so a fragment starts only where the one before it is over.
+ * Solid sends the content in `<template id="KEY">` and then a script that puts it in place. Core completes the `html`
+ * of a frame, so the template stays out of it. The {@link FragmentMarks} tell where the content starts and ends, so
+ * what it holds is never read.
  *
- * @throws When the text has another form, which core would send to the browser in pieces that do not work.
+ * @throws When the marks stand in another place, which core would send to the browser in pieces that do not work.
  */
-export function readFragments(text: string, renderId: string): LateFrame[] {
-	const fragmentStart = new RegExp(`<template id="${renderId.replace(/[^\w-]/g, '\\$&')}[^"]*"(?: e)?>`, 'y');
+export function readFragments(text: string, marks: FragmentMarks): LateFrame[] {
 	const frames: LateFrame[] = [];
-	let position = skipSurroundings(text, 0);
-	if (position > 0) frames.push({ before: text.slice(0, position), html: '', after: '' });
-	while (position < text.length) {
-		fragmentStart.lastIndex = position;
-		const before = fragmentStart.exec(text)?.[0];
-		if (!before) throw new UnsupportedSolidError('streamed late content in a form @ecopages/solid does not know');
-		const start = position + before.length;
-		const end = findTemplateEnd(text, start);
+	let position = 0;
+	let content: { before: string; html: string } | undefined;
+	while (true) {
+		const start = text.indexOf(marks.start, position);
+		const around = text.slice(position, start < 0 ? undefined : start);
+		const before = start < 0 ? '' : FRAGMENT_START.exec(around)?.[0];
+		if (before === undefined || (content && !around.startsWith(FRAGMENT_END)))
+			throw new UnsupportedSolidError('streamed late content in a form @ecopages/solid does not know');
+		const rest = around.slice(0, around.length - before.length);
+		if (content) frames.push({ ...content, after: rest });
+		else if (rest) frames.push({ before: rest, html: '', after: '' });
+		if (start < 0) return frames;
+		const end = findContentEnd(text, start, marks);
 		if (end < 0) throw new UnsupportedSolidError('streamed late content without an end');
-		position = skipSurroundings(text, end + FRAGMENT_END.length);
-		frames.push({ before, html: text.slice(start, end), after: text.slice(end, position) });
+		content = { before, html: removeMarks(text.slice(start, end), marks) };
+		position = end + marks.end.length;
 	}
-	return frames;
 }
 
 /**

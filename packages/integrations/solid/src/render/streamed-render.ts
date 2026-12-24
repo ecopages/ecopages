@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import { renderToStream } from '@solidjs/web';
+import { createFragmentMarks, markFragments, removeMarks } from '../solid-internals/mark-fragments.ts';
 import {
 	closeDocument,
 	readDroppedFragment,
@@ -27,6 +28,7 @@ export type SolidStreamInput = SolidRenderInput & {
  */
 class SolidOutput {
 	readonly mark = `<!--eco-shell-${randomUUID()}-->`;
+	readonly fragmentMarks = createFragmentMarks();
 	private readonly input: SolidStreamInput;
 	private readonly onShell: (shell: string) => void;
 	private readonly ready: LateFrame[] = [];
@@ -47,7 +49,7 @@ class SolidOutput {
 		const late = this.input.isDocument ? withoutDocumentTail(this.text) : this.text;
 		this.text = '';
 		try {
-			this.ready.push(...readFragments(late, this.input.renderId));
+			this.ready.push(...readFragments(late, this.fragmentMarks));
 		} catch (error) {
 			this.failure ??= { error };
 		}
@@ -78,7 +80,7 @@ class SolidOutput {
 	private takeShell(): boolean {
 		const end = this.text.indexOf(this.mark);
 		if (end < 0) return false;
-		const shell = this.text.slice(0, end);
+		const shell = removeMarks(this.text.slice(0, end), this.fragmentMarks);
 		this.text = this.text.slice(end + this.mark.length);
 		this.hasShell = true;
 		this.onShell(this.input.isDocument ? closeDocument(shell) : shell);
@@ -152,7 +154,7 @@ export async function streamView(input: SolidStreamInput): Promise<StreamedRende
 			fail(error);
 			abort(error);
 		});
-		renderToStream(guarded, {
+		renderToStream(markFragments(guarded, output.fragmentMarks), {
 			renderId,
 			nonce: delivery.nonce,
 			signal,

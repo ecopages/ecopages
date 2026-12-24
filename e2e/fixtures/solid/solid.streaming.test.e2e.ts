@@ -40,6 +40,28 @@ test.describe('Streamed Solid Pages', () => {
 		expect(reports).toEqual([]);
 	});
 
+	test('shows late raw HTML as a browser reads it, whatever its tags look like', async ({ page }) => {
+		const response = await page.goto('/raw-html/');
+		await hydrated(page);
+
+		const sent = [...(await response!.text()).matchAll(/data-testid="raw">([\s\S]*?)<\/div><button/g)];
+		expect(sent).toHaveLength(7);
+		const parsed = await page.evaluate(
+			(contents) =>
+				contents.map((content) => {
+					const document = new DOMParser().parseFromString(`<div>${content}</div>`, 'text/html');
+					return document.querySelector('div')!.innerHTML;
+				}),
+			sent.map(([, content]) => content!),
+		);
+		await expect
+			.poll(() => page.getByTestId('raw').evaluateAll((elements) => elements.map(({ innerHTML }) => innerHTML)))
+			.toEqual(parsed);
+		await page.getByTestId('raw-counter').last().click();
+		await expect(page.getByTestId('raw-counter').last()).toHaveText('1');
+		await expect(page.getByTestId('raw-counter')).toHaveCount(7);
+	});
+
 	test('shows the error content of a boundary that fails late', async ({ page }) => {
 		const response = await page.goto('/report/?failing=1');
 		await hydrated(page);

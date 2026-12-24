@@ -1381,9 +1381,6 @@ importers:
       '@ecopages/ecopages-jsx':
         specifier: workspace:*
         version: link:../../packages/integrations/ecopages-jsx
-      '@ecopages/image-processor':
-        specifier: workspace:*
-        version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
         specifier: ^0.16.0
         version: 0.16.1(@ecopages/signals@0.16.1)

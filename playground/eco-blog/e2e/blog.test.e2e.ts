@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, pageRequest, test } from '../../../e2e/base-test.ts';
 
 /** What a browser sends with a form post from the site's own page. */
@@ -16,10 +16,24 @@ async function findPostId(page: Page, postSlug: string) {
 	await page.goto('/admin');
 	const href = await page
 		.locator('tr', { hasText: postSlug })
-		.getByRole('link', { name: /^Edit/ })
+		.locator('a[href^="/admin/posts/"]')
 		.getAttribute('href');
 	return Number(href?.match(/\/admin\/posts\/(\d+)/u)?.[1]);
 }
+
+/** Signs up another author, whose session `request` then keeps. Better Auth accepts the call only with an `Origin`. */
+async function signUp(request: APIRequestContext, origin: string) {
+	const response = await request.post('/api/auth/sign-up/email', {
+		data: { name: 'Other Author', email: `other-${Date.now()}@test.com`, password: 'password' },
+		headers: { ...formPostHeaders, Origin: origin },
+	});
+	expect(response.status()).toBe(200);
+}
+
+const PIXEL_PNG = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+	'base64',
+);
 
 test.describe('Public blog', () => {
 	test('lists the seeded posts and opens one', async ({ page }) => {
@@ -174,6 +188,52 @@ test.describe.serial('Admin', () => {
 		});
 	});
 
+	test('keeps an author away from the posts of another author', async ({ request }) => {
+		const id = await findPostId(page, slug);
+		await signUp(request, new URL(page.url()).origin);
+
+		expect(await (await request.get('/admin')).text()).not.toContain(slug);
+		expect((await request.get(`/admin/posts/${id}`)).status()).toBe(404);
+		const edit = await request.post(`/api/posts/${id}`, {
+			form: { title: 'Taken over', slug, content: 'x' },
+			headers: formPostHeaders,
+			maxRedirects: 0,
+		});
+		expect(edit.status()).toBe(404);
+		const remove = await request.post(`/api/posts/${id}/delete`, { headers: formPostHeaders, maxRedirects: 0 });
+		expect(remove.status()).toBe(404);
+		expect(await (await request.get(`/posts/${slug}`)).text()).not.toContain('Taken over');
+	});
+
+	test('says that a slug is taken and keeps what was written', async () => {
+		await page.goto('/admin/new');
+		await page.getByLabel('Title').fill('Second post');
+		await page.getByLabel('Slug').fill(slug);
+		await page.getByRole('button', { name: 'Publish post' }).click();
+
+		await expect(page.getByRole('alert')).toContainText(`already uses the slug "${slug}"`);
+		await expect(page.getByLabel('Title')).toHaveValue('Second post');
+	});
+
+	test('serves an uploaded image and refuses a file that is not one', async () => {
+		const upload = (name: string, mimeType: string, buffer: Buffer) =>
+			pageRequest(page).post('/api/upload', {
+				multipart: { file: { name, mimeType, buffer } },
+				headers: formPostHeaders,
+			});
+
+		const { url } = (await (await upload('pixel.png', 'image/png', PIXEL_PNG)).json()) as { url: string };
+		const image = await pageRequest(page).get(url);
+		expect(image.status()).toBe(200);
+		expect(image.headers()['content-type']).toBe('image/webp');
+
+		expect((await upload('notes.png', 'image/png', Buffer.from('not an image'))).status()).toBe(400);
+	});
+
+	test('answers 404 for a post id that is not a number', async () => {
+		expect((await pageRequest(page).get('/admin/posts/abc')).status()).toBe(404);
+	});
+
 	test('answers 400 for an invalid slug', async () => {
 		const response = await pageRequest(page).post('/api/posts', {
 			form: { title: 'Bad', slug: 'Not A Slug', content: 'x' },
@@ -196,5 +256,14 @@ test.describe.serial('Admin', () => {
 		expect((await pageRequest(page).get(`/posts/${slug}`)).status()).toBe(404);
 		await page.goto('/');
 		await expect(page.getByRole('link', { name: `Edited in e2e ${slug}` })).toHaveCount(0);
+	});
+
+	test('signs out', async () => {
+		await page.goto('/admin');
+		await page.getByRole('button', { name: 'Sign out' }).click();
+
+		await expect(page).toHaveURL('/');
+		await page.goto('/admin');
+		await expect(page).toHaveURL(/\/login\/?$/);
 	});
 });

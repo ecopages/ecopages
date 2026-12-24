@@ -30,4 +30,25 @@
 	});
 
 	syncSlugFromTitle();
+
+	const error = form.querySelector<HTMLElement>('[data-post-error]')!;
+
+	form.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		error.hidden = true;
+
+		const response = await fetch(form.action, {
+			method: 'POST',
+			body: new FormData(form, event.submitter),
+		}).catch(() => null);
+
+		if (response?.ok) {
+			window.location.assign(response.url);
+			return;
+		}
+
+		const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+		error.textContent = body?.error ?? 'The post could not be saved. Try again.';
+		error.hidden = false;
+	});
 })();

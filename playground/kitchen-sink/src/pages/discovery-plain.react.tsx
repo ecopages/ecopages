@@ -1,9 +1,8 @@
 import { eco } from '@ecopages/core';
-import type { ReactNode } from 'react';
 import { PlainBadge } from '@/components/dependency-discovery/plain-badge.react';
 import { PlainCard } from '@/components/dependency-discovery/plain-card.react';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	render: () => (
 		<main>
 			<PlainBadge />

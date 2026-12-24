@@ -1,5 +1,6 @@
 import { HttpError } from '@ecopages/core/errors';
 import { z } from 'zod';
+import { postsService } from './posts.server';
 
 const postForm = z.object({
 	title: z.string().trim().min(1),
@@ -17,14 +18,18 @@ const postForm = z.object({
 });
 
 /**
- * Reads the admin post form, answering 400 when a field is missing or the slug is not kebab-case.
+ * Reads the admin post form, answering 400 when a field is missing or the slug is not kebab-case, and 409 when a post
+ * other than `postId` has the slug.
  *
  * @remarks
  * `intent` comes from the submit button: `publish` or `draft`.
  */
-export async function readPostForm(request: Request) {
+export async function readPostForm(request: Request, postId?: number) {
 	const result = postForm.safeParse(Object.fromEntries(await request.formData()));
 	if (!result.success) throw HttpError.BadRequest('Invalid post', { issues: result.error.issues });
+	if (await postsService.isSlugTaken(result.data.slug, postId)) {
+		throw HttpError.Conflict(`Another post already uses the slug "${result.data.slug}". Choose a different one.`);
+	}
 	return result.data;
 }
 

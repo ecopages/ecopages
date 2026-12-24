@@ -18,7 +18,7 @@ import { ReactShell } from '@ecopages/testing/kitchen-sink/react-shell';
 const renderCounterGroup = (testId: string, radiantId: string) =>
 	IntegrationCounterGroup({ testId, radiantId }) as unknown as JsxRenderable;
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	dependencies: {
 		components: [KitaShell, LitShell, EcopagesJsxShell, ReactShell],
 		stylesheets: ['./integration-matrix.css'],

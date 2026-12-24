@@ -4,16 +4,8 @@ import { eco } from '@ecopages/core';
 import { buildPagesTreeSnapshot } from './tree.server';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
 import { getPageTestId } from '@/data/primary-links';
-import type { ReactNode } from 'react';
 
-type ReactServerFilesPageProps = {
-	scannedDir: string;
-	fileCount: number;
-	routeFiles: string[];
-	tree: string;
-};
-
-export default eco.page<ReactServerFilesPageProps, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	dependencies: {
 		stylesheets: ['../docs.css'],

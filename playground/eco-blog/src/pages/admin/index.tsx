@@ -12,7 +12,7 @@ export default eco.page({
 	middleware: [requireSession],
 	dependencies: { scripts: ['./admin-posts.script.ts'] },
 	props: async ({ locals }) => ({
-		posts: await postsService.listAll(),
+		posts: await postsService.listByAuthor(locals.session.user.id),
 		userName: locals.session.user.name,
 	}),
 	metadata: () => ({ title: 'Posts | EcoBlog author', description: 'Manage blog posts.' }),

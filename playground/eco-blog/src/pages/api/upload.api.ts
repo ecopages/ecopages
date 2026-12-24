@@ -1,37 +1,18 @@
-import path from 'node:path';
 import { definePost } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import { fileSystem } from '@ecopages/file-system';
-import sharp from 'sharp';
 import { requireSession } from '@/lib/require-session.server';
-import { imageProcessorConfig } from '@/lib/image-processor-config';
+import { MAX_UPLOAD_BYTES, saveUpload, uploadUrl } from '@/lib/uploads.server';
 
-const { sourceDir, outputDir, publicPath, format, quality, sizes } = imageProcessorConfig;
-const maxWidth = Math.max(...sizes.map((size) => size.width));
-
-/**
- * Stores an uploaded image in the image folder, for the next build's image map, and serves a resized copy now.
- *
- * @remarks
- * It encodes with `sharp` itself: a production start loads no Processor, and `@ecopages/image-processor` is the
- * build's.
- */
+/** Stores an image from the editor and answers with its URL. */
 export const POST = definePost({
 	middleware: [requireSession],
 	handler: async ({ request, response }) => {
 		const file = (await request.formData()).get('file');
 		if (!(file instanceof File)) throw HttpError.BadRequest('No file uploaded');
+		if (file.size > MAX_UPLOAD_BYTES) throw HttpError.BadRequest('The image is larger than 10 MB');
 
-		const name = `${Date.now()}-${crypto.randomUUID()}`;
-		const bytes = Buffer.from(await file.arrayBuffer());
-		await fileSystem.writeAsync(path.join(sourceDir, `${name}${path.extname(file.name) || '.png'}`), bytes);
-
-		const encoded = await sharp(bytes)
-			.resize({ width: maxWidth, withoutEnlargement: true })
-			.toFormat(format, { quality })
-			.toBuffer();
-		await fileSystem.writeAsync(path.join(outputDir, `${name}.${format}`), encoded);
-
-		return response.json({ url: `${publicPath}/${name}.${format}` });
+		const id = await saveUpload(await file.bytes());
+		if (!id) throw HttpError.BadRequest('The file is not an image');
+		return response.json({ url: uploadUrl(id) });
 	},
 });

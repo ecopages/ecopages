@@ -7,11 +7,11 @@ import { requireSession } from '@/lib/require-session.server';
 export const POST = definePost({
 	middleware: [requireSession],
 	schema: { params: postIdParams },
-	handler: async ({ request, params, services }) => {
-		const existing = await postsService.findById(params.id);
+	handler: async ({ request, params, locals, services }) => {
+		const existing = await postsService.findOwn(params.id, locals.session.user.id);
 		if (!existing) throw HttpError.NotFound('Post not found');
 
-		const { intent, ...fields } = await readPostForm(request);
+		const { intent, ...fields } = await readPostForm(request, params.id);
 		await postsService.update(params.id, {
 			...fields,
 			published_at: publishDateFor(intent, existing.published_at),

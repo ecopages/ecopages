@@ -4,9 +4,8 @@ import { ReactCounter } from '@/components/react-counter.react';
 import { getRouteLinkTestId } from '@/data/primary-links';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
 import { ReactShell } from '@ecopages/testing/kitchen-sink/react-shell';
-import type { ReactNode } from 'react';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	dependencies: {
 		components: [ReactShell],

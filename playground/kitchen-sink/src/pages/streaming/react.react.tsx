@@ -14,7 +14,7 @@ function WhenReady({ after, children }: { after: Promise<void>; children: ReactN
 	return children;
 }
 
-export default eco.page<object, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	cache: 'dynamic',
 	stream: true,

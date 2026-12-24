@@ -1,5 +1,4 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import './radiant-editor.css';
 
 type RadiantEditorViewProps = {
@@ -9,11 +8,11 @@ type RadiantEditorViewProps = {
 };
 
 /** Markdown editor host: the toolbar and ProseMirror surface come from `radiant-editor.script.ts`. */
-export const RadiantEditor = eco.component<RadiantEditorViewProps, JsxRenderable>({
+export const RadiantEditor = eco.component({
 	dependencies: {
 		scripts: ['./radiant-editor.script.ts'],
 	},
-	render: ({ name, content, labelledBy }) => (
+	render: ({ name, content, labelledBy }: RadiantEditorViewProps) => (
 		<radiant-editor class="rich-editor">
 			<div class="rich-editor__toolbar" role="toolbar" aria-label="Formatting" data-ref="toolbar"></div>
 			<div class="rich-editor__surface" data-ref="editor" aria-labelledby={labelledBy}></div>

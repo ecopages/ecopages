@@ -756,7 +756,7 @@ test('leaving the cart sends the lines not saved yet in one request, which repla
 	await expect.poll(() => held.length).toBe(2);
 	const { lines } = held[1].request().postDataJSON() as { lines: Array<{ quantity: number }> };
 	expect(lines.map(({ quantity }) => quantity)).toEqual([2, 2, 2]);
-	expect(held[0].request().failure()).not.toBeNull();
+	await expect.poll(() => held[0].request().failure()).not.toBeNull();
 
 	await increment(shirt);
 	await expect.poll(() => held.length).toBe(3);

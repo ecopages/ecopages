@@ -29,13 +29,17 @@
 	"peerDependencies": {
 		"@ecopages/core": "workspace:*",
 		"@ecopages/jsx": "^0.16.0",
-		"@solidjs/web": "~2.0.6"
+		"@solidjs/web": "~2.0.6",
+		"solid-js": "~2.0.6"
 	},
 	"peerDependenciesMeta": {
 		"@ecopages/jsx": {
 			"optional": true
 		},
 		"@solidjs/web": {
+			"optional": true
+		},
+		"solid-js": {
 			"optional": true
 		}
 	},

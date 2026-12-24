@@ -203,13 +203,16 @@ export class ImageRenderer implements IImageRenderer {
 
 		const htmlAttributes = this.getHtmlAttributes(props);
 		const generatedStyles = styles ? this.generateStyleString(styles) : '';
-		const userStyles = props.style || '';
+		const userStyles =
+			typeof props.style === 'object' && props.style
+				? this.generateStyleString(Object.entries(props.style))
+				: props.style || '';
 
 		return {
 			...htmlAttributes,
 			...rest,
 			...dimensions,
-			style: userStyles ? `${generatedStyles};${userStyles}` : generatedStyles,
+			style: [generatedStyles, userStyles].filter(Boolean).join(';'),
 		};
 	}
 
@@ -401,10 +404,11 @@ export class ImageRenderer implements IImageRenderer {
 		return attributePairs.join(' ');
 	}
 
-	private generateStyleString(styles: [string, string][]): string {
-		const styleMap = new Map<string, string>();
+	private generateStyleString(styles: readonly [string, unknown][]): string {
+		const styleMap = new Map<string, unknown>();
 
 		for (const [key, value] of styles) {
+			if (value === undefined || value === null || value === false) continue;
 			const camelKey = key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
 			styleMap.set(camelKey, value);
 		}

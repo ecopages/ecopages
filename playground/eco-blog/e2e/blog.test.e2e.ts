@@ -113,7 +113,9 @@ test.describe.serial('Admin', () => {
 		await page.context().close();
 	});
 
-	test('creates a post that the home page lists at once', async () => {
+	test('creates a post that the home page lists at once to a browser that has already opened it', async () => {
+		await page.goto('/');
+		await expect(page.locator('.post-card')).toHaveCount(9);
 		await page.goto('/admin/new');
 		await page.getByLabel('Title').fill(`Written in e2e ${slug}`);
 		await page.getByLabel('Slug').fill(slug);
@@ -323,7 +325,9 @@ test.describe.serial('Admin', () => {
 		expect(response.status()).toBe(400);
 	});
 
-	test('deletes the post', async () => {
+	test('deletes the post from the home page of a browser that has already opened it', async () => {
+		await page.goto('/');
+		await expect(page.getByRole('link', { name: `Edited in e2e ${slug}` })).toBeVisible();
 		await page.goto('/admin');
 		page.once('dialog', (dialog) => dialog.accept());
 		await page

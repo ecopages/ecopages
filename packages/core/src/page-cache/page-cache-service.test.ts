@@ -579,8 +579,8 @@ describe('getCacheControlHeader', () => {
 		expect(getCacheControlHeader('dynamic')).toBe('no-store, must-revalidate');
 	});
 
-	test('should return max-age and stale-while-revalidate for object strategy', () => {
-		expect(getCacheControlHeader({ revalidate: 3600 })).toBe('public, max-age=3600, stale-while-revalidate=7200');
+	test('should make browsers ask and give shared caches the revalidate time for object strategy', () => {
+		expect(getCacheControlHeader({ revalidate: 3600 })).toBe('public, max-age=0, s-maxage=3600, must-revalidate');
 	});
 
 	test('should return no-store when disabled', () => {

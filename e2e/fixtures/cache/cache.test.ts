@@ -33,9 +33,9 @@ async function startCacheApp() {
 	});
 	app.get('/api/cache-stats', async ({ services }) => Response.json(await services.cache!.stats()));
 
-	async function get(pathname: string, headers?: HeadersInit): Promise<PageResponse> {
+	async function get(pathname: string, headers?: HeadersInit, method = 'GET'): Promise<PageResponse> {
 		vi.advanceTimersByTime(1);
-		const response = await app.fetch(new Request(`${ORIGIN}${pathname}`, { headers }));
+		const response = await app.fetch(new Request(`${ORIGIN}${pathname}`, { method, headers }));
 		const body = await response.text();
 		const timestamp = Number(body.match(/<div id="timestamp">(\d+)<\/div>/)?.[1] ?? 0);
 		return { status: response.status, headers: response.headers, timestamp };
@@ -99,26 +99,43 @@ describe('cache fixture app', () => {
 			expect(response.headers.get('cache-control')).toBe('no-store, must-revalidate');
 		});
 
-		it('allows a revalidate page to be served stale while it renews', async () => {
+		it('gives the time of a revalidate page to shared caches only', async () => {
 			const response = await site.get('/revalidate/');
 
-			expect(response.headers.get('cache-control')).toContain('max-age=2');
-			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
+			expect(response.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=2, must-revalidate');
+		});
+
+		it('answers 304 to the ETag of a revalidate page', async () => {
+			const first = await site.get('/revalidate/');
+			const second = await site.get('/revalidate/', { 'If-None-Match': first.headers.get('etag')! });
+
+			expect(second.status).toBe(304);
+			expect(second.headers.get('x-ecopages-revalidate')).toBe('2');
+		});
+
+		it('names the revalidate time for client routers on a HEAD and a stale answer, and not on a static page', async () => {
+			const head = await site.get('/revalidate/', undefined, 'HEAD');
+			vi.advanceTimersByTime(3_000);
+			const stale = await site.get('/revalidate/');
+			const staticPage = await site.get('/static-page/');
+
+			expect(head.headers.get('x-ecopages-revalidate')).toBe('2');
+			expect(stale.headers.get('x-cache')).toBe('STALE');
+			expect(stale.headers.get('x-ecopages-revalidate')).toBe('2');
+			expect(staticPage.headers.has('x-ecopages-revalidate')).toBe(false);
 		});
 
 		it('uses the page revalidate interval for a tagged page', async () => {
 			const response = await site.get('/tagged-page/');
 
-			expect(response.headers.get('cache-control')).toContain('max-age=60');
-			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
+			expect(response.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60, must-revalidate');
 		});
 
 		it('uses the page revalidate interval for a dynamic route', async () => {
 			const response = await site.get('/dynamic/blog-post/');
 
 			expect(response.status).toBe(200);
-			expect(response.headers.get('cache-control')).toContain('max-age=10');
-			expect(response.headers.get('cache-control')).toContain('stale-while-revalidate');
+			expect(response.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=10, must-revalidate');
 		});
 	});
 

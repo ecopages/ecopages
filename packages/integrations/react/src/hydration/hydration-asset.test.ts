@@ -365,10 +365,14 @@ describe('HydrationAssetService island assets', () => {
 		});
 		expect(entries[1]?.dependency).toMatchObject({
 			source: 'node-module',
+			importPath: '@ecopages/react/island-hmr-setup',
+		});
+		expect(entries[2]?.dependency).toMatchObject({
+			source: 'node-module',
 			importPath: '@ecopages/react/island-bootstrap',
 		});
-		expect(entries[2]?.dependency).toMatchObject({ source: 'file', filepath: islandA, hmrRole: 'page' });
-		expect(entries[2]?.dependency).not.toHaveProperty('groupedBundle');
+		expect(entries[3]?.dependency).toMatchObject({ source: 'file', filepath: islandA, hmrRole: 'page' });
+		expect(entries[3]?.dependency).not.toHaveProperty('groupedBundle');
 	});
 
 	it('resolves the module URL of an island file by the dev transform URL in development', async () => {

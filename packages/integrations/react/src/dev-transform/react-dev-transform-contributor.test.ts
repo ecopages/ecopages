@@ -145,6 +145,7 @@ describe('ReactDevTransformContributor', () => {
 				'@ecopages/react/page-bootstrap',
 				'@ecopages/react/page-runtime',
 				'@ecopages/react/island-bootstrap',
+				'@ecopages/react/island-hmr-setup',
 			]),
 		);
 		expect(resolveFrom).toContain(path.join('packages', 'integrations', 'react'));

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { test as appTest } from '../../app-fixture';
 
 /** Collects what a broken page reports: page errors, and console errors and warnings. */
@@ -57,6 +57,20 @@ function withoutStyleAttributeReports(reports: string[]): string[] {
 	return reports.filter((report) => !/^(?:\[Report Only\] )?Applying inline style violates/u.test(report));
 }
 
+/** The paths of the modules a document preloads, and of those its islands name. */
+async function readModules(
+	request: APIRequestContext,
+	url: string,
+): Promise<{ preloads: string[]; islands: string[] }> {
+	const html = await (await request.get(url)).text();
+	const readPaths = (pattern: RegExp) =>
+		Array.from(html.matchAll(pattern), ([, href]) => new URL(href!, url).pathname);
+	return {
+		preloads: readPaths(/<link rel="modulepreload" href="([^"]+)"/gu),
+		islands: [...new Set(readPaths(/data-eco-island-module="([^"]+)"/gu))],
+	};
+}
+
 /** @param options.hasReactRouter - Whether the app runs react-router, so React Pages hydrate and link in place. */
 export function registerIslandTests(test: typeof appTest, options: { hasReactRouter: boolean }): void {
 	test('hydrates the islands inside a Component of another Integration on a React Page', async ({ page, app }) => {
@@ -84,6 +98,27 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 			expect(reports).toEqual([]);
 		});
 	}
+
+	test('preloads the module of each island a page shows, once, and of no other island', async ({
+		page,
+		request,
+		app,
+	}) => {
+		const all = await readModules(request, `${app.url}/all-islands/`);
+		expect(all.islands).toHaveLength(2);
+		expect(all.preloads).toEqual([...new Set(all.preloads)]);
+		expect(all.preloads).toEqual(expect.arrayContaining(all.islands));
+
+		const some = await readModules(request, `${app.url}/some-islands/`);
+		expect(some.islands).toHaveLength(1);
+		expect(some.preloads.filter((url) => all.islands.includes(url))).toEqual(some.islands);
+		expect(await readModules(request, `${app.url}/some-islands/`)).toEqual(some);
+
+		await page.goto(`${app.url}/some-islands/`);
+		await expectIslandToWork(page, 'some');
+		await page.goto(`${app.url}/all-islands/`);
+		for (const name of ['all', 'all-first-extra', 'all-second-extra']) await expectIslandToWork(page, name);
+	});
 
 	test('gives every island of a document ids of its own, the same in the browser', async ({ page, app }) => {
 		await page.goto(`${app.url}/ids/`);

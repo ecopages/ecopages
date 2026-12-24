@@ -29,13 +29,11 @@ import { getBundleProfilePlugins } from './bundle-profile-plugins.ts';
 /** Source bytes from which another installed package gets its own chunk alongside the Ecopages package chunks. */
 const PACKAGE_CHUNK_MIN_SIZE = 10 * 1024;
 
-type BundledScript = FileScriptAsset | NodeModuleScriptAsset;
-
 type BuildEntry = {
 	entryName: string;
 	entrypoint: string;
-	/** The first dependency that declared this entry, which supplies its build options; none for an HTML module script. */
-	dependency?: BundledScript;
+	/** The build options of the dependencies that declared this entry, by declared dependency key. */
+	bundleOptions: Map<string, ScriptAsset['bundleOptions']>;
 	/** Each dependency that declared this entry, by the dependency key rendering looks its output up with. */
 	declarations: Map<string, AssetDefinition>;
 };
@@ -72,14 +70,18 @@ function resolveBundleEntryPath(
 }
 
 /**
- * The entries of one app-wide build, one per declared dependency key.
+ * The entries of one app-wide build, one per file.
  *
  * @remarks
+ * Declarations of one file can differ in their key: the profile of a React island names the islands of its Page. The
+ * build shares one module graph, so a second entry for the file would only add a file that re-exports the first, which
+ * no Page names.
+ *
  * Each entry keeps the dependencies that declared it under their own dependency key, so the output is recorded
  * where rendering looks each declaration up, whether it was declared before or after the build prepared it.
  */
 class BuildEntries {
-	private readonly entriesByKey = new Map<string, BuildEntry>();
+	private readonly entriesByFile = new Map<string, BuildEntry>();
 	private readonly appConfig: EcoPagesAppConfig;
 
 	constructor(appConfig: EcoPagesAppConfig) {
@@ -87,12 +89,12 @@ class BuildEntries {
 	}
 
 	get entries(): BuildEntry[] {
-		return [...this.entriesByKey.values()];
+		return [...this.entriesByFile.values()];
 	}
 
-	/** Each entry with the declared dependency key it was added under. */
-	get keyedEntries(): ReadonlyMap<string, BuildEntry> {
-		return this.entriesByKey;
+	/** The entry the build has for `file`, if a dependency declared one. */
+	find(file: string): BuildEntry | undefined {
+		return this.entriesByFile.get(requireAppRuntime(this.appConfig).sourceKeys.key(file));
 	}
 
 	/**
@@ -106,18 +108,21 @@ class BuildEntries {
 		if (!isBundleableScript(dependency)) return;
 		const keys = requireAppRuntime(this.appConfig).sourceKeys;
 		const entrypoint = resolveBundleEntryPath(this.appConfig, dependency);
-		keys.key(entrypoint);
+		const file = keys.key(entrypoint);
 		const key = getDeclaredDependencyKey(dependency, keys);
-		let entry = this.entriesByKey.get(key);
+		let entry = this.entriesByFile.get(file);
 		if (!entry) {
-			assertAppBuildOptions(entrypoint, integrationName, dependency.bundleOptions);
 			entry = {
-				entryName: `client-${hash(key)}`,
+				entryName: `client-${hash(file)}`,
 				entrypoint,
-				dependency,
+				bundleOptions: new Map(),
 				declarations: new Map(),
 			};
-			this.entriesByKey.set(key, entry);
+			this.entriesByFile.set(file, entry);
+		}
+		if (!entry.bundleOptions.has(key)) {
+			assertAppBuildOptions(entrypoint, integrationName, dependency.bundleOptions);
+			entry.bundleOptions.set(key, dependency.bundleOptions);
 		}
 		entry.declarations.set(getAssetDependencyKey(dependency, keys), dependency);
 	}
@@ -151,6 +156,7 @@ function createProcessedAsset(
 		inline: false,
 		excludeFromHtml: declaration.kind === 'script' ? declaration.excludeFromHtml : undefined,
 		requiredElementAttribute: declaration.kind === 'script' ? declaration.requiredElementAttribute : undefined,
+		requiredElementNamesUrl: declaration.kind === 'script' ? declaration.requiredElementNamesUrl : undefined,
 		...(declaration.kind === 'script' && declaration.preload
 			? { preload: true, preloadImports: [...preloadImports] }
 			: {}),
@@ -249,7 +255,7 @@ async function executeAppBrowserBuild(
 		entryName,
 		entrypoint,
 	}));
-	const entryOptions = buildEntries.map((entry) => entry.dependency?.bundleOptions);
+	const entryOptions = buildEntries.flatMap((entry) => [...entry.bundleOptions.values()]);
 	const external = [...new Set(entryOptions.flatMap((options) => options?.external ?? []))];
 	const plugins = getBundleProfilePlugins(
 		appConfig,
@@ -293,12 +299,14 @@ function deliveredStylesheetsByEntry(
 	entries: BuildEntries,
 ): Record<string, readonly string[]> {
 	const byEntry: Record<string, readonly string[]> = {};
-	for (const [key, entry] of entries.keyedEntries) {
+	for (const entry of entries.entries) {
 		let delivered: string[] | undefined;
 		for (const plan of plans) {
-			const planned = plan.deliveredStylesheetsByScript?.get(key);
-			if (!planned) continue;
-			delivered = delivered ? delivered.filter((file) => planned.includes(file)) : [...planned];
+			for (const key of entry.bundleOptions.keys()) {
+				const planned = plan.deliveredStylesheetsByScript?.get(key);
+				if (!planned) continue;
+				delivered = delivered ? delivered.filter((file) => planned.includes(file)) : [...planned];
+			}
 		}
 		if (delivered) byEntry[entry.entrypoint] = delivered;
 	}
@@ -324,9 +332,14 @@ export async function buildAppBrowserClient(
 	const htmlEntryNames = new Map<string, string>();
 	for (const script of htmlInputs.scripts) {
 		if (!fileSystem.exists(script)) continue;
+		const declared = entries.find(script);
+		if (declared) {
+			htmlEntryNames.set(script, declared.entryName);
+			continue;
+		}
 		const entryName = `html-${hash(path.resolve(script))}`;
 		htmlEntryNames.set(script, entryName);
-		buildEntries.push({ entryName, entrypoint: script, declarations: new Map() });
+		buildEntries.push({ entryName, entrypoint: script, bundleOptions: new Map(), declarations: new Map() });
 	}
 
 	const build =

@@ -31,6 +31,7 @@ import {
 	ISLAND_BOOTSTRAP_PACKAGE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_HMR_SETUP_PACKAGE,
+	ISLAND_MODULE_ATTRIBUTE,
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 	PAGE_HMR_SETUP_PACKAGE,
@@ -229,20 +230,25 @@ export class HydrationAssetService {
 	 * Outside development it is an entry of the app-wide browser build, so React and every other shared module are
 	 * chunks it shares with the other entries. In development the dev transform server serves the file at its own
 	 * URL, under the `page` role this service registers it with, so React's HMR strategy takes its edits.
+	 *
+	 * The islands of a page are those its Components declare, and a render can show fewer. An island module is therefore
+	 * preloaded only when an Island Host in the HTML names its URL, in the attribute `namedBy`.
 	 */
 	private createModuleScript(options: {
 		source: FileAssetSource;
 		entryName: string;
 		packageRole: 'page-module' | 'keep-separate';
 		bundleOptions: NonNullable<ScriptAsset['bundleOptions']>;
+		namedBy?: string;
 	}): AssetDefinition {
-		const { source, entryName, packageRole, bundleOptions } = options;
+		const { source, entryName, packageRole, bundleOptions, namedBy } = options;
 		return AssetFactory.createFileScript({
 			...source,
 			name: entryName,
 			position: 'head',
 			excludeFromHtml: true,
 			preload: true,
+			...(namedBy && { requiredElementAttribute: namedBy, requiredElementNamesUrl: true }),
 			packageRole,
 			bundle: true,
 			...(this.getHmrManager()
@@ -353,6 +359,7 @@ export class HydrationAssetService {
 				source,
 				entryName: bundleName,
 				packageRole: 'keep-separate',
+				namedBy: ISLAND_MODULE_ATTRIBUTE,
 				bundleOptions: this.createBundleOptions(bundleName, REACT_ISLAND_PROFILE, {
 					entrypoint: source.sourceKey,
 					groupedEntrypoints,

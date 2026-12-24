@@ -6,7 +6,7 @@ import { appLogger } from '../../../../global/app-logger.ts';
 import { ImportOrder } from './import-order.ts';
 import { warnStylesheetOnce } from './stylesheet-warnings.ts';
 import { writeHashedBrowserAsset } from '../../../hashed-browser-asset.ts';
-import { realDirectory } from './app-stylesheet-imports.ts';
+import { realDirectory, type InlinedStylesheet } from './app-stylesheet-imports.ts';
 import { isExternalReference, scanCss, splitReference, wrapInConditions, type CssImport } from './css-scanner.ts';
 
 type StylesheetReferenceContext = {
@@ -16,6 +16,8 @@ type StylesheetReferenceContext = {
 	ancestors: string[];
 	/** The inlined stylesheets, ordered so one imported twice keeps its last instance. */
 	order: ImportOrder;
+	/** The real paths of the stylesheets inlined and of the files a `url()` or `image-set()` names. */
+	dependencies: Set<string>;
 	charset?: string;
 };
 
@@ -48,18 +50,21 @@ function emitReferencedFile(
 	return `${output.toReference(emitted)}${suffix}`;
 }
 
-/** Emits the file a package stylesheet's reference names; a missing file fails the build. */
+/** Emits the file a package stylesheet's reference names and adds it to `read`; a missing file fails the build. */
 function emitPackageReference(
 	stylesheet: string,
 	reference: string,
 	output: StylesheetReferenceOutput,
+	read?: Set<string>,
 ): string | undefined {
 	const { decoded, suffix } = splitReference(reference);
 	const file = path.resolve(path.dirname(stylesheet), decoded);
 	if (!fileSystem.exists(file)) {
 		throw new Error(`[ecopages] ${stylesheet}: url(${reference}) names ${file}, which does not exist.`);
 	}
-	return emitReferencedFile(stylesheet, '', reference, fileSystem.realpath(file), suffix, output);
+	const real = fileSystem.realpath(file);
+	read?.add(real);
+	return emitReferencedFile(stylesheet, '', reference, real, suffix, output);
 }
 
 /**
@@ -120,6 +125,7 @@ function inlinePackageImport(statement: CssImport, stylesheet: string, context: 
 	}
 	const imported = resolveImportedStylesheet(stylesheet, statement.specifier);
 	if (context.ancestors.includes(imported)) return '';
+	context.dependencies.add(imported);
 	if (statement.conditions && wrapInConditions('', statement.conditions) === undefined) {
 		throw new Error(`[ecopages] ${stylesheet}: cannot read the conditions of ${statement.statement}`);
 	}
@@ -138,7 +144,7 @@ function preparePackageStylesheetFile(
 ): string {
 	context.ancestors.push(stylesheet);
 	const prepared = scanCss(fileSystem.readFileSync(stylesheet), {
-		reference: (reference) => emitPackageReference(stylesheet, reference, output),
+		reference: (reference) => emitPackageReference(stylesheet, reference, output, context.dependencies),
 		import: (statement) => inlinePackageImport(statement, stylesheet, context),
 		charset: (statement) => {
 			context.charset ??= statement;
@@ -157,7 +163,8 @@ export type StylesheetReferenceOutput = {
 };
 
 /**
- * Returns the browser-ready content of a package stylesheet.
+ * Returns the browser-ready content of a package stylesheet, and the files it read: those its
+ * `@import`s inlined and its references name.
  *
  * @remarks
  * Processors do not transform it: a package ships CSS that is already built, and an app's PostCSS or Tailwind
@@ -171,13 +178,21 @@ export type StylesheetReferenceOutput = {
  * that inlined its file. A reference to a missing file fails the build. Only a font, image or media file is copied;
  * a reference to any other file is left as written with a warning (see {@link isEmittableReferenceFile}).
  */
-export function preparePackageStylesheet(stylesheet: string, output: StylesheetReferenceOutput): string {
-	const context: StylesheetReferenceContext = { output, ancestors: [], order: new ImportOrder() };
+export function preparePackageStylesheet(stylesheet: string, output: StylesheetReferenceOutput): InlinedStylesheet {
+	const context: StylesheetReferenceContext = {
+		output,
+		ancestors: [],
+		order: new ImportOrder(),
+		dependencies: new Set(),
+	};
 	const { css: body, hoisted } = context.order.resolve(
 		preparePackageStylesheetFile(fileSystem.realpath(stylesheet), context, output),
 	);
 	const head = [...(context.charset ? [context.charset] : []), ...hoisted];
-	return head.length > 0 ? `${head.join('\n')}\n${body}` : body;
+	return {
+		css: head.length > 0 ? `${head.join('\n')}\n${body}` : body,
+		dependencies: [...context.dependencies],
+	};
 }
 
 /**

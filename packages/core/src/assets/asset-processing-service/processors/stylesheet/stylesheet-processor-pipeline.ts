@@ -5,8 +5,8 @@ import {
 	findStylesheetProcessor,
 	getStylesheetKinds,
 } from '../../../../plugins/stylesheet-kinds.ts';
-import type { StylesheetTransformResult } from '../../../../plugins/processor.ts';
 import { inlineStylesheetImports } from './app-stylesheet-imports.ts';
+import { listImportedStylesheets } from './imported-stylesheets.ts';
 import type { ProcessedStylesheet } from './processed-stylesheet-cache.ts';
 
 export type { ProcessedStylesheet } from './processed-stylesheet-cache.ts';
@@ -19,9 +19,13 @@ export type { ProcessedStylesheet } from './processed-stylesheet-cache.ts';
  * stylesheet reaches that Processor only when it is a `.css` file or has an extension the Processor declares,
  * the Processor's capability filter matches it, and it implements `transformStylesheet`.
  *
- * Only the dependencies that are stylesheets are kept. What a Processor that scans content, such as Tailwind, scanned
- * is in `contentSources`; a change to it reaches the stylesheet through the Processor's `invalidateStylesheets` hook
+ * Only the dependencies that are stylesheets are kept. A Processor that scans content, such as Tailwind, also reports
+ * every file it scanned; a change to one reaches the stylesheet through the Processor's `invalidateStylesheets` hook
  * instead, so a content edit does not invalidate every Page and module that uses the stylesheet.
+ *
+ * The files the `@import`s of `content` reach count as dependencies whether or not the Processor reports them (see
+ * {@link listImportedStylesheets}): Tailwind names an inlined stylesheet and one it only scanned in the same way, so
+ * its Processor cannot report the first.
  *
  * A CSS Module (see `StylesheetKinds.isCssModule`) needs a Processor that declares `cssModules`, and the result then
  * carries the `exports` the Processor returned: the class map, from the same transform as the scoped CSS. Without
@@ -58,10 +62,9 @@ export async function applyStylesheetProcessors(
 	}
 
 	const self = path.resolve(filepath);
+	const imported = listImportedStylesheets(appConfig.rootDir, content, self);
 	const process = async (): Promise<ProcessedStylesheet> => {
-		const transformed: StylesheetTransformResult = transformStylesheet
-			? await transformStylesheet(content, filepath)
-			: { css: content };
+		const transformed = transformStylesheet ? await transformStylesheet(content, filepath) : { css: content };
 		if (isCssModule && !transformed.exports) {
 			throw new Error(
 				`[ecopages] ${filepath} is a CSS Module, but Processor "${processor?.name}" returned no exports for it.`,
@@ -69,14 +72,13 @@ export async function applyStylesheetProcessors(
 		}
 		const inlined = inlineStylesheetImports(transformed.css, filepath);
 		const dependencies = new Set(
-			[...(transformed.dependencies ?? []), ...inlined.dependencies]
+			[...(transformed.dependencies ?? []), ...inlined.dependencies, ...imported]
 				.map((dependency) => path.resolve(dependency))
 				.filter((dependency) => dependency !== self && kinds.isStylesheet(dependency)),
 		);
 		return {
 			css: inlined.css,
 			dependencies: [...dependencies],
-			...(transformed.contentSources ? { contentSources: transformed.contentSources } : {}),
 			...(isCssModule ? { exports: transformed.exports } : {}),
 		};
 	};

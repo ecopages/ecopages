@@ -21,9 +21,8 @@ import type {
 } from '../../../assets/asset-processing-service/index.ts';
 import { isProductionRuntime } from '../../../utils/runtime.ts';
 import { collectHtmlCacheSourceDependencyPaths } from '../../../page-cache/html-page-cache-dependency-index.ts';
+import { locateAssetSources } from '../../../utils/source-key.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../../utils/app-runtime.ts';
-import { isPathInside } from '../../../utils/path-containment.ts';
-import { getStylesheetKinds } from '../../../plugins/stylesheet-kinds.ts';
 import { getComponentIdentity, type ComponentIdentity } from '../../../eco/component-identity.ts';
 import type { HtmlDocumentContribution } from '../../../html/html-transformer.service.ts';
 import {
@@ -448,7 +447,11 @@ export class RouteRenderOrchestrator {
 			: this.recordSourceDependencyPaths({
 					routeFile: routeOptions.file,
 					graph: preparedGraph,
-					processedAssets: allDependencies,
+					processedAssets: [
+						...allDependencies,
+						...(pageBrowserGraph?.entryAssets ?? []),
+						...(pageBrowserGraph?.chunkAssets ?? []),
+					],
 					graphDependencyPaths,
 				});
 
@@ -583,6 +586,8 @@ export class RouteRenderOrchestrator {
 	 * @remarks
 	 * These paths exist so development can evict the pages a changed file affects. A production
 	 * process has no watcher and no source edits, so it skips the collection on every request.
+	 * The files of `processedAssets` are not recorded here: `AssetProcessingService` did that, and knows which of
+	 * them an edit updates in place.
 	 */
 	private recordSourceDependencyPaths(input: {
 		routeFile: string;
@@ -591,10 +596,11 @@ export class RouteRenderOrchestrator {
 		graphDependencyPaths: ReadonlySet<string> | undefined;
 	}): string[] {
 		const buildInputIndex = requireBuildRuntime(this.appConfig).buildInputIndex;
+		const { sourceKeys } = requireAppRuntime(this.appConfig);
 		const sourceDependencyPaths = collectHtmlCacheSourceDependencyPaths({
 			routeFile: input.routeFile,
 			processedAssets: input.processedAssets,
-			keys: requireAppRuntime(this.appConfig).sourceKeys,
+			keys: sourceKeys,
 			graphDependencyPaths: input.graphDependencyPaths,
 			additionalSourcePaths: collectRenderShellSourcePaths(this.appConfig, input.graph),
 			routeModulePaths: buildInputIndex.sourcePaths({
@@ -602,32 +608,15 @@ export class RouteRenderOrchestrator {
 				key: path.resolve(input.routeFile),
 			}),
 		});
+		const assetSources = new Set(
+			input.processedAssets
+				.flatMap((asset) => locateAssetSources(asset, sourceKeys))
+				.map((file) => path.resolve(file)),
+		);
 		for (const sourcePath of sourceDependencyPaths) {
-			buildInputIndex.recordWatchPath(sourcePath);
+			if (!assetSources.has(sourcePath)) buildInputIndex.recordWatchPath(sourcePath);
 		}
-		this.recordLinkedStylesheets(input.processedAssets);
 		return sourceDependencyPaths;
-	}
-
-	/**
-	 * Records each stylesheet outside `srcDir` that the page links, with its partials.
-	 *
-	 * @remarks
-	 * The development stylesheet service rebuilds the stylesheets of `srcDir` alone, so an edit to one of these files
-	 * restarts the dev server even when a stylesheet of the app imports it too.
-	 */
-	private recordLinkedStylesheets(
-		processedAssets: Parameters<typeof collectHtmlCacheSourceDependencyPaths>[0]['processedAssets'],
-	): void {
-		const { buildInputIndex } = requireBuildRuntime(this.appConfig);
-		const { sourceKeys } = requireAppRuntime(this.appConfig);
-		const kinds = getStylesheetKinds(this.appConfig);
-		for (const asset of processedAssets) {
-			const file = asset.sourceKey ? sourceKeys.locate(asset.sourceKey) : undefined;
-			if (!file || !kinds.isStylesheet(file) || isPathInside(file, this.appConfig.absolutePaths.srcDir)) continue;
-			const partials = (asset.bundledSourceKeys ?? []).flatMap((key) => sourceKeys.locate(key) ?? []);
-			buildInputIndex.add({ consumer: 'linked-stylesheet', key: file }, [file, ...partials]);
-		}
 	}
 
 	/**

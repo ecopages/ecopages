@@ -106,7 +106,7 @@ function inlineFile(css: string, file: string, context: InlineContext, isEntry: 
 	});
 }
 
-/** An app stylesheet after its relative `@import`s are inlined, and the partials that took part. */
+/** A stylesheet after its `@import`s are inlined, and the partials that took part. */
 export type InlinedStylesheet = {
 	css: string;
 	/** Absolute paths, without duplicates or the stylesheet itself. */

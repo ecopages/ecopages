@@ -41,11 +41,15 @@ interface HMRPayload {
 
 const RECONNECT_MIN_DELAY_MS = 100;
 const RECONNECT_MAX_DELAY_MS = 5_000;
+/** How long a connection must last to count as the server being back. */
+const STABLE_CONNECTION_MS = 1_000;
 
 (function () {
 	let socket: WebSocket;
-	/** When the connection was lost, or `undefined` while it is open. */
+	/** When the server was last lost, or `undefined` while it is known to be back. */
 	let disconnectedAt: number | undefined;
+	/** When the current connection opened, or `undefined` while there is none. */
+	let connectedAt: number | undefined;
 	let hasConnected = false;
 	/** Whether the server asked this document to recover, so its version does not end the count of the reloads. */
 	let recovers = false;
@@ -108,10 +112,11 @@ const RECONNECT_MAX_DELAY_MS = 5_000;
 			hasConnected = true;
 			setHmrConnected(true);
 			void confirmBuild();
-			disconnectedAt = undefined;
+			connectedAt = performance.now();
 		});
 
 		socket.addEventListener('message', async (event) => {
+			disconnectedAt = undefined;
 			try {
 				const payload: HMRPayload = JSON.parse(event.data);
 				await handleMessage(payload);
@@ -133,9 +138,13 @@ const RECONNECT_MAX_DELAY_MS = 5_000;
 	 * @remarks
 	 * The page shows an edit that restarted the server only once it connects again, so it waits at most a quarter
 	 * longer than the restart took. It never gives up: a tab left open recovers whenever the server comes back.
+	 * A connection that is accepted and dropped at once, as a proxy in front of a stopped server does, is not the
+	 * server being back: only a message, or {@link STABLE_CONNECTION_MS} of being open, ends the time away.
 	 */
 	function reconnectDelay(): number {
 		const now = performance.now();
+		if (connectedAt !== undefined && now - connectedAt >= STABLE_CONNECTION_MS) disconnectedAt = undefined;
+		connectedAt = undefined;
 		disconnectedAt ??= now;
 		return Math.min(RECONNECT_MAX_DELAY_MS, Math.max(RECONNECT_MIN_DELAY_MS, (now - disconnectedAt) / 4));
 	}

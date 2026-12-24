@@ -8,6 +8,7 @@ import {
 	toClassMapModule,
 	toStylesheetModule,
 } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-module.ts';
+import { listImportedStylesheets } from '../../assets/asset-processing-service/processors/stylesheet/imported-stylesheets.ts';
 import { emptyStylesheetModule } from '../../assets/asset-processing-service/processors/stylesheet/stylesheet-failure.ts';
 import { writeSourceRelativeStylesheet } from '../../assets/asset-processing-service/processors/stylesheet/source-relative-stylesheet.ts';
 import type { EcoPagesAppConfig, IClientBridge } from '../../config/internal-types.ts';
@@ -22,7 +23,6 @@ import {
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
-import { resolveWorkspacePackageWatchRoots } from '../../watchers/workspace-package-watch-roots.ts';
 
 /** One watcher batch, by kind. Paths are absolute. */
 export interface StylesheetChanges {
@@ -79,7 +79,6 @@ export class DevelopmentStylesheetService {
 	private readonly classMapKept = new Map<string, boolean>();
 	private readonly dependencies = new Map<string, ReadonlySet<string>>();
 	private readonly dependents = new Map<string, Set<string>>();
-	private linkedPackageRoots?: readonly string[];
 	private queue: Promise<unknown> = Promise.resolve();
 
 	constructor(appConfig: EcoPagesAppConfig) {
@@ -144,7 +143,8 @@ export class DevelopmentStylesheetService {
 	 * another stylesheet reads, is rebuilt on its own for a Page that links it, and a failure there is silent. A created
 	 * stylesheet also retries every stylesheet that failed, partials on their own included, since one may have failed
 	 * on the missing import the new file satisfies, and a failed transform reports no dependencies. The changed files
-	 * also go to the Processor's `invalidateStylesheets` hook, which names the stylesheets they make stale. The processed stylesheet cache is emptied first, and again after the hook, so every path of this edit
+	 * that are not stylesheets go to the Processor's `invalidateStylesheets` hook, which names the stylesheets they make
+	 * stale. The processed stylesheet cache is emptied first, and again after the hook, so every path of this edit
 	 * transforms with the current inputs.
 	 */
 	applyChanges(changes: StylesheetChanges, bridge: IClientBridge): Promise<string[]> {
@@ -260,13 +260,8 @@ export class DevelopmentStylesheetService {
 		return this.classMapKept.get(path.resolve(file)) ?? false;
 	}
 
-	/** Whether a stylesheet the service processed read the stylesheet `file`. */
-	isPartial(file: string): boolean {
-		return this.dependents.has(path.resolve(file));
-	}
-
 	/**
-	 * The stylesheets the Processor's invalidation hook names for the files of a batch.
+	 * The stylesheets the Processor's invalidation hook names for the files of a batch that are not stylesheets.
 	 *
 	 * @remarks
 	 * A hook that throws is logged and shown, and invalidates nothing, so the rest of the batch still updates.
@@ -276,10 +271,11 @@ export class DevelopmentStylesheetService {
 		files: readonly string[],
 		bridge: IClientBridge,
 	): Promise<string[]> {
-		if (files.length === 0 || !processor?.invalidateStylesheets) return [];
+		const content = files.filter((file) => !kinds.isStylesheet(file));
+		if (content.length === 0 || !processor?.invalidateStylesheets) return [];
 		let invalidated: StylesheetInvalidation;
 		try {
-			invalidated = await processor.invalidateStylesheets(files);
+			invalidated = await processor.invalidateStylesheets(content);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			appLogger.error(`Processor ${processor.name} failed to invalidate stylesheets: ${message}`);
@@ -347,21 +343,29 @@ export class DevelopmentStylesheetService {
 	/**
 	 * Transforms `file` and records its output and dependencies.
 	 *
+	 * @remarks
+	 * A failed transform reports no dependencies, so the files the source imports are added to the ones recorded: the
+	 * error may be in one of them, and an edit that fixes it must rebuild `file`.
+	 *
 	 * @returns Whether the output changed, which writes it and, with a `bridge`, sends `css-update`; or the error
 	 * message when the transform failed.
 	 */
 	private async transform(file: string, bridge?: IClientBridge): Promise<boolean | string> {
 		if (!fileSystem.exists(file)) return false;
+		const source = await fileSystem.readFile(file);
 		let processed: ProcessedStylesheet;
 		try {
-			processed = await applyStylesheetProcessors(this.appConfig, await fileSystem.readFile(file), file);
+			processed = await applyStylesheetProcessors(this.appConfig, source, file);
 		} catch (error) {
+			this.recordDependencies(file, [
+				...(this.dependencies.get(file) ?? []),
+				...listImportedStylesheets(this.appConfig.rootDir, source, file),
+			]);
 			return error instanceof Error ? error.message : String(error);
 		}
-		const { css, dependencies, contentSources, exports } = processed;
+		const { css, dependencies, exports } = processed;
 		const classMap = exports ? JSON.stringify(exports) : undefined;
 		this.recordDependencies(file, dependencies);
-		this.watchLinkedContent(contentSources ?? []);
 		const previous = this.outputs.get(file);
 		if (classMap !== undefined)
 			this.classMapKept.set(file, previous !== undefined && previous.classMap === classMap);
@@ -374,24 +378,9 @@ export class DevelopmentStylesheetService {
 	}
 
 	/**
-	 * Has the Project Watcher watch each linked package that holds one of `contentSources`.
-	 *
-	 * @remarks
-	 * It subscribes to a linked package only once the app reads a file of it, which no build does for a package whose
-	 * CSS or templates the Processor alone reads. Sources elsewhere are left out, since the Processor also names files
-	 * of the app root that lie outside `srcDir`.
+	 * Records the stylesheets the transform of `file` read, and binds those outside `srcDir` to it in the build input
+	 * index, so the Project Watcher subscribes to the linked package that holds one and an edit to it updates in place.
 	 */
-	private watchLinkedContent(contentSources: readonly string[]): void {
-		if (contentSources.length === 0) return;
-		this.linkedPackageRoots ??= resolveWorkspacePackageWatchRoots(this.appConfig.rootDir);
-		const { buildInputIndex } = requireBuildRuntime(this.appConfig);
-		for (const source of contentSources) {
-			if (this.linkedPackageRoots.some((root) => source === root || isPathInside(source, root))) {
-				buildInputIndex.recordContentSource(source);
-			}
-		}
-	}
-
 	private recordDependencies(file: string, dependencies: readonly string[]): void {
 		for (const dependency of this.dependencies.get(file) ?? []) {
 			const dependents = this.dependents.get(dependency);
@@ -404,6 +393,11 @@ export class DevelopmentStylesheetService {
 			dependents.add(file);
 			this.dependents.set(dependency, dependents);
 		}
+		const { srcDir } = this.appConfig.absolutePaths;
+		requireBuildRuntime(this.appConfig).buildInputIndex.register(
+			{ consumer: 'app-stylesheet', key: file },
+			dependencies.filter((dependency) => !isPathInside(dependency, srcDir)),
+		);
 	}
 
 	/** Drops a deleted stylesheet's output and the files it read; the stylesheets that read it stay mapped to it. */

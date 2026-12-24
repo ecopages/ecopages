@@ -14,6 +14,7 @@ const createConfig = (): EcoPagesAppConfig =>
 		rootDir: '/test',
 		absolutePaths: {
 			distDir: '/test/dist/client',
+			srcDir: '/test/src',
 		},
 		appRuntime: {
 			build: { buildInputIndex: new BuildInputDependencyIndex() } as BuildRuntime,

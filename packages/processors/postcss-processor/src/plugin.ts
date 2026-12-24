@@ -133,17 +133,14 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 	 * Recreates the plugins from their factories and names the stylesheets whose content sources include a changed file.
 	 *
 	 * @remarks
-	 * Tailwind reports what it scans (v4 the project files git does not ignore, v3 the files its `content` globs name)
-	 * and `transformStylesheet` keeps that per stylesheet, so a file Tailwind does not scan, such as a lockfile,
-	 * rebuilds nothing. A stylesheet that has not been transformed has no sources yet.
-	 *
-	 * Tailwind keeps the class names it found in long-lived plugin instances, so fresh ones are needed to find new
-	 * ones. In an app without `postcss-import` it inlines `@import`ed stylesheets itself and reports them like the
-	 * files it scanned, so a changed stylesheet is matched too. Tailwind reads a changed `@import` again on its own, so
-	 * a batch of stylesheets alone keeps the instances.
+	 * Core calls it only with changed files that are not stylesheets. Tailwind reports what it scans (v4 the project
+	 * files git does not ignore, v3 the files its `content` globs name) and `transformStylesheet` keeps that per
+	 * stylesheet, so a file Tailwind does not scan, such as a lockfile, rebuilds nothing. A stylesheet that has not
+	 * been transformed has no sources yet. Tailwind keeps the class names it found in long-lived plugin instances, so
+	 * fresh ones are needed to find new ones.
 	 */
 	override invalidateStylesheets(files: readonly string[]): StylesheetInvalidation {
-		if (files.some((file) => !file.endsWith('.css'))) this.refreshConfiguredPlugins();
+		this.refreshConfiguredPlugins();
 		const entryPaths = this.options?.dependencyEntryPaths?.map((entry) => path.resolve(entry));
 		return [...this.contentSources]
 			.filter(
@@ -254,11 +251,7 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 			transformOutput: this.options?.transformOutput,
 		});
 		this.contentSources.set(path.resolve(filePath), contentSources);
-		return {
-			css,
-			dependencies,
-			contentSources: [...contentSources.files, ...contentSources.directories.map(({ dir }) => dir)],
-		};
+		return { css, dependencies };
 	}
 }
 

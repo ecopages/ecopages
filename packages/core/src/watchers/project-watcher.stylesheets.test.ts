@@ -2,11 +2,17 @@ import fs from 'node:fs';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getDevelopmentStylesheetService } from '../dev/stylesheets/development-stylesheet.service.ts';
-import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts';
+import { AssetFactory } from '../assets/asset-processing-service/asset.factory.ts';
+import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { appLogger } from '../global/app-logger.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { StylesheetInvalidation } from '../plugins/processor.ts';
+import type { HmrManager } from '../adapters/shared/hmr/hmr-manager.ts';
+import { createApp } from '../adapters/create-app.ts';
+import { DevTransformVendorRegistry } from '../dev/transform-server/dev-transform-vendor-registry.ts';
+import { StringMarkupRenderer } from '../route-renderer/orchestration/string-markup-renderer.ts';
+import { testIntegration } from '../__fixtures__/test-integration.ts';
 import { InliningProcessor } from '../__fixtures__/stylesheets/inlining-processor.ts';
 import { ScopingProcessor } from '../__fixtures__/stylesheets/scoping-processor.ts';
 import { attachDevServerGraph } from '../build/server/dev-server-graph.test-helpers.ts';
@@ -92,20 +98,18 @@ class ContentScanningProcessor extends InliningProcessor {
 	}
 }
 
-/** An {@link InliningProcessor} that reports what it inlined as Tailwind does, among the files it scanned. */
-class InlinedAsContentProcessor extends InliningProcessor {
-	private readonly sources = new Map<string, readonly string[]>();
-
+/** An {@link InliningProcessor} that names none of the stylesheets it inlined, as Tailwind's PostCSS plugin does not. */
+class SilentProcessor extends InliningProcessor {
 	override async transformStylesheet(css: string, file: string) {
-		const { dependencies = [], ...result } = await super.transformStylesheet(css, file);
-		this.sources.set(file, dependencies);
-		return { ...result, contentSources: dependencies };
+		return { css: (await super.transformStylesheet(css, file)).css };
 	}
+}
 
-	override invalidateStylesheets(files: readonly string[]): StylesheetInvalidation {
-		return [...this.sources]
-			.filter(([, sources]) => files.some((file) => sources.includes(file)))
-			.map(([css]) => css);
+class PlainRenderer extends StringMarkupRenderer {
+	name = 'plain';
+	override async getHtmlTemplate() {
+		return ({ children }: { children?: unknown }) =>
+			`<html><head></head><body>${String(children ?? '')}</body></html>`;
 	}
 }
 
@@ -363,21 +367,84 @@ describe('a stylesheet of a linked package the app read, when one of its partial
 	});
 });
 
-describe('a stylesheet of a linked package that stylesheets of the app read', () => {
-	/** An app with `src/app.css` importing `ui/tokens.css` of a linked package, both processed by `processor`. */
-	async function startApp(processor: InliningProcessor) {
+describe('a stylesheet of a linked package that a stylesheet of the app imports', () => {
+	interface LinkedAppCase {
+		files?: Record<string, string>;
+		pages?: readonly string[];
+		/** Adds `src/app.css` to every page as an inline `<style>`, as an Integration can. */
+		inlineAppStylesheet?: boolean;
+		processors?: InliningProcessor[];
+		/** The source of `tokens.css` before the edit. */
+		tokensSource?: string;
+		read?: (config: EcoPagesAppConfig, manager: HmrManager, rootDir: string) => Promise<void>;
+	}
+
+	/** The source of a page that imports `stylesheets`. */
+	const pageSource = (...stylesheets: string[]) =>
+		`import { eco } from '@ecopages/core';
+${stylesheets.map((file) => `import '${file}';`).join('\n')}
+export default eco.page({ render: () => '<p>page</p>' });
+`;
+
+	/**
+	 * Starts the watcher of an app whose `src/app.css` imports `tokens.css` of the linked package `@acme/ui`, with
+	 * `files` added to the app, renders `pages`, edits `tokens.css` and returns what the watcher did.
+	 */
+	async function editTokens({
+		files = {},
+		pages = [],
+		processors = [new SilentProcessor()],
+		tokensSource = ':root { --accent: red; }\n',
+		inlineAppStylesheet = false,
+		read,
+	}: LinkedAppCase) {
 		vi.stubEnv('NODE_ENV', 'development');
-		const root = fs.realpathSync(createTempRoot('ecopages-watcher-linked-partial'));
-		const rootDir = `${root}/app`;
-		const packageDir = `${root}/ui`;
-		fs.mkdirSync(`${rootDir}/node_modules`, { recursive: true });
-		fs.writeFileSync(`${rootDir}/package.json`, JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
-		fs.mkdirSync(packageDir, { recursive: true });
-		fs.writeFileSync(`${packageDir}/package.json`, JSON.stringify({ name: 'ui' }));
-		fs.symlinkSync(packageDir, `${rootDir}/node_modules/ui`, 'dir');
-		const tokens = writeSourceFile(packageDir, 'tokens.css', ':root { --accent: red; }\n');
+		const root = path.fromNative(fs.realpathSync(createTempRoot('ecopages-watcher-linked-partial')));
+		const rootDir = path.join(root, 'app');
+		const packageDir = path.join(root, 'ui');
+		writeSourceFile(
+			rootDir,
+			'package.json',
+			JSON.stringify({ type: 'module', dependencies: { '@acme/ui': 'workspace:*', '@ecopages/core': '*' } }),
+		);
+		writeSourceFile(
+			packageDir,
+			'package.json',
+			JSON.stringify({
+				name: '@acme/ui',
+				version: '1.0.0',
+				type: 'module',
+				exports: { '.': './index.js', './*': './*' },
+			}),
+		);
+		writeSourceFile(packageDir, 'index.js', "export { default as tokens } from './tokens.css';\n");
+		writeSourceFile(packageDir, 'styles.css', "@import './tokens.css';\n");
+		fs.mkdirSync(path.join(rootDir, 'node_modules/@acme'), { recursive: true });
+		fs.symlinkSync(packageDir, path.join(rootDir, 'node_modules/@acme/ui'), 'dir');
+		const tokens = writeSourceFile(packageDir, 'tokens.css', tokensSource);
 		const appCss = writeSourceFile(rootDir, 'src/app.css', "@import '../../ui/tokens.css';\n");
-		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [], processors: [processor] });
+		for (const [file, source] of Object.entries(files)) writeSourceFile(rootDir, file, source);
+
+		const config = await finalizeEcoPagesConfig({
+			rootDir,
+			integrations: [
+				testIntegration({
+					name: 'plain',
+					extensions: ['.plain.ts'],
+					renderer: PlainRenderer,
+					integrationDependencies: inlineAppStylesheet
+						? [
+								{
+									...AssetFactory.createFileStylesheet({ filepath: appCss, position: 'head' }),
+									inline: true,
+								},
+							]
+						: [],
+				}),
+			],
+			processors,
+		});
+		await attachDevServerGraph(config);
 		const { manager } = startHmrManager(config, 1);
 		const cssUpdate = vi.fn<(file: string) => void>();
 		const onRestartRequest = vi.fn(async (_filePath: string) => {});
@@ -389,47 +456,109 @@ describe('a stylesheet of a linked package that stylesheets of the app read', ()
 			changeDebounceMs: 0,
 			onRestartRequest,
 		});
-		await getDevelopmentStylesheetService(config).prewarm();
-		const { buildInputIndex } = requireBuildRuntime(config);
-		return { appCss, buildInputIndex, cssUpdate, emit, handle, onRestartRequest, packageDir, tokens };
+		const stylesheets = getDevelopmentStylesheetService(config);
+		await stylesheets.prewarm();
+		await using app = await createApp({ appConfig: config });
+		for (const page of pages) {
+			const response = await app.fetch(new Request(`http://localhost:3000${page}`));
+			expect(response.status, await response.text()).toBe(200);
+		}
+		await read?.(config, manager, rootDir);
+		const watched = [...handle.paths];
+
+		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
+		await emit('change', tokens);
+		await vi.waitFor(() =>
+			expect(onRestartRequest.mock.calls.length + cssUpdate.mock.calls.length).toBeGreaterThan(0),
+		);
+		return {
+			watched,
+			packageDir,
+			manager,
+			rootDir,
+			restarted: onRestartRequest.mock.calls.length > 0,
+			updated: cssUpdate.mock.calls.map(([file]) => path.relative(rootDir, file)),
+		};
 	}
 
-	test('updates the CSS in place when it changes, though a page recorded it', async () => {
-		const { appCss, buildInputIndex, cssUpdate, emit, onRestartRequest, tokens } = await startApp(
-			new InliningProcessor(),
-		);
-		buildInputIndex.recordWatchPath(tokens);
-		buildInputIndex.register({ consumer: 'html-cache', key: '/' }, [appCss, tokens]);
+	test('updates in place when the page links the stylesheet of the app, and nothing but it reads the package', async () => {
+		const result = await editTokens({
+			files: { 'src/pages/index.plain.ts': pageSource('../app.css') },
+			pages: ['/'],
+		});
 
-		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
-		await emit('change', tokens);
-
-		await vi.waitFor(() => expect(cssUpdate).toHaveBeenCalledWith(appCss));
-		expect(onRestartRequest).not.toHaveBeenCalled();
+		expect(result).toMatchObject({ restarted: false, updated: expect.arrayContaining(['src/app.css']) });
+		expect(result.watched).toContain(result.packageDir);
 	});
 
-	test.each(['entrypoint', 'server-route-module', 'vendor-bundle', 'linked-stylesheet'] as const)(
-		'restarts the dev server when a %s reads it too',
-		async (consumer) => {
-			const { buildInputIndex, emit, onRestartRequest, tokens } = await startApp(new InliningProcessor());
-			buildInputIndex.register({ consumer, key: 'reader' }, [tokens]);
+	test('updates in place when the edit fixes the stylesheet that failed since the start', async () => {
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 
-			fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
-			await emit('change', tokens);
+		const result = await editTokens({ tokensSource: ':root { --accent: red;\n' });
 
-			await vi.waitFor(() => expect(onRestartRequest).toHaveBeenCalledWith(tokens));
+		expect(result).toMatchObject({ restarted: false, updated: expect.arrayContaining(['src/app.css']) });
+	});
+
+	test('rebuilds the stylesheet without a restart in an app with no Processor', async () => {
+		const result = await editTokens({
+			files: { 'src/pages/index.plain.ts': pageSource('../app.css') },
+			pages: ['/'],
+			processors: [],
+		});
+
+		expect(result).toMatchObject({ restarted: false, updated: expect.arrayContaining(['src/app.css']) });
+	});
+
+	test('hot-updates a browser module that imports the stylesheet of the app as text', async () => {
+		const requestScript = async (manager: HmrManager, rootDir: string) => {
+			const { outputUrl } = await manager.registerScriptEntrypoint(path.join(rootDir, 'src/theme.script.ts'));
+			const request = async (url: string) =>
+				(await manager.tryHandleDevClientRequest(new Request(`http://localhost${url}`)))?.text();
+			const stylesheet = /from ['"]([^'"]+app\.css\?v=[^'"]+)['"]/u.exec((await request(outputUrl)) ?? '')?.[1];
+			return request(stylesheet!);
+		};
+		const { restarted, manager, rootDir } = await editTokens({
+			files: { 'src/theme.script.ts': "import css from './app.css';\nconsole.log(css);\n" },
+			read: async (_config, manager, rootDir) => {
+				expect(await requestScript(manager, rootDir)).toContain('--accent: red');
+			},
+		});
+
+		expect(restarted).toBe(false);
+		expect(await requestScript(manager, rootDir)).toContain('--accent: blue');
+	});
+
+	test.each<LinkedAppCase & { reader: string }>([
+		{
+			reader: 'a page links a stylesheet of the package that imports it',
+			files: {
+				'src/pages/index.plain.ts': pageSource('../app.css', '@acme/ui/styles.css'),
+			},
+			pages: ['/'],
 		},
-	);
-
-	test('watches the package and updates the CSS when the Processor only names it as a content source', async () => {
-		const processor = new InlinedAsContentProcessor();
-		const { appCss, cssUpdate, emit, handle, onRestartRequest, packageDir, tokens } = await startApp(processor);
-		expect(handle.paths).toContain(packageDir);
-
-		fs.writeFileSync(tokens, ':root { --accent: blue; }\n');
-		await emit('change', tokens);
-
-		await vi.waitFor(() => expect(cssUpdate).toHaveBeenCalledWith(appCss));
-		expect(onRestartRequest).not.toHaveBeenCalled();
+		{
+			reader: 'every page writes the stylesheet of the app into the document',
+			files: { 'src/pages/index.plain.ts': pageSource() },
+			pages: ['/'],
+			inlineAppStylesheet: true,
+		},
+		{
+			reader: 'a <style> of an HTML Page imports it',
+			files: {
+				'src/pages/index.html':
+					"<html><head><style>@import '../../../ui/tokens.css';</style></head><body></body></html>",
+			},
+			pages: ['/'],
+		},
+		{
+			reader: 'a vendor bundle holds it',
+			read: async (config) => {
+				const registry = new DevTransformVendorRegistry({ appConfig: config });
+				const response = await registry.tryHandleVendorRequest(await registry.resolveVendorUrl('@acme/ui'));
+				expect(await response?.text()).toContain('--accent: red');
+			},
+		},
+	])('restarts the dev server when $reader', async (linkedApp) => {
+		expect(await editTokens(linkedApp)).toMatchObject({ restarted: true });
 	});
 });

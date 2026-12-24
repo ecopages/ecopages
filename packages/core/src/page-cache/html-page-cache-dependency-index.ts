@@ -1,5 +1,5 @@
 import { path } from '@ecopages/file-system/path';
-import type { SourceKeys } from '../utils/source-key.ts';
+import { locateAssetSources, type SourceKeys } from '../utils/source-key.ts';
 
 function normalizeSourcePath(sourcePath: string): string {
 	return path.resolve(sourcePath);
@@ -32,10 +32,7 @@ export function collectHtmlCacheSourceDependencyPaths(input: CollectHtmlCacheSou
 	}
 
 	for (const asset of input.processedAssets) {
-		for (const sourceKey of [...(asset.sourceKey ? [asset.sourceKey] : []), ...(asset.bundledSourceKeys ?? [])]) {
-			const file = input.keys.locate(sourceKey);
-			if (file !== undefined) sourcePaths.add(normalizeSourcePath(file));
-		}
+		for (const file of locateAssetSources(asset, input.keys)) sourcePaths.add(normalizeSourcePath(file));
 	}
 
 	return [...sourcePaths];

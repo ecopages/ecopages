@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import os from 'node:os';
 import fs from 'node:fs';
 import { path } from '@ecopages/file-system/path';
-import tailwindcss from '@tailwindcss/postcss';
 import type postcss from 'postcss';
 import postcssNested from 'postcss-nested';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
@@ -30,7 +29,7 @@ async function setUp(plugin: PostCssProcessorPlugin): Promise<void> {
 
 describe('PostCssProcessorPlugin', () => {
 	beforeEach(() => {
-		tmpDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'postcss-plugin-test-'))));
+		tmpDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'postcss-plugin-test-')));
 		srcDir = path.join(tmpDir, 'src');
 		fs.mkdirSync(srcDir, { recursive: true });
 	});
@@ -99,26 +98,6 @@ describe('PostCssProcessorPlugin', () => {
 		).toEqual([]);
 		expect(other.invalidateStylesheets([path.join(docsDir, 'post.md')])).toEqual([docsCss]);
 		expect(other.invalidateStylesheets([path.join(docsDir, 'nested/post.md')])).toEqual([]);
-	});
-
-	test('names the stylesheet whose partial Tailwind inlined on its own when the partial changes', async () => {
-		const entry = path.join(srcDir, 'app.css');
-		const tokens = path.join(tmpDir, 'ui', 'tokens.css');
-		const source = "@import '../ui/tokens.css';\n@tailwind utilities source(none);\n";
-		fs.mkdirSync(path.dirname(tokens));
-		fs.writeFileSync(tokens, '.token { color: red; }\n');
-		fs.writeFileSync(entry, source);
-		const plugin = new PostCssProcessorPlugin({ options: { plugins: { tailwind: tailwindcss() } } });
-		await setUp(plugin);
-
-		const first = await plugin.transformStylesheet(source, entry);
-		expect(first.css).toContain('red');
-		expect(first.contentSources?.map((file) => path.basename(file))).toContain('tokens.css');
-
-		fs.writeFileSync(tokens, '.token { color: blue; }\n');
-		fs.utimesSync(tokens, new Date(), new Date(Date.now() + 5_000));
-		expect(plugin.invalidateStylesheets([tokens])).toEqual([entry]);
-		expect((await plugin.transformStylesheet(source, entry)).css).toContain('blue');
 	});
 
 	test('loads the configured plugins on the first transform instead of at finalization', async () => {

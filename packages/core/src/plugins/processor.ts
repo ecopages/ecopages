@@ -152,14 +152,6 @@ export interface StylesheetTransformResult {
 	 * {@link Processor.invalidateStylesheets}.
 	 */
 	dependencies?: readonly string[];
-	/**
-	 * Absolute paths of the files and folders the transform scanned, or read without saying whether it inlined them.
-	 *
-	 * @remarks
-	 * Core watches the linked packages that hold them and passes a change to {@link Processor.invalidateStylesheets},
-	 * which decides what it makes stale. A file listed here only does not count as a partial of the stylesheet.
-	 */
-	contentSources?: readonly string[];
 }
 
 /** What {@link Processor.invalidateStylesheets} returns: the stylesheets to rebuild, or `'all'` for every entry. */
@@ -285,12 +277,12 @@ export abstract class Processor<TOptions = unknown> {
 	 * class names it scans in templates.
 	 *
 	 * @remarks
-	 * In development core calls it once per watcher batch, with the absolute paths that changed, stylesheets included,
-	 * before it rebuilds. `'all'` rebuilds every stylesheet no other stylesheet imports. The Processor
+	 * In development core calls it once per watcher batch that changed a file that is not a stylesheet, with those
+	 * absolute paths, before it rebuilds. `'all'` rebuilds every stylesheet no other stylesheet imports. The Processor
 	 * may reset state here that would hide the change, as the PostCSS Processor recreates its plugins. A stylesheet
 	 * whose own `@import` partials changed needs no hook: core rebuilds it from the transform's `dependencies`.
 	 *
-	 * @param files - The changed paths.
+	 * @param files - The changed paths that are not stylesheets.
 	 */
 	invalidateStylesheets?(files: readonly string[]): StylesheetInvalidation | Promise<StylesheetInvalidation>;
 

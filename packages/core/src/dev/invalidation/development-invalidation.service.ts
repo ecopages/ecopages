@@ -371,15 +371,14 @@ export class DevelopmentInvalidationService {
 	 * of the app, so it restarts nothing. A file the app starts to import is recorded when the importer is rebuilt.
 	 *
 	 * A stylesheet that only stylesheets of the app import is no such input: the development stylesheet service
-	 * rebuilds them and the browser swaps the CSS in place.
+	 * rebuilds them.
 	 */
 	private isLinkedPackageInput(filePath: string, context: DevelopmentInvalidationPlanningContext): boolean {
 		const root = context.workspacePackageRoots?.find((candidate) => isPathInside(filePath, candidate));
 		if (!root) return false;
 		if (path.resolve(filePath) === path.join(root, 'package.json')) return true;
-		const { buildInputIndex, developmentStylesheets } = requireBuildRuntime(this.appConfig);
-		if (!buildInputIndex.hasWatchPath(filePath)) return false;
-		return !developmentStylesheets?.isPartial(filePath) || buildInputIndex.stylesheetNeedsRestart(filePath);
+		const { buildInputIndex } = requireBuildRuntime(this.appConfig);
+		return buildInputIndex.hasWatchPath(filePath) && !buildInputIndex.updatesInPlace(filePath);
 	}
 
 	private classifyFileChange(

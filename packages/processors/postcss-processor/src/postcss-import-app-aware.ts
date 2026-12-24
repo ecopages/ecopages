@@ -281,8 +281,6 @@ function dropImports(root: postcss.Root, offsets: Set<number>): void {
  * inlines onto the importing stylesheet.
  *
  * @remarks
- * A stylesheet of a linked package is reported under its real path, the one a file watcher names.
- *
  * Every run builds its own `postcss-import` instance, since which imports it drops depends on the stylesheet.
  */
 export function createAppAwarePostcssImport(appRoot: string): postcss.AcceptedPlugin {
@@ -297,7 +295,7 @@ export function createAppAwarePostcssImport(appRoot: string): postcss.AcceptedPl
 			}
 
 			try {
-				return fileSystem.realpath(resolveBarePackageImport(id, appRoot));
+				return resolveBarePackageImport(id, appRoot);
 			} catch {
 				throw error;
 			}

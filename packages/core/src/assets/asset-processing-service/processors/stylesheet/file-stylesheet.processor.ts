@@ -3,7 +3,7 @@ import { distPublicUrl } from '../../../dist-public-url.ts';
 import { fileSystem } from '@ecopages/file-system';
 import type { ResolvedFileStylesheetAsset, ProcessedAsset } from '../../assets.types.ts';
 import { writeHashedBrowserAsset } from '../../../hashed-browser-asset.ts';
-import { BaseProcessor } from '../base/base-processor.ts';
+import { BaseProcessor, withBundledSources } from '../base/base-processor.ts';
 import { applyStylesheetProcessors } from './stylesheet-processor-pipeline.ts';
 import { getStylesheetKinds } from '../../../../plugins/stylesheet-kinds.ts';
 import {
@@ -24,7 +24,7 @@ import { type SourceRelativeStylesheetDirs, writeSourceRelativeStylesheet } from
  * `dist/client/assets` under a content hash (see {@link emitStylesheetReferences}); a linked stylesheet names them
  * relative to where it is written, and an inline one root-relative, since a `<style>` resolves against the Page. In
  * development a stylesheet inside `srcDir` keeps its source-relative path (see {@link writeSourceRelativeStylesheet}).
- * The stylesheets the Processor inlined join `bundledSourceKeys`, so an edit to an `@import` partial evicts the
+ * The stylesheets the Processor, or core for a package stylesheet, inlined join `bundledSourceKeys`, so an edit to an `@import` partial evicts the
  * cached asset and the Pages that link it.
  */
 export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStylesheetAsset> {
@@ -45,7 +45,8 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 
 		const isCssModule = getStylesheetKinds(this.appConfig).isCssModule(dep.filepath);
 		if (dep.fromPackage && !isCssModule) {
-			return this.toProcessedAsset(dep, preparePackageStylesheet(dep.filepath, output));
+			const { css, dependencies } = preparePackageStylesheet(dep.filepath, output);
+			return this.toProcessedAsset(withBundledSources(dep, dependencies), css);
 		}
 
 		const { css, dependencies } = await applyStylesheetProcessors(
@@ -53,10 +54,7 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 			this.getStyleContent(dep.filepath).toString(),
 			dep.filepath,
 		);
-		const processed =
-			dependencies.length > 0
-				? { ...dep, bundledSourceFilepaths: [...(dep.bundledSourceFilepaths ?? []), ...dependencies] }
-				: dep;
+		const processed = withBundledSources(dep, dependencies);
 		const sourceRelativePath =
 			dep.inline || this.isProduction || dep.fromPackage
 				? undefined

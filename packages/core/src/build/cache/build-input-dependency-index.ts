@@ -5,18 +5,23 @@ import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
  * Cached result kinds that share one reverse index from recorded build inputs.
  *
  * @remarks
- * `vendor-bundle` is one build of the dev vendor graph. `linked-stylesheet` is a stylesheet outside `srcDir` that a
- * page links, with the partials it inlined.
+ * `app-stylesheet` is a stylesheet of the app that the development stylesheet service keeps built, with the
+ * stylesheets outside `srcDir` it inlined.
  */
 export type BuildInputConsumer =
-	'page-browser-graph' | 'html-cache' | 'entrypoint' | 'server-route-module' | 'vendor-bundle' | 'linked-stylesheet';
+	'page-browser-graph' | 'html-cache' | 'entrypoint' | 'server-route-module' | 'app-stylesheet';
 
-/** The consumers a development restart alone brings up to date when a stylesheet of a linked package changes. */
-const RESTART_ONLY_STYLESHEET_CONSUMERS: ReadonlySet<BuildInputConsumer> = new Set([
-	'entrypoint',
-	'server-route-module',
-	'vendor-bundle',
-	'linked-stylesheet',
+/**
+ * The consumers an edit to a stylesheet leaves correct without a restart.
+ *
+ * @remarks
+ * The two caches are evicted on an edit. They also hold what a page got from elsewhere, so whoever produced that
+ * records the read itself with {@link BuildInputDependencyIndex.recordWatchPath}.
+ */
+const IN_PLACE_STYLESHEET_CONSUMERS: ReadonlySet<BuildInputConsumer> = new Set([
+	'app-stylesheet',
+	'html-cache',
+	'page-browser-graph',
 ]);
 
 /**
@@ -49,7 +54,7 @@ export class BuildInputDependencyIndex {
 	private readonly bindingToSources = new Map<string, Set<string>>();
 	private readonly bindings = new Map<string, BuildInputBinding>();
 	private readonly watchPaths = new Set<string>();
-	private readonly contentSources = new Set<string>();
+	private readonly unboundReads = new Set<string>();
 	private readonly watchListeners = new Set<(filePath: string) => void>();
 	private readonly changeListeners = new Set<(filePaths: readonly string[]) => void>();
 
@@ -75,9 +80,18 @@ export class BuildInputDependencyIndex {
 
 	/**
 	 * Records a path the build read so the Project Watcher can subscribe to it.
+	 *
+	 * @remarks
+	 * It names no reader, so an edit to the file in a linked package restarts the dev server (see
+	 * {@link updatesInPlace}).
 	 */
 	recordWatchPath(filePath: string): void {
 		const normalized = normalizeSourcePath(filePath);
+		this.unboundReads.add(normalized);
+		this.watch(normalized);
+	}
+
+	private watch(normalized: string): void {
 		if (this.watchPaths.has(normalized)) {
 			return;
 		}
@@ -86,20 +100,6 @@ export class BuildInputDependencyIndex {
 		for (const listener of this.watchListeners) {
 			listener(normalized);
 		}
-	}
-
-	/**
-	 * Records a file or folder a stylesheet Processor scanned, so the Project Watcher can subscribe to it.
-	 *
-	 * @remarks
-	 * It is not a read of the app ({@link hasWatchPath}): the Processor's `invalidateStylesheets` hook answers for an
-	 * edit to it.
-	 */
-	recordContentSource(sourcePath: string): void {
-		const normalized = normalizeSourcePath(sourcePath);
-		if (this.contentSources.has(normalized) || this.watchPaths.has(normalized)) return;
-		this.contentSources.add(normalized);
-		for (const listener of this.watchListeners) listener(normalized);
 	}
 
 	/**
@@ -130,7 +130,7 @@ export class BuildInputDependencyIndex {
 		for (const sourcePath of sourcePaths) {
 			const normalized = normalizeSourcePath(sourcePath);
 			existing.add(normalized);
-			this.recordWatchPath(normalized);
+			this.watch(normalized);
 			const bindingIds = this.sourceToBindingIds.get(normalized) ?? new Set<string>();
 			bindingIds.add(id);
 			this.sourceToBindingIds.set(normalized, bindingIds);
@@ -225,11 +225,19 @@ export class BuildInputDependencyIndex {
 	}
 
 	/**
-	 * Returns whether something other than a stylesheet of the app read the stylesheet `filePath`: a module, a vendor
-	 * bundle, or a page that links it from outside `srcDir`.
+	 * Returns whether every recorded reader of the stylesheet `filePath` shows an edit to it without a restart.
+	 *
+	 * @remarks
+	 * A read that names no reader answers `false`, so a reader this index does not know restarts the server instead of
+	 * showing old CSS.
 	 */
-	stylesheetNeedsRestart(filePath: string): boolean {
-		return this.resolve(filePath).some(({ consumer }) => RESTART_ONLY_STYLESHEET_CONSUMERS.has(consumer));
+	updatesInPlace(filePath: string): boolean {
+		const readers = this.resolve(filePath).map(({ consumer }) => consumer);
+		return (
+			readers.includes('app-stylesheet') &&
+			readers.every((consumer) => IN_PLACE_STYLESHEET_CONSUMERS.has(consumer)) &&
+			!this.unboundReads.has(normalizeSourcePath(filePath))
+		);
 	}
 
 	/**
@@ -248,7 +256,7 @@ export class BuildInputDependencyIndex {
 	 */
 	subscribeToWatchPaths(listener: (filePath: string) => void): () => void {
 		this.watchListeners.add(listener);
-		for (const filePath of [...this.watchPaths, ...this.contentSources]) {
+		for (const filePath of this.watchPaths) {
 			listener(filePath);
 		}
 		return () => {

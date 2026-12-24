@@ -133,7 +133,7 @@ Yarn Plug'n'Play installs are not supported for a server you move after building
 
 ### 3. Docker Deployment
 
-You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#6-hosts-and-reverse-proxies)):
+You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#7-hosts-and-reverse-proxies)):
 
 ```dockerfile
 FROM node:24-slim AS build
@@ -192,7 +192,11 @@ process.on('SIGTERM', async () => {
 
 `app.stop(false)` waits until every connection ends on its own, and `app.stop()` closes them at once. A program that imports `dist/server/app.mjs` instead of running it keeps its own signal handling too. Windows has no `SIGTERM`: ending the process there stops it without this shutdown.
 
-### 6. Hosts and reverse proxies
+### 6. Compression
+
+The server compresses the JavaScript and CSS files it built. HTML, JSON and every other response leave it uncompressed, so turn compression on for them in the reverse proxy, CDN or platform in front of it.
+
+### 7. Hosts and reverse proxies
 
 The production server answers only the host of `ECOPAGES_BASE_URL`, or of `baseUrl` when the variable is unset. A request for any other `Host` gets HTTP 400 before routing, and so does a WebSocket upgrade, which stops a DNS rebinding attacker who points their own domain at your server. Three things follow:
 

@@ -57,6 +57,14 @@ describe('adoptDocumentNonce', () => {
 		expect(adoptDocumentNonce(page(), enforced('next'))).toBeNull();
 	});
 
+	it('takes the nonce on the tags when the policy names another one first', () => {
+		const policy = new Headers({ 'Content-Security-Policy': "script-src 'nonce-outer' 'nonce-next'" });
+
+		expect(adoptDocumentNonce(page('next'), policy)).toBeNull();
+		openDocumentWithNonce();
+		expect(adoptDocumentNonce(page('next'), policy)).toBe(page('live'));
+	});
+
 	it('leaves a nonce no policy of the page names as it is, since the page did not give it', () => {
 		openDocumentWithNonce();
 		const guess = '<script nonce="guess"></script>';

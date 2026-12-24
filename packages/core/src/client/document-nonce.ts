@@ -3,7 +3,7 @@
  * @module
  */
 
-import { readPolicyNonce, readReportOnlyNonce, REPORT_ONLY_POLICY_TIMING } from '../utils/csp-nonce.ts';
+import { readPolicyNonces, readReportOnlyNonces, REPORT_ONLY_POLICY_TIMING } from '../utils/csp-nonce.ts';
 
 /**
  * Returns the CSP nonce the server rendered the live document with, or `undefined` without one.
@@ -49,11 +49,12 @@ function hasReportOnlyPolicy(): boolean {
  */
 export function adoptDocumentNonce(html: string, headers: Headers): string | null {
 	const current = getDocumentNonce();
-	const isOnTags = (nonce: string | undefined) => nonce !== undefined && html.includes(` nonce="${nonce}"`);
-	const enforced = readPolicyNonce(headers);
-	const incoming = [enforced, readReportOnlyNonce(headers)].find(isOnTags);
-	if ((current === undefined) !== (incoming === undefined)) return null;
-	if (incoming === undefined) return html;
-	if (incoming === enforced && hasReportOnlyPolicy()) return null;
-	return html.replaceAll(` nonce="${incoming}"`, ` nonce="${current}"`);
+	const isOnTags = (nonce: string) => html.includes(` nonce="${nonce}"`);
+	const enforced = readPolicyNonces(headers).filter(isOnTags);
+	const incoming = new Set([...enforced, ...readReportOnlyNonces(headers).filter(isOnTags)]);
+	if ((current === undefined) !== (incoming.size === 0)) return null;
+	if (enforced.length > 0 && hasReportOnlyPolicy()) return null;
+	let adopted = html;
+	for (const nonce of incoming) adopted = adopted.replaceAll(` nonce="${nonce}"`, ` nonce="${current}"`);
+	return adopted;
 }

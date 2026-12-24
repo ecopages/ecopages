@@ -4,7 +4,7 @@ import { findElements, parseHtml, type HtmlNode } from '../html/html-source-pars
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
 import type { VendorSnapshot } from '../types/dev-transform-types.ts';
 import { stripModuleUrlQuery } from './hmr-asset-paths.ts';
-import { readPolicyNonce } from '../utils/csp-nonce.ts';
+import { readPolicyNonces } from '../utils/csp-nonce.ts';
 
 /** The Browser Runtimes a document loads and the state of the vendor graph they were resolved at, taken together. */
 export type DevRuntimes = {
@@ -104,7 +104,7 @@ export async function injectDevClientRuntimes(
 
 	const { version } = runtimes.snapshot;
 	const at = findDevScriptInsertion(nodes);
-	const nonce = readPolicyNonce(headers);
+	const [nonce] = readPolicyNonces(headers);
 	const scriptAttributes = nonce ? `${DEV_INJECTED_ATTRIBUTE} nonce="${nonce}"` : DEV_INJECTED_ATTRIBUTE;
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,

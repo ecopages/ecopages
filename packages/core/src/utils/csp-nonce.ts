@@ -2,20 +2,20 @@
 export const REPORT_ONLY_POLICY_TIMING = 'eco-csp-report-only';
 
 /**
- * Returns the nonce the `Content-Security-Policy` of a response allows tags by, or `undefined` when it names none.
+ * Returns the nonces the `Content-Security-Policy` of a response allows tags by.
  *
  * @remarks
- * Core gives every tag of a document one nonce, so the first the policy names is that one.
+ * Core gives every tag it writes one nonce, but a policy can name more, such as one of a middleware around it.
  */
-export function readPolicyNonce(headers: Headers): string | undefined {
-	return findNonce(headers.get('Content-Security-Policy'));
+export function readPolicyNonces(headers: Headers): string[] {
+	return findNonces(headers.get('Content-Security-Policy'));
 }
 
-/** Returns the nonce of the `Content-Security-Policy-Report-Only` of a response, which reports tags and blocks none. */
-export function readReportOnlyNonce(headers: Headers): string | undefined {
-	return findNonce(headers.get('Content-Security-Policy-Report-Only'));
+/** Returns the nonces of the `Content-Security-Policy-Report-Only` of a response, which reports tags and blocks none. */
+export function readReportOnlyNonces(headers: Headers): string[] {
+	return findNonces(headers.get('Content-Security-Policy-Report-Only'));
 }
 
-function findNonce(policy: string | null): string | undefined {
-	return /'nonce-([A-Za-z0-9+/_-]+={0,2})'/.exec(policy ?? '')?.[1];
+function findNonces(policy: string | null): string[] {
+	return Array.from((policy ?? '').matchAll(/'nonce-([A-Za-z0-9+/_-]+={0,2})'/g), ([, nonce]) => nonce!);
 }

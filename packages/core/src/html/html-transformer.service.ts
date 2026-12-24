@@ -237,17 +237,21 @@ function stampableEntries(attributes: Record<string, string>): Array<[string, st
 /** @remarks The text check avoids parsing documents that cannot contain any required attribute. */
 function matchDocumentRequirements(html: string, assets: ProcessedAsset[]): (asset: ProcessedAsset) => boolean {
 	const required = new Set(assets.flatMap((asset) => asset.requiredElementAttribute?.toLowerCase() ?? []));
-	const present = new Set<string>();
+	const present = new Map<string, Set<string>>();
 	if (required.size > 0) {
 		const source = html.toLowerCase();
 		if ([...required].some((attribute) => source.includes(attribute))) {
 			walkElements(parseHtml(html), (element) => {
-				for (const { name } of element.attributes) {
-					if (required.has(name)) present.add(name);
+				for (const { name, value } of element.attributes) {
+					if (required.has(name)) present.set(name, (present.get(name) ?? new Set()).add(value));
 				}
 			});
 		}
 	}
-	return (asset) =>
-		asset.requiredElementAttribute === undefined || present.has(asset.requiredElementAttribute.toLowerCase());
+	return ({ requiredElementAttribute, requiredElementNamesUrl, srcUrl }) => {
+		if (requiredElementAttribute === undefined) return true;
+		const values = present.get(requiredElementAttribute.toLowerCase());
+		if (values === undefined) return false;
+		return !requiredElementNamesUrl || (srcUrl !== undefined && values.has(srcUrl));
+	};
 }

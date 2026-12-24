@@ -125,6 +125,52 @@ describe('HtmlTransformerService', () => {
 		},
 	);
 
+	describe('the preload of a module that elements name by its URL', () => {
+		const island = (name: string, preloadImports: string[]) =>
+			({
+				kind: 'script',
+				srcUrl: `/${name}.js`,
+				excludeFromHtml: true,
+				preload: true,
+				preloadImports,
+				requiredElementAttribute: 'data-module',
+				requiredElementNamesUrl: true,
+			}) as ProcessedAsset;
+		const pagePackage = createPagePackage([
+			{ kind: 'script', srcUrl: '/page.js', excludeFromHtml: true, preload: true },
+			island('a', ['/react.js', '/only-a.js']),
+			island('b&c', ['/react.js', '/shared.js']),
+			island('d', ['/shared.js', '/react.js']),
+		]);
+		const readPreloads = async (body: string, options: { hasLateContent?: boolean; nonce?: string } = {}) => {
+			const html = await injectPageAssets(`<html><head></head><body>${body}</body></html>`, {
+				pagePackage,
+				...options,
+			});
+			return [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map(([, href]) => href);
+		};
+
+		it('is written in the declared order for the named modules, with the chunks they import', async () => {
+			expect(await readPreloads('<i data-module="/d.js"></i><i data-module="/b&amp;c.js"></i>')).toEqual([
+				'/page.js',
+				'/b&amp;c.js',
+				'/react.js',
+				'/shared.js',
+				'/d.js',
+			]);
+		});
+
+		it('is left out for a document that names none', async () => {
+			expect(await readPreloads('<i data-module="/other.js" title="/a.js"></i>')).toEqual(['/page.js']);
+		});
+
+		it('is written for every module when later content can name them', async () => {
+			expect(await readPreloads('', { hasLateContent: true })).toEqual(
+				expect.arrayContaining(['/a.js', '/b&amp;c.js', '/d.js']),
+			);
+		});
+	});
+
 	it('injects html contributions into explicit document slots in array order', async () => {
 		const html = await injectPageAssets(
 			'<html><head><title>Base</title></head><body><main>Page</main></body></html>',

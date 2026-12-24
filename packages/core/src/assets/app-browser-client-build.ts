@@ -151,6 +151,7 @@ function createProcessedAsset(
 		inline: false,
 		excludeFromHtml: declaration.kind === 'script' ? declaration.excludeFromHtml : undefined,
 		requiredElementAttribute: declaration.kind === 'script' ? declaration.requiredElementAttribute : undefined,
+		requiredElementNamesUrl: declaration.kind === 'script' ? declaration.requiredElementNamesUrl : undefined,
 		...(declaration.kind === 'script' && declaration.preload
 			? { preload: true, preloadImports: [...preloadImports] }
 			: {}),

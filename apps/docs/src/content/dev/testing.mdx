@@ -142,7 +142,7 @@ A test that starts a server process of its own uses `e2e/utils/server-process.ts
 
 Each wait fails at once with the server's output when the process exits, and at its deadline (60 seconds by default) otherwise. A core test starts a built app with `withStartedServer()` from `packages/core/src/adapters/started-server.test-fixtures.ts`, which picks the port and waits the same way.
 
-A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixture.ts` for a server of its own, calls `pageRequest(page)` where it needs the page's cookies, and `fetchRoute(route)` in a route handler, never `test` from `@playwright/test`, `page.request` or `route.fetch()`; lint checks all three. Playwright's own API client keeps connections open for later requests, and a busy server can close an idle one with an unread request on it, which fails with `ECONNRESET`. These close each connection once it is answered.
+A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixture.ts` for a server of its own, calls `pageRequest(page)` where it needs the page's cookies, and `fetchRoute(route)` in a route handler, never `test` from `@playwright/test`, `page.request` or `route.fetch()`; lint checks all three. Playwright's own API client keeps connections open for later requests, and a busy server can close an idle one with an unread request on it, which fails with `ECONNRESET`. These close each connection once it is answered. The `context` of that `test` also drops its routes when the test ends, so a handler that is still fetching then does not fail the run; a page of another context drops its own with `page.unrouteAll()`.
 
 ## Smoke scripts
 

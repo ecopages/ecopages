@@ -26,6 +26,7 @@ const destination = (test: string) => `/prefetch/destination?test=${test}&run=${
 let container: HTMLDivElement;
 let manager: PrefetchManager | undefined;
 let fetchSpy: MockInstance<typeof fetch>;
+let onRequest: () => void = () => {};
 
 /**
  * Starts a manager over the given markup with the request tracker already attached.
@@ -63,11 +64,27 @@ function requestedTests(): string[] {
 	);
 }
 
+/**
+ * Resolves once `count` pages were requested.
+ *
+ * @remarks
+ * A viewport prefetch waits for the browser to be idle, for up to 2 seconds, which is longer than `vi.waitFor()`
+ * retries. This waits for the request itself.
+ */
+async function requests(count: number): Promise<void> {
+	while (fetchSpy.mock.calls.length < count) {
+		await new Promise<void>((resolve) => {
+			onRequest = resolve;
+		});
+	}
+}
+
 beforeEach(() => {
 	run += 1;
-	fetchSpy = vi
-		.spyOn(globalThis, 'fetch')
-		.mockImplementation(async () => new Response(HTML, { headers: { 'Content-Type': 'text/html' } }));
+	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+		onRequest();
+		return new Response(HTML, { headers: { 'Content-Type': 'text/html' } });
+	});
 	container = document.createElement('div');
 	document.body.append(container);
 });
@@ -627,11 +644,13 @@ describe('PrefetchManager', () => {
 				${spacer}
 				<a id="below" href="${destination('below')}" data-eco-prefetch="viewport">Below</a>`);
 
-			await vi.waitFor(() => expect(requestedTests()).toEqual(['above']));
+			await requests(1);
+			expect(requestedTests()).toEqual(['above']);
 
 			link('below').scrollIntoView();
 
-			await vi.waitFor(() => expect(requestedTests()).toEqual(['above', 'below']));
+			await requests(2);
+			expect(requestedTests()).toEqual(['above', 'below']);
 		});
 
 		it('skips static asset and download links that scroll into view', async () => {
@@ -642,7 +661,8 @@ describe('PrefetchManager', () => {
 
 			link('asset').scrollIntoView();
 
-			await vi.waitFor(() => expect(requestedTests()).toEqual(['below']));
+			await requests(1);
+			expect(requestedTests()).toEqual(['below']);
 		});
 	});
 });

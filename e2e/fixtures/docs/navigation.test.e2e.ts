@@ -183,5 +183,7 @@ test.describe('Docs sidebar drawer on a small screen', () => {
 		await open.click();
 		await link.click();
 		await expect(page).toHaveURL(/\/docs\/getting-started\/installation\/?$/);
+		await expect(link).toBeHidden();
+		await expect(open).toBeVisible();
 	});
 });

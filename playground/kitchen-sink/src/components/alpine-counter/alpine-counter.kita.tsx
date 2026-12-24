@@ -9,6 +9,7 @@ export const AlpineCounter = eco.component({
 	render: ({ count = 0 }: { count?: number }) => (
 		<div
 			class="integration-counter"
+			data-alpine-counter
 			data-testid="alpine-counter"
 			x-data={`counter(${count})`}
 			x-init="$el.dataset.ready = 'true'"

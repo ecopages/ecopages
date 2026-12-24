@@ -492,20 +492,20 @@ describe('React Page bootstrap', () => {
 		const recover = vi.fn((event: Event) => event.stopImmediatePropagation());
 		window.addEventListener('eco:dev-recover', recover, { capture: true });
 		onTestFinished(() => window.removeEventListener('eco:dev-recover', recover, { capture: true }));
-		const refuse = async (leave: boolean) => {
-			writePageData(`/refused-page-${leave}.js?g=outdated`, {});
-			bootPage(options);
-			if (leave) document.getElementById('__ECO_PAGE_DATA__')?.remove();
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		};
 
-		await refuse(true);
+		const leftUrl = '/refused-page-left.js?g=outdated';
+		writePageData(leftUrl, {});
+		bootPage(options);
+		document.getElementById('__ECO_PAGE_DATA__')?.remove();
+		await expect(import(/* @vite-ignore */ leftUrl)).rejects.toThrow();
+		await flushTasks();
 		expect(recover).not.toHaveBeenCalled();
 		expect(fetching).not.toHaveBeenCalled();
 		expect(error).not.toHaveBeenCalled();
 
-		await refuse(false);
-		expect(recover).toHaveBeenCalledOnce();
+		writePageData('/refused-page.js?g=outdated', {});
+		bootPage(options);
+		await vi.waitFor(() => expect(recover).toHaveBeenCalledOnce(), { interval: 1 });
 	});
 
 	it('starts only the last of two Pages when a navigation comes before the first module', async () => {

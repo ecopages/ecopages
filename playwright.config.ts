@@ -20,7 +20,7 @@ type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { app
 
 /**
  * Opens every template: from its production build, and also in development when it uses React, whose hydration differs
- * between the two.
+ * between the two. The production build also has every page checked for its width and its contrast.
  *
  * @remarks
  * The projects come from the template manifest, so a new template is tested without a change here.
@@ -31,7 +31,11 @@ const templateProjects = readTemplateManifest().templates.flatMap((template) => 
 		: (['moved-start'] as const);
 	return serves.map((serve): AppProject => ({
 		name: `template-${template.id}-control-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
-		testMatch: ['e2e/fixtures/templates/controls.test.e2e.ts', `e2e/fixtures/templates/${template.id}.test.e2e.ts`],
+		testMatch: [
+			'e2e/fixtures/templates/controls.test.e2e.ts',
+			`e2e/fixtures/templates/${template.id}.test.e2e.ts`,
+			...(serve === 'moved-start' ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
+		],
 		timeout: 60_000,
 		use: {
 			...chrome,

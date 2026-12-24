@@ -1,5 +1,5 @@
 .search-box {
-	@apply relative block w-full max-w-md;
+	@apply relative block w-full max-w-md min-w-0;
 
 	form {
 		@apply m-0;

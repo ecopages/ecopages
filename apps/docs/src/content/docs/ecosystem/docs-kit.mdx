@@ -95,6 +95,18 @@ export default defineConfig(withDocs(docs));
 ```
 ````
 
+### Tables
+
+Each Markdown table is put in `<div class="docs-table-scroll">`, which fills the article, scrolls sideways when the table is wider than the screen, and can be reached with the keyboard. The heading above the table names it for screen readers. Draw a border around the table on `.docs-table-scroll`, and give the `table` itself its full width.
+
+A `<table>` written as JSX, in the page or in a component, gets none of this. Put it in an element of its own:
+
+```mdx
+<div class="docs-table-scroll" tabindex="0" role="group" aria-label="Plans">
+	<table>...</table>
+</div>
+```
+
 ### Your own MDX plugins
 
 Plugins are build tooling, so they go to `withDocs()`, not to `defineDocs()`: `withDocs(docs, config, { mdx: { remarkPlugins, presentationRemarkPlugins, rehypePlugins } })` adds them after the kit's. `remarkPlugins` change what a page says, such as an include, so the Markdown twin and the search index need them too. Keep them in a build-only module that `eco.config.ts` and the route files import, and pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })` and `searchIndexFile(docs, entries, { remarkPlugins })`. A plugin that only changes how a page looks goes in `presentationRemarkPlugins`.

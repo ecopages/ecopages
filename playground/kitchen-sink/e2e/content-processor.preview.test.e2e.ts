@@ -33,7 +33,7 @@ test.describe('Content processor routes @content', () => {
 		const highlight = page.getByTestId('post-highlight-text');
 		await expect(highlight).toBeVisible();
 		const color = await highlight.evaluate((el) => window.getComputedStyle(el).color);
-		expect(color).toBe('rgb(2, 132, 199)');
+		expect(color).toBe('rgb(3, 105, 161)');
 
 		const counter = page.getByTestId('page-post').locator('[data-react-counter]');
 		await expect(counter).toBeVisible();

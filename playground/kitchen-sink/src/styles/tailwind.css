@@ -68,14 +68,14 @@ body {
 	}
 
 	.button {
-		@apply border border-border bg-background px-3 py-1.5 transition hover:border-sky-300 hover:text-sky-600 outline-none flex items-center justify-center text-sm focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-sky-600;
+		@apply border border-border bg-background px-3 py-1.5 transition hover:border-sky-300 hover:text-sky-700 dark:hover:text-sky-400 outline-none flex items-center justify-center text-sm focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-sky-600;
 
 		&--primary {
-			@apply bg-sky-600 px-5 py-3 font-semibold text-white transition hover:bg-sky-500 hover:text-white border-transparent hover:border-transparent rounded-md;
+			@apply bg-sky-700 px-5 py-3 font-semibold text-white transition hover:bg-sky-800 hover:text-white border-transparent hover:border-transparent rounded-md;
 		}
 
 		&--secondary {
-			@apply border border-border px-5 py-3 font-semibold text-on-background transition hover:border-sky-300 hover:text-sky-600 rounded-md;
+			@apply border border-border px-5 py-3 font-semibold text-on-background transition hover:border-sky-300 hover:text-sky-700 dark:hover:text-sky-400 rounded-md;
 		}
 	}
 
@@ -120,7 +120,7 @@ body {
 	}
 
 	.text-link {
-		@apply text-sky-600 underline underline-offset-2;
+		@apply text-sky-700 dark:text-sky-400 underline underline-offset-2;
 	}
 
 	.shell {
@@ -168,7 +168,7 @@ body {
 	}
 
 	.shell-link {
-		@apply block rounded-md px-3 py-1 hover:text-sky-600 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600;
+		@apply block rounded-md px-3 py-1 hover:text-sky-700 dark:hover:text-sky-400 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-600;
 
 		&[aria-current='page'] {
 			@apply bg-background-accent font-semibold dark:bg-border;

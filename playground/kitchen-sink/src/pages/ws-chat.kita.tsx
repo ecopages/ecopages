@@ -43,7 +43,9 @@ export default eco.page({
 								Connecting…
 							</span>
 						</div>
-						<p class="chat-lab__panel-label">Your username</p>
+						<label class="chat-lab__panel-label" for="chat-username">
+							Your username
+						</label>
 						<input
 							id="chat-username"
 							class="chat-lab__input"
@@ -72,6 +74,7 @@ export default eco.page({
 						<form class="chat-lab__compose" data-chat-form>
 							<input
 								id="chat-input"
+								aria-label="Message"
 								class="chat-lab__input chat-lab__input--grow"
 								type="text"
 								placeholder="Type a message…"

@@ -65,7 +65,7 @@ Endpoints live in `src/pages/**/*.api.ts`: `/api/products`, `/api/products/<slug
 
 ### Filters and sort
 
-Subcategory and search pages share one GET form, `src/components/product-filters/`: a bar above the grid with the number of matching products, a dropdown each for price, material and finish, a sort, and the active filters as removable chips. The dropdowns are native `<details>` elements. Without JavaScript the form submits to `/search` with its Apply button, so every filtered view is a plain URL a visitor can bookmark or share. With JavaScript, a change applies the filters at once through a client navigation, the dropdown being used stays open, and Apply is hidden. A filtered subcategory keeps its title and breadcrumbs.
+Subcategory and search pages share one GET form, `src/components/product-filters/`: a bar above the grid with the number of matching products, a dropdown each for price, material and finish, a sort, and the active filters as removable chips. The dropdowns are native `<details>` elements. Without JavaScript the form submits to `/search` with its Apply button, so every filtered view is a plain URL a visitor can bookmark or share. With JavaScript, a checkbox or the sort applies the filters at once through a client navigation, a price applies on Enter or when the visitor leaves or closes its dropdown, the dropdown being used stays open, and Apply is hidden. A filtered subcategory keeps its title and breadcrumbs.
 
 Listings use `RuiPagination` with `getHref` (`src/components/listing-pagination/`), so each page is an `<a href>` that works without JavaScript, the browser router prefetches and crawlers follow.
 

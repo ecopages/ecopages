@@ -2018,16 +2018,18 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 }
 
 /**
- * Names the document of a route from the file and params it renders, and for a view from the path it answers too, since
- * several handlers can render one view.
+ * Names the document of a route from the file and params it renders, from the query of the request it answers, and for a
+ * view from the path too, since several handlers can render one view.
  *
  * @remarks
- * A route has the same id on every render, so stored HTML does not change. A fragment has no route of its own: the
+ * A URL has the same id on every render. Only a render made for one request has a request, so the HTML of a Page that is
+ * stored takes no part of a query. A fragment has no route of its own: the
  * browser can add the same one several times, so it gets a random id instead.
  */
 function createDocumentId(pageName: string, options: RouteRendererOptions, isExplicitView: boolean): string {
-	const pathname = isExplicitView && options.request ? new URL(options.request.url).pathname : '';
-	return contentHash(JSON.stringify([pageName, options.params ?? {}, pathname]), 8);
+	const url = options.request && new URL(options.request.url);
+	const pathname = isExplicitView && url ? url.pathname : '';
+	return contentHash(JSON.stringify([pageName, options.params ?? {}, pathname, url?.search ?? '']), 8);
 }
 
 /** Passes `html` through each renderer, so the custom elements they registered are server-rendered in it. */

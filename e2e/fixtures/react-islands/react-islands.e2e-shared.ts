@@ -54,7 +54,7 @@ async function expectPolicyPageToWork(page: Page, name: 'policy' | 'policy-next'
  * wrapper.
  */
 function withoutStyleAttributeReports(reports: string[]): string[] {
-	return reports.filter((report) => !report.startsWith('Applying inline style violates'));
+	return reports.filter((report) => !/^(?:\[Report Only\] )?Applying inline style violates/u.test(report));
 }
 
 /** @param options.hasReactRouter - Whether the app runs react-router, so React Pages hydrate and link in place. */
@@ -112,12 +112,22 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 		expect(browser).toEqual(server);
 	});
 
-	test('writes the same HTML for a static Page on every request', async ({ request, app }) => {
-		const read = async () => (await request.get(`${app.url}/ids/`)).text();
-		expect(await read()).toBe(await read());
+	test('gives a Page made for one request the same ids for one URL, and others for another query', async ({
+		request,
+		app,
+	}) => {
+		const readIds = async (policy: string) => {
+			const html = await (await request.get(`${app.url}/policy/?policy=${policy}`)).text();
+			return Array.from(html.matchAll(/data-eco-component-id="([^"]+)"/gu), ([, id]) => id);
+		};
+		const ids = await readIds('nonce');
+
+		expect(ids.length).toBeGreaterThan(0);
+		expect(await readIds('nonce')).toEqual(ids);
+		expect(await readIds('style')).not.toEqual(ids);
 	});
 
-	for (const policy of ['strict-dynamic', 'nonce', 'style']) {
+	for (const policy of ['strict-dynamic', 'nonce', 'style', 'report-only']) {
 		test(`runs a Page and the next one under a policy that allows tags by nonce: ${policy}`, async ({
 			page,
 			app,
@@ -149,6 +159,23 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 			});
 		}
 	}
+
+	test('loads a whole document for a link from a policy that reports to one that is enforced', async ({
+		page,
+		app,
+	}) => {
+		await page.goto(`${app.url}/policy/?policy=report-only`);
+		await expectPolicyPageToWork(page, 'policy', 'policy-island');
+		await markDocument(page);
+		await page
+			.getByRole('link', { name: 'policy-next' })
+			.evaluate((link: HTMLAnchorElement) => (link.href = '/policy-next/?policy=nonce'));
+
+		await page.getByRole('link', { name: 'policy-next' }).click();
+
+		await expectPolicyPageToWork(page, 'policy-next', 'policy-next-island');
+		expect(await isSameDocument(page)).toBe(false);
+	});
 
 	test('loads a whole document for a link into or out of a policy', async ({ page, app }) => {
 		await page.goto(`${app.url}/ids/`);

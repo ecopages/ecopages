@@ -104,7 +104,7 @@ A Page with `stream: true` is sent as a **shell**, which holds every fallback, f
 
 `execute()` puts one `RouteDelivery` on the render session, which every render of the route shares for render ids, failures, late frames and one time limit (`RENDER_TIME_LIMIT_MS`, 10 seconds, started on first use). Its `streams` flag is set only when the Page opted in, there is a request, the request is not a `HEAD`, it lacks `x-ecopages-finished-html` (`FINISHED_HTML_HEADER`, which both routers send) and no development server runs, which checks and stamps the whole document. Every other render returns one finished document.
 
-A render id is `eco-<document id>-<count>`. The document id is a hash of the page file and its params, and of the path for a view a handler renders, so a stored document is the same on every render, and content kept from the previous page shares no id with the next one. `ctx.renderPartial()` gets a random one, since a page can add the same fragment several times.
+A render id is `eco-<document id>-<count>`. The document id is a hash of the page file and its params, of the query of a Page rendered for one request, and of the path for a view a handler renders, so a stored document is the same on every render, and content kept from the previous page shares no id with the next one. `ctx.renderPartial()` gets a random one, since a page can add the same fragment several times.
 
 ### The hook
 

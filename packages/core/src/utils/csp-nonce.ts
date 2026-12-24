@@ -5,5 +5,14 @@
  * Core gives every tag of a document one nonce, so the first the policy names is that one.
  */
 export function readPolicyNonce(headers: Headers): string | undefined {
-	return /'nonce-([A-Za-z0-9+/_-]+={0,2})'/.exec(headers.get('Content-Security-Policy') ?? '')?.[1];
+	return findNonce(headers.get('Content-Security-Policy'));
+}
+
+/** Returns the nonce of the `Content-Security-Policy-Report-Only` of a response, which reports tags and blocks none. */
+export function readReportOnlyNonce(headers: Headers): string | undefined {
+	return findNonce(headers.get('Content-Security-Policy-Report-Only'));
+}
+
+function findNonce(policy: string | null): string | undefined {
+	return /'nonce-([A-Za-z0-9+/_-]+={0,2})'/.exec(policy ?? '')?.[1];
 }

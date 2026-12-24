@@ -1,3 +1,6 @@
+/** The `Server-Timing` entry of a document whose nonce belongs to a report-only policy and to no enforced one. */
+export const REPORT_ONLY_POLICY_TIMING = 'eco-csp-report-only';
+
 /**
  * Returns the nonce the `Content-Security-Policy` of a response allows tags by, or `undefined` when it names none.
  *

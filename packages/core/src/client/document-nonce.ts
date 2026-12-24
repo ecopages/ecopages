@@ -3,7 +3,7 @@
  * @module
  */
 
-import { readPolicyNonce, readReportOnlyNonce } from '../utils/csp-nonce.ts';
+import { readPolicyNonce, readReportOnlyNonce, REPORT_ONLY_POLICY_TIMING } from '../utils/csp-nonce.ts';
 
 /**
  * Returns the CSP nonce the server rendered the live document with, or `undefined` without one.
@@ -22,33 +22,17 @@ export function applyDocumentNonce(element: HTMLElement): void {
 	if (nonce) element.nonce = nonce;
 }
 
-let enforcesNonce: Promise<boolean> | undefined;
-
 /**
- * Whether the live document runs under an enforced policy with a nonce.
+ * Whether the nonce of the live document belongs to a policy that only reports, as its server said in `Server-Timing`
+ * (`announceReportOnlyPolicy`).
  *
  * @remarks
- * A script cannot read the headers of its own document, and tags do not tell: a report-only policy puts a nonce on them
- * too, and a static page behind a proxy that adds the header has none. The first page with such a policy therefore asks
- * the server once, with a `HEAD` request for the URL the document was loaded from. A request that fails counts as no
- * policy.
+ * The browser gives the entries of the load that made the document, while it streams and after it came back from the
+ * back/forward cache. A browser may give none on plain HTTP.
  */
-function enforcesPolicyNonce(): Promise<boolean> {
-	enforcesNonce ??= readLoadedPolicy();
-	return enforcesNonce;
-}
-
-async function readLoadedPolicy(): Promise<boolean> {
-	const [navigation] = performance.getEntriesByType('navigation');
-	try {
-		const response = await fetch(navigation?.name ?? location.href, {
-			method: 'HEAD',
-			headers: { Accept: 'text/html' },
-		});
-		return response.ok && readPolicyNonce(response.headers) !== undefined;
-	} catch {
-		return false;
-	}
+function hasReportOnlyPolicy(): boolean {
+	const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+	return navigation?.serverTiming?.some(({ name }) => name === REPORT_ONLY_POLICY_TIMING) ?? false;
 }
 
 /**
@@ -60,17 +44,16 @@ async function readLoadedPolicy(): Promise<boolean> {
  * of it, needs no change.
  *
  * @returns The HTML to use, or `null` when the page needs a document of its own: when the tags of only one of the two
- * carry a nonce, so the live policy would block them or the page would lose its own, and when the page enforces a
- * policy with a nonce that the live document does not enforce.
+ * carry a nonce, so the live policy would block them or the page would lose its own, and when the page enforces the
+ * policy of its nonce while the live document only reports.
  */
-export async function adoptDocumentNonce(html: string, headers: Headers): Promise<string | null> {
+export function adoptDocumentNonce(html: string, headers: Headers): string | null {
 	const current = getDocumentNonce();
+	const isOnTags = (nonce: string | undefined) => nonce !== undefined && html.includes(` nonce="${nonce}"`);
 	const enforced = readPolicyNonce(headers);
-	const incoming = [enforced, readReportOnlyNonce(headers)].find(
-		(nonce) => nonce && html.includes(` nonce="${nonce}"`),
-	);
+	const incoming = [enforced, readReportOnlyNonce(headers)].find(isOnTags);
 	if ((current === undefined) !== (incoming === undefined)) return null;
-	if (enforced !== undefined && !(await enforcesPolicyNonce())) return null;
 	if (incoming === undefined) return html;
+	if (incoming === enforced && hasReportOnlyPolicy()) return null;
 	return html.replaceAll(` nonce="${incoming}"`, ` nonce="${current}"`);
 }

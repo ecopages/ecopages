@@ -148,8 +148,5 @@ async function fetchServerDocument(href: string, signal: AbortSignal): Promise<D
 		throw new Error(`the server answered ${response.status} for ${window.location.pathname}`);
 	}
 	const html = await response.text();
-	return parseNavigationDocument(
-		(await adoptDocumentNonce(html, response.headers)) ?? html,
-		new URL(response.url || href),
-	);
+	return parseNavigationDocument(adoptDocumentNonce(html, response.headers) ?? html, new URL(response.url || href));
 }

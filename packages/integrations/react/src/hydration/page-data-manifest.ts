@@ -13,22 +13,6 @@
  */
 export const ECO_PAGE_DATA_SCHEMA_VERSION = 2 as const;
 
-/** Reserved key carrying `tiers` inside the flat props an `EcoPropsScript` or a serializer is given. */
-export const ECO_PAGE_DATA_TIERS_KEY = '__ecoTiers';
-
-/**
- * Reserved key carrying the router adapter options inside the flat props an `EcoPropsScript` or a serializer is
- * given.
- *
- * @remarks
- * The renderer hands the document shell one `pageProps` record, typed `Record<string, unknown>` by core's
- * `HtmlTemplateProps`, and the shell's script turns it into the envelope. A typed `router` field beside it would put
- * a React router's data into core's Html contract, which carries `pageModuleUrl` and nothing else of the
- * hydration data. The key rides in that record and {@link resolvePageDataDocumentPayload} lifts it into the
- * envelope's `router`, so it never stays in the page props.
- */
-export const ECO_PAGE_DATA_ROUTER_KEY = '__ecoRouter';
-
 export type EcoPageDataProps = Record<string, unknown>;
 
 export type EcoPageDataManifest = {
@@ -101,31 +85,4 @@ export function createEcoPageDataManifest(input: {
 		...(input.tiers && { tiers: input.tiers }),
 		...(input.router !== undefined && { router: input.router }),
 	};
-}
-
-/**
- * Builds the document payload from props and the module that renders them.
- *
- * @remarks
- * Shared by the server serializers and `EcoPropsScript`, so the envelope rules stay in one place. A valid envelope
- * is returned as is. Flat props are wrapped, and the reserved {@link ECO_PAGE_DATA_TIERS_KEY} and
- * {@link ECO_PAGE_DATA_ROUTER_KEY} are lifted into the envelope's `tiers` and `router`, so neither stays in the
- * page props. Without a `moduleUrl` the Page does not hydrate and the props are returned flat, which no bootstrap
- * reads.
- */
-export function resolvePageDataDocumentPayload(
-	data: EcoPageDataProps,
-	options?: { moduleUrl?: string },
-): EcoPageDataProps | EcoPageDataManifest {
-	if (isEcoPageDataManifest(data)) {
-		return data;
-	}
-
-	const moduleUrl = options?.moduleUrl;
-	if (!moduleUrl) {
-		return { ...data };
-	}
-
-	const { [ECO_PAGE_DATA_TIERS_KEY]: rawTiers, [ECO_PAGE_DATA_ROUTER_KEY]: router, ...props } = data;
-	return createEcoPageDataManifest({ moduleUrl, props, tiers: toTiers(rawTiers), router });
 }

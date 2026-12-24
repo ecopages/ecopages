@@ -73,6 +73,10 @@ vi.mock('@ecopages/logger', () => ({
 	},
 }));
 
+/** Matches the folder `init` downloads the project `name` into: a temporary folder beside the target. */
+const stagedAs = (name: string) =>
+	expect.stringMatching(new RegExp(`^${RegExp.escape(path.cwd())}/\\.${name}-[^/]{6}/${name}$`));
+
 describe('CLI Commands', () => {
 	function mockProcessExit() {
 		return vi.spyOn(process, 'exit').mockImplementation(((code?: string | number | null) => {
@@ -87,13 +91,13 @@ describe('CLI Commands', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		loggedErrors.length = 0;
 		tempCwd = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-cli-test-')));
 		process.chdir(tempCwd);
 		signalListenersBefore = new Map(forwardedSignals.map((signal) => [signal, new Set(process.listeners(signal))]));
 
 		vi.mocked(fileSystem.exists).mockImplementation(
-			(filePath) =>
-				filePath === 'app.ts' || filePath === 'server.ts' || String(filePath).endsWith('package.json'),
+			(filePath) => filePath === 'app.ts' || filePath === 'server.ts' || fs.existsSync(filePath),
 		);
 		vi.mocked(giget.downloadTemplate).mockImplementation(async (_source, options) => {
 			const targetDir = String(options?.dir);
@@ -136,7 +140,7 @@ describe('CLI Commands', () => {
 	it('runs init command with default template and repo', async () => {
 		await runCli(['init', 'my-new-project']);
 		expect(giget.downloadTemplate).toHaveBeenCalledWith(`github:ecopages/ecopages/templates/jsx#${cliVersionTag}`, {
-			dir: 'my-new-project',
+			dir: stagedAs('my-new-project'),
 			force: true,
 		});
 		const generatedManifest = JSON.parse(fs.readFileSync('my-new-project/package.json', 'utf8')) as Record<
@@ -156,7 +160,7 @@ describe('CLI Commands', () => {
 		expect(giget.downloadTemplate).toHaveBeenCalledWith(
 			`github:ecopages/ecopages/templates/lit-jsx#${cliVersionTag}`,
 			{
-				dir: 'my-dir',
+				dir: stagedAs('my-dir'),
 				force: true,
 			},
 		);
@@ -177,7 +181,7 @@ describe('CLI Commands', () => {
 			expect(giget.downloadTemplate).toHaveBeenCalledWith(
 				`github:ecopages/ecopages/templates/react#${cliVersionTag}`,
 				{
-					dir: 'interactive-app',
+					dir: stagedAs('interactive-app'),
 					force: true,
 				},
 			);
@@ -191,7 +195,7 @@ describe('CLI Commands', () => {
 		await runCli(['init', 'remote-app', '--from', 'https://github.com/custom/template/tree/main/site']);
 
 		expect(giget.downloadTemplate).toHaveBeenCalledWith('github:custom/template/site#main', {
-			dir: 'remote-app',
+			dir: stagedAs('remote-app'),
 			force: true,
 		});
 	});
@@ -215,16 +219,160 @@ describe('CLI Commands', () => {
 		exitSpy.mockRestore();
 	});
 
-	it('cleans up a partial target when community download fails', async () => {
+	it.each([['failed-app'], ['new-group/failed-app']])(
+		'leaves nothing behind when the download into %s fails',
+		async (dir) => {
+			const exitSpy = mockProcessExit();
+			vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (_source, options) => {
+				fs.mkdirSync(String(options?.dir), { recursive: true });
+				fs.writeFileSync(path.join(String(options?.dir), 'partial.txt'), '');
+				throw new Error('download failed');
+			});
+
+			await expect(runCli(['init', dir, '--from', 'github:owner/repo'])).rejects.toThrow('process.exit:1');
+			expect(fs.readdirSync('.')).toEqual([]);
+
+			exitSpy.mockRestore();
+		},
+	);
+
+	it('creates the missing folders above the target, and leaves no other', async () => {
+		await runCli(['init', 'new-group/my-app']);
+
+		expect(fs.existsSync('new-group/my-app/package.json')).toBe(true);
+		expect(fs.readdirSync('.')).toEqual(['new-group']);
+		expect(fs.readdirSync('new-group')).toEqual(['my-app']);
+	});
+
+	it('refuses a target that is a link to nothing, and keeps the link', async () => {
 		const exitSpy = mockProcessExit();
-		vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (_source, options) => {
-			const targetDir = String(options?.dir);
-			fs.mkdirSync(targetDir, { recursive: true });
-			throw new Error('download failed');
+		fs.symlinkSync(path.join(tempCwd, 'nowhere'), 'linked-app', 'junction');
+
+		await expect(runCli(['init', 'linked-app'])).rejects.toThrow('process.exit:1');
+
+		expect(String(loggedErrors.at(-1))).toContain('Target directory already exists: linked-app');
+		expect(giget.downloadTemplate).not.toHaveBeenCalled();
+		expect(fs.readdirSync('.')).toEqual(['linked-app']);
+		expect(fs.lstatSync('linked-app').isSymbolicLink()).toBe(true);
+
+		exitSpy.mockRestore();
+	});
+
+	it.each([
+		['a folder', () => fs.mkdirSync('late-app')],
+		['a link to nothing', () => fs.symlinkSync(path.join(tempCwd, 'nowhere'), 'late-app', 'junction')],
+	])('refuses %s that appears at the target during the download, and keeps it', async (_name, appear) => {
+		const exitSpy = mockProcessExit();
+		const download = vi.mocked(giget.downloadTemplate).getMockImplementation()!;
+		vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (source, options) => {
+			const result = await download(source, options);
+			appear();
+			return result;
 		});
 
-		await expect(runCli(['init', 'failed-app', '--from', 'github:owner/repo'])).rejects.toThrow('process.exit:1');
-		expect(fs.existsSync('failed-app')).toBe(false);
+		await expect(runCli(['init', 'late-app'])).rejects.toThrow('process.exit:1');
+
+		expect(String(loggedErrors.at(-1))).toContain('Target directory already exists: late-app');
+		expect(fs.readdirSync('.')).toEqual(['late-app']);
+		expect(fs.existsSync('late-app/package.json')).toBe(false);
+
+		exitSpy.mockRestore();
+	});
+
+	describe('a step that fails after the project is written', () => {
+		/** Ends each command init runs with the next of these exit codes. */
+		function exitCommandsWith(...codes: number[]) {
+			for (const code of codes) {
+				vi.mocked(childProcess.spawn).mockImplementationOnce(
+					() =>
+						({
+							on: (event: string, listener: (code: number, signal: null) => void) => {
+								if (event === 'exit') queueMicrotask(() => listener(code, null));
+							},
+						}) as never,
+				);
+			}
+		}
+
+		beforeEach(() => {
+			vi.stubEnv('npm_config_user_agent', 'pnpm/11.25.0 npm/? node/v24.22.0');
+		});
+
+		it('approves the install scripts before it installs', async () => {
+			let approvedAtInstall = false;
+			vi.mocked(childProcess.spawn).mockImplementationOnce(() => {
+				approvedAtInstall = fs.existsSync('my-app/pnpm-workspace.yaml');
+				return {
+					on: (event: string, listener: (code: number, signal: null) => void) => {
+						if (event === 'exit') queueMicrotask(() => listener(0, null));
+					},
+				} as never;
+			});
+
+			await runCli(['init', 'my-app', '--install']);
+
+			expect(childProcess.spawn).toHaveBeenCalledOnce();
+			expect(approvedAtInstall).toBe(true);
+		});
+
+		it('keeps the project when the install fails, and says how to continue', async () => {
+			const exitSpy = mockProcessExit();
+			exitCommandsWith(1);
+
+			await expect(runCli(['init', 'my-app', '--install'])).rejects.toThrow('process.exit:1');
+
+			expect(fs.existsSync('my-app/package.json')).toBe(true);
+			const message = String(loggedErrors.at(-1));
+			expect(message).toContain('pnpm install exited with code 1');
+			expect(message).toContain('cd "my-app" && pnpm install && pnpm run dev');
+
+			exitSpy.mockRestore();
+		});
+
+		it('keeps the project when the dev server fails, and does not ask for a second install', async () => {
+			const exitSpy = mockProcessExit();
+			exitCommandsWith(0, 1);
+
+			await expect(runCli(['init', 'my-app', '--start'])).rejects.toThrow('process.exit:1');
+
+			expect(fs.existsSync('my-app/package.json')).toBe(true);
+			const message = String(loggedErrors.at(-1));
+			expect(message).toContain('pnpm run dev exited with code 1');
+			expect(message).toContain('cd "my-app" && pnpm run dev');
+			expect(message).not.toContain('pnpm install');
+
+			exitSpy.mockRestore();
+		});
+
+		it('names the package folder of a template that keeps its package in one', async () => {
+			const exitSpy = mockProcessExit();
+			vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (_source, options) => {
+				const packageDir = path.join(String(options?.dir), 'app');
+				fs.mkdirSync(packageDir, { recursive: true });
+				fs.writeFileSync(path.join(packageDir, 'package.json'), '{"name":"template"}\n');
+				return {} as never;
+			});
+			exitCommandsWith(1);
+
+			await expect(runCli(['init', 'wiki', '--template', 'llm-wiki', '--install'])).rejects.toThrow(
+				'process.exit:1',
+			);
+
+			expect(String(loggedErrors.at(-1))).toContain('cd "wiki/app" && pnpm install');
+
+			exitSpy.mockRestore();
+		});
+	});
+
+	it('leaves nothing behind when the template has no manifest to prepare', async () => {
+		const exitSpy = mockProcessExit();
+		vi.mocked(giget.downloadTemplate).mockImplementationOnce(async (_source, options) => {
+			fs.mkdirSync(String(options?.dir), { recursive: true });
+			return {} as never;
+		});
+
+		await expect(runCli(['init', 'empty-app', '--from', 'github:owner/repo'])).rejects.toThrow('process.exit:1');
+		expect(fs.readdirSync('.')).toEqual([]);
 
 		exitSpy.mockRestore();
 	});

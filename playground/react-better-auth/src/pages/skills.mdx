@@ -487,7 +487,6 @@ export function BaseLayout({ children, session }: BaseLayoutProps) {
 ```tsx
 import { eco } from '@ecopages/core';
 import { Head } from '@/includes/head';
-import { EcoPropsScript } from '@ecopages/react-router';
 import type { ReactNode } from 'react';
 
 const themeScript = `(function(){const t=localStorage.getItem('theme')||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',t);if(t==='dark'){document.documentElement.classList.add('dark')}else{document.documentElement.classList.remove('dark')}})();`;
@@ -498,12 +497,11 @@ const HtmlTemplate = eco.html<ReactNode>({
 		scripts: [{ content: themeScript }], 
 	},
 
-	render: ({ children, metadata, headContent, language = 'en', pageProps, pageModuleUrl }) => {
+	render: ({ children, metadata, headContent, language = 'en' }) => {
 		return (
 			<html lang={language} suppressHydrationWarning>
 				<Head metadata={metadata}>
 					{headContent}
-					<EcoPropsScript data={pageProps} moduleUrl={pageModuleUrl} />
 				</Head>
 				<body>{children}</body>
 			</html>

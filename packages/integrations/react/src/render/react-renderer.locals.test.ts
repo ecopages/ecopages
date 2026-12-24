@@ -4,11 +4,14 @@ import type { HtmlTemplateProps } from '@ecopages/core';
 import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { path } from '@ecopages/file-system/path';
-import type { ReactNode } from 'react';
-import { ECO_PAGE_DATA_TIERS_KEY } from '../hydration/page-data-manifest.ts';
+import { createElement as h, type ReactNode } from 'react';
 import { ReactRenderer } from './react-renderer.ts';
 
 class TestReactRenderer extends ReactRenderer {
+	documentContributions(renderOptions: IntegrationRendererRenderOptions<ReactNode>) {
+		return this.getHtmlDocumentContributions({ renderOptions, partial: false });
+	}
+
 	protected override async getHtmlTemplate() {
 		return (({ children }: HtmlTemplateProps) => `<html><body>${children}</body></html>`) as never;
 	}
@@ -70,6 +73,7 @@ describe('ReactRenderer request locals', () => {
 		const renderer = new TestReactRenderer({
 			appConfig,
 			assetResolver: assetService,
+			reactConfig: { forceBrowserGraph: true },
 		});
 		const layoutRenderMock = vi.fn((props: { children: ReactNode; user?: string; locals?: unknown }) => {
 			return props.children as unknown as ReactNode;
@@ -85,13 +89,15 @@ describe('ReactRenderer request locals', () => {
 			vi.fn(() => 'page' as unknown as ReactNode),
 			{ config: { layouts: [Layout], layoutEntries: [{ component: Layout, props: factory }] } as never },
 		) as unknown as IntegrationRendererRenderOptions<ReactNode>['Page'];
-		const htmlTemplateMock = vi.fn(({ children }: HtmlTemplateProps) => children as ReactNode);
+		const htmlTemplateMock = vi.fn(({ children }: HtmlTemplateProps) =>
+			h('html', null, h('head'), h('body', null, children as ReactNode)),
+		);
 		const locals = { session: { userId: 'u-1' }, csrfSecret: 'server-only-secret' } as unknown as Record<
 			string,
 			unknown
 		>;
 
-		await renderer.render({
+		const renderOptions = {
 			file: '/tmp/pages/test.tsx',
 			params: {},
 			query: {},
@@ -104,15 +110,16 @@ describe('ReactRenderer request locals', () => {
 			HtmlTemplate: htmlTemplateMock as IntegrationRendererRenderOptions<ReactNode>['HtmlTemplate'],
 			resolvedDependencies: [],
 			pageProps: {},
-		});
+			pagePackage: { assets: [{ kind: 'script', packageRole: 'page-module', srcUrl: '/assets/test.js' }] },
+		} as unknown as IntegrationRendererRenderOptions<ReactNode>;
+		await renderer.render(renderOptions);
+		const [pageData] = renderer.documentContributions(renderOptions) ?? [];
 
-		const pageProps = htmlTemplateMock.mock.calls[0]?.[0]?.pageProps as Record<string, unknown>;
 		expect(factory).toHaveBeenCalledTimes(1);
 		expect(layoutRenderMock.mock.calls[0]?.[0]).toMatchObject({ user: 'u-1#1' });
 		expect(layoutRenderMock.mock.calls[0]?.[0]).not.toHaveProperty('locals');
-		expect(pageProps[ECO_PAGE_DATA_TIERS_KEY]).toEqual([{ user: 'u-1#1' }]);
-		expect(pageProps).not.toHaveProperty('locals');
-		expect(JSON.stringify(pageProps)).not.toContain('server-only-secret');
+		expect(pageData?.html).toContain('"tiers":[{"user":"u-1#1"}]');
+		expect(pageData?.html).not.toContain('server-only-secret');
 	});
 
 	it('serializes the page props, Params and Query, never the request locals', async () => {

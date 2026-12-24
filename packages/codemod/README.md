@@ -16,15 +16,16 @@ Paths default to `src`. Extra flags pass through to jscodeshift, so `--dry --pri
 
 ## Transforms
 
-| Transform                   | Added in | Migrates                                                                                                                                                        |
-| --------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `migrate-radiant-refs`      | 0.10.0   | `@ecopages/radiant` `@query` options and `createQuery` options to `@ref`, `@refAll`, `@query(selector)` and `@queryAll(selector)` (Radiant 0.11.0)              |
-| `migrate-radiant-bindings`  | 0.10.0   | `@ecopages/radiant` `$name` companion bindings and the `bind` option to `this.$` (Radiant 0.10.0)                                                               |
-| `migrate-data-hooks`        | 0.9.0    | `staticProps` and `staticPaths` of `eco.page()` to `props` and `paths`                                                                                          |
-| `migrate-to-eco-page`       | 0.3.0    | Module-level data exports and `Page.config` to `eco.page()`; runs the one above                                                                                 |
-| `migrate-to-eco-component`  | 0.3.0    | `Component.config` assignments to `eco.component()`                                                                                                             |
-| `migrate-core-entrypoints`  | 0.3.0    | Imports from `@ecopages/core` to the role-based entry points                                                                                                    |
-| `migrate-middleware-locals` | 0.10.0   | `ctx.locals` assignments of `FileRouteMiddleware` and `Middleware` to `createMiddleware` and `next({ ... })`, and `locals` read in a page's `render` to `props` |
+| Transform                     | Added in | Migrates                                                                                                                                                        |
+| ----------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrate-react-html-template` | 0.17.0   | `EcoPropsScript` and `pageModuleUrl` out of the HTML template                                                                                                   |
+| `migrate-radiant-refs`        | 0.10.0   | `@ecopages/radiant` `@query` options and `createQuery` options to `@ref`, `@refAll`, `@query(selector)` and `@queryAll(selector)` (Radiant 0.11.0)              |
+| `migrate-radiant-bindings`    | 0.10.0   | `@ecopages/radiant` `$name` companion bindings and the `bind` option to `this.$` (Radiant 0.10.0)                                                               |
+| `migrate-data-hooks`          | 0.9.0    | `staticProps` and `staticPaths` of `eco.page()` to `props` and `paths`                                                                                          |
+| `migrate-to-eco-page`         | 0.3.0    | Module-level data exports and `Page.config` to `eco.page()`; runs the one above                                                                                 |
+| `migrate-to-eco-component`    | 0.3.0    | `Component.config` assignments to `eco.component()`                                                                                                             |
+| `migrate-core-entrypoints`    | 0.3.0    | Imports from `@ecopages/core` to the role-based entry points                                                                                                    |
+| `migrate-middleware-locals`   | 0.10.0   | `ctx.locals` assignments of `FileRouteMiddleware` and `Middleware` to `createMiddleware` and `next({ ... })`, and `locals` read in a page's `render` to `props` |
 
 A transform leaves code it cannot rewrite safely unchanged and reports it, so the old API still fails loudly. Rename those by hand. Transforms leave already-migrated code unchanged, so running one twice is safe.
 
@@ -33,6 +34,18 @@ A transform leaves code it cannot rewrite safely unchanged and reports it, so th
 It also moves the `locals` a page reads in `render` into a new `props` hook and drops `requires`, since `render` no longer receives `locals`. It does so only for a literal `cache: 'dynamic'` page with a `middleware` list and without `props`, whose `render` destructures `locals` and reads it as member chain values outside any condition, loop, `try`, `await` or nested function, since `props` reads every chain on every request. What `props` returns is sent to the browser, so each chain becomes one prop holding only that value (`locals.session.user` becomes `sessionUser`), never a whole session or user object. A page is reported when it passes, calls, indexes or spreads `locals`, reads both a value and a member of it, reads `locals.params` or `locals.query`, or would need a reserved word as a prop name. It leaves `EcoMiddleware<Context>` annotations, assignments in branches, and every other page that declares `requires` or reads `locals` in `render` unchanged. Recast prints new code one key per line, so run your formatter afterwards. It also reports each `interface RequestLocals` declared in a `declare module '@ecopages/core'` block, since the global interface is removed and the augmentation types nothing; pass the declaration file as a path when it sits outside `src` (`npx @ecopages/codemod migrate-middleware-locals src modules.d.ts`). To finish one, make sure a `createMiddleware` stage provides each local it declared, list that middleware on every page or route that reads them, annotate the locals a shared layout entry reads on its factory parameter, then delete the declaration. When the run ends, the CLI prints a migration brief listing each of those as `file:line`, the docs to read, and a prompt to hand to a coding agent.
 
 The release notes of each core version name the transform that goes with its breaking changes.
+
+### `migrate-react-html-template`
+
+Since 0.17.0 Ecopages writes the page data of a React Page that hydrates, and `EcoPropsScript` and the `pageModuleUrl` prop are gone:
+
+```bash
+npx @ecopages/codemod migrate-react-html-template
+```
+
+It removes `<EcoPropsScript>`, its import, and the `pageModuleUrl` and `pageProps` parameters nothing else reads. Comments stay. It reports, with the line, each place that still names `EcoPropsScript` or `pageModuleUrl`: a namespace import, a re-export, or a prop another file reads.
+
+It does not edit `<body>`, which a React Page that hydrates and its layouts can no longer render. Do that by hand: render `<body>{children}</body>` in `src/includes/html.tsx`, and return a fragment in place of `<body>` from each layout of those pages. The CLI prints this step after every run, and `ecopages build` fails on a page that still renders `<body>` and lists the files to look in. The build does not render pages with `cache: 'dynamic'` or `ctx.render` views, so open those in `ecopages dev`.
 
 ### `migrate-radiant-bindings`
 

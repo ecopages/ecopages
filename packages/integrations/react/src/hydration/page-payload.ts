@@ -1,30 +1,27 @@
-import {
-	serializePageDataManifestScript,
-	serializePageDataScript,
-	type EcoPageDataProps,
-} from './serialize-page-data-script.ts';
-import type { EcoComponentConfig, HtmlTemplateProps } from '@ecopages/core';
-import type { IntegrationRendererRenderOptions } from '@ecopages/core/integration';
-import type { ProcessedAsset } from '@ecopages/core/integration';
-import type { HtmlDocumentContribution } from '@ecopages/core/integration';
+import { createEcoPageDataManifest, serializePageDataScript } from './serialize-page-data-script.ts';
+import type { HtmlTemplateProps } from '@ecopages/core';
+import type { IntegrationRendererRenderOptions, ProcessedAsset } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
-import { isReactManagedComponent } from '../render/component-ownership.ts';
-import { ECO_PAGE_DATA_ROUTER_KEY, ECO_PAGE_DATA_TIERS_KEY } from './page-data-manifest.ts';
 
-type PagePayloadOptions = {
+type RenderOptions = IntegrationRendererRenderOptions<ReactNode>;
+
+type PagePropsOptions = {
 	pageProps?: HtmlTemplateProps['pageProps'];
-	params: IntegrationRendererRenderOptions<ReactNode>['params'];
-	query: IntegrationRendererRenderOptions<ReactNode>['query'];
+	params?: RenderOptions['params'];
+	query?: RenderOptions['query'];
+};
+
+type PageDataOptions = PagePropsOptions & {
+	/** The browser URL of the Page module. */
+	moduleUrl: string;
 	/** The props each layout tier renders with, outer to inner, as the server resolved them. */
 	layoutTiers?: readonly Record<string, unknown>[];
 	/** The JSON options of the router adapter, which its bootstrap reads from the page data. */
 	routerOptions?: unknown;
 };
 
-type PagePackage = IntegrationRendererRenderOptions<ReactNode>['pagePackage'];
-
 /**
- * Builds the serialized page payload React exposes to document shells and the browser.
+ * Builds the page data a hydrating React Page ships to the browser.
  *
  * @remarks
  * Keeps hydration payload shaping away from the renderer so orchestration stays
@@ -38,65 +35,33 @@ export class PagePayloadService {
 	 * The Page module is an entry of the browser build, so its URL is the output the build recorded, or the
 	 * development transform URL: it is read from the Page Package, never guessed.
 	 */
-	resolvePageModuleUrl(pagePackage: PagePackage | undefined): string | undefined {
+	resolvePageModuleUrl(pagePackage: RenderOptions['pagePackage']): string | undefined {
 		return pagePackage?.assets.find(
 			(asset): asset is ProcessedAsset & { srcUrl: string } =>
 				asset.kind === 'script' && asset.packageRole === 'page-module' && typeof asset.srcUrl === 'string',
 		)?.srcUrl;
 	}
 
+	/** The props the Page renders with: what its `props` hook returned, its Params and its Query. */
+	buildPageProps({ pageProps, params, query }: PagePropsOptions): Record<string, unknown> {
+		return { ...pageProps, params, query };
+	}
+
 	/**
 	 * Creates the `__ECO_PAGE_DATA__` script of a hydrating Page.
 	 *
 	 * @remarks
-	 * Without a `moduleUrl` the Page does not hydrate and the script carries flat props that no bootstrap reads.
+	 * Carries the props of the Page, the layout tier props and the router options. Request `locals` never reach it: a
+	 * Page that needs a value from them returns it from `props`.
 	 */
-	buildPageDataScript(pageProps: HtmlTemplateProps['pageProps'] | undefined, moduleUrl?: string): string {
-		const props = { ...((pageProps ?? {}) as EcoPageDataProps) };
-		if (moduleUrl) {
-			return serializePageDataManifestScript({ moduleUrl, props });
-		}
-		return serializePageDataScript(props);
-	}
-
-	/**
-	 * Builds shared document html contributions for router-backed React pages rendered
-	 * through a non-React HTML shell.
-	 */
-	buildNonReactDocumentContributions(options: {
-		htmlTemplate: { config?: EcoComponentConfig } | null | undefined;
-		pageProps: Record<string, unknown>;
-		pageModuleUrl?: string;
-		reactIntegrationName: string;
-		routerEnabled: boolean;
-	}): HtmlDocumentContribution[] | undefined {
-		if (isReactManagedComponent(options.htmlTemplate, options.reactIntegrationName) || !options.routerEnabled) {
-			return undefined;
-		}
-
-		return [
-			{
-				placement: 'head-append',
-				html: this.buildPageDataScript(options.pageProps, options.pageModuleUrl),
-			},
-		];
-	}
-
-	/**
-	 * Builds the browser-safe page-props object embedded into the final HTML.
-	 *
-	 * @remarks
-	 * Carries what the Page's `props` hook returned, its Params and Query, the layout tier props and the router options. Request
-	 * `locals` never reach it: a Page that needs a value from them returns it from `props`. Page module identity is
-	 * threaded via `HtmlTemplateProps.pageModuleUrl`, not serialized page props.
-	 */
-	buildSerializedPageProps(options: PagePayloadOptions): HtmlTemplateProps['pageProps'] {
-		return {
-			...options.pageProps,
-			params: options.params,
-			query: options.query,
-			...(options.layoutTiers && { [ECO_PAGE_DATA_TIERS_KEY]: options.layoutTiers }),
-			...(options.routerOptions !== undefined && { [ECO_PAGE_DATA_ROUTER_KEY]: options.routerOptions }),
-		};
+	buildPageDataScript(options: PageDataOptions): string {
+		return serializePageDataScript(
+			createEcoPageDataManifest({
+				moduleUrl: options.moduleUrl,
+				props: this.buildPageProps(options),
+				tiers: options.layoutTiers,
+				router: options.routerOptions,
+			}),
+		);
 	}
 }

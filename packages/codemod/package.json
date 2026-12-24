@@ -25,6 +25,10 @@
 			"import": "./src/transforms/migrate-to-eco-page.ts",
 			"types": "./src/transforms/migrate-to-eco-page.ts"
 		},
+		"./migrate-react-html-template": {
+			"import": "./src/transforms/migrate-react-html-template.ts",
+			"types": "./src/transforms/migrate-react-html-template.ts"
+		},
 		"./migrate-radiant-bindings": {
 			"import": "./src/transforms/migrate-radiant-bindings.ts",
 			"types": "./src/transforms/migrate-radiant-bindings.ts"
@@ -54,6 +58,7 @@
 		"transform:components": "jscodeshift -t src/transforms/migrate-to-eco-component.ts --parser tsx",
 		"transform:middleware-locals": "jscodeshift -t src/transforms/migrate-middleware-locals.ts --parser tsx",
 		"transform:core-entrypoints": "jscodeshift -t src/transforms/migrate-core-entrypoints.ts --parser tsx",
+		"transform:react-html-template": "jscodeshift -t src/transforms/migrate-react-html-template.ts --parser tsx",
 		"transform:radiant-bindings": "jscodeshift -t src/transforms/migrate-radiant-bindings.ts --parser tsx",
 		"transform:radiant-refs": "jscodeshift -t src/transforms/migrate-radiant-refs.ts --parser tsx",
 		"test": "vitest run --root ../.. --project shared-core packages/codemod",

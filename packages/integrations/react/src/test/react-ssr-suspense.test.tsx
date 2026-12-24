@@ -110,8 +110,12 @@ async function renderPage(renderer: ReactRenderer, Page: object, Layout?: object
 		metadata: { title: 'Suspense', description: 'Suspense' },
 		Page: asEcoComponent(Page) as IntegrationRendererRenderOptions<ReactNode>['Page'],
 		Layout: (Layout && asEcoComponent(Layout)) as IntegrationRendererRenderOptions<ReactNode>['Layout'],
-		HtmlTemplate: (({ children }: HtmlTemplateProps) =>
-			children) as IntegrationRendererRenderOptions<ReactNode>['HtmlTemplate'],
+		HtmlTemplate: (({ children }: HtmlTemplateProps) => (
+			<html>
+				<head />
+				<body>{children}</body>
+			</html>
+		)) as IntegrationRendererRenderOptions<ReactNode>['HtmlTemplate'],
 		resolvedDependencies: [],
 		pageProps: {},
 	});

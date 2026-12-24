@@ -100,7 +100,7 @@ export interface ReaddirOptions {
  * File system interface. `NodeFileSystem` implements it on every runtime.
  *
  * @remarks
- * `stat`, `lstat`, `readdir`, `readlink`, `mkdtemp` and `rename` throw the Node error unchanged, so
+ * `stat`, `lstat`, `readdir`, `readlink`, `mkdtemp`, `rename` and `moveDirectory` throw the Node error unchanged, so
  * callers can branch on its `code` (for example `ENOENT`).
  */
 export interface FileSystem {
@@ -242,6 +242,13 @@ export interface FileSystem {
 	 * @throws If the source does not exist
 	 */
 	rename(source: string, destination: string): void;
+
+	/**
+	 * Move a directory to a path that holds nothing, on the same volume. Unlike {@link rename}, it never replaces an
+	 * empty directory. The parent of `destination` must exist.
+	 * @throws With the code `EEXIST` when anything is at `destination`, a link that leads nowhere included
+	 */
+	moveDirectory(source: string, destination: string): void;
 
 	/**
 	 * Check if a path is a directory asynchronously.

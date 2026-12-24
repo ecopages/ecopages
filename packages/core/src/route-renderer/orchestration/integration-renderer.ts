@@ -256,10 +256,9 @@ export type IntegrationRendererHooks = {
 	) => Promise<PageBrowserGraphDeclaration | undefined>;
 	documentContributions?: <C>(context: HtmlDocumentContributionContext<C>) => HtmlDocumentContribution[] | undefined;
 	documentAttributes?: <C>(renderOptions: IntegrationRendererRenderOptions<C>) => Record<string, string> | undefined;
-	/** Supplies an Integration-specific browser page payload or top-level document props. */
+	/** Supplies the `pageProps` the Html template receives. */
 	documentShellProps?: <C>(renderOptions: IntegrationRendererRenderOptions<C>) => {
 		pageProps?: Record<string, unknown>;
-		documentProps?: Record<string, unknown>;
 	};
 	/**
 	 * Builds this Integration's island and lazy-entry assets for the grouped page browser plan.
@@ -760,7 +759,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		htmlTemplate: EcoComponent;
 		metadata: PageMetadataProps;
 		pageProps: Record<string, unknown>;
-		documentProps?: Record<string, unknown>;
 		transformDocumentHtml?: (html: string) => string;
 		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	}): Promise<string> {
@@ -1627,7 +1625,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			htmlTemplate: options.HtmlTemplate,
 			metadata: options.metadata,
 			pageProps: documentShellProps?.pageProps ?? options.pageProps ?? options.props ?? {},
-			documentProps: documentShellProps?.documentProps,
 			foreignChildRoots: internalOptions.pageDependencyComponents,
 			transformDocumentHtml: (html) => this.transformDocumentHtml(html),
 		});

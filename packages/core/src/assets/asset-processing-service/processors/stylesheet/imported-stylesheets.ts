@@ -7,8 +7,8 @@ import {
 import { isExternalReference, listCssReferences, splitReference } from './css-scanner.ts';
 
 /**
- * The file an `@import` or `@reference` of `importer` names: a sibling, a `tsconfig` alias or a stylesheet a package exports, or
- * `undefined` when it names no `.css` file or one that is installed.
+ * The file an `@import` or `@reference` of `importer` names: a sibling, a `tsconfig` alias or a stylesheet a package
+ * exports, or `undefined` when it names no `.css` file or one that is installed.
  */
 function resolveImport(rootDir: string, importer: string, specifier: string): string | undefined {
 	const { decoded } = splitReference(specifier);

@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { BuildInputDependencyIndex } from '../../../../build/cache/build-input-dependency-index.ts';
 import type { EcoPagesAppConfig } from '../../../../config/internal-types.ts';
 import { Processor } from '../../../../plugins/processor.ts';
 import { applyStylesheetProcessors } from './stylesheet-processor-pipeline.ts';
@@ -187,5 +188,31 @@ describe('applyStylesheetProcessors, for a CSS Module', () => {
 		await expect(
 			applyStylesheetProcessors(withProcessor(forgetful), '.a {}', '/app/card.module.css'),
 		).rejects.toThrow('Processor "forgetful" returned no exports');
+	});
+
+	it('gives a build and development the same result, and records what it read in development only', async () => {
+		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'ecopages-stylesheet-reads-'))));
+		onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+		writeFileSync(path.join(root, 'tokens.css'), ':root { --accent: red; }');
+		const run = async (mode: string) => {
+			vi.stubEnv('NODE_ENV', mode);
+			onTestFinished(() => void vi.unstubAllEnvs());
+			const buildInputIndex = new BuildInputDependencyIndex();
+			const config = { ...configWith(['*.css']), rootDir: root, appRuntime: { build: { buildInputIndex } } };
+			const result = await applyStylesheetProcessors(
+				config as unknown as EcoPagesAppConfig,
+				"@import url('https://example.com/a.css');\n@reference './tokens.css';",
+				path.join(root, 'app.css'),
+			);
+			return { result, reads: buildInputIndex.recordedWatchPaths() };
+		};
+
+		const development = await run('development');
+		const production = await run('production');
+
+		expect(development.reads).toEqual([path.join(root, 'tokens.css')]);
+		expect(production.reads).toEqual([]);
+		expect(production.result).toEqual(development.result);
+		expect(production.result.dependencies).toEqual([]);
 	});
 });

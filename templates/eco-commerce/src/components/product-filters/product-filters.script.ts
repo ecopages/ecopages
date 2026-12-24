@@ -68,6 +68,8 @@ export class ProductFiltersElement extends RadiantElement {
 
 	/** The query of the last submit, whose page may still be on its way. */
 	private submitted: string | undefined;
+	/** A choice the form holds but could not submit, as a price was invalid. */
+	private choiceWaits = false;
 	private mouseIsDown = false;
 
 	protected override onConnected(): void {
@@ -123,11 +125,12 @@ export class ProductFiltersElement extends RadiantElement {
 			this.submitted === undefined
 				? this.prices().every((price) => price.value === price.defaultValue)
 				: this.submitted === queryOf(this.form);
-		if (!applied) this.submit();
+		if (!applied || this.choiceWaits) this.submit();
 	}
 
 	@onEvent({ ref: 'form', type: 'submit' })
 	onSubmit(): void {
+		this.choiceWaits = false;
 		if (this.form) this.submitted = queryOf(this.form);
 	}
 
@@ -143,7 +146,9 @@ export class ProductFiltersElement extends RadiantElement {
 
 	@onEvent({ ref: 'form', type: 'change' })
 	onChange(event: Event): void {
-		if (!this.prices().some((price) => price === event.target)) this.submit();
+		if (this.prices().some((price) => price === event.target)) return;
+		this.choiceWaits = true;
+		this.submit();
 	}
 
 	/**

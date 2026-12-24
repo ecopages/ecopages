@@ -57,6 +57,14 @@
 	}
 }
 
+/**
+ * What the MDX preset puts around a Markdown table. The table keeps its own layout, so it fills this element, which
+ * scrolls when the table is wider. How the table looks is the site's.
+ */
+.docs-table-scroll {
+	overflow-x: auto;
+}
+
 .docs-layout__bar {
 	display: flex;
 	min-height: 2rem;
@@ -198,5 +206,10 @@
 		color: var(--color-on-background);
 		text-decoration: underline;
 		text-underline-offset: 0.25em;
+	}
+
+	/** The sidebar's active marker is placed for a menu button, so beside a title it would lie anywhere. */
+	&.rui-sidebar__menu-button--active::before {
+		content: none;
 	}
 }

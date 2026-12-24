@@ -154,8 +154,12 @@ img {
 		}
 	}
 
+	.table-scroll {
+		@apply my-6 overflow-x-auto;
+	}
+
 	table:not(.unstyled, .unstyled *) {
-		@apply my-6 w-full border-collapse text-sm;
+		@apply w-full border-collapse text-sm;
 	}
 
 	th:not(.unstyled, .unstyled *),

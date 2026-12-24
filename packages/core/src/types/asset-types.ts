@@ -73,6 +73,13 @@ export interface ScriptAsset extends BaseAsset {
 	/** Emit this script or its preload only if the rendered document has an element with this attribute. */
 	requiredElementAttribute?: string;
 	/**
+	 * Whether the value of {@link requiredElementAttribute} must be the public URL of this script, for a module that
+	 * elements name by its URL, such as the module of an Island Host.
+	 *
+	 * @internal
+	 */
+	requiredElementNamesUrl?: boolean;
+	/**
 	 * Preloads the output with `<link rel="modulepreload">` instead of a `<script>` tag, when it is excluded from the HTML.
 	 *
 	 * @remarks
@@ -217,6 +224,8 @@ export type ProcessedAsset = {
 	excludeFromHtml?: boolean;
 	/** See {@link ScriptAsset.requiredElementAttribute}. */
 	requiredElementAttribute?: string;
+	/** See {@link ScriptAsset.requiredElementNamesUrl}. */
+	requiredElementNamesUrl?: boolean;
 	/** See {@link ScriptAsset.preload}. */
 	preload?: boolean;
 	/** The public URLs of the static chunks the app-wide build recorded for a preloaded entry. */

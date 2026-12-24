@@ -1,5 +1,5 @@
 .prose {
-	@apply text-on-background/90 text-base leading-[1.65];
+	@apply text-on-background/90 text-base leading-[1.65] wrap-break-word;
 
 	h1 {
 		@apply text-on-surface-container mt-12 mb-6 font-heading text-4xl leading-tight font-extrabold tracking-tight;
@@ -88,8 +88,12 @@
 		@apply my-10 border-t border-border/40;
 	}
 
+	.docs-table-scroll {
+		@apply my-8 rounded-xl border border-border/30 ring-1 ring-border/20;
+	}
+
 	table {
-		@apply my-8 block w-full max-w-full min-w-0 overflow-x-auto rounded-xl border border-border/30 text-left text-sm ring-1 ring-border/20;
+		@apply w-full text-left text-sm;
 
 		thead {
 			@apply bg-surface-container/20 border-b border-border/50;

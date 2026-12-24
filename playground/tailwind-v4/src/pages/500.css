@@ -12,7 +12,7 @@
 }
 
 .error500 p {
-	@apply text-xl text-surface-300 mb-8;
+	@apply text-xl text-surface-600 dark:text-surface-300 mb-8;
 }
 
 .error500 a {

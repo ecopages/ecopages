@@ -215,6 +215,14 @@ export default defineConfig({
 });
 ```
 
+`ecopages build` also runs `app.ts` and every module it imports, up to `app.start()`, to learn the routes. Work that keeps a process alive, such as a timer, a queue worker or a database connection, then runs during the build and keeps it from ending; the build says so a few seconds after it finishes. Start such work in the callback of `app.start()`, which runs only when the server listens:
+
+```ts
+await app.start(() => {
+	setInterval(refreshRates, 60_000);
+});
+```
+
 One value changes at start: `ECOPAGES_BASE_URL` overrides the recorded `baseUrl`, so one build can serve another origin. It sets the request origin, the host the server answers, and every absolute link the server sends.
 
 Read every other per-deploy value from the environment in `app.ts`, or in a module it imports, which runs when the server starts. A runtime object, such as a page cache store, is created there too and passed to `createApp()`:

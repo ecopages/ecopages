@@ -30,7 +30,12 @@ import {
 import type { ReturnParseCliArgs } from '../../utils/parse-cli-args.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { resolveRuntimeBinding } from '../shared/runtime/runtime-app-bootstrap.ts';
-import { runsAsMainModule, STOP_SIGNAL_DRAIN_MS, stopOnSignals } from '../shared/runtime/app-process.ts';
+import {
+	runsAsMainModule,
+	STOP_SIGNAL_DRAIN_MS,
+	stopOnSignals,
+	warnWhenBuildStaysOpen,
+} from '../shared/runtime/app-process.ts';
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { NodeHttpRequestBridge } from './http-request-bridge.ts';
 import { NodeRuntimeHost, type NodeRuntimeStopOptions, type RuntimeHost } from './runtime-host.ts';
@@ -548,7 +553,7 @@ export class EcopagesApp implements AsyncDisposable {
 		return await this.bootServer();
 	}
 
-	/** Whether the process runs the app as its main module, so the app handles its stop signals. */
+	/** Whether the process runs the app as its main module, so the app handles its stop signals and its end. */
 	private ownsProcess(): boolean {
 		return this.serverBundleDir !== undefined && runsAsMainModule(this.serverBundleDir);
 	}
@@ -637,7 +642,11 @@ export class EcopagesApp implements AsyncDisposable {
 			appLogger.debugTime('Building static pages');
 			const previewOrigin = await session.adapter.buildStatic({ preview, keepGoing });
 			appLogger.debugTimeEnd('Building static pages');
-			if (preview && previewOrigin && this.isActive(session)) await this.notifyListening(previewOrigin);
+			if (!preview) {
+				if (this.ownsProcess()) warnWhenBuildStaysOpen();
+				return;
+			}
+			if (previewOrigin && this.isActive(session)) await this.notifyListening(previewOrigin);
 			return;
 		}
 

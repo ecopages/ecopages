@@ -14,6 +14,7 @@ const hasBun = spawnSync('bun', ['--version']).status === 0;
 const APP_SOURCE = `
 import { createApp } from '@ecopages/core/create-app';
 import { readNote } from './src/lib/note.ts';
+if (process.env.TEST_HOLD_OPEN) setInterval(() => {}, 1000);
 if (process.env.TEST_OWN_HANDLER) {
 	process.on('SIGTERM', () => {
 		console.log('own handler');
@@ -139,6 +140,14 @@ it('serves a file a module names beside its source', { timeout: 60_000 }, async 
 	const { origin } = await start();
 
 	expect(await bodyOf(`${origin}/api/note`)).toBe('the note');
+});
+
+it('says what keeps the process of a finished build open', { timeout: 90_000 }, async () => {
+	const build = launch('build', 'node', { TEST_PORT: '0', TEST_HOLD_OPEN: '1' });
+
+	await build.printed('The build is finished, but its process does not end: 1 Timeout is still open.');
+
+	expect(build.child.exitCode).toBeNull();
 });
 
 /** Windows ends a process on `kill()` without a signal it can handle, so an orderly stop cannot be asked for there. */

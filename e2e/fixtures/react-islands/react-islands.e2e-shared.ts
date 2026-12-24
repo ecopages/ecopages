@@ -105,7 +105,7 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 		app,
 	}) => {
 		const all = await readModules(request, `${app.url}/all-islands/`);
-		expect(all.islands).toHaveLength(2);
+		expect(all.islands).toHaveLength(3);
 		expect(all.preloads).toEqual([...new Set(all.preloads)]);
 		expect(all.preloads).toEqual(expect.arrayContaining(all.islands));
 
@@ -117,7 +117,8 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 		await page.goto(`${app.url}/some-islands/`);
 		await expectIslandToWork(page, 'some');
 		await page.goto(`${app.url}/all-islands/`);
-		for (const name of ['all', 'all-first-extra', 'all-second-extra']) await expectIslandToWork(page, name);
+		for (const name of ['all', 'all-first-extra', 'all-second-extra', 'all-third-extra'])
+			await expectIslandToWork(page, name);
 	});
 
 	test('gives every island of a document ids of its own, the same in the browser', async ({ page, app }) => {

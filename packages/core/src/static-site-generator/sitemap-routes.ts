@@ -1,6 +1,6 @@
 import type { SitemapConfig } from '../types/contracts.ts';
 import { matchesAnyPathPattern, normalizePathname } from '../utils/path-pattern.ts';
-import { buildExtraUrlLocation, buildSitemapLocation } from './sitemap.ts';
+import { buildSitemapLocation } from './sitemap.ts';
 
 /**
  * Builds the ordered absolute locations for sitemap.xml.
@@ -8,8 +8,7 @@ import { buildExtraUrlLocation, buildSitemapLocation } from './sitemap.ts';
  * @remarks
  * `eligiblePathnames` must already be successfully exported and robots-indexable, each spelled as its Page is
  * addressed (`/docs/intro/`); `sitemap.exclude` matches them without
- * the trailing slash. Filtering here is only `sitemap.exclude`, then `extraUrls` are appended, with trailing slashes
- * stripped.
+ * the trailing slash. Filtering here is only `sitemap.exclude`, then `extraUrls` are appended as written.
  * `extraUrls` always include (deduped) and are not subject to `exclude` or page robots.
  */
 export function resolveSitemapLocations(input: {
@@ -36,7 +35,7 @@ export function resolveSitemapLocations(input: {
 	}
 
 	for (const extraUrl of input.sitemap.extraUrls ?? []) {
-		const location = buildExtraUrlLocation(input.baseUrl, input.basePath, extraUrl);
+		const location = buildSitemapLocation(input.baseUrl, input.basePath, extraUrl);
 		if (seen.has(location)) {
 			continue;
 		}

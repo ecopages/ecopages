@@ -43,15 +43,26 @@ describe('resolveSitemapLocations', () => {
 		).toEqual(['https://example.com/sub/', 'https://example.com/sub/feed.xml', 'https://cdn.example.com/a.xml']);
 	});
 
-	test('lists each Page as spelled, matches exclude without the slash, and strips the slash of extraUrls', () => {
+	test('lists each Page as spelled, matches exclude without the slash, and keeps extraUrls as written', () => {
 		expect(
 			resolveSitemapLocations({
 				baseUrl: 'https://example.com',
 				basePath: '',
 				eligiblePathnames: ['/', '/docs/intro/', '/admin/'],
-				sitemap: { enabled: true, exclude: ['/admin'], extraUrls: ['/llms.txt/'] },
+				sitemap: {
+					enabled: true,
+					exclude: ['/admin'],
+					extraUrls: ['/llms.txt', '/posts/one/', 'https://example.com/posts/two/', 'https://example.org'],
+				},
 			}),
-		).toEqual(['https://example.com/', 'https://example.com/docs/intro/', 'https://example.com/llms.txt']);
+		).toEqual([
+			'https://example.com/',
+			'https://example.com/docs/intro/',
+			'https://example.com/llms.txt',
+			'https://example.com/posts/one/',
+			'https://example.com/posts/two/',
+			'https://example.org/',
+		]);
 	});
 
 	test('deduplicates an extraUrl that a Page with a literal extension already lists', () => {

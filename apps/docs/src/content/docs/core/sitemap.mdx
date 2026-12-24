@@ -47,7 +47,7 @@ export default defineConfig({
 | `exclude` | `[]` | Pathname patterns to omit after eligibility checks |
 | `extraUrls` | `[]` | Additional URLs to append (feeds, manifests, integration artifacts) |
 
-Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. `ecopages start` with another `ECOPAGES_BASE_URL` serves the sitemap with that origin instead, without changing the built file ([One image, many environments](/docs/reference/deployment#one-image-many-environments)). Every page URL in the sitemap is resolved against that origin and the [`basePath`](/docs/getting-started/configuration), and written as the Page's URL ([Page URLs](/docs/core/routing#page-urls)), so with `basePath: '/docs'` the page `/intro` is listed as `https://example.com/docs/intro/`: the URL the Page is served at without a redirect. `exclude` patterns match the page pathname without the `basePath`, with or without its trailing slash; a relative `extraUrls` entry gets the `basePath` too, and an absolute URL keeps its origin. `extraUrls` are for files and endpoints, such as `/feed.xml` or `/api/feed`: every entry loses its trailing slashes, except an origin root, so list Pages through their routes, not here.
+Set `ECOPAGES_BASE_URL` (or `baseUrl` in `eco.config.ts`) to your production origin before `ecopages build`. `ecopages start` with another `ECOPAGES_BASE_URL` serves the sitemap with that origin instead, without changing the built file ([One image, many environments](/docs/reference/deployment#one-image-many-environments)). Every page URL in the sitemap is resolved against that origin and the [`basePath`](/docs/getting-started/configuration), and written as the Page's URL ([Page URLs](/docs/core/routing#page-urls)), so with `basePath: '/docs'` the page `/intro` is listed as `https://example.com/docs/intro/`: the URL the Page is served at without a redirect. `exclude` patterns match the page pathname without the `basePath`, with or without its trailing slash; a relative `extraUrls` entry gets the `basePath` too, and an absolute URL keeps its origin. An `extraUrls` entry keeps the trailing slash you write. Files and endpoints have none, such as `/feed.xml`; a Page has one, such as `/posts/hello/`.
 
 The sitemap has no default: enabling it is what writes the file. A `public/` file with the same name, such as `public/sitemap.xml`, then fails the build naming both. Delete the public file, set `fileName` to another name, or leave `enabled` off and keep the file.
 
@@ -85,7 +85,7 @@ Ecopages is **fail-closed** on metadata: if metadata resolution throws, the URL 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Dynamic pages are out of scope</RuiAlertTitle>
 	<RuiAlertDescription>
-		Pages with <code>cache: 'dynamic'</code> are skipped during static generation and never appear in the sitemap.
+		Pages with <code>cache: 'dynamic'</code> are skipped during static generation and appear in the sitemap only when you list them in <code>extraUrls</code>.
 		Request-time-only routes are not listed either.
 	</RuiAlertDescription>
 </RuiAlert>
@@ -122,11 +122,12 @@ This is not a full glob engine. Patterns outside these forms are treated as exac
 
 ### Extra URLs with `extraUrls`
 
-`extraUrls` append non-page URLs after page URLs. Typical uses:
+`extraUrls` append URLs the build does not list itself, after the page URLs. Typical uses:
 
 - RSS or Atom feeds (`/rss.xml`)
 - Web app manifests
 - Files an integration writes during static export
+- [Dynamic Pages](/docs/server/caching), which the build does not render and so does not list, such as `/posts/hello/`
 
 Relative paths resolve against `baseUrl` followed by `basePath`. Absolute `http(s)` URLs pass through unchanged.
 

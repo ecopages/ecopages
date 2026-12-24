@@ -863,11 +863,11 @@ export interface SitemapConfig {
 	/** Output file name. @default "sitemap.xml" */
 	fileName?: string;
 	/**
-	 * Extra, non-page URLs to include (e.g. "/rss.xml").
+	 * URLs to include that the build does not list itself, such as "/rss.xml" or a Dynamic Page's.
 	 *
 	 * @remarks
 	 * Relative paths are resolved against `baseUrl`. Absolute `http(s)` URLs pass
-	 * through. Always appended after page URLs; not filtered by `exclude` or page robots.
+	 * through. Both keep the trailing slash as written. Always appended after page URLs; not filtered by `exclude` or page robots.
 	 */
 	extraUrls?: string[];
 	/**

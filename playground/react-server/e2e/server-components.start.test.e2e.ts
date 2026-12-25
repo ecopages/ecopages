@@ -153,16 +153,16 @@ test('trying again after a failed request for new props sends a new one', async 
 	await page.route('**/_eco/server/*', async (route) => {
 		if (failures === 2) return route.fallback();
 		failures += 1;
-		await route.fulfill({ status: 503, json: { error: 'Busy' } });
+		await route.fulfill({ status: 503, json: { error: `Busy ${failures}` } });
 	});
 	await page.getByRole('button', { name: 'Product 2' }).click();
 	const problem = page.getByTestId('part-problem');
-	await expect(problem).toContainText('503');
+	await expect(problem).toContainText('LiveStock: Busy 1');
 	await page.waitForTimeout(300);
 	expect(failures).toBe(1);
 	await page.getByRole('button', { name: 'Try again' }).click();
 	await expect.poll(() => failures).toBe(2);
-	await expect(problem).toContainText('503');
+	await expect(problem).toContainText('LiveStock: Busy 2');
 	await page.waitForTimeout(300);
 	await page.getByRole('button', { name: 'Try again' }).click();
 	await expect(page.getByTestId('live-stock')).toContainText('Lamp');

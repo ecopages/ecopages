@@ -17,10 +17,16 @@ function editFile(target: string, from: string, to: string): void {
 const edit = (app: App, file: string, from: string, to: string): void =>
 	editFile(path.join(app.dir, 'src', file), from, to);
 
-test.afterEach(async () => {
+/** Puts back each edited file, if any. */
+function restoreFiles(): boolean {
+	const edited = originals.size > 0;
 	for (const [file, code] of originals) writeFileSync(file, code);
 	originals.clear();
-	await new Promise((resolve) => setTimeout(resolve, 1000));
+	return edited;
+}
+
+test.afterEach(async () => {
+	if (restoreFiles()) await new Promise((resolve) => setTimeout(resolve, 1000));
 });
 
 const markDocument = () => void ((window as Window & { sameDocument?: boolean }).sameDocument = true);
@@ -133,24 +139,33 @@ test('browser code the build cannot read is an error of the page, not a dead but
 	}).toPass();
 });
 
+/** How long an edit of a linked package may take to show, since each one restarts the dev server. */
+const RESTART_TIMEOUT_MS = 25_000;
+
 test('an edit to a part and a function of a linked workspace package shows', async ({ page, app }) => {
+	test.setTimeout(180_000);
 	const packageDir = app.linkedPackages['playground-react-server-shared']!;
+	const noteFile = path.join(packageDir, 'src/order-note.tsx');
+	const note = page.getByTestId('order-note');
+	const afterRestart = { timeout: RESTART_TIMEOUT_MS };
 	await page.goto('/shared-package/');
 	await hydrate(page);
-	editFile(path.join(packageDir, 'src/order-note.tsx'), 'written by a shared package', 'edited in a shared package');
-	await expect(page.getByTestId('order-note')).toHaveText('Order 7, edited in a shared package.');
+	editFile(noteFile, 'written by a shared package', 'edited in a shared package');
+	await expect(note).toHaveText('Order 7, edited in a shared package.', afterRestart);
 	editFile(path.join(packageDir, 'src/orders.ts'), "status: 'packed'", "status: 'on its way'");
 	await expect(async () => {
-		await page.getByRole('button', { name: 'Order status' }).click();
+		await page.getByRole('button', { name: 'Order status' }).click({ timeout: 1000 });
 		await expect(page.getByTestId('order-status')).toContainText('on its way', { timeout: 300 });
-	}).toPass();
-	editFile(path.join(packageDir, 'src/order-note.tsx'), '<p data', '<p onClick={() => {}} data');
-	await expect(page.locator('html')).toContainText(/order-note\.tsx:\d+:\d+: OrderNote uses onClick on <p>/);
-	writeFileSync(
-		path.join(packageDir, 'src/order-note.tsx'),
-		originals.get(path.join(packageDir, 'src/order-note.tsx'))!.replace('written by', 'fixed in'),
+	}).toPass(afterRestart);
+	editFile(noteFile, '<p data', '<p onClick={() => {}} data');
+	await expect(page.locator('html')).toContainText(
+		/order-note\.tsx:\d+:\d+: OrderNote uses onClick on <p>/,
+		afterRestart,
 	);
-	await expect(page.getByTestId('order-note')).toHaveText('Order 7, fixed in a shared package.');
+	writeFileSync(noteFile, originals.get(noteFile)!.replace('written by', 'fixed in'));
+	await expect(note).toHaveText('Order 7, fixed in a shared package.', afterRestart);
+	restoreFiles();
+	await expect(note).toHaveText('Order 7, written by a shared package.', afterRestart);
 });
 
 test('development answers for a function no script calls yet, and refuses another site all the same', async ({

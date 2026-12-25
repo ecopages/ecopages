@@ -1015,6 +1015,32 @@ describe('DevTransformVendorRegistry', () => {
 		expect(registry.isRetiredEntryUrl('/assets/vendors/install-hydrator-D4OP_J2O.js')).toBe(false);
 	});
 
+	it('keeps the last good output of an entry whose file an install made a link to a denied one', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-retargeted-entry');
+		const packageDir = path.join(modules, 'fixture-lib');
+		const settings = path.join(packageDir, 'settings.json');
+		const exportSettings = { type: 'module', exports: { './settings': './settings.json' } };
+		fs.mkdirSync(packageDir, { recursive: true });
+		writePackage(packageDir, 'fixture-lib', exportSettings, {
+			'settings.json': '{"token":"public"}',
+			'.env.json': '{"token":"the-secret"}',
+		});
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const url = await registry.resolveVendorUrl('fixture-lib/settings');
+
+		writePackage(packageDir, 'fixture-lib', { type: 'module', exports: {} }, {});
+		fs.rmSync(settings);
+		fs.symlinkSync('.env.json', settings);
+		registry.invalidateAll();
+		await registry.prebuildGraphs();
+
+		const served = [...(await readVendorGraph(registry, [url])).values()].join('\n');
+
+		expect(served).not.toContain('the-secret');
+		expect(served).toContain('"public"');
+	});
+
 	it('resolves a crawl waiting on a build that an invalidation discarded only with the replacement build', async () => {
 		const { rootDir, modules } = createAppRoot('dev-transform-vendor-discarded-build');
 		writePackage(

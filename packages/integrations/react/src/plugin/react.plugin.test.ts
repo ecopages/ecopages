@@ -63,6 +63,7 @@ describe('serverComponents', () => {
 				serveOptions: (react) => ({ react }),
 				createServeIntegration: vi.fn((react, build) => createServeIntegration(react, build)),
 				plugins: () => [plugin],
+				replaceBrowserModule: async () => undefined,
 				vendorPlugins: () => [plugin],
 				serverModules: () => ['/app/.eco/functions.js'],
 				browserBuilt: vi.fn(async () => {}),

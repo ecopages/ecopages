@@ -18,6 +18,8 @@ export type PlannedModule = {
 	inlined: boolean;
 	/** The file each read-file placeholder in `source` stands for, by index (`inlineReadFileSyncCalls`). */
 	inlinedFiles: string[];
+	/** Whether `source` is what another plugin puts in place of the file, so the boundary leaves the module to it. */
+	replaced?: boolean;
 };
 
 /**
@@ -32,7 +34,7 @@ export type RequestedExportsPlanOptions = {
 	/** Resolves an import the way the build does. */
 	resolveImport(specifier: string, importer: string): Promise<ResolvedImport>;
 	/** Reads and parses a module the way the boundary transforms it, or `undefined` when it cannot be read. */
-	readModule(filePath: string): PlannedModule | undefined;
+	readModule(filePath: string): Promise<PlannedModule | undefined>;
 	/** Whether the boundary transforms `filePath`, so its imports pass requested exports on. */
 	transforms(filePath: string): boolean;
 };
@@ -76,6 +78,33 @@ function statementSpecifiers(program: ParseResult['program']): Set<string> {
 	return specifiers;
 }
 
+/** The names each import statement of a replaced module takes, which all count: nothing prunes its source. */
+function importedNames(program: ParseResult['program']): Map<string, RequestedExportRules> {
+	const names = new Map<string, RequestedExportRules>();
+	for (const statement of program.body) {
+		if (statement.type !== 'ImportDeclaration') continue;
+		for (const specifier of statement.specifiers) {
+			const imported =
+				specifier.type === 'ImportSpecifier' && specifier.imported.type === 'Identifier'
+					? new Set([specifier.imported.name])
+					: '*';
+			mergeRequestedExportRules(names, statement.source.value, imported);
+		}
+	}
+	return names;
+}
+
+/** What a module's browser code imports, given the exports its importers use. */
+function readReachableImports(
+	program: ParseResult['program'],
+	{ source, replaced }: PlannedModule,
+	filePath: string,
+	requested: RequestedExportRules | undefined,
+): Map<string, RequestedExportRules> {
+	if (replaced) return importedNames(program);
+	return analyzeReachability(source, filePath, program, requested).reachableImports;
+}
+
 /**
  * Computes, before any module transforms, which exports each module's importers use.
  *
@@ -97,11 +126,14 @@ function statementSpecifiers(program: ParseResult['program']): Set<string> {
  * as it does when no importer requests anything, and still passes its own imports on. When an import the
  * scan follows resolves nowhere, the plan cannot know what reaches its target, so it requests nothing from
  * any module and every module keeps all of its exports.
+ *
+ * A module another plugin replaces counts by the source it becomes, so what only its original code imports is not
+ * reached, and what the new code imports keeps the exports it names.
  */
 export async function createRequestedExportsPlan(options: RequestedExportsPlanOptions): Promise<RequestedExportsPlan> {
 	const modules = new Map<string, PlannedModule | undefined>();
-	const readModule = (filePath: string) => {
-		if (!modules.has(filePath)) modules.set(filePath, options.readModule(filePath));
+	const readModule = async (filePath: string) => {
+		if (!modules.has(filePath)) modules.set(filePath, await options.readModule(filePath));
 		return modules.get(filePath);
 	};
 	const seeds = new Set([...options.seeds].map(toRealPath));
@@ -138,7 +170,7 @@ export async function createRequestedExportsPlan(options: RequestedExportsPlanOp
 	while (complete && queue.length > 0) {
 		const filePath = queue.shift()!;
 		queued.delete(filePath);
-		const module = readModule(filePath);
+		const module = await readModule(filePath);
 		if (!module?.program) continue;
 		if (!options.transforms(filePath)) {
 			for (const target of (await resolveAll(importSpecifiers(module.program), filePath)).values()) {
@@ -146,10 +178,10 @@ export async function createRequestedExportsPlan(options: RequestedExportsPlanOp
 			}
 			continue;
 		}
-		const reachability = analyzeReachability(module.source, filePath, module.program, requestedExports(filePath));
+		const reachableImports = readReachableImports(module.program, module, filePath, requestedExports(filePath));
 		const keyed = statementSpecifiers(module.program);
-		const targets = await resolveAll(reachability.reachableImports.keys(), filePath);
-		for (const [specifier, rules] of reachability.reachableImports) {
+		const targets = await resolveAll(reachableImports.keys(), filePath);
+		for (const [specifier, rules] of reachableImports) {
 			const target = targets.get(specifier);
 			const key = keyed.has(specifier) ? resolveRequestedExportsKey(filePath, specifier) : undefined;
 			if (key && mergeRequestedExportRules(registry, key, rules) && target) enqueue(target);

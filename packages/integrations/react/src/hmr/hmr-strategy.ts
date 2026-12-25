@@ -22,7 +22,11 @@ import type {
 } from '@ecopages/core/integration/build';
 import { Logger } from '@ecopages/logger';
 import type { DefaultHmrContext } from '@ecopages/core/integration';
-import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from '../client-graph/boundary-plugin.ts';
+import {
+	createClientGraphBoundaryPlugin,
+	createForeignBoundaryPlugin,
+	type ReplaceBrowserModule,
+} from '../client-graph/boundary-plugin.ts';
 import { REACT_BOUNDARY_VARIANT } from '../client-graph/foreign-boundary-rewrite.ts';
 import { createForeignModuleReader, type ForeignModule } from '../client-graph/foreign-module.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
@@ -52,6 +56,7 @@ export interface ReactHmrStrategyOptions {
 	allTemplateExtensions?: string[];
 	/** The Integration that owns a file, so React names a foreign Eco Component by its identity. */
 	integrationOf: (filePath: string) => string | undefined;
+	replaceModule?: ReplaceBrowserModule;
 }
 
 /**
@@ -66,6 +71,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	private readonly context: DefaultHmrContext;
 	private readonly pageMetadataCache: HmrPageMetadataCache;
 	private readonly routerAdapter?: ReactRouterAdapter;
+	private readonly replaceModule?: ReplaceBrowserModule;
 	private readonly foreignModuleOf: (filePath: string) => ForeignModule | undefined;
 
 	private getDevTransformPluginOptions() {
@@ -82,6 +88,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 		this.pageMetadataCache = options.pageMetadataCache;
 		this.routerAdapter = options.routerAdapter;
 		this.getMdxLoaderPlugin = options.getMdxLoaderPlugin;
+		this.replaceModule = options.replaceModule;
 		this.ownedTemplateExtensions = new Set(options.ownedTemplateExtensions ?? ['.tsx']);
 		this.allTemplateExtensions = [...(options.allTemplateExtensions ?? ['.tsx'])].sort(
 			(a, b) => b.length - a.length,
@@ -98,6 +105,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 				projectRoot: this.projectRoot,
 				absWorkingDir: this.projectRoot,
 				access,
+				replaceModule: this.replaceModule,
 			}),
 			createForeignBoundaryPlugin({
 				projectRoot: this.projectRoot,

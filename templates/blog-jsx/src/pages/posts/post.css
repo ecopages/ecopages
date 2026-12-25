@@ -13,11 +13,7 @@
 }
 
 .post-image-float {
-	@apply mb-6 aspect-[4/3] w-full max-w-xs overflow-hidden rounded-container shadow-sm;
-
-	img {
-		@apply m-0 h-full w-full object-cover;
-	}
+	@apply mb-6 aspect-[4/3] w-full max-w-xs overflow-hidden rounded-container shadow-sm object-cover;
 
 	@apply sm:float-right sm:ml-8 sm:mb-4 sm:w-48;
 }

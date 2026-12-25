@@ -1,78 +1,72 @@
 ---
 title: "Image processor"
-description: "How @ecopages/image-processor turns source images into hashed variants and exposes them through the ecopages:images virtual module."
+description: "How @ecopages/image-processor encodes the images modules import, keeps them between builds and writes the attributes of an img."
 section: packages
 order: 28
 sources:
   - packages/processors/image-processor/src/plugin.ts
-  - packages/processors/image-processor/src/image-processor.ts
-  - packages/processors/image-processor/src/image-plugins.ts
-  - packages/processors/image-processor/src/image-runtime-state.ts
-  - packages/processors/image-processor/src/image-public-src.ts
+  - packages/processors/image-processor/src/encoded-image-cache.ts
+  - packages/processors/image-processor/src/image-encoder.ts
+  - packages/processors/image-processor/src/options.ts
+  - packages/processors/image-processor/src/attributes.ts
+  - packages/processors/image-processor/src/component/html.ts
+  - packages/processors/image-processor/src/component/jsx.ts
+  - packages/processors/image-processor/src/component/react.ts
   - packages/core/src/plugins/processor.ts
   - packages/core/src/assets/hashed-browser-asset.ts
 ---
 
 # Image processor
 
-`ImageProcessorPlugin` is a Processor (see [/dev/plugin-pipeline](/dev/plugin-pipeline)) that encodes source images with sharp, writes content-hashed files, and exposes the result as the `ecopages:images` virtual module. It declares an `image` capability for the accepted extensions, so development invalidation treats those files as processor-owned.
-
-## From source to variants
-
-`processDirectory()` globs `sourceDir/**/*.{acceptedFormats}` (default `jpg`, `jpeg`, `png`, `webp`) and runs `processImage` on each. The image map is keyed by file basename, so two images with the same name in different folders collide.
-
-For one image:
-
-- With no configured `sizes`, one file is written at the original dimensions and `variants` is empty.
-- Otherwise only sizes no wider than the source are used, widest first. If every size is wider than the source, the single widest configured size is used, and its width is clamped to the source width, so nothing is upscaled.
-- The widest variant becomes `attributes.src`; `srcset` and `sizes` are derived from the variants.
-- A photo is turned as its EXIF orientation says before it is measured, since the written files hold no EXIF data.
-- Every file is encoded as the configured `format` at `quality`.
-
-## Hashed names and the two keys
-
-There are two different identifiers, and they do different jobs.
-
-| Key | Built from | Used for |
-| --- | --- | --- |
-| File name | A hash of the encoded bytes (`writeHashedBrowserAsset`) | The output file and its public URL |
-| `cacheKey` | Source basename, source file hash, quality, format, the `width:label` list, and `publicPath` | The Processor cache entry holding the finished specification |
-
-The file name comes from the encoded bytes, not from the cache key. The cache key includes the encoding options so a quality or format change cannot reuse a previous variant, and `publicPath`, which the cached `src` and `srcset` carry, so a `basePath` change cannot reuse URLs under the old prefix. With no options, or options that leave it out (`options` is a `Partial<ImageProcessorConfig>`, merged over the defaults), `publicPath` is `/assets/optimized` under the app's `basePath`; a value set is used as written. Identical encoded bytes share one file across source images.
-
-The core Processor cache stores each entry as `<digest of key>.json`, so a key containing `:` or `/` (as this one does) is safe on every platform.
-
-A cache hit is only accepted when the main file and every variant file still exist in `outputDir`; otherwise the image is re-encoded. `cacheEnabled` defaults to true.
-
-The public `src` and every `srcset` entry are `publicPath`, which may be a full URL, `/`, and the file name (`toPublicImageSrc`). It lives in its own module because `image-utils.ts` is imported by client code and cannot use `node:path`.
-
-## The `ecopages:images` module
-
-`plugins()` returns two build plugins with the same name, one per environment:
-
-- `server`: `build.module('ecopages:images', ...)`, a virtual module.
-- `browser`: `onResolve` into the `ecopages-images` namespace plus `onLoad` for it.
-
-Both call `ensurePrepared()` and then emit one `export const <camelCase name> = <specification JSON>` per image. Both close over the same `processedImages` object, which is why the plugin mutates it in place (`replaceProcessedImages`) instead of reassigning.
-
-`plugins()` does no work: core reads it once at config finalization and it must not do I/O, so generation is deferred to `setup()` or to the load callback.
-
-## Setup versus restore
+`ImageProcessorPlugin` is a Processor (see [/dev/plugin-pipeline](/dev/plugin-pipeline)) that implements `loadAsset()`. Core resolves `import plant from './plant.jpg'` and asks the Processor for its value, an `ImageSource`: `{ src, width, height, srcset }`. [Imported assets](/dev/build-pipeline#imported-assets) describes core's side.
 
 ```mermaid
 flowchart TD
-  A["setup() or first ecopages:images load"] --> B["initializeProcessor: merge options, create the sharp-backed ImageProcessor"]
-  B --> C{"syncProcessedImagesFromDisk"}
-  C -->|"every source has an export with its current cacheKey, and its files exist"| D["restore image map, regenerate types"]
-  C -->|"missing export or file, or another cacheKey"| E["processDirectory, then writeRuntimeModule"]
+  A["A module imports ./plant.jpg"] --> B["core: loadAsset(file)"]
+  B --> C{"Is there an entry for these bytes and options, with all its files?"}
+  C -- yes --> E["Copy the files to the client output"]
+  C -- no --> D["Encode, and write the files and the entry"]
+  D --> E
+  E --> F["export default ImageSource"]
 ```
 
-`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `writeRuntimeModule` writes, and requires one export per current source image, with the `cacheKey` that image has now: a source or an option that changed while no server ran encodes it again. The plugin does not override `restoreBuildOutputs`.
+An image nobody imports never reaches `loadAsset()`, so it is neither encoded nor deployed. `setup()` encodes nothing. A process that does not run it, such as the Lit static-render worker, loads images the same way. The plugin checks its options as the config is read (`resolveEncodingOptions()`), so a wrong width fails before any build, and an `undefined` option keeps its default.
 
-## Watch
+## Encoding
 
-The watch paths are set to `sourceDir` once the config resolves, and watch extensions are the accepted formats. `onChanges` skips images outside `sourceDir`, since the watcher selects by extension alone. It re-processes created and changed images and, for deleted ones, removes the entry. Superseded outputs are deleted only when no remaining specification references the file name, because files are shared by hash. The superseded cache entry is deleted when its `cacheKey` changed.
+`encodeImage()` writes one file for each configured width below the image's own, and one at its own width or the largest configured one, whichever is smaller. Nothing is enlarged.
 
-## Generated types
+- A photo is turned as its EXIF orientation says before it is measured, since the written files hold no EXIF data.
+- A transparent image gets a white background as `jpeg`.
+- An animated GIF or WebP stays animated as `webp`, and fails in another format, which would keep its first frame only. An animated PNG always fails: sharp reads one as a still image, so `isAnimatedPng()` looks for its `acTL` chunk.
+- At most four images are read and encoded at once in a process, each with all its widths. An image that waits is not read yet, which bounds the memory.
+- sharp loads with the first encode, so a build that finds every image in the cache does not load it.
 
-`writeRuntimeModule()` runs after every prepare and change, and writes the runtime module above only when its content changed. `appTypes()` returns a `declare module 'ecopages:images'` with one `ImageSpecifications` export per image, and core writes it into the app's [types entry](/dev/plugin-pipeline#types-entry).
+## Cache
+
+`EncodedImageCache` keeps its files in `<workDir>/cache/ecopages-image-processor`, outside `dist`, which every build empties.
+
+| File | Named by | Holds |
+| --- | --- | --- |
+| `<hash>.json` | the path of the image, relative to the app | the key, and the name and size of each encoded file |
+| `files/<hash>.<format>` | the encoded bytes | one encoded file |
+
+The key is a hash of the image's bytes with the format, the quality, the widths and `ENCODER_VERSION`; raise the last when the encoder writes other bytes for the same input. An entry whose key differs, or that names a missing file, is encoded again and replaced. URLs are not in the cache, so a new `basePath` encodes nothing. Files are written under a temporary name and renamed, so a stopped build leaves no half file.
+
+The server and the browser build ask for the same image at about the same time, so calls for the same bytes share one promise. `setup()` removes entries whose image is gone, and the files no entry names that are more than an hour old. A newer one may belong to another build, which writes the files of an image before its entry.
+
+`writeHashedBrowserAsset` puts each file in `<client output>/assets/images`, and `distPublicUrl`, the one rule for the URL of a built file, gives its URL, under a name from its bytes, so its URL can be cached for good.
+
+## Attributes
+
+`imageAttributes(source, props)` in `attributes.ts` is the one place that decides the attributes of an `<img>`; it has no renderer and no server code. Every `EcoImage` renders what it returns, and the React module renames `srcset` and `fetchpriority`.
+
+- `width` and `height` are always written. A missing one follows from the other by the shape of the image.
+- A lazy image gets `sizes="auto, <guess>"`. The guess, `(min-width: <width>px) <width>px, 100vw`, serves browsers without automatic sizes. An image that is not lazy gets the guess alone, because browsers ignore `auto` there.
+- An attribute the caller passes wins, whatever its case, and each is written once. A name that holds a space, a quote, `<`, `>`, `/` or `=` is left out, because spread props may come from data.
+
+`sourceAttributes(source)` serves a `<source>` in a `<picture>`.
+
+## Types
+
+`appTypes()` types each extension, in lower and upper case, as a module whose default export is an `ImageSource`, in the app's [types entry](/dev/plugin-pipeline#types-entry).

@@ -2152,16 +2152,19 @@ export interface StaticRoute<P = any> {
 	loader: ViewLoader<P>;
 }
 
+/** The loader of an error page view, which may ignore the {@link ErrorPageTemplateProps} it is given. */
+export type ErrorPageLoader = ViewLoader<ErrorPageTemplateProps> | ViewLoader<Partial<ErrorPageTemplateProps>>;
+
 /**
  * Lazy view loaders registered through `app.errorPage()` and the named
  * `app.badRequest()` / `app.unauthorized()` / `app.forbidden()` /
  * `app.notFound()` / `app.conflict()` / `app.serverError()` helpers.
  */
 export type ErrorPageLoaders = {
-	badRequest?: ViewLoader<ErrorPageTemplateProps>;
-	unauthorized?: ViewLoader<ErrorPageTemplateProps>;
-	forbidden?: ViewLoader<ErrorPageTemplateProps>;
-	notFound?: ViewLoader<ErrorPageTemplateProps>;
-	conflict?: ViewLoader<ErrorPageTemplateProps>;
-	serverError?: ViewLoader<ErrorPageTemplateProps>;
+	badRequest?: ErrorPageLoader;
+	unauthorized?: ErrorPageLoader;
+	forbidden?: ErrorPageLoader;
+	notFound?: ErrorPageLoader;
+	conflict?: ErrorPageLoader;
+	serverError?: ErrorPageLoader;
 };

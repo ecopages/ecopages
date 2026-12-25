@@ -15,7 +15,6 @@ import type {
 	RouteHandlerContext,
 	StaticRoute,
 	ErrorPageLoaders,
-	ErrorPageTemplateProps,
 	EcopagesRouteInfo,
 	EcopagesWebSocketHandler,
 	WebSocketDefinition,
@@ -46,7 +45,11 @@ import { stopOnSignals } from './stop-signals.ts';
 import { NodeServerAdapter, type NodeServerAdapterParams, type NodeServerInstance } from './server-adapter.ts';
 import { resolveAppStartRoutes } from '../../utils/ecopages-route-info.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
-import { resolveStaticView, type StaticViewInput } from '../../build/server/resolve-static-view.ts';
+import {
+	resolveStaticView,
+	type ErrorPageViewInput,
+	type StaticViewInput,
+} from '../../build/server/resolve-static-view.ts';
 import { invariant } from '../../utils/invariant.ts';
 import { setProcessBaseUrl } from '../../utils/base-path.ts';
 import type { AppHost, DevHost } from '../app-host.ts';
@@ -329,39 +332,39 @@ export class EcopagesApp implements AsyncDisposable {
 	 * Registers a semantic HTML error page used when no filesystem `pages/{status}.*`
 	 * file exists.
 	 */
-	errorPage(status: HttpErrorPageStatus, view: StaticViewInput<ErrorPageTemplateProps>): this {
+	errorPage(status: HttpErrorPageStatus, view: ErrorPageViewInput): this {
 		const kind = ERROR_PAGE_KIND_BY_STATUS[status];
 		this.errorPageLoaders = { ...this.errorPageLoaders, [kind]: resolveStaticView(this.appConfig, view) };
 		return this;
 	}
 
-	badRequest(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	badRequest(view: ErrorPageViewInput): this {
 		return this.errorPage(400, view);
 	}
 
-	unauthorized(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	unauthorized(view: ErrorPageViewInput): this {
 		return this.errorPage(401, view);
 	}
 
-	forbidden(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	forbidden(view: ErrorPageViewInput): this {
 		return this.errorPage(403, view);
 	}
 
 	/**
 	 * Registers the not-found page used when no filesystem `pages/404.*` file exists.
 	 */
-	notFound(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	notFound(view: ErrorPageViewInput): this {
 		return this.errorPage(404, view);
 	}
 
-	conflict(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	conflict(view: ErrorPageViewInput): this {
 		return this.errorPage(409, view);
 	}
 
 	/**
 	 * Registers the server-error page used when no filesystem `pages/500.*` file exists.
 	 */
-	serverError(view: StaticViewInput<ErrorPageTemplateProps>): this {
+	serverError(view: ErrorPageViewInput): this {
 		return this.errorPage(500, view);
 	}
 

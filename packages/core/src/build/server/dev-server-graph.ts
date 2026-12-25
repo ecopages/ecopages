@@ -193,8 +193,8 @@ export class DevServerGraph {
 	 * them changed its data.
 	 *
 	 * @remarks
-	 * Such a module reads the Processor's data, not a file a route's closure holds: `ecopages:images` is a virtual
-	 * module that exports a snapshot of it, and a content collection's `/server` module is a generated file that lists
+	 * Such a module reads the Processor's data, not a file a route's closure holds: a virtual module may
+	 * export a snapshot of it, and a content collection's `/server` module is a generated file that lists
 	 * the entries. A rebuild resolves and loads them again.
 	 */
 	markPluginModulesStale(plugins: readonly string[]): void {

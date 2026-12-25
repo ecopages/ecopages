@@ -11,20 +11,7 @@ export default defineConfig({
 	baseUrl: siteOrigin,
 	integrations: [reactPlugin({ router: ecoRouter(), mdx: {} })],
 	processors: [
-		imageProcessorPlugin({
-			options: {
-				sourceDir: path.resolve(process.cwd(), 'src/images'),
-				acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-				quality: 80,
-				format: 'webp',
-				sizes: [
-					{ width: 320, label: 'sm' },
-					{ width: 768, label: 'md' },
-					{ width: 1024, label: 'lg' },
-					{ width: 1920, label: 'xl' },
-				],
-			},
-		}),
+		imageProcessorPlugin(),
 		postcssProcessorPlugin(
 			tailwindV4Preset({
 				referencePath: path.resolve(process.cwd(), 'src/styles/tailwind.css'),

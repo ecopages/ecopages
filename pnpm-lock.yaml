@@ -204,6 +204,12 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -284,6 +290,12 @@ importers:
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../../packages/integrations/react
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -421,6 +433,12 @@ importers:
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -448,6 +466,12 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -499,6 +523,12 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -514,6 +544,12 @@ importers:
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../../packages/integrations/react
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -541,6 +577,12 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -572,6 +614,12 @@ importers:
       '@ecopages/react-router':
         specifier: workspace:*
         version: link:../../../packages/react-router
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -596,6 +644,12 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -635,6 +689,12 @@ importers:
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../../packages/integrations/react
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       lit:
         specifier: ^3.3.3
         version: 3.3.3
@@ -1244,12 +1304,6 @@ importers:
       '@ecopages/file-system':
         specifier: workspace:*
         version: link:../../file-system
-      '@ecopages/logger':
-        specifier: ^0.3.0
-        version: 0.3.0
-      react:
-        specifier: ^19.2.6
-        version: 19.3.1
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@24.19.5)
@@ -1263,9 +1317,9 @@ importers:
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
 
   packages/processors/lightningcss-processor:
     dependencies:
@@ -1632,6 +1686,12 @@ importers:
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages
@@ -1662,6 +1722,12 @@ importers:
       '@tailwindcss/oxide':
         specifier: ^4.3.5
         version: 4.3.5
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
       ecopages:
         specifier: workspace:*
         version: link:../../packages/ecopages

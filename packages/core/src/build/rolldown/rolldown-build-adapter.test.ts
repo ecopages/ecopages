@@ -2368,7 +2368,7 @@ describe('RolldownBuildAdapter', () => {
 	test('externalPackages does not externalize plugin-owned virtual modules', async () => {
 		const entrypoint = writeFixture(
 			'virtual-entry.ts',
-			"import { image } from 'ecopages:images';\nexport const src = image.src;\n",
+			"import { image } from 'app:images';\nexport const src = image.src;\n",
 		);
 		const adapter = new RolldownBuildAdapter();
 		const outdir = path.join(workDir, 'dist');
@@ -2385,7 +2385,7 @@ describe('RolldownBuildAdapter', () => {
 				{
 					name: 'virtual-images',
 					setup(build) {
-						build.module('ecopages:images', () => ({
+						build.module('app:images', () => ({
 							contents: `export const image = ${JSON.stringify({ src: '/images/example.png' })};`,
 							loader: 'js',
 						}));
@@ -2398,7 +2398,7 @@ describe('RolldownBuildAdapter', () => {
 		assert.ok(result.outputs.length > 0, 'at least one output file');
 		const firstOutput = result.outputs[0]!;
 		const code = readFileSync(firstOutput.path, 'utf-8');
-		expect(code).not.toMatch(/from ['"]ecopages:images['"]/);
+		expect(code).not.toMatch(/from ['"]app:images['"]/);
 		expect(code).toContain('/images/example.png');
 	});
 

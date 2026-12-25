@@ -31,8 +31,8 @@ test.describe('Runtime surfaces @content', () => {
 
 		await gotoPathSimple(page, '/images');
 		await expect(page.getByTestId(getPageTestId('/images'))).toBeVisible();
-		await expect(page.getByRole('img', { name: 'Kita Kamakura small variant' })).toBeVisible();
-		await expect(page.getByRole('img', { name: 'Kita Kamakura full width' })).toBeVisible();
+		await expect(page.getByRole('img', { name: 'Kita Kamakura at 160 pixels' })).toBeVisible();
+		await expect(page.getByRole('img', { name: 'Kita Kamakura cropped to its card' })).toBeVisible();
 
 		await gotoPathSimple(page, '/transitions');
 		await expect(page.getByTestId(getPageTestId('/transitions'))).toBeVisible();

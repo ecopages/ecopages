@@ -94,3 +94,5 @@ Keep product-specific notes (DB, auth seeds, ports) in the product repo — not 
 `smoke-start.ts` (`pnpm smoke:start`) builds `playground/explicit-routes`, runs `ecopages start` under Node on a free port and expects `GET /` to return 200. It uses `explicit-routes` because the static templates have no server bundle for `start` and `kitchen-sink` needs React islands. The `windows` job in CI runs it after the typecheck.
 
 `test-vitest-windows.ts` runs the vitest projects except `browser` for that job; its TSDoc says why that one is left out.
+
+`typecheck-fixtures.ts` (the second half of `pnpm typecheck:e2e`) runs `tsc` in every e2e fixture that has a `tsconfig.json`. Name fixtures to check only those: `node scripts/typecheck-fixtures.ts react-router streaming`.

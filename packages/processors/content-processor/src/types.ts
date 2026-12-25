@@ -14,6 +14,11 @@ export type ContentEntry<T extends Record<string, unknown> = Record<string, unkn
 	segments: string[];
 };
 
+/** The frontmatter `T` with the path in each of the `Fields` replaced by the image it leads to. */
+export type WithImages<T extends Record<string, unknown>, Fields extends string, Image> = {
+	[Field in keyof T]: Field extends Fields ? Image | Exclude<T[Field], string> : T[Field];
+};
+
 /** A content entry's file and its source, frontmatter included. */
 export type ContentEntrySource = { filePath: string; source: string };
 

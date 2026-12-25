@@ -1,16 +1,16 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { HtmlTemplateProps } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
 
-export default eco.html({
-	render: ({ children, metadata, headContent, language = 'en' }: HtmlTemplateProps) => (
+export default eco.html<JsxRenderable>({
+	render: ({ children, metadata, headContent, language = 'en' }) => (
 		<html lang={language}>
 			<head>
 				<meta charset="UTF-8" />
 				<title>{metadata.title}</title>
 				{headContent}
 			</head>
-			<body>{children as 'safe'}</body>
+			<body>{children}</body>
 		</html>
 	),
 });

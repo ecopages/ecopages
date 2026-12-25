@@ -77,7 +77,7 @@ Each bench group runs under the `NODE_ENV` it measures, one process per environm
 
 The cold `buildStatic` scenarios create a fresh config, and so a fresh app runtime, for every iteration, as `ecopages build` does in a new process.
 
-Without the gate, `run.mts` exits immediately. The bench never runs in default CI, but `pnpm run typecheck` type-checks the bench sources through `bench/tsconfig.json`, so they keep up with core API changes.
+Without the gate, `run.mts` exits immediately. The bench never runs in default CI, but `pnpm run typecheck` type-checks the bench sources with the rest of the app, so they keep up with core API changes.
 
 By default, mitata prints its console report (boxplots/tables) and `run.mts` adds a compact
 median/p99 summary. Results are also written to `results/mitata-bench.json`. Set

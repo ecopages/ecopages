@@ -128,6 +128,18 @@ describe('importing an asset file', () => {
 		},
 	);
 
+	it('says what to do with an SVG, which the image Processor does not load', async () => {
+		write('src/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg" />');
+		fs.writeFileSync(importer, "import logo from './logo.svg';\nconsole.log(logo);\n");
+
+		const messages = messagesOf(await build('server')).join('\n');
+
+		expect(messages).toContain(
+			'Cannot load src/logo.svg, imported by src/card.ts: No Processor of this app loads SVG',
+		);
+		expect(messages).not.toContain('imageProcessorPlugin()');
+	});
+
 	it('leaves an image to a plugin of the app that loads it', async () => {
 		const plugin: EcoBuildPlugin = {
 			name: 'own-images',

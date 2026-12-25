@@ -8,9 +8,13 @@ import { extensionsOfPattern } from './stylesheet-kinds.ts';
 /** The image files a module may try to import, which a build without a Processor for them explains instead of parsing. */
 export const IMAGE_EXTENSIONS: readonly string[] = ['.avif', '.gif', '.jpeg', '.jpg', '.png', '.svg', '.tiff', '.webp'];
 
-/** What to do about an imported image when no registered Processor loads it. */
-export const IMAGE_PROCESSOR_FIX =
-	'No Processor of this app loads it. For photos, install @ecopages/image-processor and add imageProcessorPlugin() to the Processors of eco.config.ts. A file in the public folder needs no import: write its URL.';
+/** What to do about the imported image `file` when no registered Processor loads it. */
+export function describeUnloadedImage(file: string): string {
+	if (path.extname(file).toLowerCase() === '.svg') {
+		return 'No Processor of this app loads SVG files, and the image Processor takes only photos and other bitmaps. Put the file in the public folder and write its URL, or write the SVG in the markup.';
+	}
+	return 'No Processor of this app loads it. For photos, install @ecopages/image-processor and add imageProcessorPlugin() to the Processors of eco.config.ts. A file in the public folder needs no import: write its URL.';
+}
 
 /**
  * The asset files the modules of `appConfig` may import: those the `image` capability of a Processor with `loadAsset`
@@ -37,7 +41,7 @@ export function resolveAppAssets(appConfig: Pick<EcoPagesAppConfig, 'processors'
 		extensions: [...loaders.keys()],
 		load: async (file) => {
 			const loader = loaders.get(path.extname(file).toLowerCase());
-			if (!loader) throw new Error(IMAGE_PROCESSOR_FIX);
+			if (!loader) throw new Error(describeUnloadedImage(file));
 			return loader.load(file);
 		},
 	};

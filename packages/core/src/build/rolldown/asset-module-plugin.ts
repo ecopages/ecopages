@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import type { RolldownPlugin } from 'rolldown';
 import { id as idFilter, include } from 'rolldown/filter';
-import { IMAGE_EXTENSIONS, IMAGE_PROCESSOR_FIX } from '../../plugins/app-assets.ts';
+import { IMAGE_EXTENSIONS, describeUnloadedImage } from '../../plugins/app-assets.ts';
 import { projectModuleCandidates } from '../../plugins/tsconfig-import-resolver.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
@@ -96,7 +96,7 @@ export function createAssetModulePlugins(
 			name: 'ecopages:unloaded-images',
 			load: {
 				filter: [include(idFilter(endsWithExtension(IMAGE_EXTENSIONS)))],
-				handler: (id: string) => load(id, () => Promise.reject(new Error(IMAGE_PROCESSOR_FIX))),
+				handler: (id: string) => load(id, (file) => Promise.reject(new Error(describeUnloadedImage(file)))),
 			},
 		},
 	};

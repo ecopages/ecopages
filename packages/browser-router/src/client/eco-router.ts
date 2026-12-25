@@ -11,7 +11,14 @@ import {
 	recoverPendingNavigationHref,
 	type EcoPendingNavigationIntent,
 } from '@ecopages/core/client';
-import { getNavigableHrefFromClick, getNavigableHrefFromSubmit, isFragmentNavigation } from '@ecopages/core/client';
+import {
+	type EcoFragmentClick,
+	getFragmentClick,
+	getLinkNavigationDecision,
+	getNavigableHrefFromClick,
+	getNavigableHrefFromSubmit,
+	isFragmentPopState,
+} from '@ecopages/core/client';
 import { decideQueuedNavigationReplay, isWithinBasePath } from '@ecopages/core/client';
 import { clearActiveRouter, getActiveRouter, setActiveRouter } from './active-router.ts';
 import { DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC, DEFAULT_OPTIONS, type EcoRouterOptions } from './types.ts';
@@ -32,6 +39,7 @@ export class EcoRouter {
 	private queuedNavigationHref: string | null = null;
 	/** The URL the shown page was committed at, or the last fragment of it that the visitor followed. */
 	private shownHref = '';
+	private fragmentClick: EcoFragmentClick | null = null;
 
 	private prefetchManager: PrefetchManager | null = null;
 	private readonly navigationCommit: NavigationCommit;
@@ -186,6 +194,7 @@ export class EcoRouter {
 		this.started = false;
 		this.pendingPointerNavigation = null;
 		this.queuedNavigationHref = null;
+		this.fragmentClick = null;
 
 		clearActiveRouter(this);
 	}
@@ -256,9 +265,12 @@ export class EcoRouter {
 
 	private handleClick(event: MouseEvent): void {
 		const link = getAnchorFromNavigationEvent(event, this.options.linkSelector);
-		const href = link
-			? getNavigableHrefFromClick(event, link, { reloadAttribute: this.options.reloadAttribute })
-			: this.getRecoveredPointerHref();
+		const decision = link
+			? getLinkNavigationDecision(event, link, { reloadAttribute: this.options.reloadAttribute })
+			: null;
+		this.fragmentClick = link && decision ? getFragmentClick(event, link, decision, performance.now()) : null;
+		const recoveredHref = decision ? null : this.getRecoveredPointerHref();
+		const href = decision?.shouldIntercept ? decision.href : recoveredHref;
 		this.pendingPointerNavigation = null;
 		if (!href) return;
 		this.interceptNavigation(event, href, true);
@@ -314,16 +326,18 @@ export class EcoRouter {
 	 * Triggered by the History API's popstate event.
 	 *
 	 * @remarks
-	 * A followed fragment of the shown page is left to the browser (`isFragmentNavigation`), unless a navigation is
+	 * A followed fragment of the shown page is left to the browser (`isFragmentPopState`), unless a navigation is
 	 * in flight, whose page would otherwise appear under this URL.
 	 */
 	private handlePopState(_event: PopStateEvent): void {
+		const { fragmentClick } = this;
+		this.fragmentClick = null;
 		if (this.isAnotherNavigationRuntimeActive()) return;
 
 		const { href } = window.location;
 		if (
 			!getEcoNavigationRuntime().hasPendingNavigationTransaction() &&
-			isFragmentNavigation(href, this.shownHref)
+			isFragmentPopState(href, this.shownHref, fragmentClick, performance.now())
 		) {
 			this.shownHref = href;
 			return;

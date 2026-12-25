@@ -45,11 +45,13 @@ export {
 } from './router/client/link-intent.ts';
 export {
 	type FormNavigationDecision,
+	type EcoFragmentClick,
 	getFormNavigationDecision,
+	getFragmentClick,
 	getLinkNavigationDecision,
 	getNavigableHrefFromClick,
 	getNavigableHrefFromSubmit,
-	isFragmentNavigation,
+	isFragmentPopState,
 	isSamePageHashNavigationHref,
 	isSamePageHref,
 	shouldPrefetchLink,

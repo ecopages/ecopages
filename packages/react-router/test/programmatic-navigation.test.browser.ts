@@ -1,6 +1,7 @@
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { getPageState } from '@ecopages/react/page-runtime';
 import { describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { createElement, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useRouter, type RouterContextValue } from '../src/context.ts';
@@ -99,6 +100,35 @@ describe('EcoRouter programmatic navigation', () => {
 		await Promise.all([nextPopState(), Promise.resolve(window.history.back())]);
 		expect(window.location.hash).toBe('');
 		expect(getEcoNavigationRuntime().hasPendingNavigationTransaction()).toBe(false);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
+	it('loads the page on back from an entry that a script pushed', async () => {
+		window.history.replaceState(null, '', '/products#list');
+		await mountRouter();
+		window.history.pushState(null, '', '/products?color=red');
+
+		window.history.back();
+
+		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: '/products' }));
+		expect(window.location.hash).toBe('#list');
+	});
+
+	it('leaves a fragment link to the browser after a script changed the URL, also when followed again', async () => {
+		window.history.replaceState(null, '', '/login?error=x');
+		await mountRouter();
+		window.history.replaceState(null, '', '/login');
+		const link = document.createElement('a');
+		link.href = '#section';
+		link.textContent = 'Section';
+		ctx.container.append(link);
+
+		for (const _visit of ['first', 'again']) {
+			await userEvent.click(link);
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+			expect(window.location.hash).toBe('#section');
+			expect(getEcoNavigationRuntime().hasPendingNavigationTransaction()).toBe(false);
+		}
 		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});
 });

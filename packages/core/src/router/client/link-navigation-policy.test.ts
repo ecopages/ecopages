@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isFragmentNavigation, isHtmlPageResponse, isSamePageHref } from './link-navigation-policy.ts';
+import {
+	type EcoFragmentClick,
+	isFragmentPopState,
+	isHtmlPageResponse,
+	isSamePageHref,
+} from './link-navigation-policy.ts';
 
 describe('isHtmlPageResponse', () => {
 	it.each([
@@ -45,18 +50,36 @@ describe('isSamePageHref', () => {
 	});
 });
 
-describe('isFragmentNavigation', () => {
+describe('isFragmentPopState', () => {
 	const page = 'http://localhost:3000/docs/page';
+	const section = `${page}#section`;
 
 	it.each([
-		['a fragment added', `${page}#section`, page, true],
-		['a fragment removed', page, `${page}#section`, true],
-		['the same fragment again', `${page}#section`, `${page}#section`, true],
+		['a fragment added', section, page, true],
+		['a fragment removed', page, section, true],
+		['another fragment', `${page}#other`, section, true],
 		['an empty fragment', `${page}#`, page, true],
+		['the same URL with a fragment', section, section, false],
 		['the same URL without a fragment', page, page, false],
 		['another query', `${page}?tab=2#section`, page, false],
 		['another page', 'http://localhost:3000/docs/other#section', page, false],
-	])('answers for %s', (_name, href, previousHref, expected) => {
-		expect(isFragmentNavigation(href, previousHref)).toBe(expected);
+	])('answers for %s without a click', (_name, href, shownHref, expected) => {
+		expect(isFragmentPopState(href, shownHref, null, 0)).toBe(expected);
+	});
+
+	const click = (options: { href?: string; cancelled?: boolean } = {}): EcoFragmentClick => {
+		const event = new Event('click', { cancelable: true }) as MouseEvent;
+		if (options.cancelled) event.preventDefault();
+		return { href: options.href ?? section, event, timestamp: 100 };
+	};
+
+	it.each([
+		['the same fragment again', section, click(), 110, true],
+		['a fragment after a script changed the URL', `${page}?error=x`, click(), 110, true],
+		['a click that a script cancelled', section, click({ cancelled: true }), 110, false],
+		['a click on another fragment', section, click({ href: `${page}#other` }), 110, false],
+		['a click of long ago', section, click(), 1101, false],
+	])('answers for %s', (_name, shownHref, fragmentClick, now, expected) => {
+		expect(isFragmentPopState(section, shownHref, fragmentClick, now)).toBe(expected);
 	});
 });

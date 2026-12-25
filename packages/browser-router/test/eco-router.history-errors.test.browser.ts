@@ -63,13 +63,51 @@ describe('EcoRouter', () => {
 			return new Promise((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }));
 		}
 
-		it('is left to the browser when followed, followed again and left with back', async () => {
-			fixtures.router = createRouter();
-			const link = createLink({ href: '#target' });
+		function appendTarget(): HTMLElement {
 			const target = document.createElement('main');
 			target.id = 'target';
 			target.tabIndex = -1;
 			document.body.append(target);
+			return target;
+		}
+
+		it('is left to the browser after a script changed the URL', async () => {
+			window.history.replaceState({}, '', '/login?error=x');
+			fixtures.router = createRouter();
+			window.history.replaceState({}, '', '/login');
+			const link = createLink({ href: '#target' });
+			const target = appendTarget();
+
+			await userEvent.click(link);
+			await nextFrame();
+
+			expect(window.location.hash).toBe('#target');
+			expect(document.activeElement).toBe(target);
+			expect(fixtures.fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ name: 'without a click', click: false },
+			{ name: 'after a click on the fragment that a script cancelled', click: true },
+		])('loads the page on back from an entry that a script pushed, $name', async ({ click }) => {
+			window.history.replaceState({}, '', '/products#target');
+			fixtures.router = createRouter();
+			const link = createLink({ href: '#target' });
+			link.addEventListener('click', (event) => event.preventDefault());
+			if (click) await userEvent.click(link);
+			window.history.pushState({}, '', '/products?color=red');
+
+			await Promise.all([waitForNavigation(), Promise.resolve(window.history.back())]);
+
+			expect(window.location.pathname + window.location.search + window.location.hash).toBe('/products#target');
+			expect(fixtures.fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/products'), expect.anything());
+			expect(document.body.innerHTML).toContain('New Content');
+		});
+
+		it('is left to the browser when followed, followed again and left with back', async () => {
+			fixtures.router = createRouter();
+			const link = createLink({ href: '#target' });
+			const target = appendTarget();
 
 			for (const _visit of ['first', 'again']) {
 				await userEvent.click(link);

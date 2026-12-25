@@ -11,13 +11,19 @@ sources:
 
 # React server components
 
-Server components are an option of the React Integration: `reactPlugin({ experimental: { serverComponents: true } })`. Their code is in `src/server/` of `@ecopages/react`, and `createServerComponents()` is their build half. The option also changes the serve module from `@ecopages/react/serve` to `@ecopages/react/server/serve`, so a start without it loads none of that code, and its browser files are the same as before. `react-server-dom-parcel` is an optional peer dependency, needed only with the option. The public use is in [Server components](/docs/integrations/react-server).
+Server components are an option of the React Integration: `reactPlugin({ experimental: { serverComponents: true } })`. The public use is in [Server components](/docs/integrations/react-server).
+
+The idea: a module that declares a server component or function stays on the server, and the browser build gets a stub in its place. Core sees one route and some build plugins.
+
+- **Code.** `src/server/` of `@ecopages/react`. `createServerComponents()` is its build half.
+- **Off means absent.** The option changes the serve module from `@ecopages/react/serve` to `@ecopages/react/server/serve`, so a start without it loads none of this code, and its browser files are unchanged.
+- **Peer.** `react-server-dom-parcel` is an optional peer dependency, needed only with the option.
 
 ## One server graph
 
-React's Flight renderer needs the `react-server` build of React beside it, which has no `useState` and cannot render HTML. The usual answer is a second server graph for all server components. Ecopages keeps one graph with ordinary React: `writeFlightModule()` bundles only the renderer with that build of React, into `<workDir>/react-server/flight-renderer.js`. So a module of the app has one instance, and a server function shares its database pool with the Pages.
+React's Flight renderer needs the `react-server` build of React, which has no `useState` and cannot render HTML. The usual answer is a second server graph for all server components. Ecopages keeps one graph with ordinary React: `writeFlightModule()` bundles only the renderer with that build, into `<workDir>/react-server/flight-renderer.js`. So a module of the app has one instance, and a server function shares its database pool with the Pages.
 
-`assertMatchingReact()` fails the build when `react-server-dom-parcel` is not the exact version of `react`, because the two share private fields. It also refuses a version older than 19.3.1, the first with the fixes for two holes in reading Flight. The app reads only its own Flight output, but that can hold props a visitor chose.
+`assertMatchingReact()` fails the build when `react-server-dom-parcel` is not the exact version of `react`, since the two share private fields. It also refuses a React older than 19.3.1, the first with the fixes for two holes in reading Flight. The app reads only its own Flight output, but that can hold props a visitor chose.
 
 ## Two kinds of part
 
@@ -31,22 +37,38 @@ The code calls a declared server component a _part_. `walkServerModule()` follow
 
 A plain part sits in the element React already uses for a Component of another Integration, whose content React leaves alone ([Foreign Children](/dev/integrations-foreign-children)).
 
-A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary. The browser renders the same chain and reads each piece when React hydrates its boundary. No inline script runs, so a strict Content Security Policy needs no exception. The elements hold text, so binary data in a part's output is an error: `assertTextProps()` names the prop of an island that has it, and `FlightText` stops on bytes that are no text.
+A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary.
 
-In the browser each output has the number of the request that asked for it. `showRefreshed()` drops an answer for other props, for another page, or from before the output on show.
+- **No inline script.** The browser renders the same chain and reads each piece when React hydrates its boundary, so a strict Content Security Policy needs no exception.
+- **Text only.** Binary data in a part's output is an error: `assertTextProps()` names the prop of an island that has it, and `FlightText` stops on bytes that are no text.
+- **Refresh order.** Each output in the browser has the number of the request that asked for it. `showRefreshed()` drops an answer for other props, for another page, or from before the output on show.
 
 ## The build
 
 Two plugins read the same declarations:
 
-- `createServerIdentityPlugin()` gives each part, function and island its id, as an argument after the author's own. The id is the hash of a file and an export name.
-- `createBrowserStubPlugin()` replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph. `readBrowserStub()` makes the stub from the file as its author wrote it. React's client-graph boundary loads that stub in place of the module (`replaceBrowserModule`), and the plugin does the same for what the boundary does not load, such as a module only another Integration's scripts import. A stub has an empty source map, since the map of the module would show the server code.
+- **Server: `createServerIdentityPlugin()`.** Gives each part and function its id, the hash of a file and an export name, as an argument after the author's own. Islands and `'use client'` exports are marked as client references.
+- **Browser: `createBrowserStubPlugin()`.** Replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph.
 
-With the option on or off, `createServerImportGuardPlugin()` refuses `@ecopages/react/server` in browser code, in a build and in development. It sees a module after the stubs are in place, so what still imports the package would send server code to the browser. Its error names the importing file. With the option off, React's boundary and the plugin also judge a module as its author wrote it: once the server-only code is taken out, nothing is left of a function that needs it, nor of its import. An alias, a `require()` or an installed package that leads there fails at the package's own entry. Type-only imports pass.
+`readBrowserStub()` makes the stub from the file as its author wrote it. React's [client-graph boundary](/dev/react#client-graph-boundary) loads that stub in place of the module (`replaceBrowserModule`), and the browser plugin does the same for what the boundary does not load, such as a module only another Integration's scripts import. A stub has an empty source map, since the module's map would show the server code.
 
-The two plugins refuse a declaration they cannot read from a script file: one in MDX, or in a module a plugin generates (`assertDeclaresNothing()`).
+Neither plugin accepts a declaration it cannot read from a script file, such as one in MDX or in a module a plugin generates (`assertDeclaresNothing()`).
 
-`writeFunctionRegistry()` adds an entry to the server graph that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`. After the browser build, its `browserBuilt()` lets `writeCallableFunctions()` look for the ids in the written scripts. Before that, `assertNoServerCode()` fails the build when a written script still holds a declaration as its author wrote it. A function that no script names is not callable, and production answers `404` for it. Development has no finished scripts, so it answers for every declared function.
+### Keeping the server package out of the browser
+
+`createServerImportGuardPlugin()` refuses `@ecopages/react/server` in browser code, in a build and in development, with the option on or off.
+
+- **Option on.** It sees a module after the stubs are in place, so what still imports the package would send server code to the browser. The error names the importing file.
+- **Option off.** React's boundary and the plugin also read a module as its author wrote it, because taking out server-only code can remove a whole function with its import. That check knows only a direct import of the package.
+- **Alias, `require()`, installed package.** These fail at the package's own entry, but only when the import survives the client-graph boundary. A function declared through an alias or a re-export of the package next to a `.server` or `node:` import still becomes `undefined` in the browser script.
+- **Type-only imports** pass.
+
+### Production
+
+- `writeFunctionRegistry()` writes a module that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`, so it is part of the server graph.
+- After the browser build, `browserBuilt()` first runs `assertNoServerCode()`, which fails the build when a written script still holds a declaration as its author wrote it.
+- `writeCallableFunctions()` then looks for each id in the written scripts. A function no script names is not callable, and production answers `404`.
+- Development has no finished scripts, so it answers for every declared function.
 
 ## Browser code in a server component
 

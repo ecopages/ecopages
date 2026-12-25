@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 import { eco } from '@ecopages/core';
 import { PlainBadge } from '@/components/dependency-discovery/plain-badge.react';
 import { PlainCard } from '@/components/dependency-discovery/plain-card.react';

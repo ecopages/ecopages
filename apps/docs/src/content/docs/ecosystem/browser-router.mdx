@@ -9,9 +9,9 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Client-Side Navigation
 
-The `@ecopages/browser-router` package enables Single Page Application (SPA) navigation behavior in your Ecopages application. It intercepts link clicks and same-origin GET form submissions, fetches the next page via fetch, and uses [morphdom](https://github.com/patrick-steele-idem/morphdom) to efficiently diff and update only the parts of the DOM that changed.
+`@ecopages/browser-router` navigates between server-rendered pages without a full page load. It intercepts link clicks and same-origin GET form submissions, fetches the next page, and updates the parts of the DOM that changed with [morphdom](https://github.com/patrick-steele-idem/morphdom).
 
-Elements you mark for [persistence](#persistence) keep their state (audio players, web component internals, form values), and [custom elements](#custom-elements) on the next page start from their own server markup. The router also enables native View Transitions.
+Elements you mark for [persistence](#persistence) keep their state, such as audio players and form values. [Custom elements](#custom-elements) on the next page start from their own server markup.
 
 After a deploy, the first link an open tab follows into the new build loads the full page. A site with a [`basePath`](/docs/getting-started/configuration) navigates in place only below it: a link or form to another path on the origin, or a page that redirects there, loads the full page, since another app may own it.
 
@@ -19,16 +19,15 @@ After a deploy, the first link an open tab follows into the new build loads the 
 	<RuiAlertTitle>Framework Compatibility</RuiAlertTitle>
 	<RuiAlertDescription>
 		<p>
-			This package works with MPA-style rendering (KitaJS, Lit, vanilla JS).{' '}
-			<strong>Not compatible with React/Preact</strong>, these frameworks manage their own virtual DOM. For React
-			apps, use a framework-specific routing solution.
+			This package works with server-rendered pages (Ecopages JSX, KitaJS, Lit, HTML, MDX), React islands included.
+			Pages that React hydrates as a whole need{' '}
+			<a href="/docs/ecosystem/react-router">@ecopages/react-router</a>. A site with both kinds of pages can use
+			both routers: they hand navigations to each other.
 		</p>
 	</RuiAlertDescription>
 </RuiAlert>
 
 ## Installation
-
-Please run the following command to install the package:
 
 <CodeTabs
 	name="browser-router-install"
@@ -81,6 +80,24 @@ const router = new EcoRouter({
 router.start();
 ```
 
+A page whose scripts do not start the router uses normal document navigation.
+
+### One router per page
+
+`createRouter()` returns the router that is already active, and then ignores the options of the new call. Call `router.stop()` first to start one with other options.
+
+### Navigate from code
+
+```typescript
+const router = createRouter();
+
+await router.navigate('/new-page');
+await router.navigate('/new-page', { replace: true });
+await router.prefetch('/next-page');
+```
+
+`navigate()` adds a history entry, or replaces the current one with `replace: true`. It loads the full page for another origin, a path outside the `basePath`, or a static file. `prefetch()` does nothing but warn in the console when `prefetch` is `false`.
+
 ## Configuration
 
 You can customize the router behavior by passing an options object:
@@ -91,7 +108,8 @@ You can customize the router behavior by passing an options object:
 | `documentElementAttributesToSync` | `string[]`                      | `['lang', 'dir', 'data-eco-document-owner']` | `<html>` attributes to sync from the incoming document. Attributes not listed here are preserved on the live page.                                              |
 | `persistAttribute`                | `string`                        | `'data-eco-persist'`                         | Attribute to mark elements that should persist across navigations.                                                                                              |
 | `reloadAttribute`                 | `string`                        | `'data-eco-reload'`                          | Attribute (on the link itself, a form or its submit button, not an ancestor) to force a full hard reload.                                                                                                     |
-| `scrollBehavior`                  | `'top' \| 'preserve' \| 'auto'` | `'top'`                                      | Controls scroll behavior after navigation.                                                                                                                      |
+| `updateHistory`                   | `boolean`                       | `true`                                       | Adds a history entry for each navigation.                                                                                                                       |
+| `scrollBehavior`                  | `'top' \| 'preserve' \| 'auto'` | `'top'`                                      | `top` scrolls to the top after every navigation, back and forward included. `auto` does so only when the path changes, `preserve` never. A URL with a hash always scrolls to its element. |
 | `smoothScroll`                    | `boolean`                       | `false`                                      | Enables smooth scrolling.                                                                                                                                       |
 | `viewTransitions`                 | `boolean`                       | `true`                                       | Enables [View Transitions API](https://developer.mozilla.org/en-US/docs/Web/API/View_Transitions_API). Disables UA root crossfade by default. `false` disables. |
 | `prefetch`                        | `PrefetchConfig \| false`       | `Object`                                     | Configuration for prefetching behavior.                                                                                                                         |
@@ -101,11 +119,9 @@ You can customize the router behavior by passing an options object:
 
 The browser router supports the native View Transitions API.
 
-When enabled (default), the router opts the document out of the UA root view-transition group so dark themes do not flash lighter. `startViewTransition` runs only when the current or incoming page has an element with `data-view-transition` or `data-eco-transition`.
+A navigation is animated only when the current or the next page has an element with `data-view-transition` or [`data-eco-transition`](#transition-presets). The router turns off the browser's cross-fade of the whole page, which flashes on dark themes.
 
-**Visual check:** dark background → SPA navigate → no lighter flash with defaults.
-
-To create a shared element transition, simply add the `data-view-transition` attribute to matching elements on different pages:
+To create a shared element transition, add `data-view-transition` with the same name to one element on each page. A name must be unique within a page:
 
 ```html
 <!-- Page 1 -->
@@ -114,8 +130,6 @@ To create a shared element transition, simply add the `data-view-transition` att
 <!-- Page 2 -->
 <div data-view-transition="hero-1">...</div>
 ```
-
-The router automatically handles the transition names and ensures a clean "morph" animation (hiding the old snapshot to prevent ghosting) by default.
 
 #### Directives
 
@@ -139,10 +153,6 @@ You can also control the speed of a specific transition using `data-view-transit
 <div data-view-transition="hero-1" data-view-transition-duration="500ms">...</div>
 ```
 
-#### Update History
-
-`updateHistory` (default `true`) controls whether each client-side navigation pushes a new entry to the browser history.
-
 ### Example with Options
 
 ```typescript
@@ -150,28 +160,21 @@ const router = createRouter({
 	viewTransitions: true,
 	scrollBehavior: 'preserve',
 	linkSelector: 'a:not([data-no-route])',
-	documentElementAttributesToSync: ['lang', 'dir', 'data-theme'],
 });
 ```
 
-Use `documentElementAttributesToSync` to formalize ownership of root `<html>` attributes. The default keeps navigation metadata in sync while preserving client-managed state such as theme classes or data attributes.
+### Attributes of the html element
 
-If you need lower-level control without overriding the router pipeline, import the document sync helpers directly:
+Only the attributes in `documentElementAttributesToSync` follow the server's `<html>`. Others stay as they are, so a theme class or `data-theme` that a script sets survives a navigation. To let the server set one more attribute, keep the defaults and add it:
 
 ```typescript
 import {
 	createRouter,
 	DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC,
-	syncDocumentElementAttributes,
-} from '@ecopages/browser-router';
+} from '@ecopages/browser-router/client';
 
-const router = createRouter();
-
-document.addEventListener('eco:before-swap', (event) => {
-	syncDocumentElementAttributes(document, event.detail.newDocument, [
-		...DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC,
-		'data-theme',
-	]);
+createRouter({
+	documentElementAttributesToSync: [...DEFAULT_DOCUMENT_ELEMENT_ATTRIBUTES_TO_SYNC, 'data-section'],
 });
 ```
 
@@ -181,7 +184,7 @@ document.addEventListener('eco:before-swap', (event) => {
 
 Elements marked with `data-eco-persist` are **never recreated** during navigation. morphdom recognizes these elements by their persist ID and skips updating them entirely, preserving their internal state (event listeners, web component state, form values, audio playback, etc.).
 
-Add the `data-eco-persist` attribute with a unique ID:
+Add the `data-eco-persist` attribute with the same unique ID on each page, and keep the element inside the same ancestor tags:
 
 ```tsx
 <audio controls src="/music.mp3" data-eco-persist="global-player" />
@@ -203,7 +206,7 @@ Custom elements, including Radiant and Lit components, are not carried over to t
 - A custom element that exists only on the next page is inserted as it is.
 - A declarative shadow DOM template on the incoming element is attached after the swap.
 - To keep an element's state, mark it with `data-eco-persist`. A persisted element is never touched, and neither are its descendants.
-- A page with a `data-eco-rerun` script keeps the persisted elements, their ancestors and the descendants of custom elements on that path. Those custom elements are not replaced, so make their handlers safe to attach again.
+- On a navigation to a page with a `data-eco-rerun` script, plain elements are replaced too, so the script attaches its handlers to new nodes. Persisted elements, their ancestors and the descendants of custom elements among those ancestors stay in place, so make handlers on them safe to attach again.
 
 The incoming element is the same node that `eco:before-swap` receives in `event.detail.newDocument`, so a property you set on it there is present when the element connects:
 
@@ -218,7 +221,7 @@ Properties set on the incoming counterpart of an element the router keeps, such 
 
 ### Development saves
 
-When a page, layout, include or view is saved under `ecopages dev`, HMR asks the router to reload the current page in place. The router compares each element's server-rendered markup before and after the save and keeps every element whose markup did not change, so custom elements keep their state and stay connected, and classes or attributes added at runtime stay. Changed custom elements are replaced. Elements are not refreshed for `data-eco-rerun` scripts on this reload, so a rerun script must register its handlers idempotently. Elements pair in tree order, so inserting or removing an earlier sibling with the same markup moves state to its neighbour. See [HMR](/docs/core/hmr).
+When a page, layout, include or view is saved under `ecopages dev`, HMR asks the router to reload the current page in place. The router compares each element's server-rendered markup before and after the save and keeps every element whose markup did not change, so custom elements keep their state and stay connected, and classes or attributes added at runtime stay. Changed custom elements are replaced. Elements are not refreshed for `data-eco-rerun` scripts on this reload, so a rerun script must register its handlers idempotently. Elements pair in tree order, so inserting or removing an earlier sibling with the same markup moves state to its neighbour. The first save after a full page load can replace a component once, when it changed its own markup in the browser. See [HMR](/docs/core/hmr).
 
 ### Script Re-execution
 
@@ -242,7 +245,7 @@ Some head scripts, like hydration logic or analytics, need to run on every page 
 </script>
 ```
 
-Optionally, add `data-eco-script-id="unique-id"` to identify the script. When present, the router removes the previous instance before re-adding the new one, preventing accumulation of duplicate script tags in the head.
+The router replaces the previous copy of a script with the new one. It recognizes a script by its `data-eco-script-id`, else its `id`, else its `src` or its content. Add `data-eco-script-id` when the content differs from page to page:
 
 ```html
 <script type="module" data-eco-rerun="true" data-eco-script-id="analytics-tracker">
@@ -251,14 +254,9 @@ Optionally, add `data-eco-script-id="unique-id"` to identify the script. When pr
 </script>
 ```
 
-**How it works:**
-
-- Any script with `data-eco-rerun` is re-executed on every navigation.
-- If `data-eco-script-id` is also present, the previous instance is removed first to avoid accumulating duplicate tags.
-
 ### Prefetching
 
-The router includes a smart prefetching system to speed up navigation. By default, it uses the `intent` strategy, which prefetches a page when the user hovers over or focuses a link. A link marked `data-eco-prefetch="viewport"` prefetches when it enters the viewport.
+By default the router prefetches a page when the user hovers over or focuses a link (the `intent` strategy). A link marked `data-eco-prefetch="viewport"` prefetches when it enters the viewport.
 
 #### Configuration
 
@@ -287,9 +285,9 @@ To disable prefetching entirely, set `prefetch: false`.
 
 | Strategy   | Description                                                                                                         |
 | :--------- | :------------------------------------------------------------------------------------------------------------------ |
-| `intent`   | (Recommended) Prefetches on hover and focus, after a delay. Balances speed and bandwidth.                           |
-| `hover`    | Prefetches only when the user hovers over a link.                                                                   |
-| `viewport` | Prefetches links as soon as they enter the viewport using IntersectionObserver.                                     |
+| `intent`   | (Default) Prefetches on hover and focus, after `delay`.       |
+| `hover`    | Same as `intent`.                                       |
+| `viewport` | Prefetches links when they enter the viewport.   |
 
 A hover or focus prefetch is sent with the browser's default priority, because a click may follow at once. A click that comes while it is in flight waits for its response headers: when the page may be reused, the click waits for the rest and shows it without requesting the page again; when it may not, such as a `no-store` page, the click requests the page itself as soon as the headers say so, which makes a second request. A viewport prefetch, or one started with `router.prefetch()`, is sent with low priority, and a click never waits for it.
 
@@ -347,29 +345,15 @@ The router follows the browser's own rules for where the form goes: a button's `
 
 The router listens after the form's own listeners, and only for forms in the light DOM, since a `submit` event does not leave a shadow root. Like a link click, a submission made while a navigation is running replaces it.
 
-### View Transitions
+### Transition presets
 
-If `viewTransitions` is enabled (default `true`), the router opts the document out of the UA root group and only uses `startViewTransition` when one of the two pages has an element with `data-view-transition` or `data-eco-transition`. Set `false` to disable. Optional presets: `@import 'ecopages/css/view-transitions.css'` and `data-eco-transition` on elements.
-
-#### Using Included Styles
-
-<RuiAlert variant="info" layout="banner" class="unstyled">
-	<RuiAlertTitle>View transition CSS ships with the CLI</RuiAlertTitle>
-	<RuiAlertDescription>
-		<p>
-			View transition styles are included in the <code>ecopages</code> npm package, which is the install
-			entrypoint for apps.
-		</p>
-	</RuiAlertDescription>
-</RuiAlert>
-
-The `ecopages` npm package includes default view transition animations. Import them in your CSS:
+The `ecopages` package includes view transition animations, with a shorter default duration and support for reduced motion. Import them in your CSS:
 
 ```css
 @import 'ecopages/css/view-transitions.css';
 ```
 
-Then use the `data-eco-transition` attribute on elements to apply specific animations:
+Then give an element a preset with `data-eco-transition`. Use each preset for one element per page, since elements with the same preset share a transition name, and do not put it on an element with `data-view-transition`. The values are:
 
 | Value        | Description                                               |
 | :----------- | :-------------------------------------------------------- |
@@ -387,12 +371,12 @@ Then use the `data-eco-transition` attribute on elements to apply specific anima
 
 ## Lifecycle Events
 
-The router emits lifecycle custom events on the `document` object, allowing you to hook into the navigation process.
+The router dispatches these events on `document`. Their types are declared by `@ecopages/core/client`.
 
 | Event             | Detail                                    | Description                                                                                                                                              |
 | :---------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `eco:before-swap` | `{ url, direction, newDocument, reload }` | Fired after fetching new content but **before** updating the DOM. Use `newDocument` to inspect upcoming content. Call `reload()` to force a hard reload. |
-| `eco:after-swap`  | `{ url, direction }`                      | Fired **after** the DOM has been updated. Useful for re-initializing scripts or analytics.                                                               |
+| `eco:after-swap`  | `{ url, direction }`                      | Fired **after** the DOM has been updated. Useful for re-initializing scripts.                                                                            |
 | `eco:page-load`   | `{ url, direction }`                      | Fired on both initial load and subsequent navigations.                                                                                                   |
 
 ### Example: Re-initializing Scripts

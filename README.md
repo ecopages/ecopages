@@ -14,28 +14,24 @@ The result is fast static pages, minimal dependencies, and code you can actually
 
 Ecopages runs on [Node.js](https://nodejs.org/) by default, and on [Bun](https://bun.sh/) when you choose it. Start with the first-party Ecopages JSX integration, or register another Integration that owns the route file types you use.
 
-Ecopages supports multiple rendering libraries via plug-and-play integrations. Because Ecopages is an SSG framework operating at build-time, you must explicitly install both the integration plugin and its underlying renderer as development dependencies.
+Ecopages supports several rendering libraries through Integrations. Install the Integration together with the renderer it needs:
 
 - **Ecopages JSX** – Ecopages-owned JSX routes and optional Radiant hydration (Recommended choice)
   `pnpm add -D @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant`
-- **[KitaJS](https://kitajs.org/html/)** – Fast JSX template
+- **[KitaJS](https://kitajs.org/html/)** – JSX compiled to HTML strings
   `pnpm add -D @ecopages/kitajs @kitajs/html`
 - **[Lit](https://lit.dev/)** – Web Components with SSR
-  `pnpm add -D @ecopages/lit lit`
+  `pnpm add -D @ecopages/lit lit @lit-labs/ssr @lit-labs/ssr-client`
 - **[MDX](https://mdxjs.com/)** – Markdown with components
   `pnpm add -D @ecopages/mdx @mdx-js/mdx @kitajs/html`
 - **[React](https://react.dev/)** – Full React ecosystem support when you need it
-  `pnpm add -D @ecopages/react react react-dom`
+  `pnpm add -D @ecopages/react react react-dom @types/react @types/react-dom`
 
-For styling, use [Tailwind CSS](https://tailwindcss.com/) with `@apply` directives or plain CSS.
+For styling, use plain CSS, CSS Modules or [Tailwind CSS](https://tailwindcss.com/), through `@ecopages/lightningcss-processor` or `@ecopages/postcss-processor`.
 
 As an early-stage project, Ecopages is evolving. Feedback welcome via [GitHub](https://github.com/ecopages/ecopages).
 
-## Current Features
-
-## Architecture And Docs Map
-
-### For contributors and agents
+## Architecture and docs map
 
 - [`AGENTS.md`](AGENTS.md) — coding standards for agents
 - [`CONTEXT.md`](CONTEXT.md) — domain vocabulary
@@ -43,19 +39,21 @@ As an early-stage project, Ecopages is evolving. Feedback welcome via [GitHub](h
 
 When a change affects subsystem behavior, update the developer page whose `sources:` cover the changed file, and `CONTEXT.md` only when domain terms change. Other guides: [`e2e/README.md`](e2e/README.md), [`apps/docs/AGENTS.md`](apps/docs/AGENTS.md), package roots under `packages/*/`. User-facing guides are on the [docs site](https://ecopages.app/docs/core/architecture).
 
-The current direction is explicit: Ecopages runs on Node or Bun through Node APIs, the CLI picks the runtime that launched it, and esbuild is no longer a strategic core dependency.
+Ecopages runs on Node or Bun through Node APIs, the CLI picks the runtime that launched it, and Rolldown builds the app.
 
-### Static Site Generation
+## Features
 
-Build fast, SEO-friendly static sites with ease.
+### Static site generation
 
-### Lightweight Backend
+Pages are written as static HTML at build time by default, so a site without server features deploys to any static host.
 
-Ecopages includes a type-safe, lightweight backend. Define handlers with full type inference and use explicit routing when you need dynamic features.
+### Server routes
 
-- **Typed Handlers**: Define API handlers with full type safety.
-- **Explicit Routing**: Use `app.get`, `app.post`, etc., for dynamic routes.
-- **Route API docs**: See `packages/core/README.md` for route registration patterns (`app.get`, `defineApiHandler`, `defineGroupHandler`, and API direction notes).
+- **Endpoint files**: `src/pages/api/users.api.ts` answers `/api/users`.
+- **Typed handlers**: `defineGet`, `definePost`, `defineApiHandler` and `defineGroupHandler` infer the types of params, query and body.
+- **Explicit Routes**: register handlers and Pages in `app.ts` with `app.get`, `app.post` or `app.static`.
+
+See [`packages/core/README.md`](packages/core/README.md#5-api-handlers) for the registration patterns.
 
 Use the `create-app` subpath for runtime startup and the root package for standard authoring helpers:
 
@@ -70,25 +68,21 @@ The public docs site publishes a discovery index at [ecopages.app/llms.txt](http
 
 New apps do not get this automatically. [`@ecopages/docs-kit`](packages/docs-kit) adds `llms.txt`, a Markdown twin of every page and a search index to a docs site, as Generated Files, and the `docs-starter` template is built on it.
 
-### Playground
+## Playgrounds
 
-Explore Ecopages' capabilities by running any of the available playgrounds:
+Run an app under `playground/` by the package name in its `package.json`:
 
 ```bash
-# Run a specific playground (e.g. kitchen-sink, tailwind-v4)
+# Development server; the kitchen sink runs on Bun, and dev:node runs it on Node
 pnpm --filter @ecopages/kitchen-sink run dev
 
-# Production start command
+# Production build and server
 pnpm --filter @ecopages/playground-explicit-routes run start
 ```
 
-The package name of each playground is in its `package.json`.
+## Templates
 
-### Templates
-
-Templates under [templates](templates) are meant to behave like real consumer apps.
-
-If you just want to install and run one directly, go into the template directory and run its normal scripts:
+The apps under [templates](templates) are what `ecopages init` copies. To run one against the workspace packages, use its own scripts:
 
 ```bash
 cd templates/react
@@ -96,7 +90,7 @@ pnpm install
 pnpm dev
 ```
 
-If you are working inside this monorepo and want a template to use the local npm-ready `dist` packages instead of the published npm packages, use:
+To run a template against the built `dist` of the packages, as they are published to npm, use:
 
 ```bash
 pnpm run template:local-npm -- templates/react
@@ -106,41 +100,31 @@ You can also run a specific command inside the template:
 
 ```bash
 pnpm run template:local-npm -- templates/react pnpm exec ecopages --version
-pnpm run template:local-npm -- templates/blog-react pnpm dev
-pnpm run template:local-npm -- --skip-build templates/blog-react pnpm dev
+pnpm run template:local-npm -- --skip-build templates/react pnpm dev
 ```
 
-What this does:
+The script:
 
-- builds the local npm `dist` packages
-- creates a sandbox copy of the selected template under `.templates/<template-name>`
-- materializes local workspace packages as file dependencies only in that sandbox copy
-- installs the template against those local packages in the sandbox copy
-- runs your command
+- builds the `dist` of every public package; `--skip-build` reuses the existing one
+- copies the template to `.templates/<template-name>` and leaves the original untouched
+- points the Ecopages dependencies of the copy at the local `dist` folders and installs it
+- runs your command there, or `pnpm dev` without one
 
-Your original template files stay untouched.
+The copy stays in `.templates` after the command exits.
 
-The sandbox stays in `.templates`, so you can inspect it manually after the command exits.
+## Documentation
 
-If you are iterating on templates and already rebuilt the local npm packages, pass `--skip-build` to reuse the existing `dist` output.
+Run the docs site locally with `pnpm run dev:docs`.
 
-### Documentation
+## Testing
 
-Learn more about using Ecopages:
-`pnpm run dev:docs`
-
-For repository-local architecture notes and subsystem maps, start with the files listed in the architecture map above.
-
-### Testing
-
-Verify your site's functionality:
-`pnpm run test:all`
+Run every suite, Vitest and Playwright, with `pnpm run test:all`.
 
 CI runs the checks of `test:ci:fast` in two parallel jobs (template checks, lint, format check, typecheck and every Vitest project, including `apps/docs`, the templates and the static-build parity oracle) and the four-shard `test:e2e` suite on every pull request. It also runs `test:e2e:docs` when the docs app or its build dependencies change. Pushes to `next` and `main` run the same sharded `test:e2e` suite.
 
-`pnpm run check:ignored` fails when git tracks a file that an ignore rule matches, because `pnpm pack` leaves such a file out of the published package; `test:ci:fast` runs it. `pnpm run build:npm` also fails when a packed file imports a file that is not in the tarball. `pnpm run smoke:templates` builds every template under `templates/` from the workspace with its own `build` script, and the `unit` CI job runs it. `pnpm run smoke:packed [template...]` is the slower release check: it packs every public package, installs the `html`, `jsx`, `jsx-postcss`, `jsx-css-modules`, `react`, `react-postcss` and `lit-jsx` templates from those tarballs, builds each one and serves `html` with `ecopages preview`. Run it locally before a release; CI runs it only for the `changeset-release/main` pull request and on manual dispatch.
+`pnpm run check:ignored` fails when git tracks a file that an ignore rule matches, because `pnpm pack` leaves such a file out of the published package; `test:ci:fast` runs it. `pnpm run build:npm` also fails when a packed file imports a file that is not in the tarball. `pnpm run smoke:templates` builds every template under `templates/` from the workspace with its own `build` script, and the `unit` CI job runs it. `pnpm run smoke:packed [template...]` is the slower release check: it packs every public package, installs the `html`, `jsx`, `jsx-postcss`, `jsx-css-modules`, `react`, `react-postcss`, `lit-jsx`, `electrobun`, `eco-commerce`, `ecoshop` and `docs-starter` templates from those tarballs, builds and typechecks each one, and serves `html` with `ecopages preview` and `electrobun` and `ecoshop` with `ecopages start`. Run it locally before a release; CI runs it only for the `changeset-release/main` pull request and on manual dispatch.
 
-### Releases
+## Releases
 
 Record a user-facing change with Changesets, then let the Publish workflow version and publish:
 
@@ -176,17 +160,17 @@ Add the other `@ecopages/*` packages you use at `@canary` too, so they resolve t
 The canary of the release commit is the release candidate; dispatch it while that commit is the head of `next`. Before opening the release PR from `next` into `main`, merge the `sync/main-into-next` pull request, so the release adds nothing the canary did not carry, then verify that commit's canary, not local tarballs:
 
 - `pnpm dlx ecopages@<canary> init` for each official template, then install and build it;
-- schema-engine installs the canary and its tests pass;
-- the real apps (ecoshop, eco-commerce, electrobun) run on it.
+- [Schema Engine](https://schema-engine.com) installs the canary and its tests pass;
+- the larger template apps (ecoshop, eco-commerce, electrobun) run on it.
 
 The packed-template smoke (`pnpm smoke:packed`) packs the workspace and refuses registry packages, so it does not check a canary. Name the commit in the release PR, and merge nothing into `next` between the check and the release. The release builds the same source again and publishes the real version; the canary tarballs are not promoted.
 
 `pnpm canary:dry-run` shows what a canary would publish without publishing it; the design, the gate and the recovery steps are in [Canary publish](apps/docs/src/content/dev/benchmarks-and-ci.mdx#canary-publish).
 
-## Embracing Simplicity with a Side of Verbosity
+## Explicit over magic
 
-In our quest to simplify, we've made choices that sometimes lead to more verbose code. By being a bit more explicit in our code, we aim to peel back the layers of "magic" that often obscure what's happening in many modern technologies. We believe this clarity not only aids in learning but also in debugging and customizing your projects. It's all about striking the right balance between simplicity and control.
+Ecopages prefers explicit code, even when it is longer, because you can read, debug and change what is in front of you.
 
-# Breaking changes
+## Breaking changes
 
-Expect breaking changes until version one is reached.
+Expect breaking changes until version 1.0. They ship in minor versions, with the migration steps in the changelog.

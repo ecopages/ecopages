@@ -206,6 +206,11 @@ export const url = ({ plantJpg }) => plantJpg.attributes.src;
 			'a switch',
 			'switch (1) {\n\tcase 1:\n\t\tconst plantJpg = items;\n\t\tconsole.log(plantJpg.attributes.src);\n}',
 		],
+		['a namespace', 'namespace Photos {\n\tconst plantJpg = items;\n\tconsole.log(plantJpg.attributes.src);\n}'],
+		[
+			'an export of a namespace',
+			'namespace Photos {\n\texport const plantJpg = items;\n\tconsole.log(plantJpg.attributes.src);\n}',
+		],
 		[
 			'a function',
 			'function show() {\n\tif (items) {\n\t\tvar plantJpg = items;\n\t}\n\treturn plantJpg.attributes.src;\n}',

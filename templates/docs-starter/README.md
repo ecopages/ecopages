@@ -28,6 +28,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 - `src/lib/docs/home-code.ts` — the homepage code samples, which `home-code.test.ts` checks against the real files
 - `src/styles/components/prose.css` — markdown typography (skips `.unstyled`; the kit puts each Markdown table in `.docs-table-scroll`, which scrolls; give a JSX `<table>` one of its own)
 - `src/styles/tailwind.css` — imports radiant-ui's styles and then the kit's, `@ecopages/docs-kit/css/index.css`
+- `src/styles/theme.css` — fonts and semantic color aliases
 - `src/styles/fonts.css` and `scripts/copy-font-assets.ts` — IBM Plex, copied from the Fontsource packages into `src/public/assets/fonts` before `dev`, `build` and `preview`
 - `.agents/skills` — Ecopages, Radiant, and Radiant UI skill packs
 
@@ -47,7 +48,7 @@ The kit's layouts render the header from `docs.site` in `src/docs.config.ts`: th
 - `RuiToc` — `h2` / `h3` on the current page
 - `RuiBreadcrumb` — resolved server-side from the sidebar
 - Colour-scheme toggle — system / light / dark, persisted in `localStorage` by radiant-ui's `ColorSchemeController`
-- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, started by the `@ecopages/docs-kit/client` script in `src/includes/html.tsx`. The visible text reads Copy, then Copied or Try again for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that the kit's layouts render at the end of `<body>`, so it is present on every page after browser-router navigation
+- Code block Copy buttons — handled by `registerCodeCopy()` from `@ecopages/docs-kit/components`, started by the `@ecopages/docs-kit/client` script in `src/includes/html.tsx`. The button's icon shows the result for 1.2 s; the accessible name stays "Copy code". The result is announced through the visually hidden `role="status"` region that the kit's layouts render at the end of `<body>`, so it is present on every page after browser-router navigation
 - Search — the kit's `DocsSearchPalette` in the header: `<docs-search>` around a `RuiCommandPalette`; Cmd or Ctrl plus K opens it. `src/pages/search-index.json.file.ts` writes the index with `searchIndexFile(docs, entries)`, one result per heading section; the palette fetches it from `docs.urls.searchIndex()` on the first search, so a static host serves search with no server, under the app's `basePath` too. Set `search: false` in a page's frontmatter to leave it out
 - Copy for LLM — fetches the current page's Markdown twin, from `docs.urls.markdownTwin(entry)`; absent for `llms: false` (see LLM exports)
 - Previous / next pagination across the flattened docs set, rendered on the server

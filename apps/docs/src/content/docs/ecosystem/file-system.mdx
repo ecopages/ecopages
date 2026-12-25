@@ -42,7 +42,7 @@ const content = await fileSystem.readFile('file.txt');
 // Hash files (SHA-256, hex)
 const hash = fileSystem.hash('file.txt');
 
-// Write files (sync)
+// Write files (sync, creates missing parent directories)
 fileSystem.write('output.txt', 'Hello World');
 
 // Write files (async, creates missing parent directories)
@@ -81,7 +81,7 @@ await watcher.close();
 
 `onChange` receives `add`, `change`, `unlink`, `addDir`, `unlinkDir`, or `rescan` events. Existing entries are indexed before `ready` resolves but are not reported. A missing root is watched from its nearest existing parent and starts reporting when it is created. `add()` indexes existing entries under the new paths without reporting them; if adding paths fails, the subscription rolls those paths back so they can be retried.
 
-Native events for the same path are coalesced for 50 ms, so a change can be reported while a file is still being written. Atomic replacement of a file is reported as one `change`. When a native event omits its filename, the watcher reconciles the root and can report `rescan` for a requested path. Permission-denied directories are skipped while accessible siblings are indexed. An `ignored` predicate skips matching subtrees during indexing; when called without stats, return `true` only for paths that should remain ignored for the life of the watcher.
+Native events for the same path are coalesced for 50 ms, so a change can be reported while a file is still being written. To also get files changed before the watch indexed them, pass `modifiedSince`, a time in milliseconds since the epoch: each file changed at or after it is reported as `change` before `ready` resolves. Atomic replacement of a file is reported as one `change`. When a native event omits its filename, the watcher reconciles the root and can report `rescan` for a requested path. Permission-denied directories are skipped while accessible siblings are indexed. An `ignored` predicate skips matching subtrees during indexing; when called without stats, return `true` only for paths that should remain ignored for the life of the watcher. On macOS the watcher also rescans its roots every few seconds to report events the system dropped, and calls `ignored` for each entry, so keep it cheap.
 
 ## API Reference
 
@@ -96,27 +96,40 @@ Native events for the same path are coalesced for 50 ms, so a change can be repo
 | `writeAsync(path, content)` | Write content to file (async) |
 | `exists(path)`              | Check if path exists                                   |
 | `verifyFileExists(path)`    | Throw `FileNotFoundError` if missing                   |
+| `stat(path)`                | Kind, size and modification time, following links      |
+| `lstat(path)`               | The same for the path itself, without following a link |
+| `realpath(path)`            | Resolve links to the canonical path                    |
 
 ### Directory Operations
 
 | Method                           | Description                       |
 | :------------------------------- | :-------------------------------- |
 | `glob(patterns, options)`        | Find files matching glob patterns |
-| `ensureDir(path, forceCleanup?)` | Ensure directory exists           |
+| `ensureDir(path, forceCleanup?)` | Create a directory; `true` empties it first |
 | `copyDir(src, dest)`             | Copy directory recursively        |
 | `emptyDir(path)`                 | Remove all contents of directory  |
 | `isDirectory(path)`              | Check if path is directory        |
+| `readdir(path, { recursive }?)`  | List entries with their kind      |
+| `moveDirectory(src, dest)`       | Move a directory; fails when `dest` exists |
+| `linkDirectory(target, linkPath)` | Link a directory: a junction on Windows |
+| `mkdtemp(prefix)`                | Create a uniquely named directory |
+| `tempDir()`                      | The system's directory for temporary files |
 
 ### File Management
 
 | Method                      | Description                          |
 | :-------------------------- | :----------------------------------- |
 | `copyFile(src, dest)`       | Copy single file                     |
+| `cloneFile(src, dest)`      | Copy a file, copy-on-write where supported |
+| `rename(src, dest)`         | Move a file or directory             |
+| `readlink(path)`            | Read a link's stored target          |
 | `remove(path)`              | Remove file or directory (sync)      |
 | `removeAsync(path)`         | Remove file or directory (async)     |
 | `hash(path)`                | SHA-256 hex digest of file contents  |
 | `gzipFile(path)`            | Gzip a single file                   |
-| `gzipDir(path, extensions)` | Gzip all matching files in directory |
+| `gzipDir(path, extensions)` | Gzip files with these extensions, written without a dot |
+
+`ensureDir`, `copyDir`, `emptyDir`, `isDirectory`, `exists` and `copyFile` also have an `Async` variant that returns a promise, such as `existsAsync(path)`.
 
 ## Glob Options
 
@@ -124,8 +137,29 @@ Native events for the same path are coalesced for 50 ms, so a change can be repo
 interface GlobOptions {
 	cwd?: string; // Working directory (default: process.cwd())
 	ignore?: string[]; // Patterns to ignore
+	followSymlinks?: boolean | ((link: string, realPath: string) => void);
 }
 ```
+
+`glob()` enters a linked folder only with `followSymlinks`, and then fails on a link back to a folder it is inside. A function is called with each link it follows.
+
+## Paths
+
+Every path the package returns uses forward slashes, on Windows too (`D:/app/src/page.tsx`). `@ecopages/file-system/path` has the operations of `node:path` in that form, and a few more:
+
+```typescript
+import { path } from '@ecopages/file-system/path';
+
+const page = path.join(path.cwd(), 'src', 'pages', 'index.tsx');
+path.isWithin(path.cwd(), page); // true
+const module = await import(path.toFileUrl(page).href);
+```
+
+`path.fromFileUrl(url)`, `path.fromNative(path)` and `path.toNative(path)` convert the other forms.
+
+## Testing
+
+`installFileSystem(next)` replaces the shared `fileSystem`, and `createRecordingFileSystem(inner)` wraps one and records every path it gets.
 
 ## Direct import
 
@@ -136,9 +170,7 @@ const nodeFs = new NodeFileSystem();
 
 ## Error Handling
 
-Reading, hashing or writing a file fails with an error that names the file and has Node's error as its `cause`, so check `error.cause.code`, such as `'ENOENT'`.
-
-The package exports a custom error class for file not found scenarios:
+`stat`, `lstat`, `readdir`, `readlink`, `mkdtemp`, `rename` and `moveDirectory` throw Node's error unchanged, so check `error.code`, such as `'ENOENT'`. Reading, hashing or writing a file throws an error that names the file, with Node's error as its `cause`, so check `error.cause.code`. `verifyFileExists()` throws `FileNotFoundError`:
 
 ```typescript
 import { fileSystem, FileNotFoundError } from '@ecopages/file-system';

@@ -2,7 +2,7 @@
 
 The official CLI for the Ecopages framework.
 
-It provides scaffolding and development commands to streamline your workflow. It runs your app on Node by default and on Bun when you launch it through Bun or pass `--runtime bun`, and applies runtime-specific launch behavior for each engine.
+It creates, runs and builds Ecopages apps, on Node by default and on Bun when you launch it through Bun or pass `--runtime bun`.
 
 ## Quick Start
 
@@ -28,7 +28,7 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 
 | Command               | Description                                             | What it runs                                                         |
 | :-------------------- | :------------------------------------------------------ | :------------------------------------------------------------------- |
-| `ecopages init [dir]` | Scaffolds a new project (interactive without `dir`)     | N/A                                                                  |
+| `ecopages init [dir]` | Creates a project (interactive without `dir`)           | Downloads a template; see [Templates](#templates)                    |
 | `ecopages dev`        | Starts the dev server (supervises config/.env restarts) | Builds `[entry]`'s server graph, then runs its `app.mjs` in dev mode |
 | `ecopages dev:watch`  | Dev server + hard restarts on server changes            | As `dev`, restarting on every server change instead of swapping      |
 | `ecopages build`      | Creates a production build                              | Emits the server graph from `[entry]`, then builds from it           |
@@ -37,7 +37,7 @@ The commands above run on Node.js `^24.22.0 || >=26.0.0`; the CLI exits with an 
 | `ecopages types`      | Writes the app's types entry for `tsc`, then exits      | Loads `eco.config.ts` and sets processors up; the entry does not run |
 
 > [!NOTE]
-> The entry file defaults to `app.ts`. Override it with `--entry-file`.
+> `[entry]` is the entry file, `app.ts` unless `--entry-file` names another. `ecopages <command> --help` lists the options of a command.
 
 `ecopages start` does not load `eco.config.ts`, so it finds the build output by looking for `server/manifest.json` one level below the app root (dot-prefixed output directories included). It uses the only match, fails with the matches listed when there are several, and fails with "run `ecopages build`" when there is none. Pages, Layouts, Html shells, Endpoints, `app.static` views, error pages, and `ssr: true` scripts load from `server/server-modules.json`; a missing entry names the source file and says to run `ecopages build`. Only apps that register API or WebSocket handlers, have endpoint files, or have a Page that needs a server (Dynamic, revalidating or with middleware) build a server bundle. Public files are in the sibling `client/` directory. For a static-only app, `start` reports that the build has no server bundle when `client/` holds built HTML; serve that output with `ecopages preview` or deploy `<distDir>/client/` to a static host. Pass `--dist-dir <dir>` to select an output root, which is required for nested (`out/web`) and symlinked outputs and whenever the app builds several outputs, such as `dist-<scope>` per build target.
 
@@ -50,34 +50,44 @@ ecopages init my-site --template jsx
 ecopages init my-site --from github:acme/my-template#v1.0.0
 ```
 
+Without `--template` or `--from`, a non-interactive `init` uses `jsx`. It fails when the target directory exists.
+
+| Option                              | Effect                                                                    |
+| :---------------------------------- | :------------------------------------------------------------------------ |
+| `--install`, `--no-install`         | Install dependencies, or skip the question; the default is not to install |
+| `--start`, `--no-start`             | Install and start the dev server, or skip the question                    |
+| `--interactive`, `--no-interactive` | Force or disable the prompts; without a TTY, `init` needs a directory     |
+
 The official template IDs are `jsx`, `jsx-postcss`, `jsx-css-modules`, `html`, `react`, `react-postcss`, `react-shadcn`, `lit-jsx`, `radiant`, `blog-jsx`, `blog-react`, `docs-starter`, `react-better-auth`, `electrobun`, `llm-wiki`, `eco-commerce`, and `ecoshop`.
 
 ## Environment & Runtime Options
 
-Server and build commands accept the following shared options. They automatically map to the equivalent environment variables for the underlying process. `--keep-going` is specific to `ecopages build`:
+`dev`, `dev:watch`, `build`, `start` and `preview` accept these options, except where the table names a command. Each sets its environment variable for the app process. `types` accepts `--config`, `--debug` and `--runtime`.
 
-| Option                  | Env Var                 | Description                                               |
-| :---------------------- | :---------------------- | :-------------------------------------------------------- |
-| `-p, --port <port>`     | `ECOPAGES_PORT`         | Server port (default 3000)                                |
-| `-n, --hostname <host>` | `ECOPAGES_HOSTNAME`     | Server hostname                                           |
-| `-b, --base-url <url>`  | `ECOPAGES_BASE_URL`     | Base URL string                                           |
-| `-d, --debug`           | `ECOPAGES_LOGGER_DEBUG` | Enables debug logging and startup phase trace (see below) |
-| `--keep-going`          |                         | Continue exporting pages after a Page render fails        |
-| `--runtime <runtime>`   |                         | Force execution via `bun` or `node`                       |
+| Option                    | Env Var                       | Description                                                         |
+| :------------------------ | :---------------------------- | :------------------------------------------------------------------ |
+| `-p, --port <port>`       | `ECOPAGES_PORT`               | Server port (default 3000)                                          |
+| `-n, --hostname <host>`   | `ECOPAGES_HOSTNAME`           | Server hostname                                                     |
+| `-e, --entry-file <file>` | `ECOPAGES_ENTRY_FILE`         | Entry file (default `app.ts`); `start` runs the built one           |
+| `-c, --config <file>`     | `ECOPAGES_CONFIG_FILE`        | Config file (default `eco.config.ts`); `start` rejects it           |
+| `-b, --base-url <url>`    | `ECOPAGES_BASE_URL`           | Base URL string                                                     |
+| `-d, --debug`             | `ECOPAGES_LOGGER_DEBUG`       | Enables debug logging and startup phase trace (see below)           |
+| `--keep-going`            |                               | `build` only: continue after a Page fails to render                 |
+| `--serve-only`            | `ECOPAGES_PREVIEW_SERVE_ONLY` | `preview` only: serve the existing `dist/client` without rebuilding |
+| `--dist-dir <dir>`        |                               | `start` only: the build output directory to start                   |
+| `--runtime <runtime>`     |                               | Force execution via `bun` or `node`                                 |
 
 Boolean environment settings accept `true` or `1` to enable, and `false` or `0` to disable.
 
-| Environment variable                               | Description                                                                 |
-| :------------------------------------------------- | :-------------------------------------------------------------------------- |
-| `ECOPAGES_CONFIG_FILE`                             | Config path, equivalent to `--config`. Ignored by `start`.                  |
-| `ECOPAGES_PREVIEW_SERVE_ONLY`                      | For `ecopages preview`, serve existing `client/` output without rebuilding. |
-| `ECOPAGES_DEV_TOOLBAR=false`                       | Disable the configured development toolbar for this process.                |
-| `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS=<milliseconds>` | Set the quiet period used to batch development file changes.                |
-| `ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM`   | Limit concurrent development prewarm renders to this positive integer.      |
-| `ECOPAGES_REQUEST_PIPELINE_METRICS=1`              | Add request-pipeline measurements to development responses.                 |
-| `ECOPAGES_PROFILE_BUILD=1`                         | Include build profiling data in debug output.                               |
-| `ECOPAGES_STARTUP_TRACE_JSON=<path>`               | Write the startup trace report to this JSON file.                           |
-| `ECOPAGES_DEBUG=1`                                 | Log when SSR skips a browser-only custom-element script preload.            |
+| Environment variable                               | Description                                                              |
+| :------------------------------------------------- | :----------------------------------------------------------------------- |
+| `ECOPAGES_DEV_TOOLBAR=false`                       | Disable the configured development toolbar for this process.             |
+| `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS=<milliseconds>` | Set the quiet period used to batch development file changes.             |
+| `ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM`   | Limit concurrent development prewarm renders to this number (default 3). |
+| `ECOPAGES_REQUEST_PIPELINE_METRICS=1`              | Add request measurements in the `x-ecopages-pipeline-metrics` header.    |
+| `ECOPAGES_PROFILE_BUILD=1`                         | Show Rolldown's warning about plugins that take most of a build's time.  |
+| `ECOPAGES_STARTUP_TRACE_JSON=<path>`               | Write the startup trace report to this JSON file.                        |
+| `ECOPAGES_DEBUG=1`                                 | Log when SSR skips a browser-only custom-element script preload.         |
 
 ### Runtime Detection
 
@@ -112,7 +122,7 @@ Set these in `.env` or on the command line when diagnosing slow dev startup or f
 Trace lines are prefixed with `[ecopages:startup-trace]` and look like:
 
 ```text
-[ecopages:startup-trace] phase=config-ready wallMs=1271
+[ecopages:startup-trace] phase=config-ready wallMs=1271 buildParallelism=4
 [ecopages:startup-trace] phase=setupAppRuntimePlugins durationMs=714 wallMs=1999
 [ecopages:startup-trace] phase=route-registry durationMs=1 wallMs=2000
 [ecopages:startup-trace] phase=server-listen durationMs=45 wallMs=2046
@@ -121,7 +131,7 @@ Trace lines are prefixed with `[ecopages:startup-trace]` and look like:
 [ecopages:startup-trace] summary path=/docs/getting-started/introduction bundleCount=13 clientBundleBytes=858396 wallMs=12496
 ```
 
-Phases: config ready → runtime plugins → route registry → server listening → first request SSR (with per-module `dev-client-transform` on demand for `/assets/__eco_dev__/` modules). The summary includes bundle count and total client JS bytes for that first request.
+Phases: config ready → runtime plugins → route registry → server listening → first request SSR. `dev-client-transform` is the first transform of a `/assets/__eco_dev__/` module. The summary includes bundle count and total client JS bytes for that first request.
 
 ```bash
 # Focused perf trace only
@@ -131,28 +141,28 @@ ECOPAGES_STARTUP_TRACE=true pnpm dev
 ecopages dev --debug
 ```
 
-## Ecosystem & Plugins
+## Official packages
 
-Ecopages relies on a modular architecture. Core logic and framework integrations are published as `@ecopages/*` packages on [npm](https://www.npmjs.com/org/ecopages).
+| Package                            | Description                                                   |
+| :--------------------------------- | :------------------------------------------------------------ |
+| `@ecopages/browser-router`         | Client-side navigation with view transitions.                 |
+| `@ecopages/codemod`                | Codemods that migrate an app between versions.                |
+| `@ecopages/content-processor`      | Typed MDX content collections.                                |
+| `@ecopages/core`                   | Build, development server, routing and authoring API.         |
+| `@ecopages/dev-toolbar`            | Development-only browser toolbar.                             |
+| `@ecopages/docs-kit`               | A docs site from one `defineDocs()` config.                   |
+| `@ecopages/ecopages-jsx`           | Integration for Ecopages JSX, with optional Radiant hosts.    |
+| `@ecopages/file-system`            | File system utilities.                                        |
+| `@ecopages/image-processor`        | Responsive, optimized images.                                 |
+| `@ecopages/kitajs`                 | Integration for KitaJS.                                       |
+| `@ecopages/lightningcss-processor` | Stylesheets through Lightning CSS, with a Tailwind v4 preset. |
+| `@ecopages/lit`                    | Integration for Lit, with server rendering.                   |
+| `@ecopages/mdx`                    | Integration for standalone MDX routes.                        |
+| `@ecopages/postcss-processor`      | Stylesheets through PostCSS, with Tailwind presets.           |
+| `@ecopages/react`                  | Integration for React 19.                                     |
+| `@ecopages/react-router`           | Client-side navigation between React Pages.                   |
 
-### Official Packages
-
-| Package                       | Description                                  |
-| :---------------------------- | :------------------------------------------- |
-| `@ecopages/browser-router`    | Client-side navigation & view transitions.   |
-| `@ecopages/core`              | The foundational SSG engine.                 |
-| `@ecopages/dev-toolbar`       | Development-only browser toolbar.            |
-| `@ecopages/ecopages-jsx`      | Ecopages-owned JSX routes and hydration.     |
-| `@ecopages/file-system`       | Runtime-agnostic file system utilities.      |
-| `@ecopages/image-processor`   | Asset pipeline for responsive images.        |
-| `@ecopages/kitajs`            | Integration for KitaJS.                      |
-| `@ecopages/lit`               | Integration for Lit SSR/Islands.             |
-| `@ecopages/mdx`               | Integration for standalone MDX routes.       |
-| `@ecopages/postcss-processor` | CSS processing pipeline using PostCSS.       |
-| `@ecopages/react`             | Integration for React 19 SSR/Islands.        |
-| `@ecopages/react-router`      | React SPA routing falls back on HTTP errors. |
-
-Explore all packages at [npmjs.com/org/ecopages](https://www.npmjs.com/org/ecopages).
+They are published on [npm](https://www.npmjs.com/org/ecopages).
 
 ## License
 

@@ -27,8 +27,11 @@ function patternDeclares(pattern: unknown, name: string): boolean {
 	return nodesOf(parts[pattern.type]).some((part) => patternDeclares(part, name));
 }
 
-/** Whether a statement declares `name` for the block it is in. */
+/** Whether a statement declares `name` for the block it is in, exported from it or not. */
 function statementDeclares(statement: NodeLike, name: string): boolean {
+	if (statement.type === 'ExportNamedDeclaration') {
+		return isNode(statement.declaration) && statementDeclares(statement.declaration, name);
+	}
 	if (statement.type === 'VariableDeclaration') {
 		return nodesOf(statement.declarations).some(({ id }) => patternDeclares(id, name));
 	}
@@ -57,6 +60,7 @@ function declares(node: NodeLike, name: string): boolean {
 	switch (node.type) {
 		case 'BlockStatement':
 		case 'StaticBlock':
+		case 'TSModuleBlock':
 			return nodesOf(node.body).some((statement) => statementDeclares(statement, name));
 		case 'SwitchStatement':
 			return nodesOf(node.cases).some((branch) =>

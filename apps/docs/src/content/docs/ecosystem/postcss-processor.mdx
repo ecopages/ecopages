@@ -97,7 +97,22 @@ For Tailwind v4 without PostCSS, see the [Tailwind v4 preset of the Lightning CS
 
 By default, the presets target a broad range of modern browsers (`>0.3%, not ie 11, not dead, not op_mini all`).
 
-To override this, add a `browserslist` configuration to your `package.json` or create a `.browserslistrc` file in your project root. The processor will automatically detect and use your custom configuration.
+To override this, add a `browserslist` configuration to your `package.json` or create a `.browserslistrc` file in your project root. The presets look for it from the folder of each stylesheet upwards.
+
+### Add a plugin to a preset
+
+Add it to the preset's `plugins`:
+
+```typescript
+const preset = tailwindV4Preset({ referencePath });
+
+postcssProcessorPlugin({
+	...preset,
+	plugins: { ...preset.plugins, 'my-plugin': myPlugin() },
+});
+```
+
+A plugin under a name the preset uses, such as `cssnano`, replaces the preset's one. In development the preset's plugins are created again when a template changes. Add a plugin that keeps state between runs to `pluginFactories` instead, as a function that creates it: `{ ...preset.pluginFactories, 'my-plugin': () => myPlugin() }`.
 
 ## Custom Configuration
 
@@ -119,6 +134,10 @@ module.exports = {
 	},
 };
 ```
+
+A key of `plugins` names a package installed in your app, and its value holds the options of that plugin; `false` leaves the plugin out. The value can also be a plugin you created, and `plugins` can be an array of those.
+
+A config that fails to load, or that names a plugin that is not installed, fails `ecopages build`. `ecopages dev` shows the error, and loads the config again when you save it. After an edit to a file the config imports, restart the server.
 
 Then simply add the plugin without arguments:
 

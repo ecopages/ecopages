@@ -12,8 +12,10 @@ import {
 } from '@ecopages/core/processor';
 import { Logger } from '@ecopages/logger';
 import type postcss from 'postcss';
+import { createPluginList } from './plugin-list.ts';
 import {
 	findPostcssConfigPath,
+	listPostcssConfigPaths,
 	loadPostcssConfigFromFile,
 	type LoadedPostcssConfig,
 } from './postcss-config-loading.ts';
@@ -70,15 +72,18 @@ export interface PostCssProcessorPluginConfig {
 	 */
 	transformOutput?: (css: string) => Promise<string> | string;
 	/**
-	 * Custom PostCSS plugins to use instead of the default ones
-	 * @default undefined (uses default plugins)
+	 * The PostCSS plugins to run, in order.
+	 *
+	 * @remarks
+	 * A plugin with a factory of the same name in `pluginFactories` is created by that factory, except one you put in
+	 * place of a preset's plugin.
 	 */
 	plugins?: PluginsRecord;
 	/**
-	 * Factory functions for recreating stateful PostCSS plugins.
+	 * Creates the plugins that keep state, such as Tailwind, again after a template or script changes in development.
 	 *
-	 * When provided, Ecopages uses these factories to build a fresh plugin list
-	 * for dependency-driven stylesheet rebuilds during development.
+	 * @remarks
+	 * A factory whose name is not in `plugins` runs after them.
 	 */
 	pluginFactories?: PluginFactoryRecord;
 }
@@ -94,20 +99,8 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 
 	private postcssPluginsLoading?: Promise<void>;
 	private postcssPlugins: postcss.AcceptedPlugin[] = [];
-	private pluginFactories?: PluginFactoryRecord;
+	private configuredPlugins: LoadedPostcssConfig = {};
 	private contentSources = new Map<string, ContentSources>();
-
-	private materializePluginFactories(pluginFactories: PluginFactoryRecord): postcss.AcceptedPlugin[] {
-		return Object.values(pluginFactories).map((factory) => factory());
-	}
-
-	private refreshConfiguredPlugins(): void {
-		if (!this.pluginFactories) {
-			return;
-		}
-
-		this.postcssPlugins = this.materializePluginFactories(this.pluginFactories);
-	}
 
 	constructor(
 		config: Omit<ProcessorConfig<PostCssProcessorPluginConfig>, 'name'> = {
@@ -130,6 +123,18 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 	}
 
 	/**
+	 * Adds the app's PostCSS config file to the watched paths.
+	 *
+	 * @remarks
+	 * The file is outside `srcDir`, so without this an edit to it would not reach {@link invalidateStylesheets}.
+	 */
+	override setContext(appConfig: Parameters<Processor['setContext']>[0]): void {
+		super.setContext(appConfig);
+		const paths = [...(this.watchConfig?.paths ?? []), ...listPostcssConfigPaths(appConfig.rootDir)];
+		this.watchConfig = { ...this.watchConfig, paths: [...new Set(paths)] };
+	}
+
+	/**
 	 * Recreates the plugins from their factories and names the stylesheets whose content sources include a changed file.
 	 *
 	 * @remarks
@@ -137,10 +142,16 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 	 * files git does not ignore, v3 the files its `content` globs name) and `transformStylesheet` keeps that per
 	 * stylesheet, so a file Tailwind does not scan, such as a lockfile, rebuilds nothing. A stylesheet that has not
 	 * been transformed has no sources yet. Tailwind keeps the class names it found in long-lived plugin instances, so
-	 * fresh ones are needed to find new ones.
+	 * fresh ones are needed to find new ones. A change to the PostCSS config file loads it again and rebuilds every
+	 * stylesheet, so fixing a config that failed to load needs no restart.
 	 */
 	override invalidateStylesheets(files: readonly string[]): StylesheetInvalidation {
-		this.refreshConfiguredPlugins();
+		const configPaths = this.context ? listPostcssConfigPaths(this.context.rootDir) : [];
+		if (files.some((file) => configPaths.includes(path.resolve(file)))) {
+			this.postcssPluginsLoading = undefined;
+			return 'all';
+		}
+		this.refreshPlugins();
 		const entryPaths = this.options?.dependencyEntryPaths?.map((entry) => path.resolve(entry));
 		return [...this.contentSources]
 			.filter(
@@ -158,41 +169,9 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 	 */
 	async setup(): Promise<void> {}
 
-	/**
-	 * Get the PostCSS plugins from the options or a config file.
-	 * Searches for postcss.config.{js,cjs,mjs,ts} in the root directory.
-	 */
-	private resolvePostcssPluginsFromSources(loaded: LoadedPostcssConfig): void {
-		if (loaded.pluginFactories) {
-			this.pluginFactories = loaded.pluginFactories;
-			this.postcssPlugins = this.materializePluginFactories(loaded.pluginFactories);
-			return;
-		}
-
-		if (loaded.plugins) {
-			this.pluginFactories = undefined;
-			this.postcssPlugins = loaded.plugins;
-			return;
-		}
-
-		if (this.options?.pluginFactories || this.options?.plugins) {
-			this.pluginFactories = this.options?.pluginFactories;
-
-			if (this.options?.plugins) {
-				logger.debug('Using PostCSS plugins provided in processor options.');
-				this.postcssPlugins = Object.values(this.options.plugins);
-				return;
-			}
-
-			if (this.options?.pluginFactories) {
-				logger.debug('Using PostCSS plugin factories provided in processor options.');
-				this.postcssPlugins = this.materializePluginFactories(this.options.pluginFactories);
-				return;
-			}
-		}
-
-		this.pluginFactories = undefined;
-		this.postcssPlugins = [];
+	private refreshPlugins(): void {
+		const { plugins, pluginFactories } = this.configuredPlugins;
+		this.postcssPlugins = createPluginList(plugins, pluginFactories);
 	}
 
 	/**
@@ -220,14 +199,14 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 			? await loadPostcssConfigFromFile(foundConfigPath)
 			: (logger.debug('No PostCSS config file found in root directory.'), {});
 
-		this.resolvePostcssPluginsFromSources(loaded);
+		this.configuredPlugins = loaded.plugins || loaded.pluginFactories ? loaded : (this.options ?? {});
+		this.refreshPlugins();
 
-		if (!this.postcssPlugins || this.postcssPlugins.length === 0) {
+		if (this.postcssPlugins.length === 0) {
 			logger.warn(
 				'No PostCSS plugins configured. Use a preset like tailwindV3Preset() or tailwindV4Preset(), ' +
 					'provide plugins via options, or create a postcss.config file.',
 			);
-			this.postcssPlugins = [];
 		}
 	}
 

@@ -6,6 +6,7 @@ import type postcss from 'postcss';
 import postcssNested from 'postcss-nested';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { PostCssProcessorPlugin } from '../plugin';
+import { tailwindV3Preset } from '../presets/tailwind-v3';
 
 let tmpDir: string;
 let srcDir: string;
@@ -51,22 +52,53 @@ describe('PostCssProcessorPlugin', () => {
 		expect(css).toContain('.foo { color: red; }');
 	});
 
-	test('uses the configured plugins first and fresh factory instances after a content change', async () => {
+	test('creates the plugins again from their factories after a content change', async () => {
 		const cssFile = path.join(srcDir, 'factory-precedence.css');
-		let refreshedColor = 'blue';
+		let color = 'green';
 		const plugin = new PostCssProcessorPlugin({
-			options: {
-				plugins: { initial: colorPlugin('initial', () => 'green') },
-				pluginFactories: { refreshed: () => colorPlugin('refreshed', () => refreshedColor) },
-			},
+			options: { pluginFactories: { color: () => colorPlugin('color', () => color) } },
 		});
 		await setUp(plugin);
 		expect((await plugin.transformStylesheet('.foo { color: red; }', cssFile)).css).toContain('color: green');
 
-		refreshedColor = 'purple';
+		color = 'purple';
 		expect(plugin.invalidateStylesheets([path.join(srcDir, 'component.tsx')])).toEqual([]);
 
 		expect((await plugin.transformStylesheet('.foo { color: red; }', cssFile)).css).toContain('color: purple');
+	});
+
+	test('keeps what an app changed in a preset after a content change', async () => {
+		const cssFile = path.join(srcDir, 'extended-preset.css');
+		const preset = tailwindV3Preset();
+		const { cssnano: _removed, ...plugins } = preset.plugins ?? {};
+		const plugin = new PostCssProcessorPlugin({
+			options: {
+				...preset,
+				plugins: {
+					...plugins,
+					tailwindcss: { postcssPlugin: 'no-tailwind' },
+					color: colorPlugin('color', () => 'green'),
+				},
+				pluginFactories: {
+					...preset.pluginFactories,
+					late: () => ({
+						postcssPlugin: 'late',
+						Once: (root) => void root.append({ text: 'late' }),
+					}),
+				},
+			},
+		});
+		await setUp(plugin);
+		const source = '.foo {\n\tcolor: red;\n}\n@tailwind utilities;';
+		const { css: before } = await plugin.transformStylesheet(source, cssFile);
+
+		plugin.invalidateStylesheets([path.join(srcDir, 'component.tsx')]);
+
+		const { css: after } = await plugin.transformStylesheet(source, cssFile);
+		expect(before).toContain('color: green;\n');
+		expect(before).toContain('@tailwind utilities');
+		expect(before).toContain('/* late */');
+		expect(after).toBe(before);
 	});
 
 	test('invalidates only the stylesheets whose reported content sources match a changed file', async () => {

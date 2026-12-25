@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { path } from '@ecopages/file-system/path';
 import { isEcopagesEnvEnabled } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
@@ -13,59 +14,110 @@ const CONFIG_EXTENSIONS = ['js', 'cjs', 'mjs', 'ts'] as const;
 
 export type LoadedPostcssConfig = {
 	pluginFactories?: PluginFactoryRecord;
-	plugins?: postcss.AcceptedPlugin[];
+	plugins?: PluginsRecord;
 };
 
+/** The files that can hold the app's PostCSS config, by precedence. */
+export function listPostcssConfigPaths(rootDir: string): string[] {
+	return CONFIG_EXTENSIONS.map((extension) => path.resolve(rootDir, `postcss.config.${extension}`));
+}
+
 export function findPostcssConfigPath(rootDir: string): string | undefined {
-	for (const ext of CONFIG_EXTENSIONS) {
-		const configPath = path.join(rootDir, `postcss.config.${ext}`);
-		if (fileSystem.exists(configPath)) {
-			return configPath;
-		}
-	}
-	return undefined;
+	return listPostcssConfigPaths(rootDir).find((configPath) => fileSystem.exists(configPath));
 }
 
-function pluginsFromConfigExport(postcssConfig: { plugins?: unknown }): postcss.AcceptedPlugin[] | undefined {
-	if (!postcssConfig || typeof postcssConfig.plugins !== 'object' || postcssConfig.plugins === null) {
-		return undefined;
-	}
-
-	if (Array.isArray(postcssConfig.plugins)) {
-		return postcssConfig.plugins;
-	}
-
-	return Object.values(postcssConfig.plugins as PluginsRecord);
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export async function loadPostcssConfigFromFile(configPath: string): Promise<LoadedPostcssConfig> {
+/** Whether PostCSS accepts `value` as a plugin, rather than `value` being the options of one. */
+function isPlugin(value: unknown): value is postcss.AcceptedPlugin {
+	if (typeof value === 'function') return true;
+	return isRecord(value) && ('postcssPlugin' in value || 'postcss' in value || typeof value.process === 'function');
+}
+
+/** Returns a factory for the plugin a config names, such as `autoprefixer: {}`, which is resolved from the config. */
+function createNamedPluginFactory(configPath: string, name: string, options: unknown): PluginFactoryRecord[string] {
+	let plugin: unknown;
 	try {
-		logger.debug(`Loading PostCSS config from: ${configPath}`);
+		const loaded: unknown = createRequire(configPath)(name);
+		plugin = isRecord(loaded) && 'default' in loaded ? loaded.default : loaded;
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(`the plugin "${name}" could not be loaded: ${reason}`, { cause: error });
+	}
+	if (typeof plugin !== 'function') {
+		throw new Error(`"${name}" does not export a function that creates a PostCSS plugin`);
+	}
+	return () => (isRecord(options) && Object.keys(options).length > 0 ? plugin(options) : plugin());
+}
 
-		const postcssConfigModule = await import(/* @vite-ignore */ configPath);
-		const postcssConfig = postcssConfigModule.default || postcssConfigModule;
-		const loaded: LoadedPostcssConfig = {};
+/**
+ * Reads the `plugins` and `pluginFactories` of a config export.
+ *
+ * @remarks
+ * `plugins` is a list of plugins, or a record whose values are plugins or, as other tools accept, the options of the
+ * plugin the key names, where `false` leaves it out. A plugin given by name gets a factory, so one that keeps state is
+ * created again like a preset's. A list has no names to match with `pluginFactories`, so the factories win over it.
+ */
+function readPostcssConfig(postcssConfig: unknown, configPath: string): LoadedPostcssConfig {
+	if (!isRecord(postcssConfig)) return {};
 
-		if (
-			postcssConfig &&
-			typeof postcssConfig.pluginFactories === 'object' &&
-			postcssConfig.pluginFactories !== null
-		) {
-			loaded.pluginFactories = postcssConfig.pluginFactories as PluginFactoryRecord;
+	const pluginFactories = isRecord(postcssConfig.pluginFactories)
+		? (postcssConfig.pluginFactories as PluginFactoryRecord)
+		: undefined;
+	if (Array.isArray(postcssConfig.plugins)) {
+		return pluginFactories ? { pluginFactories } : { plugins: Object.fromEntries(postcssConfig.plugins.entries()) };
+	}
+	if (!isRecord(postcssConfig.plugins)) return { pluginFactories };
+
+	const plugins: PluginsRecord = {};
+	const factories: PluginFactoryRecord = { ...pluginFactories };
+	for (const [name, value] of Object.entries(postcssConfig.plugins)) {
+		if (value === false) continue;
+		if (isPlugin(value)) {
+			plugins[name] = value;
+			continue;
 		}
+		const factory = createNamedPluginFactory(configPath, name, value);
+		plugins[name] = factory();
+		factories[name] = factory;
+	}
+	return { plugins, pluginFactories: factories };
+}
 
-		const plugins = pluginsFromConfigExport(postcssConfig);
-		if (plugins) {
-			loaded.plugins = plugins;
-			logger.debug(`Successfully loaded ${plugins.length} plugins from config file.`);
-		} else {
+let configLoads = 0;
+
+/**
+ * Imports the config file as it is on disk now.
+ *
+ * @remarks
+ * The runtime keeps a module, or its failure, under its URL, and a CommonJS one under its path, so each load uses a new
+ * URL and drops the CommonJS entry. The modules the config imports stay cached.
+ */
+async function importConfig(configPath: string): Promise<unknown> {
+	delete createRequire(configPath).cache[path.toNative(configPath)];
+	const configUrl = `${path.toFileUrl(configPath)}?load=${++configLoads}`;
+	const configModule = await import(/* @vite-ignore */ configUrl);
+	return configModule.default ?? configModule;
+}
+
+/**
+ * Loads the plugins of a PostCSS config file.
+ *
+ * @throws When the file, or a plugin it names, fails to load: without its plugins the stylesheets would be written
+ * unprocessed.
+ */
+export async function loadPostcssConfigFromFile(configPath: string): Promise<LoadedPostcssConfig> {
+	logger.debug(`Loading PostCSS config from: ${configPath}`);
+	try {
+		const loaded = readPostcssConfig(await importConfig(configPath), configPath);
+		if (!loaded.plugins && !loaded.pluginFactories) {
 			logger.warn(`PostCSS config file found (${configPath}), but no valid 'plugins' export detected.`);
 		}
-
 		return loaded;
-	} catch (error: unknown) {
-		const message = error instanceof Error ? error.message : String(error);
-		logger.error(`Error loading PostCSS config from ${configPath}: ${message}`, error);
-		return {};
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(`Failed to load the PostCSS config ${configPath}: ${reason}`, { cause: error });
 	}
 }

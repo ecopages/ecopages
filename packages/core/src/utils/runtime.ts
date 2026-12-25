@@ -3,7 +3,7 @@ export type ProcessRuntime = {
 	version: string;
 };
 
-export { getNodeEnvironment, isDevelopmentRuntime, isProductionRuntime } from '../env.ts';
+export { getNodeEnvironment, isDevelopmentRuntime, isProductionRuntime } from '../environment.ts';
 
 /**
  * Names the JavaScript runtime running this process and its version.

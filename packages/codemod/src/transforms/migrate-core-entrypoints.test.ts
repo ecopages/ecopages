@@ -1,14 +1,73 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import jscodeshift from 'jscodeshift';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import transform from './migrate-core-entrypoints.ts';
 
 const j = jscodeshift.withParser('tsx');
 
-function runTransform(source: string): string | null {
-	return transform({ path: 'fixture.tsx', source }, { j, jscodeshift: j, stats: () => {}, report: () => {} }, {});
+function runTransform(source: string, filePath = 'fixture.tsx'): string | null {
+	return transform({ path: filePath, source }, { j, jscodeshift: j, stats: () => {}, report: () => {} }, {});
+}
+
+/** An app outside the repository, with the given files of the published `@ecopages/core` installed. */
+function createApp(coreFiles: Record<string, string>): string {
+	const root = mkdtempSync(path.join(tmpdir(), 'eco-codemod-core-'));
+	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+	for (const [name, content] of Object.entries(coreFiles)) {
+		const file = path.join(root, 'node_modules/@ecopages/core', name);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, content);
+	}
+	return path.join(root, 'src/plugins/fixture.ts');
 }
 
 describe('migrate-core-entrypoints', () => {
+	it('checks the imports of an app against the declarations of the core it has installed', () => {
+		const file = createApp({
+			'src/client.d.ts': 'export {};\n',
+			'src/integration.d.ts': [
+				"export { IntegrationPlugin, type IntegrationPluginConfig } from './plugins/integration-plugin.js';",
+				"export * from './plugins/define-integration.js';",
+			].join('\n'),
+			'src/plugins/define-integration.d.ts':
+				'export declare function defineIntegration(): void;\nexport type IntegrationDefinition = object;\n',
+			'src/plugins/define-integration.js': 'export function defineIntegration() {}\n',
+			'src/plugins/integration-plugin.d.ts': 'export declare class IntegrationPlugin {}\n',
+		});
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		expect(
+			runTransform(
+				[
+					"import { IntegrationPlugin, type IntegrationPluginConfig } from '@ecopages/core/plugins/integration-plugin';",
+					"import type { IntegrationDefinition } from '@ecopages/core/plugins/define-integration';",
+					"import { HmrStrategy } from '@ecopages/core/hmr/hmr-strategy';",
+				].join('\n'),
+				file,
+			),
+		).toBe(
+			[
+				"import { IntegrationPlugin, type IntegrationPluginConfig } from '@ecopages/core/integration';",
+				"import type { IntegrationDefinition } from '@ecopages/core/integration';",
+				"import { HmrStrategy } from '@ecopages/core/hmr/hmr-strategy';",
+			].join('\n'),
+		);
+		expect(warning).toHaveBeenCalledTimes(1);
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining("'HmrStrategy' is not exported"));
+	});
+
+	it('leaves imports unchanged and asks for the new core when the installed one has no role entries', () => {
+		const file = createApp({ 'src/index.d.ts': 'export {};\n' });
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		expect(
+			runTransform("import { IntegrationPlugin } from '@ecopages/core/plugins/integration-plugin';", file),
+		).toBeNull();
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining('install the version you upgrade to first'));
+	});
+
 	it('maps deep Integration imports and re-exports to their role entry', () => {
 		const source = [
 			"import { createIntegrationRenderer, type IntegrationRenderer } from '@ecopages/core/route-renderer/orchestration/integration-renderer';",

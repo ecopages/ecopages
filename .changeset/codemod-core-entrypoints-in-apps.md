@@ -1,0 +1,5 @@
+---
+'@ecopages/codemod': patch
+---
+
+`migrate-core-entrypoints` works in an app: it checks each import against the `@ecopages/core` installed there. Before, it changed no import outside the Ecopages repository. Install the core version you upgrade to before you run it.

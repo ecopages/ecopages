@@ -83,12 +83,22 @@ function entrypointFor(specifier: string): string | undefined {
 	return entry ? `${prefix}${entry}` : undefined;
 }
 
-function findCoreSourceRoot(): string | undefined {
-	let directory = process.cwd();
+/**
+ * The `src` folder of the `@ecopages/core` a file imports: the installed package, or `packages/core` for a file of the
+ * Ecopages repository.
+ *
+ * @remarks
+ * The published package holds the same tree as declarations. A core older than the role entries has no Client entry,
+ * so it is not found.
+ */
+function findCoreSourceRoot(filePath: string): string | undefined {
+	let directory = path.dirname(path.resolve(filePath));
 	while (true) {
-		const sourceRoot = path.join(directory, 'packages/core/src');
-		if (existsSync(path.join(sourceRoot, 'client.ts'))) {
-			return sourceRoot;
+		for (const packageRoot of ['node_modules/@ecopages/core', 'packages/core']) {
+			const sourceRoot = path.join(directory, packageRoot, 'src');
+			if (['client.d.ts', 'client.ts'].some((entry) => existsSync(path.join(sourceRoot, entry)))) {
+				return sourceRoot;
+			}
 		}
 
 		const parent = path.dirname(directory);
@@ -99,9 +109,17 @@ function findCoreSourceRoot(): string | undefined {
 	}
 }
 
+/**
+ * @remarks
+ * A published declaration names its siblings with `.js`, beside which the module itself lies without its types, so
+ * the declaration is looked up first.
+ */
 function resolveCoreModule(sourceRoot: string, fromFile: string, moduleSpecifier: string): string | undefined {
 	const resolvedPath = path.resolve(path.dirname(fromFile), moduleSpecifier);
+	const withoutJsExtension = resolvedPath.replace(/\.js$/, '');
 	const candidates = [
+		`${withoutJsExtension}.d.ts`,
+		path.join(withoutJsExtension, 'index.d.ts'),
 		resolvedPath,
 		`${resolvedPath}.ts`,
 		`${resolvedPath}.tsx`,
@@ -308,7 +326,12 @@ function rewriteModuleImports(
 				return;
 			}
 			if (!sourceRoot) {
-				warnUnsupported(file, specifier, entrypoint, 'the matching Ecopages source checkout was not found');
+				warnUnsupported(
+					file,
+					specifier,
+					entrypoint,
+					'no installed @ecopages/core with that entry was found, so install the version you upgrade to first',
+				);
 				return;
 			}
 
@@ -397,7 +420,7 @@ function dropNavigationRuntimeArguments(root: ReturnType<API['jscodeshift']>, j:
 export default function transformer(file: FileInfo, api: API, _options: Options): string | null {
 	const j = api.jscodeshift;
 	const root = j(file.source);
-	const rewroteImports = rewriteModuleImports(root, j, file, findCoreSourceRoot());
+	const rewroteImports = rewriteModuleImports(root, j, file, findCoreSourceRoot(file.path));
 	const droppedArguments = dropNavigationRuntimeArguments(root, j);
 	if (!rewroteImports && !droppedArguments) {
 		return null;

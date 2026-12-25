@@ -21,7 +21,7 @@ export function readDevManifestFromDocument(doc: Document = document): EcoDevMan
 /**
  * Writes or replaces `#__ECO_DEV_MANIFEST__` in the active document.
  *
- * @remarks Used after client navigations so toolbar panels can read the latest route payload.
+ * @remarks Used after a client navigation, since React router keeps the body, and with it the manifest, of the first Page.
  */
 export function updateDevManifestInDocument(manifest: EcoDevManifest, doc: Document = document): void {
 	let element = doc.getElementById(DEV_MANIFEST_ELEMENT_ID);

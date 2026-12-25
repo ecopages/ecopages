@@ -34,7 +34,7 @@ Index: [`.agents/README.md`](.agents/README.md). Those packs describe the framew
 
 ## Configuration
 
-- Fenced code highlighting, heading ids and copy buttons come from the kit's MDX preset, which `withDocs()` registers. `withDocs(docs, config, { mdx: { remarkPlugins } })` adds remark plugins after GFM, before Mermaid; they also shape the Markdown twin, so pass the same list to `markdownTwinFile(docs, entries, { remarkPlugins })`, and give a plugin that only changes how a page looks to `presentationRemarkPlugins`. `rehypePlugins` run after the built-in ones.
+- Fenced code highlighting, heading ids and copy buttons come from the kit's MDX preset, which `withDocs()` registers. `withDocs(docs, config, { mdx: { remarkPlugins } })` adds remark plugins after GFM, before Mermaid; they also shape the Markdown twin and the search index. Give a plugin that only changes how a page looks to `presentationRemarkPlugins`. `rehypePlugins` run after the built-in ones.
 - Edit `src/public/favicon/site.webmanifest` (`name`, `short_name`) and `site` in `src/docs.config.ts` for your site. The manifest ships as "Docs starter".
 - Add pages as `<section>/<slug>.mdx` with frontmatter; reorder pages with `order` and sections with the key order of `sections` in `src/docs.config.ts`. A page must sit in a section folder.
 - To add frontmatter fields, pass a `collection.schema` with only your fields; the kit merges it with its own.

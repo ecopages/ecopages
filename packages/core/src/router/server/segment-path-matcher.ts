@@ -156,52 +156,52 @@ function parsePattern(pattern: string, syntax: SegmentPathSyntax): PatternSegmen
 }
 
 /**
- * A route pattern parsed once, with the specificity score that orders it against other patterns.
+ * A route pattern parsed once.
  *
  * @remarks
  * Build one with {@link compileSegmentPattern} when the route is registered, so a request only compares
- * path segments. The score is the `api` ordering for every syntax but `websocket`, which has its own.
+ * path segments. {@link compareSegmentPatterns} orders it against other patterns.
  */
 export type SegmentPattern<S extends SegmentPathSyntax = SegmentPathSyntax> = {
 	readonly syntax: S;
 	readonly segments: readonly PatternSegment[];
-	readonly score: number;
 };
 
-function scorePatternSegments(segments: readonly PatternSegment[], syntax: SegmentPathSyntax): number {
-	if (syntax === 'websocket') {
-		const literals = segments.filter((segment) => segment.kind === 'literal').length;
-		const params = segments.length - literals;
-		const suffixed = segments.filter((segment) => segment.kind === 'parameter' && segment.suffix).length;
-		return literals * 100 - params * 10 + suffixed * 5 + segments.length;
-	}
+export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: string, syntax: S): SegmentPattern<S> {
+	return { syntax, segments: parsePattern(pattern, syntax) };
+}
 
-	return segments.reduce((score, segment) => {
-		if (segment.kind === 'literal') return score + 100;
-		if (segment.kind === 'parameter') return score + (segment.suffix ? 75 : 50);
-		if (segment.kind === 'catch-all' && segment.suffix) return score + 15;
-		return score + 10;
-	}, 0);
+/** How loosely one segment of a pattern constrains a path, from 0 for a literal; `undefined` is the pattern's end. */
+function segmentLooseness(segment: PatternSegment | undefined): number {
+	if (!segment) return 4;
+	if (segment.kind === 'literal') return 0;
+	if (segment.kind === 'parameter') return segment.suffix ? 1 : 2;
+	return segment.kind === 'catch-all' && segment.suffix ? 3 : 5;
 }
 
 /**
- * Specificity from left to right. A suffixed catch-all constrains the match after its prefix.
+ * Orders two patterns from the most to the least specific one, as `Array.prototype.sort` expects.
+ *
+ * @remarks
+ * Segments are compared from left to right and the first difference decides, because an earlier literal
+ * constrains a path more strongly than any number of later segments: `/admin/*` comes before
+ * `/:org/:project/:issue`, so the middleware of an `/admin` group runs for `/admin/files/7`. A literal comes
+ * before a param with a literal suffix, then a bare param, a suffixed catch-all and a bare catch-all or
+ * wildcard. When one pattern ends where the other goes on, the longer one comes first, unless it goes on with a
+ * bare catch-all or wildcard, which also matches no segments: `/docs` answers itself before `/docs/*`. Nothing
+ * after a catch-all or wildcard counts.
+ *
+ * @returns 0 for patterns of the same shape, so a stable sort keeps their order.
  */
-export function segmentPathLooseness(pattern: string, syntax: SegmentPathSyntax): number[] {
-	const ranks: number[] = [];
-	for (const segment of parsePattern(pattern, syntax)) {
-		if (segment.kind === 'catch-all' || segment.kind === 'wildcard') {
-			if (segment.kind === 'catch-all' && segment.suffix) ranks.push(3);
-			break;
-		}
-		ranks.push(segment.kind === 'literal' ? 0 : segment.suffix ? 1 : 2);
+export function compareSegmentPatterns(left: SegmentPattern, right: SegmentPattern): number {
+	const length = Math.max(left.segments.length, right.segments.length);
+	for (let index = 0; index < length; index += 1) {
+		const leftSegment = left.segments[index];
+		const difference = segmentLooseness(leftSegment) - segmentLooseness(right.segments[index]);
+		if (difference !== 0) return difference;
+		if (leftSegment?.kind === 'catch-all' || leftSegment?.kind === 'wildcard') return 0;
 	}
-	return ranks;
-}
-
-export function compileSegmentPattern<S extends SegmentPathSyntax>(pattern: string, syntax: S): SegmentPattern<S> {
-	const segments = parsePattern(pattern, syntax);
-	return { syntax, segments, score: scorePatternSegments(segments, syntax) };
+	return 0;
 }
 
 /**

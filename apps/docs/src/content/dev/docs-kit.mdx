@@ -87,7 +87,7 @@ A production start loads every module app code imports, so the entries are split
 
 The first two rows are listed in `scripts/serve-entries.json`. `pnpm check:portability` fails when one of them reaches a build-only package, statically or through `import()`. The build-only import guard needs no exception for the kit: `eco.config.ts` is build input, and a start never loads a Generated File ([Build pipeline](/dev/build-pipeline)).
 
-The split decides where a site's own remark plugins go. They are build-only values, so they never go into `defineDocs()`. The site passes them to `withDocs(docs, config, { mdx: { remarkPlugins } })`, and gives the same list to `markdownTwinFile()` and `searchIndexFile()`, so the twin and the search index read what the page shows. Nothing checks that the lists agree.
+The split decides where a site's own remark plugins go. They are build-only values, so they never go into `defineDocs()`. The site passes them to `withDocs(docs, config, { mdx: { remarkPlugins } })`. The Processor `withDocs()` adds holds the list, and `markdownTwinFile()` and the search index files read it from the app config (`readSiteRemarkPlugins`), so the twin and the search index read what the page shows.
 
 ## defineDocs
 

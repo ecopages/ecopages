@@ -1089,7 +1089,7 @@ describe('ProjectWatcher', () => {
 			buildInputIndex.recordWatchPath(lateInput);
 
 			expect(watch).toHaveBeenCalledTimes(1);
-			expect(handles[0]?.add).toHaveBeenCalledWith([path.resolve(lateInput)]);
+			expect(handles[0]?.add).toHaveBeenCalledWith([path.resolve(lateInput)], undefined);
 		});
 
 		test('requests one runtime restart when the filesystem cannot identify a changed path', async () => {

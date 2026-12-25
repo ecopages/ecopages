@@ -147,7 +147,8 @@ export class RecursiveFileWatcher implements FileWatcher {
 	private readonly rescanReports: RescanReports;
 	private safetyRescanTimer: ReturnType<typeof setTimeout> | undefined;
 	private initialIndexStarted = false;
-	private indexingInitialPaths = false;
+	/** While paths are indexed: a file modified at or after this time is reported. */
+	private reportModifiedSince: number | undefined;
 
 	public constructor(paths: readonly string[], options: WatchOptions, internals: RecursiveFileWatcherInternals = {}) {
 		this.options = options;
@@ -176,7 +177,8 @@ export class RecursiveFileWatcher implements FileWatcher {
 	 * A failed registration rejects this call but does not poison later calls queued on the same watcher.
 	 */
 	public add(paths: readonly string[]): Promise<void> {
-		const update = this.pathUpdates.then(() => this.addPaths(paths));
+		const requestedAt = Date.now();
+		const update = this.pathUpdates.then(() => this.addPaths(paths, requestedAt));
 		this.pathUpdates = update.catch((error: unknown) => this.handleError(error)).catch(() => undefined);
 		return update;
 	}
@@ -203,7 +205,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 		this.watchers.clear();
 	}
 
-	private async addPaths(paths: readonly string[]): Promise<void> {
+	private async addPaths(paths: readonly string[], requestedAt: number): Promise<void> {
 		const initial = !this.initialIndexStarted;
 		this.initialIndexStarted = true;
 		if (this.closed || paths.length === 0) return;
@@ -224,9 +226,9 @@ export class RecursiveFileWatcher implements FileWatcher {
 		try {
 			this.watchedPaths.push(...newPaths);
 			for (const watcher of this.getWatchRoots()) this.openWatcher(watcher);
-			this.indexingInitialPaths = initial;
+			this.reportModifiedSince = initial ? this.options.modifiedSince : requestedAt;
 			await this.seedKnownEntries(newPaths);
-			this.indexingInitialPaths = false;
+			this.reportModifiedSince = undefined;
 			if (this.closed) return;
 			for (const watcher of this.getWatchRoots()) this.openWatcher(watcher);
 			await this.catchUpNewWatchRoots(existingWatchRoots, nativeWatchRegistrationStartedAt);
@@ -238,7 +240,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 			throw error;
 		} finally {
 			this.indexing = false;
-			this.indexingInitialPaths = false;
+			this.reportModifiedSince = undefined;
 			this.modifiedDuringIndex.clear();
 			for (const [changePath, changedAt] of this.changesDuringIndex) this.queueChange(changePath, changedAt);
 			this.changesDuringIndex.clear();
@@ -880,16 +882,17 @@ export class RecursiveFileWatcher implements FileWatcher {
 	}
 
 	/**
-	 * Records a file the initial index finds modified since `options.modifiedSince`, which `addPaths` reports once
-	 * indexing is done and before `ready` resolves.
+	 * Records a file modified since `options.modifiedSince`, or since the `add()` that asked for it, which `addPaths`
+	 * reports once indexing is done and before `ready` or `add()` resolves.
 	 *
 	 * @remarks
-	 * Paths a later `add()` indexes are not reported: they are added once something has read them, such as a linked
-	 * package a render first reached, so their state at that moment is what the caller has seen.
+	 * Paths are added once something has read them, such as a linked package a render first reached, so their state at
+	 * the call is what the caller has seen. An `add()` waits for the ones before it, and each may index a large folder,
+	 * so an edit made in the meantime would be taken for the existing state.
 	 */
 	private reportIfModifiedSince(entryPath: string, kind: EntryKind, stats: Stats): void {
-		const since = this.options.modifiedSince;
-		if (!this.indexingInitialPaths || since === undefined || kind !== 'file' || stats.mtimeMs < since) return;
+		const since = this.reportModifiedSince;
+		if (since === undefined || kind !== 'file' || stats.mtimeMs < since) return;
 		this.modifiedDuringIndex.set(entryPath, this.getMappedPaths(entryPath, stats));
 	}
 

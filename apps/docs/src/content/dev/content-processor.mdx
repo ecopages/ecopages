@@ -30,6 +30,8 @@ One `ContentScanner` per collection reads `**/*<ext>` under `srcDir/<contentDir>
 - parses the YAML frontmatter and validates it with `validateStandardSchema`, so any Standard Schema library works. An invalid file fails the generation, and with it `ecopages build`, instead of the first request,
 - derives `slug`, the path below the content root without its extension, and `segments`, `slug.split('/')`. The longest matching extension wins, so `.react.mdx` is stripped whole when `.mdx` is declared too.
 
+Two files whose slug is the same, such as `intro.mdx` and `intro.react.mdx`, fail the generation with an error that names both.
+
 Entries are sorted with `orderBy`, by slug when unset. A rejected scan is not cached, so fixing the file and saving recovers without a restart.
 
 The scanner reads frontmatter itself, with the `yaml` parser only. A Dynamic Page may import it, and must not load build tooling.

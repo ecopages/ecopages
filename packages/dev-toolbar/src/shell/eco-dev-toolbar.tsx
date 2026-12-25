@@ -139,13 +139,20 @@ export class EcoDevToolbar extends RadiantElement {
 		this.badges = { ...this.badges, [appId]: badge };
 	}
 
+	/**
+	 * Brings the toolbar up to date with the shown page and closes the open panel.
+	 *
+	 * @remarks
+	 * The Build errors panel stays open while there are errors. An edit can both reload the page and fail to build,
+	 * and the reload may finish after the error arrived; closing the panel then would hide an error nobody has read.
+	 */
 	notifyRouteChange(manifest?: EcoDevManifest): void {
 		if (manifest) {
 			updateDevManifestInDocument(manifest);
 		}
 
 		this.navigationLoading.end();
-		this.closePanel();
+		if (this.activeAppId !== 'build-errors' || this.buildErrors.length === 0) this.closePanel();
 
 		this.querySelector<EcoDevToolbarNavigation>('eco-dev-toolbar-navigation')?.refreshSnapshot();
 	}

@@ -44,7 +44,10 @@ export class SolidPlugin extends IntegrationPlugin {
 		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
 		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns);
 		manager.registerStrategy(strategy);
-		manager.registerDevTransformContributor(createSolidDevTransformContributor({ owns, strategy }));
+		const browserPlugins = this.plugins(context.appConfig).filter(
+			({ environments }) => !environments || environments.includes('browser'),
+		);
+		manager.registerDevTransformContributor(createSolidDevTransformContributor({ owns, strategy, browserPlugins }));
 	}
 }
 

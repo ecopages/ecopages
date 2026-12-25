@@ -82,6 +82,40 @@ export function shortageQuery(shortages: Pick<CartMessage, 'variantId' | 'wanted
 }
 
 /**
+ * The notice query for the cart page after several changes, so that a later change does not take away what an earlier
+ * one has to say.
+ *
+ * @param earlier The query of the notice so far, or an empty string.
+ * @param changed The variants the latest change set. An earlier shortage of theirs no longer holds.
+ * @param latest The query of the notice the latest change brought, or an empty string.
+ *
+ * @remarks
+ * Shortages add up. Any other notice speaks for the whole cart and goes before them, as in the answer of one change.
+ */
+export function carryNotice(earlier: string, changed: readonly string[], latest: string): string {
+	const before = new URLSearchParams(earlier);
+	const after = new URLSearchParams(latest);
+	const other = [after, before].find((query) => query.has('notice') && !isShortage(query));
+	if (other) return other.toString();
+	const shortages = new Map([...wantedLines(before)].filter(([variantId]) => !changed.includes(variantId)));
+	for (const [variantId, wanted] of wantedLines(after)) shortages.set(variantId, wanted);
+	return shortages.size > 0
+		? shortageQuery(Array.from(shortages, ([variantId, wanted]) => ({ variantId, wanted })))
+		: '';
+}
+
+/** Whether a query of the cart page names lines that hold fewer than asked. */
+export function isShortage(query: URLSearchParams): boolean {
+	return query.get('notice') === ('short' satisfies CartNotice);
+}
+
+/** The lines a shortage query names, each with the quantity asked for. */
+function wantedLines(query: URLSearchParams): Map<string, number> {
+	const wanted = query.getAll('wanted');
+	return new Map(query.getAll('line').map((variantId, index) => [variantId, Number(wanted[index])]));
+}
+
+/**
  * The shortage message for the cart page, one sentence for each line the query names, or `null` when it names none
  * that the cart still shows short.
  *

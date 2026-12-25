@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import type { EcoComponent } from '@ecopages/core';
 import type { ContentCollectionLoader } from '../types.ts';
@@ -77,7 +79,9 @@ describe('codegen', () => {
 			},
 		]);
 
-		expect(output).toContain("'intro': () => import('../../app/src/content/docs/intro.mdx'),");
+		expect(output).toContain(
+			'["intro", { sourceFile: "src/content/docs/intro.mdx", load: () => import("../../app/src/content/docs/intro.mdx") }],',
+		);
 		expect(output).not.toContain('import * as docs_intro_module from');
 		expect(output).toContain('function attachMdxExports(module: ContentMdxModule, sourceFile: string)');
 		expect(output).toContain('const componentCache = new Map');
@@ -89,7 +93,6 @@ describe('codegen', () => {
 		expect(output).not.toContain('getComponentIdentity');
 		expect(output).toContain("import { HttpError } from '@ecopages/core/errors'");
 		expect(output).toContain('throw HttpError.NotFound(`Unknown content entry: ${slug}`)');
-		expect(output).toContain("'intro': 'src/content/docs/intro.mdx',");
 		expect(output).toContain('export async function getComponent(slug: string)');
 		expect(output).toContain('export async function getEntryDependencies(slug: string)');
 		expect(output).toContain('export const loadComponent = Object.assign((slug: string) => getComponent(slug), {');
@@ -97,7 +100,7 @@ describe('codegen', () => {
 		expect(output).toContain("import { invokeContentEntry } from '@ecopages/content-processor/ownership'");
 		expect(output).toContain('components: [component]');
 		expect(output).not.toContain('...dependencies');
-		expect(output).not.toContain('ownerFile: entrySourceFilesBySlug[slug]');
+		expect(output).not.toContain('ownerFile');
 		expect(output).not.toContain('export const entries');
 	});
 
@@ -109,11 +112,11 @@ describe('codegen', () => {
 			},
 		]);
 
-		expect(output).toContain("'intro': () => import('../../app/src/content/docs/intro.mdx'),");
+		expect(output).toContain('load: () => import("../../app/src/content/docs/intro.mdx")');
 		expect(output).toContain('export const loadComponent = Object.assign(loadEntry, { collection: "docs" });');
 		expect(output).toContain('return Promise.reject(HttpError.NotFound(');
 		expect(output).toContain('const componentLoadPromises = new Map');
-		expect(output).toContain('attachMdxExports(module, entrySourceFilesBySlug[slug]!)');
+		expect(output).toContain('attachMdxExports(module, source.sourceFile)');
 		expect(output).toContain("import type { EcoComponent } from '@ecopages/core'");
 		expect(output).not.toContain('bindComponentIdentity');
 		expect(output).not.toContain('getEntryDependencies');
@@ -219,8 +222,6 @@ describe('codegen', () => {
 
 describe('attachMdxExports ownership guard', () => {
 	test('throws for mismatched lanes, skips async invocation in a foreign lane, and passes in the owning lane', async () => {
-		const { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } = await import('node:fs');
-		const { tmpdir } = await import('node:os');
 		const { runWithComponentRenderContext } = await import('@ecopages/core/integration');
 
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-codegen-')));
@@ -343,9 +344,6 @@ describe('attachMdxExports ownership guard', () => {
 
 describe('generated browser loader', () => {
 	test('loads an entry once for concurrent callers and rejects an unknown slug with NotFound', async () => {
-		const { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } = await import('node:fs');
-		const { tmpdir } = await import('node:os');
-
 		const tempDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-codegen-browser-')));
 		mkdirSync(path.join(tempDir, 'node_modules', '@ecopages'), { recursive: true });
 		const packageRoot = path.join(path.dirname(path.fromFileUrl(import.meta.url)), '..', '..');
@@ -384,5 +382,94 @@ describe('generated browser loader', () => {
 		} finally {
 			rmSync(tempDir, { force: true, recursive: true });
 		}
+	});
+});
+
+describe('generated lookups by slug', () => {
+	const inherited = ['constructor', 'toString', '__proto__'];
+	let rootDir: string;
+
+	beforeAll(() => {
+		rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-codegen-slugs-')));
+		const packageRoot = path.join(path.dirname(path.fromFileUrl(import.meta.url)), '..', '..');
+		const scope = path.join(rootDir, 'node_modules', '@ecopages');
+		mkdirSync(scope, { recursive: true });
+		mkdirSync(path.join(rootDir, 'cache'));
+		symlinkSync(packageRoot, path.join(scope, 'content-processor'), 'dir');
+		symlinkSync(
+			path.fromNative(realpathSync(path.join(packageRoot, 'node_modules', '@ecopages', 'core'))),
+			path.join(scope, 'core'),
+			'dir',
+		);
+	});
+
+	afterAll(() => rmSync(rootDir, { force: true, recursive: true }));
+
+	/** Writes one entry per slug and loads the three modules generated for them. */
+	async function loadCollection(name: string, slugs: string[]) {
+		const entrySources = slugs.map((slug, index) => ({
+			entry: { slug, segments: slug.split('/') },
+			filePath: path.join(rootDir, name, `${index}.mjs`),
+		}));
+		mkdirSync(path.join(rootDir, name), { recursive: true });
+		for (const { entry, filePath } of entrySources) {
+			writeFileSync(
+				filePath,
+				`export default () => ${JSON.stringify(entry.slug)};\nexport const config = { identity: { id: 'x', file: 'x', integration: 'test' } };\n`,
+			);
+		}
+		const load = async <T>(file: string, source: string): Promise<T> => {
+			const modulePath = path.join(rootDir, 'cache', `${name}.${file}.mts`);
+			writeFileSync(modulePath, source);
+			return (await import(modulePath)) as T;
+		};
+		return {
+			entries: await load<{ getEntry: (slug: string) => { slug: string } }>(
+				'entries',
+				renderCollectionEntriesModule(
+					name,
+					entrySources.map(({ entry }) => entry),
+				),
+			),
+			server: await load<{ loadComponent: ContentCollectionLoader }>(
+				'server',
+				renderCollectionComponentsModule(name, path.join(rootDir, 'cache'), rootDir, entrySources),
+			),
+			browser: await load<{ loadComponent: ContentCollectionLoader }>(
+				'browser',
+				renderCollectionBrowserModule(name, path.join(rootDir, 'cache'), rootDir, entrySources),
+			),
+		};
+	}
+
+	test.each(inherited)('answers 404 for "%s", a property every object inherits', async (slug) => {
+		const { entries, server, browser } = await loadCollection('inherited', ['intro']);
+		const notFound = expect.objectContaining({ status: 404, message: `Unknown content entry: ${slug}` });
+
+		expect(() => entries.getEntry(slug)).toThrow(notFound);
+		await expect(server.loadComponent(slug)).rejects.toEqual(notFound);
+		await expect(browser.loadComponent(slug)).rejects.toEqual(notFound);
+	});
+
+	test('finds entries whose slug is an inherited property name', async () => {
+		const { entries, server, browser } = await loadCollection('named', inherited);
+
+		for (const slug of inherited) {
+			expect(entries.getEntry(slug).slug).toBe(slug);
+			await expect(server.loadComponent(slug)).resolves.toBeTypeOf('function');
+			const component = (await browser.loadComponent(slug)) as unknown as () => string;
+			expect(component()).toBe(slug);
+		}
+	});
+
+	const awkward = ["it's-new", 'back\\slash', 'line\nbreak', '</script>', '`${x}`"'];
+
+	test.each(awkward)('finds the entry whose slug is %j', async (slug) => {
+		const { entries, server, browser } = await loadCollection('awkward', awkward);
+
+		expect(entries.getEntry(slug).slug).toBe(slug);
+		await expect(server.loadComponent(slug)).resolves.toBeTypeOf('function');
+		const component = (await browser.loadComponent(slug)) as unknown as () => string;
+		expect(component()).toBe(slug);
 	});
 });

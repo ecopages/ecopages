@@ -3,13 +3,19 @@ import { localsBrand } from '../types/locals-brand.ts';
 import type {
 	AnyEcoMiddleware,
 	EcoMiddleware,
+	GuardResult,
+	GuardStage,
+	ListLocals,
+	MergeLocals,
 	MiddlewareLocalsAfter,
 	MiddlewareStage,
 	MiddlewareStageInput,
+	PassedBy,
 	ProvidedBy,
 	RuntimeMiddlewareStage,
 	StageResult,
 } from '../types/middleware-types.ts';
+import { GuardPass } from '../types/guard-pass.ts';
 
 /**
  * Creates one middleware from a stage.
@@ -24,6 +30,92 @@ export function createMiddleware<TResult extends StageResult | Promise<StageResu
 	stage: MiddlewareStage<{}, TResult>,
 ): EcoMiddleware<ProvidedBy<Awaited<TResult>>> {
 	return brand([stage]);
+}
+
+/** The stages {@link createGuard} made. A composition holds the same stages, so it carries the mark. */
+const guardStages = new WeakSet<RuntimeMiddlewareStage>();
+
+/**
+ * Creates a middleware that decides who may go on.
+ *
+ * @remarks
+ * It refuses by returning a `Response` or throwing an `HttpError`, and lets the request through by returning
+ * `next(locals)`, whose locals are typed as those of {@link createMiddleware}. `next` starts nothing by itself, so
+ * nothing behind the guard runs before the guard has decided. Await what it looks up: a promise is truthy, so a check
+ * of one refuses nobody. A promise passed to `next` is an error. To change the response of the later stages, use
+ * `createMiddleware`.
+ *
+ * A guard works in every `middleware` list. Code that must not be public by mistake, such as a server function, asks
+ * for one, and a middleware that only provides a value, such as a session that may be `null`, does not count.
+ *
+ * A guard that builds on others takes them first. They run before it, and their locals are typed in `ctx.locals`. A list
+ * that names the new guard has them too, so it does not name them again.
+ *
+ * @example
+ * ```ts
+ * export const requireEditor = createGuard(async (ctx, next) => {
+ * 	const user = await readUser(ctx.request);
+ * 	if (!user) throw HttpError.Unauthorized();
+ * 	if (user.role !== 'editor') throw HttpError.Forbidden();
+ * 	return next({ user });
+ * });
+ *
+ * export const requireAdmin = createGuard([requireEditor], ({ locals }, next) => {
+ * 	if (!locals.user.isAdmin) throw HttpError.Forbidden();
+ * 	return next();
+ * });
+ * ```
+ */
+export function createGuard<TResult extends GuardResult | Promise<GuardResult>>(
+	guard: GuardStage<TResult>,
+): EcoMiddleware<PassedBy<Awaited<TResult>>>;
+export function createGuard<
+	const TBefore extends readonly AnyEcoMiddleware[],
+	TResult extends GuardResult | Promise<GuardResult>,
+>(
+	before: TBefore,
+	guard: GuardStage<TResult, ListLocals<TBefore>>,
+): EcoMiddleware<MergeLocals<ListLocals<TBefore>, PassedBy<Awaited<TResult>>>>;
+export function createGuard(
+	...options: [GuardStage] | [before: readonly AnyEcoMiddleware[], guard: GuardStage<GuardResult, never>]
+): AnyEcoMiddleware {
+	const [before, guard] = options.length === 1 ? [[], options[0]] : [options[0], options[1] as GuardStage];
+	const stage: MiddlewareStage = async (context, next) => {
+		const decision: GuardResult = await guard(context, passGuard);
+		if (decision instanceof GuardPass) {
+			assertAwaited(decision.locals);
+			return next(decision.locals);
+		}
+		if (decision) return decision;
+		throw new TypeError(
+			'[ecopages] A guard returned nothing. Return next() to let the request through, or refuse it with a Response or an HttpError.',
+		);
+	};
+	guardStages.add(stage);
+	return brand([...assertNoDuplicateStages(collectStages(before), 'guard'), stage]);
+}
+
+/**
+ * A lookup a guard forgot to await is a promise, which is always truthy, so its check let everyone through.
+ *
+ * @throws When a guard provides a promise as a local.
+ */
+function assertAwaited(locals: object): void {
+	for (const [name, value] of Object.entries(locals)) {
+		if (typeof value?.then !== 'function') continue;
+		throw new TypeError(`[ecopages] A guard provided "${name}" as a promise. Await it before the guard checks it.`);
+	}
+}
+
+function passGuard(): GuardPass<{}>;
+function passGuard<TLocals extends object>(locals: TLocals): GuardPass<TLocals>;
+function passGuard(locals: object = {}): GuardPass<any> {
+	return new GuardPass(locals);
+}
+
+/** Whether {@link createGuard} made a stage {@link flattenMiddleware} returned. */
+export function isGuardStage(stage: RuntimeMiddlewareStage): boolean {
+	return guardStages.has(stage);
 }
 
 /**
@@ -93,7 +185,7 @@ function stagesOf(entry: AnyEcoMiddleware): readonly RuntimeMiddlewareStage[] | 
  * behind. Declare a shared guard once, in the composition that owns it. A stage is typed for the context it reads,
  * so the pipeline that runs it names that context as `TContext`; this is the one place the two are joined.
  *
- * @throws When one stage appears twice, naming both positions and `label`, or when an entry is an object neither
+ * @throws When one stage appears twice, naming both positions and `label`, or when an entry is an object no
  * factory made.
  */
 export function flattenMiddleware<TContext extends { readonly locals: object }>(
@@ -111,7 +203,7 @@ function collectStages(entries: readonly (AnyEcoMiddleware | RuntimeMiddlewareSt
 		const stages = stagesOf(entry);
 		if (!stages) {
 			throw new Error(
-				'[ecopages] A middleware list holds an object that createMiddleware or composeMiddleware did not make. List the middleware itself, not a copy of it.',
+				'[ecopages] A middleware list holds an object that createMiddleware, createGuard or composeMiddleware did not make. List the middleware itself, not a copy of it.',
 			);
 		}
 		return [...stages];

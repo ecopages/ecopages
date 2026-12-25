@@ -119,6 +119,9 @@ export type {
 export type {
 	AnyEcoMiddleware,
 	EcoMiddleware,
+	GuardNext,
+	GuardResult,
+	GuardStage,
 	ListLocals,
 	MergeLocals,
 	MiddlewareContext,

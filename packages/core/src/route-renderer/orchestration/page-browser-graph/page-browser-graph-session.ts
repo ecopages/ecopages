@@ -441,9 +441,6 @@ export function createPageBrowserGraphEntryFingerprint(contribution: PageBrowser
 }
 
 /**
- * Collects dependency paths used for graph invalidation.
- */
-/**
  * The files whose edit invalidates a route's browser graph.
  *
  * @remarks

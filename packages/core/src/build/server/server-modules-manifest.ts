@@ -201,13 +201,11 @@ export function requireProductionServerModules(appConfig: EcoPagesAppConfig): Pr
 }
 
 /**
- * Error when production cannot resolve a compiled server module.
+ * The production server build holds no module for a source the app imports.
  *
  * @remarks
- * Names the source file and tells the operator to run `ecopages build`. It is
- * never a compile fallback.
+ * Production never compiles the source instead: the message names the source key and asks for `ecopages build`.
  */
-/** The production server build holds no module for a source the app imports. */
 export class MissingProductionServerModuleError extends Error {
 	readonly sourceKey: string;
 

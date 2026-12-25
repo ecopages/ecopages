@@ -29,7 +29,7 @@ Disable it in the project with `devToolbar: devToolbar({ enabled: false })`, or 
 - **Navigation** — route timing archive, initial load, client navigation latency, HMR status, and page Integration (the current owner reported by core's navigation coordinator); writes `#__ECO_DEV_NAV_TELEMETRY__` in `document.head` (with `data-eco-persist`) for machine/AI debug
 - **Deps** — Page Browser Graph entry/chunk assets, vendor URLs, lazy-load hints
 - **Islands** — inspect island hosts stamped with `data-eco-island`, including SSR-emitted React `<eco-island>` hosts; repeated component instances are shown independently and hydration status reports `hydrated` (via `data-eco-hydrated` or verified component update completion), `registered` (for defined custom elements awaiting update completion), or `ssr-only`
-- **A11y** — axe-core audit (with built-in fallback checks) and in-page highlights
+- **A11y** — built-in checks plus an axe-core audit, with in-page highlights
 - **Settings** — dock placement (top, bottom, left, right; default bottom), stealth mode (on by default: the dock hides when idle), and documentation link
 
 ## Bring your own dev toolbar

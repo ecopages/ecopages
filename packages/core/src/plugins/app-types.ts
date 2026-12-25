@@ -21,7 +21,7 @@ export interface AppTypesContext {
  */
 export interface AppTypes {
 	/**
-	 * Modules of ambient declarations, such as `@ecopages/image-processor/types`.
+	 * Modules of ambient declarations, such as `@acme/processor/types`.
 	 *
 	 * @remarks
 	 * They resolve from the app, so name a module of a package the app installs itself.
@@ -36,7 +36,7 @@ export interface AppTypes {
 	 */
 	fileTypes?: Readonly<Record<string, string>>;
 	/**
-	 * Ambient declarations generated from the app's own files, such as `declare module 'ecopages:images' { … }`.
+	 * Ambient declarations generated from the app's own files, such as `declare module 'ecopages:content/posts' { … }`.
 	 *
 	 * @remarks
 	 * The text goes into a file without imports or exports. A top-level one would turn every `declare module` of the

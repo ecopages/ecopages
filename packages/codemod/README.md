@@ -18,6 +18,7 @@ Paths default to `src`. Extra flags pass through to jscodeshift, so `--dry --pri
 
 | Transform                     | Added in | Migrates                                                                                                                                                        |
 | ----------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrate-image-imports`       | 0.18.0   | `ecopages:images` names, `EcoImage` props, front matter images and `imageProcessorPlugin()` options to imported image files                                     |
 | `migrate-react-html-template` | 0.17.0   | `EcoPropsScript` and `pageModuleUrl` out of the HTML template                                                                                                   |
 | `migrate-radiant-refs`        | 0.10.0   | `@ecopages/radiant` `@query` options and `createQuery` options to `@ref`, `@refAll`, `@query(selector)` and `@queryAll(selector)` (Radiant 0.11.0)              |
 | `migrate-radiant-bindings`    | 0.10.0   | `@ecopages/radiant` `$name` companion bindings and the `bind` option to `this.$` (Radiant 0.10.0)                                                               |
@@ -34,6 +35,37 @@ A transform leaves code it cannot rewrite safely unchanged and reports it, so th
 It also moves the `locals` a page reads in `render` into a new `props` hook and drops `requires`, since `render` no longer receives `locals`. It does so only for a literal `cache: 'dynamic'` page with a `middleware` list and without `props`, whose `render` destructures `locals` and reads it as member chain values outside any condition, loop, `try`, `await` or nested function, since `props` reads every chain on every request. What `props` returns is sent to the browser, so each chain becomes one prop holding only that value (`locals.session.user` becomes `sessionUser`), never a whole session or user object. A page is reported when it passes, calls, indexes or spreads `locals`, reads both a value and a member of it, reads `locals.params` or `locals.query`, or would need a reserved word as a prop name. It leaves `EcoMiddleware<Context>` annotations, assignments in branches, and every other page that declares `requires` or reads `locals` in `render` unchanged. Recast prints new code one key per line, so run your formatter afterwards. It also reports each `interface RequestLocals` declared in a `declare module '@ecopages/core'` block, since the global interface is removed and the augmentation types nothing; pass the declaration file as a path when it sits outside `src` (`npx @ecopages/codemod migrate-middleware-locals src modules.d.ts`). To finish one, make sure a `createMiddleware` stage provides each local it declared, list that middleware on every page or route that reads them, annotate the locals a shared layout entry reads on its factory parameter, then delete the declaration. When the run ends, the CLI prints a migration brief listing each of those as `file:line`, the docs to read, and a prompt to hand to a coding agent.
 
 The release notes of each core version name the transform that goes with its breaking changes.
+
+### `migrate-image-imports`
+
+Since 0.18.0 a module imports an image file itself, and `ecopages:images` is gone:
+
+```bash
+npx @ecopages/codemod migrate-image-imports
+```
+
+Run it in the app's folder, before you change `eco.config.ts` by hand: it reads the image folder there. If that folder is not a literal path, name it with `--images=src/images`.
+
+It rewrites `.js`, `.jsx`, `.ts`, `.tsx`, `.md` and `.mdx` files:
+
+- each `ecopages:images` name to a relative import of its file, with the name kept;
+- `{...plantJpg}` on `EcoImage` to `src={plantJpg}`, in place of a `src` before it;
+- `layout`, `aspectRatio`, `unstyled` and `staticVariant` out of `EcoImage`;
+- a front matter image name to the path of the file, relative to the content file;
+- the options of `imageProcessorPlugin()` to `widths`, `quality` and `format`, without those that equal the default, and the imports and constants only the old options read.
+
+It reports, with the line:
+
+- a name that two files could mean, or none;
+- CSS an image now needs in place of a removed prop, and `object-fit: cover` for one with both `width` and `height`;
+- another spread on `EcoImage`, or a `src` after the image, which replaces it;
+- an image spread on a plain `<img>`, passed to other code, or found by a computed name;
+- front matter it changed: list the field in `images` of the collection;
+- an image name in a front matter list or nested field, which it leaves;
+- an `outputDir` or `acceptedFormats` it removed;
+- a `publicPath` on another host, which has no replacement;
+- code in an MDX file that it cannot read and that names an image;
+- text, comments and types that still name the old API.
 
 ### `migrate-react-html-template`
 

@@ -29,6 +29,7 @@ sources:
   - scripts/check-portability.ts
   - scripts/check-ignored-files.ts
   - scripts/check-templates.ts
+  - scripts/typecheck-fixtures.ts
   - .husky/pre-commit
   - .github/workflows/ci.yml
   - package.json
@@ -48,13 +49,13 @@ flowchart TD
   end
   subgraph Local["Local commit hook"]
     H1["lint-staged: oxlint --fix, prettier --write"]
-    H2["typecheck, typecheck:e2e"]
+    H2["typecheck"]
     H3["test:vitest, headless"]
     H1 --> H2 --> H3
   end
   subgraph Fast["CI job fast"]
     F1["check:ignored, check:templates, lint, format:check"]
-    F2["typecheck, typecheck:e2e, test:vitest"]
+    F2["typecheck, test:vitest"]
     F3["smoke:templates, smoke:recipes"]
     F1 --> F2 --> F3
   end
@@ -135,8 +136,8 @@ A test that starts a server process of its own uses `e2e/utils/server-process.ts
 
 - `spawnServer()` starts it, and `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it.
 - `anyPortEnv` is the environment of a server that starts once (`start`, `preview` or `dist/server/app.mjs`): the OS picks the port as the server binds it.
-- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, or a build that names its own origin.
-- `waitForServedOrigin()` returns the origin the server logs once it listens. Wait for it before the first request: another process can take a reserved port first, and would answer until the server exits.
+- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, or a build that names its own origin. The port is free on `127.0.0.1` and on `::1`, since `localhost` can be either, lies below the range the OS uses for outgoing connections, and comes from a block of ports that no other worker of the same run uses; two runs at once can still pick the same port.
+- `waitForServedOrigin()` returns the origin the server logs once it listens, and fails at once when `ecopages dev` reports a failed start, after which it stays alive and waits for a file change. A test of that recovery waits with `waitForResponse()` instead. Wait for it before the first request: another process can take a reserved port first, and would answer until the server exits.
 - `waitForResponse()` requests a URL until a response passes its `ready` check. Before the ready line, as for the error page of a dev server that fails to start, `ready` accepts only what that server answers.
 - `waitUntil()` waits for any other condition.
 
@@ -155,12 +156,12 @@ A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixtu
 | `smoke:standalone:ecoshop` | Builds ecoshop with the standalone default and checks that `dist/server/node_modules` holds no `.node` file and no package of `packages/core/src/build/build-only-packages.json`, and that `dist/` is under 16 MB (`--pure-js-under-mb 16 --dist-only`). |
 | `smoke:packed` (`scripts/smoke-packed-templates.ts`) | Packs the publishable packages, installs each template against the tarballs and runs it. Not part of CI's job list; run it before a release. |
 
-Four static checks run beside them: `check:ignored` finds tracked files that an ignore rule also matches, since `pnpm pack` would drop them; `check:templates` validates the template manifest and agent skills; `check:portability` (inside `typecheck`) enforces three rules across the packages, plus the core layering and serve-closure checks ([Overview](/dev#core-source-layers)): no `Bun.write` or `Bun.file` in packages outside `@ecopages/file-system`, no `@ecopages/core/bun` or `/node` subpath imports in apps, templates, playgrounds and fixtures, and no direct `process.env` writes in tests (use `vi.stubEnv`); `typecheck:e2e` type checks the Playwright code.
+Static checks run beside them: `check:ignored` finds tracked files that an ignore rule also matches, since `pnpm pack` would drop them; `check:templates` validates the template manifest and agent skills; `check:portability` (inside `typecheck`) enforces three rules across the packages, plus the core layering and serve-closure checks ([Overview](/dev#core-source-layers)): no `Bun.write` or `Bun.file` in packages outside `@ecopages/file-system`, no `@ecopages/core/bun` or `/node` subpath imports in apps, templates, playgrounds and fixtures, and no direct `process.env` writes in tests (use `vi.stubEnv`). `typecheck` covers every package, app, template and playground through its own `typecheck` script, then the root `scripts/` (`typecheck:scripts`) and the end-to-end code (`typecheck:e2e`). `typecheck:e2e` checks the test files and the fixtures without a `tsconfig.json` as one program, `e2e/tsconfig.json`, then `scripts/typecheck-fixtures.ts` runs `tsc` in every fixture that has one, because the fixtures differ in JSX runtime and paths. A new fixture with a `src` folder that is in neither place fails the check.
 
 ## What runs where
 
-- **Commit hook** (`.husky/pre-commit`): `lint-staged` (oxlint and Prettier on staged files), then `test:pre-commit`: `typecheck`, `typecheck:e2e` and `test:vitest`. It runs no Playwright and no smoke. A docs-only commit still runs it unless committed with `--no-verify`.
-- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`: `check:ignored`, `check:templates`, `lint`, `format:check`, `typecheck` and `typecheck:e2e`. `unit` runs `test:vitest`, then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
+- **Commit hook** (`.husky/pre-commit`): `lint-staged` (oxlint and Prettier on staged files), then `test:pre-commit`: `typecheck` and `test:vitest`. It runs no Playwright and no smoke. A docs-only commit still runs it unless committed with `--no-verify`.
+- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`: `check:ignored`, `check:templates`, `lint`, `format:check` and `typecheck`. `unit` runs `test:vitest`, then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
 - **`e2e`**: the four-shard `pnpm test:e2e` matrix behind one required check; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
 - **`windows`**: `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests keep their database files in one folder that `vitest.global-setup.ts` deletes after the last test, because Windows refuses to delete a folder right after its database is closed. Vitest ends its workers only after that teardown, so the deletion retries while Windows still refuses.
 - **`standalone-macos`** and **`standalone-linux`** (pull requests into `main`, which are releases and hotfixes, and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads ecoshop's `dist/`, even when the check fails; the Linux job unpacks it in a `node:24-slim` container, starts `node dist/server/app.mjs` and expects `/` to answer 200, so a `dist/` that holds a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. The Linux job runs only when the macOS job uploaded `dist/`: when the macOS job is skipped, it is skipped too, and when the macOS job is cancelled, for example for want of a macOS runner, the Linux job is skipped and the cancellation is the only failure.

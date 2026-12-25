@@ -142,8 +142,14 @@ export type HtmlOptions<E = EcoPagesElement> = ComponentOptions<HtmlTemplateProp
  * @remarks
  * `P` adds props to `LayoutProps`. Extra props must be optional for the layout to be accepted by
  * `eco.page({ layout })`, which passes only `LayoutProps` and the entry's props factory output.
+ *
+ * A Layout that wraps Pages of several Integrations types its `children` more widely than its own element type, as
+ * `LayoutProps<unknown>` does.
  */
-export type LayoutOptions<E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>> = ComponentOptions<P, E>;
+export type LayoutOptions<E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>> = ComponentOptions<
+	P,
+	E
+>;
 
 /**
  * Base options shared by all page variants
@@ -329,7 +335,7 @@ export interface Eco {
 	/**
 	 * Create a route layout component.
 	 */
-	layout: <E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>>(
+	layout: <E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>>(
 		options: LayoutOptions<E, P>,
 	) => EcoComponent<P, E>;
 

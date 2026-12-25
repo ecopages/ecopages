@@ -30,6 +30,40 @@ describe('codegen', () => {
 		expect(output).not.toContain('getComponent');
 	});
 
+	test('renderCollectionEntriesModule imports each image once, for the entries that name it', () => {
+		const output = renderCollectionEntriesModule(
+			'posts',
+			[
+				{ title: 'A', cover: './plant.jpg', slug: 'a', segments: ['a'] },
+				{ title: 'B', cover: './plant.jpg', slug: 'b', segments: ['b'] },
+				{ title: 'C', slug: 'c', segments: ['c'] },
+			],
+			new Map([
+				['a', { cover: '../plant.jpg' }],
+				['b', { cover: '../plant.jpg' }],
+			]),
+		);
+
+		expect(output.match(/^import .*$/gmu)).toEqual([
+			"import { HttpError } from '@ecopages/core/errors';",
+			'import image0 from "../plant.jpg";',
+		]);
+		expect(output).toContain('"title":"A","cover":image0,');
+		expect(output).toContain('"title":"B","cover":image0,');
+		expect(output).not.toContain('"./plant.jpg"');
+	});
+
+	test('renderVirtualModuleTypes types the image fields as imported images', () => {
+		const output = renderVirtualModuleTypes(
+			{ posts: { entryType: '@acme/posts#Post', images: ['cover'] } },
+			appTypesContext,
+		);
+
+		expect(output).toContain(
+			`WithImages<import("@acme/posts").Post, "cover", import('@ecopages/image-processor/attributes').ImageSource>`,
+		);
+	});
+
 	test('renderCollectionComponentsModule emits lazy MDX loaders, attach helper, and async getComponent', () => {
 		const output = renderCollectionComponentsModule('docs', '/tmp/cache', '/app', [
 			{

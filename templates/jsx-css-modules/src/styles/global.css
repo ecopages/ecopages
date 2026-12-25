@@ -86,6 +86,10 @@ svg {
 	max-width: 100%;
 }
 
+img {
+	height: auto;
+}
+
 button {
 	font: inherit;
 	color: inherit;

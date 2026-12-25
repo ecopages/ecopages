@@ -1,7 +1,7 @@
 import { withBasePath } from '@ecopages/core';
 import { BaseLayout } from '../layouts/base-layout';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { logoOnGhDarkPng } from 'ecopages:images';
+import logo from '../images/logo-on-gh-dark.png';
 import styles from './image.module.css';
 
 export const config = {
@@ -21,7 +21,7 @@ Click the image below to open the detail page and see a cross-page view transiti
 
 <a href={withBasePath('/image-detail/')} class={styles.link}>
   <div data-view-transition="logo-image" data-view-transition-animate="fade" data-view-transition-duration="600ms" class={styles.frame}>
-    <EcoImage {...logoOnGhDarkPng} alt="Logo on GitHub dark" width={320} height={240} />
+    <EcoImage src={logo} alt="Logo on GitHub dark" width={320} />
   </div>
 </a>
 

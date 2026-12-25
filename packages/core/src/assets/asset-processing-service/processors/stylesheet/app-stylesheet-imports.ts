@@ -3,8 +3,8 @@ import { fileSystem } from '@ecopages/file-system';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { isExternalReference, scanCss, splitReference, wrapInConditions, type CssImport } from './css-scanner.ts';
 import { ImportOrder } from './import-order.ts';
-import { isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
-import { formatRefusedImport, warnStylesheetOnce } from './stylesheet-warnings.ts';
+import { formatRefusedImport, isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
+import { warnStylesheetOnce } from './stylesheet-warnings.ts';
 
 /** The real path of `file`, or `file` itself when it does not exist (yet). */
 export function realPath(file: string): string {

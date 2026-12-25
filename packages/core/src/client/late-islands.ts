@@ -10,12 +10,22 @@ export type LateIslandsOptions = {
 	triggerAttribute: string;
 	/** Gets the module URL when the trigger fires. The Integration hydrates the hosts that have it. */
 	moduleAttribute: string;
+	/**
+	 * Whether the visitor used the host before its trigger was bound. It then starts without waiting for the trigger.
+	 *
+	 * @remarks
+	 * For an Integration that records early events and replays them when it hydrates the host.
+	 */
+	wasUsed?(host: HTMLElement): boolean;
 	/** Loads what hydrates a host. It resolves once the host can take events. */
 	loadHydration(): Promise<(host: HTMLElement) => Promise<void>>;
 };
 
 /** What starts an Island again after its code failed to load: the next click or submit. */
 const RETRY: LoadTrigger = { 'on:interaction': 'click' };
+
+/** Starts an Island at once, and keeps the events that come while it loads. */
+const SOON: LoadTrigger = { 'on:idle': true };
 
 /**
  * Hydrates the Island Hosts with a trigger, each when its trigger fires, now and after each client navigation.
@@ -28,6 +38,7 @@ export function startLateIslands({
 	lateModuleAttribute,
 	triggerAttribute,
 	moduleAttribute,
+	wasUsed = () => false,
 	loadHydration,
 }: LateIslandsOptions): void {
 	const waiting = new Map<HTMLElement, () => void>();
@@ -111,7 +122,7 @@ export function startLateIslands({
 			forget(host);
 		}
 		for (const host of document.querySelectorAll<HTMLElement>(`[${lateModuleAttribute}]`)) {
-			bind(host, JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
+			bind(host, wasUsed(host) ? SOON : JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
 		}
 	};
 

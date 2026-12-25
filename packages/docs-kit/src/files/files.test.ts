@@ -4,7 +4,9 @@ import { path } from '@ecopages/file-system/path';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PluggableList } from 'unified';
 import { z } from 'zod';
+import { withDocs } from '../app/index.ts';
 import { defineDocs } from '../config/define-docs.ts';
 import type { DefineDocsOptions } from '../config/options.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
@@ -228,18 +230,52 @@ describe('markdownTwinFile', () => {
 		});
 	});
 
-	it('runs the site content remark plugins, so the twin reads what the page shows', async () => {
-		const rewriteHeadings = () => (tree: { children: { type: string; children?: { value?: string }[] }[] }) => {
+	const headingsAs =
+		(text: string) => () => (tree: { children: { type: string; children?: { value?: string }[] }[] }) => {
 			for (const node of tree.children) {
-				if (node.type === 'heading' && node.children?.[0]) node.children[0].value = 'Rewritten';
+				if (node.type === 'heading' && node.children?.[0]) node.children[0].value = text;
 			}
 		};
-		const twin = markdownTwinFile(defineDocs(base), entries, {
-			remarkPlugins: [rewriteHeadings],
-		});
 
-		expect(await twin.content({ params: { slug: ['guides', 'intro'] }, appConfig })).toContain('## Rewritten');
+	/** The app config of a site that gave `withDocs()` these content plugins, with the content processor of the tests. */
+	function siteConfig(docs: ReturnType<typeof defineDocs>, remarkPlugins: PluggableList): EcoPagesAppConfig {
+		const processors = withDocs(docs, {}, { mdx: { remarkPlugins } }).processors ?? [];
+		return {
+			...appConfig,
+			processors: new Map<string, unknown>([
+				...processors.map((processor) => [processor.name, processor] as const),
+				[CONTENT_PROCESSOR_NAME, contentProcessor],
+			]),
+		} as unknown as EcoPagesAppConfig;
+	}
+
+	it('runs the content plugins given to withDocs() in the twin and in every search index', async () => {
+		const docs = defineDocs(base);
+		const site = { params: { slug: ['guides', 'intro'] }, appConfig: siteConfig(docs, [headingsAs('Rewritten')]) };
+		const [entry] = entries.filter(({ slug }) => slug === 'guides/intro');
+
+		expect(await markdownTwinFile(docs, entries).content(site)).toContain('## Rewritten');
+		expect(await searchIndexFile(docs, [entry!]).content(site)).toContain('Rewritten');
+		expect(
+			await collectionSearchIndexFile(docs, {
+				name: 'dev',
+				pages: [{ entry: entry!, path: '/dev/intro', section: 'Dev' }],
+			}).content(site),
+		).toContain('Rewritten');
 	});
+
+	it('runs the content plugins given to the route file in place of the ones given to withDocs()', async () => {
+		const docs = defineDocs(base);
+		const twin = markdownTwinFile(docs, entries, { remarkPlugins: [headingsAs('Own')] });
+
+		expect(
+			await twin.content({
+				params: { slug: ['guides', 'intro'] },
+				appConfig: siteConfig(docs, [headingsAs('Rewritten')]),
+			}),
+		).toContain('## Own');
+	});
+
 	it('links as the page renders them: under the app basePath, with Page links spelled', async () => {
 		const linkingConfig = {
 			...appConfig,

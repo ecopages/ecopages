@@ -50,6 +50,7 @@ export {
 	createJsxImportSourcePragma,
 	filterJsxSourceExtensions,
 	isJsxSourceExtension,
+	readJsxImportSourcePragma,
 } from './plugins/jsx-import-source.utils.ts';
 export {
 	resolveDocumentShellLayouts,
@@ -118,4 +119,4 @@ export {
 	isProductionRuntime,
 	type EcopagesBooleanEnvironmentVariable,
 	type EcopagesEnvironmentVariable,
-} from './env.ts';
+} from './environment.ts';

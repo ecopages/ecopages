@@ -105,7 +105,7 @@ Core's own hooks declare native filters, so Rolldown calls them only for the mod
 
 `BuildResult` is a `BuildSuccess` or a `BuildFailure`, told apart by `success`.
 
-- A `BuildFailure` carries only `logs`. A Rolldown `BundleError` becomes one log per underlying error; any other error, an `AggregateError` included, becomes one log (`toBuildLogs`).
+- A `BuildFailure` carries `logs`, and in `watchFiles` the files outside `node_modules` the build read before it failed plus those its plugins declared with `addWatchFile`. A Rolldown `BundleError` becomes one log per underlying error; any other error, an `AggregateError` included, becomes one log (`toBuildLogs`).
 - A `BuildSuccess` carries `outputs`, `warnings`, `dependencyGraph`, `entryOutputs` and `outputGraph`.
   - `dependencyGraph.entrypoints` maps each entry to its source-module closure, inlined and tree-shaken imports included, plus the files plugins declared with `addWatchFile` for a module in it. Cache owners bind exactly those paths in the build-input index, so a file one entry's plugin read never ties another entry's cache to it.
   - `dependencyGraph.pluginModules` maps each module id a closure holds that a plugin provides, a `\0` virtual module `module()` declared or an id an `onResolve` callback resolved, external ones included, to that plugin's name. The dev server graph keys a Processor's changes on it ([Module loading](/dev/module-loading)).

@@ -9,7 +9,7 @@ import type { AppHost } from './adapters/app-host.ts';
 import { DevSession } from './adapters/node/dev-session.ts';
 import { createClackDefaultPrompt } from './adapters/shared/runtime/port-manager-default-prompt.ts';
 import { ECOPAGES_DEV_RESTART_EXIT_CODE, ECOPAGES_DEV_RESTART_REASON_ENV } from './dev/development-restart.ts';
-import { getEcopagesEnv } from './env.ts';
+import { getEcopagesEnv } from './environment.ts';
 
 /** The host of an `ecopages dev` child: its watch-mode session, its restart, and the port prompt. */
 export function createDevHost(): AppHost {

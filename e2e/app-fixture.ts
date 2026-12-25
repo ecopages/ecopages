@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
 	existsSync,
@@ -16,8 +16,7 @@ import path from 'node:path';
 import { test as base } from './base-test.ts';
 import { copyFixtureApp } from '../packages/core/__fixtures__/app/copy-fixture-app.ts';
 import { ECOPAGES_CONFIG_FILE_ENV } from '../packages/core/src/config/resolve-eco-config-path.ts';
-import { readServedOrigin } from '../packages/core/__fixtures__/served-origin.ts';
-import { reservePort } from './utils/server-process.ts';
+import { reservePort, spawnServer, waitForServedOrigin, type ServerProcess } from './utils/server-process.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const ecopagesCli = path.join(repoRoot, 'packages', 'ecopages', 'bin', 'cli.js');
@@ -76,33 +75,6 @@ export type App = {
 	/** The folder of each package of {@link AppOptions.linkOutside}, by name. */
 	linkedPackages: Readonly<Record<string, string>>;
 };
-
-function waitForReadyLine(child: ChildProcess, readTail: () => string, timeoutMs: number): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const timer = setTimeout(() => {
-			cleanup();
-			reject(new Error(`The server did not print its ready line within ${timeoutMs} ms.\n${readTail()}`));
-		}, timeoutMs);
-		const onData = () => {
-			if (readServedOrigin(readTail()) !== undefined) {
-				cleanup();
-				resolve();
-			}
-		};
-		const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-			cleanup();
-			reject(new Error(`The server exited (${signal ?? code}) before it was ready.\n${readTail()}`));
-		};
-		const cleanup = () => {
-			clearTimeout(timer);
-			child.stdout?.off('data', onData);
-			child.off('exit', onExit);
-		};
-
-		child.stdout?.on('data', onData);
-		child.once('exit', onExit);
-	});
-}
 
 async function stopServer(child: ChildProcess): Promise<void> {
 	if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
@@ -273,39 +245,32 @@ export const test = base.extend<{}, { appOptions: AppOptions | undefined; app: A
 			}
 
 			const workerDir = createWorkerDir(`${workerInfo.project.name}-w${workerInfo.workerIndex}`);
-			let child: ChildProcess | undefined;
+			let server: ServerProcess | undefined;
 			try {
 				const { dir, builtDir, env, linkedPackages } = prepareApp(appOptions, workerDir);
 				const port = await reservePort();
 				const command = appOptions.serve === 'moved-start' ? productionCommand(dir) : ['dev'];
-				child = spawn(
+				server = spawnServer(
 					process.execPath,
 					[ecopagesCli, ...command, '--runtime', appOptions.runtime ?? 'node', '--port', String(port)],
 					{
 						cwd: dir,
 						detached: true,
 						env: appOptions.host ? { ...env, ECOPAGES_PORT: String(port) } : env,
-						stdio: ['ignore', 'pipe', 'pipe'],
 					},
 				);
 
-				let tail = '';
-				const collect = (chunk: Buffer) => {
-					tail = `${tail}${chunk}`.slice(-OUTPUT_TAIL_CHARS);
-				};
-				child.stdout?.on('data', collect);
-				child.stderr?.on('data', collect);
-
-				await waitForReadyLine(child, () => tail, appOptions.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
+				const { output } = server;
+				await waitForServedOrigin(server, { timeoutMs: appOptions.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS });
 				await use({
 					dir,
 					builtDir,
 					url: `http://${appOptions.host ?? 'localhost'}:${port}`,
-					getServerOutput: () => tail,
+					getServerOutput: () => output().slice(-OUTPUT_TAIL_CHARS),
 					linkedPackages,
 				});
 			} finally {
-				if (child) await stopServer(child);
+				if (server) await stopServer(server.child);
 				if (process.env.ECOPAGES_KEEP_E2E_TMP !== 'true') {
 					rmSync(workerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 				}

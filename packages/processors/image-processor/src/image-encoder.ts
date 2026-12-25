@@ -80,6 +80,9 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * the cache never loads it. It gets the bytes, not the path: given a path it keeps the file open, which stops Windows
  * from deleting it, and may reuse what it read before an edit.
  *
+ * The file is decoded once, which takes most of the time for a large photo, and each width is made from the pixels of the
+ * largest one. An animation is decoded for each width, because those pixels would not tell its frames apart.
+ *
  * An image takes one of the {@link MAX_CONCURRENT_IMAGES} places from the read to its last width, so the images that wait
  * hold no memory.
  */
@@ -102,13 +105,19 @@ async function encodeWidths(file: string, options: EncodingOptions): Promise<Enc
 			`it is animated, which only the "webp" format keeps, and the image Processor writes "${options.format}"`,
 		);
 	}
+	const widths = selectWidths(autoOrient.width, options.widths);
+	const upright = sharp(input, { animated: isAnimated }).autoOrient();
+	const largest = widths[widths.length - 1]!;
+	const decoded = isAnimated
+		? undefined
+		: await upright.resize({ width: largest }).raw().toBuffer({ resolveWithObject: true });
 	const encodeAt = async (width: number): Promise<EncodedImage> => {
-		let image: Sharp = sharp(input, { animated: isAnimated }).autoOrient().resize({ width });
+		let image: Sharp = (decoded ? sharp(decoded.data, { raw: decoded.info }) : upright.clone()).resize({ width });
 		if (hasAlpha && options.format === 'jpeg') image = image.flatten({ background: '#ffffff' });
 		const { data, info } = await image
 			.toFormat(options.format, { quality: options.quality })
 			.toBuffer({ resolveWithObject: true });
 		return { bytes: data, width: info.width, height: info.pageHeight ?? info.height };
 	};
-	return Promise.all(selectWidths(autoOrient.width, options.widths).map(encodeAt));
+	return Promise.all(widths.map(encodeAt));
 }

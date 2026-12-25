@@ -143,4 +143,4 @@ Call `fetch` in a `*.script.ts` file or a hydrated component (React, Lit). Under
 
 1. **Direct Calls**: Inside `props` and `paths`, prefer direct function calls (e.g., `db.query()`) rather than calling your own API routes via HTTP to improve build performance.
 2. **Type Safety**: The `eco.page` factory provides automatic type inference for your component props based on the return type of `props`.
-3. **Environment Variables**: Read API keys and configuration secrets from `process.env` on the server.
+3. **Environment Variables**: Read API keys and configuration secrets from `process.env` on the server. Browser code [cannot import a `.env` file or a key](/docs/core/components#files-browser-code-cannot-import).

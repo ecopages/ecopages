@@ -60,6 +60,8 @@ export const TEMPLATE_SKILL_PACKS: Record<string, TemplateSkillPackId[]> = {
 	'react-better-auth': ['ecopages'],
 	electrobun: ['ecopages', 'radiant', 'radiant-ui'],
 	'blog-react': ['ecopages'],
+	solid: ['ecopages'],
+	'blog-solid': ['ecopages'],
 	'lit-jsx': ['ecopages'],
 };
 

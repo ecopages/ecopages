@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -40,6 +40,23 @@ describe('loadHtmlPageModule', () => {
 			`${file}: an inline <script type="module"> imports "`,
 		);
 	});
+
+	it.each(['type="module" ', ''])(
+		'refuses a script <script %ssrc> that links to a file browser code may not hold',
+		(type) => {
+			write('src/pages/production.js', 'console.log(1);\n');
+			symlinkSync('production.js', path.join(rootDir, 'src/pages/.env.js'));
+			symlinkSync('.env.js', path.join(rootDir, 'src/pages/link.js'));
+			const file = write(
+				'src/pages/index.html',
+				`<!doctype html><html><head></head><body><script ${type}src="./link.js"></script></body></html>`,
+			);
+
+			expect(() => loadHtmlPageModule(appConfig, file)).toThrow(
+				'a page loads src/pages/link.js, which leads to src/pages/.env.js\n',
+			);
+		},
+	);
 
 	it('leaves a package, root-relative or computed import and an inline classic script alone', () => {
 		const file = write(

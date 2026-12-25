@@ -7,6 +7,7 @@
  */
 export { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
 export { requireBuildRuntime } from '../utils/app-runtime.ts';
+export { assertInlinedFileAllowed } from '../utils/denied-browser-files.ts';
 export {
 	DEV_TRANSFORM_URL_PREFIX,
 	type DevTransformBundleContributor,

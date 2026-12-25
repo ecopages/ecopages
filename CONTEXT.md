@@ -28,7 +28,7 @@ The outermost document shell component that wraps the entire page (the `<html>` 
 _Avoid_: Root, app shell
 
 **Integration**:
-A plugin that owns rendering for a file type (e.g., React, KitaJS, Lit, MDX). Each Integration declares a file extension, provides a renderer, and owns its hydration strategy.
+A plugin that owns rendering for a file type (e.g., React, Solid, KitaJS, Lit, MDX). Each Integration declares a file extension, provides a renderer, and owns its hydration strategy.
 _Avoid_: Plugin, adapter, template language
 
 **Processor**:
@@ -137,6 +137,10 @@ _Avoid_: Boundary, cross-integration child
 **Foreign Subtree**:
 The rendered result of a Foreign Child and any of its descendants that must be resolved by the owning Integration before control returns to the current Integration.
 _Avoid_: Cross-integration boundary
+
+**Foreign Boundary**:
+What an Integration that hydrates renders in the browser where the server placed a Foreign Subtree: an element that keeps the server HTML, since the Integration cannot render the Foreign Child itself.
+_Avoid_: Placeholder, foreign stub (the build module that makes boundaries)
 
 **Page Browser Graph**:
 The browser-reachable module graph derived from one Page and its lazy browser entries. It determines which browser code, chunks, and shared runtime code are emitted for that Page.

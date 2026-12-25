@@ -188,8 +188,6 @@ export interface BuildOptions {
 	 * The dev transform server sets `false`: it compiles one module at a time and points the URL at its own module URL.
 	 */
 	workerEntries?: boolean;
-	/** Fails the build when a module it bundles is a file the dev server never serves (`createDeniedFileGuardPlugin`). */
-	refuseDeniedFiles?: boolean;
 	/** Lets resolve hooks read and replace import attributes. */
 	importAttributes?: boolean;
 	/**

@@ -1,0 +1,21 @@
+import path from 'node:path';
+import { defineConfig } from '@ecopages/core/config';
+import { imageProcessorPlugin } from '@ecopages/image-processor';
+import { lightningCssProcessorPlugin } from '@ecopages/lightningcss-processor';
+import { tailwindV4Preset } from '@ecopages/lightningcss-processor/presets/tailwind-v4';
+import { solidPlugin } from '@ecopages/solid';
+import { siteOrigin } from './src/lib/site-origin';
+
+export default defineConfig({
+	baseUrl: siteOrigin,
+	integrations: [solidPlugin()],
+	processors: [
+		imageProcessorPlugin(),
+		lightningCssProcessorPlugin({
+			...tailwindV4Preset({
+				referencePath: path.resolve(process.cwd(), 'src/styles/tailwind.css'),
+			}),
+			targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
+		}),
+	],
+});

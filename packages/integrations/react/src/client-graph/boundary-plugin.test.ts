@@ -75,6 +75,61 @@ async function withTempDir(run: (tempDir: string) => Promise<void>): Promise<voi
 }
 
 describe('createClientGraphBoundaryPlugin', () => {
+	it.each(['.env', 'settings.json'])(
+		'fails a build whose browser module reads %s, which can hold secrets',
+		async (name) => {
+			await withTempDir(async (tempDir) => {
+				mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+				writeFileSync(path.join(tempDir, 'production.json'), '{"token":"SECRET"}', 'utf-8');
+				symlinkSync('production.json', path.join(tempDir, '.env'));
+				symlinkSync('.env', path.join(tempDir, 'settings.json'));
+				const component = path.join(tempDir, 'src/secret.tsx');
+				writeFileSync(
+					component,
+					[
+						"import fs from 'node:fs';",
+						"import path from 'node:path';",
+						`export const secret = fs.readFileSync(path.resolve('${name}'), 'utf8');`,
+					].join('\n'),
+					'utf-8',
+				);
+				const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir });
+
+				await expect(harness.transformFile(component)).rejects.toThrow(
+					`  src/secret.tsx reads ${name === '.env' ? '.env' : `${name}, which leads to .env`}\n`,
+				);
+			});
+		},
+	);
+
+	it('keeps a read of .env that only props make out of the browser module of a build', async () => {
+		await withTempDir(async (tempDir) => {
+			mkdirSync(path.join(tempDir, 'src'), { recursive: true });
+			writeFileSync(path.join(tempDir, '.env'), 'TOKEN=SECRET\n', 'utf-8');
+			const page = path.join(tempDir, 'src/page.tsx');
+			writeFileSync(
+				page,
+				[
+					"import fs from 'node:fs';",
+					"import path from 'node:path';",
+					'export default eco.page({',
+					"\tprops: async () => ({ size: fs.readFileSync(path.resolve('.env'), 'utf8').length }),",
+					"\trender: () => 'kept',",
+					'});',
+				].join('\n'),
+				'utf-8',
+			);
+
+			const output = await createPluginTestHarness({
+				projectRoot: tempDir,
+				absWorkingDir: tempDir,
+			}).transformFile(page);
+
+			expect(output).toContain('kept');
+			expect(output).not.toContain('SECRET');
+		});
+	});
+
 	it('fails a dev compile that inlines a file the dev server may not read, without opening it', async () => {
 		await withTempDir(async (tempDir) => {
 			writeFileSync(path.join(tempDir, '.env'), 'SECRET=1\n', 'utf-8');
@@ -101,9 +156,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			const harness = createPluginTestHarness({ projectRoot: tempDir, absWorkingDir: tempDir, access });
 
 			try {
-				await expect(harness.transformFile(component)).rejects.toThrow(
-					`${component} inlines ${path.join(tempDir, '.env')}, a file the dev server may not read`,
-				);
+				await expect(harness.transformFile(component)).rejects.toThrow('  src/secret.tsx reads .env\n');
 				expect(opened).toEqual([]);
 			} finally {
 				vi.restoreAllMocks();

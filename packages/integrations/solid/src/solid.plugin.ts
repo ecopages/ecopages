@@ -1,0 +1,52 @@
+import type { IntegrationRuntimeContext } from '@ecopages/core/integration';
+import { createForeignBoundaryPlugin, createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
+import { IntegrationPlugin, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { findIntegrationForFile } from '@ecopages/core/serve';
+import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/compiler-plugins.ts';
+import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
+import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
+import { createServeIntegration, type SolidOptions } from './serve.ts';
+import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
+
+export type { SolidOptions } from './serve.ts';
+
+/** The build half of the Solid Integration. */
+export class SolidPlugin extends IntegrationPlugin {
+	constructor(options: SolidOptions = {}) {
+		super({
+			serve: { module: '@ecopages/solid/serve', options },
+			serveIntegration: createServeIntegration(options),
+		});
+	}
+
+	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
+		const ownerOf = (file: string) => findIntegrationForFile(app.integrations, file)?.name;
+		const owns = (file: string) => ownerOf(file) === SOLID_PLUGIN_NAME;
+		return [
+			createServerOnlyCodePlugin({ owns }),
+			createForeignBoundaryPlugin({
+				boundary: { integration: SOLID_PLUGIN_NAME, module: FOREIGN_BOUNDARY_PACKAGE },
+				projectRoot: app.rootDir,
+				isForeignFile: (file) => ownerOf(file) !== undefined && !owns(file),
+				foreignModuleOf: createForeignModuleReader({ rootDir: app.rootDir, integrationOf: ownerOf }),
+				graphOf: () => ({ owns, shares: (file) => !owns(file) }),
+			}),
+			createSolidCompilerPlugin('server', { owns }),
+			createSolidCompilerPlugin('browser', { owns }),
+		];
+	}
+
+	override hmr(context: IntegrationRuntimeContext): void {
+		super.hmr(context);
+		const manager = context.runtime.build?.hmr;
+		if (!manager) return;
+		const { integrations } = context.appConfig;
+		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
+		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns);
+		manager.registerStrategy(strategy);
+		manager.registerDevTransformContributor(createSolidDevTransformContributor({ owns, strategy }));
+	}
+}
+
+/** Registers Solid in `eco.config.ts`. */
+export const solidPlugin = (options?: SolidOptions): SolidPlugin => new SolidPlugin(options);

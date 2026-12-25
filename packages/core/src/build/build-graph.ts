@@ -1,5 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
+import { moduleVariantFile } from './module-variant.ts';
 import type { BuildOptions, BuildSuccess } from './build-adapter.ts';
 
 function tryRealpath(filePath: string): string | undefined {
@@ -124,6 +125,8 @@ export function getBuildEntryOutput(
 
 /**
  * Collects the files one entry's output depends on: its source-module closure and the files its plugins declared.
+ *
+ * @param entry - The entry as the caller passed it, with or without its module variant.
  */
 export function collectBuildEntryInputPaths(
 	result: Pick<BuildSuccess, 'dependencyGraph'>,
@@ -131,7 +134,7 @@ export function collectBuildEntryInputPaths(
 	root: string,
 	options: { includeNodeModules?: boolean } = {},
 ): string[] {
-	const resolvedEntry = resolveBuildEntryPath(entry, root);
+	const resolvedEntry = resolveBuildEntryPath(moduleVariantFile(entry), root);
 	const entrypoints = result.dependencyGraph.entrypoints;
 	const closureEntry = [resolvedEntry, tryRealpath(resolvedEntry)].find(
 		(candidate) => candidate && entrypoints[candidate],

@@ -141,7 +141,9 @@ test.describe('WebMCP tools', () => {
 		const cart = await (await pageRequest(page).get('/api/cart')).json();
 		expect(cart.itemCount).toBe(2);
 		await expect(count).toHaveText('2');
-		expect(again).toEqual({ error: 'Another addition to the cart is still on its way.' });
+		expect(again).toEqual({
+			error: 'Another addition to the cart is still on its way. Read the cart before trying again.',
+		});
 	});
 
 	test('an agent picks a finish and the cart line carries it', async ({ page }) => {

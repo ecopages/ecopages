@@ -20,6 +20,11 @@ export {
 } from './assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
 export { contentHash } from './utils/content-hash.ts';
 export { toPackageScopeFile } from './utils/package-path.ts';
+export {
+	assertTailwindModuleAllowed,
+	resolveTailwindModule,
+	resolveTailwindStylesheet,
+} from './plugins/tailwind-files.ts';
 export { resolveProjectImportPath, resolvePackageStylesheetPath } from './plugins/tsconfig-import-resolver.ts';
 export type { AssetDefinition, ProcessedAsset } from './types/asset-types.ts';
 export {

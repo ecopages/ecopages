@@ -3,6 +3,8 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { Processor, ProcessorExtensionPattern } from './processor.ts';
 
 const CSS_EXTENSION = '.css';
+
+const IMPORTABLE_EXTENSIONS = new Set([CSS_EXTENSION, '.pcss', '.postcss']);
 const CSS_MODULE_INFIX = '.module';
 
 /**
@@ -191,14 +193,15 @@ export function isEmittableReferenceFile(file: string): boolean {
 }
 
 /**
- * Whether an `@import` may put the content of the file at `realFile` into a stylesheet: a `.css` file, never a
- * dotfile.
+ * Whether an `@import` may put the content of the file at `realFile` into a stylesheet: a `.css`, `.pcss` or
+ * `.postcss` file, never a dotfile.
  *
  * @remarks
  * Takes the real path, since a link named `theme.css` can lead to any file. As with
- * {@link isEmittableReferenceFile}, the kind of file decides, not where it lives.
+ * {@link isEmittableReferenceFile}, the kind of file decides, not where it lives. `.pcss` and `.postcss` are the names
+ * PostCSS projects give the same CSS, as in Vite. Sass and Less files are other languages, which only their Processor reads.
  */
 export function isImportableStylesheet(realFile: string): boolean {
 	const name = path.basename(realFile);
-	return !name.startsWith('.') && path.extname(name).toLowerCase() === '.css';
+	return !name.startsWith('.') && IMPORTABLE_EXTENSIONS.has(path.extname(name).toLowerCase());
 }

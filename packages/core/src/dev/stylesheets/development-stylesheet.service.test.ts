@@ -113,6 +113,24 @@ describe('DevelopmentStylesheetService', () => {
 		expect(service.version(old)).toBeUndefined();
 	});
 
+	it.each(['pcss', 'postcss'])(
+		'rebuilds the importer of a .%s partial that is created or edited',
+		async (extension) => {
+			const main = write('src/styles/main.css', `@import './tokens.${extension}';\n`);
+			vi.spyOn(appLogger, 'error').mockReturnValue(appLogger);
+			const service = await createService();
+			await service.prewarm();
+			const { bridge } = createBridge();
+
+			const tokens = write(`src/styles/tokens.${extension}`, ':root { --c: red; }\n');
+			expect(await service.applyChanges({ created: [tokens], changed: [], deleted: [] }, bridge)).toEqual([main]);
+
+			write(`src/styles/tokens.${extension}`, ':root { --c: blue; }\n');
+			expect(await service.applyChanges(changed(tokens), bridge)).toEqual([main]);
+			expect(persisted('styles/main.css')).toContain('--c: blue');
+		},
+	);
+
 	it('shows the error of a stylesheet whose partial is deleted', async () => {
 		const main = write('src/styles/main.css', "@import './base.css';\n");
 		const base = write('src/styles/base.css', '.base {}\n');

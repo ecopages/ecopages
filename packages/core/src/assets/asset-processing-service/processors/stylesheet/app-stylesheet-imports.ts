@@ -48,7 +48,7 @@ type InlineContext = {
 	/** The inlined partials, ordered so a partial imported twice keeps its last instance. */
 	order: ImportOrder;
 	charset?: string;
-	/** The partials inlined, and the `.css` files an `@import` named that do not exist yet. */
+	/** The partials inlined, and the stylesheets an `@import` named that do not exist yet. */
 	dependencies: Set<string>;
 };
 
@@ -67,7 +67,7 @@ function inlineImport(statement: CssImport, importer: string, context: InlineCon
 	const partial = path.resolve(path.dirname(importer), decoded);
 	if (!fileSystem.exists(partial)) {
 		if (!decoded.startsWith('.')) return undefined;
-		if (path.extname(partial).toLowerCase() === '.css') context.dependencies.add(partial);
+		if (isImportableStylesheet(partial)) context.dependencies.add(partial);
 		warn(
 			context,
 			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${partial}, which does not exist, so it is left as written.`,
@@ -119,9 +119,9 @@ export type InlinedStylesheet = {
  * Runs on the output of the Processor, which has usually inlined them already (`postcss-import`, Lightning CSS), and
  * then finds nothing to do. A partial's references are rebased onto the stylesheet, so
  * `emitStylesheetReferences` finds the files they name. Its `layer`, `supports()` and media conditions wrap its
- * CSS, a partial imported more than once keeps only its last instance, as the cascade and Lightning CSS order it, and remote and root-relative `@import`s and the first `@charset` move to the top. Only a `.css` file is
- * inlined, never a dotfile. An `@import` that names no file is left as written with a warning; a bare specifier that
- * names no sibling, such as a package, is left for the Processor. The returned dependencies include a missing `.css`
+ * CSS, a partial imported more than once keeps only its last instance, as the cascade and Lightning CSS order it, and remote and root-relative `@import`s and the first `@charset` move to the top. Only a stylesheet
+ * (`isImportableStylesheet`) is inlined. An `@import` that names no file is left as written with a warning; a bare specifier that
+ * names no sibling, such as a package, is left for the Processor. The returned dependencies include a missing
  * partial, so creating it rebuilds the stylesheet.
  */
 export function inlineStylesheetImports(css: string, stylesheet: string): InlinedStylesheet {

@@ -9,7 +9,9 @@ import { path } from '@ecopages/file-system/path';
 import autoprefixer from 'autoprefixer';
 import browserslist from 'browserslist';
 import cssnano from 'cssnano';
+import postcss from 'postcss';
 import { createAppAwarePostcssImport } from '../postcss-import-app-aware.ts';
+import { checkTailwindV3Config } from '../tailwind-file-checks.ts';
 import tailwindcss from 'tailwindcss';
 import tailwindcssNesting from 'tailwindcss/nesting/index.js';
 import type { PluginFactoryRecord, PluginsRecord, PostCssProcessorPluginConfig } from '../plugin.ts';
@@ -53,7 +55,7 @@ export function tailwindV3Preset(): PostCssProcessorPluginConfig {
 	const pluginFactories: PluginFactoryRecord = {
 		'postcss-import': () => createAppAwarePostcssImport(appRoot),
 		'tailwindcss/nesting': () => tailwindcssNesting(),
-		tailwindcss: () => tailwindcss(),
+		tailwindcss: () => postcss([checkTailwindV3Config(appRoot), tailwindcss()]),
 		autoprefixer: () => autoprefixer(autoprefixerOptions),
 		cssnano: () => cssnano(),
 	};

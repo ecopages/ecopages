@@ -166,7 +166,7 @@ export default defineConfig({
 });
 ```
 
-A plain `postcss-import` in the config file inlines whatever file an `@import` names, so an `@import` of a file with a secret publishes it. The presets' one inlines only `.css` files.
+A plain `postcss-import` in the config file inlines whatever file an `@import` names, so an `@import` of a file with a secret publishes it. The presets' one inlines only `.css`, `.pcss` and `.postcss` files.
 
 ### Manual Plugin Configuration
 
@@ -220,7 +220,7 @@ A side-effect import of a package stylesheet in a component, such as `import 're
 
 Ecopages copies the files that the relative `url()` references of your processed stylesheets name, resolved from the source file. Only a font (`woff2`, `woff`, `ttf`, `otf`, `eot`), image (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `svg`, `ico`, `bmp`, `cur`) or media file (`mp4`, `webm`, `ogg`, `mp3`, `wav`) is copied, never a dotfile; a reference to any other file is left as written with a warning, so a package cannot publish a file such as `.env`. A reference to a missing file is also left as written with a warning: reference a file in `src/public/` with a root-relative URL such as `/images/hero.png`. CSS imported from JavaScript (`import styles from './styles.css'`) is returned as a string and its references are not rewritten.
 
-The presets' `postcss-import` inlines a `.css` file only, never one whose name starts with a dot. An `@import` of any other file, such as `@import '../settings.yml'`, stays in the CSS with a warning.
+The presets' `postcss-import` inlines only `.css`, `.pcss` and `.postcss` files, never one whose name starts with a dot. An `@import` of any other file, such as `@import '../settings.yml'`, stays in the CSS with a warning. A `@config`, `@plugin` or `@reference` of a file that can hold secrets, such as `.env.json`, fails the stylesheet.
 
 ## Processing Methods
 

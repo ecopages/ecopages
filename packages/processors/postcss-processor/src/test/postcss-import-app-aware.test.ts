@@ -230,6 +230,15 @@ describe('an @import of a file that is not a stylesheet', () => {
 		);
 	});
 
+	test.each(['pcss', 'postcss'])('inlines a .%s partial', async (extension) => {
+		write(`src/base.${extension}`, '.other{color:red}');
+
+		const result = await run(`@import "./base.${extension}";\n.a{color:red}`);
+
+		expect(result.css).toContain('.other');
+		expect(result.warnings()).toEqual([]);
+	});
+
 	test('fails without reading the file for CSS that has no file name', async () => {
 		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
 

@@ -133,15 +133,15 @@ class StylesheetBundle {
 	 * Resolves an `@import` the way core does: relative to the importer, then a tsconfig alias, then a package.
 	 *
 	 * @remarks
-	 * Only a `.css` file is inlined, never a dotfile, so an `@import` cannot publish another file. An `@import` that
-	 * names nothing usable is left as written with a warning that names the importer, and a missing `.css` file is
+	 * Only a stylesheet is inlined (`isImportableStylesheet`), so an `@import` cannot publish another file. An `@import` that
+	 * names nothing usable is left as written with a warning that names the importer, and a missing stylesheet is
 	 * a dependency, so creating it rebuilds the stylesheet.
 	 */
 	private resolveImport(specifier: string, importer: string): ImportedStylesheet | undefined {
 		if (isExternalReference(specifier)) return undefined;
 		const located = this.locate(specifier, importer);
 		if (!located || !fileSystem.exists(located)) {
-			if (located && path.extname(located).toLowerCase() === '.css') this.dependencies.add(path.resolve(located));
+			if (located && isImportableStylesheet(located)) this.dependencies.add(path.resolve(located));
 			this.warn(
 				`@import ${JSON.stringify(specifier)} in ${importer} names ${located ?? 'nothing that resolves'}, which does not exist, so it is left as written.`,
 			);

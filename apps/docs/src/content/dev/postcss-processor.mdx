@@ -8,6 +8,8 @@ sources:
   - packages/processors/postcss-processor/src/postcss-processor.ts
   - packages/processors/postcss-processor/src/postcss-config-loading.ts
   - packages/processors/postcss-processor/src/postcss-import-app-aware.ts
+  - packages/processors/postcss-processor/src/tailwind-file-checks.ts
+  - packages/core/src/plugins/tailwind-files.ts
   - packages/processors/postcss-processor/src/presets/
   - packages/core/src/plugins/processor.ts
   - packages/core/src/plugins/stylesheet-kinds.ts
@@ -97,7 +99,12 @@ Factories exist because Tailwind keeps internal caches in long-lived plugin inst
 
 The v4 preset also sets `dependencyEntryPaths: [referencePath]` and a `transformInput` that rewrites `@import 'tailwindcss'` to the reference file, or adds `@reference` to files that use `@apply`, so component stylesheets see the theme. The `@reference` goes after the leading `@charset`, `@layer` and `@import` statements, since `postcss-import` inlines an `@import` only while every statement before it is one of those. It skips the reference file itself and files that already reference it.
 
-`createAppAwarePostcssImport` inlines only what core's `isImportableStylesheet` accepts, by real path: a `.css` file that is not a dotfile. `planImports` finds the other `@import`s, in the entry and in every partial, before `postcss-import` runs, takes them out, and puts them at the top of the output as `@import url(...)`, with the warning core and Lightning CSS give (`formatRefusedImport`). The `url()` form matters: Tailwind v4 inlines every `@import "file"` left in its input, whatever the file, and leaves a `url()` alone. An `@import` of a partial that leads to such a file gets the same form, because `postcss-import` skips an `@import` that follows a rule and Tailwind would then read the partial from disk.
+`createAppAwarePostcssImport` inlines only what core's `isImportableStylesheet` accepts, by real path: a `.css`, `.pcss` or `.postcss` file that is not a dotfile. `planImports` finds the other `@import`s, in the entry and in every partial, before `postcss-import` runs, takes them out, and puts them at the top of the output as `@import url(...)`, with the warning core and Lightning CSS give (`formatRefusedImport`). The `url()` form matters: Tailwind v4 inlines every `@import "file"` left in its input, whatever the file, and leaves a `url()` alone. An `@import` of a partial that leads to such a file gets the same form, because `postcss-import` skips an `@import` that follows a rule and Tailwind would then read the partial from disk.
+
+Tailwind reads more files than `postcss-import` inlines, and the error of a file that does not parse quotes it. Each preset therefore runs a check right before Tailwind, in the same plugin factory (`tailwind-file-checks.ts`):
+
+- **v4** (`checkTailwindV4Files`) follows each `@reference` and remaining `@import`, and what they reach, with Tailwind's own resolution. It fails on a file that is not a stylesheet, and on a `@plugin` or `@config` that names a [denied file](/dev/build-pipeline#denied-files-in-browser-code), such as `.env.json`, or a link to one.
+- **v3** (`checkTailwindV3Config`) does the same for `@config`, the one file at-rule v3 has.
 
 ## Development lifecycle
 

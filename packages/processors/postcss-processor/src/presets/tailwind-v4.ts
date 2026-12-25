@@ -13,6 +13,7 @@ import { path } from '@ecopages/file-system/path';
 import postcss from 'postcss';
 import postcssNested from 'postcss-nested';
 import { createAppAwarePostcssImport, resolveAppRootFromPath } from '../postcss-import-app-aware.ts';
+import { checkTailwindV4Files } from '../tailwind-file-checks.ts';
 import type { PluginFactoryRecord, PostCssProcessorPluginConfig } from '../plugin.ts';
 
 /**
@@ -92,7 +93,10 @@ export function tailwindV4Preset(options: TailwindV4PresetOptions): PostCssProce
 			};
 
 	const createTailwindPlugin = (): postcss.AcceptedPlugin => {
-		return tailwindcss({ optimize: false }) as unknown as postcss.AcceptedPlugin;
+		return postcss([
+			checkTailwindV4Files(appRoot),
+			tailwindcss({ optimize: false }) as unknown as postcss.AcceptedPlugin,
+		]);
 	};
 
 	const pluginFactories: PluginFactoryRecord = {

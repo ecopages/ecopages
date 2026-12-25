@@ -1,3 +1,4 @@
+import type { JsonValue } from '../../types/generated-file.ts';
 import type { EcoBuildPlugin } from './build-types.ts';
 
 /** A single artifact emitted by the build backend. */
@@ -172,6 +173,14 @@ export interface BuildOptions {
 	 */
 	stylesheets?: BuildStylesheets;
 	/**
+	 * How the build loads the asset files its modules import, such as images; without it, importing one fails.
+	 *
+	 * @remarks
+	 * Server and browser requests set it from the Processors of the app that implement `loadAsset`, so both environments
+	 * give an import the same value.
+	 */
+	assets?: BuildAssets;
+	/**
 	 * Builds each `new Worker(new URL('./x.ts', import.meta.url), { type: 'module' })`, and the same with
 	 * `SharedWorker`, as its own entry and points the URL at the emitted file. Browser builds only; defaults to `true`.
 	 *
@@ -257,6 +266,19 @@ export interface BuildStylesheets {
 	 * Development requests set it, so `ecopages dev` warns about such a package instead of stopping.
 	 */
 	reportUndeliverable?(error: Error): void;
+}
+
+/**
+ * The asset files the modules of one build request may import, and how to load one.
+ *
+ * @remarks
+ * Only `extensions` is part of the request identity: `load` is the same for every request of the app.
+ */
+export interface BuildAssets {
+	/** The lowercase, dotted extensions of the files `load` takes. */
+	readonly extensions: readonly string[];
+	/** Returns the default export of the module that stands for `file`. */
+	load(file: string): Promise<JsonValue>;
 }
 
 /** Compilation environment, independent of the build queue's scheduling lane. */

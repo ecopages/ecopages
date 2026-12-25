@@ -10,4 +10,5 @@ export type {
 	ContentEntry,
 	EntryComparator,
 	OrderBy,
+	WithImages,
 } from './types.ts';

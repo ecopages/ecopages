@@ -30,6 +30,16 @@ export type ContentCollectionDefinition<TFrontmatter extends Record<string, unkn
 	 */
 	entryType?: string;
 	/**
+	 * Frontmatter fields that name an image, such as `['image']` for `image: ./cover.jpg`. The path is relative to the
+	 * content file.
+	 *
+	 * @remarks
+	 * `schema` and `orderBy` see the path. The entries of `ecopages:content/<collection>` hold what importing the image
+	 * gives, so the app needs a Processor that loads images, `imageProcessorPlugin()` of `@ecopages/image-processor`. An
+	 * entry without the field has no image.
+	 */
+	images?: readonly string[];
+	/**
 	 * Public URL prefix for entries in this collection, e.g. `/docs`.
 	 * Used with {@link ContentDevPrewarmConfig} to build dev prewarm paths.
 	 */

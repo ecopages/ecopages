@@ -6,6 +6,7 @@ import '@ecopages/radiant-ui/number-field';
 import { toast } from '@ecopages/radiant-ui/toast';
 import type { RefusedLines, SavedLines } from '../lib/cart/cart-endpoint.server';
 import { CART_CHANGE_EVENT, type CartTotals } from '../lib/cart/cart-events';
+import { carryNotice, isShortage } from '../lib/cart/cart-messages';
 import { storePaths } from '../lib/store-urls';
 
 /** How long a quantity rests before it is saved, so a run of stepper presses sends one request. */
@@ -22,28 +23,44 @@ const FAILURE_DELAY_MS = 1_000;
  * new `<cart-editor>`, or close the tab on another page, while a save is on its way.
  */
 const unsaved = new Map<string, number>();
-let saving: Promise<string | null> | undefined;
+let saving: Promise<boolean> | undefined;
 let request = new AbortController();
 /** The last request of a page that was left, which the browser may since have brought back. */
 let leaving: Promise<unknown> | undefined;
 /** Starts the next save, or says that the last one failed. */
 let timer: ReturnType<typeof setTimeout> | undefined;
 let refreshing = false;
+/** The query of the notice for the next load of the cart page, until a page with it is shown. */
+let notice = '';
+/** Whether a save brought a notice that no page has shown. */
+let unread = false;
+
+function forgetNotice(): void {
+	notice = '';
+	unread = false;
+}
+
+/** The query of the shortages the page says now. */
+function shownShortages(): string {
+	return location.pathname === storePaths.cart() && isShortage(new URLSearchParams(location.search))
+		? location.search
+		: '';
+}
 
 /**
  * Saves every changed line, those changed meanwhile included.
  *
- * @returns The address of the cart page, with the notice a save brought, or `null` when nothing was saved.
+ * @returns Whether the store took a change and none failed.
  */
-function save(): Promise<string | null> {
+function save(): Promise<boolean> {
 	saving ??= saveChanges().finally(() => {
 		saving = undefined;
 	});
 	return saving;
 }
 
-async function saveChanges(): Promise<string | null> {
-	let cartUrl: string | null = null;
+async function saveChanges(): Promise<boolean> {
+	let changed = false;
 	while (unsaved.size > 0) {
 		const { signal } = request;
 		await leaving;
@@ -53,20 +70,24 @@ async function saveChanges(): Promise<string | null> {
 		clearTimeout(timer);
 		if (!saved) {
 			timer = setTimeout(() => toast.error('Your quantities were not saved. Try again.'), FAILURE_DELAY_MS);
-			return null;
+			return false;
 		}
 		if ('error' in saved) {
 			toast.error(saved.error);
 			if (!document.querySelector('cart-editor')) unsaved.clear();
-			return null;
+			return false;
 		}
 		for (const [variantId, quantity] of sent) {
 			if (unsaved.get(variantId) === quantity) unsaved.delete(variantId);
 		}
-		if (!cartUrl || saved.cartUrl !== storePaths.cart()) cartUrl = saved.cartUrl;
+		changed = true;
+		const brought = new URL(saved.cartUrl, location.href).search;
+		const variantIds = sent.map(([variantId]) => variantId);
+		notice = carryNotice(notice || shownShortages(), variantIds, brought);
+		unread = notice !== '' && (unread || brought !== '');
 		window.dispatchEvent(new CustomEvent<CartTotals>(CART_CHANGE_EVENT, { detail: saved }));
 	}
-	return cartUrl;
+	return changed;
 }
 
 /**
@@ -96,6 +117,7 @@ window.addEventListener('pagehide', () => {
 	if (unsaved.size > 0) leaving = post();
 	unsaved.clear();
 	clearTimeout(timer);
+	forgetNotice();
 });
 
 /**
@@ -110,7 +132,8 @@ window.addEventListener('pagehide', () => {
  * save sends all of them in one request: the demo cart is its cookie, so of two requests at once the last answer would
  * undo the other. So one save runs at a time, and leaving the page cancels it and sends every line itself. The lines are
  * also sent when the page is replaced, and "Check out" waits for them. When a save brings a notice, the shopper stays on
- * the cart to read it.
+ * the cart to read it. A notice of a reduced quantity stays on the page until that line changes again: the change of
+ * another line stops the page load that would show it, or loads the page once more, and the shopper has not read it.
  *
  * After a failed save the quantities stay on screen and go out with the next one, or when the shopper leaves the store
  * from any page. They then replace what an assistant set meanwhile: the cart change event does not say which lines
@@ -140,9 +163,9 @@ export class CartEditor extends RadiantElement {
 		if (unsaved.size === 0) return;
 		event.preventDefault();
 		const { href } = (event.target as Element).closest('a')!;
-		const cartUrl = await this.save();
-		if (cartUrl === storePaths.cart()) location.assign(href);
-		else if (cartUrl) await createRouter().navigate(cartUrl, { replace: true });
+		if (!(await this.save())) return;
+		if (unread) await this.refresh();
+		else location.assign(href);
 	}
 
 	override disconnectedCallback(): void {
@@ -160,23 +183,31 @@ export class CartEditor extends RadiantElement {
 	}
 
 	/** Saves the changed lines, and marks the page busy meanwhile. */
-	private async save(): Promise<string | null> {
+	private async save(): Promise<boolean> {
 		this.setAttribute('aria-busy', 'true');
-		const cartUrl = await save();
+		const changed = await save();
 		this.removeAttribute('aria-busy');
-		return cartUrl;
+		return changed;
 	}
 
 	/** Saves, and loads the cart page again, once for all who waited for the save, unless the shopper has moved on. */
 	private async saveAndRefresh(): Promise<void> {
-		const cartUrl = await this.save();
-		if (!cartUrl || refreshing || location.pathname !== storePaths.cart()) return;
+		if (!(await this.save())) return;
+		if (location.pathname === storePaths.cart()) await this.refresh();
+		else forgetNotice();
+	}
+
+	/** Loads the cart page again, with the notice, which is kept for the next load when a change stops this one. */
+	private async refresh(): Promise<void> {
+		if (refreshing) return;
 		refreshing = true;
+		const search = notice && `?${notice}`;
 		await createRouter()
-			.navigate(cartUrl, { replace: true })
+			.navigate(`${storePaths.cart()}${search}`, { replace: true })
 			.finally(() => {
 				refreshing = false;
 			});
+		if (location.search === search) forgetNotice();
 	}
 }
 

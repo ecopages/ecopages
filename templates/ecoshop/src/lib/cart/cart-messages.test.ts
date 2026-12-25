@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Cart } from '@/lib/commerce/types';
 import {
+	carryNotice,
 	describeLine,
 	describeShortage,
 	noticeQuery,
@@ -84,5 +85,24 @@ describe('cart messages', () => {
 		expect(shortageNotice(cartWith(3), { notice: 'short', line: tote, wanted: '5.5' })).toBeNull();
 		expect(shortageNotice(cartWith(3), { notice: 'short', line: tote, wanted: '500' })).toBeNull();
 		expect(shortageNotice(cartWith(3), { notice: 'short', line: tote })).toBeNull();
+	});
+});
+
+describe('carryNotice', () => {
+	const mug = 'gid://ecoshop/ProductVariant/mug';
+	const shirt = 'gid://ecoshop/ProductVariant/field-shirt-m';
+	const short = (...lines: [variantId: string, wanted: number][]) =>
+		shortageQuery(lines.map(([variantId, wanted]) => ({ variantId, wanted })));
+
+	it.each([
+		['keeps a shortage when another line changes', short([tote, 10]), [shirt], '', short([tote, 10])],
+		['forgets a shortage when its own line changes', short([tote, 10]), [tote], '', ''],
+		['names the lines of both changes', short([tote, 10]), [mug], short([mug, 9]), short([tote, 10], [mug, 9])],
+		['takes the last quantity asked for', short([tote, 10]), [tote], short([tote, 5]), short([tote, 5])],
+		['keeps another notice', noticeQuery('incomplete'), [shirt], short([shirt, 9]), noticeQuery('incomplete')],
+		['takes another notice', short([tote, 10]), [shirt], noticeQuery('incomplete'), noticeQuery('incomplete')],
+		['has nothing to say without a notice', '', [shirt], '', ''],
+	])('%s', (_name, earlier, changed, latest, expected) => {
+		expect(carryNotice(earlier, changed, latest)).toBe(expected);
 	});
 });

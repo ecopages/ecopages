@@ -29,8 +29,8 @@ export function inferCodeLang(sample: { label: string; code: string; lang?: stri
 		return sample.lang;
 	}
 	const extension = sample.label.match(/\.([a-z]+)$/i)?.[1]?.toLowerCase();
-	if (extension && LANG_BY_EXTENSION[extension]) {
-		return LANG_BY_EXTENSION[extension];
+	if (extension && Object.hasOwn(LANG_BY_EXTENSION, extension)) {
+		return LANG_BY_EXTENSION[extension]!;
 	}
 	return SHELL_COMMAND.test(sample.code) ? SHELL_LANG : DEFAULT_LANG;
 }

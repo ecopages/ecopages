@@ -103,6 +103,7 @@ function addResolvingIntegration(appConfig: EcoPagesAppConfig, events: string[])
 	const integration = {
 		name: 'globals',
 		getIntegrationDependencies: () => [],
+		browserBuilt: () => undefined,
 		refreshResolvedIntegrationDependencies: vi.fn(async () => {
 			events.push('resolve');
 		}),

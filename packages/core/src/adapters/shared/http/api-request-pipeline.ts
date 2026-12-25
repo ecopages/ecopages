@@ -27,6 +27,12 @@ import type {
 	RequestValidationIssue,
 } from '../../../types/contracts.ts';
 
+/** A route the server answers: one the app registered, or one an Integration returned from `routes()`. */
+export type ServedRoute = ApiHandler & {
+	/** The name of the Integration the route belongs to. */
+	readonly integration?: string;
+};
+
 /**
  * API handlers with their patterns parsed and ordered from most to least specific.
  *

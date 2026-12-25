@@ -19,6 +19,7 @@ function list(input: Partial<ServerRequirementsInput> & { pages?: Record<string,
 				(filePath) => ({ role: 'page', filePath }) satisfies Pick<TemplateRoute, 'role' | 'filePath'>,
 			),
 		serverRoutes: input.serverRoutes ?? [],
+		integrationRequirements: input.integrationRequirements ?? new Map(),
 		staticRoutes: input.staticRoutes ?? [],
 		loadPage: async (filePath) => pages[filePath],
 		defaultCacheStrategy: input.defaultCacheStrategy,
@@ -63,6 +64,20 @@ describe('listServerRequirements', () => {
 		]);
 	});
 
+	it('needs a server for what an Integration says the app declares, and names the Integration', async () => {
+		const integrationRequirements = new Map([
+			['quiet', []],
+			['orders', [{ source: '/app/src/orders.ts', reason: 'declares cancelOrder, which the browser calls' }]],
+		]);
+
+		expect(await list({ integrationRequirements })).toEqual([
+			{
+				source: '/app/src/orders.ts',
+				reason: 'declares cancelOrder, which the browser calls (Integration "orders")',
+			},
+		]);
+	});
+
 	it('needs a server for a dynamic app.static() view, named by its file', async () => {
 		const requirements = await list({
 			staticRoutes: [
@@ -103,7 +118,7 @@ describe('assertStaticOutput', () => {
 
 	it("fails a 'static' app that needs a server, naming each route", () => {
 		expect(() => assertStaticOutput('static', [requirement])).toThrow(
-			"build.output is 'static', but these routes need a server:\n- /app/src/pages/health.api.ts is an endpoint, which answers at request time",
+			"build.output is 'static', but these parts of the app need a server:\n- /app/src/pages/health.api.ts is an endpoint, which answers at request time",
 		);
 	});
 

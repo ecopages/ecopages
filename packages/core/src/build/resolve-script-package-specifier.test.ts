@@ -116,6 +116,37 @@ describe('declaredScript', () => {
 		expect(keys.declaredScript(declaringFile, 'late-kit')).toBe('package:late-kit@1.0.0/index.js');
 	});
 
+	it.each([
+		['.env.js', ''],
+		['link.js', ', which leads to node_modules/denied-kit/.env.js'],
+	])('refuses a package file that leads to a file browser code may not hold: %s', (entry, leadsTo) => {
+		const { keys, rootDir } = app();
+		const denied = path.join(rootDir, 'node_modules/denied-kit');
+		write(
+			path.join(denied, 'package.json'),
+			JSON.stringify({ name: 'denied-kit', version: '1.0.0', exports: `./${entry}` }),
+		);
+		write(path.join(denied, 'production.js'));
+		symlinkSync('production.js', path.join(denied, '.env.js'));
+		symlinkSync('.env.js', path.join(denied, 'link.js'));
+
+		expect(() => keys.declaredScript(declaringFile, 'denied-kit')).toThrow(
+			`a page loads node_modules/denied-kit/${entry}${leadsTo}\n`,
+		);
+	});
+
+	it('refuses a script beside the declaring file that links to a file browser code may not hold', () => {
+		const { keys, rootDir } = app();
+		const dir = path.join(rootDir, 'src/includes');
+		write(path.join(dir, 'production.js'));
+		symlinkSync('production.js', path.join(dir, '.env.js'));
+		symlinkSync('.env.js', path.join(dir, 'link.js'));
+
+		expect(() => keys.declaredScript(declaringFile, './link.js')).toThrow(
+			'a page loads src/includes/link.js, which leads to src/includes/.env.js\n',
+		);
+	});
+
 	it('is replayed from the build record at a sealed start, which resolves nothing', () => {
 		const { keys, rootDir } = app();
 		const key = keys.declaredScript(declaringFile, '@acme/ui/elements');

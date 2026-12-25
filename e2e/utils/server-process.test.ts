@@ -1,4 +1,5 @@
 import { createServer } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stopProcessTree } from './process-tree.ts';
 import {
@@ -11,6 +12,11 @@ import {
 	waitUntil,
 	type ServerProcess,
 } from './server-process.ts';
+
+/** Whether the host has `::1`; a default Docker container has not. */
+const hasIpv6Loopback = Object.values(networkInterfaces())
+	.flat()
+	.some((network) => network?.address === '::1');
 
 /** A Node server that logs the ready line, and answers 503 until `readyAfterMs` passed, then 200 with `ready`. */
 const delayedServer = (readyAfterMs: number) => `
@@ -108,14 +114,17 @@ describe('server-process', () => {
 			}
 		}
 
-		it.each(['127.0.0.1', '::1'])('counts a port that is taken on %s only as taken', async (address) => {
-			const port = await reservePort();
-			expect(await isPortFree(port)).toBe(true);
+		it.each(hasIpv6Loopback ? ['127.0.0.1', '::1'] : ['127.0.0.1'])(
+			'counts a port that is taken on %s only as taken',
+			async (address) => {
+				const port = await reservePort();
+				expect(await isPortFree(port)).toBe(true);
 
-			await whileTaken(port, address, async () => expect(await isPortFree(port)).toBe(false));
-		});
+				await whileTaken(port, address, async () => expect(await isPortFree(port)).toBe(false));
+			},
+		);
 
-		it('skips a port that is taken on ::1 only', async () => {
+		it.skipIf(!hasIpv6Loopback)('skips a port that is taken on ::1 only', async () => {
 			const taken = (await reservePort()) + 1;
 
 			await whileTaken(taken, '::1', async () => expect(await reservePort()).not.toBe(taken));

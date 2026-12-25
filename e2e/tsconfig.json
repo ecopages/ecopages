@@ -26,8 +26,15 @@
 		"../packages/core/src/declarations.d.ts",
 		"fixtures/**/*.test.e2e.ts",
 		"fixtures/**/*.test.ts",
+		"fixtures/**/*.shared.ts",
+		"fixtures/endpoints-only/**/*",
+		"fixtures/html-pages/**/*",
+		"fixtures/lightningcss/**/*",
+		"fixtures/package-scripts/**/*",
+		"fixtures/plain-css/**/*",
+		"fixtures/static-output/**/*",
 		"utils/**/*.ts",
 		"../playground/*/e2e/**/*.ts"
 	],
-	"exclude": ["fixtures/**/node_modules/**", "fixtures/**/dist*/**", "fixtures/**/.eco*/**", "fixtures/**/src/**"]
+	"exclude": ["fixtures/**/node_modules/**", "fixtures/**/dist*/**", "fixtures/**/.eco*/**"]
 }

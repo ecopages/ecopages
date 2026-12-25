@@ -21,6 +21,7 @@ export {
 } from './hmr/client/build-error-registry.ts';
 /** Lets Integration packages recover from a dev module the server refused; see its TSDoc. */
 export { recoverRefusedImport } from './hmr/client/refused-import.ts';
+export { findVersionedUrl } from './hmr/client/versioned-module-url.ts';
 export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
 export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
 export {

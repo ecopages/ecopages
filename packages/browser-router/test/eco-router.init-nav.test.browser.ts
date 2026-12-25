@@ -178,9 +178,7 @@ describe('EcoRouter', () => {
 			for (const [, name, literal] of literalRows) {
 				expect(DEFAULT_OPTIONS[name as keyof typeof DEFAULT_OPTIONS], name).toEqual(parseLiteral(literal!));
 			}
-			expect(DEFAULT_OPTIONS.updateHistory).toBe(
-				parseLiteral(/`updateHistory` \(default `(\w+)`\)/u.exec(routerDocs)![1]!),
-			);
+			expect(literalRows.map(([, name]) => name)).toContain('updateHistory');
 		});
 
 		it('uses the prefetch defaults the docs give in their example', () => {

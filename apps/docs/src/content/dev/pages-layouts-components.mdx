@@ -158,11 +158,12 @@ A Page declares its data only through the `paths`, `props` and `metadata` option
 
 `eco.component`, `eco.layout`, `eco.html` and `eco.page` are generic over the props and the element type (`E`). With no type arguments TypeScript infers `P` and `E` from `render`, and `eco.page` infers its props `T` from `props` or the annotated `render`. The behavior is pinned per Integration by `render-type-inference.test.ts(x)` in each Integration package (typechecked, since `@ts-expect-error` and `expectTypeOf` only run under `tsc`) and by `eco.render-inference.test.ts` in core. A union of props stays one component: `eco.component<A | B>` accepts the props of `A` and of `B` and rejects an object that matches neither, because `EcoComponent` (`types/contracts.ts`) tests `P` without distributing over it.
 
-Three limits come from TypeScript, not from the typing:
+Two limits come from TypeScript, not from the typing:
 
 - A call with some explicit type arguments infers none, so `eco.component<Props>` leaves `E` at the `EcoPagesElement` default. KitaJS elements are strings, so it still works there.
 - `eco.layout` puts `E` in the type of `children`, which TypeScript fixes before it reads the return type, so an unannotated layout takes the default element.
-- An annotated layout whose `children` is wider than the inferred return (a bare `LayoutProps` with a string-returning render) fails the `P extends LayoutProps<E>` constraint, and inference falls back to `LayoutProps<E>`, dropping extra props. Annotate `LayoutProps<string>`.
+
+A Layout may take `children` wider than its own element type, since `P` only has to extend `LayoutProps<unknown>`. That is how one Layout wraps Pages of several Integrations: `eco.layout<string, LayoutProps<unknown>>`. A Page rejects a Layout whose `children` are narrower than the Page's element.
 
 `ResultOf` reads the return type of the callable part of a component, because `EcoComponent` is a union with the metadata-only shape, and `eco.embed()` returns the component's inferred element rather than `unknown`. MDX modules cannot be inferred: `declarations.d.ts` types every `.mdx` default export as `EcoComponent<Record<string, unknown>>`.
 

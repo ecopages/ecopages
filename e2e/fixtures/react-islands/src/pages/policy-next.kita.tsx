@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { Island } from '../components/island.react.tsx';
 import { SiteLayout } from '../layouts/site.layout.kita.tsx';
 import { contentSecurityPolicy } from '../lib/content-security-policy.ts';
@@ -16,7 +17,7 @@ export default eco.page({
 	render: ({ query }) => (
 		<>
 			<h1>policy-next</h1>
-			<Island name="policy-next-island" />
+			<EcoEmbed component={Island} props={{ name: 'policy-next-island' }} />
 			<a href={`/policy/?policy=${query?.policy ?? 'strict-dynamic'}`}>policy</a>
 			<a href="/ids/">ids</a>
 		</>

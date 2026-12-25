@@ -12,7 +12,7 @@ import {
 	clearBarePackageResolverCaches,
 	resolveBarePackageBrowserEntry,
 } from '../../plugins/tsconfig-import-resolver.ts';
-import { displayAppFile } from '../../build/denied-browser-files.ts';
+import { displayAppFile } from '../../utils/denied-browser-files.ts';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
@@ -1176,7 +1176,6 @@ export class DevTransformVendorRegistry {
 			writeToDisk: false,
 			minify: false,
 			externalPackages: false,
-			refuseDeniedFiles: true,
 			treeshaking: true,
 			splitting: true,
 			conditions: [...graph.conditions],

@@ -87,6 +87,7 @@ const HOME_FOOTER_COLUMNS: HomeFooterColumnData[] = [
 			{ label: 'Ecopages JSX', href: '/docs/integrations/ecopages-jsx/' },
 			{ label: 'KitaJS', href: '/docs/integrations/kitajs/' },
 			{ label: 'React', href: '/docs/integrations/react/' },
+			{ label: 'Solid', href: '/docs/integrations/solid/' },
 			{ label: 'Lit', href: '/docs/integrations/lit/' },
 			{ label: 'MDX', href: '/docs/integrations/mdx/' },
 		],
@@ -94,6 +95,7 @@ const HOME_FOOTER_COLUMNS: HomeFooterColumnData[] = [
 	{
 		title: 'Processors',
 		links: [
+			{ label: 'Lightning CSS', href: '/docs/ecosystem/lightningcss-processor/' },
 			{ label: 'PostCSS', href: '/docs/ecosystem/postcss-processor/' },
 			{ label: 'Image', href: '/docs/ecosystem/image-processor/' },
 			{ label: 'Content', href: '/docs/ecosystem/content-processor/' },
@@ -104,6 +106,7 @@ const HOME_FOOTER_COLUMNS: HomeFooterColumnData[] = [
 		links: [
 			{ label: 'Browser Router', href: '/docs/ecosystem/browser-router/' },
 			{ label: 'React Router', href: '/docs/ecosystem/react-router/' },
+			{ label: 'Docs Kit', href: '/docs/ecosystem/docs-kit/' },
 			{ label: 'File System', href: '/docs/ecosystem/file-system/' },
 			{ label: 'CLI', href: '/docs/ecosystem/ecopages/' },
 		],
@@ -255,7 +258,7 @@ export default eco.page<{}, JsxRenderable>({
 							cta="Create Pages"
 							label="Core"
 							title="Create Pages"
-							description="Define Pages with eco.page, compose them with a Layout, and declare Dependencies explicitly."
+							description="Define Pages with eco.page, wrap them in a Layout, and import the Components and stylesheets they use."
 							position={2}
 						/>
 						<HomeFeedArticle
@@ -263,7 +266,7 @@ export default eco.page<{}, JsxRenderable>({
 							cta="Add a server"
 							label="Server"
 							title="Add a server if you need it"
-							description="Keep Pages static until you need typed handlers or Explicit Routes."
+							description="Keep Pages static until you need typed handlers, Endpoints or Explicit Routes."
 							position={3}
 						/>
 						<HomeFeedArticle
@@ -280,7 +283,7 @@ export default eco.page<{}, JsxRenderable>({
 				<section class="home-path">
 					<RuiHeading as="header" size="sm">
 						<RuiHeadingEyebrow>Suggested path</RuiHeadingEyebrow>
-						<RuiHeadingTitle as="h2">Build confidence step by step</RuiHeadingTitle>
+						<RuiHeadingTitle as="h2">From a static Page to a server</RuiHeadingTitle>
 					</RuiHeading>
 					<ol class="home-path__list">
 						<li>Pick an Integration. Ecopages JSX is the default.</li>

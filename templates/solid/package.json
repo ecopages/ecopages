@@ -1,0 +1,30 @@
+{
+	"name": "@ecopages/template-solid",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "ecopages build && ecopages start",
+		"dev": "ecopages dev",
+		"build": "ecopages build",
+		"preview": "ecopages preview",
+		"dev:watch": "ecopages dev:watch",
+		"typecheck": "ecopages types && tsc --noEmit"
+	},
+	"devDependencies": {
+		"@ecopages/browser-router": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/image-processor": "workspace:*",
+		"@ecopages/lightningcss-processor": "workspace:*",
+		"@ecopages/solid": "workspace:*",
+		"@tailwindcss/node": "^4.3.5",
+		"@tailwindcss/oxide": "^4.3.5",
+		"@types/node": "^24.19.5",
+		"ecopages": "workspace:*",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^7.1.2"
+	},
+	"dependencies": {
+		"@solidjs/web": "~2.0.6",
+		"solid-js": "~2.0.6"
+	}
+}

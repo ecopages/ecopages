@@ -35,7 +35,7 @@ export type HmrStrategyContract = {
 	readonly priorityOffset: number;
 	readonly priority: number;
 	matches(filePath: string): boolean;
-	ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean;
+	updatesPage(filePath: string, pageFile: string): boolean;
 	appliesInPlaceOnForeignPages(filePath: string): boolean;
 	process(filePath: string): Promise<HmrAction>;
 };
@@ -627,6 +627,12 @@ export interface IHmrManager {
 	handleFileChanges(paths: string[], options?: HmrFileChangeOptions): Promise<void>;
 
 	/**
+	 * Whether the update sent for a change to `filePath` shows it on the page rendered from `pageFile`; see
+	 * `HmrStrategy.updatesPage`.
+	 */
+	updatesPage(filePath: string, pageFile: string): boolean;
+
+	/**
 	 * Whether the strategy that handles a change to `filePath` applies it in place on a page another Integration
 	 * renders, through its Island Hosts; see `HmrStrategy.appliesInPlaceOnForeignPages`.
 	 */
@@ -799,14 +805,15 @@ type ForeignChildInterceptionInput = {
 };
 
 type ForeignChildInterceptionResult =
-	{ kind: 'inline'; props?: Record<string, unknown> } | { kind: 'resolved'; value: string } | undefined;
+	{ kind: 'inline'; props?: Record<string, unknown> } | { kind: 'resolved'; value: unknown } | undefined;
 
 /**
  * Renderer-provided policy for handing a component to its owning Integration.
  *
  * @remarks
- * Inline results stay in the current renderer. Resolved results contain serialized
- * output or a queue token for renderer-owned completion. A result that needs no waiting is
+ * Inline results stay in the current renderer. A resolved value is what the parent
+ * renders in the component's place, in a form its framework accepts: serialized
+ * output, or markup that holds a queue token the renderer completes later. A result that needs no waiting is
  * returned as it is, not in a promise, so a synchronous host can use it.
  */
 export interface ForeignChildRuntime {
@@ -2140,16 +2147,19 @@ export interface StaticRoute<P = any> {
 	loader: ViewLoader<P>;
 }
 
+/** The loader of an error page view, which may ignore the {@link ErrorPageTemplateProps} it is given. */
+export type ErrorPageLoader = ViewLoader<ErrorPageTemplateProps> | ViewLoader<Partial<ErrorPageTemplateProps>>;
+
 /**
  * Lazy view loaders registered through `app.errorPage()` and the named
  * `app.badRequest()` / `app.unauthorized()` / `app.forbidden()` /
  * `app.notFound()` / `app.conflict()` / `app.serverError()` helpers.
  */
 export type ErrorPageLoaders = {
-	badRequest?: ViewLoader<ErrorPageTemplateProps>;
-	unauthorized?: ViewLoader<ErrorPageTemplateProps>;
-	forbidden?: ViewLoader<ErrorPageTemplateProps>;
-	notFound?: ViewLoader<ErrorPageTemplateProps>;
-	conflict?: ViewLoader<ErrorPageTemplateProps>;
-	serverError?: ViewLoader<ErrorPageTemplateProps>;
+	badRequest?: ErrorPageLoader;
+	unauthorized?: ErrorPageLoader;
+	forbidden?: ErrorPageLoader;
+	notFound?: ErrorPageLoader;
+	conflict?: ErrorPageLoader;
+	serverError?: ErrorPageLoader;
 };

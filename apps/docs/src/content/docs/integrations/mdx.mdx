@@ -1,10 +1,9 @@
 ---
 title: 'Mdx'
 description: 'Author MDX content with Ecopages loader-based compilation and shared components.'
-order: 6
+order: 7
 ---
 
-import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
 import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # MDX Integration
@@ -69,17 +68,9 @@ export default defineConfig({
 
 - **Required:** `compilerOptions.jsxImportSource` on standalone `mdxPlugin()`.
 - **Rejected:** `react` and `@ecopages/jsx` — use [`reactPlugin`](/docs/integrations/react) or [`ecopagesJsxPlugin`](/docs/integrations/ecopages-jsx) instead.
-- **Known values:** `@kitajs/html`, or any custom third-party runtime string.
+- **Accepted:** `@kitajs/html`, or any other third-party runtime.
 
-<RuiAlert variant="info" layout="banner" class="unstyled">
-	<RuiAlertTitle>Common errors</RuiAlertTitle>
-	<RuiAlertDescription>
-		<p>
-			Omitting <code>jsxImportSource</code> throws at plugin construction. Passing <code>react</code> or{' '}
-			<code>@ecopages/jsx</code> redirects you to the owning integration plugin.
-		</p>
-	</RuiAlertDescription>
-</RuiAlert>
+A missing or rejected value throws when the config loads, and the error names the plugin to use.
 
 ## Features
 
@@ -191,7 +182,7 @@ Limits:
 
 ## Configuration
 
-Pass standard MDX compile options through `compilerOptions`. `jsxImportSource` is required:
+Pass [MDX compile options](https://mdxjs.com/packages/mdx/#compileoptions) through `compilerOptions`. The plugin lists go there too, unlike in `reactPlugin` and `ecopagesJsxPlugin`, which take them at the top level of `mdx`:
 
 ```typescript
 mdxPlugin({
@@ -205,9 +196,14 @@ mdxPlugin({
 });
 ```
 
+- `extensions` defaults to `['.mdx']`. A `.md` file is compiled only when you list `.md`, and then as MDX, so its imports and exports work.
+- `integrationDependencies` adds scripts and stylesheets to every page that uses this Integration, created with `AssetFactory` from `@ecopages/core/integration`.
+
+Root-relative links and images in content are written under the app's [`basePath`](/docs/getting-started/configuration), and a link to a page gets its trailing slash.
+
 ## MDX with React Router
 
-For `@ecopages/react` with a client-side router, enable MDX on the React plugin:
+For `@ecopages/react` with the client-side router of `@ecopages/react-router`, install both packages and enable MDX on the React plugin:
 
 ```typescript
 import { reactPlugin } from '@ecopages/react';
@@ -223,19 +219,7 @@ See the [React Integration](/docs/integrations/react) for routing, hydration, an
 
 ## Mixing with Other Integrations
 
-Standalone MDX works alongside other integrations when MDX routes stay on your chosen third-party JSX runtime.
-
-<RuiAlert variant="error" layout="banner" class="unstyled">
-	<RuiAlertTitle>Mixed rendering</RuiAlertTitle>
-	<RuiAlertDescription>
-		<p>
-			When an MDX route crosses into another registered integration, Ecopages resolves the nested foreign subtree
-			through the owning renderer before final route HTML is returned.
-		</p>
-	</RuiAlertDescription>
-</RuiAlert>
-
-Example: MDX on KitaJS with Lit for nested foreign subtrees:
+A component of another registered Integration in an MDX page is rendered by its own Integration. For example, MDX on KitaJS with Lit elements, once the [Lit Integration](/docs/integrations/lit#installation) is installed:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';

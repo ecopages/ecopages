@@ -22,6 +22,8 @@ const defaultTemplateIds = [
 	'jsx-css-modules',
 	'react',
 	'react-postcss',
+	'solid',
+	'blog-solid',
 	'lit-jsx',
 	'electrobun',
 	'eco-commerce',
@@ -331,8 +333,9 @@ async function smokeTemplate(templateId: string, workDir: string, tarballs: Map<
  *
  * @remarks
  * This is the slow, network-using release check, run locally or before a release. CI runs it only for
- * the `changeset-release/main` pull request and on manual dispatch; every pull request instead gets the
- * fast checks `check:ignored`, the import check inside `build-npm-packages.ts` and `smoke:templates`.
+ * the `changeset-release/main` pull request and on manual dispatch. Every pull request instead runs
+ * `check:ignored` and `smoke:templates`. Neither builds the npm packages, so in CI the import check
+ * inside `build-npm-packages.ts` runs only here and when a release or a canary is published.
  * `--skip-build` reuses the existing `dist` folders.
  */
 async function main(): Promise<void> {

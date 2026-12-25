@@ -8,25 +8,25 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Ecosystem Packages
 
-The Ecopages ecosystem is composed of several modular packages. You only install what you need.
+Ecopages is split into packages. Install the ones your app uses.
 
 ## Core Packages
 
 | Package                                                                  | Purpose                                                                                   |
 | :----------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
-| **[`@ecopages/core`](https://www.npmjs.com/package/@ecopages/core)**     | The heart of Ecopages. Contains the application adapter, router, and base plugin classes. |
-| **[`@ecopages/logger`](https://www.npmjs.com/package/@ecopages/logger)** | Unified logging utility used across the entire ecosystem.                                 |
+| **[`@ecopages/core`](https://www.npmjs.com/package/@ecopages/core)**     | The framework: config, `eco` factories, routing, the build, and the base classes of Integrations and Processors. |
+| **[`@ecopages/logger`](https://www.npmjs.com/package/@ecopages/logger)** | The logger the Ecopages packages use.                                 |
 
 ---
 
 ## Routers
 
-Specialized routers for different application needs.
+Client-side navigation. Without a router, links load full pages.
 
 | Package                                                                                  | Purpose                                                       |
 | :--------------------------------------------------------------------------------------- | :------------------------------------------------------------ |
-| **[`@ecopages/browser-router`](https://www.npmjs.com/package/@ecopages/browser-router)** | Standard browser-based router with View Transitions support.  |
-| **[`@ecopages/react-router`](https://www.npmjs.com/package/@ecopages/react-router)**     | React-specific router enabling SPA navigation for React apps. |
+| **[`@ecopages/browser-router`](https://www.npmjs.com/package/@ecopages/browser-router)** | For server-rendered pages. See [Browser Router](/docs/ecosystem/browser-router).  |
+| **[`@ecopages/react-router`](https://www.npmjs.com/package/@ecopages/react-router)**     | For pages that React hydrates. See [React Router](/docs/ecosystem/react-router). |
 
 ---
 
@@ -39,6 +39,7 @@ These packages add support for different rendering engines.
 | **[`@ecopages/ecopages-jsx`](https://www.npmjs.com/package/@ecopages/ecopages-jsx)** | Ecopages-owned JSX routes with optional Radiant and MDX support. |
 | **[`@ecopages/kitajs`](https://www.npmjs.com/package/@ecopages/kitajs)** | HTML-first JSX rendering for `.kita.tsx` routes.                                                                             |
 | **[`@ecopages/react`](https://www.npmjs.com/package/@ecopages/react)**   | React 19 support with SSR and hydration.                                                                                     |
+| **[`@ecopages/solid`](https://www.npmjs.com/package/@ecopages/solid)**   | Solid 2 support with SSR, streaming and hydration.                                                                           |
 | **[`@ecopages/lit`](https://www.npmjs.com/package/@ecopages/lit)**       | Lit Web Components integration with SSR support.                                                                             |
 | **[`@ecopages/mdx`](https://www.npmjs.com/package/@ecopages/mdx)**       | Standalone MDX for non-React JSX runtimes such as `@kitajs/html`.                                                            |
 
@@ -61,12 +62,14 @@ Tools for processing assets at build time.
 
 | Package                                                                                      | Purpose                                                                                                    |
 | :------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| **[`ecopages`](https://www.npmjs.com/package/ecopages)**                                     | Official npm CLI for scaffolding and running Ecopages apps. See also [CLI docs](/docs/ecosystem/ecopages). |
-| **[`@ecopages/file-system`](https://www.npmjs.com/package/@ecopages/file-system)**           | Utilities for file system operations and route discovery.                                                  |
+| **[`ecopages`](https://www.npmjs.com/package/ecopages)**                                     | CLI that creates and runs Ecopages apps. See [CLI docs](/docs/ecosystem/ecopages). |
+| **[`@ecopages/file-system`](https://www.npmjs.com/package/@ecopages/file-system)**           | File operations, paths, glob and file watching. See [File System](/docs/ecosystem/file-system).                                                  |
 | **[`@ecopages/docs-kit`](https://www.npmjs.com/package/@ecopages/docs-kit)** | A documentation site described once with `defineDocs()`: MDX preset, Markdown twins, `llms.txt` and search. See [Docs kit](/docs/ecosystem/docs-kit). |
 | **[`@ecopages/dev-toolbar`](https://www.npmjs.com/package/@ecopages/dev-toolbar)** | Browser toolbar for `ecopages dev`. See [Dev toolbar](/docs/core/dev-toolbar). |
 | **[`@ecopages/codemod`](https://www.npmjs.com/package/@ecopages/codemod)** | Codemods that migrate an app to the current APIs. Run with `npx @ecopages/codemod <transform>`. |
-| **[`@ecopages/radiant`](https://www.npmjs.com/package/@ecopages/radiant)**                   | A minimalist web component library for reactive UI.                                                        |
+| **[`@ecopages/radiant`](https://www.npmjs.com/package/@ecopages/radiant)**                   | Reactive web components. See [Radiant](/docs/ecosystem/radiant). |
+| **[`@ecopages/jsx`](https://www.npmjs.com/package/@ecopages/jsx)** | The JSX runtime of Ecopages JSX pages and Radiant templates. |
+| **[`@ecopages/radiant-ui`](https://www.npmjs.com/package/@ecopages/radiant-ui)** | UI components built on Radiant. |
 | **[`@ecopages/scripts-injector`](https://www.npmjs.com/package/@ecopages/scripts-injector)** | Helper for lazy-loading scripts in the browser.                                                            |
 
 ---

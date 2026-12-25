@@ -1,13 +1,13 @@
-import type { InputOptions, PluginContext, RolldownPlugin } from 'rolldown';
+import type { InputOptions, PluginContext, ResolvedId, RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { realpathIfPresent } from '../../plugins/tsconfig-import-resolver.ts';
 import {
 	describeDeniedFile,
 	describeDeniedScript,
 	displayAppFile,
 	formatDeniedBrowserFiles,
-} from '../denied-browser-files.ts';
+} from '../../utils/denied-browser-files.ts';
+import { realpathIfPresent } from '../../utils/realpath-if-present.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
 
 /**
@@ -24,61 +24,99 @@ export const DENIED_FILE_GUARD_RESOLVE_OPTIONS = { symlinks: false } as const sa
  * It judges the file Rolldown itself resolved, so no import can lead anywhere the plugin did not look. The path has to
  * be the one before links are followed, since the real path of a `.env.json` that links to `env/production.json` does
  * not say what the file is. The build therefore resolves with {@link DENIED_FILE_GUARD_RESOLVE_OPTIONS}, and this
- * plugin, first in the list, names every other module by its real path, as Rolldown does by default.
+ * plugin, first in the list, names every other module by its real path, as Rolldown does by default. A path an
+ * `onResolve` callback chose stays as chosen, as Rolldown keeps it.
+ *
+ * Rolldown reports an error of a plugin that resolves for this one as an error of this one, and drops its message. The
+ * import is therefore left to that plugin, which fails again under its own name. Should it resolve the second time, the
+ * module is judged when it loads, as every module is.
  *
  * The content is never read: a denied module loads as an empty one, so no output and no parse error can quote it. The
  * check runs on the whole graph, before tree shaking, so an import is reported whether or not the bundler could remove
  * it. The error has no stack: it is about the app's code, and the dev server sends it to the browser.
+ *
+ * @param pluginModules - The ids `onResolve` callbacks chose, filled while the build resolves (`BuildModuleRecords`).
  */
-export function createDeniedFileGuardPlugin(root: string): RolldownPlugin {
-	/** The name of each denied module, by module id. */
-	const deniedModules = new Map<string, string>();
+export function createDeniedFileGuardPlugin(root: string, pluginModules: ReadonlyMap<string, string>): RolldownPlugin {
+	/** What each module id leads to, judged once in a build: its denied name, or the id of its real path. */
+	const verdicts = new Map<string, Verdict>();
+	/** The uses of each denied file, by its name: the module ids it loads as, and the files that import it. */
+	const uses = new Map<string, { ids: Set<string>; importers: Set<string> }>();
+	const realManifests = new Map<string, string>();
+
+	const judge = (id: string): Verdict => {
+		const known = verdicts.get(id);
+		if (known !== undefined) return known;
+		const file = findModuleFile(id);
+		const denied = file === undefined ? undefined : describeDeniedFile(root, file);
+		const verdict: Verdict =
+			file === undefined || denied !== undefined
+				? { denied, realId: id }
+				: { realId: `${toRolldownModuleId(realpathIfPresent(file))}${id.slice(file.length)}` };
+		verdicts.set(id, verdict);
+		if (verdict.denied === undefined) verdicts.set(verdict.realId, { realId: verdict.realId });
+		return verdict;
+	};
+	const recordUse = (denied: string, id: string, importer?: string): void => {
+		const use = uses.get(denied) ?? { ids: new Set(), importers: new Set() };
+		uses.set(denied, use);
+		use.ids.add(id);
+		const file = importer === undefined ? undefined : fileFromRolldownModuleId(importer);
+		if (file !== undefined) use.importers.add(file);
+	};
+	const realManifest = (manifest: string): string => {
+		const real = realManifests.get(manifest) ?? toRolldownModuleId(realpathIfPresent(path.fromNative(manifest)));
+		realManifests.set(manifest, real);
+		return real;
+	};
 
 	return {
 		name: 'ecopages-denied-file-guard',
 		buildStart() {
-			deniedModules.clear();
+			verdicts.clear();
+			uses.clear();
+			realManifests.clear();
 		},
 		async resolveId(specifier, importer, options) {
-			const resolved = await this.resolve(specifier, importer, { ...options, skipSelf: true });
-			if (!resolved || resolved.external) return resolved;
-			const file = findModuleFile(resolved.id);
-			if (file === undefined) return resolved;
-			const denied = describeDeniedFile(root, file);
-			if (denied !== undefined) {
-				deniedModules.set(resolved.id, denied);
-				return resolved;
+			let resolved: ResolvedId | null;
+			try {
+				resolved = await this.resolve(specifier, importer, { ...options, skipSelf: true });
+			} catch {
+				return null;
 			}
-			const suffix = resolved.id.slice(file.length);
+			if (!resolved || resolved.external) return resolved;
+			const { denied, realId } = judge(resolved.id);
+			if (denied !== undefined) recordUse(denied, resolved.id, importer);
+			if (denied !== undefined || pluginModules.has(resolved.id)) return resolved;
 			return {
 				...resolved,
-				id: `${toRolldownModuleId(realpathIfPresent(file))}${suffix}`,
-				...(resolved.packageJsonPath
-					? {
-							packageJsonPath: toRolldownModuleId(
-								realpathIfPresent(path.fromNative(resolved.packageJsonPath)),
-							),
-						}
-					: {}),
+				id: realId,
+				...(resolved.packageJsonPath ? { packageJsonPath: realManifest(resolved.packageJsonPath) } : {}),
 			};
 		},
 		load(id) {
-			return deniedModules.has(id) ? { code: '', moduleType: 'js' } : null;
+			const { denied } = judge(id);
+			if (denied === undefined) return null;
+			recordUse(denied, id);
+			return { code: '', moduleType: 'js' };
 		},
 		buildEnd() {
-			if (deniedModules.size === 0) return;
-			const uses = [...deniedModules].flatMap(([id, denied]) => {
-				const importers = importingFiles(this, id);
-				return importers.length > 0
-					? importers.map((importer) => `${displayAppFile(root, importer)} imports ${denied}`)
+			if (uses.size === 0) return;
+			const lines = [...uses].flatMap(([denied, { ids, importers }]) => {
+				const files = new Set([...importers, ...[...ids].flatMap((id) => importingFiles(this, id))]);
+				return files.size > 0
+					? [...files].map((file) => `${displayAppFile(root, file)} imports ${denied}`)
 					: [describeDeniedScript(denied)];
 			});
-			const error = new Error(formatDeniedBrowserFiles(uses.toSorted()));
+			const error = new Error(formatDeniedBrowserFiles([...new Set(lines)].toSorted()));
 			error.stack = undefined;
 			throw error;
 		},
 	};
 }
+
+/** What a module id leads to: the name of the denied file ({@link describeDeniedFile}), or the id of its real path. */
+type Verdict = { denied?: string; realId: string };
 
 /** The file of a module id: all of the id, since a folder's name can hold a `#`, or what comes before its query. */
 function findModuleFile(id: string): string | undefined {

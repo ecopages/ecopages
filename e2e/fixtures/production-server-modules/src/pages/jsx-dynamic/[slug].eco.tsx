@@ -7,7 +7,7 @@ const layout = JsxLayout;
 export default eco.page({
 	layout,
 	cache: 'dynamic',
-	metadata: () => ({ title: 'JSX dynamic' }),
+	metadata: () => ({ title: 'JSX dynamic', description: 'JSX dynamic' }),
 	dependencies: {
 		scripts: [
 			{ src: '@ecopages/e2e-package-scripts/probe', ssr: true },
@@ -16,8 +16,8 @@ export default eco.page({
 	},
 	render: ({ params }) => (
 		<>
-			<h1>jsx-dynamic {String(params.slug)}</h1>
-			{params.slug === 'plain' ? null : (
+			<h1>jsx-dynamic {String(params?.slug)}</h1>
+			{params?.slug === 'plain' ? null : (
 				<>
 					<package-probe />
 					<dynamic-probe />

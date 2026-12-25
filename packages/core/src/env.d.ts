@@ -2,6 +2,7 @@ interface EcopagesEnv {
 	ECOPAGES_BASE_URL?: string;
 	ECOPAGES_BENCH?: string;
 	ECOPAGES_BENCH_VERBOSE?: string;
+	ECOPAGES_CLI?: string;
 	ECOPAGES_CONFIG_FILE?: string;
 	ECOPAGES_DEBUG?: string;
 	ECOPAGES_DEV_PREWARM_STATIC_ROUTES_PARALLELISM?: string;

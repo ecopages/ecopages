@@ -1,12 +1,12 @@
 ---
 title: "Data Fetching"
 description: "Fetch data at build time for static generation and at runtime through API handlers."
-order: 6
+order: 7
 ---
 
 # Data Fetching
 
-Ecopages provides built-in functions for fetching data at build time (for static generation) and at runtime (via API handlers).
+A Page loads its data on the server: at build when it is static, on each request when it is dynamic. Browser code reads data through API handlers.
 
 ## Page Data Hooks
 
@@ -99,13 +99,13 @@ export default eco.page({
 });
 ```
 
-On a `'static'` or `{ revalidate }` page, a function-form `dependencies` also receives the page's props. `ecopages start` reuses the graphs in the build; a request that needs an unlisted graph fails instead of building it at request time. Development is unchanged.
+On a `'static'` or `{ revalidate }` page, a function-form `dependencies` also receives the page's props. `ecopages start` reuses the graphs in the build; a request that needs an unlisted graph fails instead of building it at request time. In development, the server builds each graph on request.
 
 The hooks run on the server only. `props` and `paths` are removed from the browser bundle of the page.
 
 ### Migrating from `staticProps` and `staticPaths`
 
-`staticProps` is now `props` and `staticPaths` is now `paths`. `props` no longer wraps its result in `{ props }`, and `paths` returns the array without `{ paths }`. A page that still passes the old names fails in `ecopages dev` and `ecopages build` with an error that links here.
+`eco.page()` takes `props`, not `staticProps`, and `paths`, not `staticPaths`. `props` returns the props without a `{ props }` wrapper, and `paths` returns the array without `{ paths }`. A page that passes the old names fails in `ecopages dev` and `ecopages build` with an error that links here.
 
 1. Run the codemod from your project root. It is one file, so it needs no checkout. Replace `<version>` with the Ecopages version you upgrade to (tags look like `v0.8.0`):
 
@@ -123,10 +123,8 @@ A page that exports `getStaticProps`, `getStaticPaths` or `getMetadata` at modul
 
 ## Runtime Data Fetching
 
-For dynamic applications, you can fetch data directly from your client-side scripts or through Ecopages API handlers.
-
 ### Fetching from API Handlers
-Ecopages API handlers run on the Node HTTP host, whether the process is Node or Bun. They are perfect for proxying requests or interacting with a database.
+An API handler runs on the server, so it can read a database or call another service with a secret. The app then has a server and needs one to deploy.
 
 ```typescript
 // app.ts
@@ -137,7 +135,7 @@ app.get('/api/users/:id', async ({ params, response }) => {
 ```
 
 ### Client-Side Fetching
-Standard browser `fetch` works as expected inside your `*.script.ts` files or hydrated components (React/Lit).
+Call `fetch` in a `*.script.ts` file or a hydrated component (React, Lit). Under a [`basePath`](/docs/getting-started/configuration), write the URL with `withBasePath('/api/users/1')` from `@ecopages/core`.
 
 ---
 
@@ -145,4 +143,4 @@ Standard browser `fetch` works as expected inside your `*.script.ts` files or hy
 
 1. **Direct Calls**: Inside `props` and `paths`, prefer direct function calls (e.g., `db.query()`) rather than calling your own API routes via HTTP to improve build performance.
 2. **Type Safety**: The `eco.page` factory provides automatic type inference for your component props based on the return type of `props`.
-3. **Environment Variables**: Read API keys and configuration secrets from `process.env` on the server.
+3. **Environment Variables**: Read API keys and configuration secrets from `process.env` on the server. Browser code [cannot import a `.env` file or a key](/docs/core/components#files-browser-code-cannot-import).

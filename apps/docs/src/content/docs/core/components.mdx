@@ -1,16 +1,30 @@
 ---
 title: "Components"
 description: "Build reusable UI with eco.component, dependencies, and framework integrations."
-order: 9
+order: 6
 ---
 
 # Creating Components in Ecopages
 
-Components are reusable UI units composed into Pages and Layouts. The default JSX template uses Ecopages JSX, so these examples use `.tsx` files and JSX in `render`.
+A Component is a piece of UI that Pages, Layouts and other Components render. The examples use Ecopages JSX, the default template's Integration.
+
+## Start with a function
+
+A plain function is a Component. A stylesheet it imports reaches every Page that uses it:
+
+```tsx
+import './price.css';
+
+export function Price({ value }: { value: number }) {
+	return <span class="price">{value.toFixed(2)}</span>;
+}
+```
+
+Wrap it in `eco.component()` only when it needs browser scripts, stylesheet attributes such as `media`, an `integration` override, or rendering by another Integration.
 
 ## A component with browser behavior
 
-Declare the styles, browser scripts, and child Components a Component needs. Ecopages uses that declaration to collect assets and preserve Integration ownership.
+`eco.component()` declares the browser scripts of a Component. This one is a Radiant web component whose script loads on the first interaction:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -23,7 +37,7 @@ export const RadiantCounter = eco.component({
 		scripts: [{ src: './radiant-counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: ({ count }: RadiantCounterProps) => (
-		<radiant-counter count={count}>
+		<radiant-counter attr:count={count}>
 			<button type="button" data-ref="decrement" aria-label="Decrement">-</button>
 			<span data-ref="count">{count}</span>
 			<button type="button" data-ref="increment" aria-label="Increment">+</button>
@@ -32,9 +46,9 @@ export const RadiantCounter = eco.component({
 });
 ```
 
-Import a local stylesheet at the top of the file as a side-effect import; Ecopages discovers it, so `dependencies.stylesheets` is not needed. Do not pass type arguments to `eco.component`: annotate the parameter of `render` and both the props type and the element type are inferred from it.
+Write a value the browser needs as `attr:<name>`, here `attr:count`. On a custom element, JSX sets most other names as properties, which do not appear in the HTML ([Radiant](/docs/ecosystem/radiant)).
 
-Two cases lose that inference. Without an annotation on the `render` parameter, props are `{}` and nothing is checked. With a single explicit type argument, such as `eco.component<RadiantCounterProps>({ ... })`, TypeScript does not infer the second one, so the element type falls back to `EcoPagesElement`, which a React or Ecopages JSX `render` may not match.
+Import a local stylesheet at the top of the file as a side-effect import; Ecopages discovers it, so `dependencies.stylesheets` is not needed. Annotate the parameter of `render` and pass no type arguments ([Typing a component from its render](#typing-a-component-from-its-render)).
 
 Radiant support is enabled by default when you configure `ecopagesJsxPlugin()`. Its SSR output becomes an island only when the Component brings browser behavior.
 
@@ -67,6 +81,12 @@ export default eco.page({
 Name a browser script `<name>.script.ts` (or `.tsx`, `.js`, `.jsx`). The suffix declares a browser module and keeps the file out of routing, so it can sit beside the component or in `src/pages`. It attaches nothing by itself: a script reaches a page only when `dependencies.scripts` lists it, or an HTML Page loads it with `<script src>`. See [Files that are not routes](/docs/core/routing#files-that-are-not-routes).
 
 Browser scripts can import a local JSON file as an ES module. Its default export is the JSON value, and an object’s properties are available as named exports. Editing the file in development updates the scripts that import it.
+
+### Files browser code cannot import
+
+Everything a browser script or a hydrated component imports is sent to the visitor. `ecopages dev` and `ecopages build` therefore fail when browser code, or a package it uses, imports a file that may hold secrets: `.env`, `.env.*`, `.npmrc`, `.yarnrc.yml`, a file with the extension `.pem`, `.key`, `.crt`, `.cer`, `.der`, `.p12` or `.pfx`, anything inside `.git`, or a link to or from one of these. The error lists each import. In a TypeScript file, an import whose value the code never uses is removed first, so it is not reported. In React, `fs.readFileSync(path.resolve('.env'), 'utf8')` in browser code fails in the same way.
+
+Read the value on the server instead, for example in [`props`](/docs/core/data-fetching), and return only what the visitor may see. If the content is public, rename the file, for example `.env.json` to `settings.json`. No other name is taken for a secret, so do not import a file that holds one under another name. The files in `public/` are copied as they are and are not checked: everything there is public, so keep secrets out of it.
 
 ## Inline scripts that run before first paint
 
@@ -151,6 +171,7 @@ Two catches:
 | --- | --- | --- | --- |
 | Ecopages JSX (and Radiant) | `render: (props: Props) => <.../>` | `JsxRenderable` | error: needs `<Props, JsxRenderable>` |
 | React | `render: (props: Props) => <.../>` | `JSX.Element` | error: needs `<Props, ReactNode>` |
+| Solid | `render: (props: Props) => <.../>` | `JSX.Element` | error: needs `<Props, JSX.Element>` |
 | Lit | ``render: (props: Props) => html`...` `` | `TemplateResult<1>` | error: needs `<Props, TemplateResult>` |
 | KitaJS | `render: (props: Props) => <.../>` | `string` | works, because the default is already a string |
 | MDX | none: `.mdx` modules are typed `EcoComponent<Record<string, unknown>>` | not applicable | not applicable |

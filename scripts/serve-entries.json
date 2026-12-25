@@ -15,6 +15,7 @@
 		"@ecopages/lit/serve",
 		"@ecopages/mdx/serve",
 		"@ecopages/react/serve",
+		"@ecopages/react-server/serve",
 		"@ecopages/content-processor",
 		"@ecopages/react-router",
 		"@ecopages/core/view-reference",

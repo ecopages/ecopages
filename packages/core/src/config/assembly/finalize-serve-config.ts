@@ -1,3 +1,4 @@
+import { assertTrustedOrigins } from '../../adapters/shared/http/request-origin.ts';
 import { path } from '@ecopages/file-system/path';
 import { getEcopagesEnv } from '../../env.ts';
 import { fileSystem } from '@ecopages/file-system';
@@ -38,19 +39,7 @@ function assertCsrfConfig(csrf: EcoPagesUserConfig['csrf']): void {
 	if (!csrf || typeof csrf !== 'object' || Array.isArray(csrf)) {
 		throw new Error('The csrf option must be false or an object with trustedOrigins.');
 	}
-	const { trustedOrigins } = csrf;
-	if (trustedOrigins === undefined) return;
-	if (!Array.isArray(trustedOrigins)) {
-		throw new Error('csrf.trustedOrigins must be a list of HTTP(S) origins.');
-	}
-	for (const origin of trustedOrigins) {
-		const url = typeof origin === 'string' ? URL.parse(origin) : null;
-		if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) {
-			throw new Error(
-				`Invalid csrf.trustedOrigins entry ${JSON.stringify(origin)}. Use the exact HTTP(S) origin without a path.`,
-			);
-		}
-	}
+	assertTrustedOrigins('csrf.trustedOrigins', csrf.trustedOrigins);
 }
 
 /**

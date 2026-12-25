@@ -1271,6 +1271,46 @@ importers:
         specifier: workspace:*
         version: link:../../__internals/testing
 
+  packages/integrations/react-server:
+    dependencies:
+      '@ecopages/file-system':
+        specifier: workspace:*
+        version: link:../../file-system
+      '@ecopages/logger':
+        specifier: ^0.3.0
+        version: 0.3.0
+      magic-string:
+        specifier: ^1.5.2
+        version: 1.5.2
+      rolldown:
+        specifier: ^1.5.1
+        version: 1.5.1
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../react
+      '@types/react':
+        specifier: ^19
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19
+        version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-server-dom-parcel:
+        specifier: 19.3.1
+        version: 19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/processors/content-processor:
     dependencies:
       '@ecopages/file-system':
@@ -1671,6 +1711,68 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  playground/react-server:
+    dependencies:
+      playground-react-server-shared:
+        specifier: workspace:*
+        version: link:../react-server-shared
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-server-dom-parcel:
+        specifier: ^19.3.1
+        version: 19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../packages/integrations/react
+      '@ecopages/react-router':
+        specifier: workspace:*
+        version: link:../../packages/react-router
+      '@ecopages/react-server':
+        specifier: workspace:*
+        version: link:../../packages/integrations/react-server
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      ecopages:
+        specifier: workspace:*
+        version: link:../../packages/ecopages
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  playground/react-server-shared:
+    dependencies:
+      '@ecopages/react-server':
+        specifier: workspace:*
+        version: link:../../packages/integrations/react-server
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
 
   playground/tailwind-v4:
     devDependencies:
@@ -7186,6 +7288,13 @@ packages:
     resolution: {integrity: sha512-5HdstYgoJBbBofjapO5qCPcovECJCBfvjLb+iTcsmqDFVMRdqy0qs7iiInBJTUXmIFc2bjoc5b2HVLp2zRtYhQ==}
     engines: {node: '>=0.10.0'}
 
+  react-server-dom-parcel@19.3.1:
+    resolution: {integrity: sha512-Kk5wK15Xdx3QUvKyJzkZA5DHk03ETNeRq3mDDGXXs56pUoCJiM06j2dlDNO7U208URRhf9bKsYKfXuKU7VgKkA==}
+    engines: {node: '>=0.10.0'}
+    peerDependencies:
+      react: ^19.3.1
+      react-dom: ^19.3.1
+
   react-stately@3.52.0:
     resolution: {integrity: sha512-Qubi31XB+08TlfpHY3H9U7SSGTOcCixvXcm2FsMhJzZdYgJDkVoEAOGPrVqgp+PX3Ohk2h3WWaTySX7HyhjW5Q==}
     peerDependencies:
@@ -12117,6 +12226,11 @@ snapshots:
       scheduler: 0.28.0
 
   react-refresh@0.19.0: {}
+
+  react-server-dom-parcel@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   react-stately@3.52.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:

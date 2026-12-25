@@ -1,0 +1,67 @@
+---
+title: 'React server components'
+description: 'How @ecopages/react-server renders server components in the one server graph, which of them need React Flight, and how a call to a server function reaches its handler.'
+section: packages
+order: 22.5
+sources:
+  - packages/integrations/react-server/src/
+  - packages/core/src/plugins/integration-plugin.ts
+---
+
+# React server components
+
+`@ecopages/react-server` is an option of the React Integration, not an Integration of its own: `reactPlugin({ serverComponents: serverComponents() })`. An app without the option builds the same browser files as before. The public use is in [Server components](/docs/integrations/react-server).
+
+## One server graph
+
+React's Flight renderer needs the `react-server` build of React beside it, which has no `useState` and cannot render HTML. The usual answer is a second server graph for all server components. Ecopages keeps one graph with ordinary React: `writeFlightModule()` bundles only the renderer with that build of React, into `<workDir>/react-server/flight-renderer.js`. So a module of the app has one instance, and a server function shares its database pool with the Pages.
+
+`assertMatchingReact()` fails the build when `react-server-dom-parcel` is not the exact version of `react`, because the two share private fields.
+
+## Two kinds of part
+
+The code calls a declared server component a _part_. `walkServerModule()` follows the names its `render` uses, and that decides which kind it is.
+
+|         | Plain part                                                               | Flight part                                                        |
+| ------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| When    | It holds no island or client module, takes no children and has no `refresh` | It has one of these                                                |
+| Server  | Ordinary React writes its HTML                                           | Flight renders it, and ordinary React writes HTML from that output |
+| Browser | Keeps the HTML                                                           | Hydrates it from the Flight output in the document                 |
+
+A plain part sits in the element React already uses for a Component of another Integration, whose content React leaves alone ([Foreign Children](/dev/integrations-foreign-children)).
+
+A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary. The browser renders the same chain and reads each piece when React hydrates its boundary. No inline script runs, so a strict Content Security Policy needs no exception.
+
+## The build
+
+Two plugins read the same declarations:
+
+- `createServerIdentityPlugin()` gives each part, function and island its id, as an argument after the author's own. The id is the hash of a file and an export name.
+- `createBrowserStubPlugin()` replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph.
+
+`writeFunctionRegistry()` adds an entry to the server graph that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`. After the browser build, its `browserBuilt()` lets `writeCallableFunctions()` look for the ids in the written scripts. A function that no script names is not callable, and production answers `404` for it. Development has no finished scripts, so it answers for every declared function.
+
+## Browser code in a server component
+
+Ordinary React renders a hook once and drops an event handler without a word, so a clock would stand still and a button would do nothing. Two checks find such code:
+
+1. `walkServerModule()` reads the source and names the file and line. It covers a hook of React and a handler on an HTML element.
+2. `inspectPart()` reads the elements of a plain part as they render, with hooks that report. It covers what no build can read: spread props, installed packages, and a branch only some requests take. In a Flight part, the Flight renderer refuses the same code.
+
+For a plain part, development and the build refuse the Page. A production server logs the problem once and sends the HTML, because failing a request there would turn a dead button into a dead page.
+
+The second check reads the hooks of React from an internal field. A test fails when a React version moves it.
+
+## A call
+
+`POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when it declares a function or a part with `refresh` (`serverRequirements`). The order is fixed, and nothing the caller sent is read before the guard allows it:
+
+1. Core refuses another method, and the route a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `functions.allowedOrigins` adds an origin.
+2. The id is looked up, and the declared body size compared with `maxBodySize`.
+3. `middleware` runs. It holds a guard, or `anyone`.
+4. The body is read and `input` validated.
+5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
+
+One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent.
+
+A function without a guard throws when its module is evaluated, so it fails the build. A module that no Page imports statically was not evaluated by then, and `checkUnseenFunctions()` loads it before the server listens.

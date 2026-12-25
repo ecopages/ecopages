@@ -25,7 +25,7 @@ sources:
 
 # Benchmarks and CI
 
-Performance work in Ecopages is checked against the kitchen-sink app (`playground/kitchen-sink`), the demo that uses every Integration and Processor, not against synthetic fixtures. Three things measure it: benches a maintainer runs by hand, a stats comment CI posts on every pull request, and the gate that decides whether a change merges. The unit suites (`pnpm test:vitest`) and the Playwright end-to-end suites (`pnpm test:e2e`) have no dev page of their own; this page covers only how they gate a merge.
+Performance work in Ecopages is checked against the kitchen-sink app (`playground/kitchen-sink`), the demo that uses every Integration and Processor, not against synthetic fixtures. Three things measure it: benches a maintainer runs by hand, a stats comment CI posts on every pull request, and the gate that decides whether a change merges. The unit and end-to-end suites themselves are described in [Testing](/dev/testing).
 
 ## The kitchen-sink bench
 
@@ -87,11 +87,31 @@ sequenceDiagram
   W->>C: update the sticky comment, or create it
 ```
 
-`measurePair()` builds each side cold five times, deleting `dist` and `.eco` first, and alternates which side goes first each round, so a runner that warms up or slows down during the job moves both medians alike. Sizes come from the last build's `dist/client`: source maps and the precompressed `.gz` and `.br` copies are left out of every total, since users are not served maps and the copies would count each file twice. The comment opens with a context line (what kitchen-sink is, and that totals sum every page and asset rather than what one visitor downloads), then leads with the JavaScript a browser loads per page. For each page, `measurePages()` reads the built HTML, takes its module scripts and modulepreloads, follows the static `import` and `from` specifiers through the chunks, and sums the gzip size of each file once. Dynamic `import()` is not followed. Files named `vendor-*` (one chunk per installed package) count as vendor, everything else as app, and the vendor chunk names are listed. The table shows the smallest, median and largest page (error pages aside) plus `/`, `/react-lab`, `/variant-lit` and `/api-lab`, as base to head, and marks vendor, app or total growing more than 5%, so app code growth shows even when vendor is unchanged. Vendor chunks are shared across pages and stay cached across deploys, so a returning visitor mostly downloads the app part. Build time follows, labelled informational because the runner is shared. A collapsed section holds the totals: JavaScript, CSS and HTML raw and gzip, static assets (images, fonts and other files) raw only, the raw total of all files in `dist/client`, and the vendor share of all JavaScript. Source maps and the precompressed `.gz` and `.br` copies are left out of every number. A second collapsed list shows the largest JavaScript files, and JavaScript files new in the head over 50 kB gzip are listed, matched by name with the content hash removed. The comment is posted only for pull requests from the repository itself; a fork gets the job summary.
+`measurePair()` builds each side cold five times, deleting `dist` and `.eco` first, and alternates which side goes first each round, so a runner that warms up or slows down during the job moves both medians alike. Sizes come from the last build's `dist/client`. Source maps and the precompressed `.gz` and `.br` copies are left out of every number, since users are not served maps and the copies would count each file twice.
+
+The comment leads with the JavaScript a browser loads per page. `measurePages()` reads each built HTML file, takes its module scripts and modulepreloads, follows the static imports through the chunks, and sums the gzip size of each file once. Dynamic `import()` is not followed.
+
+- **Pages shown.** The smallest, median and largest page (error pages aside), plus `/`, `/react-lab`, `/variant-lit` and `/api-lab`, each as base to head.
+- **Vendor and app.** A `vendor-<package>` chunk of an installed package counts as vendor, everything else as app. Vendor chunks are shared across pages and stay cached across deploys, so a returning visitor mostly downloads the app part. Growth of more than 5% is marked for vendor, app and total separately, so app growth shows even when vendor is unchanged.
+- **Build time.** Labelled noisy, because the runner is shared.
+- **Collapsed sections.** The totals of `dist/client`, with static assets such as images counted raw only, and the largest JavaScript files. JavaScript files over 50 kB gzip that are new in the head are listed, matched by name without the content hash.
+
+The comment is posted only for pull requests from the repository itself; a fork gets the job summary.
 
 ## CI gate
 
-The suites and what each job runs are described in [Testing](/dev/testing). `ci.yml` runs on every pull request and on pushes to `next` and `main`. The `static` job runs the ignore, template, lint, format and type checks (`pnpm run test:ci:static`) while the `unit` job runs the Vitest projects, then builds every template and recipe fixture; the `fast` job fails if either did. The `windows` job typechecks, runs the production smoke start and the unit suites on Windows. Playwright runs in four shards behind one `e2e` job that fails if a shard failed, and docs end-to-end tests run only when docs inputs changed.
+`ci.yml` runs on every pull request and on pushes to `next` and `main`. What each suite covers is described in [Testing](/dev/testing).
+
+| Job | Runs | When |
+| --- | --- | --- |
+| `static` | the ignore, template, lint, format and type checks (`pnpm run test:ci:static`) | pull requests |
+| `unit` | the Vitest projects, then the smoke builds of the templates, the recipes and the standalone output | pull requests |
+| `node-26` | the recipe smoke builds on Node 26 | pull requests |
+| `fast` | nothing; fails if `static` or `unit` did, so one check stands for both | pull requests |
+| `windows` | type checks, the production smoke start and the unit suites on Windows | pull requests |
+| `e2e` | Playwright in four shards; one job fails if a shard failed | pull requests and pushes |
+| docs end-to-end | the docs app's Playwright suite, only when docs inputs changed | pull requests and pushes |
+| `standalone-macos`, `standalone-linux` | the standalone output on those systems | pull requests into `main`, or by hand |
 
 ## Canary publish
 
@@ -101,7 +121,7 @@ The suites and what each job runs are described in [Testing](/dev/testing). `ci.
 gh workflow run publish.yml --ref next
 ```
 
-`--ref next` is required, because the default branch is `main` and a dispatch there runs `publish`. On `next` the dispatch runs two jobs and never `publish`. Each is guarded on `github.event_name` and `github.ref`, so a push, a pull request or a fork cannot reach them:
+No merge publishes anything, so dispatch once the work the canary should carry is on `next`. `--ref next` is required, because the default branch is `main` and a dispatch there runs `publish`. On `next` the dispatch runs two jobs and never `publish`. Each is guarded on `github.event_name` and `github.ref`, so a push, a pull request or a fork cannot reach them:
 
 ```mermaid
 flowchart TD
@@ -118,14 +138,48 @@ flowchart TD
   K --> U["changeset publish --tag canary --no-git-tag, with provenance"]
 ```
 
-The gate waits for the CI run of the same commit with `gh run watch --exit-status`, then reads the run's conclusion and fails unless it is `success`. It does not listen for the CI workflow with `workflow_run`, because `workflow_run` only fires for a workflow file on the default branch, which is `main`; the canary has to work from `next`. On a push, CI is the end-to-end shards, plus the docs end-to-end tests when docs inputs changed; the unit and lint gate ran on the pull request. If CI fails and is rerun to green, rerun the failed jobs of the Publish run for that commit: the gate then reads the new result. A newer dispatch cancels a waiting gate (`cancel-in-progress: true`), since only the newest commit needs a canary. No merge publishes anything, so dispatch once the work the canary should carry is on `next`.
+### The gate
 
-The `canary` job uses its own queued group with `cancel-in-progress: false`. A newer dispatch replaces a run that is still waiting and never cancels one that has started to publish, which keeps `changeset publish` from being killed after the first few packages. That is a reduction, not a guarantee: a publish that fails part way (an npm error, the 30 minute timeout) leaves `canary` on some packages of the new build and the rest of the old one. Rerun the failed jobs of the newest canary run; the rerun versions again with a new datetime and publishes the whole set, so `canary` ends on one build. A release and a canary can publish at the same time, since they are different jobs on different branches and publish different versions.
+The gate waits for the CI run of the same commit and fails unless its conclusion is `success`. That run is the one of the push, so it holds the end-to-end suites; the unit and static checks ran on the pull request. The gate polls instead of listening with `workflow_run`, which only fires for a workflow file on the default branch.
 
-The jobs stay in `publish.yml` because each package's npm trusted publisher names that workflow file. npm validates the workflow file name, not the job or the trigger, so another job in the same file publishes with the existing registration, while a new file would need every package registered again. Code merged into `next` runs, once a canary is dispatched, in the `canary` job with `id-token: write`, and that credential can publish any version of the 18 packages under any tag, `latest` included: npm's trusted publisher filters on the workflow file name only, not on the job, the branch or the tag. That `latest` moves only through the release is enforced by the scripts (`--tag canary` in `canary:publish`, `canary-cli.ts check`, the guards on `publish.yml`) and by review, not by the credential, so review a pull request into `next` as you would one into `main`. A package added later has no trusted publisher until its first release: `canary-cli.ts check` fails when a public workspace package, listed the way Changesets lists them, is not in the `fixed` group or the group lists one that is not public, and when any package has no published version on npm (it asks the registry, with no credentials, and fails if it cannot read it), so a first publish can only be a release.
+- **CI failed and is green after a rerun.** Rerun the failed jobs of the Publish run for that commit: the gate then reads the new result.
+- **A newer dispatch** cancels a waiting gate, since only the newest commit needs a canary.
 
-`snapshot.useCalculatedVersion` makes the version the next one the pending changesets calculate, and `prereleaseTemplate` `{tag}-{datetime}-{commit-short}` adds the UTC date and the commit. The datetime is fixed-width and comes first, so semver orders canaries of one release by publish time. Between a release publishing from `main` and the `sync/main-into-next` pull request merging, `next` still carries the previous version, so its canaries sort below the release; they sort above it again once the sync has merged and a changeset bumps the version. The fixed group moves all 18 packages to one version. `workspace:*` ranges stay in the source manifests, and `build-npm-packages.ts` rewrites them to that exact version in each `dist/package.json`, so `ecopages@canary` and `@ecopages/core@canary` resolve to one build. The snapshot version exists only in the CI checkout. `build-npm-packages.ts` needs only Node and TypeScript, so the job sets up neither Bun nor Playwright.
+### Publishing
 
-`changeset publish` publishes every package whose version is not on npm, so `scripts/canary-cli.ts check` runs before it and fails unless the public packages are exactly the `fixed` group, share one canary version, publish from `dist`, set no `publishConfig.tag`, keep their name in `dist/package.json`, and depend on each other at exactly that version with no `workspace:` range left. A skipped snapshot step then cannot push a stable version under `canary`. `pnpm canary:dry-run` runs the whole sequence in a clean checkout and restores it: it versions, builds, checks, runs `changeset publish --tag canary --no-git-tag` against a stand-in `pnpm` that records the calls and publishes nothing (stand-ins for `npm` and `yarn` fail the run if it reaches for them), then runs `pnpm publish --dry-run --tag canary --access public --no-git-checks` from each package directory, the command CI runs, and compares the name and version. pnpm does not print the tag, so the run ends with `npm publish --dry-run --tag canary` from each `dist`, which does, and compares tag and version again. It needs `GITHUB_TOKEN` (`GITHUB_TOKEN=$(gh auth token) pnpm canary:dry-run`), because `changeset version` reads pull request links from the GitHub API for the changelog.
+The `canary` job has its own queue with `cancel-in-progress: false`. A newer dispatch replaces a run that is still waiting and never cancels one that has started to publish, which would leave only the first few packages published. A publish can still fail part way, on an npm error or the 30 minute timeout, and leave `canary` on two builds. Rerun the failed jobs of the newest canary run: it versions again with a new datetime and publishes the whole set.
+
+A release and a canary can publish at the same time, since they are different jobs on different branches and publish different versions.
+
+`changeset publish` publishes every package whose version is not on npm. `scripts/canary-cli.ts check` therefore runs before it, so that a skipped snapshot step cannot push a stable version under `canary`. It fails unless the public packages:
+
+- are exactly the `fixed` group of `.changeset/config.json`, and each has a published version on npm
+- share one canary version
+- publish from `dist`, keep their name there and set no `publishConfig.tag`
+- depend on each other at exactly that version, with no `workspace:` range left
+
+### Trust
+
+The jobs stay in `publish.yml` because each package's npm trusted publisher names that workflow file. A job in another file would need every package registered again.
+
+npm checks the file name only, not the job, the branch or the tag. The credential of the `canary` job can therefore publish any version of the 18 packages under any tag, `latest` included. What keeps `latest` with the release is the scripts (`--tag canary`, `canary-cli.ts check`, the guards in `publish.yml`) and review, so review a pull request into `next` as you would one into `main`.
+
+A new package has no trusted publisher until its first release, so its first publish can only be a release. The check for a published version enforces that.
+
+### Versions
+
+`snapshot.useCalculatedVersion` takes the next version the pending changesets calculate, and `prereleaseTemplate` adds the UTC date and the commit: `{tag}-{datetime}-{commit-short}`. The datetime is fixed-width and comes first, so semver orders canaries of one release by publish time.
+
+Between a release from `main` and the merge of the `sync/main-into-next` pull request, `next` still carries the previous version, so its canaries sort below the release.
+
+The fixed group moves all 18 packages to one version. `workspace:*` ranges stay in the source manifests, and `build-npm-packages.ts` rewrites them to that exact version in each `dist/package.json`, so `ecopages@canary` and `@ecopages/core@canary` resolve to one build. The snapshot version exists only in the CI checkout.
 
 `ecopages init` from a canary downloads the template at the commit in the version, since a canary has no `v<version>` tag; see [Templates and init](/dev/templates-and-init).
+
+### Dry run
+
+```bash
+GITHUB_TOKEN=$(gh auth token) pnpm canary:dry-run
+```
+
+The dry run needs a clean checkout, which it restores, and a token, because `changeset version` reads pull request links from the GitHub API. It versions, builds and checks, then runs `changeset publish` against stand-ins for the package managers that record the calls and publish nothing. Then it runs the recorded command as `pnpm publish --dry-run` in each package, and `npm publish --dry-run` as well, because pnpm does not print the tag.

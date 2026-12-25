@@ -44,7 +44,10 @@ export function createDevTransformExternalizeImportsPlugin(
 		name: 'ecopages-dev-transform-externalize-imports',
 		setup(build) {
 			build.onResolve({ filter: /.*/u, exclude: SCHEME_SPECIFIER }, (args) => {
-				if (!args.importer || inlined.has(path.extname(args.path.replace(SPECIFIER_SUFFIX, '')).toLowerCase())) {
+				if (
+					!args.importer ||
+					inlined.has(path.extname(args.path.replace(SPECIFIER_SUFFIX, '')).toLowerCase())
+				) {
 					return undefined;
 				}
 

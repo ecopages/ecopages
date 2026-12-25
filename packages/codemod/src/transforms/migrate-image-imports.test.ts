@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -213,7 +222,7 @@ export const Card = ({ mode }) => <EcoImage {...plantJpg} alt="" ${props} />;
 	});
 
 	it('removes the imports and constants only the old options needed', () => {
-		const config = CONFIG.replace('export default', "const appRoot = process.cwd();\n\nexport default").replace(
+		const config = CONFIG.replace('export default', 'const appRoot = process.cwd();\n\nexport default').replace(
 			'import.meta.dirname',
 			'appRoot',
 		);

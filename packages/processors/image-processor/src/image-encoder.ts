@@ -1,3 +1,4 @@
+import { fileSystem } from '@ecopages/file-system';
 import type { Sharp } from 'sharp';
 
 /** How the plugin encodes every image. */
@@ -54,17 +55,21 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * A photo is turned as its EXIF orientation says, and its sizes are those of the turned photo. A transparent image gets
  * a white background in a format without transparency (`jpeg`). An animation stays one as `webp` and fails in the other
  * formats, which would keep only its first frame. sharp loads on the first call, so a process that finds every image in
- * the cache never loads it.
+ * the cache never loads it. It gets the bytes, not the path: given a path it keeps the file open, which stops Windows
+ * from deleting it, and may reuse what it read before an edit.
  */
 export async function encodeImage(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
 	const { default: sharp } = await import('sharp');
-	const { autoOrient, format, pages = 1, hasAlpha } = await sharp(file).metadata();
+	const input = fileSystem.readFileAsBuffer(file);
+	const { autoOrient, format, pages = 1, hasAlpha } = await sharp(input).metadata();
 	const isAnimated = pages > 1 && ANIMATED_INPUTS.has(format);
 	if (isAnimated && options.format !== 'webp') {
-		throw new Error(`it is animated, which only the "webp" format keeps, and the image Processor writes "${options.format}"`);
+		throw new Error(
+			`it is animated, which only the "webp" format keeps, and the image Processor writes "${options.format}"`,
+		);
 	}
 	const encodeAt = async (width: number): Promise<EncodedImage> => {
-		let image: Sharp = sharp(file, { animated: isAnimated }).autoOrient().resize({ width });
+		let image: Sharp = sharp(input, { animated: isAnimated }).autoOrient().resize({ width });
 		if (hasAlpha && options.format === 'jpeg') image = image.flatten({ background: '#ffffff' });
 		const { data, info } = await image
 			.toFormat(options.format, { quality: options.quality })

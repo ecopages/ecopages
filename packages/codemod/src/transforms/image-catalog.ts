@@ -50,7 +50,8 @@ export function oldImageName(fileName: string): string {
 /** The folder of the nearest `eco.config` file above `file`. */
 export function findAppRoot(file: string): string | undefined {
 	for (let directory = path.dirname(path.resolve(file)); ; directory = path.dirname(directory)) {
-		if (existsSync(directory) && readdirSync(directory).some((name) => APP_CONFIG_FILE.test(name))) return directory;
+		if (existsSync(directory) && readdirSync(directory).some((name) => APP_CONFIG_FILE.test(name)))
+			return directory;
 		if (path.dirname(directory) === directory) return undefined;
 	}
 }
@@ -77,41 +78,49 @@ export function findPluginCalls(j: JSCodeshift, root: ReturnType<JSCodeshift>): 
 		.nodes() as unknown as NodeLike[];
 }
 
+/** What a path in a config file may depend on: the folder of the config, and the constants of the file. */
+interface PathScope {
+	folder: string;
+	constants: ReadonlyMap<string, unknown>;
+}
+
+/** How to read a path from each kind of expression that may hold one. */
+const PATH_READERS: Readonly<Record<string, (node: NodeLike, scope: PathScope) => string | undefined>> = {
+	Identifier: ({ name }, { folder, constants }) => {
+		if (name === '__dirname') return folder;
+		return evaluatePath(constants.get(name as string), { folder, constants: new Map() });
+	},
+	LogicalExpression: ({ left, right }, scope) => evaluatePath(left, scope) ?? evaluatePath(right, scope),
+	MemberExpression: ({ object, property }, { folder }) => {
+		const isDirectory = isNode(property) && ['dir', 'dirname'].includes(property.name as string);
+		return isNode(object) && object.type === 'MetaProperty' && isDirectory ? folder : undefined;
+	},
+	TemplateLiteral: ({ expressions, quasis }, scope) => {
+		const parts = evaluatePaths(expressions, scope);
+		const texts = quasis as Array<{ value: { cooked: string } }>;
+		return parts && texts.map((text, index) => `${text.value.cooked}${parts[index] ?? ''}`).join('');
+	},
+	CallExpression: ({ callee, arguments: args }, scope) => {
+		if (!isNode(callee)) return undefined;
+		const called = isNode(callee.property) ? callee.property.name : callee.name;
+		if (called === 'cwd') return scope.folder;
+		const parts = called === 'resolve' || called === 'join' ? evaluatePaths(args, scope) : undefined;
+		return parts && path.join(...parts);
+	},
+};
+
 /**
  * The path an expression of a config file gives, when it shows in the source: strings joined with `path.resolve()`,
  * `path.join()` or a template, from the folder of the config.
  */
-function evaluatePath(node: unknown, folder: string, constants: ReadonlyMap<string, unknown>): string | undefined {
+function evaluatePath(node: unknown, scope: PathScope): string | undefined {
 	if (!isNode(node)) return undefined;
-	const literal = stringValue(node);
-	if (literal !== undefined) return literal;
-	if (node.type === 'Identifier') {
-		if (node.name === '__dirname') return folder;
-		return constants.has(node.name as string)
-			? evaluatePath(constants.get(node.name as string), folder, new Map())
-			: undefined;
-	}
-	if (node.type === 'LogicalExpression') {
-		return evaluatePath(node.left, folder, constants) ?? evaluatePath(node.right, folder, constants);
-	}
-	if (node.type === 'MemberExpression') {
-		const { object, property } = node as { object?: unknown; property?: unknown };
-		const isDirectory = isNode(property) && ['dir', 'dirname'].includes(property.name as string);
-		return isNode(object) && object.type === 'MetaProperty' && isDirectory ? folder : undefined;
-	}
-	if (node.type === 'TemplateLiteral') {
-		const parts = (node.expressions as unknown[]).map((part) => evaluatePath(part, folder, constants));
-		if (parts.includes(undefined)) return undefined;
-		const texts = node.quasis as Array<{ value: { cooked: string } }>;
-		return texts.map((text, index) => `${text.value.cooked}${parts[index] ?? ''}`).join('');
-	}
-	if (node.type !== 'CallExpression') return undefined;
-	const callee = node.callee as NodeLike;
-	const called = (isNode(callee.property) ? callee.property.name : callee.name) as string | undefined;
-	if (called === 'cwd') return folder;
-	if (called !== 'resolve' && called !== 'join') return undefined;
-	const parts = (node.arguments as unknown[]).map((part) => evaluatePath(part, folder, constants));
-	return parts.every((part) => part !== undefined) ? path.join(...parts) : undefined;
+	return stringValue(node) ?? PATH_READERS[node.type]?.(node, scope);
+}
+
+function evaluatePaths(nodes: unknown, scope: PathScope): string[] | undefined {
+	const parts = (nodes as unknown[]).map((node) => evaluatePath(node, scope));
+	return parts.every((part) => part !== undefined) ? parts : undefined;
 }
 
 /** The folder the images of an app were in, or the reason why its config does not show it. */
@@ -126,7 +135,7 @@ function readSourceDir(j: JSCodeshift, appRoot: string): { directory: string } |
 			const options = propertyValue((call.arguments as unknown[])[0], 'options');
 			const sourceDir = propertyValue(options, 'sourceDir');
 			if (!sourceDir) continue;
-			const directory = evaluatePath(sourceDir, appRoot, constants);
+			const directory = evaluatePath(sourceDir, { folder: appRoot, constants });
 			if (directory === undefined) {
 				return { problem: `sourceDir in ${path.basename(file)} is not a plain path; pass --images=<folder>` };
 			}
@@ -150,7 +159,9 @@ function createCatalog(directory: string): ImageCatalog {
 		lookup: (name) => {
 			const [file, ...others] = files.get(name) ?? [];
 			if (file === undefined) {
-				return { problem: `no image in ${shown(directory)} has this name; pass --images=<folder> if they are elsewhere` };
+				return {
+					problem: `no image in ${shown(directory)} has this name; pass --images=<folder> if they are elsewhere`,
+				};
 			}
 			if (others.length > 0) {
 				return { problem: `it could be ${[file, ...others].map(shown).join(' or ')}` };
@@ -188,6 +199,9 @@ export function readImageCatalog(j: JSCodeshift, file: string, images: string | 
 
 /** The specifier that imports `target` from `file`. */
 export function relativeSpecifier(file: string, target: string): string {
-	const relative = path.relative(path.dirname(path.resolve(file)), target).split(path.sep).join('/');
+	const relative = path
+		.relative(path.dirname(path.resolve(file)), target)
+		.split(path.sep)
+		.join('/');
 	return relative.startsWith('.') ? relative : `./${relative}`;
 }

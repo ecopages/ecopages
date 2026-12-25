@@ -101,7 +101,12 @@ beforeAll(async () => {
 			contentProcessorPlugin({
 				options: {
 					collections: {
-						docs: { schema, contentDir: 'content/docs', entryType: './src/content/schema#Doc', images: ['cover'] },
+						docs: {
+							schema,
+							contentDir: 'content/docs',
+							entryType: './src/content/schema#Doc',
+							images: ['cover'],
+						},
 						notes: { schema, contentDir: 'content/notes', entryType: "./schemas/editor's-note#Note" },
 					},
 				},

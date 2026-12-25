@@ -4,6 +4,7 @@ import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { path } from '@ecopages/file-system/path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ImageSource } from '../attributes.ts';
 import * as encoder from '../image-encoder.ts';
 import { imageProcessorPlugin, type ImageProcessorOptions, type ImageProcessorPlugin } from '../plugin.ts';
 
@@ -16,6 +17,8 @@ describe('imageProcessorPlugin', () => {
 	const outputDir = () => path.join(rootDir, 'dist/client/assets/images');
 	const cacheDir = () => path.join(rootDir, '.eco/cache/ecopages-image-processor');
 	const outputs = () => fs.readdirSync(outputDir()).filter((name) => !name.startsWith('.'));
+
+	const readOutput = ({ src }: ImageSource) => fs.readFileSync(path.join(outputDir(), path.basename(src)));
 
 	const createPhoto = (file: string, width = 1200, height = 800, background = '#336699') => {
 		const target = path.join(rootDir, file);
@@ -54,8 +57,7 @@ describe('imageProcessorPlugin', () => {
 		]);
 		expect(image.srcset).toContain(`${image.src} 1200w`);
 		expect(outputs()).toHaveLength(4);
-		const file = path.join(outputDir(), path.basename(image.src));
-		expect(await sharp(file).metadata()).toMatchObject({ format: 'webp', width: 1200, height: 800 });
+		expect(await sharp(readOutput(image)).metadata()).toMatchObject({ format: 'webp', width: 1200, height: 800 });
 	});
 
 	it('never encodes an image above the largest configured width', async () => {
@@ -80,7 +82,7 @@ describe('imageProcessorPlugin', () => {
 
 	it('gives a turned photo the size it is shown at', async () => {
 		const turned = path.join(rootDir, 'src/turned.jpg');
-		await sharp(photo).withMetadata({ orientation: 6 }).toFile(turned);
+		await sharp(fs.readFileSync(photo)).withMetadata({ orientation: 6 }).toFile(turned);
 
 		const image = await (await createPlugin({ widths: [] })).loadAsset(turned);
 
@@ -160,16 +162,20 @@ describe('imageProcessorPlugin', () => {
 	it('keeps an animation as webp and refuses it in another format', async () => {
 		const frames = await Promise.all(
 			['#ff0000', '#0000ff'].map((background) =>
-				sharp({ create: { width: 40, height: 20, channels: 3, background } }).png().toBuffer(),
+				sharp({ create: { width: 40, height: 20, channels: 3, background } })
+					.png()
+					.toBuffer(),
 			),
 		);
 		const animation = path.join(rootDir, 'src/loop.gif');
-		await sharp(frames, { join: { animated: true } }).gif().toFile(animation);
+		await sharp(frames, { join: { animated: true } })
+			.gif()
+			.toFile(animation);
 
 		const image = await (await createPlugin()).loadAsset(animation);
 
 		expect(image).toMatchObject({ width: 40, height: 20 });
-		const encoded = await sharp(path.join(outputDir(), path.basename(image.src))).metadata();
+		const encoded = await sharp(readOutput(image)).metadata();
 		expect(encoded.pages).toBe(2);
 		await expect((await createPlugin({ format: 'avif' })).loadAsset(animation)).rejects.toThrow('it is animated');
 	});
@@ -182,7 +188,7 @@ describe('imageProcessorPlugin', () => {
 
 		const image = await (await createPlugin({ format: 'jpeg' })).loadAsset(clear);
 
-		const pixels = await sharp(path.join(outputDir(), path.basename(image.src))).raw().toBuffer();
+		const pixels = await sharp(readOutput(image)).raw().toBuffer();
 		expect(pixels[0]).toBeGreaterThan(250);
 	});
 

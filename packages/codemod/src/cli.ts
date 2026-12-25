@@ -106,24 +106,23 @@ export function run(argv: string[]): number {
 		...(paths.length > 0 ? [] : ['src']),
 	];
 
-	if (name !== 'migrate-middleware-locals') {
-		const runJscodeshift = (commandArgs: string[]) =>
-			spawnSync(process.execPath, commandArgs, { stdio: 'inherit' }).status ?? 1;
-		const status =
-			name === 'migrate-image-imports'
-				? runImageImports(args, paths.length > 0 ? paths : ['src'], runJscodeshift)
-				: runJscodeshift(args);
-		const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
-		if (note) process.stdout.write(`\n${note}\n`);
-		return status;
-	}
+	if (name === 'migrate-middleware-locals') return runMiddlewareLocals(args);
+	const status = readsMarkdown ? runImageImports(args, paths.length > 0 ? paths : ['src']) : runJscodeshift(args);
+	const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
+	if (note) process.stdout.write(`\n${note}\n`);
+	return status;
+}
 
+function runJscodeshift(args: string[], env: NodeJS.ProcessEnv = process.env): number {
+	return spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
+}
+
+/** Runs `migrate-middleware-locals`, then prints a brief of what its transform reported. */
+function runMiddlewareLocals(args: string[]): number {
 	const reportDir = mkdtempSync(join(tmpdir(), 'ecopages-codemod-'));
 	const reportFile = join(reportDir, 'report.jsonl');
 	try {
-		const status =
-			spawnSync(process.execPath, args, { stdio: 'inherit', env: { ...process.env, [REPORT_ENV]: reportFile } })
-				.status ?? 1;
+		const status = runJscodeshift(args, { ...process.env, [REPORT_ENV]: reportFile });
 		process.stdout.write(`\n${formatMigrationBrief(readReports(reportFile))}\n`);
 		return status;
 	} finally {
@@ -139,7 +138,7 @@ export function run(argv: string[]): number {
  * config must not change before they are done. The config sits beside the paths a run is usually given, so it is found
  * from them.
  */
-function runImageImports(args: string[], paths: readonly string[], runJscodeshift: (args: string[]) => number): number {
+function runImageImports(args: string[], paths: readonly string[]): number {
 	const appRoots = new Set(paths.map((path) => findAppRoot(join(path, '_'))).filter((root) => root !== undefined));
 	const configs = [...appRoots].flatMap(findImageConfigFiles);
 	const modules = runJscodeshift([...args, '--phase=modules']);

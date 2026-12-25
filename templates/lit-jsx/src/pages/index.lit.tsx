@@ -67,12 +67,7 @@ export default eco.page({
 								</div>
 							) : demo === 'image' ? (
 								<div class="image-demo">
-									<EcoImage
-										src={logo}
-										alt="Logo on GitHub dark"
-										width={120}
-										class="rounded"
-									/>
+									<EcoImage src={logo} alt="Logo on GitHub dark" width={120} class="rounded" />
 								</div>
 							) : null}
 						</div>

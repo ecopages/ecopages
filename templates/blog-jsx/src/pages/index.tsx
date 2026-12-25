@@ -29,12 +29,7 @@ export default eco.page({
 					>
 						<a href={withBasePath(`/posts/${encodeURIComponent(post.slug)}/`)} class="post-card-link">
 							<div class="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
-								<EcoImage
-									src={post.image}
-									alt={post.title}
-									width={200}
-									height={140}
-								/>
+								<EcoImage src={post.image} alt={post.title} width={200} height={140} />
 							</div>
 							<div class="post-card-content">
 								<h2>{post.title}</h2>

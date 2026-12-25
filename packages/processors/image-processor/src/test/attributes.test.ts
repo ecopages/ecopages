@@ -106,7 +106,14 @@ describe('EcoImage for HTML', () => {
 	});
 
 	it('writes a boolean attribute by its presence, and an ARIA or data one by its word', () => {
-		const html = HtmlImage({ src: photo, alt: '', hidden: true, inert: false, 'aria-hidden': true, 'data-on': false });
+		const html = HtmlImage({
+			src: photo,
+			alt: '',
+			hidden: true,
+			inert: false,
+			'aria-hidden': true,
+			'data-on': false,
+		});
 
 		expect(html).toMatch(/ hidden[ >]/);
 		expect(html).not.toContain('inert');

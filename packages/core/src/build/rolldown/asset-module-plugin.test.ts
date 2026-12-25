@@ -140,9 +140,9 @@ describe('importing an asset file', () => {
 	});
 
 	it('refuses two Processors that load one extension', async () => {
-		await expect(build('server', { processors: [new PhotoProcessor(), new PhotoProcessor('other')] })).rejects.toThrow(
-			'Only one Processor may load .jpg files, but "photos" and "other" both do.',
-		);
+		await expect(
+			build('server', { processors: [new PhotoProcessor(), new PhotoProcessor('other')] }),
+		).rejects.toThrow('Only one Processor may load .jpg files, but "photos" and "other" both do.');
 	});
 
 	describe('in the development transform', () => {

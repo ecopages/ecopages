@@ -17,7 +17,13 @@
  */
 
 import type { API, FileInfo, JSCodeshift } from 'jscodeshift';
-import { findPluginCalls, propertyValue, readImageCatalog, relativeSpecifier, type ImageCatalog } from './image-catalog.ts';
+import {
+	findPluginCalls,
+	propertyValue,
+	readImageCatalog,
+	relativeSpecifier,
+	type ImageCatalog,
+} from './image-catalog.ts';
 import {
 	applyEdits,
 	isNode,
@@ -38,7 +44,14 @@ const IMAGES_MODULE = 'ecopages:images';
 const COMPONENT_MODULE = /^@ecopages\/image-processor\/component\//;
 const REMOVED_PROPS = ['layout', 'aspectRatio', 'unstyled', 'staticVariant'];
 const SOURCE_FIELDS = new Set(['src', 'width', 'height', 'srcset']);
-const REMOVED_TYPES = ['ImageSpecifications', 'ImageAttributes', 'ImageVariant', 'ImageSize', 'ImageMap', 'ImageProcessorConfig'];
+const REMOVED_TYPES = [
+	'ImageSpecifications',
+	'ImageAttributes',
+	'ImageVariant',
+	'ImageSize',
+	'ImageMap',
+	'ImageProcessorConfig',
+];
 
 /** The options this transform takes on the command line. */
 export interface ImageImportOptions {
@@ -60,7 +73,14 @@ type Images = {
 	components: Set<string>;
 };
 
-type Code = { j: JSCodeshift; root: ReturnType<JSCodeshift>; pos: Offsets; source: string; edits: Edit[]; report: Report };
+type Code = {
+	j: JSCodeshift;
+	root: ReturnType<JSCodeshift>;
+	pos: Offsets;
+	source: string;
+	edits: Edit[];
+	report: Report;
+};
 
 export default function transformer(file: FileInfo, api: API, options: ImageImportOptions = {}): string | null {
 	const { source, path: filePath } = file;
@@ -189,7 +209,8 @@ function migrateNamespace(
 	root.find(j.Identifier, { name: namespace }).forEach(({ node, parent }) => {
 		const user = parent.node as NodeLike;
 		if (user.type === 'ImportNamespaceSpecifier') return;
-		const isMember = (user.type === 'MemberExpression' || user.type === 'OptionalMemberExpression') && user.object === node;
+		const isMember =
+			(user.type === 'MemberExpression' || user.type === 'OptionalMemberExpression') && user.object === node;
 		if (user.type === 'MemberExpression' && user.property === node && !user.computed) return;
 		if (isMember && !user.computed && isNode(user.property)) {
 			members.add(user.property.name as string);
@@ -223,7 +244,8 @@ function readNames(j: JSCodeshift, root: ReturnType<JSCodeshift>): Set<string> {
 function imageOf(node: unknown, images: Images): string | undefined {
 	if (!isNode(node)) return undefined;
 	if (node.type === 'Identifier') return images.names.has(node.name as string) ? (node.name as string) : undefined;
-	if (node.type !== 'MemberExpression' || node.computed || !isNode(node.object) || !isNode(node.property)) return undefined;
+	if (node.type !== 'MemberExpression' || node.computed || !isNode(node.object) || !isNode(node.property))
+		return undefined;
 	return node.object.type === 'Identifier'
 		? images.namespaces.get(node.object.name as string)?.get(node.property.name as string)
 		: undefined;
@@ -254,10 +276,14 @@ function migrateUses(code: Code, images: Images): void {
 			const attributeName = nameOf(attribute);
 			if (attributeName === undefined) continue;
 			const value = attribute.value;
-			values.set(attributeName, isNode(value) && value.type === 'JSXExpressionContainer' ? value.expression : (value ?? true));
+			values.set(
+				attributeName,
+				isNode(value) && value.type === 'JSXExpressionContainer' ? value.expression : (value ?? true),
+			);
 			if (REMOVED_PROPS.includes(attributeName)) edits.push(removeWithSpace(code.source, pos, attribute));
 		}
-		if (!values.has('alt')) report('EcoImage needs alt; write alt="" for an image that is only decoration.', lineOf(node));
+		if (!values.has('alt'))
+			report('EcoImage needs alt; write alt="" for an image that is only decoration.', lineOf(node));
 		reportStyles(values, report, lineOf(node));
 	});
 
@@ -284,45 +310,61 @@ function migrateUses(code: Code, images: Images): void {
 	migrateReads(code, images, handled);
 }
 
+type VisitedPath = { node: unknown; parent: { node: NodeLike; parent?: { node: NodeLike } } };
+
+/** The name of the property a member expression reads, unless it is computed. */
+function memberNameOf(node: NodeLike | undefined): string | undefined {
+	return node?.type === 'MemberExpression' && !node.computed && isNode(node.property)
+		? (node.property.name as string)
+		: undefined;
+}
+
 /** Rewrites `image.attributes.src` to `image.src`, and reports every use of an image whose shape has changed. */
-function migrateReads({ j, root, pos, edits, report }: Code, images: Images, handled: ReadonlySet<unknown>): void {
-	const visit = (nodePath: { node: unknown; parent: { node: NodeLike; parent?: { node: NodeLike } } }) => {
+function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>): void {
+	const { j, root, pos, edits, report } = code;
+	const visit = (nodePath: VisitedPath) => {
 		const node = nodePath.node as NodeLike;
 		const image = imageOf(node, images);
 		if (!image || handled.has(node)) return;
 		const parent = nodePath.parent.node;
-		if (/^Import|^Export/.test(parent.type) || (parent.type === 'MemberExpression' && parent.property === node)) return;
-		const line = lineOf(node);
-		const member = parent.type === 'MemberExpression' && parent.object === node && isNode(parent.property) ? parent : undefined;
-		const memberName = member && !member.computed ? ((member.property as NodeLike).name as string) : undefined;
-		if (memberName === 'attributes') {
-			edits.push({ start: pos.start(member!), end: pos.end(member!), text: image });
-			const reader = nodePath.parent.parent?.node;
-			const field =
-				reader?.type === 'MemberExpression' && reader.object === member && isNode(reader.property)
-					? (reader.property.name as string)
-					: undefined;
-			if (field !== undefined && !SOURCE_FIELDS.has(field)) {
-				report(`${image}.${field} is gone: an image has src, width, height and srcset.`, line);
-			} else if (reader && /^(?:JSX)?Spread/.test(reader.type)) {
-				report(
-					`{...${image}} gives src, width, height and srcset. For lazy loading and sizes, use EcoImage, or imageAttributes(${image}, { alt }) from @ecopages/image-processor/attributes.`,
-					line,
-				);
-			}
+		if (/^Import|^Export/.test(parent.type) || (parent.type === 'MemberExpression' && parent.property === node))
+			return;
+		const field = parent.type === 'MemberExpression' ? memberNameOf(parent) : undefined;
+		if (field === 'attributes') {
+			edits.push({ start: pos.start(parent), end: pos.end(parent), text: image });
+			reportAttributesRead(image, parent, nodePath.parent.parent?.node, report);
 			return;
 		}
 		if (node.type === 'MemberExpression') edits.push({ start: pos.start(node), end: pos.end(node), text: image });
-		if (memberName !== undefined) {
-			if (!SOURCE_FIELDS.has(memberName)) {
-				report(`${image}.${memberName} is gone: an image has src, width, height and srcset.`, line);
-			}
+		if (field === undefined) {
+			report(
+				`${image} is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.`,
+				lineOf(node),
+			);
 			return;
 		}
-		report(`${image} is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.`, line);
+		reportGoneField(image, field, report, lineOf(node));
 	};
 	root.find(j.Identifier).forEach((nodePath) => visit(nodePath as never));
 	root.find(j.MemberExpression).forEach((nodePath) => visit(nodePath as never));
+}
+
+/** Reports what `reader` does with the old `image.attributes`, when the image has no such field or is spread. */
+function reportAttributesRead(image: string, attributes: NodeLike, reader: NodeLike | undefined, report: Report): void {
+	const line = lineOf(attributes);
+	if (reader?.type === 'MemberExpression' && reader.object === attributes) {
+		reportGoneField(image, memberNameOf(reader), report, line);
+	} else if (reader && /^(?:JSX)?Spread/.test(reader.type)) {
+		report(
+			`{...${image}} gives src, width, height and srcset. For lazy loading and sizes, use EcoImage, or imageAttributes(${image}, { alt }) from @ecopages/image-processor/attributes.`,
+			line,
+		);
+	}
+}
+
+function reportGoneField(image: string, field: string | undefined, report: Report, line: number | undefined): void {
+	if (field === undefined || SOURCE_FIELDS.has(field)) return;
+	report(`${image}.${field} is gone: an image has src, width, height and srcset.`, line);
 }
 
 /** Says which CSS stands for the props an `EcoImage` had. */
@@ -447,7 +489,8 @@ function migrateFrontMatter(source: string, file: string, catalog: () => ImageCa
 	const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source);
 	if (!block) return [];
 	const edits: Edit[] = [];
-	const field = /^([ \t]*(?:-[ \t]+)?)([\w-]+):[ \t]*(['"]?)([a-z][A-Za-z0-9]*(?:Jpe?g|Png|Webp|Avif|Gif|Tiff))\3[ \t]*\r?$/gm;
+	const field =
+		/^([ \t]*(?:-[ \t]+)?)([\w-]+):[ \t]*(['"]?)([a-z][A-Za-z0-9]*(?:Jpe?g|Png|Webp|Avif|Gif|Tiff))\3[ \t]*\r?$/gm;
 	const start = block[0].indexOf(block[1]!);
 	for (const match of block[1]!.matchAll(field)) {
 		const [, indent, key, , name] = match as unknown as [string, string, string, string, string];
@@ -459,7 +502,10 @@ function migrateFrontMatter(source: string, file: string, catalog: () => ImageCa
 		}
 		const valueStart = start + match.index + match[0].indexOf(name, indent.length + key.length + 1);
 		edits.push({ start: valueStart, end: valueStart + name.length, text: relativeSpecifier(file, found.file) });
-		report(`"${key}" is now a path: add images: ['${key}'] to the collection, and let its schema take a string.`, line);
+		report(
+			`"${key}" is now a path: add images: ['${key}'] to the collection, and let its schema take a string.`,
+			line,
+		);
 	}
 	return edits;
 }
@@ -479,7 +525,8 @@ function migrateConfig(j: JSCodeshift, source: string, report: Report): string {
 				(argument.properties as NodeLike[]).every((property) =>
 					['widths', 'quality', 'format'].includes(keyName(property) ?? ''),
 				);
-			if (!isCurrent) report('imageProcessorPlugin() takes { widths, quality, format }: write them here.', lineOf(argument));
+			if (!isCurrent)
+				report('imageProcessorPlugin() takes { widths, quality, format }: write them here.', lineOf(argument));
 			continue;
 		}
 		const text = renderOptions(code, options);
@@ -497,7 +544,10 @@ function migrateConfig(j: JSCodeshift, source: string, report: Report): string {
 function renderOptions({ pos, source, report }: Code, options: NodeLike): string | undefined {
 	const line = lineOf(options);
 	if ((options.properties as NodeLike[]).some((property) => property.type.startsWith('Spread'))) {
-		report('the options of imageProcessorPlugin() are left: they come from a spread. Keep widths, quality and format.', line);
+		report(
+			'the options of imageProcessorPlugin() are left: they come from a spread. Keep widths, quality and format.',
+			line,
+		);
 		return undefined;
 	}
 	const textOf = (node: NodeLike) => source.slice(pos.start(node), pos.end(node));
@@ -507,7 +557,10 @@ function renderOptions({ pos, source, report }: Code, options: NodeLike): string
 		const elements = sizes.type === 'ArrayExpression' ? (sizes.elements as unknown[]) : [undefined];
 		const widths = elements.map((size) => numberValue(propertyValue(size, 'width')));
 		if (widths.includes(undefined)) {
-			report('the options of imageProcessorPlugin() are left: write the widths of sizes as widths: [...].', lineOf(sizes));
+			report(
+				'the options of imageProcessorPlugin() are left: write the widths of sizes as widths: [...].',
+				lineOf(sizes),
+			);
 			return undefined;
 		}
 		if (widths.length > 0) kept.push(`widths: [${widths.join(', ')}]`);
@@ -536,7 +589,8 @@ function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>
 		const unused: NodeLike[] = [];
 		code.root.find(j.ImportDeclaration).forEach(({ node }) => {
 			const locals = (node.specifiers ?? []).map((specifier) => String(specifier.local?.name));
-			if (locals.length > 0 && locals.every((name) => names.has(name) && uses(name) === 1)) unused.push(node as never);
+			if (locals.length > 0 && locals.every((name) => names.has(name) && uses(name) === 1))
+				unused.push(node as never);
 		});
 		code.root.find(j.VariableDeclaration).forEach(({ node }) => {
 			const [declarator] = node.declarations;
@@ -545,7 +599,10 @@ function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>
 			if (id.type === 'Identifier' && names.has(id.name) && uses(id.name) === 1) unused.push(node as never);
 		});
 		if (unused.length === 0) break;
-		result = applyEdits(result, unused.map((node) => removeNode(result, code.pos, node))).replace(/\n{3,}/g, '\n\n');
+		result = applyEdits(
+			result,
+			unused.map((node) => removeNode(result, code.pos, node)),
+		).replace(/\n{3,}/g, '\n\n');
 		hasChanged = true;
 	}
 	return result;
@@ -559,7 +616,9 @@ function reportNamesInStrings({ j, root, report }: Code, catalog: ImageCatalog):
 		if (line !== undefined && catalog.has(node.value)) lines.add(line);
 	});
 	if (lines.size > 0) {
-		report(`line ${[...lines].join(', ')}: these are old names of images. An image is now imported by its file, and front matter gives its path.`);
+		report(
+			`line ${[...lines].join(', ')}: these are old names of images. An image is now imported by its file, and front matter gives its path.`,
+		);
 	}
 }
 
@@ -571,6 +630,8 @@ function reportLeftovers(source: string, report: Report): void {
 	if (!source.includes('@ecopages/image-processor')) return;
 	const types = linesOf(new RegExp(`\\b(?:${REMOVED_TYPES.join('|')})\\b|@ecopages/image-processor/types`));
 	if (types.length > 0) {
-		report(`line ${types.join(', ')}: these types are gone; an imported image is an ImageSource of @ecopages/image-processor.`);
+		report(
+			`line ${types.join(', ')}: these types are gone; an imported image is an ImageSource of @ecopages/image-processor.`,
+		);
 	}
 }

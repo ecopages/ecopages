@@ -38,12 +38,7 @@ export default eco.page({
 			<section class="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
 				<div class="card space-y-3">
 					<p class="label">Width 420</p>
-					<EcoImage
-						src={kamakura}
-						alt="Kita Kamakura at 420 pixels"
-						width={420}
-						class="rounded-md"
-					/>
+					<EcoImage src={kamakura} alt="Kita Kamakura at 420 pixels" width={420} class="rounded-md" />
 				</div>
 				<div class="card space-y-3">
 					<p class="label">Cropped with CSS</p>
@@ -63,9 +58,7 @@ export default eco.page({
 			<section class="page-section">
 				<h2 class="section-title">Render notes</h2>
 				<ul class="max-w-2xl space-y-2 text-sm leading-6 text-muted">
-					<li>
-						A module imports the image file itself, and only imported images are encoded and deployed.
-					</li>
+					<li>A module imports the image file itself, and only imported images are encoded and deployed.</li>
 					<li>
 						The same source asset can be rendered in Kita pages and React routes through the matching
 						EcoImage component.

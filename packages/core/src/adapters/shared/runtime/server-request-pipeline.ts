@@ -13,7 +13,7 @@ import { FileSystemServerResponseFactory } from '../http/fs-server-response-fact
 import { FileSystemResponseMatcher } from '../http/fs-server-response-matcher.ts';
 import { ServerRouteHandler } from './server-route-handler.ts';
 import { createRenderContext } from './render-context.ts';
-import { ApiRequestPipeline, type ApiRoutes } from '../http/api-request-pipeline.ts';
+import { ApiRequestPipeline, type ApiRoutes, type ServedRoute } from '../http/api-request-pipeline.ts';
 import {
 	EndpointRouteHandler,
 	findExplicitRoutesOnEndpoints,
@@ -34,7 +34,6 @@ import { ensureIntegrationRuntimeReady } from '../../../build/app-build-manifest
 import type { RouteRegistryPageModuleAdapter } from '../../../router/server/route-registry.ts';
 import type { CacheStore } from '../../../types/cache-types.ts';
 import type {
-	ApiHandler,
 	CacheInvalidator,
 	ErrorHandler,
 	RenderContext,
@@ -163,7 +162,7 @@ export class ServerRequestPipeline {
 	public async initializeRouteHandling(options: {
 		staticRoutes: StaticRoute[];
 		errorPageLoaders?: ErrorPageLoaders;
-		apiHandlers: readonly ApiHandler[];
+		apiHandlers: readonly ServedRoute[];
 	}): Promise<void> {
 		this.ensureRouteRendererFactory();
 		await this.initSharedRouter();
@@ -171,7 +170,7 @@ export class ServerRequestPipeline {
 		this.configureResponseHandlers(options);
 	}
 
-	private warnExplicitRoutesOnEndpoints(apiHandlers: readonly ApiHandler[]): void {
+	private warnExplicitRoutesOnEndpoints(apiHandlers: readonly ServedRoute[]): void {
 		for (const warning of findExplicitRoutesOnEndpoints(apiHandlers, this.router.templateRoutes)) {
 			if (!this.loggedEndpointWarnings.has(warning)) {
 				this.loggedEndpointWarnings.add(warning);
@@ -193,7 +192,7 @@ export class ServerRequestPipeline {
 	public createWatchRefreshCallback(options: {
 		staticRoutes: StaticRoute[];
 		errorPageLoaders?: ErrorPageLoaders;
-		apiHandlers: readonly ApiHandler[];
+		apiHandlers: readonly ServedRoute[];
 		onRoutesReady?: () => Promise<void> | void;
 		onError?: (error: Error) => Promise<void> | void;
 	}): () => Promise<void> {

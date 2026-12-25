@@ -1,13 +1,18 @@
 import { type Server as NodeHttpServer } from 'node:http';
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { setupAppRuntimeIntegrations, setupAppRuntimePlugins } from '../../build/app-build-manifest-runtime.ts';
+import {
+	ensureIntegrationRuntimeReady,
+	setupAppRuntimeIntegrations,
+	setupAppRuntimePlugins,
+} from '../../build/app-build-manifest-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { TrustProxy } from '../../config/user-config-types.ts';
 import type {
 	ApiHandler,
 	ErrorHandler,
+	Middleware,
 	StaticRoute,
 	ErrorPageLoaders,
 	EcopagesWebSocketHandler,
@@ -22,11 +27,12 @@ import { resolveServeRuntimeOrigin } from '../shared/runtime/runtime-app-bootstr
 import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { createHostPolicy, type HostPolicy } from '../shared/http/host-policy.ts';
 import type { RuntimeHost } from './runtime-host.ts';
-import { compileApiRoutes, type ApiRoutes } from '../shared/http/api-request-pipeline.ts';
+import { compileApiRoutes, type ApiRoutes, type ServedRoute } from '../shared/http/api-request-pipeline.ts';
 import { createMountResponse, resolveMount, sitePathnameOf } from '../shared/http/base-path-mount.ts';
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
 import { announceReportOnlyPolicy } from '../shared/http/report-only-policy.ts';
+import type { AnyIntegrationPlugin } from '../../plugins/integration-plugin.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { DevSession } from './dev-session.ts';
 import type { AppHost } from '../app-host.ts';
@@ -116,7 +122,7 @@ export class NodeServerAdapter {
 	private serverInstance: NodeServerInstance | undefined;
 	private phase: ServerAdapterPhase = 'idle';
 	private ready: Promise<void> | undefined;
-	private apiHandlers: ApiHandler[];
+	private apiHandlers: ServedRoute[];
 	private readonly apiRoutes: ApiRoutes;
 	private staticRoutes: StaticRoute[];
 	private errorPageLoaders: ErrorPageLoaders;
@@ -175,7 +181,10 @@ export class NodeServerAdapter {
 		this.requireCompleteDist = options.requireCompleteDist === true;
 		this.allowPortFallback = options.allowPortFallback !== false;
 		this.onDevelopmentRestart = options.onDevelopmentRestart;
-		this.apiHandlers = options.apiHandlers || [];
+		this.apiHandlers = [
+			...(options.apiHandlers ?? []),
+			...this.appConfig.integrations.flatMap((integration) => this.readIntegrationRoutes(integration)),
+		];
 		this.apiRoutes = compileApiRoutes(this.apiHandlers);
 		this.staticRoutes = options.staticRoutes || [];
 		this.errorPageLoaders = options.errorPageLoaders ?? {};
@@ -183,6 +192,25 @@ export class NodeServerAdapter {
 		this.runtimeHost = options.runtimeHost;
 		this.host = options.host;
 		this.websocketHandlers = options.websocketHandlers ?? new Map();
+	}
+
+	/**
+	 * Reads the routes of an Integration, each with a first middleware that waits until the Integration is set up.
+	 *
+	 * @remarks
+	 * A request-only `app.fetch()` sets up only the Integrations a render uses, and such a route renders nothing.
+	 */
+	private readIntegrationRoutes({ name, serveIntegration }: AnyIntegrationPlugin): ServedRoute[] {
+		const { appConfig, runtime } = this;
+		const whenReady: Middleware = async (_context, next) => {
+			await ensureIntegrationRuntimeReady({ appConfig, integrationName: name });
+			return next();
+		};
+		return (serveIntegration.routes?.({ appConfig, runtime }) ?? []).map((route) => ({
+			...route,
+			integration: name,
+			middleware: [whenReady, ...(route.middleware ?? [])],
+		}));
 	}
 
 	/**
@@ -277,7 +305,9 @@ export class NodeServerAdapter {
 			runtime: this.runtime,
 			serveOptions: this.serveOptions,
 			serverRoutes: [
-				...this.apiHandlers.map(({ method, path }) => `${method} ${path}`),
+				...this.apiHandlers
+					.filter(({ integration }) => integration === undefined)
+					.map(({ method, path }) => `${method} ${path}`),
 				...[...this.websocketHandlers.keys()].map((path) => `WebSocket ${path}`),
 			],
 		});

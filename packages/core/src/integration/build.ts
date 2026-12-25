@@ -34,6 +34,7 @@ export {
 	IntegrationPlugin,
 	type IntegrationPluginConfig,
 	mergeIntegrationOptions,
+	type ServerRequirement,
 	type ServeIntegrationDescriptor,
 	type StaticExportContext,
 	type StaticExportRelease,

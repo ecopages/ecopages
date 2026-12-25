@@ -33,12 +33,14 @@ describe('collectServerModuleEntries', () => {
 		}
 	});
 
-	it('includes Processor production server module entries that exist on disk', async () => {
+	it('includes the production server module entries of Processors and Integrations that exist on disk', async () => {
 		const rootDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'server-module-entries-')));
 		roots.push(rootDir);
 		const existing = path.join(rootDir, 'posts.ts');
+		const fromIntegration = path.join(rootDir, 'functions.ts');
 		const missing = path.join(rootDir, 'missing.ts');
 		writeFileSync(existing, 'export const entries = [];\n');
+		writeFileSync(fromIntegration, 'export const functions = [];\n');
 		mkdirSync(path.join(rootDir, 'src'), { recursive: true });
 
 		const entries = collectServerModuleEntries({
@@ -47,11 +49,12 @@ describe('collectServerModuleEntries', () => {
 				templatesExt: ['.tsx'],
 				absolutePaths: {},
 				processors: new Map([['extra', new ExtraEntryProcessor([existing, missing])]]),
+				integrations: [{ listProductionServerModuleEntries: () => [fromIntegration, missing] }],
 			} as unknown as EcoPagesAppConfig,
 			router: { templateRoutes: [] },
 		});
 
-		assert.deepEqual(entries, [path.resolve(existing)]);
+		assert.deepEqual(entries, [path.resolve(existing), path.resolve(fromIntegration)]);
 	});
 
 	it('does not add a Layout a Page passes as eco.page({ layout }) as an entry', () => {
@@ -67,7 +70,12 @@ describe('collectServerModuleEntries', () => {
 		writeFileSync(path.join(rootDir, 'src/shells/outer.tsx'), 'export const Outer = () => null;\n');
 
 		const entries = collectServerModuleEntries({
-			appConfig: { rootDir, absolutePaths: {}, processors: new Map() } as unknown as EcoPagesAppConfig,
+			appConfig: {
+				rootDir,
+				absolutePaths: {},
+				processors: new Map(),
+				integrations: [],
+			} as unknown as EcoPagesAppConfig,
 			router: { templateRoutes: [{ filePath: page }] },
 		});
 

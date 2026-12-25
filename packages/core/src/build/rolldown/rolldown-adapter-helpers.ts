@@ -33,7 +33,7 @@ import { id as idFilter, include } from 'rolldown/filter';
 import { escapeRegExp } from '../../utils/regex-escaping.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { findSourceKey, isPackageSourceKey } from '../../utils/source-key.ts';
-import { isEcopagesEnvEnabled } from '../../env.ts';
+import { isEcopagesEnvEnabled } from '../../environment.ts';
 import { isBarePackageImportSpecifier } from '../../plugins/tsconfig-import-resolver.ts';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';

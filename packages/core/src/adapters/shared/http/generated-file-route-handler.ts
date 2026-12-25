@@ -1,7 +1,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
-import { isProductionRuntime } from '../../../env.ts';
+import { isProductionRuntime } from '../../../environment.ts';
 import type { RouteMatch, RouteParams, RouteRegistry, TemplateRoute } from '../../../router/server/route-registry.ts';
 import {
 	areFileSegments,

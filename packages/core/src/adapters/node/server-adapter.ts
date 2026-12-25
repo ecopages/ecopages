@@ -41,7 +41,7 @@ import type { CacheStore } from '../../types/cache-types.ts';
 import { restoreProductionBrowserBuild } from '../shared/runtime/restore-production-browser-build.ts';
 import { assertProductionDistComplete } from '../../build/production-dist-complete.ts';
 import { requireProductionServerModules } from '../../build/server/server-modules-manifest.ts';
-import { isProductionRuntime } from '../../env.ts';
+import { isProductionRuntime } from '../../environment.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
 export type NodeServerInstance = NodeHttpServer;

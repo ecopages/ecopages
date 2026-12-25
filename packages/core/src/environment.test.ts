@@ -6,7 +6,7 @@ import {
 	isEcopagesEnvDisabled,
 	isEcopagesEnvEnabled,
 	isProductionRuntime,
-} from './env.ts';
+} from './environment.ts';
 
 describe('environment accessors', () => {
 	it('reads declared Ecopages values from the supplied environment', () => {

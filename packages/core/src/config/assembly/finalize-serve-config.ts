@@ -1,6 +1,6 @@
 import { assertTrustedOrigins } from '../../adapters/shared/http/request-origin.ts';
 import { path } from '@ecopages/file-system/path';
-import { getEcopagesEnv } from '../../env.ts';
+import { getEcopagesEnv } from '../../environment.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { createAppRuntime } from './app-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';

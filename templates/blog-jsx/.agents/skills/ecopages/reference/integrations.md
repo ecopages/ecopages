@@ -27,7 +27,7 @@
 - Type a Page as `eco.page<Props, JSX.Element>` and read `props.name` in the JSX. Do not destructure `props`.
 - Load async data with `createMemo(async () => ...)` and read it inside a `<Loading>`. Put `<Errored>` around that `<Loading>`, or one failed part stops the whole Page. The loader's code ships to the browser and runs there too: put no secret or database query in it. `fetch` an API handler instead, or load what only one visitor may see in `props`.
 - `<html>`, `<head>` and `<body>` go in the Html template only, and page metadata in `metadata`, not `useHead`.
-- Details: [/docs/integrations/solid.md](/docs/integrations/solid.md).
+- Details: [/docs/integrations/solid.md](https://ecopages.app/docs/integrations/solid.md).
 
 ## MDX ownership rules
 
@@ -70,7 +70,7 @@ Use React only when the user requests it or a dependency requires the React ecos
 Multiple Integrations can coexist in one `eco.config.ts`. A Page belongs to the Integration that registers its extension, and each extension belongs to exactly one Integration, or config fails. React and Ecopages JSX both default to `.tsx`: when you mix them, give one distinct `extensions` (for example `['.react.tsx']`).
 
 - Core adds the `.html` Integration unless one of yours registers `.html`.
-- No Integration may register `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`; they are reserved for Endpoints, and config fails naming the Integration.
+- No Integration may register an extension that ends in a role suffix: `.api`, `.file`, `.server` or `.script` before `.ts`, `.tsx`, `.js` or `.jsx`. Config fails naming the Integration.
 
 ## Cross-integration rendering
 

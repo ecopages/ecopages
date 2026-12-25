@@ -2,21 +2,18 @@
 
 Private workspace-only testing primitives for Ecopages packages, playgrounds, and fixture apps.
 
-This package is intentionally internal. It exists to centralize stable test contracts and repeated setup without forcing unrelated test suites into one abstraction too early.
-
 ## Scope
 
-Use this package for shared testing infrastructure that has already proven stable across multiple packages.
-
-Current responsibilities:
+It holds test setup and contracts that several packages already share:
 
 - `createTestAppConfig()` for the common Ecopages app-config test baseline.
 - `createStringMarkupIntegration()` for plain TypeScript fixture templates that return trusted HTML strings.
 - `createDeferredIntegrationPlugin()` for shared foreign-renderer contract fixtures.
+- `createTestIntegration()` for a build Integration around a renderer class, and `setupTestIntegration()` to run its setup against an app config.
 - `describeRendererContract()` (from `@ecopages/testing/renderer-contract`) for the behaviour every Integration renderer owes core.
 - Shared kitchen-sink shell components that are portable across package boundaries.
 
-## Migration Rules
+## When to use the config helper
 
 Use `createTestAppConfig()` when a test needs the normal Ecopages app-config baseline and only varies a few config fields.
 
@@ -48,6 +45,7 @@ Supported overrides:
 - `title` and `description`: override default metadata
 - `integrations`: replaces the default Integration list and initializes the supplied plugins; pass `[]` to register none of your own (core still appends its HTML Pages Integration)
 - `rootDir` / `workDir`: project paths on the user config (same fields as `defineConfig`); omitted `rootDir` resolves from the current working directory
+- `globalScriptResolution`: pass `'browser-build'` when the test runs a production export with the config
 - `configure(userConfig)`: narrow escape hatch to adjust the user config before finalization
 
 Example:

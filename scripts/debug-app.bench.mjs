@@ -11,7 +11,7 @@
  * ```bash
  * pnpm build:npm
  * node scripts/debug-app.bench.mjs \
- *   --app ../techn.es/apps/agora \
+ *   --app ../my-app \
  *   --paths /login,/dashboard \
  *   --port 3012 \
  *   --link-local
@@ -35,26 +35,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { applyWorkspaceOverrides, rewritePackageJsonForLocalDist } from './debug-app-link-local.mjs';
+import { publicPackageDistDirs } from './package-utils.ts';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 
-/** Local package name → dist directory under this repo. */
-const LOCAL_PACKAGE_DIST = {
-	ecopages: path.join(repoRoot, 'packages', 'ecopages', 'dist'),
-	'@ecopages/browser-router': path.join(repoRoot, 'packages', 'browser-router', 'dist'),
-	'@ecopages/core': path.join(repoRoot, 'packages', 'core', 'dist'),
-	'@ecopages/file-system': path.join(repoRoot, 'packages', 'file-system', 'dist'),
-	'@ecopages/image-processor': path.join(repoRoot, 'packages', 'processors', 'image-processor', 'dist'),
-	'@ecopages/mdx': path.join(repoRoot, 'packages', 'integrations', 'mdx', 'dist'),
-	'@ecopages/postcss-processor': path.join(repoRoot, 'packages', 'processors', 'postcss-processor', 'dist'),
-	'@ecopages/react': path.join(repoRoot, 'packages', 'integrations', 'react', 'dist'),
-	'@ecopages/react-router': path.join(repoRoot, 'packages', 'react-router', 'dist'),
-	'@ecopages/ecopages-jsx': path.join(repoRoot, 'packages', 'integrations', 'ecopages-jsx', 'dist'),
-	'@ecopages/kitajs': path.join(repoRoot, 'packages', 'integrations', 'kitajs', 'dist'),
-	'@ecopages/lit': path.join(repoRoot, 'packages', 'integrations', 'lit', 'dist'),
-	'@ecopages/solid': path.join(repoRoot, 'packages', 'integrations', 'solid', 'dist'),
-};
+/** Package name to `dist` directory, for every public package of this repository. */
+const LOCAL_PACKAGE_DIST = publicPackageDistDirs(repoRoot);
 
 const ALL_CASES = ['cold-at-listen', 'after-listen', 'warm-restart'];
 

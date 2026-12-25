@@ -6,19 +6,14 @@ order: 1
 
 # `eco` Namespace
 
-A unified API for defining components, pages, and page data in EcoPages.
+`eco`, from `@ecopages/core`, declares the Components, Layouts, Pages and Generated Files of an app:
 
-## Overview
-
-The `eco` namespace provides a consistent, type-safe interface for:
-
-1. **`eco.component()`** - Factory for defining reusable components with dependencies and optional lazy-loading
-2. **`eco.html()`** - Semantic alias for the document shell component (owns `<html>`, `<head>`, `<body>`)
-3. **`eco.layout()`** - Semantic alias for route layout components (page-level wrappers)
-4. **`eco.page()`** - Factory for defining page components with optional inline `paths`, `props`, and `metadata`
-5. **`eco.embed()`** - Explicit render helper for foreign or same-integration components during mixed rendering
-6. **`eco.file()`** - Factory for a [Generated File](/docs/core/generated-files), a file the build writes from `content`, such as `llms.txt`
-
+- [`eco.component()`](#ecocomponent) declares a Component with its Dependencies.
+- [`eco.html()`](#ecohtml) declares the document shell: `<html>`, `<head>` and `<body>`.
+- [`eco.layout()`](#ecolayout) declares a Layout.
+- [`eco.page()`](#ecopage) declares a Page, with its Params, props and metadata.
+- [`eco.embed()`](#ecoembed) renders a Component of another Integration.
+- [`eco.file()`](#ecofile) declares a [Generated File](/docs/core/generated-files), such as `llms.txt`.
 
 ## Dependency discovery
 
@@ -34,13 +29,13 @@ export default eco.page({
 });
 ```
 
-Direct static named/default imports of local Eco Components contribute their Dependencies transitively. Configured TypeScript path aliases and relative imports are supported for both Components and CSS stylesheets (e.g., `import '@/components/button'` or `import '@/styles/main.css'`). Side-effect CSS imports become stylesheet Dependencies; the shared transform removes the imports so the existing asset pipeline owns delivery in server and browser builds. In MDX documents, top-level component and CSS imports are discovered while markdown code blocks and dynamic imports within functions are safely ignored.
+Direct static named/default imports of local Eco Components contribute their Dependencies transitively. Configured TypeScript path aliases and relative imports are supported for both Components and CSS stylesheets (e.g., `import '@/components/button'` or `import '@/styles/main.css'`). Side-effect CSS imports become stylesheet Dependencies, which Ecopages delivers with the Page. In MDX documents, top-level component and CSS imports are discovered while markdown code blocks and dynamic imports within functions are safely ignored.
 
 Discovery is conservative and module-scoped: every Eco declaration in a file shares its imported Components and styles, even when a render condition omits a Component. It does not infer which Components actually render. **Best practice:** author **one `eco.component()` per file**. Co-locating multiple components in a single file will cause all declared components in that file to share discovered dependencies.
 
 Imported Layouts contribute assets; only the explicit `layout` option controls Layout composition.
 
-Explicit `dependencies` remain supported. Explicit Components come first, followed by discovered Components in import order, with duplicate Components removed. Explicit stylesheet declarations take precedence over discovered references to the same resolved file, preserving their attributes and order. Discovered stylesheets are **not** written into `config.dependencies.stylesheets`; they stay on Component identity until collection. Inferred styles follow explicit styles and are emitted once per collection. Circular dependency traversal is guarded by Component config identity, so two Components in one file remain distinct.
+Explicit `dependencies` remain supported. Explicit Components come first, followed by discovered Components in import order, with duplicate Components removed. Explicit stylesheet declarations take precedence over discovered references to the same resolved file, preserving their attributes and order. Discovered stylesheets follow the explicit ones, and each is linked once.
 
 When a Page combines its own relative assets with a content entry, use `mergePageDependencies()`. Do not object-spread the two bags: spread copies `ownerFile` onto the other side's relative paths.
 
@@ -80,21 +75,33 @@ scripts: [
 
 A specifier takes the same options as a path: `ssr: true`, `lazy` and `attributes`. One no installed package provides fails `ecopages build`, and shows in `ecopages dev` until fixed, naming the specifier and the declaring file. A script file beside the declaring file must start with `./`: `'x.script.ts'` is the package `x.script.ts`. Stylesheets in `dependencies.stylesheets` stay paths.
 
-Named barrel re-exports (`export { Counter } from './counter'`) are followed for the imported binding only. Discovery does not follow `export * from './components'`, dynamic imports, namespace imports (`import * as`), package Components, or custom import attributes. A side-effect import of a package stylesheet (`import 'some-lib/style.css'`) is discovered like local CSS: Ecopages links it once, emits the files its relative `url()` references, and does not run your CSS Processor on it. `export *` would pull an entire kit into the page asset graph; keep that explicit with `dependencies.components`. Plain function modules are walked as well: their side-effect CSS reaches the nearest declaration importing them, the Eco Components they import become Components of that declaration, and the walk stops at Eco modules, packages and `.server` modules. A plain module's side-effect CSS import inside the app that no declaration reaches fails the build with the file and the import named. A CSS Module import (`import styles from './card.module.css'`) is delivered like side-effect CSS and keeps its binding; it fails the build when no stylesheet Processor scopes CSS Modules. A plain component rendered by another Integration fails the build when the two Integrations compile JSX with different runtimes (a plain React component in a Kita or Ecopages JSX Page); Lit pages and MDX are not checked; wrap it in `eco.component()` to hand it over as a Foreign Child. Ordinary utility imports do not become browser script entries. Missing supported imports report the owner file and import specifier.
+### What discovery follows
 
-## Component Patterns
+- Named barrel re-exports, such as `export { Counter } from './counter'`, for the imported name only.
+- Plain function modules. The Components they import become Components of the nearest declaration that imports them, and their side-effect CSS reaches the Page through it. The walk stops at modules that declare an Eco Component, at packages and at `.server` modules.
 
-EcoPages provides a unified API for creating components and pages. A component is a plain function by default: discovery follows its CSS and component imports. Wrap it in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. See [Components and layouts](/docs/recipes/components-and-layouts) for when to use each.
+It does not follow `export * from './components'`, which would pull a whole kit into the Page, nor namespace imports (`import * as`), dynamic imports, package Components or imports with custom attributes. List those Components in `dependencies.components`. An import of a plain utility never becomes a browser script.
+
+The build fails, naming the file and the import, when:
+
+- a supported import does not resolve;
+- a plain module of the app has a side-effect CSS import that no declaration reaches. Modules outside the app root, such as linked workspace packages, are not checked;
+- a plain component is rendered by another Integration and the two compile JSX with different runtimes, such as a plain React component in a Kita Page. Wrap it in `eco.component()`, which makes it a Foreign Child. Lit Pages and MDX are not checked.
+
+### Stylesheets
+
+- **Order.** Explicit `dependencies.stylesheets` come first, then each declaration's own imported CSS, each before the CSS of the plain components it imports. A stylesheet that plain components reach from several declarations takes its last position, after the CSS of every declaration that imports it.
+- **App stylesheets** need no Processor. The build inlines their relative `@import`s, with `layer()`, `supports()` and media conditions. It copies the fonts, images and media files their relative `url()` references name, and rewrites the references. A missing file logs a warning that names the importing file and leaves the reference as written; in development, creating the file fixes it without a restart.
+- **Package stylesheets**, such as `import 'react-day-picker/style.css'`, are linked once, with the files their relative `url()` references name. A specifier that ends in `.css` resolves through the package's `exports`, preferring the `style` condition. Any other, such as `import 'swiper/css'`, counts only when the package resolves it to a `.css` file. Your stylesheet Processor does not run on it, so importing a package file the Processor handles, such as `some-lib/theme.scss`, fails the build. So does a `url()` or a relative `@import` that names a missing file.
+- **Copied files** are fonts, images and media only, never a dotfile. Any other file a `url()` names is left as written, with a warning.
+- **CSS Modules**, `import styles from './card.module.css'`, give the scoped class names, and their CSS reaches the Page like side-effect CSS. They need a Processor that scopes them, such as [Lightning CSS](/docs/ecosystem/lightningcss-processor); without one the build fails.
+- **Browser scripts** deliver no CSS. When a script mounts a component, such as a React app started with `createRoot()`, or imports a CSS Module, import that component or module in the file that declares the script too. An `eco.component()` can be listed in `dependencies.components` instead; a plain function there throws.
 
 ## Component Creation
 
+A component is a plain function by default: discovery follows its CSS and component imports. Wrap it in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. See [Components and layouts](/docs/recipes/components-and-layouts) for when to use each.
+
 ### `eco.component()` (Standard)
-
-This is the primary way to create components in EcoPages. It handles:
-- **Dependency Management:** Automatically injects stylesheets and scripts.
-- **Lazy Loading:** Supports interaction, visibility, and idle triggers.
-- **Type Safety:** Infers props and the element type from an annotated `render` parameter. Pass no type arguments: without the annotation props are `{}`, and a single explicit type argument stops TypeScript inferring the element type.
-
 
 For components that need dependencies, scripts, or lazy loading:
 
@@ -108,14 +115,14 @@ export const Counter = eco.component({
 	dependencies: {
 		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
-	render: ({ count }: CounterProps) => <my-counter count={count}></my-counter>,
+	render: ({ count }: CounterProps) => <my-counter attr:count={count}></my-counter>,
 });
 ```
 
 **When to use:**
 
 - Components with client-side interactivity
-- Components requiring scripts or stylesheets
+- Components requiring browser scripts or stylesheet attributes
 - Lazy-loaded components with hydration strategies
 - Web components or custom elements
 
@@ -123,83 +130,41 @@ export const Counter = eco.component({
 
 While `eco.component()` is the default, there are specific scenarios where lighter-weight alternatives are preferred for optimization or specific framework integrations.
 
-### Simple JSX Functions (Optimization)
+### Plain functions
 
-For purely presentational components (static UI) that **do not require** client-side scripts, you can use plain JSX functions, and they may import their own stylesheet. This is a performance optimization that avoids the overhead of a custom element wrapper and works especially well with utility-first CSS where styles are expressed inline through class names. Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. Layouts use `eco.layout()` and the document shell uses `eco.html()`; every other component can be a plain function.
-
-```tsx
-import type { PropsWithChildren } from '@/types';
-import { cn } from 'your-library';
-
-export function Card({ children, className }: PropsWithChildren<{ className?: string }>) {
-	return <div class={cn('p-6 rounded-2xl border border-white/10 bg-zinc-900/30', className)}>{children}</div>;
-}
-```
-
-**When to use:**
-
-- Static/presentational UI (cards, alerts, badges, layout primitives)
-- Projects using utility-first CSS (Tailwind, UnoCSS, etc.)
-- Components that only render HTML without scripts, or that import their own stylesheet (`import './card.css'`)
-- Zero runtime cost - just functions returning markup
-
-> **Note:** Use `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration.
-
-### Plain React Components (Integration)
-
-You can use standard React components directly if they only rely on hooks (`useState`, `useEffect`) and local styling patterns such as Tailwind CSS. This is useful for migrating existing React code or when you need complex state management that doesn't require the full `eco` lifecycle.
-
-Powered by [`@ecopages/react`](https://github.com/ecopages/react).
-
-> **Warning:** These components **cannot** declare scripts or use EcoPages' lazy loading strategies directly, and a page of another Integration cannot render them. For those features, wrap them in `eco.component()`. A side-effect CSS import (`import './counter.css'`) works without a wrapper.
->
-> **Important:** Plain React functions are **not** valid as `dependencies.components` entries; the renderer validates that dependency graph nodes are **declared** components (`eco.component()`, `eco.layout()`, or `eco.html()`) with bound `config.identity`. A plain function typed with `LayoutProps` is a valid `eco.page({ layout })` value.
+A component that only returns markup can be a plain function, and it may import its own stylesheet. In a React app it can use hooks too:
 
 ```tsx
 import { useState } from 'react';
+import './counter.css';
 
 export function Counter() {
 	const [count, setCount] = useState(0);
-
-	return (
-		<button
-			onClick={() => setCount(count + 1)}
-			className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600"
-		>
-			Count: {count}
-		</button>
-	);
+	return <button onClick={() => setCount(count + 1)}>Count: {count}</button>;
 }
 ```
 
-**When to use:**
+A plain function cannot:
 
-- Migrating existing React codebases
-- Complex state logic within a single component
-- When you are already using the React integration
+- declare scripts or their lazy loading;
+- be listed in `dependencies.components`, which takes only results of `eco.component()`, `eco.layout()` and `eco.html()`;
+- be rendered by a Page of another Integration, when the two compile JSX with different runtimes.
 
-> **Note:** Use `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration.
+A plain function typed with `LayoutProps` is a valid `eco.page({ layout })` value. The document shell is always declared with `eco.html()`. React hydration is described in [React Integration](/docs/integrations/react#hydration).
 
 ### Comparison
 
-| Aspect | Simple JSX | Plain React | `eco.component()` |
+| Aspect | Plain function | Plain React function | `eco.component()` |
 | :--- | :--- | :--- | :--- |
-| React hooks | No | Yes | Yes |
+| React hooks | No | Yes | In a React component |
 | Imported stylesheets | Yes | Yes | Yes |
 | Scripts | No | No | Yes |
+| Lazy browser scripts | No | No | Yes |
 | Rendered by another Integration | No | No | Yes |
-| Lazy loading | No | No | Yes |
-| Hydration strategies | No | No | Yes |
-| Runtime cost | Zero | Minimal | Minimal |
-| Use case | Static UI | Interactive UI | Advanced UI |
-
-All patterns can coexist in the same project. Use the right tool for the job.
 
 ## React Support
 
-EcoPages fully supports React components. You can use `eco.component()` with React to manage dependencies and hydration while maintaining type safety.
-
-React components return `ReactNode` or `JSX.Element`, not `EcoPagesElement`. Annotate the `render` parameter and let the element type be inferred; do not pass only the props type as a type argument, which leaves the element type at `EcoPagesElement`:
+React components return `ReactNode` or `JSX.Element`, not `EcoPagesElement`. Annotate the `render` parameter and let the element type be inferred. Passing only the props type as a type argument leaves the element type at `EcoPagesElement`:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -219,39 +184,23 @@ export const Button = eco.component({
 });
 ```
 
-You can also use it for pages:
+A Page with type arguments passes both:
 
 ```tsx
 import { eco } from '@ecopages/core';
 import type { JSX } from 'react';
+import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<Props, JSX.Element>({
+type AboutProps = { year: number };
+
+export default eco.page<AboutProps, JSX.Element>({
 	layout: BaseLayout,
-	render: () => <h1>Hello React</h1>,
+	props: async () => ({ year: 2026 }),
+	render: ({ year }) => <h1>Since {year}</h1>,
 });
 ```
 
 ## Page data
-
-Define everything in one place:
-
-```tsx
-import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
-
-export default eco.page<BlogPostProps, JsxRenderable>({
-	layout: BaseLayout,
-	paths: async () => getAllSlugs(),
-	props: async ({ params }) => ({
-		post: await getPost(params.slug),
-	}),
-	metadata: ({ props: { post } }) => ({
-		title: post.title,
-		description: post.excerpt,
-	}),
-	render: ({ post }) => <article>{post.content}</article>,
-});
-```
 
 A Page declares its data only through the `paths`, `props` and `metadata` options. `paths` lists the Params known at build; `props` receives Params, from `paths` at build and from the request at run time. Both return their value directly: `paths` an array of `{ params }`, `props` the props object. See [Data Fetching](/docs/core/data-fetching) for what each Cache Strategy does with them.
 
@@ -259,7 +208,7 @@ The pre-1.0 names (`staticProps`, `staticPaths`, `getStaticProps`, `getStaticPat
 
 ### Call the factories literally
 
-The build reads `eco.page`, `eco.layout`, `eco.component` and `eco.html` from the source, as a call on the identifier `eco`: it attaches each declaration's identity and discovers its dependencies from that call, and the React client build removes server options such as `props` and `metadata` from it. A wrapper function, an alias (`const page = eco.page`) or a renamed import hides the declaration from all of them, so its server options stay in the browser bundle. The identity also names the file that holds the call, so a route file declares its Page with a literal `eco.page(...)` call in that file: a Page made by a wrapper in another file, or re-exported from one, fails `ecopages dev` and `ecopages build` with an error that names the route file and this rule. A view file passed to `app.static()`, an error-page helper or `ctx.render` follows the same rule, and a view made by a wrapper fails when it is resolved, which was accepted before. Call the factory directly, in the route file:
+The build reads `eco.page`, `eco.layout`, `eco.component` and `eco.html` from the source, as a call on the identifier `eco`: it attaches each declaration's identity and discovers its dependencies from that call, and the React client build removes server options such as `props` and `metadata` from it. A wrapper function, an alias (`const page = eco.page`) or a renamed import hides the declaration from all of them, so its server options stay in the browser bundle. The identity also names the file that holds the call, so a route file declares its Page with a literal `eco.page(...)` call in that file: a Page made by a wrapper in another file, or re-exported from one, fails `ecopages dev` and `ecopages build` with an error that names the route file and this rule. A view file passed to `app.static()`, an error-page helper or `ctx.render` follows the same rule, and a view made by a wrapper fails when it is resolved. Call the factory directly, in the route file:
 
 ```tsx
 export default eco.page({ render: () => <main>About</main> }); // found by the build
@@ -274,20 +223,21 @@ What a route file may export is in [Pages](/docs/core/pages#what-a-route-file-ex
 
 ### `eco.html()`
 
-Creates the document shell component — the outermost HTML wrapper rendered once per page. Semantically equivalent to `eco.component()` but signals to tooling and readers that this component owns the full document structure (`<html>`, `<head>`, `<body>`).
+Declares the document shell, `src/includes/html.*`, rendered once per page around the Layouts. It takes the [options of `eco.component()`](#ecocomponent), and its `render` receives `HtmlTemplateProps`: `children`, `metadata`, `headContent` and `pageProps`.
 
 ```tsx
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 
-export const Document = eco.html<JsxRenderable>({
+export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./document.css'],
 	},
-	render: ({ children, metadata }) => (
+	render: ({ children, metadata, headContent }) => (
 		<html lang="en">
 			<head>
-				<title>{metadata?.title ?? 'EcoPages'}</title>
+				<title>{metadata.title}</title>
+				{headContent}
 			</head>
 			<body>{children}</body>
 		</html>
@@ -297,7 +247,7 @@ export const Document = eco.html<JsxRenderable>({
 
 ### `eco.layout()`
 
-Creates a route layout component — a wrapper rendered around page content — for a layout that declares browser `scripts`, stylesheet attributes, or an `integration` override. Any other layout is a plain function typed with `LayoutProps`:
+Declares a Layout, a wrapper rendered around the Page, that has browser `scripts`, stylesheet attributes or an `integration` override. It takes the [options of `eco.component()`](#ecocomponent), and its `render` receives `LayoutProps`. Any other layout is a plain function typed with `LayoutProps`:
 
 ```tsx
 import type { LayoutProps } from '@ecopages/core';
@@ -333,7 +283,7 @@ export const BaseLayout = eco.layout<ReactNode, LayoutProps<ReactNode> & { prose
 });
 ```
 
-Pass either kind as the `layout` option in `eco.page()`. `layout` takes only layout-shaped components: an `eco.layout()` result or a function whose props are `LayoutProps`, which require `children`. EcoPages merges `eco.layout()` results into the page dependency graph automatically; a plain layout's imports reach the page through discovery. When a layout renders without its `children`, `ecopages build` fails with `Layout <name> (<file>) did not render its children`, a development request logs it as a warning, and a production request returns the layout's HTML unchanged.
+Pass either kind as the `layout` option in `eco.page()`. `layout` takes only layout-shaped components: an `eco.layout()` result or a function whose props are `LayoutProps`, which require `children`. Ecopages merges `eco.layout()` results into the page dependency graph automatically; a plain layout's imports reach the page through discovery. When a layout renders without its `children`, `ecopages build` fails with `Layout <name> (<file>) did not render its children`, a development request logs it as a warning, and a production request returns the layout's HTML unchanged.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -360,9 +310,7 @@ export default eco.page({
 });
 ```
 
-At factory time, EcoPages normalizes this stack onto `config.layouts` (components) and `config.layoutEntries` (components plus optional per-tier `props` factories).
-
-Per-tier prop factories are supported when a tier needs route-scoped props:
+A tier that needs data of the route takes a `props` factory. It receives `params` and `query`, and on a `cache: 'dynamic'` Page the `locals` its middleware provides:
 
 ```tsx
 layout: [
@@ -378,67 +326,87 @@ On React sites with [`@ecopages/react-router`](/docs/ecosystem/react-router), ea
 
 ### `eco.component()`
 
-Define a reusable component with dependencies. Entries in `dependencies.components` must themselves be declared eco components (`eco.component()`, `eco.layout()`, or `eco.html()`).
+Declares a reusable Component:
 
 ```tsx
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 
-export const BaseLayout = eco.component({
-	dependencies: {
-		stylesheets: ['./base-layout.css'],
-		scripts: ['./base-layout.script.ts'],
-	},
-	render: ({ children, class: className }: { children?: JsxRenderable; class?: string }) => (
-		<html>
-			<body class={className}>{children}</body>
-		</html>
-	),
-});
-```
-
-**With lazy-loaded scripts:**
-
-```tsx
 export const Counter = eco.component({
 	dependencies: {
-		stylesheets: ['./counter.css'], // loaded immediately
+		stylesheets: [{ src: './counter-print.css', attributes: { media: 'print' } }],
 		scripts: [
 			{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } },
 		],
 	},
-	render: ({ count }: { count: number }) => <my-counter count={count}></my-counter>,
+	render: ({ count }: { count: number }) => <my-counter attr:count={count}></my-counter>,
 });
 ```
 
+| Option | Type | Description |
+| :--- | :--- | :--- |
+| `render` | `(props) => E` or `Promise<E>` | Required. Returns the markup. |
+| `dependencies.stylesheets` | `string` or `{ src, content, attributes }` | Paths relative to the declaring file, or inline CSS in `content`. A side-effect CSS import does the same without attributes. |
+| `dependencies.scripts` | `string`, `{ src, ssr, lazy, attributes }` or `{ content, attributes }` | Browser Scripts, or an [inline script](/docs/core/components#inline-scripts-that-run-before-first-paint) in `content`. |
+| `dependencies.components` | array | Declared Components whose Dependencies the Page needs and discovery cannot find. |
+| `integration` | `string` | The name of the Integration that renders the Component, when it is not the one that owns the file extension. |
+
+Annotate the `render` parameter, and TypeScript infers the props and the element type. Without the annotation the props are `{}`. Pass no type arguments: with only the props type, the element type stays `EcoPagesElement`.
+
+The `identity` option that the types show is set by the build; do not write it.
+
+#### Script and stylesheet entries
+
+| Field | Entry | Description |
+| :--- | :--- | :--- |
+| `src` | script, stylesheet | A path relative to the declaring file. A script also takes a [package specifier](#dependency-discovery). |
+| `content` | script, stylesheet | Inline code in place of `src`. An inline script takes `attributes` only. |
+| `attributes` | script, stylesheet | HTML attributes for the emitted tag, as strings: `{ media: 'print' }`. |
+| `ssr` | script with `src` | `true` also imports the script on the server before rendering, for Lit and Ecopages JSX custom elements. |
+| `lazy` | script with `src` | The [trigger](#lazy-loading-options) that loads the script. Without it the script loads with the page. |
+
 #### Lazy Loading Options
 
-Lazy loading is configured per dependency entry in `dependencies.scripts`:
+Each script entry can have its own `lazy` trigger, so one Component can mix them. An entry takes one trigger:
+
+| Trigger | Loads the script |
+| :--- | :--- |
+| `{ 'on:interaction': 'mouseenter,focusin,click' }` | on the first of the listed events |
+| `{ 'on:visible': true }` | when the element is within 50px of the viewport; a string, such as `'200px 0px'`, sets another margin |
+| `{ 'on:idle': true }` | when the browser is idle |
 
 ```tsx
-// Custom element (Lit or Radiant): server registration + lazy browser load
-scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }]
-
-// Browser-only: no server import (string form or object without ssr: true)
-scripts: ['./analytics.ts']
-scripts: [{ src: './analytics.ts', lazy: { 'on:idle': true } }]
+scripts: [
+	'./analytics.ts', // loads with the page, never on the server
+	{ src: './chart.script.ts', lazy: { 'on:idle': true } },
+	{ src: './counter.script.ts', ssr: true, lazy: { 'on:visible': true } }, // custom element rendered on the server
+]
 ```
 
-Custom-element entries can mix triggers; each object entry can define its own `lazy` rule:
+A Component with a lazy script carries the id of its triggers:
 
-```tsx
-scripts: [{ src: './component.script.ts', ssr: true, lazy: { 'on:visible': true } }]
+```html
+<my-counter count="5" data-eco-trigger="eco-trigger-1a2b3c">
+	<!-- server-rendered content -->
+</my-counter>
 ```
 
-Each entry can define its own trigger, so mixed strategies in one component are supported.
+The page has one `<script type="ecopages/global-injector-map">` that maps each `data-eco-trigger` id to its trigger and script URLs.
 
 These use the trigger values of the [`scripts-injector`](https://github.com/ecopages/scripts-injector) runtime.
 
 ### `eco.embed()`
 
-Renders a declared eco component explicitly and optionally injects `children` into the props bag before invocation. During mixed rendering, `eco.embed()` routes through the active foreign-child runtime so the owning integration can queue and resolve cross-integration subtrees.
+Renders a declared Component, also one of another Integration, and passes it `children`.
 
-Integration-owned JSX wrappers expose the same contract:
+| Argument | Description |
+| :--- | :--- |
+| `component` | A Component declared with `eco.component()`, `eco.layout()` or `eco.html()`. |
+| `props` | Its props. Leave `children` out when you pass the third argument. |
+| `children` | Optional. Passed to the Component as its `children` prop. |
+
+It returns what the Component's `render` returns.
+
+In JSX, use the `EcoEmbed` component of the Integration you write in. It takes the same three values:
 
 | Integration   | Import                          |
 | :------------ | :------------------------------ |
@@ -449,60 +417,47 @@ Integration-owned JSX wrappers expose the same contract:
 
 ```tsx
 import { eco } from '@ecopages/core';
-import { KitaShell } from '@/components/kita-shell';
+import { KitaShell } from '@/components/kita-shell.kita';
 
-// Imperative handoff
 const html = eco.embed(KitaShell, { id: 'shell' }, '<span>Leaf</span>');
 ```
 
 ```tsx
 /** @jsxImportSource @ecopages/jsx */
 import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
-import { KitaShell } from '@/components/kita-shell';
+import { KitaShell } from '@/components/kita-shell.kita';
 
-// JSX wrapper (preferred in .tsx / .kita.tsx / React files)
 <EcoEmbed component={KitaShell} props={{ id: 'shell' }}>
 	<span>Leaf</span>
 </EcoEmbed>;
 ```
 
-**Children at foreign-subtree queue boundaries**
+#### What can be passed as children
 
-Core rejects plain opaque objects before they enter the foreign-subtree queue. Values that would stringify to `[object Object]` throw a `TypeError` with guidance to use `EcoEmbed` or pass already-serialized HTML.
-
-Accepted without throwing: HTML strings, template results (`strings` / `values`), markup nodes with `outerHTML`, arrays, and framework element markers (`$$typeof`).
-
-Use `EcoEmbed` (or pre-serialized HTML) for cross-integration shell stacks. See [Ecopages JSX — Mixed Rendering](/docs/integrations/ecopages-jsx#mixed-rendering) for the full boundary contract.
+Text and HTML strings, JSX, a template result (Kita, Lit), a DOM-like node with `outerHTML`, or an array of these. A plain object throws a `TypeError` that suggests `EcoEmbed`. See [Cross-integration children](/docs/integrations/ecopages-jsx#cross-integration-children).
 
 ### `eco.page()`
 
-Define a page component with optional inline static functions.
-
-**Consolidated API (everything in one place):**
+Declares a Page, the default export of a route file or of a view:
 
 ```tsx
-type BlogPostProps = { slug: string; title: string; text: string };
+// src/pages/blog/[slug].tsx
+import { eco } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
+import { BaseLayout } from '@/layouts/base-layout';
+import { getPost, listPosts } from '@/lib/posts';
+
+type BlogPostProps = { title: string; excerpt: string; text: string };
 
 export default eco.page<BlogPostProps, JsxRenderable>({
-	layout: BaseLayout,
-
-	// Generate paths for dynamic routes
-	paths: async () => posts.map((p) => ({ params: { slug: p.slug } })),
-
-	// Fetch data for the Params: at build, and per request when the page is dynamic
-	props: async ({ params }) => ({
-		slug: params.slug as string,
-		title: post.title,
-		text: post.text,
-	}),
-
-	// Generate page metadata
-	metadata: ({ props: { title, slug } }) => ({
-		title: `${title} | My Blog`,
-		description: `Read about ${slug}`,
-	}),
-
-	// Render the page
+	layout: BaseLayout, // or [AppShell, BlogLayout], outermost first
+	cache: { revalidate: 3600, tags: ['posts'] },
+	paths: async () => (await listPosts()).map(({ slug }) => ({ params: { slug } })),
+	props: async ({ params }) => {
+		const post = await getPost(String(params.slug));
+		return { title: post.title, excerpt: post.excerpt, text: post.text };
+	},
+	metadata: ({ props }) => ({ title: `${props.title} | My Blog`, description: props.excerpt }),
 	render: ({ title, text }) => (
 		<article>
 			<h1>{title}</h1>
@@ -512,29 +467,26 @@ export default eco.page<BlogPostProps, JsxRenderable>({
 });
 ```
 
-**Simple page without data fetching:**
+| Option | Description |
+| :--- | :--- |
+| `render` | Required. Receives what `props` returned, with the route's `params` and `query`. It receives no `locals`. |
+| `layout` | One Layout, an array of Layouts, or entries of `{ component, props }`. See [Layouts](/docs/core/layouts#how-layouts-are-assigned). |
+| `paths` | Lists the Params known at build, as an array of `{ params }`. |
+| `props` | Returns the props. It receives `{ params, appConfig, runtimeOrigin }`, and on a `cache: 'dynamic'` Page also `request`, `query` and `locals`. |
+| `metadata` | Returns `title`, `description` and the other head values. It receives `{ props, params, query, appConfig }`. |
+| `cache` | `'static'`, `{ revalidate, tags }`, a function that returns either, or `'dynamic'`. Without it the app's `cache.defaultStrategy` applies. See [Caching](/docs/server/caching). |
+| `middleware` | A list of middleware that runs before the render. It needs `cache: 'dynamic'`. See [Request Locals](/docs/core/request-locals). |
+| `dependencies` | The options of `eco.component()`, or a function that returns them per render. It receives `props` too, except on a `cache: 'dynamic'` Page. |
+| `stream` | `true` streams the Page, and needs `cache: 'dynamic'`. See Streaming, below. |
+| `integration` | As in `eco.component()`. |
+
+A Page needs only `render`:
 
 ```tsx
 export default eco.page({
-	layout: BaseLayout,
-	metadata: () => ({
-		title: 'Home',
-		description: 'Welcome to EcoPages',
-	}),
 	render: () => <h1>Welcome</h1>,
 });
 ```
-
-**With layout (single or nested):**
-
-```tsx
-export default eco.page({
-	layout: BaseLayout, // or layout: [AppShell, SectionLayout]
-	render: () => <h1>Content</h1>,
-});
-```
-
-See [Layouts](/docs/core/layouts#how-layouts-are-assigned) for what makes a module a Layout.
 
 **Streaming:**
 
@@ -542,7 +494,12 @@ See [Layouts](/docs/core/layouts#how-layouts-are-assigned) for what makes a modu
 
 ### `eco.file()`
 
-Declares a [Generated File](/docs/core/generated-files) as the default export of `src/pages/<name>.<ext>.file.ts`. `content` receives `{ params, appConfig }` and returns a string, a `Uint8Array`, or a JSON value on a `.json` route; `paths` lists the Params of a route that has some. It runs only at build and in dev, so the browser `eco` throws when a module calls it.
+Declares a [Generated File](/docs/core/generated-files) as the default export of `src/pages/<name>.<ext>.file.ts`. It runs only at build and in dev, so the browser `eco` throws when a module calls it.
+
+| Option | Description |
+| :--- | :--- |
+| `content` | Required. Receives `{ params, appConfig }` and returns a string, a `Uint8Array`, or a JSON value on a `.json` route, directly or as a promise. |
+| `paths` | Lists the Params the file is written for, as a Page's `paths` does. A route without Params omits it. |
 
 ```typescript
 import { eco } from '@ecopages/core';
@@ -552,160 +509,8 @@ export default eco.file({
 });
 ```
 
-## Complete Examples
-
-### Dynamic Blog Post 
-
-```tsx
-// pages/blog/[slug].tsx
-import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
-import { BaseLayout } from '@/layouts/base-layout';
-import { getBlogPost, getAllBlogPostSlugs, getAuthor } from '@/mocks/data';
-
-type BlogPostProps = {
-	slug: string;
-	title: string;
-	text: string;
-	authorId: string;
-	authorName: string;
-};
-
-export default eco.page<BlogPostProps, JsxRenderable>({
-	layout: BaseLayout,
-
-	paths: async () => {
-		return getAllBlogPostSlugs();
-	},
-
-	props: async ({ params }) => {
-		const slug = params.slug as string;
-		const post = getBlogPost(slug);
-		if (!post) throw new Error(`Post not found: ${slug}`);
-		const author = getAuthor(post.authorId);
-		return {
-			slug,
-			title: post.title,
-			text: post.text,
-			authorId: post.authorId,
-			authorName: author?.name ?? 'Unknown',
-		};
-	},
-
-	metadata: ({ props: { title, slug } }) => ({
-		title: `${title} | My Blog`,
-		description: `Read the blog post: ${slug}`,
-	}),
-
-	render: ({ title, text, authorId, authorName }) => (
-		<article>
-			<h1>{title}</h1>
-			<p>
-				By <a href={`/blog/author/${authorId}`}>{authorName}</a>
-			</p>
-			<div>{text}</div>
-		</article>
-	),
-});
-```
-
-### Lazy-Loaded Component
-
-```tsx
-// components/counter/counter.tsx
-import { eco } from '@ecopages/core';
-
-export const Counter = eco.component({
-	dependencies: {
-		stylesheets: ['./counter.css'],
-		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
-	},
-	render: ({ count }: { count: number }) => <my-counter count={count}></my-counter>,
-});
-```
-
-**HTML Output:**
-
-```html
-<my-counter count="5" data-eco-trigger="eco-trigger-1a2b3c">
-	<!-- SSR content -->
-</my-counter>
-```
-
-The page also carries one `<script type="ecopages/global-injector-map">` that maps each `data-eco-trigger` id to its trigger and script URLs.
-
-### Page with Lazy Component
-
-```tsx
-// pages/index.tsx
-import { eco } from '@ecopages/core';
-import { BaseLayout } from '@/layouts/base-layout';
-import { Counter } from '@/components/counter';
-
-export default eco.page({
-	layout: BaseLayout,
-	metadata: () => ({
-		title: 'Home',
-		description: 'Welcome to EcoPages',
-	}),
-	render: () => (
-		<>
-			<h1>Welcome</h1>
-			<Counter count={5} />
-		</>
-	),
-});
-```
-
-The static `Counter` import is discovered automatically. You do not list it again in `dependencies.components`. Lazy scripts stay on the Component.
-
 ## TypeScript types
 
 The `eco` factories use public types exported by `@ecopages/core`. For page props, `PagePath`, request context, component dependencies, and the type subpaths, see [TypeScript Types](/docs/reference/typescript).
 
-## Benefits
-
-### 1. Discoverability
-
-```tsx
-import { eco } from '@ecopages/core';
-
-eco. // IDE shows: component, embed, file, html, layout, page
-```
-
-### 2. Type Safety
-
-Props flow through the system automatically:
-
-```tsx
-export default eco.page({
-	props: async () => ({ title: 'Hello' }),
-	render: ({ title }) => <h1>{title}</h1>, // ✓ TypeScript knows `title` is a string
-});
-```
-
-### 3. Single Source of Truth
-
-All page configuration in one place:
-
-```tsx
-export default eco.page({
-  layout: BaseLayout,
-  paths: async () => ...,
-  props: async () => ...,
-  metadata: () => ...,
-  render: () => ...,
-});
-```
-
-## Implementation Notes
-
-The renderer reads the data hooks from the Page only:
-
-```typescript
-const getProps = Page.props;
-const getMetadata = Page.metadata;
-```
-
-A page module that still exports `getStaticProps`, `getStaticPaths` or `getMetadata` fails before it renders. MDX pages are the exception: they cannot call `eco.page()`, so the MDX integrations move their `getMetadata` export onto the Page as `metadata`.
-
+MDX pages cannot call `eco.page()`. They export `getMetadata`, which their Integration moves onto the Page as `metadata`.

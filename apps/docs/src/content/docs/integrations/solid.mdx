@@ -22,7 +22,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 	defaultSelectedKey="npm"
 />
 
-It needs `solid-js` and `@solidjs/web` `~2.0.6`. Solid 1 and later minor versions of Solid 2 are not supported.
+`solid-js` and `@solidjs/web` `~2.0.6` are required peer dependencies. Solid 1 and later minor versions of Solid 2 are not supported.
 
 ## Usage
 
@@ -128,7 +128,7 @@ Limits:
 
 - **Read async values in the JSX.** A component that reads one in its body, outside every `<Loading>`, is an error that says so.
 - **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are kept and run then.
-- **Failures.** Put `<Errored>` around a `<Loading>` whose content can fail. Its fallback then shows in place of the content. Without one, the failure stops the whole Page in the browser: the fallback stays and no control responds. In development, Solid logs the error in the browser unless the fallback is a function that takes it: `fallback={(error) => ...}`.
+- **Failures.** Put `<Errored>` around a `<Loading>` whose content can fail. Its fallback then shows in place of the content. Without one, the failure stops the whole Page in the browser: the fallback stays and no control responds. In development, Solid logs the error in the browser unless the fallback is a function that takes it: `fallback={(error) => ...}`. In production, the browser gets a general message instead of that of a server error.
 - **Nested `<Loading>`.** When inner content is ready long before the content around it, the server can leave it out, and the browser loads it after the Page hydrates.
 - **Time limit.** A render has 10 seconds. After that, a `<Loading>` that still waits keeps its fallback. In a Page that does not stream, the browser loads the content instead.
 - **Components of another Integration.** They work in late content. A `<Loading>` among the `children` you pass to one fails when it has to wait. Put it around that component.

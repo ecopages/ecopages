@@ -117,7 +117,7 @@ export default eco.html<JsxRenderable>({
 				<title>{metadata.title}</title>
 				{headContent}
 			</head>
-			{children}
+			<body>{children}</body>
 		</html>
 	),
 });

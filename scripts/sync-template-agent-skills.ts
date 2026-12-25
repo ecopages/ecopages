@@ -66,12 +66,12 @@ export const TEMPLATE_SKILL_PACKS: Record<string, TemplateSkillPackId[]> = {
 };
 
 /**
- * Rewrites site-root `llms.txt` links so a copied skill pack still points at the hosted docs.
+ * Makes the root-relative links of a skill pack absolute, so its copy in a template points at the hosted docs.
  */
 export function rewriteHostedMarkdownLinks(markdown: string, origin: string): string {
 	return markdown
 		.replaceAll('[/llms.txt](/llms.txt)', `[llms.txt](${origin}/llms.txt)`)
-		.replaceAll('](/llms.txt)', `](${origin}/llms.txt)`);
+		.replaceAll(/\]\(\/(?!\/)/gu, `](${origin}/`);
 }
 
 function listMarkdownFiles(root: string): string[] {

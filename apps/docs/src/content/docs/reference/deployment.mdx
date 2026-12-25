@@ -8,7 +8,7 @@ import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-
 
 # Deployment
 
-Deploying an Ecopages application depends on whether you are using only static features or if you've added API routes and server-side logic.
+Deploying an Ecopages application depends on whether every route can be written as a file at build, or some need a server.
 
 ## Production Build
 
@@ -22,7 +22,7 @@ This command will:
 
 1. Set `NODE_ENV=production`.
 2. Clean the `dist` output directory.
-3. Generate static HTML for all files in `src/pages`.
+3. Generate static HTML for every static or revalidating Page and `app.static()` view.
 4. Write `robots.txt` (and optional `sitemap.xml` when enabled — see [Sitemap](/docs/core/sitemap)).
 5. Write every [Generated File](/docs/core/generated-files) (`*.<ext>.file.ts`) into `dist/client/`.
 6. Process images and CSS.
@@ -84,7 +84,7 @@ Response headers from `headers` in `eco.config.ts` apply only while Ecopages ser
 
 ## Server Hosting (Node/Bun)
 
-If your application uses **API routes** or **dynamic server logic**, you need a runtime environment compatible with the adapter you configured (Bun or Node).
+If a route of your app needs a server, host the build on Node or Bun. The same `dist/` runs on either; nothing in the config chooses one.
 
 ### 1. Using `pnpm run start`
 
@@ -147,7 +147,7 @@ You can containerize the app with the official Node image. To build in one stage
 FROM node:24-slim AS build
 WORKDIR /build
 RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build
@@ -160,6 +160,8 @@ COPY --from=build /build/dist ./dist
 EXPOSE 3000
 CMD ["node", "dist/server/app.mjs"]
 ```
+
+`pnpm-workspace.yaml` holds the `allowBuilds` setting that lets pnpm run the install scripts your dependencies need. `ecopages init` writes it; leave it out of the `COPY` if your project has none.
 
 To run on Bun instead, use the official Bun image. That process runs on Bun through Node APIs.
 
@@ -287,7 +289,7 @@ Before going live, check that these environment variables are set on your hostin
 
 | Variable            | Value                                                |
 | :------------------ | :--------------------------------------------------- |
-| `NODE_ENV`          | `production`; required when you run `dist/server/app.mjs` directly, which `ecopages start` sets for you |
+| `NODE_ENV`          | Optional: the server of a build sets `production` when the variable is unset. A value you set is kept, so do not set `development`. |
 | `ECOPAGES_BASE_URL` | Your production domain (e.g., `https://example.com`); the server answers only this host unless `allowedHosts` is set |
 | `ECOPAGES_PORT`     | The port required by your host (e.g., `8080`)        |
 | `ECOPAGES_HOSTNAME` | `0.0.0.0` (for Docker/Cloud environments)            |

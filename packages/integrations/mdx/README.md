@@ -16,7 +16,7 @@ Standalone MDX integration for Ecopages third-party JSX runtimes (for example `@
 bun add @ecopages/mdx @mdx-js/mdx @kitajs/html
 ```
 
-`@mdx-js/mdx` is a peer dependency. Install the JSX runtime you set in `compilerOptions.jsxImportSource`.
+`@mdx-js/mdx` 3 is a peer dependency. Install the JSX runtime you set in `compilerOptions.jsxImportSource`.
 
 ## Usage
 
@@ -36,8 +36,6 @@ export default defineConfig({
 ```
 
 `compilerOptions.jsxImportSource` is **required**. `react` and `@ecopages/jsx` are rejected — use `reactPlugin` or `ecopagesJsxPlugin` for those runtimes.
-
-MDX uses core's shared route renderer. Its page-module normalization and Page Browser Graph dependencies are supplied through the Integration hook factory; compiler options are consumed by the MDX build plugin.
 
 ## Types
 
@@ -64,7 +62,7 @@ reactPlugin({
 });
 ```
 
-Providing an `mdx` object enables MDX; omit it to disable MDX. Plugin lists belong at the top level next to `compilerOptions`:
+Providing an `mdx` object enables MDX; omit it to disable MDX. Plugin lists belong at the top level next to `compilerOptions`. Install the plugins you import, here `remark-gfm`:
 
 ```ts
 import remarkGfm from 'remark-gfm';
@@ -77,7 +75,7 @@ reactPlugin({
 });
 ```
 
-The React MDX loader derives its file filter from `mdx.extensions`, which replace `compilerOptions.mdxExtensions` rather than merging with them. Declaring a custom extension such as `['.react.mdx']` means only those files compile with React — plain `.mdx` files in the same build stay with whichever integration owns them. MDX entries compiled by React are React components and must be rendered through React-owned routes; see `@ecopages/content-processor` for the content-entry ownership contract.
+`mdx.extensions` replaces `compilerOptions.mdxExtensions`. With `['.react.mdx']`, only those files compile with React, and plain `.mdx` files stay with the Integration that owns them. A content entry that React compiles is a React component, so render it from a React page; see `@ecopages/content-processor`.
 
 ## Streaming
 
@@ -98,10 +96,12 @@ It loads the MDX parser, so import it only from build code or a Generated File.
 
 ## Dependency discovery in MDX
 
-The core MDX loader plugin automatically discovers top-level component and stylesheet imports in MDX files across all integrations. `projectRoot` is required and comes from the app config (`rootDir`); the loader throws if it is missing.
+Top-level imports in an MDX file are discovered as they are in a `.tsx` page, whichever plugin compiles it:
 
-- **Local components**: Top-level imports of local `eco.component()` declarations are added to `config.dependencies.components`.
-- **Stylesheets**: Relative and TSConfig-aliased bare CSS imports (e.g. `import './post.css';` or `import '@/styles/post.css';`) are stripped from the compiled JavaScript. Discovered paths stay on Component identity until collection; they are not copied into `config.dependencies.stylesheets`. Explicit `dependencies.stylesheets` entries remain authoritative for attributes such as `media`.
-- **Code blocks and functions**: Markdown code blocks containing import statements and dynamic imports inside functions are distinguished from top-level ESM declarations and remain untouched.
-- **Config synthesis**: Every compiled MDX module is attributed with `bindComponentIdentity` and `attachDiscoveredDependencies`. If `export const config = { ... }` is already present, discovered Components merge with explicit ones. The standalone renderer preserves the page config's existing `id` and `integration`, attaches the current page file path, and passes imported MDX layouts to dependency collection with their own identity intact.
-- **Source maps**: `createMdxLoaderPlugin()` composes the compiler map with component identity edits and returns the result to the build adapter. Set `includeSourceMap: false` in its options to omit the map.
+- Imports of local `eco.component()` declarations add their Dependencies to the page.
+- Side-effect stylesheet imports (`import './post.css'`, `import '@/styles/post.css'`) are linked on the page and removed from the compiled module. To set an attribute such as `media`, list the file in `config.dependencies.stylesheets` instead.
+- Imports inside code blocks, and dynamic imports inside functions, are left alone.
+
+## Loader for an Integration
+
+An Integration that owns its own MDX files builds its loader with `createMdxLoaderPlugin()` from `@ecopages/mdx/core/loader`, and reads options with the helpers of `@ecopages/mdx/core/utils`. `projectRoot` is required: pass the app's `rootDir`. `includeSourceMap: false` omits the source map. `@ecopages/mdx/core/base-path-links` holds the remark plugin that puts root-relative links under the app's `basePath`; the loader applies it when you pass `basePath`.

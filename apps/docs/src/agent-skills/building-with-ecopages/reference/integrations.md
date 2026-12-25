@@ -70,7 +70,7 @@ Use React only when the user requests it or a dependency requires the React ecos
 Multiple Integrations can coexist in one `eco.config.ts`. A Page belongs to the Integration that registers its extension, and each extension belongs to exactly one Integration, or config fails. React and Ecopages JSX both default to `.tsx`: when you mix them, give one distinct `extensions` (for example `['.react.tsx']`).
 
 - Core adds the `.html` Integration unless one of yours registers `.html`.
-- No Integration may register `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`; they are reserved for Endpoints, and config fails naming the Integration.
+- No Integration may register an extension that ends in a role suffix: `.api`, `.file`, `.server` or `.script` before `.ts`, `.tsx`, `.js` or `.jsx`. Config fails naming the Integration.
 
 ## Cross-integration rendering
 

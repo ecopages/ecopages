@@ -1,7 +1,7 @@
 ---
 title: "Routing"
 description: "File-based routing for pages, endpoint files and Generated Files, and programmatic routing in app.ts."
-order: 5
+order: 3
 ---
 
 # Routing
@@ -36,7 +36,9 @@ A file under `src/pages` is a page unless its name says otherwise. These names k
 | `counter.script.ts`, `widget.script.tsx` | Browser script. List it in `dependencies.scripts` to attach it to a page or component. |
 | `_card.tsx`, `_layout.tsx`, `_parts/row.tsx` | Private. Any file or folder whose name starts with `_` is never a route. |
 
-A role suffix is `.api`, `.file`, `.server` or `.script` followed by `.ts`, `.tsx`, `.js` or `.jsx` (`.api` marks an [endpoint file](#endpoint-files), `.file` a [Generated File](#generated-files)), and it is matched before the template extensions. `.server` and `.script` mean the same outside `src/pages`. A role segment anywhere else fails the build with the expected form, under `src/pages` and for every other module the build compiles, such as one under `src/components`, so `card.server.kita.tsx` and `nav.script.lit.tsx` are errors. `ecopages dev` reports the same error and builds the file again after you rename it: a Kita or Lit template is already rendered on the server, and a browser script is not a template. An Integration cannot register a role suffix as a page extension: the config fails with an error naming the Integration. Registering `.tsx` is fine.
+A role suffix is `.api`, `.file`, `.server` or `.script` followed by `.ts`, `.tsx`, `.js` or `.jsx` (`.api` marks an [endpoint file](#endpoint-files), `.file` a [Generated File](#generated-files)), and it is matched before the template extensions. `.server` and `.script` mean the same outside `src/pages`. A role segment anywhere else fails the build with the expected form, under `src/pages` and for every other module the build compiles, such as one under `src/components`, so `card.server.kita.tsx` and `nav.script.lit.tsx` are errors: a Kita or Lit template is already rendered on the server, and a browser script is not a template. `ecopages dev` reports the same error and builds the file again after you rename it. An Integration cannot register a role suffix as a page extension: the config fails with an error naming the Integration. Registering `.tsx` is fine.
+
+A linked folder or file under `src/pages` is routed by the path of the link, as long as it leads to a place inside the workspace. A link to a place outside it, or two links to one file, is an error.
 
 ### Index Routes
 
@@ -65,7 +67,7 @@ const onCart = location.pathname === withBasePath(toPagePath('/cart'));
 
 Pass `toPagePath()` only a Page's path: a file path such as `/llms.txt` would get a slash.
 
-**Upgrading from 0.12:** Pages move from `/about` to `/about/`, and a Page from `about.tsx` from `about.html` to `about/index.html`; there is no option to keep the old form, and 0.13.0's `build.pageFormat` is removed. Links keep working through the 308; compare `location.pathname` as above. On a static host, check that it redirects `/about` to `/about/`, so shared URLs keep working.
+On a static host, check that it redirects `/about` to `/about/`, so links without the slash keep working.
 
 A dot in the last segment is part of the route: `docs/api.reference.tsx` is written as `docs/api.reference/index.html`. The server treats a path as a file only when it ends in a known static extension, such as `.js`, `.css`, `.png`, or `.html`. A Page can carry one: `node.js.tsx` is the Page `/node.js/`.
 
@@ -124,7 +126,15 @@ await app.start();
 
 Use `app.add(handler)` for handlers created with `defineApiHandler`. See [Define Handlers](/docs/server/define-handlers).
 
-An `app.ts` catch-all keeps each decoded path segment in an array. A request to `/api/files/docs/a` gives `params.path === ['docs', 'a']`. A named segment such as `:id` remains a string. A param can carry a literal suffix that starts with a dot: `app.get('/products/:handle.md', ...)` matches `/products/linen-shirt.md` with `params.handle === 'linen-shirt'` and does not match `/products/linen-shirt`, so a Markdown twin can sit beside the Page `/products/[handle]`. The bracket spelling `[handle].md` works the same. A suffixed segment ranks after a literal and before a bare param, so it answers before `/products/:handle`. In the colon spelling a dot always starts the suffix, so `:file.json` is the param `file` with the suffix `.json`; name a param without a dot. A suffix is literal text and cannot hold `:`, `[` or `]`. A suffixed catch-all (`/docs/[...path].md`, in a file name or in `app.get('/docs/[...path].md')`) matches nested paths such as `/docs/core/routing.md`, capturing `['core', 'routing']`, and must be the last segment. Handler routes such as `app.get()` write a catch-all only in brackets; `app.static()` also accepts `:...path`. Filesystem Routes express the same thing with file names, and a request for `/x` whose `Accept` prefers `text/markdown` gets the response of the matching `/x.md` route when one exists; every response for a path that has a twin carries `Vary: Accept`. Repeated query keys also stay as arrays on `ctx.query`; schemas receive the same parsed values before validation.
+#### Params
+
+An `app.ts` catch-all keeps each decoded path segment in an array. A request to `/api/files/docs/a` gives `params.path === ['docs', 'a']`. A named segment such as `:id` remains a string. Repeated query keys also stay as arrays on `ctx.query`; schemas receive the same parsed values before validation. Handler routes such as `app.get()` write a catch-all only in brackets; `app.static()` also accepts `:...path`.
+
+#### Params with a suffix
+
+A param can carry a literal suffix that starts with a dot: `app.get('/products/:handle.md', ...)` matches `/products/linen-shirt.md` with `params.handle === 'linen-shirt'` and does not match `/products/linen-shirt`, so a Markdown twin can sit beside the Page `/products/[handle]`. The bracket spelling `[handle].md` works the same. A suffixed segment ranks after a literal and before a bare param, so it answers before `/products/:handle`. In the colon spelling a dot always starts the suffix, so `:file.json` is the param `file` with the suffix `.json`; name a param without a dot. A suffix is literal text and cannot hold `:`, `[` or `]`. A suffixed catch-all (`/docs/[...path].md`, in a file name or in `app.get('/docs/[...path].md')`) matches nested paths such as `/docs/core/routing.md`, capturing `['core', 'routing']`, and must be the last segment.
+
+Filesystem Routes express the same thing with file names. A request for `/x` whose `Accept` prefers `text/markdown` gets the response of the matching `/x.md` route when one exists; every response for a path that has a twin carries `Vary: Accept` ([Markdown twins](/docs/core/generated-files#markdown-twins)).
 
 ### Route Priority
 
@@ -172,6 +182,8 @@ Create `500.tsx` (or the extension of your integration, or `500.html`) under `sr
 
 A Page, or its middleware, that throws `HttpError.BadRequest()`, `HttpError.Unauthorized()`, `HttpError.Forbidden()` or `HttpError.Conflict()` (from `@ecopages/core/errors`) answers with that status and renders `src/pages/400.*`, `401.*`, `403.*` or `409.*`. Each follows the precedence below, with `app.badRequest()`, `app.unauthorized()`, `app.forbidden()` and `app.conflict()` as the app-registered views; `app.errorPage(status, view)` registers any of the six.
 
+The page receives the status and the error's message as props, in production too, so write a message a visitor may read. Another 4xx status, such as `new HttpError(410, 'Gone')`, renders a built-in page, and another 5xx status renders the 500 page; both keep the status that was thrown.
+
 ### Precedence
 
 1. **`src/pages/<status>.*`** (`404.*`, `500.*`, ...) — highest priority when the file exists.
@@ -187,11 +199,11 @@ Custom error pages (filesystem or `app.notFound()` / `app.serverError()`) use yo
 
 Important:
 
-- Applies to page rendering (matched routes and a failing custom 404). API handlers keep their own `errorHandler` / JSON response path.
+- Applies to page rendering (matched routes and a failing custom 404). Errors of API handlers go to [`app.onError()`](/docs/server/explicit-routing#global-error-handler) instead.
 - If the custom `500.*` template or app loader is missing or throws, the response falls back to the built-in HTML error page. The custom page is never retried.
 - In **development**, the thrown error is passed as page props (`message`, `stack`) so the custom 500 page can show the real failure. In **production**, those props are omitted so stacks are not serialized into HTML. The original error is always logged server-side.
 - Like `404.*`, the file is also a normal route at `/500`, so you can open it directly to preview the design (that direct visit is a 200 and has no error props unless you trigger a render failure).
-- Semantic error templates render outside the normal page-request middleware pipeline, so their layout factories receive empty `locals`. Do not use `cache: 'dynamic'` or `middleware` on `404.*` / `500.*` templates.
+- Semantic error templates render outside the normal page-request middleware pipeline, so their layout factories receive empty `locals`. An error page with `middleware`, or with `cache: 'dynamic'` and a `props` hook, is an error.
 
 ```tsx
 import { eco, type ErrorPageTemplateProps } from '@ecopages/core';

@@ -128,7 +128,7 @@ export default defineConfig({
 });
 ```
 
-Included URLs: successfully exported static pages whose metadata resolves and `robots.index !== false`. Omitted when metadata throws (fail-closed) or `cache: 'dynamic'`. `exclude` filters eligible pathnames; `extraUrls` always append (not filtered by exclude or page robots). Written to `dist/client/` after all pages export, during `ecopages build` only — not served by `ecopages dev`. Requires correct `baseUrl` / `ECOPAGES_BASE_URL` at build time. Output is sitemap.org 0.9 `<loc>` only (no `lastmod`). Full rules: [/docs/core/sitemap.md](/docs/core/sitemap.md).
+Included URLs: successfully exported static pages whose metadata resolves and `robots.index !== false`. Omitted when metadata throws (fail-closed) or `cache: 'dynamic'`. `exclude` filters eligible pathnames; `extraUrls` always append (not filtered by exclude or page robots). Written to `dist/client/` after all pages export, during `ecopages build` only — not served by `ecopages dev`. Requires correct `baseUrl` / `ECOPAGES_BASE_URL` at build time. Output is sitemap.org 0.9 `<loc>` only (no `lastmod`). Full rules: [/docs/core/sitemap.md](https://ecopages.app/docs/core/sitemap.md).
 
 ## Common patterns
 
@@ -136,7 +136,7 @@ Included URLs: successfully exported static pages whose metadata resolves and `r
 
 **Cache Strategy:** `cache: 'static'` (the default; rendered at build), `cache: 'dynamic'` (rendered per request; `props` receives the request, Params, Query and Locals and returns what `render` receives, `render` never sees Locals, and Page `middleware` needs it), or `cache: { revalidate: seconds, tags }`. On any page other than a `cache: 'dynamic'` one, `cache` can be a function of `{ props, params, query }` that returns `'static'` or `{ revalidate, tags }`, evaluated per render, to tag each page of a dynamic route: ``cache: ({ params }) => ({ revalidate: 3600, tags: [`product:${params.slug}`] })``, so `services.cache.invalidateByTags(['product:a'])` drops only that page.
 
-**Streaming:** `stream: true` on a `cache: 'dynamic'` Page sends its layout and fallbacks first and slow content when it is ready, under `ecopages start` only. Mark slow content with `<Loading fallback error>` from `@ecopages/jsx`, `<AutoSuspense>` from `@kitajs/html/suspense`, React's `<Suspense>`, or Solid's `<Loading>` from `solid-js`. Load it in a component, not in `props`. A Lit Page and an MDX Page do not stream: load the data in a component of an Ecopages JSX, Kita, React or Solid Page and pass it to the Lit component, or import the `.mdx` file into an `eco.page()` Page. Details: [/docs/core/streaming.md](/docs/core/streaming.md).
+**Streaming:** `stream: true` on a `cache: 'dynamic'` Page sends its layout and fallbacks first and slow content when it is ready, under `ecopages start` only. Mark slow content with `<Loading fallback error>` from `@ecopages/jsx`, `<AutoSuspense>` from `@kitajs/html/suspense`, React's `<Suspense>`, or Solid's `<Loading>` from `solid-js`. Load it in a component, not in `props`. A Lit Page and an MDX Page do not stream: load the data in a component of an Ecopages JSX, Kita, React or Solid Page and pass it to the Lit component, or import the `.mdx` file into an `eco.page()` Page. Details: [/docs/core/streaming.md](https://ecopages.app/docs/core/streaming.md).
 
 **Data fetching:** Prefer direct function calls in `paths` / `props` over HTTP to your own API during static generation.
 

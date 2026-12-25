@@ -158,6 +158,20 @@ test('browser code the build cannot read is an error of the page, not a dead but
 	}).toPass();
 });
 
+test('a control that imports the server package is an error that names the file', async ({ page, app }) => {
+	await page.goto('/server-part/');
+	await hydrate(page);
+	edit(
+		app,
+		'controls/counter.tsx',
+		"import { useState } from 'react';",
+		"import { useState } from 'react';\nimport { anyone } from '@ecopages/react/server';\n\nexport const open = anyone;",
+	);
+	await expect(page.locator('html')).toContainText(
+		/counter\.tsx brings '@ecopages\/react\/server' into browser code/,
+	);
+});
+
 /** How long an edit of a linked package may take to show, since each one restarts the dev server. */
 const RESTART_TIMEOUT_MS = 25_000;
 

@@ -29,6 +29,7 @@ import { BundleService } from '../bundling/bundle.ts';
 import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
 import { appendMdxExtensions, mdxFileTypes, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
+import { createServerImportGuardPlugin } from '../server/build/import-guard.ts';
 import { createServerComponents, type ServerComponents } from '../server/plugin.ts';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
@@ -208,7 +209,8 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	}
 
 	/**
-	 * Returns the MDX loader when MDX is enabled, and the plugins of `serverComponents`.
+	 * Returns the MDX loader when MDX is enabled, and the plugins of server components. Without
+	 * those it is one plugin, which keeps `@ecopages/react/server` out of browser code.
 	 *
 	 * @remarks
 	 * The loader is created on the first read for an app runtime and kept, because the renderer and the HMR
@@ -216,7 +218,10 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	 */
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
 		const loader = this.mdxCompilerOptions ? this.resolveMdxLoaderPlugin(this.mdxCompilerOptions, app) : undefined;
-		return [...(loader ? [loader] : []), ...(this.serverComponents?.plugins(app) ?? [])];
+		return [
+			...(loader ? [loader] : []),
+			...(this.serverComponents?.plugins(app) ?? [createServerImportGuardPlugin(false)]),
+		];
 	}
 
 	private resolveMdxLoaderPlugin(
@@ -261,7 +266,8 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		manager.registerDevTransformContributor(
 			new ReactDevTransformContributor({
 				strategy: strategy as ReactHmrStrategy,
-				vendorPlugins: () => this.serverComponents?.vendorPlugins(context.appConfig) ?? [],
+				vendorPlugins: () =>
+					this.serverComponents?.vendorPlugins(context.appConfig) ?? [createServerImportGuardPlugin(false)],
 			}),
 		);
 	}

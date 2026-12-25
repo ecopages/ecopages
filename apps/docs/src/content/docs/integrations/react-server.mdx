@@ -40,7 +40,7 @@ They are optional. A component you declare with neither works as before: it rend
 	defaultSelectedKey="npm"
 />
 
-They are part of [`@ecopages/react`](/docs/integrations/react). `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not. An app without server components does not need it.
+They are part of [`@ecopages/react`](/docs/integrations/react). `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not. An app without server components does not need it. Browser code that imports `@ecopages/react/server` while the option is off fails, in development and in the build.
 
 Then turn on the option of the React plugin:
 

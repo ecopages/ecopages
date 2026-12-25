@@ -42,7 +42,9 @@ Two plugins read the same declarations:
 - `createServerIdentityPlugin()` gives each part, function and island its id, as an argument after the author's own. The id is the hash of a file and an export name.
 - `createBrowserStubPlugin()` replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph. `readBrowserStub()` makes the stub from the file as its author wrote it. React's client-graph boundary loads that stub in place of the module (`replaceBrowserModule`), and the plugin does the same for what the boundary does not load, such as a module only another Integration's scripts import. A stub has an empty source map, since the map of the module would show the server code.
 
-Both plugins refuse a declaration they cannot read from a script file: one in MDX, or in a module a plugin generates (`assertDeclaresNothing()`).
+With the option on or off, `createServerImportGuardPlugin()` refuses `@ecopages/react/server` in browser code, in a build and in development. It sees a module after the stubs are in place, so what still imports the package would send server code to the browser. Its error names the importing file. An alias, a `require()` or an installed package that leads there fails at the package's own entry. Type-only imports pass.
+
+The two plugins refuse a declaration they cannot read from a script file: one in MDX, or in a module a plugin generates (`assertDeclaresNothing()`).
 
 `writeFunctionRegistry()` adds an entry to the server graph that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`. After the browser build, its `browserBuilt()` lets `writeCallableFunctions()` look for the ids in the written scripts. Before that, `assertNoServerCode()` fails the build when a written script still holds a declaration as its author wrote it. A function that no script names is not callable, and production answers `404` for it. Development has no finished scripts, so it answers for every declared function.
 

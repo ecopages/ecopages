@@ -10,6 +10,7 @@ import type { ReactBuildHooks, ReactServeOptions } from '../serve.ts';
 import { createBrowserStubPlugin, createServerIdentityPlugin, readBrowserStub } from './build/transform-plugin.ts';
 import { assertNoServerCode, writeCallableFunctions } from './build/callable-functions.ts';
 import { assertMatchingReact } from './build/flight-module.ts';
+import { createServerImportGuardPlugin } from './build/import-guard.ts';
 import { findServerFunctions, writeFunctionRegistry } from './build/function-registry.ts';
 import { assertFunctionLimits, type ServerFunctionsOptions } from './runtime/function-limits.ts';
 import { createServeIntegration } from './serve.ts';
@@ -37,7 +38,7 @@ export function createServerComponents(functions: ServerFunctionsOptions = {}) {
 			),
 		plugins(app: AppConfig): EcoBuildPlugin[] {
 			assertMatchingReact();
-			return [createServerIdentityPlugin(app), createBrowserStubPlugin(app)];
+			return [createServerIdentityPlugin(app), createBrowserStubPlugin(app), createServerImportGuardPlugin(true)];
 		},
 		/**
 		 * The source the browser gets in place of a module, which React's builds load instead of the author's. `plugins`
@@ -45,7 +46,10 @@ export function createServerComponents(functions: ServerFunctionsOptions = {}) {
 		 */
 		replaceBrowserModule: readBrowserStub,
 		/** The browser plugins for the packages development bundles as vendors, a linked workspace package among them. */
-		vendorPlugins: (app: AppConfig): EcoBuildPlugin[] => [createBrowserStubPlugin(app)],
+		vendorPlugins: (app: AppConfig): EcoBuildPlugin[] => [
+			createBrowserStubPlugin(app),
+			createServerImportGuardPlugin(true),
+		],
 		/** Modules the production server graph needs beyond what the routes import. */
 		serverModules: (app: AppConfig): string[] => [writeFunctionRegistry(app)],
 		/** Runs in a production build once the browser scripts are written. */

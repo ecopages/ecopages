@@ -34,7 +34,7 @@ sources:
 | `jsxImportSource`         | `react`                                                                                                           |
 | Renderer                  | `ReactRenderer` on `createIntegrationRenderer`, created by the `./serve` entry's `createServeIntegration()` with `reactConfig` from the serve options (`extensions`, `mdxExtensions`, `router`, `explicitGraph`, `renderTimeoutMs`, `dependencies`); the build half passes its `HmrPageMetadataCache` as the second argument |
 | `bundlesPageDependencies` | `true`                                                                                                            |
-| Build plugins             | `react-mdx-loader` when `mdx` is set, and those of `experimental.serverComponents`; none otherwise                                                              |
+| Build plugins             | `react-mdx-loader` when `mdx` is set, and those of `experimental.serverComponents`; without that option only the guard that keeps `@ecopages/react/server` out of browser code                                                              |
 | Bundle profiles           | `react-page` and `react-island` (`bundleProfiles`), for Page and island modules                                   |
 | Global dependencies       | none of its own; `dependencies` adds the app's                                                                    |
 | HMR                       | `ReactHmrStrategy` plus `ReactDevTransformContributor`                                                            |

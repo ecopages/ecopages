@@ -61,17 +61,20 @@ describe('experimental.serverComponents', () => {
 		expect(react.plugins({} as never).map(({ name }) => name)).toEqual([
 			'ecopages-react-server-identity',
 			'ecopages-react-server-browser-stubs',
+			'ecopages-react-server-import-guard',
 		]);
 	});
 
-	it.each([undefined, {}])('adds nothing with %j as `experimental`', async (experimental) => {
+	it.each([undefined, {}])('adds only the guard of browser code with %j as `experimental`', async (experimental) => {
 		const appConfig = await createConfig('/tmp/project');
 		const react = new (class extends ReactPlugin {
 			protected override appConfig = appConfig;
 		})({ experimental });
 
 		expect(react.serve.module).toBe('@ecopages/react/serve');
-		expect(react.plugins(appConfig)).toEqual([]);
+		expect(react.plugins(appConfig).map(({ name, environments }) => [name, environments])).toEqual([
+			['ecopages-react-server-import-guard', ['browser']],
+		]);
 		expect(react.listProductionServerModuleEntries()).toEqual([]);
 		expect(react.listServerRequirements(appConfig)).toEqual([]);
 	});

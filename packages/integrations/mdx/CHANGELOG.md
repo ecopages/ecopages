@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+### Patch Changes
+
+- Updated dependencies [[`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb)]:
+    - @ecopages/core@0.17.1
+    - @ecopages/file-system@0.17.1
+
 ## 0.17.0
 
 ### Minor Changes

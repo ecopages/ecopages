@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.17.1
+
+### Patch Changes
+
+- [#1607](https://github.com/ecopages/ecopages/pull/1607) [`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb) Thanks [@andeeplus](https://github.com/andeeplus)! - The development server refuses a file it does not serve, such as `.env.json`, in the packages browser code imports too, whether the package exports the file or one of its modules imports it. The import fails with an error that names the file and what imports it.
+
+    An import such as `#name` that `package.json` maps to another package resolves again when the importing package is reached through a link.
+
+- Show the current CSS after a stylesheet edit in development in four cases that kept old styles on the page:
+
+    - An edit to a partial of the main Tailwind stylesheet now also refreshes the main stylesheet when other stylesheets of the app use `@apply`. With the Lightning CSS preset only those others were rebuilt.
+    - With the PostCSS Tailwind v4 preset, stylesheets that use `@apply` follow edits to the `@theme inline`, `@utility` and `@custom-variant` rules of the main stylesheet and its imports. When those files are in a linked workspace package, an edit restarts the development server.
+    - A stylesheet file that an Integration puts inline in the page is refreshed too.
+    - When a stylesheet fails together with every stylesheet that imports it, the error is shown.
+
+    The stylesheet Processor contract (`@ecopages/core/processor/contract`) now expects an edit to a nested `@import` to refresh the stylesheet in between too, where it expected the opposite before.
+
+- Updated dependencies []:
+    - @ecopages/dev-toolbar@0.17.1
+    - @ecopages/file-system@0.17.1
+
 ## 0.17.0
 
 ### Minor Changes

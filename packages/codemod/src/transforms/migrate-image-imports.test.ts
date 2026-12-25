@@ -197,6 +197,43 @@ export const url = ({ plantJpg }) => plantJpg.attributes.src;
 		]);
 	});
 
+	it.each([
+		['the head of a loop', 'for (const plantJpg of items) {\n\tconsole.log(plantJpg.attributes.src);\n}'],
+		['a counting loop', 'for (let plantJpg = first; plantJpg; ) console.log(plantJpg.attributes.src);'],
+		['a block', '{\n\tconst { plantJpg } = items;\n\tconsole.log(plantJpg.attributes.src);\n}'],
+		['a catch clause', 'try {\n\trun();\n} catch (plantJpg) {\n\tconsole.log(plantJpg.attributes.src);\n}'],
+		[
+			'a switch',
+			'switch (1) {\n\tcase 1:\n\t\tconst plantJpg = items;\n\t\tconsole.log(plantJpg.attributes.src);\n}',
+		],
+		[
+			'a function',
+			'function show() {\n\tif (items) {\n\t\tvar plantJpg = items;\n\t}\n\treturn plantJpg.attributes.src;\n}',
+		],
+	])('leaves a name that %s of the module declares', (_case, code) => {
+		const { output, reports } = migrateSource(
+			`import { plantJpg } from 'ecopages:images';\n${code}\nconsole.log(plantJpg.attributes.src);\n`,
+		);
+
+		expect(output).toBe(`import plantJpg from '../images/plant.jpg';\n${code}\nconsole.log(plantJpg.src);\n`);
+		expect(reports.length).toBe(1);
+		expect(reports[0]).toContain('plantJpg is a parameter or variable here');
+	});
+
+	it('migrates the import after a block that declares its name, and leaves a key with its name', () => {
+		const { output, reports } = migrateSource(`import { plantJpg } from 'ecopages:images';
+export function show(items) {
+	if (items) {
+		const plantJpg = items;
+	}
+	return { plantJpg: plantJpg.attributes.src };
+}
+`);
+
+		expect(output).toContain('return { plantJpg: plantJpg.src };');
+		expect(reports).toEqual([]);
+	});
+
 	it('gives the images of a namespace names beside a parameter with its name', () => {
 		const { output, reports } = migrateSource(`import * as images from 'ecopages:images';
 export const cover = images.plantJpg;

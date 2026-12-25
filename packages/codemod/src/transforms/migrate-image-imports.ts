@@ -25,6 +25,7 @@ import {
 	type ImageCatalog,
 } from './image-catalog.ts';
 import { readMdxProgram } from './mdx-code.ts';
+import { isShadowed } from './shadowed-names.ts';
 import {
 	applyEdits,
 	isNode,
@@ -72,7 +73,7 @@ type Images = {
 	namespaces: Map<string, Map<string, string>>;
 	/** The local names of `EcoImage`. */
 	components: Set<string>;
-	/** Identifiers that have the name of an image and mean a parameter or variable of a function. */
+	/** Identifiers that have the name of an image and mean a parameter or variable. */
 	shadowed: Set<unknown>;
 };
 
@@ -241,11 +242,6 @@ function migrateNamespace(
 	return locals;
 }
 
-/** Whether `name` means a parameter or variable of a function at `path`, not what the module imports. */
-function isShadowed(path: { scope?: { lookup(name: string): { isGlobal: boolean } | null } }, name: string): boolean {
-	return path.scope?.lookup(name)?.isGlobal === false;
-}
-
 /** Every name a program declares or reads, without those of the properties it reads. */
 function readNames(j: JSCodeshift, root: ReturnType<JSCodeshift>): Set<string> {
 	const isProperty = (node: unknown, user: NodeLike) =>
@@ -396,6 +392,7 @@ function migrateReads(code: Code, images: Images, handled: ReadonlySet<unknown>)
 		const image = imageOf(node, images);
 		if (!image || handled.has(node)) return;
 		const parent = nodePath.parent.node;
+		if (parent.key === node && !parent.computed && !parent.shorthand) return;
 		if (/^Import|^Export/.test(parent.type) || (parent.type === 'MemberExpression' && parent.property === node))
 			return;
 		const field = parent.type === 'MemberExpression' ? memberNameOf(parent) : undefined;

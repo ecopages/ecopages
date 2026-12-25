@@ -747,7 +747,7 @@ async function buildRolldownInputPlugins(
 		{ entrypoints, ...records },
 	);
 	return [
-		...(options.environment === 'browser' ? [createDeniedFileGuardPlugin(contextRoot)] : []),
+		...(options.environment === 'browser' ? [createDeniedFileGuardPlugin(contextRoot, records.pluginModules)] : []),
 		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),

@@ -18,7 +18,7 @@ export function displayAppFile(root: string, file: string): string {
  * none ({@link findDeniedPath}).
  */
 export function describeDeniedFile(root: string, file: string): string | undefined {
-	const denied = findDeniedPath(file, realpathIfPresent(file));
+	const denied = findDeniedPath(file, realpathIfPresent(file), root);
 	if (denied === undefined) return undefined;
 	const name = displayAppFile(root, file);
 	return denied === file ? name : `${name}, which leads to ${displayAppFile(root, denied)}`;
@@ -33,7 +33,7 @@ export function formatDeniedBrowserFiles(uses: readonly string[]): string {
 	return [
 		'Browser code uses files that can hold secrets, such as .env files and keys:',
 		...uses.map((use) => `  ${use}`),
-		'Read the value on the server and send the browser only what it may see. If the content of a file is public, rename the file.',
+		'Read the value on the server and send the browser only what it may see. If the content of a file is public, rename the file. If a package ships the file, use that package on the server only, or ask its authors to rename it.',
 	].join('\n');
 }
 
@@ -47,6 +47,16 @@ export function formatDeniedBrowserFiles(uses: readonly string[]): string {
 export function assertBrowserScriptAllowed(root: string, file: string): void {
 	const denied = describeDeniedFile(root, file);
 	if (denied !== undefined) throw new Error(`[ecopages] ${formatDeniedBrowserFiles([describeDeniedScript(denied)])}`);
+}
+
+/** Throws when `file`, which the browser module `importer` reads and a build would put into it, leads to a denied file. */
+export function assertInlinedFileAllowed(root: string, importer: string, file: string): void {
+	const denied = describeDeniedFile(root, file);
+	if (denied !== undefined) {
+		throw new Error(
+			`[ecopages] ${formatDeniedBrowserFiles([`${displayAppFile(root, importer)} reads ${denied}`])}`,
+		);
+	}
 }
 
 /** The {@link formatDeniedBrowserFiles} line of a denied file that no module imports: the page loads it as a script. */

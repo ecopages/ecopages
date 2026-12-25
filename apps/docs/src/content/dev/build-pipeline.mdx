@@ -304,6 +304,9 @@ Every browser build runs `createDeniedFileGuardPlugin()` first. It fails when a 
 - **The file Rolldown resolved, before links are followed, decides.** Its real path no longer tells that a `.env.json` linked to it. A browser build therefore resolves with links kept (`resolve.symlinks: false`). The guard judges that path (`findDeniedPath()`) and names every other module by its real path, as Rolldown does by default. The alias plugin keeps the name of a denied link too (`moduleFilePath()`).
 - **The content is not read.** A denied module loads as an empty one, so neither an output nor a parse error can quote it.
 - **All imports in one error.** `buildEnd` names every importer with the file it leads to, relative to the app. It reads the graph before tree shaking, so an import the bundler could drop is reported too.
+- **One verdict per file.** The guard remembers what a module id leads to for the length of one build, and judges a module again only when it loads under another id, such as one with import attributes.
+
+The React client graph writes the content of `fs.readFileSync(path.resolve('./x'), 'utf8')` into a browser module, which no import shows. It calls `assertInlinedFileAllowed()` for each file it is about to read, in development and in a build.
 
 The dev server compiles one app module at a time and leaves its imports external, so the guard does not see them there. `readBrowserImports()` judges them with the same list, and the importer fails with the same message. [Dev server](/dev/dev-server)
 

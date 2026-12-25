@@ -25,3 +25,8 @@ export function warnStylesheetOnce(
 	entry.messages.add(message);
 	warn(message);
 }
+
+/** The warning for an `@import` of `importer` that names `realFile`, which `isImportableStylesheet` refuses. */
+export function formatRefusedImport(specifier: string, importer: string, realFile: string): string {
+	return `@import ${JSON.stringify(specifier)} in ${importer} names ${realFile}, which is not a stylesheet, so it is left as written.`;
+}

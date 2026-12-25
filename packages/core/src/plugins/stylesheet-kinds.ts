@@ -189,3 +189,16 @@ export function isEmittableReferenceFile(file: string): boolean {
 	const name = path.basename(file);
 	return !name.startsWith('.') && EMITTABLE_REFERENCE_EXTENSIONS.has(path.extname(name).toLowerCase());
 }
+
+/**
+ * Whether an `@import` may put the content of the file at `realFile` into a stylesheet: a `.css` file, never a
+ * dotfile.
+ *
+ * @remarks
+ * Takes the real path, since a link named `theme.css` can lead to any file. As with
+ * {@link isEmittableReferenceFile}, the kind of file decides, not where it lives.
+ */
+export function isImportableStylesheet(realFile: string): boolean {
+	const name = path.basename(realFile);
+	return !name.startsWith('.') && path.extname(name).toLowerCase() === '.css';
+}

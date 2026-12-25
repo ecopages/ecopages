@@ -1,5 +1,7 @@
 import {
+	formatRefusedImport,
 	isExternalReference,
+	isImportableStylesheet,
 	rebaseStylesheetReferences,
 	resolvePackageStylesheetPath,
 	resolveProjectImportPath,
@@ -146,10 +148,8 @@ class StylesheetBundle {
 			return undefined;
 		}
 		const real = fileSystem.realpath(located);
-		if (path.extname(real).toLowerCase() !== '.css' || path.basename(real).startsWith('.')) {
-			this.warn(
-				`@import ${JSON.stringify(specifier)} in ${importer} names ${real}, which is not a stylesheet, so it is left as written.`,
-			);
+		if (!isImportableStylesheet(real)) {
+			this.warn(formatRefusedImport(specifier, importer, real));
 			return undefined;
 		}
 		return { located, real };

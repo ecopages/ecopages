@@ -1,6 +1,10 @@
 export { distPublicUrl } from './assets/dist-public-url.ts';
 export { writeHashedBrowserAsset } from './assets/hashed-browser-asset.ts';
-export { warnStylesheetOnce } from './assets/asset-processing-service/processors/stylesheet/stylesheet-warnings.ts';
+export {
+	formatRefusedImport,
+	warnStylesheetOnce,
+} from './assets/asset-processing-service/processors/stylesheet/stylesheet-warnings.ts';
+export { isImportableStylesheet } from './plugins/stylesheet-kinds.ts';
 export {
 	inlineStylesheetImports,
 	rebaseStylesheetReferences,

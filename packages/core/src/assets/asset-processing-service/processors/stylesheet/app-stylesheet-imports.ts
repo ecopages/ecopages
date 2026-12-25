@@ -3,7 +3,8 @@ import { fileSystem } from '@ecopages/file-system';
 import { appLogger } from '../../../../global/app-logger.ts';
 import { isExternalReference, scanCss, splitReference, wrapInConditions, type CssImport } from './css-scanner.ts';
 import { ImportOrder } from './import-order.ts';
-import { warnStylesheetOnce } from './stylesheet-warnings.ts';
+import { isImportableStylesheet } from '../../../../plugins/stylesheet-kinds.ts';
+import { formatRefusedImport, warnStylesheetOnce } from './stylesheet-warnings.ts';
 
 /** The real path of `file`, or `file` itself when it does not exist (yet). */
 export function realPath(file: string): string {
@@ -74,11 +75,8 @@ function inlineImport(statement: CssImport, importer: string, context: InlineCon
 		return undefined;
 	}
 	const real = fileSystem.realpath(partial);
-	if (path.extname(real).toLowerCase() !== '.css' || path.basename(real).startsWith('.')) {
-		warn(
-			context,
-			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${real}, which is not a stylesheet, so it is left as written.`,
-		);
+	if (!isImportableStylesheet(real)) {
+		warn(context, formatRefusedImport(statement.specifier, importer, real));
 		return undefined;
 	}
 	if (context.ancestors.includes(real)) return '';

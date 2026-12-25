@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { TAILWIND_FLAGS } from '../presets/tailwind-v4.ts';
@@ -145,5 +146,141 @@ describe('tailwindV4Preset', () => {
 		expect(error).toBeInstanceOf(Error);
 		expect((error as Error).message).toContain('syntax.css');
 		expect((error as Error).message).not.toContain('undefined');
+	});
+});
+
+describe('an @import of a file that is not a stylesheet, with Tailwind', () => {
+	const SECRET = 'the-secret-value';
+
+	async function createAppWithSecrets(options = {}) {
+		const app = await createTailwindApp(options);
+		app.write('.yarnrc.yml', `npmAuthToken: "${SECRET}"\n`);
+		app.write('settings.json', `{"token":"${SECRET}"}`);
+		app.write('src/.env.css', `.${SECRET} { color: red; }`);
+		app.write('src/partials/leaky.css', '@import "../../.yarnrc.yml";');
+		app.write('node_modules/acme/package.json', '{"name":"acme","exports":{"./env":{"style":"./.env.css"}}}');
+		app.write('node_modules/acme/.env.css', `.${SECRET} { color: red; }`);
+		fs.symlinkSync('../.yarnrc.yml', path.join(app.rootDir, 'src/theme.css'));
+		app.write('package.json', '{"name":"app","imports":{"#env":"./.env.json","#app/*":"./*"}}');
+		app.write('.env.js', `export default {\n  apiKey: "${SECRET}",\n};\n`);
+		app.write('.env.json', `{"apiKey": ${SECRET}}`);
+		app.write('src/secrets.ts', `export default {\n  apiKey: "${SECRET}",\n};\n`);
+		app.write('src/partials/module.css', '@import "#app/src/secrets.ts";');
+		app.write('src/themed/package.json', '{"style":"./theme.json"}');
+		app.write('src/themed/theme.json', `{"token":"${SECRET}"}`);
+		app.write('node_modules/kit/package.json', '{"name":"kit","style":"./theme.json"}');
+		app.write('node_modules/kit/theme.json', `{"token":"${SECRET}"}`);
+		app.write('node_modules/kit/config.js', `export default {\n  apiKey: "${SECRET}",\n};\n`);
+		return app;
+	}
+
+	test.each([
+		['a file of another type', '@import "../.yarnrc.yml";', '.yarnrc.yml'],
+		['a JSON file', '@import "../settings.json";', 'settings.json'],
+		['a dotfile', '@import "./.env.css";', 'src/.env.css'],
+		['a link', '@import "./theme.css";', '.yarnrc.yml'],
+		['a partial that imports one', '@import "./partials/leaky.css";', '.yarnrc.yml'],
+		['a rule after another', '.a { color: red; }\n@import "../.yarnrc.yml";', '.yarnrc.yml'],
+		['a package', '@import "acme/env";', 'node_modules/acme/.env.css'],
+		['a script a # import names', '@import "#app/src/secrets.ts";', 'src/secrets.ts'],
+		['a dotfile a # import names', '@import "#app/.env.js";', '.env.js'],
+		['a script of a package', '@import "kit/config.js";', 'node_modules/kit/config.js'],
+		['a package whose style is a JSON file', '@import "kit";', 'node_modules/kit/theme.json'],
+		['a folder whose style is a JSON file', '@import "./themed";', 'src/themed/theme.json'],
+		['a partial that imports a script', '@import "./partials/module.css";', 'src/secrets.ts'],
+		['an @reference', '@reference "#app/src/secrets.ts";', 'src/secrets.ts'],
+	])('fails for %s without quoting it', async (_name, css, refused) => {
+		const { processor, write, rootDir } = await createAppWithSecrets();
+		const main = write('src/main.css', css);
+
+		const error = await processor.transformStylesheet(css, main).then(
+			() => undefined,
+			(reason: Error) => reason,
+		);
+
+		expect(error?.message).toContain(`names ${path.join(rootDir, refused)}, which is not a stylesheet.`);
+		expect(error?.message).not.toContain(SECRET);
+	});
+
+	test.each([
+		['@config "../.env.json";', '.env.json'],
+		['@plugin "../.env.json";', '.env.json'],
+		['@plugin "#env";', '.env.json'],
+		['@plugin "./linked.json";', '.env.json'],
+	])('fails before it loads the denied file of %s', async (statement, refused) => {
+		const { processor, write, rootDir } = await createAppWithSecrets();
+		fs.symlinkSync('../.env.json', path.join(rootDir, 'src/linked.json'));
+		const css = `${statement}\n.a { @apply p-4; }`;
+
+		const error = await processor.transformStylesheet(css, write('src/main.css', css)).then(
+			() => undefined,
+			(reason: Error) => reason,
+		);
+
+		expect(error?.message).toContain(`names ${path.join(rootDir, refused)}, which can hold secrets`);
+		expect(error?.message).not.toContain(SECRET);
+	});
+
+	test('still loads a plugin, a config and the stylesheet of a package', async () => {
+		const { processor, write } = await createAppWithSecrets();
+		write(
+			'src/plugin.js',
+			"export default ({ addUtilities }) => addUtilities({ '.from-plugin': { color: 'red' } });",
+		);
+		write('src/config.json', '{"theme":{"extend":{"colors":{"configured":"#123456"}}}}');
+		write('node_modules/buttons/package.json', '{"name":"buttons","style":"./main.css"}');
+		write('node_modules/buttons/main.css', '.from-package { color: red; }');
+		write('src/imported.css', '.from-import { color: red; }');
+		write('src/pages/index.tsx', '<div className="from-plugin text-configured" />');
+		const css = [
+			'@import "tailwindcss";',
+			'@import "buttons";',
+			'@import "#app/src/imported.css";',
+			'@plugin "./plugin.js";',
+			'@config "./config.json";',
+		].join('\n');
+
+		const result = await processor.transformStylesheet(css, write('src/main.css', css));
+
+		expect(result.css).toContain('.from-plugin');
+		expect(result.css).toContain('.text-configured');
+		expect(result.css).toContain('.from-package');
+		expect(result.css).toContain('.from-import');
+	});
+
+	test.each(['pcss', 'postcss'])('inlines a .%s partial, with Tailwind and without', async (extension) => {
+		const { processor, write } = await createAppWithSecrets();
+		const partial = write(`src/partials/base.${extension}`, '.base { color: red; }');
+
+		for (const extra of ['', '\n.a { @apply p-4; }']) {
+			const css = `@import "./partials/base.${extension}";${extra}`;
+			const result = await processor.transformStylesheet(css, write('src/main.css', css));
+
+			expect(result.css).toContain('.base');
+			expect(result.dependencies).toContain(partial);
+		}
+	});
+
+	test('compiles the Tailwind entry when a plugin rewrites every stylesheet', async () => {
+		const { processor, write } = await createAppWithSecrets({
+			plugins: [{ name: 'comment', transformSource: (css: string) => `${css}\n/* seen */` }],
+		});
+		write('src/pages/index.tsx', '<div className="p-4" />');
+		const css = '@import "tailwindcss";';
+
+		const result = await processor.transformStylesheet(css, write('src/main.css', css));
+
+		expect(result.css).toContain('.p-4');
+	});
+
+	test('fails for a partial a plugin rewrites', async () => {
+		const { processor, write } = await createAppWithSecrets({
+			plugins: [{ name: 'comment', transformSource: (css: string) => `${css}\n/* seen */` }],
+		});
+		const css = '@import "./partials/leaky.css";';
+
+		await expect(processor.transformStylesheet(css, write('src/main.css', css))).rejects.toThrow(
+			'which is not a stylesheet.',
+		);
 	});
 });

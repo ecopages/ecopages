@@ -83,7 +83,7 @@ The list is Vite 8's default `server.fs.deny`: `.env`, `.env.*`, `*.crt`, `*.pem
 
 - **It comes before every other rule**, whatever the file's extension, wherever it lies and however it was reached, a registered module or a browser graph included. `.env.production.json` is refused although `.json` is a type the server serves.
 - **It is matched without case** on the path asked for, on each path a symbolic link on its way leads through, and on the real path (`reachesDeniedFile()`). A `.env` that links to `env/production` is refused too. The import resolver keeps that name (`moduleFilePath()`), since the real path no longer tells that a link was refused.
-- **An app module that imports such a file**, or starts it as a Worker, answers `500` with the error `ecopages build` gives ([Denied files in browser code](/dev/build-pipeline#denied-files-in-browser-code)). It is served again once the import, or the link it came through, is fixed.
+- **An app module that imports or requires such a file**, or starts it as a Worker, answers `500` with the error `ecopages build` gives ([Denied files in browser code](/dev/build-pipeline#denied-files-in-browser-code)). It is served again once the import, or the link it came through, is fixed.
 - **A package bundle holds no such file** either: its build runs the same check as every browser build.
 
 ### Compiling one module

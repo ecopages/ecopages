@@ -186,14 +186,14 @@ describe('DevTransformBundler', () => {
 		expect(componentResult.code).toContain('component');
 	});
 
-	it('inlines ecopages:images virtual modules instead of emitting a bare images import', async () => {
+	it('inlines app:images virtual modules instead of emitting a bare import', async () => {
 		const rootDir = createTempRoot('dev-transform-bundler-virtual-images');
 		const pagesDir = path.join(rootDir, 'src', 'pages');
 		fs.mkdirSync(pagesDir, { recursive: true });
 		const entrypointPath = path.join(pagesDir, 'images.tsx');
 		fs.writeFileSync(
 			entrypointPath,
-			["import { hero } from 'ecopages:images';", 'export const src = hero.src;'].join('\n'),
+			["import { hero } from 'app:images';", 'export const src = hero.src;'].join('\n'),
 			'utf8',
 		);
 
@@ -205,9 +205,9 @@ describe('DevTransformBundler', () => {
 			browser: [
 				...existingManifest.browser,
 				{
-					name: 'ecopages:images',
+					name: 'app:images',
 					setup(build) {
-						build.module('ecopages:images', () => ({
+						build.module('app:images', () => ({
 							contents: 'export const hero = { src: "/hero.jpg" };',
 							loader: 'js',
 						}));
@@ -228,7 +228,7 @@ describe('DevTransformBundler', () => {
 
 		expect(result.code).toContain('/hero.jpg');
 		expect(result.code).not.toMatch(/from ["']images["']/);
-		expect(result.code).not.toMatch(/from ["']ecopages:images["']/);
+		expect(result.code).not.toMatch(/from ["']app:images["']/);
 	});
 	describe('a Worker URL', () => {
 		async function transpileScript(rootDir: string, source: string) {

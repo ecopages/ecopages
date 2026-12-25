@@ -112,6 +112,20 @@ Collection keys must be kebab-case. Each key becomes `ecopages:content/<key>`.
 
 Do not add `slug` or `segments` to your frontmatter schema — the processor derives them from the file path.
 
+### Images in front matter
+
+List the fields that hold an image. Each path is relative to the content file, and the entry holds the imported image, ready for `EcoImage`:
+
+```typescript
+posts: {
+	contentDir: 'content/posts',
+	schema: z.object({ title: z.string(), cover: z.string() }),
+	images: ['cover'],
+}
+```
+
+It needs the [image Processor](/docs/ecosystem/image-processor#images-in-content-collections).
+
 ### Dev prewarm
 
 Collections can warm known static content routes during development. Add the public route prefix and choose which

@@ -8,7 +8,7 @@ order: 1.5
 
 Ecopages ships TypeScript declarations with its packages. Import public types from the package entry point that owns them; do not import from a package's `src/` directory. Type checking needs TypeScript 7.1 or later.
 
-Virtual modules and file imports, such as `ecopages:images`, `.css` and `.mdx`, are typed by the app's types entry, `.eco/types.d.ts`. See [`ecopages types`](/docs/reference/cli-reference#types).
+Virtual modules and file imports, such as `ecopages:content/*`, `.css`, `.jpg` and `.mdx`, are typed by the app's types entry, `.eco/types.d.ts`. See [`ecopages types`](/docs/reference/cli-reference#types).
 
 | Import path | Types for |
 | --- | --- |

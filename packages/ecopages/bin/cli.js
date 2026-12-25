@@ -558,7 +558,7 @@ const SERVER_COMMANDS = {
 	},
 	types: {
 		description:
-			'Load eco.config.ts so processors write the types for virtual modules such as ecopages:images, then exit. The app entry does not run. Run it before tsc.',
+			'Load eco.config.ts so processors write the types for virtual modules such as ecopages:content/posts, then exit. The app entry does not run. Run it before tsc.',
 		resolveEntry: () => path.fromFileUrl(import.meta.resolve('@ecopages/core/config/write-types')),
 		ignoredOptions: ['port', 'hostname', 'base-url', 'entry-file'],
 		optionOverrides: { nodeEnv: 'production' },

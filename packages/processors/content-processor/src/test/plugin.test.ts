@@ -4,11 +4,13 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IClientBridge } from '@ecopages/core/integration';
+import { requireBuildRuntime } from '@ecopages/core/integration/build';
 import { BuildQueue, GENERATED_BASE_PATHS } from '@ecopages/core/build';
 import type { BuildAdapter } from '@ecopages/core/build';
 import type { EcoBuildPluginBuilder, ProcessorWatchChanges, ProcessorWatchConfig } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { contentProcessorPlugin, ContentProcessorPlugin } from '../plugin.ts';
+import { z } from 'zod';
 import { testContentSchema } from './test-schema.ts';
 
 const tempRoots: string[] = [];
@@ -132,6 +134,47 @@ order: 1
 		});
 
 		await expect(setupContentProcessor(plugin, appConfig)).rejects.toThrow();
+	});
+
+	test('a build names the content file whose image does not exist', async () => {
+		const rootDir = createTempRoot('ecopages-content-processor-image-');
+		tempRoots.push(rootDir);
+		const contentFile = path.join(rootDir, 'src/content/posts/first.mdx');
+		const entry = path.join(rootDir, 'src/list.ts');
+		fileSystem.ensureDir(path.dirname(contentFile));
+		fileSystem.write(contentFile, '---\ntitle: First\ncover: ./gone.jpg\n---\n# First\n');
+		fileSystem.write(entry, "import { entries } from 'ecopages:content/posts';\nconsole.log(entries);\n");
+		const plugin = contentProcessorPlugin({
+			options: {
+				collections: {
+					posts: {
+						contentDir: 'content/posts',
+						schema: z.object({ title: z.string(), cover: z.string() }),
+						images: ['cover'],
+					},
+				},
+			},
+		});
+		const appConfig = await finalizeEcoPagesConfig({
+			rootDir,
+			baseUrl: 'http://localhost:3000',
+			processors: [plugin],
+		});
+		await setupContentProcessor(plugin, appConfig);
+
+		const result = await requireBuildRuntime(appConfig).buildAdapter.build({
+			entrypoints: { list: entry },
+			root: rootDir,
+			outdir: path.join(rootDir, 'out'),
+			environment: 'server',
+			writeToDisk: false,
+			plugins: plugin.plugins(),
+			assets: { extensions: ['.jpg'], load: async () => null },
+		});
+
+		expect(result.success ? [] : result.logs.map(({ message }) => message)).toEqual([
+			`${contentFile} names the image ${path.join(path.dirname(contentFile), 'gone.jpg')}, which does not exist.`,
+		]);
 	});
 
 	test('restoreBuildOutputs maps collections to emitted modules without writing cache', async () => {

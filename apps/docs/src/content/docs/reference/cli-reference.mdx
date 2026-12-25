@@ -102,7 +102,7 @@ Starts the production server using the existing build. It needs a server bundle,
 
 ### `types`
 
-Writes the app's types entry, `.eco/types.d.ts`, which types virtual modules such as `ecopages:images` and `ecopages:content/*` and the CSS, MDX and env imports of what `eco.config.ts` lists, then exits.
+Writes the app's types entry, `.eco/types.d.ts`, which types virtual modules such as `ecopages:content/*` and the CSS, image, MDX and env imports of what `eco.config.ts` lists, then exits.
 
 - List the entry in `tsconfig.json`: `"include": [".eco/types.d.ts", "**/*"]`. `dev` and `build` write it too.
 - Processors declare their types from what `setup()` loads, so the `types` command runs that setup; production `start` sets up no Processor, since what a Page needs from one is already in `dist/`.

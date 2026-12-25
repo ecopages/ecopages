@@ -75,7 +75,7 @@ Core owns the ordering. Processors participate in these phases:
 
 ## Production Runtime
 
-A Processor is build-only: production `ecopages start` neither calls `setup()` nor creates the Processor's state, and scans no source. Data a Page needs at runtime must reach the server graph as a module the Page imports, as the image map reaches Pages through the `ecopages:images` virtual module, or the asset ledger, as processed stylesheets do. Never read a Processor's in-memory state from a Page.
+A Processor is build-only: production `ecopages start` neither calls `setup()` nor creates the Processor's state, and scans no source. Data a Page needs at runtime must reach the server graph as a module the Page imports, as an imported image does, or the asset ledger, as processed stylesheets do. Never read a Processor's in-memory state from a Page.
 
 `ecopages build` emits the server modules a Processor lists with `listProductionServerModuleEntries()`. It should return the generated source paths after `setup()` has created them. Core emits those entries and records their root-relative source paths in `dist/server/server-modules.json`.
 
@@ -154,6 +154,32 @@ super({
 Supported `kind` values: `script`, `stylesheet`, `image`. Extension patterns support `*`, `.css`, `*.css`, and grouped forms such as `*.{css,scss}`.
 
 `filter` is an optional regular expression tested against the full file path after the extension patterns match. Core clones it for each capability and removes the stateful `g` and `y` flags, so repeated asset checks do not depend on a previous match.
+
+### Files modules import
+
+Implement `loadAsset()` to let modules import the files your `image` capability matches. What it returns, any JSON value, is the default export:
+
+```typescript
+import { Processor, type AppTypes } from '@ecopages/core/processor';
+
+export class IconProcessor extends Processor {
+	constructor() {
+		super({ name: 'icon-processor', capabilities: [{ kind: 'image', extensions: ['.svg'] }] });
+	}
+
+	async setup() {}
+
+	override async loadAsset(file: string) {
+		return { markup: await readIcon(file) };
+	}
+
+	override appTypes(): AppTypes {
+		return { fileTypes: { '.svg': 'const icon: { markup: string };\nexport default icon;' } };
+	}
+}
+```
+
+A module then writes `import icon from './icon.svg'`. Core calls `loadAsset()` in server and browser builds, maybe before `setup()` and more than once for a file, so share the work between calls. If it throws, the build fails with the file and the module that imports it. In development an edit to the file loads it again. Only one Processor may load an extension.
 
 ### Types of your stylesheet extensions
 
@@ -242,7 +268,7 @@ class CustomProcessor extends Processor {
 
 ### Virtual modules, loaders and watch files
 
-- `build.module(specifier, callback)` declares a virtual module. An import of exactly `specifier` resolves to it, and `callback` returns the `onLoad` result that provides its contents. The image Processor uses it for `ecopages:images`. A virtual module path you return from `onResolve` yourself starts with `\0`, so no other plugin reads it as a file.
+- `build.module(specifier, callback)` declares a virtual module. An import of exactly `specifier` resolves to it, and `callback` returns the `onLoad` result that provides its contents. A virtual module path you return from `onResolve` yourself starts with `\0`, so no other plugin reads it as a file.
 - `loader` in an `onLoad` result (`js`, `jsx`, `ts` or `tsx`) sets the language `contents` compiles as. The PostCSS Processor returns `` { contents: `export default ${JSON.stringify(css)};`, loader: 'js' } `` to hand a stylesheet's compiled CSS to the importer.
 - `onResolve`, `onLoad` and `transform` take an optional `exclude` pattern next to `filter`. Rolldown tests both before your callback runs, against ids with `/` separators.
 - `build.addWatchFile(path)`, called inside an `onLoad` or `transform` callback, declares a file the callback read, so an edit to it rebuilds the module in development and invalidates the caches that hold it.

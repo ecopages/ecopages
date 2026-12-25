@@ -40,6 +40,7 @@ import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
 import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
+import { createAssetModulePlugins } from './asset-module-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
@@ -164,12 +165,12 @@ const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
  */
 function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
 	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
-	const stylesheetExtensions = options.stylesheets?.extensions ?? ['.css'];
+	const loadedExtensions = [...(options.stylesheets?.extensions ?? ['.css']), ...(options.assets?.extensions ?? [])];
 	const declaresView = (file: string) =>
 		!isScriptModule(file) || exportsEcoPageAsDefault(fileSystem.readFileSync(file), file);
 	const isCompiled = (file: string) =>
 		COMPILED_SOURCE_FILE.test(file) ||
-		stylesheetExtensions.some((extension) => file.endsWith(extension)) ||
+		loadedExtensions.some((extension) => file.toLowerCase().endsWith(extension)) ||
 		(viewExtensions.some((extension) => file.endsWith(extension)) && declaresView(file));
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	return {
@@ -679,6 +680,21 @@ export function toBuildLog(entry: unknown): BuildLog {
 }
 
 /**
+ * The error a plugin threw while another plugin resolved an import through `this.resolve`, or `error` itself.
+ *
+ * @remarks
+ * Rolldown gives the outer plugin an error that names only the specifier, with the real one as its `cause`. The outer
+ * plugins are core's own, so without this the reason would never show.
+ */
+function unwrapNestedResolve(error: unknown): unknown {
+	let reason = error;
+	while (reason instanceof Error && reason.cause instanceof Error && / in `this\.resolve`\.$/u.test(reason.message)) {
+		reason = reason.cause;
+	}
+	return reason;
+}
+
+/**
  * Converts a build failure into logs, one per underlying error of a Rolldown `BundleError`.
  *
  * @remarks
@@ -688,7 +704,9 @@ export function toBuildLog(entry: unknown): BuildLog {
 export function toBuildLogs(error: unknown): BuildLog[] {
 	const errors =
 		error instanceof Error && !(error instanceof AggregateError) ? (error as BundleError).errors : undefined;
-	return (Array.isArray(errors) && errors.length > 0 ? errors : [error]).map(toBuildLog);
+	return (Array.isArray(errors) && errors.length > 0 ? errors : [error]).map((entry) =>
+		toBuildLog(unwrapNestedResolve(entry)),
+	);
 }
 
 /** Translated Rolldown options for one {@link BuildOptions} request. */
@@ -746,6 +764,7 @@ async function buildRolldownInputPlugins(
 		contextRoot,
 		{ entrypoints, ...records },
 	);
+	const assetModules = createAssetModulePlugins(contextRoot, options.assets, records.watchFiles);
 	return [
 		...(options.refuseDeniedFiles ? [createDeniedFileGuardPlugin(contextRoot)] : []),
 		...createPackageImportPlugins(options, contextRoot, outdir),
@@ -762,7 +781,9 @@ async function buildRolldownInputPlugins(
 			options.stylesheets,
 			records.watchFiles,
 		),
+		assetModules.beforeApp,
 		...appPlugins,
+		assetModules.afterApp,
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
 			? [

@@ -630,7 +630,7 @@ describe('CLI Commands', () => {
 		vi.mocked(fileSystem.watch).mockImplementation((paths, options) => {
 			const close = vi.fn(async () => {});
 			watches.push({ paths, options, close });
-			return { ready: Promise.resolve(), close };
+			return { ready: Promise.resolve(), add: vi.fn(), close };
 		});
 		return watches;
 	}
@@ -834,7 +834,7 @@ describe('CLI Commands', () => {
 		const watches = mockProjectWatches();
 		let finishClose: () => void = () => {};
 		const close = vi.fn(() => new Promise<void>((resolve) => (finishClose = resolve)));
-		vi.mocked(serveDevStartError).mockReturnValue({ origin: 'http://localhost:3000', close });
+		vi.mocked(serveDevStartError).mockResolvedValue({ origin: 'http://localhost:3000', close });
 
 		await runCli(['dev']);
 		closeHandlers[0]?.(1);
@@ -1012,10 +1012,13 @@ describe('CLI Commands', () => {
 			expect(await devChildEnv('dev')).not.toHaveProperty('FORCE_COLOR');
 		});
 
-		it.each([{ NO_COLOR: '1' }, { FORCE_COLOR: '0' }])('keeps an explicit %o', async (env) => {
-			stderrTerminal(true);
-			expect(await devChildEnv('dev', env)).toEqual(env);
-		});
+		it.each<Record<string, string>>([{ NO_COLOR: '1' }, { FORCE_COLOR: '0' }])(
+			'keeps an explicit %o',
+			async (env) => {
+				stderrTerminal(true);
+				expect(await devChildEnv('dev', env)).toEqual(env);
+			},
+		);
 
 		it('leaves the environment of a command whose stderr stays on the terminal', async () => {
 			stderrTerminal(true);

@@ -1,5 +1,6 @@
 /** @jsxImportSource @kitajs/html */
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { ISLAND_LABEL, LabeledIsland } from '@/components/islands/labeled-island';
 
 export default eco.page({
@@ -7,7 +8,7 @@ export default eco.page({
 	render: () => (
 		<main>
 			<p data-testid="kita-label">{ISLAND_LABEL}</p>
-			<LabeledIsland />
+			<EcoEmbed component={LabeledIsland} props={{}} />
 		</main>
 	),
 });

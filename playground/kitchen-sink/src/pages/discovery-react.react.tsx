@@ -1,3 +1,4 @@
+/** @jsxImportSource react */
 import { eco } from '@ecopages/core';
 import { DiscoveryCard } from '@/components/dependency-discovery/card.react';
 

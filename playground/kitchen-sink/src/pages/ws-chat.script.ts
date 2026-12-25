@@ -61,6 +61,7 @@ function mountChatLab(): void {
 	const sendBtn = document.querySelector<HTMLButtonElement>('[data-chat-send]');
 
 	if (!messagesEl || !form || !chatInput) return;
+	const messageInput = chatInput;
 
 	const abortController = new AbortController();
 	let ws: WebSocket | null = null;
@@ -139,10 +140,10 @@ function mountChatLab(): void {
 	}
 
 	function sendMessage() {
-		const text = chatInput.value.trim();
+		const text = messageInput.value.trim();
 		if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
 		ws.send(JSON.stringify({ type: 'message', text }));
-		chatInput.value = '';
+		messageInput.value = '';
 	}
 
 	document.addEventListener(

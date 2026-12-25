@@ -121,8 +121,7 @@ export function restoreRuntimeChildHtml(
  *
  * @remarks
  * Run it before the tokens are resolved. Only tokens of this tree are present: those queued while rendering a
- * Foreign Subtree's own children end up inside that subtree's HTML, which the browser keeps whole. A token before
- * `<body` stays unwrapped: React never hydrates the document head, and a custom element there would end it.
+ * Foreign Subtree's own children end up inside that subtree's HTML, which the browser keeps whole.
  */
 export function wrapForeignSubtreeTokens(
 	html: string,
@@ -130,9 +129,6 @@ export function wrapForeignSubtreeTokens(
 ): string {
 	let wrappedHtml = html;
 	for (const { token, component, props } of runtimeContext?.queuedResolutions ?? []) {
-		const tokenIndex = wrappedHtml.indexOf(token);
-		const bodyIndex = wrappedHtml.indexOf('<body');
-		if (tokenIndex < 0 || (bodyIndex >= 0 && tokenIndex < bodyIndex)) continue;
 		wrappedHtml = wrappedHtml
 			.split(token)
 			.join(renderForeignSubtreeBoundary(getForeignSubtreeKey(component, props), token));

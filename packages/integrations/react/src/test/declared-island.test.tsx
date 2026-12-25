@@ -128,6 +128,7 @@ describe('eco.component({ island })', () => {
 		);
 
 		expect(html).toContain('data-eco-island-module="/island.js"');
+		expect(html).not.toContain('eco-foreign-subtree');
 	});
 
 	it.each([true, { 'on:visible': true }] as const)(

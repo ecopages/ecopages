@@ -129,9 +129,36 @@ export function registerIslandTests(
 		expect(reports).toEqual([]);
 	});
 
-	test('loads no React for an island inside one that still waits', async ({ page, app }) => {
+	for (const { from, to, island, router } of [
+		{ from: 'plain', to: 'ids', island: 'ids-first', router: 'browser-router' },
+		...(options.hasReactRouter
+			? [{ from: 'plain-react', to: 'react-page', island: 'react-page-first', router: 'react-router' }]
+			: []),
+	]) {
+		test(`hydrates the islands of a Page that ${router} opens from one without any`, async ({ page, app }) => {
+			const reports = collectReports(page);
+			await page.goto(`${app.url}/${from}/`);
+			await expect(page.locator('script[data-eco-script-id="ecopages-react-island-bootstrap"]')).toHaveCount(0);
+			await markDocument(page);
+
+			await page.getByRole('link', { name: to, exact: true }).click();
+
+			await expect(page.getByRole('heading', { name: to, exact: true })).toBeVisible();
+			await expectIslandToWork(page, island);
+			expect(await isSameDocument(page)).toBe(true);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('loads no React for an island inside one that still waits', async ({ page, request, app }) => {
 		const reports = collectReports(page);
+		const scripts: string[] = [];
+		page.on('request', (sent) => {
+			if (sent.resourceType() === 'script') scripts.push(sent.url());
+		});
 		await page.goto(`${app.url}/waiting-card/`, { waitUntil: 'networkidle' });
+		expect(scripts).not.toEqual([]);
+		if (!options.isDevelopment) expect(await findScriptsWithReact(request, scripts)).toEqual([]);
 		await expect(page.locator('script[data-eco-script-id="ecopages-react-island-bootstrap"]')).toHaveCount(0);
 		await expect(page.getByTestId('card-in-place')).toHaveAttribute('data-mounts', '0');
 

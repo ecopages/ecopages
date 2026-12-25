@@ -395,6 +395,17 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
+	 * Whether the Foreign Subtrees `input` renders need the element React finds them by in the browser.
+	 *
+	 * @remarks
+	 * The Html template never hydrates. A wrapper of its own directly in `<body>` would stand where React looks for the
+	 * first one of the Page, which it matches by tag alone.
+	 */
+	private wrapsForeignSubtrees({ documentPart }: ComponentRenderInput): boolean {
+		return documentPart !== 'html' && this.hydratesRenderedTree();
+	}
+
+	/**
 	 * Streams the Page, composed with its Layouts when they are React components, a separate Layout or the Html
 	 * template.
 	 *
@@ -414,7 +425,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const runtimeContext = this.getReactRuntimeContext(input);
 		const runtime = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react: runtime.react });
-		const wrapsForeignSubtrees = this.hydratesRenderedTree();
+		const wrapsForeignSubtrees = this.wrapsForeignSubtrees(input);
 		const isHydratingPage = input.documentPart === 'page' && wrapsForeignSubtrees;
 		const complete = (html: string) => {
 			const restored = restoreChildren(html);
@@ -493,7 +504,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		html = await this.resolveReactQueuedForeignSubtreeHtml(
 			html,
 			runtimeContext,
-			isIslandRoot || (!componentInstanceId && this.hydratesRenderedTree()),
+			isIslandRoot || (!componentInstanceId && this.wrapsForeignSubtrees(input)),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 

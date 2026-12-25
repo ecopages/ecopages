@@ -9,7 +9,7 @@ import {
 /**
  * A specifier with a scheme, such as `ecopages:images` or `node:fs`, but not a Windows drive path.
  */
-const SCHEME_SPECIFIER = /^[A-Za-z][\w+.-]+:/u;
+export const SCHEME_SPECIFIER = /^[A-Za-z][\w+.-]+:/u;
 
 function resolvesToJson(rootDir: string, importer: string, specifier: string): boolean {
 	if (path.isAbsolute(specifier)) return path.extname(specifier) === '.json';

@@ -252,6 +252,7 @@ function getBrowserPackageResolver(
 		conditionNames: [...conditionNames],
 		mainFields: [...mainFields],
 		extensions: [...RESOLVABLE_EXTENSIONS],
+		symlinks: false,
 	});
 	browserPackageResolvers.set(cacheKey, resolver);
 	return resolver;
@@ -280,6 +281,51 @@ export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
 }
 
+/** The file an import in a package graph leads to, by {@link findBrowserPackageFile}. */
+type BrowserPackageFile = {
+	path: string;
+	packageJsonPath?: string;
+	/** Whether a name on the way to the file, or its real path, is one the dev server refuses ({@link reachesDeniedFile}). */
+	denied: boolean;
+};
+
+/** Resolves `specifier`, bare or relative, as {@link resolveBarePackageBrowserEntry} does, and says whether it is denied. */
+function findBrowserPackageFile(
+	projectRoot: string,
+	specifier: string,
+	fromDirectory: string,
+): BrowserPackageFile | undefined {
+	const browserFirst = usesBrowserFirstPackageResolution(specifier);
+	const mainFields = browserFirst ? BROWSER_FIRST_MAIN_FIELDS : MODULE_FIRST_MAIN_FIELDS;
+	const conditionNames = browserFirst ? BROWSER_FIRST_CONDITION_NAMES : MODULE_FIRST_CONDITION_NAMES;
+	const result = getBrowserPackageResolver(projectRoot, mainFields, conditionNames).sync(fromDirectory, specifier);
+	if (result.error || !result.path) return undefined;
+	const found = path.fromNative(result.path);
+	const real = realpathIfPresent(found);
+	return {
+		path: real,
+		packageJsonPath: result.packageJsonPath && realpathIfPresent(path.fromNative(result.packageJsonPath)),
+		denied: reachesDeniedFile(found, real),
+	};
+}
+
+/** The real path of `file`, or `file` when it was deleted since. */
+function realpathIfPresent(file: string): string {
+	try {
+		return fileSystem.realpath(file);
+	} catch {
+		return file;
+	}
+}
+
+/**
+ * Whether `specifier`, bare or relative, leads from `fromDirectory` to a file the dev server refuses, which no bundle
+ * of packages may hold.
+ */
+export function leadsToDeniedPackageFile(projectRoot: string, specifier: string, fromDirectory: string): boolean {
+	return findBrowserPackageFile(projectRoot, specifier, fromDirectory)?.denied ?? false;
+}
+
 /**
  * Resolves a bare npm package entry for browser vendor prebundles.
  *
@@ -287,7 +333,7 @@ export function clearBarePackageResolverCaches(): void {
  * not expose a package's own dependencies at the root. Defaults to `projectRoot`.
  * @returns The entry `path` and the installed package's root `package.json`
  * (`packageJsonPath`), which stays the root manifest when the entry sits below a
- * nested one such as `cjs/package.json`.
+ * nested one such as `cjs/package.json`. `undefined` when nothing resolves, or the entry is a denied file.
  *
  * @remarks
  * Framework-owned dual packages such as `@ecopages/core` keep browser-first
@@ -301,25 +347,8 @@ export function resolveBarePackageBrowserEntry(
 	specifier: string,
 	fromDirectory: string = projectRoot,
 ): { path: string; packageJsonPath?: string } | undefined {
-	const browserFirst = usesBrowserFirstPackageResolution(specifier);
-	const mainFields = browserFirst ? BROWSER_FIRST_MAIN_FIELDS : MODULE_FIRST_MAIN_FIELDS;
-	const conditionNames = browserFirst ? BROWSER_FIRST_CONDITION_NAMES : MODULE_FIRST_CONDITION_NAMES;
-	const result = getBrowserPackageResolver(projectRoot, mainFields, conditionNames).sync(fromDirectory, specifier);
-	if (result.error || !result.path) {
-		return undefined;
-	}
-
-	try {
-		return {
-			path: fileSystem.realpath(result.path),
-			packageJsonPath: result.packageJsonPath && path.fromNative(result.packageJsonPath),
-		};
-	} catch {
-		return {
-			path: path.fromNative(result.path),
-			packageJsonPath: result.packageJsonPath && path.fromNative(result.packageJsonPath),
-		};
-	}
+	const file = findBrowserPackageFile(projectRoot, specifier, fromDirectory);
+	return file === undefined || file.denied ? undefined : { path: file.path, packageJsonPath: file.packageJsonPath };
 }
 
 /**
@@ -485,6 +514,8 @@ function resolveModuleFile(resolver: ResolverFactoryType, fromFile: string, spec
  * oxc-resolver returns native paths, so a result is converted to forward slashes like every other path core
  * compares. A file the resolver found is named by its real path, except one a link makes a denied file, which keeps the
  * name that says so: whoever checks the path refuses it ({@link moduleFilePath}).
+ * A `#` import can lead to a package, which is searched from the importer's real folder, as Node searches it: a package
+ * manager installs what a linked package depends on beside the package, not beside the link.
  *
  * @param options.preserveBarrel - Returns an aliased `index.*` barrel itself, and a relative import by its real path.
  * @param options.followBarrel - `false` returns an aliased barrel itself without reading it, and a relative import by
@@ -527,7 +558,8 @@ export function resolveProjectModule(
 ): ProjectModuleResolution {
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
-		return { path: resolveModuleFile(subpathImportResolver, fromFile, specifier), read: [] };
+		const importer = path.join(realpathIfPresent(path.dirname(fromFile)), path.basename(fromFile));
+		return { path: resolveModuleFile(subpathImportResolver, importer, specifier), read: [] };
 	}
 	const prefixes = loadTsconfigPathPrefixes(projectRoot);
 	const isRelative = specifier.startsWith('.');

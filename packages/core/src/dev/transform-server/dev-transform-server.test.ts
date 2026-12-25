@@ -3565,6 +3565,80 @@ describe('DevTransformServer', () => {
 			},
 		);
 
+		describe('a package that leads to a denied file', () => {
+			const SECRET = 'package-secret';
+
+			/** Serves a script that runs `code` and returns the text of it and of each package file it links. */
+			async function serveScript(code: string) {
+				const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-vendor-denied', ['other'])));
+				const inPackage = (file: string) => path.join(rootDir, 'node_modules/acme', file);
+				const json = JSON.stringify({ token: SECRET });
+				const exported = {
+					'./env': './.env.json',
+					'./link': './link.json',
+					'./inner': './inner.js',
+					'./inner-link': './inner-link.js',
+					'./inner-package': './inner-package.js',
+					'./public': './public.json',
+				};
+				fileSystem.write(
+					inPackage('package.json'),
+					JSON.stringify({ name: 'acme', type: 'module', exports: exported }),
+				);
+				fileSystem.write(inPackage('.env.json'), json);
+				fileSystem.write(inPackage('env/production.json'), json);
+				fs.symlinkSync('env/production.json', inPackage('.env.linked.json'));
+				fs.symlinkSync('.env.linked.json', inPackage('link.json'));
+				fileSystem.write(inPackage('public.json'), '{"title":"public-title"}');
+				for (const [file, source] of [
+					['inner.js', './.env.json'],
+					['inner-link.js', './link.json'],
+					['inner-package.js', 'other/.env.json'],
+				] as const) {
+					fileSystem.write(inPackage(file), `import value from '${source}';\nexport default value;\n`);
+				}
+				const other = path.join(rootDir, 'node_modules/other');
+				fileSystem.write(path.join(other, 'package.json'), '{"name":"other","type":"module"}');
+				fileSystem.write(path.join(other, '.env.json'), json);
+				const script = writeSource(rootDir, 'src/app.script.ts', code);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				vi.spyOn(console, 'error').mockImplementation(() => {});
+				const get = async (url: string) =>
+					(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+				const page = await get(server.registerModule(script));
+				const text = await page.text();
+				const files = new Map<string, string>();
+				const collect = async (code: string, base: string): Promise<void> => {
+					for (const [, link] of code.matchAll(/["']([^"'\s]*\.js(?:\?[^"'\s]*)?)["']/gu)) {
+						const { href, pathname } = new URL(link!, base);
+						if (!pathname.startsWith('/assets/vendors/') || files.has(href)) continue;
+						files.set(href, await (await get(href)).text());
+						await collect(files.get(href)!, href);
+					}
+				};
+				await collect(text, 'http://localhost');
+				return { status: page.status, text, files: [...files.values()] };
+			}
+
+			it.each(['env', 'link', 'inner', 'inner-link', 'inner-package'])('refuses acme/%s', async (entry) => {
+				const { status, text, files } = await serveScript(
+					`import value from 'acme/${entry}';\nexport { value };\n`,
+				);
+
+				expect([text, ...files].join('\n')).not.toContain(SECRET);
+				expect(status).toBe(500);
+				expect(text).toContain('does not serve');
+			});
+
+			it('serves another JSON file of the package', async () => {
+				const { status, files } = await serveScript("import value from 'acme/public';\nexport { value };\n");
+
+				expect(status).toBe(200);
+				expect(files.join('\n')).toContain('public-title');
+			});
+		});
+
 		it('keeps the build error of a vendor entry through the refusal of a request of an earlier graph', async () => {
 			const rootDir = createApp('dev-transform-vendor-error-kept', ['good-lib', 'bad-lib']);
 			fs.writeFileSync(

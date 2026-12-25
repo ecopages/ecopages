@@ -1,9 +1,9 @@
 ---
-'@ecopages/react-server': minor
+'@ecopages/react': minor
 '@ecopages/core': patch
 ---
 
-`@ecopages/react-server` is new and experimental: React components that render on the server only, and functions that browser code calls and the server runs.
+React server components and server functions, as an experimental option: `serverComponent()` renders on the server only, and browser code calls a `serverFunction()` that the server runs. Both come from `@ecopages/react/server`, and `useRefresh()` and `ServerFunctionError` from `@ecopages/react/client`.
 
 Every function names who may call it. A guard on a Page does not protect the functions the Page uses, and a guard on a function does not check that a record belongs to the caller: do that in the handler.
 
@@ -20,4 +20,6 @@ export const renameProduct = serverFunction({
 });
 ```
 
-Turn it on with `reactPlugin({ serverComponents: serverComponents() })`, and install `react-server-dom-parcel` at the version of `react`. An app without the option builds the same browser files as before.
+Turn it on with `reactPlugin({ experimental: { serverComponents: true } })`, and install `react-server-dom-parcel` at the version of `react`, 19.3.1 or later. An app without the option needs neither and builds the same browser files as before.
+
+When a refetch of the page fails during development, the error overlay now shows what the server answered, not only its status.

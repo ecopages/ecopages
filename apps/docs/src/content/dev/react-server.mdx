@@ -1,16 +1,17 @@
 ---
 title: 'React server components'
-description: 'How @ecopages/react-server renders server components in the one server graph, which of them need React Flight, and how a call to a server function reaches its handler.'
+description: 'How the React Integration renders server components in the one server graph, which of them need React Flight, and how a call to a server function reaches its handler.'
 section: packages
 order: 22.5
 sources:
-  - packages/integrations/react-server/src/
+  - packages/integrations/react/src/server/
+  - packages/integrations/react/src/client.ts
   - packages/core/src/plugins/integration-plugin.ts
 ---
 
 # React server components
 
-`@ecopages/react-server` is an option of the React Integration, not an Integration of its own: `reactPlugin({ serverComponents: serverComponents() })`. An app without the option builds the same browser files as before. The public use is in [Server components](/docs/integrations/react-server).
+Server components are an option of the React Integration: `reactPlugin({ experimental: { serverComponents: true } })`. Their code is in `src/server/` of `@ecopages/react`, and `createServerComponents()` is their build half. The option also changes the serve module from `@ecopages/react/serve` to `@ecopages/react/server/serve`, so a start without it loads none of that code, and its browser files are the same as before. `react-server-dom-parcel` is an optional peer dependency, needed only with the option. The public use is in [Server components](/docs/integrations/react-server).
 
 ## One server graph
 
@@ -60,7 +61,7 @@ The second check reads the hooks of React from an internal field. A test fails w
 
 `POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when it declares a function or a part with `refresh` (`serverRequirements`). The order is fixed, and nothing the caller sent is read before the guard allows it:
 
-1. Core refuses another method, and the route a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `functions.allowedOrigins` adds an origin.
+1. Core refuses another method, and the route a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
 2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.
 4. The body is read and `input` validated.

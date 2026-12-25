@@ -21,7 +21,6 @@
 			"@ecopages/postcss-processor",
 			"@ecopages/react",
 			"@ecopages/react-router",
-			"@ecopages/react-server",
 			"@ecopages/solid"
 		]
 	],

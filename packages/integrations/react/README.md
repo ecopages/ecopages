@@ -109,6 +109,33 @@ React can own the page, or render components inside a page of another integratio
 
 Foreign Children that a component imports directly from a local file are discovered. Declare the others, such as those behind an `export *` barrel or in a package, in `dependencies.components`, and render them with `EcoEmbed` from `@ecopages/react/eco-embed`.
 
+## Server Components (experimental)
+
+`serverComponent()` renders on the server only, and the browser gets none of its code. `serverFunction()` runs on the server when browser code calls it. The API may change in a minor version.
+
+Install `react-server-dom-parcel`, React's own package, at exactly the version of `react`, 19.3.1 or later, and turn the option on:
+
+```ts
+reactPlugin({ experimental: { serverComponents: true } });
+```
+
+Then declare a server component, and use it in a page as any other:
+
+```tsx
+import { serverComponent } from '@ecopages/react/server';
+import { z } from 'zod';
+import { db } from './db';
+
+export const Product = serverComponent({
+	input: z.object({ id: z.string() }),
+	render: async ({ id }) => <h2>{(await db.product(id)).name}</h2>,
+});
+```
+
+**What a guard does not protect.** A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it, so each function has its own. And a guard knows who calls, not what they ask for: check in the handler that the record belongs to the caller. The guard and `check` of a component's `refresh` do not run when a Page renders the component: the Page decides who sees it.
+
+The [Server components docs](https://ecopages.app/docs/integrations/react-server) cover interactive parts, refresh, server functions and who may call them, limits, runtimes and React security updates.
+
 ## Server-Only Code
 
 Pages can import databases, Node built-ins and other server code for `props`, `middleware` and the other server-only page options: the browser build removes those options and the code only they use. Code the browser needs that uses a server-only import fails the build. See [Server-only code](https://ecopages.app/docs/integrations/react#server-only-code).

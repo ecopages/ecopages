@@ -9,7 +9,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Server components
 
-`@ecopages/react-server` adds two functions to React Pages:
+`@ecopages/react/server` has two functions for React Pages:
 
 - `serverComponent()` declares a component that renders on the server only. The browser gets its HTML and none of its code.
 - `serverFunction()` declares a function that browser code calls and the server runs.
@@ -33,25 +33,24 @@ They are optional. A component you declare with neither works as before: it rend
 <CodeTabs
 	name="react-server-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react-server react-server-dom-parcel' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react-server react-server-dom-parcel' },
-		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react-server react-server-dom-parcel' },
+		{ id: 'npm', label: 'npm', code: 'npm install react-server-dom-parcel' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add react-server-dom-parcel' },
+		{ id: 'bun', label: 'bun', code: 'bun add react-server-dom-parcel' },
 	]}
 	defaultSelectedKey="npm"
 />
 
-It extends [`@ecopages/react`](/docs/integrations/react), which the app needs as well. `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not.
+They are part of [`@ecopages/react`](/docs/integrations/react). `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not. An app without server components does not need it.
 
-Then pass `serverComponents()` to the React plugin:
+Then turn on the option of the React plugin:
 
 ```ts
 import { defineConfig } from '@ecopages/core/config';
 import { reactPlugin } from '@ecopages/react';
 import { ecoRouter } from '@ecopages/react-router';
-import { serverComponents } from '@ecopages/react-server/plugin';
 
 export default defineConfig({
-	integrations: [reactPlugin({ router: ecoRouter(), serverComponents: serverComponents() })],
+	integrations: [reactPlugin({ router: ecoRouter(), experimental: { serverComponents: true } })],
 });
 ```
 
@@ -66,7 +65,7 @@ The build refuses a React older than 19.3.1. Versions [19.3.0](https://github.co
 ## A server component
 
 ```tsx
-import { serverComponent } from '@ecopages/react-server';
+import { serverComponent } from '@ecopages/react/server';
 import { z } from 'zod';
 import { db } from '@/data/db';
 
@@ -143,7 +142,7 @@ export const Order = serverComponent({
 });
 ```
 
-The island calls it with `useRefresh()` from `@ecopages/react-server/client`:
+The island calls it with `useRefresh()` from `@ecopages/react/client`:
 
 ```tsx
 const { refresh, pending } = useRefresh();
@@ -158,7 +157,7 @@ The component shows the answer to its last request, and never one for props it n
 ## A server function
 
 ```ts
-import { serverFunction } from '@ecopages/react-server';
+import { serverFunction } from '@ecopages/react/server';
 import { z } from 'zod';
 import { requireEditor } from '@/guards';
 
@@ -174,18 +173,18 @@ export const renameProduct = serverFunction({
 
 Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Teapot' })`. The browser gets a reference, not the handler. Call it from an event handler or an effect, never while rendering.
 
-- **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react-server`. It runs before the input is read.
+- **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react/server`. It runs before the input is read.
 - **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
 - **`input`** checks what the caller sent. Without it the function takes no input.
 - **The result** is JSON, or JSX written in the same file, which may hold islands. A `Date`, a `Map`, a function or another value JSON would change is a type error, and an error when the function answers. The second check is left out for a function with JSX in its options, which answers in React's own format.
 - **`signal`** aborts when the caller leaves or the time limit passes. It does not stop the handler: one that ignores `signal` works on after the caller got the `504`, so pass it to whatever takes long.
-- **A failed call** throws `ServerFunctionError` from `@ecopages/react-server/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
+- **A failed call** throws `ServerFunctionError` from `@ecopages/react/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
 
 `ecopages build` prints the functions the browser can call and who may call each. One that no script file of the app calls answers `404` in production. That includes a function only a script with `inline: true` calls, so call it from a script file or an island. `ecopages dev` answers for every function you declare.
 
 ### Limits and callers
 
-`serverComponents({ functions })` takes these options:
+In place of `true`, `experimental.serverComponents` takes these options:
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -196,7 +195,7 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 Only pages of the app itself can call a function or refresh a component. Any other site gets a `403`, also when the app turns its own [`csrf`](/docs/server/api-handlers#same-origin-requests) check off or lists that site in `csrf.trustedOrigins`. To let another origin in, name it:
 
 ```ts
-serverComponents({ functions: { allowedOrigins: ['https://admin.example.com'] } });
+reactPlugin({ experimental: { serverComponents: { allowedOrigins: ['https://admin.example.com'] } } });
 ```
 
 The browser also needs CORS headers for such a call, which the app sends itself.

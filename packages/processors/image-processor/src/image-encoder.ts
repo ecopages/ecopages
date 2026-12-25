@@ -20,6 +20,26 @@ export interface EncodedImage {
 /** The input formats that may hold an animation. */
 const ANIMATED_INPUTS: ReadonlySet<string> = new Set(['gif', 'webp']);
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/**
+ * Whether `input` is an animated PNG.
+ *
+ * @remarks
+ * sharp reads one as a still image and does not tell, so this looks for the `acTL` chunk, which an animated PNG has
+ * before its pixels (`IDAT`). Each chunk is its length, its type, the data and a checksum.
+ */
+export function isAnimatedPng(input: Buffer): boolean {
+	if (!input.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return false;
+	for (let offset = PNG_SIGNATURE.length; offset + 8 <= input.length;) {
+		const type = input.toString('latin1', offset + 4, offset + 8);
+		if (type === 'acTL') return true;
+		if (type === 'IDAT') return false;
+		offset += input.readUInt32BE(offset) + 12;
+	}
+	return false;
+}
+
 /** libuv runs four jobs at a time by default; more would only hold more decoded pictures in memory. */
 const MAX_CONCURRENT_ENCODES = 4;
 
@@ -54,13 +74,19 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * @remarks
  * A photo is turned as its EXIF orientation says, and its sizes are those of the turned photo. A transparent image gets
  * a white background in a format without transparency (`jpeg`). An animation stays one as `webp` and fails in the other
- * formats, which would keep only its first frame. sharp loads on the first call, so a process that finds every image in
+ * formats, which would keep only its first frame. An animated PNG always fails, since sharp reads no more than that
+ * frame. sharp loads on the first call, so a process that finds every image in
  * the cache never loads it. It gets the bytes, not the path: given a path it keeps the file open, which stops Windows
  * from deleting it, and may reuse what it read before an edit.
  */
 export async function encodeImage(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
 	const { default: sharp } = await import('sharp');
 	const input = fileSystem.readFileAsBuffer(file);
+	if (isAnimatedPng(input)) {
+		throw new Error(
+			'it is an animated PNG, of which only the first frame would be kept; save it as an animated WebP',
+		);
+	}
 	const { autoOrient, format, pages = 1, hasAlpha } = await sharp(input).metadata();
 	const isAnimated = pages > 1 && ANIMATED_INPUTS.has(format);
 	if (isAnimated && options.format !== 'webp') {

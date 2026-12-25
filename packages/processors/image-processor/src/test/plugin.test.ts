@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { crc32 } from 'node:zlib';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { path } from '@ecopages/file-system/path';
 import sharp from 'sharp';
@@ -17,6 +18,13 @@ describe('imageProcessorPlugin', () => {
 	const outputDir = () => path.join(rootDir, 'dist/client/assets/images');
 	const cacheDir = () => path.join(rootDir, '.eco/cache/ecopages-image-processor');
 	const outputs = () => fs.readdirSync(outputDir()).filter((name) => !name.startsWith('.'));
+
+	const makeCachedFilesOld = () => {
+		const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+		for (const name of fs.readdirSync(path.join(cacheDir(), 'files'))) {
+			fs.utimesSync(path.join(cacheDir(), 'files', name), yesterday, yesterday);
+		}
+	};
 
 	const readOutput = ({ src }: ImageSource) => fs.readFileSync(path.join(outputDir(), path.basename(src)));
 
@@ -135,11 +143,27 @@ describe('imageProcessorPlugin', () => {
 		await plugin.loadAsset(photo);
 		await plugin.loadAsset(await createPhoto('src/icon.png', 64, 32));
 		fs.rmSync(photo);
+		makeCachedFilesOld();
 
 		await plugin.setup();
 
 		expect(fs.readdirSync(path.join(cacheDir(), 'files'))).toHaveLength(1);
 		expect(fs.readdirSync(cacheDir()).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+	});
+
+	it('keeps the files another build wrote before their entry', async () => {
+		const plugin = await createPlugin();
+		await plugin.loadAsset(photo);
+		for (const name of fs.readdirSync(cacheDir()).filter((entry) => entry.endsWith('.json'))) {
+			fs.rmSync(path.join(cacheDir(), name));
+		}
+
+		await plugin.setup();
+		expect(fs.readdirSync(path.join(cacheDir(), 'files'))).toHaveLength(4);
+
+		makeCachedFilesOld();
+		await plugin.setup();
+		expect(fs.readdirSync(path.join(cacheDir(), 'files'))).toEqual([]);
 	});
 
 	it('encodes nothing until a module imports an image', async () => {
@@ -178,6 +202,25 @@ describe('imageProcessorPlugin', () => {
 		const encoded = await sharp(readOutput(image)).metadata();
 		expect(encoded.pages).toBe(2);
 		await expect((await createPlugin({ format: 'avif' })).loadAsset(animation)).rejects.toThrow('it is animated');
+	});
+
+	it('refuses an animated PNG, and takes a still one', async () => {
+		const still = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } })
+			.png()
+			.toBuffer();
+		const afterHeader = still.indexOf('IHDR') + 4 + 13 + 4;
+		const chunk = Buffer.alloc(20);
+		chunk.writeUInt32BE(8, 0);
+		chunk.write('acTL', 4, 'latin1');
+		chunk.writeUInt32BE(2, 8);
+		chunk.writeUInt32BE(crc32(chunk.subarray(4, 16)), 16);
+		const animated = path.join(rootDir, 'src/loop.png');
+		fs.writeFileSync(animated, Buffer.concat([still.subarray(0, afterHeader), chunk, still.subarray(afterHeader)]));
+
+		await expect((await createPlugin()).loadAsset(animated)).rejects.toThrow('it is an animated PNG');
+
+		fs.writeFileSync(animated, still);
+		expect(await (await createPlugin()).loadAsset(animated)).toMatchObject({ width: 8 });
 	});
 
 	it('puts a transparent image on white in a format without transparency', async () => {

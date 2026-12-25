@@ -7,6 +7,12 @@ import { encodeImage, type EncodingOptions } from './image-encoder.ts';
 /** Raise it when {@link encodeImage} gives other bytes for the same image and options. */
 const ENCODER_VERSION = 1;
 
+/**
+ * How long a file no entry names is kept: another build of the app writes the files of an image before the entry that
+ * names them.
+ */
+const UNNAMED_FILE_LIFETIME_MS = 60 * 60 * 1000;
+
 /** The files one image was encoded into. */
 interface CacheEntry {
 	/** The image, relative to the app's root, so a cache restored in another folder is still valid. */
@@ -66,7 +72,7 @@ export class EncodedImageCache {
 		return loading;
 	}
 
-	/** Removes the entries of images that are gone, and the files no entry names. */
+	/** Removes the entries of images that are gone, and the files no entry has named for {@link UNNAMED_FILE_LIFETIME_MS}. */
 	prune(): void {
 		if (!fileSystem.exists(this.locations.cacheDir)) return;
 		const used = new Set<string>();
@@ -82,8 +88,14 @@ export class EncodedImageCache {
 		}
 		if (!fileSystem.exists(this.filesDir)) return;
 		for (const { name } of fileSystem.readdir(this.filesDir)) {
-			if (!used.has(name)) fileSystem.remove(path.join(this.filesDir, name));
+			if (!used.has(name) && this.isOld(name)) fileSystem.remove(path.join(this.filesDir, name));
 		}
+	}
+
+	/** Whether a file was written long ago, or was removed by another build in the meantime. */
+	private isOld(name: string): boolean {
+		const file = this.cached(name);
+		return !fileSystem.exists(file) || Date.now() - fileSystem.stat(file).mtimeMs > UNNAMED_FILE_LIFETIME_MS;
 	}
 
 	private async loadOnce(file: string, key: string): Promise<ImageSource> {

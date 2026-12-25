@@ -50,7 +50,6 @@ const LOCAL_PACKAGE_DIST = {
 	'@ecopages/postcss-processor': path.join(repoRoot, 'packages', 'processors', 'postcss-processor', 'dist'),
 	'@ecopages/react': path.join(repoRoot, 'packages', 'integrations', 'react', 'dist'),
 	'@ecopages/react-router': path.join(repoRoot, 'packages', 'react-router', 'dist'),
-	'@ecopages/react-server': path.join(repoRoot, 'packages', 'integrations', 'react-server', 'dist'),
 	'@ecopages/ecopages-jsx': path.join(repoRoot, 'packages', 'integrations', 'ecopages-jsx', 'dist'),
 	'@ecopages/kitajs': path.join(repoRoot, 'packages', 'integrations', 'kitajs', 'dist'),
 	'@ecopages/lit': path.join(repoRoot, 'packages', 'integrations', 'lit', 'dist'),

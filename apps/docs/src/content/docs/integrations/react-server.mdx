@@ -5,6 +5,7 @@ order: 4.5
 ---
 
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Server components
 
@@ -29,11 +30,19 @@ They are optional. A component you declare with neither works as before: it rend
 
 ## Installation
 
-```bash
-pnpm add @ecopages/react-server react-server-dom-parcel
-```
+<CodeTabs
+	name="react-server-install"
+	tabs={[
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react-server react-server-dom-parcel' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react-server react-server-dom-parcel' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react-server react-server-dom-parcel' },
+	]}
+	defaultSelectedKey="npm"
+/>
 
-`react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, and the build says so when it has not.
+It extends [`@ecopages/react`](/docs/integrations/react), which the app needs as well. `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, and the build says so when it has not.
+
+Then pass `serverComponents()` to the React plugin:
 
 ```ts
 import { defineConfig } from '@ecopages/core/config';
@@ -48,7 +57,9 @@ export default defineConfig({
 
 `ecopages build` and `ecopages start` are tested on Node and Bun, and `ecopages dev` on Node.
 
-Update the three React packages together, and build and deploy again after a security update: the build contains the code of `react-server-dom-parcel`.
+### React security updates
+
+`react` and `react-server-dom-parcel` are peer dependencies, so a fix in React does not wait for an Ecopages release. Update `react`, `react-dom` and `react-server-dom-parcel` together, then build and deploy again: the build contains the code of `react-server-dom-parcel`.
 
 ## A server component
 
@@ -169,11 +180,13 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 
 ### Limits and callers
 
-```ts
-serverComponents({ functions: { maxBodySize: 100 * 1024, timeoutMs: 30_000 } });
-```
+`serverComponents({ functions })` takes these options:
 
-These are the defaults. A call past `timeoutMs` ends with status `504`, and its `signal` aborts. The app's `maxRequestBodySize` applies as well.
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `maxBodySize` | `number` | `102400` | Most bytes a call may send. The app's `maxRequestBodySize` applies as well |
+| `timeoutMs` | `number` | `30000` | How long a call may run. Past it the call ends with status `504`, and its `signal` aborts |
+| `allowedOrigins` | `string[]` | `[]` | Other origins whose pages may call |
 
 Only pages of the app itself can call a function or refresh a component. Any other site gets a `403`, also when the app turns its own [`csrf`](/docs/server/api-handlers#same-origin-requests) check off. To let another origin in, name it:
 

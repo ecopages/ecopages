@@ -702,6 +702,10 @@ export class HmrManager implements IHmrManager {
 		return [...this.strategies].sort((left, right) => right.priority - left.priority);
 	}
 
+	public updatesPage(filePath: string, pageFile: string): boolean {
+		return this.selectChangeStrategy(filePath).updatesPage(filePath, pageFile);
+	}
+
 	public appliesInPlaceOnForeignPages(filePath: string): boolean {
 		return this.selectChangeStrategy(filePath).appliesInPlaceOnForeignPages(filePath);
 	}

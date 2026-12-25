@@ -29,13 +29,21 @@
 	"peerDependencies": {
 		"@ecopages/core": "workspace:*",
 		"@ecopages/jsx": "^0.16.0",
-		"react": "^19.2.6"
+		"@solidjs/web": "~2.0.6",
+		"react": "^19.2.6",
+		"solid-js": "~2.0.6"
 	},
 	"peerDependenciesMeta": {
 		"@ecopages/jsx": {
 			"optional": true
 		},
+		"@solidjs/web": {
+			"optional": true
+		},
 		"react": {
+			"optional": true
+		},
+		"solid-js": {
 			"optional": true
 		}
 	},
@@ -46,8 +54,10 @@
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
 		"@ecopages/jsx": "^0.16.3",
+		"@solidjs/web": "~2.0.6",
 		"@types/react": "^19.3.4",
-		"react": "^19.2.6"
+		"react": "^19.2.6",
+		"solid-js": "~2.0.6"
 	},
 	"exports": {
 		".": {
@@ -69,6 +79,10 @@
 		"./component/react": {
 			"default": "./src/component/react.ts",
 			"types": "./src/component/react.ts"
+		},
+		"./component/solid": {
+			"default": "./src/component/solid.ts",
+			"types": "./src/component/solid.ts"
 		}
 	}
 }

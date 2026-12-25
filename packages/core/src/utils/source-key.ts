@@ -1,5 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { assertBrowserScriptAllowed } from './denied-browser-files.ts';
 import { findPackageRoot, readPackageIdentity } from './package-path.ts';
 import { isPathInside } from './path-containment.ts';
 import { isScriptPackageSpecifier, type ScriptSpecifierResolver } from './script-specifier.ts';
@@ -271,12 +272,19 @@ export class SourceKeys {
 	 * arithmetic would not give, so a sealed start finds it in the build's record and resolves nothing: the package may
 	 * not be installed where it runs.
 	 *
-	 * @throws When no installed package provides the specifier, naming it and the declaring file; in a sealed start,
-	 * for a specifier the build did not record.
+	 * A denied file is refused here, by the path the script names: its key is made from its real path, which no longer
+	 * tells that a link was denied.
+	 *
+	 * @throws When the script leads to a denied file; when no installed package provides the specifier, naming it and
+	 * the declaring file; in a sealed start, for a specifier the build did not record.
 	 */
 	declaredScript(declaringKey: string, src: string): string {
 		const dirKey = sourceKeyDir(declaringKey);
-		if (!isScriptPackageSpecifier(src)) return this.declared(dirKey, src);
+		if (!isScriptPackageSpecifier(src)) {
+			const dir = this.sealed ? undefined : this.locate(dirKey);
+			if (dir !== undefined) assertBrowserScriptAllowed(this.rootDir, path.resolve(dir, src));
+			return this.declared(dirKey, src);
+		}
 		const spelling = `${SPECIFIER_SPELLING}${src}`;
 		if (this.sealed) return this.recordedDeclaration(this.sealed, dirKey, src, spelling, undefined);
 		if (!this.specifierResolver) {
@@ -284,7 +292,9 @@ export class SourceKeys {
 				`[ecopages] ${declaringKey}: the script \`${src}\` names a package, which only ecopages build and ecopages dev resolve. Run \`ecopages build\` first, or start the built app.`,
 			);
 		}
-		const key = this.key(this.specifierResolver(this.rootDir, this.resolve(dirKey), src, declaringKey));
+		const file = this.specifierResolver(this.rootDir, this.resolve(dirKey), src, declaringKey);
+		assertBrowserScriptAllowed(this.rootDir, file);
+		const key = this.key(file);
 		this.declaredByDir.set(
 			dirKey,
 			(this.declaredByDir.get(dirKey) ?? new Map<string, string>()).set(spelling, key),

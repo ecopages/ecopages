@@ -5,7 +5,7 @@ import type { ImageSource } from './attributes.ts';
 import { encodeImage, type EncodingOptions } from './image-encoder.ts';
 
 /** Raise it when {@link encodeImage} gives other bytes for the same image and options. */
-const ENCODER_VERSION = 1;
+const ENCODER_VERSION = 2;
 
 /**
  * How long a file no entry names is kept: another build of the app writes the files of an image before the entry that

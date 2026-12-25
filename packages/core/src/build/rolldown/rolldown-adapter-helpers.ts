@@ -16,6 +16,7 @@ import { path, type PathApi } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { stripVTControlCharacters } from 'node:util';
 import { recordBuildEntryOutput, resolveBuildEntryPath, resolveRequestedBuildEntries } from '../build-graph.ts';
+import { moduleVariantFile } from '../module-variant.ts';
 import type {
 	BundleError,
 	ChunkingContext,
@@ -766,7 +767,7 @@ async function buildRolldownInputPlugins(
 	);
 	const assetModules = createAssetModulePlugins(contextRoot, options.assets, records.watchFiles);
 	return [
-		...(options.refuseDeniedFiles ? [createDeniedFileGuardPlugin(contextRoot)] : []),
+		...(options.environment === 'browser' ? [createDeniedFileGuardPlugin(contextRoot, records.pluginModules)] : []),
 		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
@@ -818,7 +819,7 @@ async function buildRolldownInputOptions(
 		transform: buildRolldownTransformOptions(options),
 		resolve: {
 			...(conditionNames ? { conditionNames } : {}),
-			...(options.refuseDeniedFiles ? DENIED_FILE_GUARD_RESOLVE_OPTIONS : {}),
+			...(options.environment === 'browser' ? DENIED_FILE_GUARD_RESOLVE_OPTIONS : {}),
 		},
 		treeshake: typeof options.treeshaking === 'boolean' ? options.treeshaking : true,
 		...(options.packageChunks ? { preserveEntrySignatures: 'allow-extension' as const } : {}),
@@ -1184,7 +1185,7 @@ function isHashedSourceMap(fileName: string, hashedFileNames: ReadonlySet<string
 function sourceModulePath(moduleId: string, root: string): string[] {
 	if (moduleId.startsWith('\0')) return [];
 	const filePath = moduleId.startsWith('file:') ? path.fromFileUrl(moduleId) : moduleId;
-	return path.isAbsolute(filePath) ? [resolveBuildEntryPath(filePath, root)] : [];
+	return path.isAbsolute(filePath) ? [resolveBuildEntryPath(moduleVariantFile(filePath), root)] : [];
 }
 
 /** Maps a Rolldown `output` to the output fields of a {@link BuildSuccess}. */

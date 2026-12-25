@@ -15,6 +15,7 @@ import { Processor } from '../../plugins/processor.ts';
 import { createBuildSuccess } from '../../__fixtures__/build/build-result.ts';
 import { RolldownBuildAdapter } from '../rolldown/rolldown-build-adapter.ts';
 import { assertBuildSucceeded } from '../build-log.ts';
+import { createMappedSourceTransformResult } from '../mapped-source-transform.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 
@@ -425,4 +426,39 @@ test('server and browser requests carry the stylesheet extensions of the registe
 		createServerBuildRequest(createAppConfig(), { entrypoints: ['/app/a.ts'] }).stylesheets?.extensions,
 		['.css'],
 	);
+});
+
+test('a browser build writes no map, which would publish the server-only code a transform removed', async () => {
+	const rootDir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-browser-maps-')));
+	try {
+		const entrypoint = path.join(rootDir, 'page.ts');
+		writeFileSync(entrypoint, "import { key } from './key.server';\nexport const label = 'Votes';\nvoid key;\n");
+		const plugin: EcoBuildPlugin = {
+			name: 'remove-server-only-code',
+			environments: ['browser'],
+			setup(build) {
+				build.transform({ filter: /page\.ts$/ }, () => {
+					const source = "const SECRET = 'swordfish';\nexport const label = 'Votes';\n";
+					return createMappedSourceTransformResult(source, entrypoint, (edited) => edited.remove(0, 28));
+				});
+			},
+		};
+		const result = await new RolldownBuildAdapter().build(
+			createBrowserBuildRequest(
+				{ ...createAppConfig(), rootDir },
+				{ entrypoints: [entrypoint], outdir: path.join(rootDir, 'dist'), plugins: [plugin] },
+			),
+		);
+
+		assertBuildSucceeded(result, 'Build failed');
+		assert.deepEqual(
+			result.outputs.filter((output) => output.path.endsWith('.map')),
+			[],
+		);
+		const code = result.outputs.map((output) => readFileSync(output.path, 'utf-8')).join('');
+		assert.match(code, /Votes/);
+		assert.doesNotMatch(code, /swordfish|sourceMappingURL/);
+	} finally {
+		rmSync(rootDir, { recursive: true, force: true });
+	}
 });

@@ -12,6 +12,7 @@ sources:
   - packages/processors/image-processor/src/component/html.ts
   - packages/processors/image-processor/src/component/jsx.ts
   - packages/processors/image-processor/src/component/react.ts
+  - packages/processors/image-processor/src/component/solid.ts
   - packages/core/src/plugins/processor.ts
   - packages/core/src/assets/hashed-browser-asset.ts
 ---
@@ -39,6 +40,7 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 - A photo is turned as its EXIF orientation says before it is measured, since the written files hold no EXIF data.
 - A transparent image gets a white background as `jpeg`.
 - An animated GIF or WebP stays animated as `webp`, and fails in another format, which would keep its first frame only. An animated PNG always fails: sharp reads one as a still image, so `isAnimatedPng()` looks for its `acTL` chunk.
+- A still image is decoded once, and each width is made from the pixels of the largest one. Decoding takes most of the time for a large photo, and in development the first request of a Page waits for its images.
 - At most four images are read and encoded at once in a process, each with all its widths. An image that waits is not read yet, which bounds the memory.
 - sharp loads with the first encode, so a build that finds every image in the cache does not load it.
 
@@ -59,7 +61,7 @@ The server and the browser build ask for the same image at about the same time, 
 
 ## Attributes
 
-`imageAttributes(source, props)` in `attributes.ts` is the one place that decides the attributes of an `<img>`; it has no renderer and no server code. Every `EcoImage` renders what it returns, and the React module renames `srcset` and `fetchpriority`.
+`imageAttributes(source, props)` in `attributes.ts` is the one place that decides the attributes of an `<img>`; it has no renderer and no server code. Every `EcoImage` renders what it returns, and the React module renames `srcset` and `fetchpriority`. The Solid component computes them in a memo, so they follow its props.
 
 - `width` and `height` are always written. A missing one follows from the other by the shape of the image.
 - A lazy image gets `sizes="auto, <guess>"`. The guess, `(min-width: <width>px) <width>px, 100vw`, serves browsers without automatic sizes. An image that is not lazy gets the guess alone, because browsers ignore `auto` there.

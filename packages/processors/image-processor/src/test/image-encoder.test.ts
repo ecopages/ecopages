@@ -33,6 +33,31 @@ it('reads no image before another one is done, past the limit', async () => {
 	expect(images.map((files) => files.map(({ width }) => width))).toEqual(Array(12).fill([400, 800]));
 });
 
+it('gives every width the pixels and the shape of the image, turned as its EXIF orientation says', async () => {
+	const red = sharp({ create: { width: 400, height: 600, channels: 3, background: '#cc0000' } });
+	const input = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#336699' } })
+		.composite([{ input: await red.png().toBuffer(), left: 0, top: 0 }])
+		.withMetadata({ orientation: 6 })
+		.png()
+		.toBuffer();
+	const file = path.join(path.dirname(photo), 'turned.png');
+	fs.writeFileSync(file, input);
+
+	const files = await encodeImage(file, { widths: [150, 300, 600], quality: 80, format: 'png' });
+
+	expect(files.map(({ width, height }) => [width, height])).toEqual([
+		[150, 200],
+		[300, 400],
+		[600, 800],
+	]);
+	for (const { bytes, width, height } of files) {
+		const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+		const pixel = (y: number) => [...data.subarray((y * width + 5) * info.channels).subarray(0, 3)];
+		expect(pixel(5)).toEqual([204, 0, 0]);
+		expect(pixel(height - 5)).toEqual([51, 102, 153]);
+	}
+});
+
 it('gives the place of an image that fails to the next one', async () => {
 	const broken = path.join(path.dirname(photo), 'broken.jpg');
 	fs.writeFileSync(broken, 'not an image');

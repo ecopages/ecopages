@@ -89,7 +89,6 @@ test('createBuildRequestIdentity distinguishes every BuildOptions field', () => 
 		external: [['react'], ['react-dom']],
 		jsx: [{ importSource: 'react' }, { importSource: 'preact' }],
 		workerEntries: [true, false],
-		refuseDeniedFiles: [false, true],
 		importAttributes: [true, false],
 		ssrScriptEntries: [true, false],
 		deliveredStylesheets: [['/app/a.module.css'], ['/app/b.module.css']],

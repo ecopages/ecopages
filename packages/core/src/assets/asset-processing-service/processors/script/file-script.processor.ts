@@ -1,5 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
+import { assertBrowserScriptAllowed } from '../../../../build/denied-browser-files.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types.ts';
 import type { ProcessedAsset, ResolvedFileScriptAsset } from '../../assets.types.ts';
 import { assertBrowserOutputInsideDist, sourceRelativeBrowserAssetPath } from '../../../browser-asset-output.ts';
@@ -87,6 +88,7 @@ export class FileScriptProcessor extends BaseScriptProcessor<ResolvedFileScriptA
 	 * is emitted in `dist/client/assets` under the bundler's `[name]-[hash]` name.
 	 */
 	async process(dep: ResolvedFileScriptAsset): Promise<ProcessedAsset> {
+		assertBrowserScriptAllowed(this.appConfig.rootDir, dep.filepath);
 		const hmrManager = this.getActiveHmrManager();
 		if (hmrManager?.isEnabled() && !dep.inline && this.shouldBundle(dep)) {
 			return this.processWithHmr(dep, hmrManager);

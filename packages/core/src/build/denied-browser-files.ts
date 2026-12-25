@@ -37,6 +37,12 @@ export function formatDeniedBrowserFiles(uses: readonly string[]): string {
 	].join('\n');
 }
 
+/** Throws when `file`, a script the page loads as written, is a denied file: no build looks at it. */
+export function assertBrowserScriptAllowed(root: string, file: string): void {
+	const denied = describeDeniedFile(root, file);
+	if (denied !== undefined) throw new Error(`[ecopages] ${formatDeniedBrowserFiles([describeDeniedScript(denied)])}`);
+}
+
 /** The {@link formatDeniedBrowserFiles} line of a denied file that no module imports: the page loads it as a script. */
 export function describeDeniedScript(denied: string): string {
 	return `a page loads ${denied}`;

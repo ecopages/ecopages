@@ -1176,7 +1176,6 @@ export class DevTransformVendorRegistry {
 			writeToDisk: false,
 			minify: false,
 			externalPackages: false,
-			refuseDeniedFiles: true,
 			treeshaking: true,
 			splitting: true,
 			conditions: [...graph.conditions],

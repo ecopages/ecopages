@@ -558,8 +558,8 @@ export function resolveProjectModule(
 }
 
 /**
- * Resolves a TS path alias import using the app's tsconfig `paths` (via oxc-resolver) to a real path, by which a build
- * names every module.
+ * Resolves a TS path alias import using the app's tsconfig `paths` (via oxc-resolver) to the path that names it in a
+ * build ({@link moduleFilePath}).
  */
 export function resolveProjectImportPath(projectRoot: string, fromFile: string, specifier: string): string | undefined {
 	if (!matchesTsconfigPathPrefix(specifier, loadTsconfigPathPrefixes(projectRoot))) {
@@ -567,7 +567,7 @@ export function resolveProjectImportPath(projectRoot: string, fromFile: string, 
 	}
 
 	const file = resolveProjectModulePath(projectRoot, fromFile, specifier);
-	return file === undefined ? undefined : fileSystem.realpath(file);
+	return file === undefined ? undefined : moduleFilePath(file);
 }
 
 const packageStylesheetResolvers = new Map<string, ResolverFactoryType>();

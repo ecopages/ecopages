@@ -8,6 +8,7 @@ import { declareLazyScriptEntries } from '../route-renderer/page-loading/lazy-en
 import { assignSsrPreloadScripts } from '../route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 import { bindComponentIdentity } from '../eco/component-identity.ts';
 import { SourceKeys } from '../utils/source-key.ts';
+import { assertBrowserScriptAllowed } from './denied-browser-files.ts';
 import { resolveScriptPackageSpecifier } from './resolve-script-package-specifier.ts';
 
 const roots: string[] = [];
@@ -114,6 +115,25 @@ describe('declaredScript', () => {
 		write(path.join(lateDir, 'index.js'));
 
 		expect(keys.declaredScript(declaringFile, 'late-kit')).toBe('package:late-kit@1.0.0/index.js');
+	});
+
+	it.each([
+		['its own name', './.env.js', '.env.js'],
+		['a link to it', './link.js', 'link.js'],
+	])('keeps the name of a file browser code may not hold, by %s, so the script is refused', (_, entry, name) => {
+		const { keys, rootDir } = app();
+		const denied = path.join(rootDir, 'node_modules/denied-kit');
+		write(
+			path.join(denied, 'package.json'),
+			JSON.stringify({ name: 'denied-kit', version: '1.0.0', exports: entry }),
+		);
+		write(path.join(denied, '.env.js'));
+		symlinkSync('.env.js', path.join(denied, 'link.js'));
+
+		const file = keys.resolve(keys.declaredScript(declaringFile, 'denied-kit'));
+
+		expect(file).toBe(path.join(denied, name));
+		expect(() => assertBrowserScriptAllowed(rootDir, file)).toThrow(`a page loads node_modules/denied-kit/${name}`);
 	});
 
 	it('is replayed from the build record at a sealed start, which resolves nothing', () => {

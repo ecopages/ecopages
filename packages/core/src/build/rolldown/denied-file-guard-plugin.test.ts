@@ -48,7 +48,6 @@ describe('a browser build that reaches a denied file', () => {
 		for (const [link, target] of Object.entries(links)) symlinkSync(target, path.join(root, link));
 		const result = await new RolldownBuildAdapter().build({
 			environment: 'browser',
-			refuseDeniedFiles: true,
 			entrypoints: { entry: path.join(root, 'src/entry.ts') },
 			outdir: path.join(root, 'dist'),
 			root,
@@ -217,7 +216,7 @@ describe('a browser build that reaches a denied file', () => {
 				'src/.env.json': SECRET_JSON,
 				'src/entry.ts': "import value from './.env.json';\nconsole.log(value);\n",
 			},
-			{ environment: 'server', refuseDeniedFiles: false },
+			{ environment: 'server' },
 		);
 
 		expect(error).toBeUndefined();

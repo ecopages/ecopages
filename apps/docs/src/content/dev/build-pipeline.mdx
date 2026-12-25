@@ -18,6 +18,7 @@ sources:
   - packages/core/src/build/rolldown/resolve-conditions.ts
   - packages/core/src/build/rolldown/ecopages-packages.ts
   - packages/core/src/build/rolldown/one-ecopages-package-plugin.ts
+  - packages/core/src/build/rolldown/denied-file-guard-plugin.ts
   - packages/core/src/assets/browser-runtime-chunks.build.test.ts
   - packages/core/src/build/rolldown/package-chunk-dynamic-imports.test.ts
   - packages/core/src/build/browser-runtime-modules.test-support.ts
@@ -295,6 +296,18 @@ flowchart TD
 ```
 
 A route that fails to plan is reported, not fatal on its own. A concrete instance becomes a page failure; a route template only warns (a dynamic Page whose `paths` lists entries is planned once per entry with that entry's Params, its `dependencies` resolver reading them, never as a template), and `ecopages start` then fails the requests that need a dependency only that plan would have recorded.
+
+## Denied files in browser code
+
+Every browser build runs `createDeniedFileGuardPlugin()` first. It fails when a module imports a file that `isDeniedFile()` names, the list the dev server refuses to serve. Server builds do not run it, so server code may import such a file.
+
+- **The file Rolldown resolved, before links are followed, decides.** Its real path no longer tells that a `.env.json` linked to it. A browser build therefore resolves with links kept (`resolve.symlinks: false`). The guard judges that path (`findDeniedPath()`) and names every other module by its real path, as Rolldown does by default. The alias plugin keeps the name of a denied link too (`moduleFilePath()`).
+- **The content is not read.** A denied module loads as an empty one, so neither an output nor a parse error can quote it.
+- **All imports in one error.** `buildEnd` names every importer with the file it leads to, relative to the app. It reads the graph before tree shaking, so an import the bundler could drop is reported too.
+
+The dev server compiles one app module at a time and leaves its imports external, so the guard does not see them there. `readBrowserImports()` judges them with the same list, and the importer fails with the same message. [Dev server](/dev/dev-server)
+
+A script the page loads as written (`bundle: false`, `classic: true` or inline) has no build. The script Processors check it with `assertBrowserScriptAllowed()`, which gives the same error.
 
 ## Outputs of the browser build
 

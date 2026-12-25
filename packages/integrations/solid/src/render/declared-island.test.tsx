@@ -3,7 +3,7 @@ import type { ComponentRenderInput, PageClientPlan } from '@ecopages/core/integr
 import { requireAppRuntime } from '@ecopages/core/integration';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
 import type { JSX } from '@solidjs/web';
-import { createMemo, Loading } from 'solid-js';
+import { createMemo, Errored, Loading } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EcoEmbed } from '../eco-embed.ts';
 import { SolidRenderer } from './solid-renderer.ts';
@@ -136,6 +136,41 @@ describe('eco.component({ island }) in Solid', () => {
 		expect(await renderAround(() => <Like />, [Like])).toContain('ready');
 	});
 
+	it.each<[string, Around]>([
+		['a Layout', { part: 'layout' }],
+		['a Page that does not hydrate', { part: 'page', hydratesPages: false }],
+	])('sends no script with async content of %s', async (_name, around) => {
+		const Slow = () => {
+			const text = createMemo(() => Promise.resolve('ready'));
+			return <b>{text()}</b>;
+		};
+		const Broken = () => {
+			const text = createMemo(() => Promise.reject<string>(new Error('down')));
+			return <b>{text()}</b>;
+		};
+
+		const html = await renderAround(
+			() => (
+				<>
+					<Loading fallback="waits">
+						<Slow />
+					</Loading>
+					<Errored fallback={<i>failed</i>}>
+						<Loading fallback="waits">
+							<Broken />
+						</Loading>
+					</Errored>
+				</>
+			),
+			[],
+			around,
+		);
+
+		expect(html).toContain('ready');
+		expect(html).toContain('failed');
+		expect(html).not.toContain('<script');
+	});
+
 	it.each<[string, (Like: ReturnType<typeof createIsland>) => JSX.Element, string]>([
 		['a function', (Like) => <Like label={() => 1} />, '/app/src/like.tsx got a function as props.label'],
 		['a nested date', (Like) => <Like label={{ at: new Date(0) }} />, 'got a Date as props.label.at'],
@@ -163,6 +198,22 @@ describe('eco.component({ island }) in Solid', () => {
 
 		expect(html).toContain('formatted');
 		expect(html).toContain('child');
+	});
+
+	it('creates the JSX in a prop once where it renders in place', async () => {
+		const create = vi.fn((): JSX.Element => <b>label</b>);
+		const Label = () => create();
+		const Like = eco.component<{ label: JSX.Element }, JSX.Element>({
+			identity: identity('like'),
+			integration: 'solid',
+			island: true,
+			render: (props) => <p>{props.label}</p>,
+		});
+
+		const html = await renderAround(() => <Like label={<Label />} />, [Like], { part: 'page' });
+
+		expect(html).toContain('label</b>');
+		expect(create).toHaveBeenCalledTimes(1);
 	});
 
 	it.each<[string, ComponentIsland, string]>([

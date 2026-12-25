@@ -2,9 +2,10 @@ import type { EcoComponent } from '@ecopages/core';
 import { hydrate } from '@solidjs/web';
 import { hydrateRoots, type HydratableRoot, type HydrateRootsOptions } from '../root/browser/hydrate-roots.ts';
 import { composeView, renderPart } from '../compose-view.ts';
+import { flushBetweenReplays } from './flush-replays.ts';
 import { createServerChildren } from './foreign-boundary.ts';
 import { dropEventsIn, forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
-import { LATE_ROOT_MODULE_ATTRIBUTE } from '../root/root-element.ts';
+import { LATE_ROOT_MODULE_ATTRIBUTE, LATE_ROOT_TRIGGER_ATTRIBUTE } from '../root/root-element.ts';
 import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
 
 function createView({ root, component }: HydratableRoot): () => unknown {
@@ -36,6 +37,8 @@ export function hydrateSolidRoots(importModule?: HydrateRootsOptions['importModu
 				renderId: loaded.root.renderId,
 			});
 			forgetHydrationData(loaded.root.renderId);
+			const trigger = loaded.host.getAttribute(LATE_ROOT_TRIGGER_ATTRIBUTE);
+			if (trigger !== null) flushBetweenReplays(trigger);
 			return dispose;
 		},
 	});

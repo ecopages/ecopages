@@ -53,14 +53,19 @@ test.describe('Solid Pages that do not hydrate', () => {
 			expect(reports).toEqual([]);
 		});
 
-		test(`keeps the fallback of ${path} for content that misses the time limit`, async ({ page, request }) => {
+		test(`keeps the fallback of ${path} for content that misses the time limit`, async ({
+			page,
+			request,
+			appOptions,
+		}) => {
+			const streams = path === 'report' && appOptions?.serve === 'moved-start';
 			const reports = collectReports(page);
 			const gate = `gate-${crypto.randomUUID()}`;
 			if (path === 'report') await request.get(`/release?gate=${gate}&name=first`);
 
 			await page.goto(`/${path}/?gate=${gate}`);
 
-			if (path === 'report') await expect(page.getByTestId('first')).toContainText('first from server');
+			if (streams) await expect(page.getByTestId('first')).toContainText('first from server');
 			await expect(page.getByTestId('outer-fallback')).toBeVisible();
 			await expect(page.getByTestId('outer')).toHaveCount(0);
 			await expect(page.locator('eco-solid-root')).toHaveCount(0);

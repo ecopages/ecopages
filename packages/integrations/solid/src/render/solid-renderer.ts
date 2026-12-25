@@ -77,6 +77,26 @@ function assertNoChildren({ component, props }: ForeignChildInterceptionInput): 
 	);
 }
 
+/**
+ * Whether a Solid Component is part of the tree around it, rather than an Island of its own.
+ *
+ * @remarks
+ * It is asked before anything reads the props: reading JSX in a prop creates it, and Solid counts what it creates to
+ * number the elements for hydration.
+ *
+ * @throws When an Island got children.
+ */
+function rendersInPlace(input: ForeignChildInterceptionInput, around: ComponentRenderInput): boolean {
+	const { component } = input;
+	if (!component.config?.island || component === around.component) return true;
+	if (isHydratable()) {
+		warnIslandInPlace(component, around);
+		return true;
+	}
+	assertNoChildren(input);
+	return false;
+}
+
 export type SolidRendererSettings = { hydratesPage: HydratesPage };
 
 let rendersOutsideRoutes = 0;
@@ -157,14 +177,7 @@ const createHooks = (
 			const roots = hydratesPage(page) ? [{ file: page.config?.identity?.file ?? file }] : [];
 			return { dependencies: await createRootAssets(appConfig, roots, BOOTSTRAPS) };
 		},
-		isolatesIsland: (input, render) => {
-			if (isHydratable()) {
-				warnIslandInPlace(input.component, render);
-				return false;
-			}
-			assertNoChildren(input);
-			return true;
-		},
+		isolatesIsland: () => true,
 		buildIslandClientAssets: async (plan) => {
 			const dependencies = [...(await createIslandAssets(plan)), ...plan.lazyClientEntries];
 			if (dependencies.length === 0) return { processedAssets: [] };
@@ -199,7 +212,7 @@ export class SolidRenderer extends BaseRenderer {
 		return {
 			interceptForeignChild: (input: ForeignChildInterceptionInput) => {
 				const isOwn = !input.targetIntegration || input.targetIntegration === SOLID_PLUGIN_NAME;
-				if (isOwn && !input.component.config?.island) return { kind: 'inline' as const };
+				if (isOwn && rendersInPlace(input, options.renderInput)) return { kind: 'inline' as const };
 				const { props } = input;
 				const own = Object.fromEntries(
 					Object.keys(props).flatMap((name) => (name === 'children' ? [] : [[name, props[name]]])),

@@ -270,7 +270,7 @@ describe('streamView', () => {
 			);
 			const late = join(await readAll(frames));
 
-			expect(shell).toContain('Loading slow');
+			expect(shell).toMatch(/Loading (<!--\$-->)?slow/);
 			expect(late).toContain('slow content');
 			expect(`${shell}${late}`).not.toContain('_hk');
 		});

@@ -7,7 +7,10 @@ export type SolidRenderInput = {
 	view: () => unknown;
 	/** What the ids of this render start with, unique in the document. */
 	renderId: string;
-	/** Whether the browser hydrates the view, and so renders the content the server could not finish. */
+	/**
+	 * Whether the browser hydrates the view, and so renders the content the server could not finish. A finished view
+	 * it does not hydrate comes without Solid's scripts, which hold the data for that.
+	 */
 	hydrates: boolean;
 	/** Missing for a render outside a route, which has no time limit and nobody to report to. */
 	delivery?: RenderDelivery;
@@ -29,7 +32,12 @@ export function retriesInBrowser({ hydrates }: SolidRenderInput, handling: strin
  */
 export function renderFallbacks({ view, renderId, hydrates, delivery }: SolidRenderInput, reason: unknown): string {
 	try {
-		const html = renderToString(view as SolidView, { renderId, nonce: delivery?.nonce, onError: () => undefined });
+		const html = renderToString(view as SolidView, {
+			renderId,
+			nonce: delivery?.nonce,
+			noScripts: !hydrates,
+			onError: () => undefined,
+		});
 		delivery?.onError(reason, { retriesInBrowser: hydrates });
 		return html;
 	} catch (error) {
@@ -50,7 +58,7 @@ export function renderFallbacks({ view, renderId, hydrates, delivery }: SolidRen
  * @throws What failed outside every boundary, or the reason of the disconnect.
  */
 export async function renderFinished(input: SolidRenderInput): Promise<string> {
-	const { view, renderId, delivery } = input;
+	const { view, renderId, hydrates, delivery } = input;
 	delivery?.clientSignal?.throwIfAborted();
 	const { signal, abort, stop } = watchDelivery(delivery);
 	let failure: { error: unknown } | undefined;
@@ -63,7 +71,13 @@ export async function renderFinished(input: SolidRenderInput): Promise<string> {
 		abort(error);
 	});
 	try {
-		const html = await renderToStream(guarded, { renderId, nonce: delivery?.nonce, signal, onError });
+		const html = await renderToStream(guarded, {
+			renderId,
+			nonce: delivery?.nonce,
+			noScripts: !hydrates,
+			signal,
+			onError,
+		});
 		if (failure) throw failure.error;
 		return html;
 	} catch (error) {

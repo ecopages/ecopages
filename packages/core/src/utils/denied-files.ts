@@ -48,24 +48,30 @@ function followFirstLink(file: string): string | undefined {
 const MAX_LINKS = 40;
 
 /**
- * Whether `file` as written, any path a symbolic link on its way leads through, or `realFile`, the file it ends at, is
- * denied ({@link isDeniedFile}).
+ * The denied path ({@link isDeniedFile}) that `file` leads to: `file` as written, a path a symbolic link on its way
+ * leads through, or `realFile`, the file it ends at. `undefined` when none of them is denied.
  *
  * @remarks
  * A `.env` that links to `env/production` holds a secret though the file it ends at has another name, and so does a
  * plain name that reaches it through that link. A path that cannot be followed counts as denied.
  */
-export function reachesDeniedFile(file: string, realFile: string): boolean {
-	if (isDeniedFile(file) || isDeniedFile(realFile)) return true;
+export function findDeniedPath(file: string, realFile: string): string | undefined {
+	if (isDeniedFile(file)) return file;
 	let current: string | undefined = file;
 	try {
 		for (let links = 0; current !== realFile && links < MAX_LINKS; links++) {
 			current = followFirstLink(current);
-			if (current === undefined) return false;
-			if (isDeniedFile(current)) return true;
+			if (current === undefined) break;
+			if (isDeniedFile(current)) return current;
 		}
 	} catch {
-		return true;
+		return file;
 	}
-	return current !== realFile;
+	if (isDeniedFile(realFile)) return realFile;
+	return current === undefined || current === realFile ? undefined : file;
+}
+
+/** Whether `file` leads to a denied file, by {@link findDeniedPath}. */
+export function reachesDeniedFile(file: string, realFile: string): boolean {
+	return findDeniedPath(file, realFile) !== undefined;
 }

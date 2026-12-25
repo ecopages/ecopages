@@ -3565,6 +3565,115 @@ describe('DevTransformServer', () => {
 			},
 		);
 
+		describe('a package that leads to a denied file', () => {
+			const SECRET = 'package-secret';
+
+			/** Serves a script that runs `code` and returns the text of it and of each package file it links. */
+			async function serveScript(code: string) {
+				const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-vendor-denied', ['other'])));
+				const inPackage = (file: string) => path.join(rootDir, 'node_modules/acme', file);
+				const json = JSON.stringify({ token: SECRET });
+				const exported = {
+					'./env': './.env.json',
+					'./link': './link.json',
+					'./inner': './inner.js',
+					'./inner-link': './inner-link.js',
+					'./inner-package': './inner-package.js',
+					'./extensionless': './extensionless.js',
+					'./file-url': './file-url.js',
+					'./require': './require.cjs',
+					'./condition': { require: './.env.json', import: './public.json' },
+					'./browser-map': './browser-map.js',
+					'./public': './public.json',
+				};
+				fileSystem.write(
+					inPackage('package.json'),
+					JSON.stringify({
+						name: 'acme',
+						type: 'module',
+						exports: exported,
+						browser: { './settings.json': './.env.json' },
+					}),
+				);
+				fileSystem.write(inPackage('.env.json'), json);
+				fileSystem.write(inPackage('env/production.json'), json);
+				fs.symlinkSync('env/production.json', inPackage('.env.linked.json'));
+				fs.symlinkSync('.env.linked.json', inPackage('link.json'));
+				fileSystem.write(inPackage('public.json'), '{"title":"public-title"}');
+				for (const [file, source] of [
+					['inner.js', './.env.json'],
+					['inner-link.js', './link.json'],
+					['inner-package.js', 'other/.env.json'],
+					['extensionless.js', './.env'],
+					['file-url.js', `file://${inPackage('.env.json')}`],
+					['browser-map.js', './settings.json'],
+				] as const) {
+					fileSystem.write(inPackage(file), `import value from '${source}';\nexport default value;\n`);
+				}
+				fileSystem.write(inPackage('settings.json'), '{}');
+				fileSystem.write(inPackage('require.cjs'), "module.exports = require('acme/condition');\n");
+				const other = path.join(rootDir, 'node_modules/other');
+				fileSystem.write(path.join(other, 'package.json'), '{"name":"other","type":"module"}');
+				fileSystem.write(path.join(other, '.env.json'), json);
+				const script = writeSource(rootDir, 'src/app.script.ts', code);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				vi.spyOn(console, 'error').mockImplementation(() => {});
+				const get = async (url: string) =>
+					(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+				const page = await get(server.registerModule(script));
+				const text = await page.text();
+				const files = new Map<string, string>();
+				const collect = async (code: string, base: string): Promise<void> => {
+					for (const [, link] of code.matchAll(/["']([^"'\s]*\.js(?:\?[^"'\s]*)?)["']/gu)) {
+						const { href, pathname } = new URL(link!, base);
+						if (!pathname.startsWith('/assets/vendors/') || files.has(href)) continue;
+						files.set(href, await (await get(href)).text());
+						await collect(files.get(href)!, href);
+					}
+				};
+				await collect(text, 'http://localhost');
+				return { rootDir, status: page.status, text, files: [...files.values()] };
+			}
+
+			it.each([
+				['env', 'a page loads acme/.env.json'],
+				['link', 'a page loads acme/link.json, which leads to acme/.env.linked.json'],
+				['inner', 'acme/inner.js imports acme/.env.json'],
+				['inner-link', 'acme/inner-link.js imports acme/link.json, which leads to acme/.env.linked.json'],
+				['inner-package', 'acme/inner-package.js imports other/.env.json'],
+				['extensionless', 'acme/extensionless.js imports acme/.env.json'],
+				['file-url', 'acme/file-url.js imports acme/.env.json'],
+				['require', 'acme/require.cjs imports acme/.env.json'],
+				['browser-map', 'acme/browser-map.js imports acme/.env.json'],
+			])('refuses acme/%s and names the import by its path in the app', async (entry, use) => {
+				const { rootDir, status, text, files } = await serveScript(
+					`import value from 'acme/${entry}';\nexport { value };\n`,
+				);
+
+				expect([text, ...files].join('\n')).not.toContain(SECRET);
+				expect(status).toBe(500);
+				expect(text).toContain(`\n  ${use.replaceAll(/(?:acme|other)\//gu, 'node_modules/$&')}\n`);
+				expect(text).not.toContain(rootDir);
+				expect(text).not.toContain('file://');
+			});
+
+			it('names no path of the machine when a package cannot be resolved', async () => {
+				const { rootDir, status, text } = await serveScript("import 'missing-package';\n");
+
+				expect(status).toBe(500);
+				expect(text).toContain('Unable to resolve bare import "missing-package" from src ');
+				expect(text).not.toContain(rootDir);
+			});
+
+			it('serves another JSON file of the package', async () => {
+				const { status, files } = await serveScript("import value from 'acme/public';\nexport { value };\n");
+
+				expect(status).toBe(200);
+				expect(files.join('\n')).toContain('public-title');
+			});
+		});
+
 		it('keeps the build error of a vendor entry through the refusal of a request of an earlier graph', async () => {
 			const rootDir = createApp('dev-transform-vendor-error-kept', ['good-lib', 'bad-lib']);
 			fs.writeFileSync(

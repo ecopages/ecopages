@@ -14,9 +14,10 @@ export type ReactStreamOptions = Pick<RenderDelivery, 'renderId' | 'nonce' | 'si
 
 /**
  * Marks the end of a shell: the element around a tree, or the content of the script at the end of a document. It is
- * random, so no content can hold it.
+ * random, so content cannot guess it.
  *
- * @remarks One for the whole process, because React DOM never forgets the name of an element it has rendered.
+ * @remarks One for the whole process, because React DOM never forgets the name of an element it has rendered. In
+ * development, the component stacks React sends to the browser do show it.
  */
 const SHELL_MARK = `eco-stream-${randomUUID()}`;
 const DOCTYPE = '<!DOCTYPE html>';

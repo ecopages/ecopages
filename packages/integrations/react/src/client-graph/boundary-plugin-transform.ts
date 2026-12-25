@@ -14,7 +14,7 @@ export type TransformClientGraphModuleOptions = {
 	requestedExports: RequestedExportRules | undefined;
 };
 
-function toLoaderResult(filePath: string, contents: string): EcoBuildOnLoadResult {
+export function toLoaderResult(filePath: string, contents: string): EcoBuildOnLoadResult {
 	const ext = path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx';
 	return { contents, loader: ext };
 }

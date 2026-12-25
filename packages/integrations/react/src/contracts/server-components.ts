@@ -20,8 +20,8 @@ export interface ReactServerComponents {
 	createServeIntegration(react: ReactServeOptions, build: ReactBuildHooks): ServeIntegration<ReactNode>;
 	plugins(app: AppConfig): EcoBuildPlugin[];
 	/**
-	 * What `plugins` puts in place of a module in the browser, so the client-graph boundary reads that and does not judge
-	 * server code.
+	 * The source the browser gets in place of a module, which React's builds load instead of the author's. `plugins` has to
+	 * do the same for a module that another Integration's build loads.
 	 */
 	replaceBrowserModule(app: AppConfig, ...module: Parameters<ReplaceBrowserModule>): ReturnType<ReplaceBrowserModule>;
 	/** The browser plugins for the packages development bundles as vendors, a linked workspace package among them. */

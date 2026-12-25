@@ -30,6 +30,7 @@ type OnLoadRegistration = {
 function createPluginTestHarness(
 	pluginOptions?: Parameters<typeof createClientGraphBoundaryPlugin>[0],
 	entrypoints?: Readonly<Record<string, string>>,
+	watched: string[] = [],
 ) {
 	const onLoadRegistrations: OnLoadRegistration[] = [];
 	const builder: EcoBuildPluginBuilder = {
@@ -41,7 +42,7 @@ function createPluginTestHarness(
 		module: (_specifier, _callback) => {},
 		transform: () => {},
 		onEnd: () => {},
-		addWatchFile: () => {},
+		addWatchFile: (file) => void watched.push(file),
 		resolve: async () => undefined,
 	};
 
@@ -488,15 +489,13 @@ describe('createClientGraphBoundaryPlugin', () => {
 	});
 
 	describe('a module another plugin replaces', () => {
-		const STUB = "import { parse } from './format.ts'; export const save = () => parse('stub');";
+		const STUB = [
+			"import { parse } from './format.ts';",
+			"export { trim } from './format.ts';",
+			"import './setup.ts';",
+			"export const save = () => parse('stub');",
+		].join('\n');
 		const replacing: ReplaceBrowserModule = async (_build, file) => (file.endsWith('/save.ts') ? STUB : undefined);
-		const stubPlugin: EcoBuildPlugin = {
-			name: 'stubs',
-			setup(build) {
-				build.transform({ filter: /\/save\.ts$/ }, () => ({ code: STUB, map: null }));
-			},
-		};
-
 		async function buildIsland(replaceModule?: ReplaceBrowserModule) {
 			const tempDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-'))));
 			const write = (name: string, lines: string[]) => {
@@ -506,7 +505,9 @@ describe('createClientGraphBoundaryPlugin', () => {
 			write('format.ts', [
 				'export const format = (value) => `formatted-${value}`;',
 				'export const parse = (value) => `parsed-${value}`;',
+				'export const trim = (value) => `trimmed-${value}`;',
 			]);
+			write('setup.ts', ["globalThis.ready = 'set-up';"]);
 			write('save.ts', [
 				"import { randomUUID } from 'node:crypto';",
 				"import { insert } from './db.server.ts';",
@@ -515,8 +516,8 @@ describe('createClientGraphBoundaryPlugin', () => {
 			]);
 			const island = write('island.tsx', [
 				"import { format } from './format.ts';",
-				"import { save } from './save.ts';",
-				'export default () => format(save());',
+				"import { save, trim } from './save.ts';",
+				'export default () => format(trim(save()));',
 			]);
 			try {
 				const result = await new RolldownBuildAdapter().build({
@@ -535,7 +536,6 @@ describe('createClientGraphBoundaryPlugin', () => {
 							groupedEntrypoints: [island].map(keyed),
 							replaceModule,
 						}),
-						stubPlugin,
 					],
 				});
 				assertBuildSucceeded(result, 'Build failed');
@@ -548,22 +548,47 @@ describe('createClientGraphBoundaryPlugin', () => {
 			}
 		}
 
-		it('is not judged by its server code, and keeps the exports its new source imports', async () => {
+		it('is loaded in place of the source with the server code, and keeps the exports it imports', async () => {
 			const output = await buildIsland(replacing);
 
-			expect(output).toContain('formatted-');
-			expect(output).toContain('parsed-');
+			for (const kept of ['formatted-', 'parsed-', 'trimmed-', 'set-up']) expect(output).toContain(kept);
 			expect(output).not.toMatch(/server-secret|node:crypto/);
 		});
 
-		it('leaves an error of the replacement to the plugin that makes it', async () => {
+		it('fails the build with the error of its replacement, and names the file', async () => {
 			const failing: ReplaceBrowserModule = async (...module) => {
 				if (await replacing(...module)) throw new Error('refused');
 				return undefined;
 			};
 
-			await expect(buildIsland(failing)).resolves.not.toMatch(/server-secret|node:crypto/);
+			await expect(buildIsland(failing)).rejects.toThrow(/save\.ts[^]*refused|refused[^]*save\.ts/);
 		});
+
+		it.each(['', '?eco-variant=react-boundary'])(
+			'is loaded for the id with "%s", with its files to watch',
+			async (variant) => {
+				await withTempDir(async (tempDir) => {
+					const file = path.join(tempDir, 'save.ts');
+					writeFileSync(file, "import 'node:crypto'; export const save = 'server-secret';", 'utf-8');
+					const watched: string[] = [];
+					const harness = createPluginTestHarness(
+						{
+							projectRoot: tempDir,
+							absWorkingDir: tempDir,
+							replaceModule: async (build, target) => {
+								build.addWatchFile(`${target}.read`);
+								return STUB;
+							},
+						},
+						undefined,
+						watched,
+					);
+
+					expect(await harness.transformFile(`${file}${variant}`)).toBe(STUB);
+					expect(watched).toEqual([`${file}.read`]);
+				});
+			},
+		);
 
 		it('is refused for its server code when nobody says it is replaced', async () => {
 			await expect(buildIsland()).rejects.toThrow(/Forbidden client import/);

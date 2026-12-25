@@ -16,6 +16,7 @@ import { definePartRefresh, defineServerFunction, readRefreshCheck } from './run
 import type {
 	DeclaredIdentity,
 	InputOf,
+	SendsResult,
 	ServerComponentOptions,
 	ServerFunction,
 	ServerFunctionOptions,
@@ -76,7 +77,7 @@ export function serverFunction<
 	const TMiddleware extends MiddlewareList = MiddlewareList,
 	TResult = unknown,
 >(
-	options: ServerFunctionOptions<TSchema, TMiddleware, TResult>,
+	options: ServerFunctionOptions<TSchema, TMiddleware, TResult> & SendsResult<TResult>,
 	...build: unknown[]
 ): ServerFunction<TSchema, TResult> {
 	const identity = requireIdentity(build[0] as DeclaredIdentity | undefined, 'serverFunction');

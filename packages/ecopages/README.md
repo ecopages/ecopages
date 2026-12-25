@@ -161,6 +161,7 @@ ecopages dev --debug
 | `@ecopages/postcss-processor`      | Stylesheets through PostCSS, with Tailwind presets.           |
 | `@ecopages/react`                  | Integration for React 19.                                     |
 | `@ecopages/react-router`           | Client-side navigation between React Pages.                   |
+| `@ecopages/react-server`           | Experimental server components and functions for React.       |
 
 They are published on [npm](https://www.npmjs.com/org/ecopages).
 

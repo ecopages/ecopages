@@ -5,7 +5,7 @@ import type {
 	StandardSchemaV1,
 	WithMiddlewareLocals,
 } from '@ecopages/core';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 /** What the build adds to each call, so the server and the browser name a part or function the same way. */
 export type DeclaredIdentity = { id: string; name: string; file: string };
@@ -46,6 +46,48 @@ export type ServerFunctionOptions<
 	middleware: TMiddleware;
 	handler: (context: ServerFunctionContext<TSchema, TMiddleware>) => Promise<TResult> | TResult;
 };
+
+type NotSent<TReason extends string> = { readonly notSent: TReason };
+
+/**
+ * `T` when the caller of a server function gets it as it is, and an error that says why in place of each part JSON
+ * drops or changes.
+ *
+ * @remarks
+ * React elements stay as they are, since the result of a function that holds JSX travels as Flight. `any` and `unknown`
+ * pass, and the server checks the value again before it answers.
+ */
+type Sent<T> = unknown extends T
+	? T
+	: [ReactNode] extends [T]
+		? T
+		: T extends string | number | boolean | null | undefined | void | ReactElement
+			? T
+			: T extends bigint | symbol
+				? NotSent<'JSON has no such value'>
+				: T extends (...args: never) => unknown
+					? NotSent<'A function stays on the server'>
+					: T extends { toJSON(...args: never): unknown }
+						? NotSent<'JSON changes it, send a string or a number'>
+						: T extends NotPlain
+							? NotSent<'JSON loses it, send a plain object or an array'>
+							: { [K in keyof T]: Sent<T[K]> };
+
+/**
+ * Nothing for a result the caller gets as it is. For another, a `handler` that returns {@link Sent}, so the error of
+ * the compiler names the property and the reason.
+ */
+export type SendsResult<TResult> = [TResult] extends [Sent<TResult>] ? unknown : { handler: () => Sent<TResult> };
+
+type NotPlain =
+	| ReadonlyMap<unknown, unknown>
+	| ReadonlySet<unknown>
+	| RegExp
+	| Error
+	| Promise<unknown>
+	| ArrayBuffer
+	| ArrayBufferView
+	| Response;
 
 export type CallOptions = { signal?: AbortSignal };
 

@@ -328,6 +328,7 @@ function createTailwindPreprocessor(options: TailwindV4PresetOptions): Lightning
 		},
 
 		async invalidate(files): Promise<StylesheetInvalidation> {
+			if (stylesheets.size === 0) return [];
 			const changed = files.map((file) => path.resolve(file));
 			const { oxide } = await loadTailwind();
 			const stale: string[] = [];

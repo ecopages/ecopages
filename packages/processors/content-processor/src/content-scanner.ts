@@ -74,6 +74,7 @@ export class ContentScanner<T extends Record<string, unknown> = Record<string, u
 		return validateStandardSchema(this.schema, (block && parseYaml(block)) || {});
 	}
 
+	/** @throws When two files have the same slug, since only their extensions differ and an entry is found by its slug. */
 	private async loadCache(): Promise<ContentCache<T>> {
 		const patterns = this.extensions.map((ext) => `**/*${ext}`);
 		const relativePaths = await fileSystem.glob(patterns, { cwd: this.contentRoot });
@@ -99,6 +100,12 @@ export class ContentScanner<T extends Record<string, unknown> = Record<string, u
 
 		const filePathsBySlug = new Map<string, string>();
 		for (const { entry, filePath } of files) {
+			const other = filePathsBySlug.get(entry.slug);
+			if (other !== undefined) {
+				throw new Error(
+					`Two content files have the slug "${entry.slug}": ${[other, filePath].sort().join(' and ')}. Rename or remove one of them.`,
+				);
+			}
 			filePathsBySlug.set(entry.slug, filePath);
 		}
 

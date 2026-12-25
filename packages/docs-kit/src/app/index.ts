@@ -78,7 +78,7 @@ function mergeCollections(
 	extra: Record<string, ContentCollectionDefinition> = {},
 ): Record<string, ContentCollectionDefinition> {
 	for (const name of Object.keys(extra)) {
-		if (name in docs.collections) {
+		if (Object.hasOwn(docs.collections, name)) {
 			throw new Error(
 				`[@ecopages/docs-kit] withDocs(): options.collections has a collection named "${name}", which the docs collection already uses. Rename it, or set another \`collection.name\` in defineDocs().`,
 			);

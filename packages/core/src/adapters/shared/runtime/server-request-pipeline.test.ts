@@ -1,4 +1,4 @@
-import { compileApiRoutes } from '../http/api-request-pipeline.ts';
+import { compileApiRoutes, type ServedRoute } from '../http/api-request-pipeline.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -501,7 +501,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 	async function createEndpointApp(
 		files: Record<string, string>,
 		options: {
-			apiHandlers?: ApiHandler[];
+			apiHandlers?: ServedRoute[];
 			errorHandler?: ErrorHandler;
 			staticRoutes?: StaticRoute[];
 			prepareProductionBuild?: boolean;
@@ -883,6 +883,40 @@ describe('ServerRequestPipeline endpoint files', () => {
 		assert.equal(response.status, 200);
 		assert.deepEqual(await response.json(), { path: ['core', 'routing'] });
 		assert.equal((await app.fetch('/docs/core/routing')).status, 404);
+	});
+
+	test('names an app route a wildcard guard does not cover, and no route of an Integration', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+		const route = (routePath: string, more: Partial<ServedRoute> = {}): ServedRoute => ({
+			path: routePath,
+			method: 'GET',
+			handler: () => new Response('ok'),
+			...more,
+		});
+		const middleware: ServedRoute['middleware'] = [(_context, next) => next()];
+
+		try {
+			await createEndpointApp(
+				{},
+				{
+					apiHandlers: [
+						route('/admin'),
+						route('/admin/*', { middleware }),
+						route('/orders', { integration: 'orders' }),
+						route('/orders/*', { middleware }),
+						route('/files'),
+						route('/files/*', { middleware, integration: 'files' }),
+					],
+				},
+			);
+
+			const guardWarnings = warn.mock.calls
+				.map(String)
+				.filter((message) => message.includes('has no middleware'));
+			expect(guardWarnings).toEqual([expect.stringContaining('The route GET /admin has no middleware')]);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test('serves an app.get route whose URL ends in a static file extension', async () => {

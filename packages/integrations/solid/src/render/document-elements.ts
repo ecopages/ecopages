@@ -1,3 +1,5 @@
+import type { LateFrame } from '@ecopages/core/integration';
+
 const ATTRIBUTES = /[^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*/.source;
 
 /** A comment, an element whose content is text, or a start tag, whose name is the second group. */
@@ -18,6 +20,14 @@ export function findDocumentElement(html: string): string | undefined {
 	return undefined;
 }
 
+function describeMisplacedElement(html: string, files: readonly string[]): Error | undefined {
+	const element = findDocumentElement(html);
+	if (!element) return undefined;
+	return new Error(
+		`[ecopages] A Solid Page, or one of its Layouts, renders <${element}>${files.length > 0 ? ` (${files.join(', ')})` : ''}. The Page hydrates inside <body>, where the browser drops that tag. Render <${element}> in the Html template (src/includes/html.*), and a fragment or another element here.`,
+	);
+}
+
 /**
  * Fails a Page whose tree renders an element of the document.
  *
@@ -26,11 +36,28 @@ export function findDocumentElement(html: string): string | undefined {
  * nothing on the Page responds.
  */
 export function assertLeavesDocumentToHtml(html: string, files: readonly string[]): void {
-	const element = findDocumentElement(html);
-	if (!element) return;
-	throw new Error(
-		`[ecopages] A Solid Page, or one of its Layouts, renders <${element}>${files.length > 0 ? ` (${files.join(', ')})` : ''}. The Page hydrates inside <body>, where the browser drops that tag. Render <${element}> in the Html template (src/includes/html.*), and a fragment or another element here.`,
-	);
+	const error = describeMisplacedElement(html, files);
+	if (error) throw error;
+}
+
+/**
+ * Reports and drops the late content of a Page that renders an element of the document, as
+ * {@link assertLeavesDocumentToHtml} fails its shell: the status is already sent.
+ */
+export async function* dropDocumentElements(
+	frames: AsyncIterable<LateFrame>,
+	files: readonly string[],
+	onError: (error: Error) => void,
+): AsyncGenerator<LateFrame> {
+	for await (const frame of frames) {
+		const error = describeMisplacedElement(frame.html, files);
+		if (!error) {
+			yield frame;
+			continue;
+		}
+		onError(error);
+		frame.onDropped?.();
+	}
 }
 
 /**

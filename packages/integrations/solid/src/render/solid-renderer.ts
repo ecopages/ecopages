@@ -18,7 +18,7 @@ import {
 	DEVELOPMENT_BOOTSTRAP_PACKAGE,
 	SOLID_PLUGIN_NAME,
 } from '../solid.constants.ts';
-import { assertDocumentHead, assertLeavesDocumentToHtml } from './document-elements.ts';
+import { assertDocumentHead, assertLeavesDocumentToHtml, dropDocumentElements } from './document-elements.ts';
 import { renderFinished } from './finished-render.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
 import { streamView } from './streamed-render.ts';
@@ -88,8 +88,12 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 			const { view, renderId, open, close } = await prepare({ ...input, delivery });
 			const isDocument = input.documentPart === 'html';
 			const { shell, frames } = await streamView({ view, renderId, delivery, isDocument });
-			if (input.documentPart === 'page') assertLeavesDocumentToHtml(shell, getPageFiles(input.component));
-			return { ...RESULT, shell: `${open}${shell}${close}`, frames };
+			const result = { ...RESULT, shell: `${open}${shell}${close}`, frames };
+			if (input.documentPart !== 'page') return result;
+			const files = getPageFiles(input.component);
+			assertLeavesDocumentToHtml(shell, files);
+			const onError = (error: Error) => delivery.onError(error, { retriesInBrowser: false });
+			return { ...result, frames: dropDocumentElements(frames, files, onError) };
 		},
 		transformDocumentHtml: assertDocumentHead,
 		composePage: ({ page, layouts }) => {

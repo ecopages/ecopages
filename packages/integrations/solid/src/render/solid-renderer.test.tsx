@@ -4,7 +4,7 @@ import { requireAppRuntime } from '@ecopages/core/integration';
 import { createTestAppConfig } from '@ecopages/testing';
 import { type JSX, useHead } from '@solidjs/web';
 import { createMemo, Loading, Show } from 'solid-js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { readRootElement } from '../root/root-element.ts';
 import { SolidRenderer } from './solid-renderer.ts';
@@ -145,6 +145,62 @@ describe('SolidRenderer', () => {
 		).rejects.toThrow(
 			/renders <body> \(\/app\/src\/pages\/report\.tsx, \/app\/src\/layout\.tsx\)\..*Html template/,
 		);
+	});
+
+	it('reports late content that renders <body>, and leaves it out', async () => {
+		const [, error] = logs();
+		const Late = () => {
+			const text = createMemo(() => new Promise<string>((resolve) => setTimeout(resolve, 20, 'late text')));
+			return <body>{text()}</body>;
+		};
+
+		const html = await readHtml(
+			await execute(
+				createPage({
+					stream: true,
+					render: () => (
+						<Loading fallback={<p>Loading</p>}>
+							<Late />
+						</Loading>
+					),
+				}),
+			),
+		);
+
+		expect(html).toContain('Loading');
+		expect(html).not.toContain('late text</body>');
+		expect(error!.mock.calls.flat().map(String).join()).toMatch(
+			/renders <body> \(\/app\/src\/pages\/report\.tsx\)/,
+		);
+	});
+
+	it('names, only in development, a prop JSON does not keep', async () => {
+		const page = (props: object, layoutProps: Record<string, unknown> = {}) => {
+			const Layout = eco.layout<JSX.Element>({
+				identity: identity('layout'),
+				integration: 'solid',
+				render: (own) => <main>{own.children}</main>,
+			});
+			return eco.page<object, JSX.Element>({
+				identity: identity('report'),
+				integration: 'solid',
+				cache: 'dynamic',
+				props: async () => props,
+				layout: { component: Layout as never, props: () => layoutProps },
+				render: () => <h1>Report</h1>,
+			});
+		};
+		onTestFinished(() => void vi.unstubAllEnvs());
+		vi.stubEnv('NODE_ENV', 'development');
+
+		await expect(execute(page({ post: { date: new Date(0) } }))).rejects.toThrow(
+			'/app/src/pages/report.tsx got a Date as props.post.date',
+		);
+		await expect(execute(page({}, { onSelect: () => {} }))).rejects.toThrow(
+			'/app/src/layout.tsx got a function as props.onSelect',
+		);
+		vi.stubEnv('NODE_ENV', 'test');
+		await expect(execute(page({ date: new Date(0) }))).resolves.toBeDefined();
 	});
 
 	it.each([true, false])('fails around an Html template without <head>, with stream: %s', async (stream) => {

@@ -21,6 +21,10 @@ export type HydrateRootsOptions = {
  * @remarks
  * A root that fails leaves the others working. A root is disposed once its element left the document, so an element
  * that a navigation keeps stays hydrated.
+ *
+ * All new roots hydrate in one task, after the last of their modules arrived. A framework that records the clicks made
+ * before hydration, as Solid does, replays them and stops recording once the first root is done. A root that hydrated
+ * later would lose the clicks made on it until then.
  */
 export function hydrateRoots({
 	scriptId,

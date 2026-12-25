@@ -16,7 +16,7 @@
 		"dev:node": "ecopages dev --runtime node",
 		"build:node": "ecopages build --runtime node",
 		"preview:node": "ecopages preview --runtime node",
-		"typecheck": "tsc -p bench/tsconfig.json"
+		"typecheck": "ecopages types && tsc --noEmit"
 	},
 	"devDependencies": {
 		"@ecopages/browser-router": "workspace:*",

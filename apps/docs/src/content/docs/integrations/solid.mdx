@@ -135,7 +135,7 @@ Limits:
 
 ## Mixed rendering
 
-A Solid `eco.component()` works as an island on a Page of any other Integration. It can take children of that Integration, which it shows and hides but does not render again.
+A Solid `eco.component()` works as an island on a Page of any other Integration, which renders it with its own `EcoEmbed`, such as that of `@ecopages/kitajs/eco-embed`. It can take children of that Integration, which it shows and hides but does not render again.
 
 In a Solid file, render a component of another Integration with `EcoEmbed`, which types its props:
 

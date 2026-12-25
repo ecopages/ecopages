@@ -1,4 +1,5 @@
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { ReactCounter } from '@/components/react-counter.react';
 import { SolidCounter } from '@/components/solid-counter.solid';
 import { SolidDisclosure } from '@/components/solid-disclosure.solid';
@@ -14,13 +15,13 @@ export default eco.page({
 				<h1 class="page-title">Solid islands</h1>
 				<p class="page-lead">Kita renders this Page. Solid runs the counter and the panel.</p>
 			</header>
-			<SolidCounter start={2} />
-			<SolidDisclosure label="Show or hide the React counter">
+			<EcoEmbed component={SolidCounter} props={{ start: 2 }} />
+			<EcoEmbed component={SolidDisclosure} props={{ label: 'Show or hide the React counter' }}>
 				<div class="space-y-3">
 					<p>Kita wrote this text. Solid keeps it and shows or hides it.</p>
-					<ReactCounter />
+					<EcoEmbed component={ReactCounter} props={{}} />
 				</div>
-			</SolidDisclosure>
+			</EcoEmbed>
 		</div>
 	),
 });

@@ -169,7 +169,7 @@ function html<E = EcoPagesElement>(options: HtmlOptions<E>): EcoHtmlComponent<E>
 /**
  * Creates a route layout component.
  */
-function layout<E = EcoPagesElement, P extends LayoutProps<E> = LayoutProps<E>>(
+function layout<E = EcoPagesElement, P extends LayoutProps<unknown> = LayoutProps<E>>(
 	options: LayoutOptions<E, P>,
 ): EcoComponent<P, E> {
 	return createComponentFactory(options);

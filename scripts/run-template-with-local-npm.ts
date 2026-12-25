@@ -11,6 +11,7 @@ type PackageJson = {
 	dependencies?: Record<string, string>;
 	devDependencies?: Record<string, string>;
 	peerDependencies?: Record<string, string>;
+	optionalDependencies?: Record<string, string>;
 	packageManager?: string;
 	[key: string]: unknown;
 };
@@ -290,7 +291,7 @@ function createSandboxPackageJson(packageJson: PackageJson, packageNames: string
 		optionalDependencies: packageJson.optionalDependencies ? { ...packageJson.optionalDependencies } : undefined,
 	};
 
-	for (const blockName of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+	for (const blockName of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'] as const) {
 		const block = nextPackageJson[blockName];
 		if (!block) continue;
 

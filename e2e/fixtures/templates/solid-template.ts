@@ -17,11 +17,18 @@ type StreamedPage = {
 	content: string;
 };
 
-/** Declares what every template with streamed Solid Pages does. */
+/**
+ * Declares what every template with streamed Solid Pages does.
+ *
+ * @remarks
+ * The home page is requested before the test follows a link to it, since the first request in development compiles it
+ * and encodes its images.
+ */
 export function describeSolidTemplate({ path, fallback, content }: StreamedPage): void {
 	test('a followed link keeps the document, and an unknown path answers 404 with a way home', async ({ page }) => {
 		const errors = trackRuntimeErrors(page);
 
+		expect((await pageRequest(page).get('/')).status()).toBe(200);
 		await page.goto('/about/');
 		await waitForSolidRoots(page);
 		await page.evaluate(() => Object.assign(window, { sameDocument: true }));

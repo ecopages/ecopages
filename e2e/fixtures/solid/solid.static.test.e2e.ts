@@ -1,6 +1,6 @@
 import { expect, test } from '../../app-fixture.ts';
 import { collectReports } from '../../utils/client-reports.ts';
-import { collectSolidScripts, expectCounter, expectStaticCounter, rootOf } from './solid-page.ts';
+import { collectSolidScripts, expectCounter, expectStaticCounter, openWithoutSolid, rootOf } from './solid-page.ts';
 
 test.describe('Solid Pages that do not hydrate', () => {
 	test('hydrates the islands of one and of its Layout, and nothing around them', async ({ page }) => {
@@ -17,6 +17,21 @@ test.describe('Solid Pages that do not hydrate', () => {
 		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
 		await expectStaticCounter(page, 'in-page');
 		await expectStaticCounter(page, 'static-in-layout');
+		expect(reports).toEqual([]);
+	});
+
+	test('answers the clicks made before the bootstraps loaded, on islands with and without a trigger', async ({
+		page,
+	}) => {
+		const reports = collectReports(page);
+		const loadSolid = await openWithoutSolid(page, '/declared-in-solid/');
+		await page.getByTestId('interaction').click();
+		await page.getByTestId('load').click();
+		loadSolid();
+
+		await expect(page.getByTestId('load')).toHaveText('load: 1');
+		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
+		await expectCounter(page, 'interaction', 1);
 		expect(reports).toEqual([]);
 	});
 

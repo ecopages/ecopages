@@ -25,6 +25,9 @@ export const ROOT_MODULE_ATTRIBUTE = 'data-eco-root-module';
  */
 export const LATE_ROOT_MODULE_ATTRIBUTE = 'data-eco-late-root-module';
 
+/** On a root the visitor used while it waited, whose events were put aside for its hydration. */
+export const USED_ROOT_ATTRIBUTE = 'data-eco-used-root';
+
 /** The trigger of a root as JSON. */
 export const LATE_ROOT_TRIGGER_ATTRIBUTE = 'data-eco-late-root-trigger';
 

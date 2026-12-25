@@ -4,9 +4,13 @@ import { hydrateRoots, type HydratableRoot, type HydrateRootsOptions } from '../
 import { composeView, renderPart } from '../compose-view.ts';
 import { flushBetweenReplays } from './flush-replays.ts';
 import { createServerChildren } from './foreign-boundary.ts';
-import { dropEventsIn, forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
-import { LATE_ROOT_MODULE_ATTRIBUTE, LATE_ROOT_TRIGGER_ATTRIBUTE } from '../root/root-element.ts';
+import { forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
+import { LATE_ROOT_TRIGGER_ATTRIBUTE, ROOT_MODULE_ATTRIBUTE, ROOT_TAG } from '../root/root-element.ts';
+import { holdEventsIn, returnEvents } from '../solid-internals/waiting-events.ts';
 import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
+
+/** A root that waits for its trigger, or whose code is loading since it fired. */
+const WAITING_ROOT = `${ROOT_TAG}:not([${ROOT_MODULE_ATTRIBUTE}])`;
 
 function createView({ root, component }: HydratableRoot): () => unknown {
 	const { props, layouts = [], hasChildren } = root.payload;
@@ -32,7 +36,8 @@ export function hydrateSolidRoots(importModule?: HydrateRootsOptions['importModu
 		importModule,
 		hydrate: (loaded) => {
 			reopenHydration();
-			dropEventsIn(`[${LATE_ROOT_MODULE_ATTRIBUTE}]`);
+			holdEventsIn(WAITING_ROOT);
+			returnEvents(loaded.host);
 			const dispose = hydrate(createView(loaded) as Parameters<typeof hydrate>[0], loaded.host, {
 				renderId: loaded.root.renderId,
 			});

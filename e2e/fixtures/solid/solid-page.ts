@@ -1,4 +1,5 @@
 import { expect, type Page, type Response } from '@playwright/test';
+import { pageRequest } from '../../base-test.ts';
 
 export async function hydrated(page: Page): Promise<void> {
 	await expect(page.locator('eco-solid-root').first()).toBeAttached();
@@ -35,7 +36,31 @@ export async function expectStaticCounter(page: Page, name: string): Promise<voi
 	await expect(page.getByTestId(name)).toHaveText(`${name}: 0`);
 }
 
-/** The scripts `page` loads from now on that hold Solid, by the name of its global. */
+/**
+ * Opens `path` with the bootstraps of Solid held back, and returns what lets them load.
+ *
+ * @remarks
+ * The document names them, since their file names differ between development and production. The scripts of the dev
+ * server load: the browser paints nothing before them, so nobody can click earlier.
+ */
+export async function openWithoutSolid(page: Page, path: string): Promise<() => void> {
+	const html = await (await pageRequest(page).get(path)).text();
+	const tags = html.match(/<script[^>]* data-eco-script-id="ecopages-solid-[^>]*>/g) ?? [];
+	const bootstraps = tags.map((tag) => / src="([^"?]+)/.exec(tag)![1]!);
+	expect(bootstraps).not.toEqual([]);
+	const { promise, resolve } = Promise.withResolvers<void>();
+	await page.route(
+		({ pathname }) => bootstraps.includes(pathname),
+		async (route) => {
+			await promise;
+			await route.continue();
+		},
+	);
+	await page.goto(path, { waitUntil: 'commit' });
+	return resolve;
+}
+
+/** The scripts `page` loads from now on that hold Solid, by how it reads the data of the server render. */
 export function collectSolidScripts(page: Page): { read: () => Promise<string[]> } {
 	const responses: Response[] = [];
 	page.on('response', (response) => {
@@ -44,7 +69,9 @@ export function collectSolidScripts(page: Page): { read: () => Promise<string[]>
 	return {
 		read: async () => {
 			const contents = await Promise.all(responses.map((response) => response.text()));
-			return responses.flatMap((response, index) => (contents[index]!.includes('_$HY') ? [response.url()] : []));
+			return responses.flatMap((response, index) =>
+				contents[index]!.includes('_$HY.r') ? [response.url()] : [],
+			);
 		},
 	};
 }

@@ -1,15 +1,8 @@
 import { onHydrationEnd } from 'solid-js';
 import { SUPPORTED_SOLID_VERSIONS } from '../solid.constants.ts';
 
-/**
- * What Solid's hydration script keeps in `_$HY`: `r` holds the data of the server render by hydration id, and `events`
- * the clicks and inputs made before hydration, each after the element it belongs to.
- */
-type HydrationState = {
-	done?: boolean;
-	r: Record<string, unknown>;
-	events?: [element: Element, ...unknown[]][] | null;
-};
+/** What Solid's hydration script keeps in `_$HY`: `r` holds the data of the server render by hydration id. */
+type HydrationState = { done?: boolean; r: Record<string, unknown> };
 
 function readHydrationState(): HydrationState {
 	const state = (globalThis as { _$HY?: Partial<HydrationState> })._$HY;
@@ -30,21 +23,6 @@ function readHydrationState(): HydrationState {
  */
 export function reopenHydration(): void {
 	readHydrationState().done = false;
-}
-
-/**
- * Drops the recorded events inside the elements `selector` matches.
- *
- * @remarks
- * Solid replays the events in order, and waits at one whose element is not hydrated yet. One in a root that waits for
- * its trigger would hold back those of every other root.
- */
-export function dropEventsIn(selector: string): void {
-	const { events } = readHydrationState();
-	if (!events) return;
-	for (let index = events.length - 1; index >= 0; index--) {
-		if (events[index]![0].closest(selector)) events.splice(index, 1);
-	}
 }
 
 /**

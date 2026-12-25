@@ -1,8 +1,12 @@
-import { EventEmitter } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server as NodeHttpServer } from 'node:http';
 import { connect as connectTcp, type AddressInfo, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { WebSocket } from 'ws';
+import { WebSocket } from 'npm-ws';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSearchParams } from '../../../router/server/parse-search-params.ts';
 import type { EcopagesSocket, EcopagesWebSocketHandler } from '../../../types/contracts.ts';
@@ -718,5 +722,108 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		await vi.waitFor(() => expect(received).toEqual(['next']));
 		expect(log).toHaveBeenCalledWith('[WS:/ws] send failed:', new Error('unreadable'));
 		expect(errors).toEqual([]);
+	});
+});
+
+describe.each([
+	['node', process.execPath, []],
+	['bun', 'bun', ['run']],
+] as const)('attachNodeHttpWebSocketUpgrades in a %s process', (runtime, command, args) => {
+	const isInstalled = runtime === 'node' || spawnSync('bun', ['--version']).status === 0;
+
+	/** Serves `/ws` from a process of the runtime, with `handler` as the source of its hooks. */
+	async function serveIn(handler: string): Promise<number> {
+		const moduleUrl = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
+		const directory = mkdtempSync(path.join(tmpdir(), 'eco-ws-'));
+		onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+		const entry = path.join(directory, 'server.mjs');
+		writeFileSync(
+			entry,
+			`import { createServer } from 'node:http';
+			import { setTimeout as delay } from 'node:timers/promises';
+			import { attachNodeHttpWebSocketUpgrades } from ${moduleUrl('./node-http-websocket-upgrades.ts')};
+			import { anyHostPolicy } from ${moduleUrl('../../node/host-policy.fixture.ts')};
+			const server = createServer((_request, response) => response.end('page'));
+			attachNodeHttpWebSocketUpgrades(server, {
+				runtimeOrigin: 'http://localhost',
+				hostPolicy: anyHostPolicy,
+				basePath: '',
+				websocketHandlers: new Map([['/ws', ${handler}]]),
+			});
+			server.listen(0, '127.0.0.1', () => console.log(server.address().port));`,
+		);
+		const child = spawn(command, [...args, entry], { stdio: ['ignore', 'pipe', 'inherit'] });
+		onTestFinished(() => void child.kill('SIGKILL'));
+		const [output] = await once(child.stdout, 'data');
+		return Number(String(output));
+	}
+
+	it.skipIf(!isInstalled)(
+		'opens a connection whose context() waits, and keeps what the client sent meanwhile',
+		async () => {
+			const port = await serveIn(`{
+			context: async () => { await delay(50); return 'user'; },
+			onMessage: (socket, message) => socket.send(socket.context + ' ' + message.text),
+		}`);
+			const socket = connectTcp(port, '127.0.0.1');
+			onTestFinished(() => void socket.destroy());
+			let text = '';
+			socket.on('data', (chunk) => (text += chunk.toString('latin1')));
+			const lines = Object.entries(handshake).map(([name, value]) => `${name}: ${value}\r\n`);
+
+			socket.write(`GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n${lines.join('')}\r\n`);
+			socket.write(Buffer.from([0x81, 0x81, 0, 0, 0, 0, 120]));
+
+			await vi.waitFor(() => expect(text).toContain('user x'), { timeout: 4000 });
+			expect(text).toMatch(/^HTTP\/1\.1 101 /);
+		},
+	);
+
+	it.skipIf(!isInstalled)('answers an upgrade on a connection that already answered a request', async () => {
+		const port = await serveIn(`{ onConnect: (socket) => socket.send('open') }`);
+		const lines = Object.entries(handshake).map(([name, value]) => `${name}: ${value}\r\n`);
+
+		for (const [method, answer] of [
+			['GET', /^HTTP\/1\.1 101 [\s\S]*open$/],
+			['POST', /^HTTP\/1\.1 405 /],
+		] as const) {
+			const socket = connectTcp(port, '127.0.0.1');
+			onTestFinished(() => void socket.destroy());
+			let text = '';
+			socket.on('data', (chunk) => (text += chunk.toString('latin1')));
+			socket.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+			await vi.waitFor(() => expect(text).toMatch(/page$/), { timeout: 4000 });
+			text = '';
+
+			socket.write(`${method} /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n${lines.join('')}\r\n`);
+
+			await vi.waitFor(() => expect(text).toMatch(answer), { timeout: 4000 });
+		}
+	});
+
+	it.skipIf(!isInstalled)('sends a client that was slow for a while the rest of a stream', async () => {
+		const chunks = 400;
+		const port = await serveIn(`{
+			onConnect: (socket) => {
+				let sent = 0;
+				void socket.sendStream(new ReadableStream({
+					pull(controller) {
+						if (sent++ === ${chunks}) controller.close();
+						else controller.enqueue(new Uint8Array(65536));
+					},
+				})).then(() => socket.close(1000));
+			},
+		}`);
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		onTestFinished(() => client.terminate());
+		let received = 0;
+		client.on('message', (data: Buffer) => (received += data.length));
+		await once(client, 'open');
+		client.pause();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		client.resume();
+
+		await once(client, 'close', { signal: AbortSignal.timeout(4000) });
+		expect(received).toBe(chunks * 65536);
 	});
 });

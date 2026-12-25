@@ -1,4 +1,4 @@
-import type { WebSocket } from 'ws';
+import type { WebSocket } from 'npm-ws';
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
 import type { SourceRelativeStylesheetDirs } from '../../assets/asset-processing-service/processors/stylesheet/source-relative-stylesheet.ts';
 import { ClientBridge } from '../shared/hmr/client-bridge.ts';

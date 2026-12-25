@@ -104,7 +104,7 @@ const devRuntime = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock('ws', () => ({
+vi.mock('npm-ws', () => ({
 	WebSocketServer: class {
 		constructor() {
 			return devRuntime.websocketServer;

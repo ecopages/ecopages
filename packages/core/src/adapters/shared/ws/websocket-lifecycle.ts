@@ -100,10 +100,9 @@ class OutgoingMessages {
  *
  * @remarks
  * It reads on only while less than {@link STREAM_BUFFER_LIMIT_BYTES} wait to be written, so a slow client slows the
- * stream down instead of filling the memory of the server. The buffer is polled, since the `ws` module of Bun reports
- * when a frame was accepted and not when it was written. Once the connection closes the stream is cancelled, and the
- * returned promise resolves: the client leaving is no failure of the caller, whose unhandled rejection would stop the
- * process.
+ * stream down instead of filling the memory of the server. The buffer is polled, since `ws` has no drain event. Once
+ * the connection closes the stream is cancelled, and the returned promise resolves: the client leaving is no failure of
+ * the caller, whose unhandled rejection would stop the process.
  */
 async function forwardStream(
 	stream: ReadableStream<Uint8Array>,
@@ -187,8 +186,7 @@ export const HELD_MESSAGES_LIMIT = { count: 1000, bytes: 1024 * 1024 } as const;
  * end of the connection.
  *
  * @remarks
- * Held here rather than by pausing the socket, because the `ws` module of Bun has no `pause()`, and a paused socket
- * would not notice that the client left.
+ * Held here rather than by pausing the socket, which would not notice then that the client left.
  */
 export class HeldWebSocketEvents {
 	private pending = true;

@@ -1,7 +1,7 @@
 import { sitePathnameOf } from '../http/base-path-mount.ts';
 import type { Duplex } from 'node:stream';
 import type { Server as NodeHttpServer, IncomingMessage } from 'node:http';
-import { WebSocketServer, type RawData, type WebSocket as WsWebSocket } from 'ws';
+import { WebSocketServer, type RawData, type WebSocket as WsWebSocket } from 'npm-ws';
 import { HttpError } from '../../../errors/http-error.ts';
 import type { TrustProxy } from '../../../config/user-config-types.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -104,8 +104,7 @@ async function resolveNodeContext<TContext, TParams extends Record<string, strin
  * Whether the request has the headers of a WebSocket handshake that `ws` accepts.
  *
  * @remarks
- * `ws` checks them too, but only after `context()`, and the `ws` module of Bun leaves the socket of a handshake it
- * refuses open.
+ * `ws` checks them too, but only after `context()`.
  */
 function isWebSocketHandshake({ headers }: IncomingMessage): boolean {
 	const version = headers['sec-websocket-version'];
@@ -222,6 +221,12 @@ async function setupNodeWebSocketConnection(
  * by `preflight` (for example `/_hmr`) or a user route is handled here, and
  * anything else is destroyed.
  *
+ * `npm-ws` is the `ws` package under an npm alias. Bun replaces every import of `ws` with a module of its own, which
+ * completes an upgrade only in the turn of the event loop that received it, so no `context()` could wait for I/O, and
+ * which does not send the rest to a client that was slow for a while. The alias gives both runtimes the package.
+ * On a connection that already answered a request, Bun hands over the socket still corked, so nothing written to it
+ * would leave; it is uncorked first. Node's never is.
+ *
  * Node leaves an upgraded socket without an `error` listener, so a client that resets the connection while `context()`
  * runs would stop the process. The listener added here stays for the life of the socket; `ws` reports the errors of an
  * open connection through its own.
@@ -314,6 +319,7 @@ export function attachNodeHttpWebSocketUpgrades(
 	};
 
 	server.on('upgrade', (req, socket, head) => {
+		while (socket.writableCorked > 0) socket.uncork();
 		socket.on('error', (error) => appLogger.debug(`[WS] upgrade socket: ${error.message}`));
 		try {
 			handleUpgrade(req, socket, head);

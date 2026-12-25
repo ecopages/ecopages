@@ -2345,7 +2345,7 @@ describe('RolldownBuildAdapter', () => {
 		const localRequire = createRequire(import.meta.url);
 		const nodeModulesDir = path.join(workDir, 'node_modules');
 		mkdirSync(nodeModulesDir, { recursive: true });
-		symlinkSync(path.dirname(localRequire.resolve('ws')), path.join(nodeModulesDir, 'ws'), 'dir');
+		symlinkSync(path.dirname(localRequire.resolve('npm-ws')), path.join(nodeModulesDir, 'ws'), 'dir');
 		const result = await adapter.build({
 			environment: 'server' as const,
 			entrypoints: [entrypoint],

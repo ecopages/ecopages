@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { BROWSER_BUILD_PARAM } from '../../router/client/browser-build.ts';
 import { DEV_CHANGE_PARAM } from '../../hmr/dev-recovery-events.ts';
 import type { Duplex } from 'node:stream';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer } from 'npm-ws';
 import { appLogger } from '../../global/app-logger.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';

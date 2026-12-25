@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { path } from '@ecopages/file-system/path';
-import type { WebSocket, WebSocketServer } from 'ws';
+import type { WebSocket, WebSocketServer } from 'npm-ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EcoPagesAppConfig, IHmrManager } from '../../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';

@@ -103,13 +103,18 @@ export class ImageProcessorPlugin extends Processor<Partial<ImageProcessorConfig
 		});
 	}
 
+	/** @remarks The watcher selects by extension, so it also reports images outside `sourceDir`, such as public files. */
 	private async handleImageChanges({ created, changed, deleted }: ProcessorWatchChanges): Promise<void> {
-		const changedImages = [...created, ...changed];
+		if (!this.resolvedConfig) return;
+		const sourceDir = path.resolve(this.resolvedConfig.sourceDir);
+		const isSource = (imagePath: string) => path.isWithin(sourceDir, imagePath);
+
+		const changedImages = [...created, ...changed].filter(isSource);
 		if (changedImages.length > 0) {
 			await this.process(changedImages);
 		}
 
-		for (const imagePath of deleted) {
+		for (const imagePath of deleted.filter(isSource)) {
 			await this.deleteProcessedImagesbyPath(imagePath);
 		}
 	}
@@ -190,7 +195,8 @@ export class ImageProcessorPlugin extends Processor<Partial<ImageProcessorConfig
 	 * @returns `true` when state was restored without invoking sharp.
 	 */
 	private async syncProcessedImagesFromDisk(): Promise<boolean> {
-		if (!this.resolvedConfig) {
+		const { processor } = this;
+		if (!this.resolvedConfig || !processor) {
 			return false;
 		}
 
@@ -198,6 +204,7 @@ export class ImageProcessorPlugin extends Processor<Partial<ImageProcessorConfig
 		const imageMap = await loadProcessedImagesFromDisk({
 			resolvedConfig: this.resolvedConfig,
 			runtimeVirtualModulePath: this.getRuntimeVirtualModulePath(),
+			cacheKeyOf: (imagePath) => processor.encodingCacheKey(imagePath),
 		});
 		if (imageMap === null) {
 			return false;

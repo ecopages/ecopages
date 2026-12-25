@@ -49,10 +49,14 @@ function getGeneratedOutputPath(outputDir: string, src: string): string {
 /**
  * Restores processed image state from generated dist artifacts when every source
  * image has a matching virtual-module export and output files on disk.
+ *
+ * @param options.cacheKeyOf - The key an image has now. One that was edited, or encoded with other options, while no
+ * server ran has another key than its export, and nothing is restored.
  */
 export async function loadProcessedImagesFromDisk(options: {
 	resolvedConfig: ImageProcessorDiskConfig;
 	runtimeVirtualModulePath: string;
+	cacheKeyOf: (imagePath: string) => string;
 }): Promise<ImageMap | null> {
 	const sourceImages = await getSourceImagePaths(options.resolvedConfig);
 
@@ -76,7 +80,7 @@ export async function loadProcessedImagesFromDisk(options: {
 		const exportName = anyCaseToCamelCase(basename);
 		const spec = exportsByName[exportName];
 
-		if (!spec) {
+		if (!spec || spec.cacheKey !== options.cacheKeyOf(file)) {
 			return null;
 		}
 

@@ -350,14 +350,19 @@ export class GeneratedFileRouteHandler {
 	}
 
 	/**
-	 * The text of the Generated File at a Site Path, or `undefined` when none writes it, for an error page that a
-	 * Generated File such as `404.html.file.ts` replaces.
+	 * The text of the Generated File whose own name is a Site Path, or `undefined` when there is none, for an error
+	 * page that a Generated File such as `404.html.file.ts` replaces.
+	 *
+	 * @remarks
+	 * Only an exact route counts. A dynamic one, such as `[name].html.file.ts`, matches `/403.html` whether or not its
+	 * `paths` lists it, and in production the file there can be the built-in error page the build wrote, whose text
+	 * would then replace the message of the error.
 	 */
 	async readFile(pathname: string): Promise<string | undefined> {
 		const router = this.requireRouter();
 		const requestPath = createRequestPath(pathname);
 		const match = router.matchPath(requestPath, new URLSearchParams());
-		if (match?.templateRoute.role !== 'file') return undefined;
+		if (match?.templateRoute.role !== 'file' || match.templateRoute.kind !== 'exact') return undefined;
 		const url = new URL(joinBasePath(this.appConfig.basePath, pathname), router.origin);
 		const response = await this.answerFile(match, new Request(url), requestPath);
 		return await response?.text();

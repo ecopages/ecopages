@@ -13,6 +13,7 @@ import type { EcoComponent, EcoComponentConfig, EcoPageComponent, EcoPageFile } 
 import type {
 	ComponentRenderInput,
 	ComponentRenderResult,
+	ContentWrapper,
 	IntegrationRendererRenderOptions,
 } from '@ecopages/core/integration';
 import { buildIslandHostAttributes, getComponentIdentity } from '@ecopages/core';
@@ -35,7 +36,9 @@ import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
 import {
 	ensurePageConfigLayouts,
 	moveMdxMetadataOntoPage,
+	placeLazyTriggers,
 	requireAppRuntime,
+	TRIGGER_ROOT_TAG,
 	resolveRenderLayouts,
 } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
@@ -108,6 +111,7 @@ type ReactRendererHookTargets = Pick<
 	| 'normalizePageModule'
 	| 'collectPageBrowserGraphContribution'
 	| 'composePage'
+	| 'wrapContent'
 	| 'documentContributions'
 	| 'documentAttributes'
 	| 'documentShellProps'
@@ -116,8 +120,13 @@ type ReactRendererHookTargets = Pick<
 
 const ReactIntegrationRenderer = createIntegrationRenderer<ReactNode>(REACT_PLUGIN_NAME);
 
-/** Whether the Page being rendered hydrates, for the Components rendered as part of its tree. */
-const pageTreeHydration = new AsyncLocalStorage<boolean>();
+/** A Suspense boundary, which React marks with a comment, as the first thing a Component with a lazy script renders. */
+const SUSPENSE_IN_TRIGGER_ROOT = new RegExp(
+	`<${TRIGGER_ROOT_TAG}[^>]* data-eco-file="([^"]*)">(?:<${TRIGGER_ROOT_TAG}[^>]*>)*<!--\\$`,
+);
+
+/** The Page being rendered, for the Components rendered as part of its tree. */
+const renderedPage = new AsyncLocalStorage<{ hydrates: boolean; streams: boolean }>();
 
 /** Renderer adapter that contributes React-specific behavior through core hooks. */
 export class ReactRenderer extends ReactIntegrationRenderer {
@@ -157,6 +166,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		this.hookTargets.collectPageBrowserGraphContribution = (context) =>
 			this.collectPageBrowserGraphContributionHook(context);
 		this.hookTargets.composePage = ({ page, layouts }) => this.composePageHook(page, layouts);
+		this.hookTargets.wrapContent = (content, element) => this.wrapContentHook(content as ReactNode, element);
 		this.hookTargets.documentShellProps = (renderOptions) => this.buildDocumentShellProps(renderOptions);
 		this.hookTargets.transformDocumentHtml = (html) => this.assertDocumentHydrates(html);
 		this.hookTargets.documentContributions = (context) => this.getHtmlDocumentContributionsHook(context);
@@ -253,7 +263,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * config does not say whether the Page hydrates; only the Page's does.
 	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
-		return pageTreeHydration.run(this.hydratesPageTree(), () => super.render(options));
+		const streams = (options.Page as Partial<EcoPageComponent<unknown>>).stream === true;
+		return renderedPage.run({ hydrates: this.hydratesPageTree(), streams }, () => super.render(options));
 	}
 
 	/**
@@ -357,6 +368,35 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return await this.renderReactManagedComponent(input, runtimeContext);
 	}
 
+	/**
+	 * @remarks
+	 * One element with one child leaves the ids of `useId` as they are, unlike a list. React writes a document only when
+	 * `<html>` is the root of the tree, so nothing can go around it and it takes the trigger itself.
+	 */
+	private wrapContentHook(content: ReactNode, { tag, attributes }: ContentWrapper): ReactNode {
+		const { react } = this.getReactRuntimeModules();
+		if (react.isValidElement<Record<string, unknown>>(content) && content.type === 'html') {
+			return react.cloneElement(content, { 'data-eco-trigger': attributes['data-eco-trigger'] });
+		}
+		return react.createElement(tag, attributes, content);
+	}
+
+	/**
+	 * Fails a Component of a streamed Page whose lazy trigger would sit on a `<Suspense>`.
+	 *
+	 * @remarks
+	 * Its content may come after the shell, which then has no element for the trigger. Development sends the finished
+	 * document and a fast render may too, so the check does not depend on what was ready.
+	 */
+	private assertTriggersHaveRoots(html: string, input: ComponentRenderInput): void {
+		if (!input.documentPart || !renderedPage.getStore()?.streams) return;
+		const [, file] = SUSPENSE_IN_TRIGGER_ROOT.exec(html) ?? [];
+		if (file === undefined) return;
+		throw new ReactRenderError(
+			`${decodeURIComponent(file)} declares a lazy script and has <Suspense> as its root, on a Page with "stream: true". Its content can arrive late, and the trigger of the script needs an element. Put an element around the <Suspense>.`,
+		);
+	}
+
 	private getReactRuntimeContext(input: ComponentRenderInput): ReactForeignSubtreeResolutionContext | undefined {
 		const runtimeContext = this.getQueuedForeignSubtreeContext<ReactForeignSubtreeResolutionContext>(input);
 		if (runtimeContext) {
@@ -368,7 +408,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	/** Whether the browser hydrates the tree `component` is part of, when it is no island. */
 	private hydratesRenderedTree(): boolean {
-		return pageTreeHydration.getStore() ?? this.hydratesPageTree();
+		return renderedPage.getStore()?.hydrates ?? this.hydratesPageTree();
 	}
 
 	/**
@@ -406,6 +446,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			isDocument: input.documentPart === 'html',
 		});
 		this.assertLeavesDocumentToHtml(shell, input);
+		this.assertTriggersHaveRoots(shell, input);
 		async function* completeFrames(): AsyncGenerator<LateFrame> {
 			if (isHydratingPage) yield { before: serializePageRootId(delivery.renderId), html: '', after: '' };
 			for await (const frame of frames) yield { ...frame, html: complete(frame.html) };
@@ -413,7 +454,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return {
 			shell: complete(shell),
 			frames: completeFrames(),
-			canAttachAttributes: hasSingleRootElement(replaceForeignSubtreeTokens(shell, runtimeContext, '<x></x>')),
+			canAttachAttributes: this.rendersSingleRoot(shell, runtimeContext),
 			integrationName: this.name,
 		};
 	}
@@ -462,15 +503,18 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			componentInstanceId ?? (input.documentPart === 'page' ? undefined : input.delivery?.renderId);
 		const rendered = await this.renderReactTree(element, input.component, input.delivery, identifierPrefix);
 		this.assertLeavesDocumentToHtml(rendered, input);
+		this.assertTriggersHaveRoots(rendered, input);
 		let html = restoreChildren(rendered);
 		const componentFile = getComponentIdentity(componentConfig)?.file;
 		const isIslandRoot =
 			Boolean(componentFile && componentInstanceId && !hasResolvedChildHtml) &&
-			hasSingleRootElement(replaceForeignSubtreeTokens(html, runtimeContext, '<x></x>'));
-		html = await this.resolveReactQueuedForeignSubtreeHtml(
-			html,
-			runtimeContext,
-			isIslandRoot || (!componentInstanceId && this.hydratesRenderedTree()),
+			this.rendersSingleRoot(html, runtimeContext);
+		html = placeLazyTriggers(
+			await this.resolveReactQueuedForeignSubtreeHtml(
+				html,
+				runtimeContext,
+				isIslandRoot || (!componentInstanceId && this.hydratesRenderedTree()),
+			),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
@@ -491,6 +535,11 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			integrationName: this.name,
 			rootAttributes,
 		};
+	}
+
+	/** Whether the tree has one root element, a Foreign Subtree whose token is still in `html` included. */
+	private rendersSingleRoot(html: string, runtimeContext: ReactForeignSubtreeResolutionContext | undefined): boolean {
+		return hasSingleRootElement(placeLazyTriggers(replaceForeignSubtreeTokens(html, runtimeContext, '<x></x>')));
 	}
 
 	/**
@@ -622,7 +671,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
 		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
-		if (!pageTreeHydration.getStore() || !rendersDocumentElement(html)) return;
+		if (!renderedPage.getStore()?.hydrates || !rendersDocumentElement(html)) return;
 		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
 			(component) => getComponentIdentity(component)?.file ?? [],
 		);
@@ -830,6 +879,8 @@ function createReactRendererHookFactory(
 			collectPageBrowserGraphContribution: (context) =>
 				requireReactRendererHookTarget(hookTargets, 'collectPageBrowserGraphContribution')(context),
 			composePage: (input) => requireReactRendererHookTarget(hookTargets, 'composePage')(input),
+			wrapContent: (content, element) =>
+				requireReactRendererHookTarget(hookTargets, 'wrapContent')(content, element),
 			documentShellProps: <C>(options: IntegrationRendererRenderOptions<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentShellProps')(options),
 			documentContributions: <C>(context: HtmlDocumentContributionContext<C>) =>

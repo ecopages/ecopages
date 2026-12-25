@@ -266,16 +266,12 @@ describe('addTriggerAttribute', () => {
 		});
 	});
 
-	describe('non-string input coercion', () => {
-		test('coerces a number to string before injecting', () => {
-			const result = addTriggerAttribute(42, TRIGGER_ID);
-			expect(result).toBe('42');
-		});
-
-		test('coerces null to the string "null"', () => {
-			expect(addTriggerAttribute(null, TRIGGER_ID)).toBe('null');
-		});
-	});
+	test.each([42, null, { type: 'section' }])(
+		'leaves %s, which holds no markup core can read, as it is',
+		(content) => {
+			expect(addTriggerAttribute(content, TRIGGER_ID)).toBe(content);
+		},
+	);
 });
 
 describe('isThenable', () => {

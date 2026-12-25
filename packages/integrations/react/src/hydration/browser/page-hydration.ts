@@ -31,6 +31,7 @@ export type PageReactRuntime = {
 
 export type { PageData };
 
+import { liftLazyTriggers } from './lazy-triggers.ts';
 import { copyFieldValues } from './field-values.ts';
 import { createElement, useEffect, type ReactNode } from 'react';
 import { getEcoNavigationRuntime, registerRerunScript, setActivePageModule } from '@ecopages/core/client';
@@ -259,11 +260,20 @@ function logUncaughtError(error: unknown, componentStack: string | null | undefi
 /**
  * @remarks The Page tree's effects run first, so its router can register before the marker is visible.
  */
-function PageCommit({ target, children }: { target: HTMLElement; children?: ReactNode }): ReactNode {
+function PageCommit({
+	target,
+	restoreTriggers,
+	children,
+}: {
+	target: HTMLElement;
+	restoreTriggers: () => void;
+	children?: ReactNode;
+}): ReactNode {
 	useEffect(() => {
+		restoreTriggers();
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		return () => target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
-	}, [target]);
+	}, [target, restoreTriggers]);
 	return children;
 }
 
@@ -332,7 +342,8 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
-	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target }, children);
+	const restoreTriggers = liftLazyTriggers(target);
+	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target, restoreTriggers }, children);
 	const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
 		identifierPrefix: takePageRootId(),
 		onRecoverableError: (error) => {

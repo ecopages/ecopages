@@ -61,7 +61,6 @@ function cloneStampedTemplateContent<T extends TemplateContentShape>(
 	content: T,
 	firstString: string,
 	triggerId: string,
-	stampsRoot: boolean,
 ): T {
 	const descriptors = Object.getOwnPropertyDescriptors(content);
 	const clonedContent = Object.create(Object.getPrototypeOf(content)) as T;
@@ -74,7 +73,7 @@ function cloneStampedTemplateContent<T extends TemplateContentShape>(
 			...stringsDescriptor,
 			value: cloneTemplateStrings(content.strings, firstString),
 		},
-		...(stampsRoot && propsDescriptor && 'value' in propsDescriptor
+		...(propsDescriptor && 'value' in propsDescriptor
 			? {
 					ssrIntrinsicProps: {
 						...propsDescriptor,
@@ -185,7 +184,7 @@ function injectTriggerAttributeIntoString(content: string, triggerId: string): S
 			}
 			const insertAt = i + 1 + nameEnd;
 			if (openingTagHasTriggerAttribute(str, insertAt)) {
-				return { content: str, reachedElement: true };
+				return { content: str, reachedElement: true, isTaken: !str.includes(`"${triggerId}"`, insertAt) };
 			}
 			return {
 				content: `${str.slice(0, insertAt)} data-eco-trigger="${triggerId}"${str.slice(insertAt)}`,
@@ -203,49 +202,49 @@ type StampedContent<T> = {
 	content: T;
 	/** Whether an element opening tag was found, so later fragment siblings must stay untouched. */
 	reachedElement: boolean;
+	/** Whether that element holds the trigger of another Component, which it keeps. */
+	isTaken?: boolean;
 };
 
-function stampContent(content: unknown, triggerId: string): StampedContent<unknown> {
+/**
+ * Puts the trigger on the first element of content whose shape says it is markup, and leaves other content as it is.
+ *
+ * @param stringsAreMarkup - Whether a string is markup, as in Kita, and not text.
+ */
+export function stampContent(content: unknown, triggerId: string, stringsAreMarkup: boolean): StampedContent<unknown> {
+	if (typeof content === 'string') {
+		return stringsAreMarkup
+			? injectTriggerAttributeIntoString(content, triggerId)
+			: { content, reachedElement: false };
+	}
+
 	if (Array.isArray(content)) {
-		let reachedElement = false;
-		const stamped = content.map((item: unknown) => {
-			if (reachedElement) return item;
-			const result = stampContent(item, triggerId);
-			reachedElement = result.reachedElement;
-			return result.reachedElement ? result.content : item;
-		});
-		return { content: stamped, reachedElement };
+		for (const [index, item] of content.entries()) {
+			const result = stampContent(item, triggerId, stringsAreMarkup);
+			if (result.reachedElement) return { ...result, content: content.with(index, result.content) };
+		}
+		return { content, reachedElement: false };
 	}
 
 	if (isTemplateContentShape(content)) {
-		if (content.strings.length === 0) {
-			return { content: String(content), reachedElement: false };
-		}
-
 		const first = injectTriggerAttributeIntoString(content.strings[0] ?? '', triggerId);
-		return {
-			content: cloneStampedTemplateContent(content, first.content, triggerId, first.reachedElement),
-			reachedElement: first.reachedElement,
-		};
+		if (!first.reachedElement) return { content, reachedElement: false };
+		return { ...first, content: cloneStampedTemplateContent(content, first.content, triggerId) };
 	}
 
 	if (isMarkupNodeLikeShape(content) && typeof content.outerHTML === 'string') {
 		const outer = injectTriggerAttributeIntoString(content.outerHTML, triggerId);
-		return {
-			content: cloneMarkupNodeLikeWithUpdatedOuterHtml(content, outer.content),
-			reachedElement: outer.reachedElement,
-		};
+		return { ...outer, content: cloneMarkupNodeLikeWithUpdatedOuterHtml(content, outer.content) };
 	}
 
 	if (isKeyedValueShape(content)) {
-		const keyed = stampContent(content.value, triggerId);
-		return {
-			content: keyed.reachedElement ? { ...content, value: keyed.content } : content,
-			reachedElement: keyed.reachedElement,
-		};
+		const keyed = stampContent(content.value, triggerId, stringsAreMarkup);
+		return keyed.reachedElement
+			? { ...keyed, content: { ...content, value: keyed.content } }
+			: { ...keyed, content };
 	}
 
-	return injectTriggerAttributeIntoString(String(content), triggerId);
+	return { content, reachedElement: false };
 }
 
 /**
@@ -276,7 +275,7 @@ function stampContent(content: unknown, triggerId: string): StampedContent<unkno
  * `strings[0]` is often just the opening tag name (`<html`) with no trailing
  * delimiter. In that shape the attribute is appended at the end of that string.
  *
- * @param content Rendered HTML string (or any value coercible to string).
+ * @param content Rendered markup. Content of an unknown shape is returned as it is.
  * @param triggerId Stable trigger identifier produced by `buildResolvedLazyTriggers`.
  */
 export function addTriggerAttribute(content: string, triggerId: string): string;
@@ -285,5 +284,5 @@ export function addTriggerAttribute<T extends MarkupNodeLikeShape>(content: T, t
 export function addTriggerAttribute<T extends readonly unknown[]>(content: T, triggerId: string): T;
 export function addTriggerAttribute(content: unknown, triggerId: string): unknown;
 export function addTriggerAttribute(content: unknown, triggerId: string): unknown {
-	return stampContent(content, triggerId).content;
+	return stampContent(content, triggerId, true).content;
 }

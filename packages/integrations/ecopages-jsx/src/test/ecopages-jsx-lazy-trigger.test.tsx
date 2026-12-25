@@ -80,7 +80,7 @@ async function renderInParent(render: () => JsxRenderable): Promise<string> {
 		resolvedIntegrationDependencies: [],
 	});
 
-	return (await renderer.renderComponent({ component: Parent, props: {} })).html;
+	return (await renderer.renderComponentWithForeignChildren({ component: Parent, props: {} })).html;
 }
 
 const stampedHost = new RegExp(`<ecopages-jsx-lazy-trigger-host\\b(?=[^>]*data-eco-trigger="${TRIGGER_ID}")[^>]*>`);
@@ -131,5 +131,13 @@ describe('Ecopages JSX lazy trigger', () => {
 		));
 
 		expect(html).toContain(`<div data-eco-trigger="${TRIGGER_ID}">`);
+	});
+
+	it('leaves a component that renders nothing empty', async () => {
+		expect(await renderInParent(() => null)).toBe('<section></section>');
+	});
+
+	it('fails for a component that renders only text, naming its file', async () => {
+		await expect(renderInParent(() => 'text')).rejects.toThrow(/lazy-trigger-form\.tsx .*only text/);
 	});
 });

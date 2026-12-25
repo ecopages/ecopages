@@ -151,6 +151,8 @@ The `canary` job has its own queue with `cancel-in-progress: false`. A newer dis
 
 A release and a canary can publish at the same time, since they are different jobs on different branches and publish different versions.
 
+`scripts/build-npm-packages.ts` builds each `dist`. It fails when a handwritten `.d.ts` has the name a TypeScript source beside it emits (`findDeclarationClashes()`), as `env.d.ts` does beside `env.ts`. The handwritten file would replace the emitted one, and everything the source exports would be `any` in an app with `skipLibCheck`.
+
 `changeset publish` publishes every package whose version is not on npm. `scripts/canary-cli.ts check` therefore runs before it, so that a skipped snapshot step cannot push a stable version under `canary`. It fails unless the public packages:
 
 - are exactly the `fixed` group of `.changeset/config.json`, and each has a published version on npm

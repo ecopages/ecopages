@@ -8,7 +8,7 @@ import { invariant } from '../../utils/invariant.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { findWorkspaceRoot } from '../../utils/workspace-root.ts';
-import { isProductionRuntime } from '../../env.ts';
+import { isProductionRuntime } from '../../environment.ts';
 import { hasKnownStaticExtension } from '../../utils/static-file-extensions.ts';
 import {
 	describeRoleForms,

@@ -1,5 +1,5 @@
 import { path } from '@ecopages/file-system/path';
-import { getEcopagesEnv } from '../env.ts';
+import { getEcopagesEnv } from '../environment.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { ProductionBundle } from '../deployment/production-bundle.ts';
 import { peekPreparedServerGraphApp, serverGraphBundleDir, type ServerGraph } from '../deployment/server-graph.ts';

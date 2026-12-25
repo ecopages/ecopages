@@ -57,7 +57,9 @@ It ignores `node_modules`, `.git`, the work directory and `distDir`. Recorded bu
 
 **Startup** waits up to 30 seconds for the subscription to become ready, so the first edit cannot race it. A timeout or an earlier error closes it and fails startup.
 
-**An edit saved during startup** is not lost. Indexing records what it finds as the existing state, and on macOS the native stream may not deliver such an edit. The development session therefore passes `changesSince`, the time its process started, as the watch's `modifiedSince`, and a file saved after that is reported as a change. A file written during startup before the index reached it is reported too, once, so an app that rewrites a file its config imports, or a `.env` file, on every start restarts on every start. Paths added later, such as a linked package root a render first reaches, are not reported.
+**An edit saved during startup** is not lost. Indexing records what it finds as the existing state, and on macOS the native stream may not deliver such an edit. The development session therefore passes `changesSince`, the time its process started, as the watch's `modifiedSince`, and a file saved after that is reported as a change. A file written during startup before the index reached it is reported too, once, so an app that rewrites a file its config imports, or a `.env` file, on every start restarts on every start.
+
+**Paths added later**, such as a linked package root a render first reaches, report a file modified after they were added. The files of a failed build are recorded only once it ends, so they come with the time it began, and a fix saved while it was still failing is reported too.
 
 Events go into a trailing debounce of 150 ms (`changeDebounceMs` or `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS`, `0` to disable). A maximum-wait timer flushes a sustained stream within one second. Batches run one at a time, and closing the watcher drops those that have not started.
 
@@ -151,7 +153,7 @@ A create, change or delete in an active root is a `runtime-restart` when the app
 
 The app read a file when it is a recorded build input (`BuildInputDependencyIndex.hasWatchPath`):
 
-- **The server graph** records the closures it serves.
+- **The server graph** records the closures it serves, and the files a failed build read, so a fix restarts the server also when the first build after a restart fails.
 - **The vendor graph** records every module and inlined stylesheet of a build that lies outside `node_modules`, which covers a module only the browser imports.
 - **The stylesheet pipeline** records what it reads (`recordStylesheetReads`): the stylesheets the `@import`s and `@reference`s of a source reach, those a Processor reports, and the files a package stylesheet names. An edit to a linked stylesheet therefore restarts the server whoever reads it: a stylesheet of the app, a package's own one, a `<style>` of an HTML Page, or a stylesheet with `@apply` through the Tailwind preset's `referencePath`.
 

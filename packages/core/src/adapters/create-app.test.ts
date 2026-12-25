@@ -27,6 +27,32 @@ describe('createApp', () => {
 		expect(typeof app.fetch).toBe('function');
 	});
 
+	it('serves the routes of a group at /, in both forms', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-root-group-')));
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.group('/', (routes) =>
+				routes.get('/', () => new Response('home')).get('/about', () => new Response('about')),
+			);
+			app.group({
+				prefix: '/',
+				routes: [
+					{ path: '/', method: 'QUERY', handler: () => new Response('search home') },
+					{ path: '/about', method: 'QUERY', handler: () => new Response('search about') },
+				],
+			});
+			const request = async (method: string, pathname: string) =>
+				(await app.fetch(new Request(`http://localhost:3000${pathname}`, { method }))).text();
+
+			expect(await request('GET', '/')).toBe('home');
+			expect(await request('GET', '/about')).toBe('about');
+			expect(await request('QUERY', '/')).toBe('search home');
+			expect(await request('QUERY', '/about')).toBe('search about');
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
 	it.each([
 		['without host arguments', []],
 		['with --profile local', ['--profile', 'local']],

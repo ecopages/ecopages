@@ -295,12 +295,15 @@ test('activates a linked package root when a build input is recorded after start
 		ignored?.(packageDoc, { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1, mtimeMs: 0 }),
 	).toBe(false);
 	fake.handle.add.mockRejectedValueOnce(new Error('temporary watch failure'));
-	requireBuildRuntime(config).buildInputIndex.recordWatchPath(packageSource);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(packageSource, 1000);
 	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/second.ts'));
 	requireBuildRuntime(config).buildInputIndex.recordWatchPath(path.join(packageDir, 'src/third.ts'));
 	expect(fake.handle.add).toHaveBeenCalledTimes(1);
-	expect(fake.handle.add).toHaveBeenCalledWith([packageDir]);
 	await vi.waitFor(() => expect(fake.handle.add).toHaveBeenCalledTimes(2));
+	expect(fake.handle.add.mock.calls).toEqual([
+		[[packageDir], 1000],
+		[[packageDir], 1000],
+	]);
 	expect(fake.handle.paths).toContain(packageDir);
 	expect(
 		ignored?.(packageSource, { isFile: true, isDirectory: false, isSymbolicLink: false, size: 1, mtimeMs: 0 }),
@@ -334,7 +337,7 @@ test('watches a build input recorded after startup under an additional watch pat
 	const ignored = fake.watch.mock.calls[0]?.[1].ignored;
 	const fileStats = { isFile: true, isDirectory: false, isSymbolicLink: false, size: 2, mtimeMs: 0 };
 	expect(ignored?.(dataFile, fileStats)).toBe(true);
-	requireBuildRuntime(config).buildInputIndex.recordWatchPath(dataFile);
-	expect(fake.handle.add).toHaveBeenCalledWith([dataFile]);
+	requireBuildRuntime(config).buildInputIndex.recordWatchPath(dataFile, 1000);
+	expect(fake.handle.add).toHaveBeenCalledWith([dataFile], 1000);
 	expect(ignored?.(dataFile, fileStats)).toBe(false);
 });

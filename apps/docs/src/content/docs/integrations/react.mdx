@@ -182,6 +182,8 @@ const HeavyComponent = dynamic(() => import('@/components/heavy-chart'), {
 });
 ```
 
+Without `ssr: true`, the server renders nothing in its place, and the browser loads the component once React has hydrated. Put it in a `<Suspense>` to show a fallback while it loads.
+
 With `ssr: true`, `dynamic` returns a `React.lazy()` component, and the server renders its content into the HTML.
 
 ### Suspense on the server

@@ -104,7 +104,7 @@ Front matter the schema rejects fails `ecopages build`. In development the error
 | `schema` | yes | Standard Schema validator for the front matter |
 | `entryType` | no | Type of the front matter in the generated types: `./path/to/file#TypeName`, relative to the app root, or `package/subpath#TypeName` |
 | `orderBy` | no | Comparator for the order of `entries`. Default: by slug. `compareEntriesByField('order')` sorts by one field |
-| `extensions` | no | File endings to scan. Default: `['.mdx']`. The slug is the path without the longest ending that matches |
+| `extensions` | no | File endings to scan. Default: `['.mdx']`. The slug is the path without the longest ending that matches, and two files with one slug, such as `intro.mdx` and `intro.react.mdx`, are an error |
 | `routePrefix` | no | Public URL prefix of the entries, such as `/docs`, for `devPrewarm` |
 | `devPrewarm` | no | Entries to render in advance in development: see [Dev prewarm](#dev-prewarm) |
 

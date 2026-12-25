@@ -680,11 +680,14 @@ describe('the signal of a render', () => {
 
 	/** React decides how often it renders the component again: its development build also does so while it aborts. */
 	it.each([true, false])('is there each time React renders, also past the limit (streamed: %s)', async (stream) => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const rendered = Promise.withResolvers<void>();
 		const never = new Promise<void>(() => {});
 		const aborted: (boolean | undefined)[] = [];
 		const Reading = () => {
 			aborted.push(getRenderSignal()?.aborted);
+			rendered.resolve();
 			use(never);
 			return null;
 		};
@@ -697,7 +700,12 @@ describe('the signal of a render', () => {
 			{ stream },
 		);
 
-		const html = await read(await execute(await createRenderer({ renderTimeoutMs: 40 }), Page));
+		const reading = execute(await createRenderer({ renderTimeoutMs: RENDER_TIME_LIMIT_MS }), Page).then((body) =>
+			read(body),
+		);
+		await rendered.promise;
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS);
+		const html = await reading;
 
 		expect(html).toContain('waited');
 		expect(aborted).not.toContain(undefined);

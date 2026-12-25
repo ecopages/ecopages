@@ -208,11 +208,11 @@ const DEV_ERROR_OUTPUT_LIMIT = 16_000;
  *
  * @remarks
  * The child's stderr is paused while the supervisor's stderr is not taking more, such as a slow `| tee`, so the
- * output never piles up in the supervisor. The supervisor acts on the child once that stream has closed
- * ({@link runLaunchPlan}), so it has read all of it by then. One case stays lossy: Node writes to a pipe
- * asynchronously on macOS, so a child that writes more than the pipe buffer (64 KiB) and then calls
- * `process.exit` loses the rest in the child itself, before the supervisor can read it. An uncaught error is
- * written synchronously and is not affected.
+ * output never piles up in the supervisor. {@link runLaunchPlan} acts when the child exits, which can be before this
+ * stream has closed, so the error page calls the returned function on each request and shows the lines that arrived
+ * since. One case stays lossy: Node writes to a pipe asynchronously on macOS, so a child that writes more than the
+ * pipe buffer (64 KiB) and then calls `process.exit` loses the rest in the child itself, before the supervisor can
+ * read it. An uncaught error is written synchronously and is not affected.
  * @returns {() => string} Reads the tail kept so far.
  */
 function mirrorErrorOutput(stream) {

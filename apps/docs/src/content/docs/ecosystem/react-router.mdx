@@ -111,7 +111,7 @@ See [Creating Layouts](/docs/core/layouts) for per-tier props, dependency rules,
 
 ### View Transitions
 
-**Default Behavior**: When enabled, the router opts the document out of the UA root group (no lighter flash on dark UIs). `startViewTransition` runs only for `data-view-transition` shared-element morphs, not full-page crossfades. Set `viewTransitions: false` to disable.
+**Default Behavior**: When enabled, the router opts the document out of the UA root group (no lighter flash on dark UIs). `startViewTransition` runs only when one of the two pages has an element with `data-view-transition` or `data-eco-transition`, not for full-page crossfades. Set `viewTransitions: false` to disable.
 
 **Visual check:** dark background → SPA navigate → no lighter flash with defaults.
 

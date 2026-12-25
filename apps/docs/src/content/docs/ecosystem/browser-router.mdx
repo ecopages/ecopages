@@ -101,7 +101,7 @@ You can customize the router behavior by passing an options object:
 
 The browser router supports the native View Transitions API.
 
-When enabled (default), the router opts the document out of the UA root view-transition group so dark themes do not flash lighter. `startViewTransition` runs only when the current or incoming page has matching `data-view-transition` elements for shared-element morphs.
+When enabled (default), the router opts the document out of the UA root view-transition group so dark themes do not flash lighter. `startViewTransition` runs only when the current or incoming page has an element with `data-view-transition` or `data-eco-transition`.
 
 **Visual check:** dark background → SPA navigate → no lighter flash with defaults.
 
@@ -305,7 +305,7 @@ This is on by default because the page's author chose those images as the ones i
 
 #### Per-Link Control
 
-You can override prefetching behavior on individual links:
+You can override prefetching behavior on individual links. `data-eco-prefetch` takes `eager`, `viewport`, `hover` or `intent`, whatever the strategy of the router:
 
 ```html
 <!-- Disable prefetching for this link -->
@@ -349,7 +349,7 @@ The router listens after the form's own listeners, and only for forms in the lig
 
 ### View Transitions
 
-If `viewTransitions` is enabled (default `true`), the router opts the document out of the UA root group and only uses `startViewTransition` when pages define `data-view-transition` shared elements. Set `false` to disable. Optional presets: `@import 'ecopages/css/view-transitions.css'` and `data-eco-transition` on elements.
+If `viewTransitions` is enabled (default `true`), the router opts the document out of the UA root group and only uses `startViewTransition` when one of the two pages has an element with `data-view-transition` or `data-eco-transition`. Set `false` to disable. Optional presets: `@import 'ecopages/css/view-transitions.css'` and `data-eco-transition` on elements.
 
 #### Using Included Styles
 

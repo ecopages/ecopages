@@ -108,6 +108,17 @@ describe('streamReactHtml', () => {
 		expect(content?.after).toMatch(/^<script>.*\$RC\("eco-7B:0","eco-7S:0"\)<\/script>$/s);
 	});
 
+	it('puts each tree in an element of the same name, because React DOM remembers every name it renders', async () => {
+		const createElement = vi.spyOn(runtime.react, 'createElement');
+		await stream(null);
+		await stream(null);
+
+		const [first, second] = createElement.mock.calls.map(([type]) => type);
+		createElement.mockRestore();
+		expect(first).toMatch(/^eco-stream-/);
+		expect(second).toBe(first);
+	});
+
 	it('sends the fallback of a boundary with no element around it', async () => {
 		const { Gated, open } = gate();
 		const rendering = streamReactHtml(

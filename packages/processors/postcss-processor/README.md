@@ -58,7 +58,7 @@ export default defineConfig({ processors: [postcssProcessorPlugin(tailwindV3Pres
 
 ## Your own plugins
 
-Pass plugin instances:
+Install the plugins you import, here with `bun add -d autoprefixer`, and pass their instances:
 
 ```typescript
 import autoprefixer from 'autoprefixer';

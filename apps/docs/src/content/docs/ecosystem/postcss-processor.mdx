@@ -127,6 +127,18 @@ postcssProcessorPlugin({
 | `transformOutput` | `(css) => string`, run after PostCSS. May be async |
 | `dependencyEntryPaths` | Stylesheets to rebuild when a template changes. Default: each one whose Tailwind sources include the template |
 
+The examples below import `autoprefixer`, `cssnano` and `postcss-import`. Install the plugins your own code imports:
+
+<CodeTabs
+	name="postcss-plugins-install"
+	tabs={[
+		{ id: 'npm', label: 'npm', code: 'npm install -D autoprefixer cssnano postcss-import' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add -D autoprefixer cssnano postcss-import' },
+		{ id: 'bun', label: 'bun', code: 'bun add -d autoprefixer cssnano postcss-import' },
+	]}
+	defaultSelectedKey="npm"
+/>
+
 ### Using `postcss.config.js`
 
 A `postcss.config.js`, `.cjs`, `.mjs` or `.ts` in the app root is used when there is one, and its plugins replace those of the options, a preset included. Its `plugins` must be plugin instances, in an array or an object. The form that maps plugin names to options, such as `{ autoprefixer: {} }`, is not supported:
@@ -142,7 +154,7 @@ export default {
 };
 ```
 
-Install the plugins it imports in your app, and add the processor without arguments. A config file that fails to load is logged, and the stylesheets are then processed without its plugins:
+Add the processor without arguments. A config file that fails to load is logged, and the stylesheets are then processed without its plugins:
 
 ```typescript
 // eco.config.ts

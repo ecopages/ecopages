@@ -203,7 +203,7 @@ Root-relative links and images in content are written under the app's [`basePath
 
 ## MDX with React Router
 
-For `@ecopages/react` with a client-side router, enable MDX on the React plugin:
+For `@ecopages/react` with the client-side router of `@ecopages/react-router`, install both packages and enable MDX on the React plugin:
 
 ```typescript
 import { reactPlugin } from '@ecopages/react';
@@ -219,7 +219,7 @@ See the [React Integration](/docs/integrations/react) for routing, hydration, an
 
 ## Mixing with Other Integrations
 
-A component of another registered Integration in an MDX page is rendered by its own Integration. For example, MDX on KitaJS with Lit elements:
+A component of another registered Integration in an MDX page is rendered by its own Integration. For example, MDX on KitaJS with Lit elements, once the [Lit Integration](/docs/integrations/lit#installation) is installed:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';

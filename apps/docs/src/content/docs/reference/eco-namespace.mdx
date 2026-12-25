@@ -75,7 +75,27 @@ scripts: [
 
 A specifier takes the same options as a path: `ssr: true`, `lazy` and `attributes`. One no installed package provides fails `ecopages build`, and shows in `ecopages dev` until fixed, naming the specifier and the declaring file. A script file beside the declaring file must start with `./`: `'x.script.ts'` is the package `x.script.ts`. Stylesheets in `dependencies.stylesheets` stay paths.
 
-Named barrel re-exports (`export { Counter } from './counter'`) are followed for the imported binding only. Discovery does not follow `export * from './components'`, dynamic imports, namespace imports (`import * as`), package Components, or custom import attributes. A side-effect import of a package stylesheet (`import 'some-lib/style.css'`) is discovered like local CSS: Ecopages links it once, emits the files its relative `url()` references, and does not run your CSS Processor on it. `export *` would pull an entire kit into the page asset graph; keep that explicit with `dependencies.components`. Plain function modules are walked as well: their side-effect CSS reaches the nearest declaration importing them, the Eco Components they import become Components of that declaration, and the walk stops at Eco modules, packages and `.server` modules. A plain module's side-effect CSS import inside the app that no declaration reaches fails the build with the file and the import named. A CSS Module import (`import styles from './card.module.css'`) is delivered like side-effect CSS and keeps its binding; it fails the build when no stylesheet Processor scopes CSS Modules. A plain component rendered by another Integration fails the build when the two Integrations compile JSX with different runtimes (a plain React component in a Kita or Ecopages JSX Page); Lit pages and MDX are not checked; wrap it in `eco.component()` to hand it over as a Foreign Child. Ordinary utility imports do not become browser script entries. Missing supported imports report the owner file and import specifier.
+### What discovery follows
+
+- Named barrel re-exports, such as `export { Counter } from './counter'`, for the imported name only.
+- Plain function modules. The Components they import become Components of the nearest declaration that imports them, and their side-effect CSS reaches the Page through it. The walk stops at modules that declare an Eco Component, at packages and at `.server` modules.
+
+It does not follow `export * from './components'`, which would pull a whole kit into the Page, nor namespace imports (`import * as`), dynamic imports, package Components or imports with custom attributes. List those Components in `dependencies.components`. An import of a plain utility never becomes a browser script.
+
+The build fails, naming the file and the import, when:
+
+- a supported import does not resolve;
+- a plain module of the app has a side-effect CSS import that no declaration reaches. Modules outside the app root, such as linked workspace packages, are not checked;
+- a plain component is rendered by another Integration and the two compile JSX with different runtimes, such as a plain React component in a Kita Page. Wrap it in `eco.component()`, which makes it a Foreign Child. Lit Pages and MDX are not checked.
+
+### Stylesheets
+
+- **Order.** Explicit `dependencies.stylesheets` come first, then each declaration's own imported CSS, each before the CSS of the plain components it imports. A stylesheet that plain components reach from several declarations takes its last position, after the CSS of every declaration that imports it.
+- **App stylesheets** need no Processor. The build inlines their relative `@import`s, with `layer()`, `supports()` and media conditions. It copies the fonts, images and media files their relative `url()` references name, and rewrites the references. A missing file logs a warning that names the importing file and leaves the reference as written; in development, creating the file fixes it without a restart.
+- **Package stylesheets**, such as `import 'react-day-picker/style.css'`, are linked once, with the files their relative `url()` references name. A specifier that ends in `.css` resolves through the package's `exports`, preferring the `style` condition. Any other, such as `import 'swiper/css'`, counts only when the package resolves it to a `.css` file. Your stylesheet Processor does not run on it, so importing a package file the Processor handles, such as `some-lib/theme.scss`, fails the build. So does a `url()` or a relative `@import` that names a missing file.
+- **Copied files** are fonts, images and media only, never a dotfile. Any other file a `url()` names is left as written, with a warning.
+- **CSS Modules**, `import styles from './card.module.css'`, give the scoped class names, and their CSS reaches the Page like side-effect CSS. They need a Processor that scopes them, such as [Lightning CSS](/docs/ecosystem/lightningcss-processor); without one the build fails.
+- **Browser scripts** deliver no CSS. When a script mounts a component, such as a React app started with `createRoot()`, or imports a CSS Module, import that component or module in the file that declares the script too. An `eco.component()` can be listed in `dependencies.components` instead; a plain function there throws.
 
 ## Component Creation
 
@@ -95,7 +115,7 @@ export const Counter = eco.component({
 	dependencies: {
 		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
-	render: ({ count }: CounterProps) => <my-counter count={count}></my-counter>,
+	render: ({ count }: CounterProps) => <my-counter attr:count={count}></my-counter>,
 });
 ```
 
@@ -318,7 +338,7 @@ export const Counter = eco.component({
 			{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } },
 		],
 	},
-	render: ({ count }: { count: number }) => <my-counter count={count}></my-counter>,
+	render: ({ count }: { count: number }) => <my-counter attr:count={count}></my-counter>,
 });
 ```
 
@@ -376,7 +396,7 @@ These use the trigger values of the [`scripts-injector`](https://github.com/ecop
 
 ### `eco.embed()`
 
-Renders a declared eco component explicitly and optionally injects `children` into the props bag before invocation. During mixed rendering, `eco.embed()` routes through the active foreign-child runtime so the owning integration can queue and resolve cross-integration subtrees.
+Renders a declared Component, also one of another Integration, and passes it `children`.
 
 | Argument | Description |
 | :--- | :--- |
@@ -386,7 +406,7 @@ Renders a declared eco component explicitly and optionally injects `children` in
 
 It returns what the Component's `render` returns.
 
-Integration-owned JSX wrappers expose the same contract:
+In JSX, use the `EcoEmbed` component of the Integration you write in. It takes the same three values:
 
 | Integration   | Import                          |
 | :------------ | :------------------------------ |
@@ -396,30 +416,24 @@ Integration-owned JSX wrappers expose the same contract:
 
 ```tsx
 import { eco } from '@ecopages/core';
-import { KitaShell } from '@/components/kita-shell';
+import { KitaShell } from '@/components/kita-shell.kita';
 
-// Imperative handoff
 const html = eco.embed(KitaShell, { id: 'shell' }, '<span>Leaf</span>');
 ```
 
 ```tsx
 /** @jsxImportSource @ecopages/jsx */
 import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
-import { KitaShell } from '@/components/kita-shell';
+import { KitaShell } from '@/components/kita-shell.kita';
 
-// JSX wrapper (preferred in .tsx / .kita.tsx / React files)
 <EcoEmbed component={KitaShell} props={{ id: 'shell' }}>
 	<span>Leaf</span>
 </EcoEmbed>;
 ```
 
-**Children at foreign-subtree queue boundaries**
+#### What can be passed as children
 
-Core rejects plain opaque objects before they enter the foreign-subtree queue. Values that would stringify to `[object Object]` throw a `TypeError` with guidance to use `EcoEmbed` or pass already-serialized HTML.
-
-Accepted without throwing: HTML strings, template results (`strings` / `values`), markup nodes with `outerHTML`, arrays, and framework element markers (`$$typeof`).
-
-Use `EcoEmbed` (or pre-serialized HTML) for cross-integration shell stacks. See [Ecopages JSX — Mixed Rendering](/docs/integrations/ecopages-jsx#mixed-rendering) for the full boundary contract.
+Text and HTML strings, JSX, a template result (Kita, Lit), a DOM-like node with `outerHTML`, or an array of these. A plain object throws a `TypeError` that suggests `EcoEmbed`. See [Cross-integration children](/docs/integrations/ecopages-jsx#cross-integration-children).
 
 ### `eco.page()`
 

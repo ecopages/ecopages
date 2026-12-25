@@ -62,7 +62,7 @@ reactPlugin({
 });
 ```
 
-Providing an `mdx` object enables MDX; omit it to disable MDX. Plugin lists belong at the top level next to `compilerOptions`:
+Providing an `mdx` object enables MDX; omit it to disable MDX. Plugin lists belong at the top level next to `compilerOptions`. Install the plugins you import, here `remark-gfm`:
 
 ```ts
 import remarkGfm from 'remark-gfm';

@@ -112,7 +112,7 @@ A Lit element is server-rendered with its shadow DOM wherever it appears, includ
 
 ## Using Lit Components in Pages
 
-Import the wrapper and render it with the `EcoEmbed` of the Page's Integration, since a JSX runtime's types do not accept a Lit template as an element. Ecopages discovers the wrapper import automatically.
+Import the wrapper and render it with the `EcoEmbed` of the Page's Integration, here [Ecopages JSX](/docs/integrations/ecopages-jsx#installation), a separate package, since a JSX runtime's types do not accept a Lit template as an element. Ecopages discovers the wrapper import automatically.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -192,7 +192,7 @@ Lit components with client scripts stamp [island host attributes](/docs/core/isl
 
 ## Integration with Other Plugins
 
-Pair Lit with KitaJS when an HTML-first shell should host nested Lit custom elements:
+Pair Lit with KitaJS when an HTML-first shell should host nested Lit custom elements. Install the [KitaJS Integration](/docs/integrations/kitajs#installation) too:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';

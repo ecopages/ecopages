@@ -37,7 +37,7 @@ export const RadiantCounter = eco.component({
 		scripts: [{ src: './radiant-counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: ({ count }: RadiantCounterProps) => (
-		<radiant-counter count={count}>
+		<radiant-counter attr:count={count}>
 			<button type="button" data-ref="decrement" aria-label="Decrement">-</button>
 			<span data-ref="count">{count}</span>
 			<button type="button" data-ref="increment" aria-label="Increment">+</button>
@@ -45,6 +45,8 @@ export const RadiantCounter = eco.component({
 	),
 });
 ```
+
+Write a value the browser needs as `attr:<name>`, here `attr:count`. On a custom element, JSX sets most other names as properties, which do not appear in the HTML ([Radiant](/docs/ecosystem/radiant)).
 
 Import a local stylesheet at the top of the file as a side-effect import; Ecopages discovers it, so `dependencies.stylesheets` is not needed. Annotate the parameter of `render` and pass no type arguments ([Typing a component from its render](#typing-a-component-from-its-render)).
 

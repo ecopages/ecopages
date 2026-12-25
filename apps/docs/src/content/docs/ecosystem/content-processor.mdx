@@ -25,14 +25,14 @@ For a documentation site, [`@ecopages/docs-kit`](/docs/ecosystem/docs-kit) regis
 <CodeTabs
 	name="content-processor-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/content-processor' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/content-processor' },
-		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/content-processor' },
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/content-processor zod remark-gfm' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/content-processor zod remark-gfm' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/content-processor zod remark-gfm' },
 	]}
 	defaultSelectedKey="npm"
 />
 
-Peer dependency: `@ecopages/core`.
+Peer dependency: `@ecopages/core`. The examples use Zod for the schema and `remark-gfm` for tables and task lists; neither is required.
 
 ## Configuration
 

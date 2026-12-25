@@ -18,8 +18,10 @@ How core works inside (config and `AppRuntime`, the build, rendering, the dev se
 ## Installation
 
 ```bash
-pnpm add @ecopages/core
+pnpm add @ecopages/core @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant
 ```
+
+The last three are the Ecopages JSX Integration and its peers, which the example below uses. Another Integration replaces them.
 
 Node `^24.22.0` or `>=26.0.0` is required. The `ecopages` CLI, a separate package, runs the app; `npx ecopages init` creates one with both.
 

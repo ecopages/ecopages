@@ -21,7 +21,7 @@ import { litPlugin } from '@ecopages/lit';
 export default defineConfig({ integrations: [litPlugin()] });
 ```
 
-Lit also works well alongside an HTML-first renderer such as `@ecopages/kitajs` when you want Lit to own only the nested custom elements:
+Lit also works well alongside an HTML-first renderer such as `@ecopages/kitajs` when you want Lit to own only the nested custom elements. Install it with `bun add @ecopages/kitajs @kitajs/html`:
 
 ```ts
 import { defineConfig } from '@ecopages/core/config';

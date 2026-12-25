@@ -100,12 +100,12 @@ import { docs } from '@/docs.config';
 export default llmsTxtFile(docs, entries);
 ```
 
-| Route file                              | Factory              | Feature        |
-| :-------------------------------------- | :------------------- | :------------- |
-| `src/pages/llms.txt.file.ts`            | `llmsTxtFile()`      | `llmsTxt`      |
-| `src/pages/docs/[...slug].md.file.ts`   | `markdownTwinFile()` | `markdownTwin` |
-| `src/pages/search-index.json.file.ts`   | `searchIndexFile()`  | `search`       |
-| `src/pages/404.md.file.ts`              | `notFoundTwinFile()` | `notFoundTwin` |
+| Route file                            | Factory              | Feature        |
+| :------------------------------------ | :------------------- | :------------- |
+| `src/pages/llms.txt.file.ts`          | `llmsTxtFile()`      | `llmsTxt`      |
+| `src/pages/docs/[...slug].md.file.ts` | `markdownTwinFile()` | `markdownTwin` |
+| `src/pages/search-index.json.file.ts` | `searchIndexFile()`  | `search`       |
+| `src/pages/404.md.file.ts`            | `notFoundTwinFile()` | `notFoundTwin` |
 
 The build fails, naming the file, when one is missing. To do without a feature, set it to `false` in `features`.
 

@@ -10,7 +10,7 @@ Client-side navigation for the pages React renders in Ecopages.
 ## Installation
 
 ```bash
-bun add @ecopages/react-router
+bun add @ecopages/react-router @ecopages/react react react-dom
 ```
 
 Peer dependencies: `@ecopages/core` and [`@ecopages/react`](../integrations/react/README.md).

@@ -27,6 +27,7 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
 import { BundleService } from '../bundling/bundle.ts';
+import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
 import { appendMdxExtensions, mdxFileTypes, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
 
@@ -126,9 +127,9 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			serve: serverComponents
 				? { module: serverComponents.module, options: serverComponents.serveOptions(serve) }
 				: { module: '@ecopages/react/serve', options: serve },
-			serveIntegration: (serverComponents?.createServeIntegration ?? createServeIntegration)(serve, {
-				hmrPageMetadataCache,
-			}),
+			serveIntegration: serverComponents
+				? serverComponents.createServeIntegration(serve, { hmrPageMetadataCache })
+				: createServeIntegration(serve, { hmrPageMetadataCache }),
 			jsxImportSource: 'react',
 		});
 
@@ -179,8 +180,14 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			hostIntegrationName: this.name,
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
+			replaceModule: this.replaceModule(appConfig),
 		});
 		return this.bundleService.createProfilePlugins(profile);
+	}
+
+	private replaceModule(appConfig: IntegrationRuntimeContext['appConfig']): ReplaceBrowserModule | undefined {
+		const { serverComponents } = this;
+		return serverComponents && ((...module) => serverComponents.replaceBrowserModule(appConfig, ...module));
 	}
 
 	/** Types the imports of MDX files as React components when MDX is enabled. */
@@ -248,6 +255,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			ownedTemplateExtensions: this.extensions,
 			allTemplateExtensions: context.appConfig.templatesExt,
 			integrationOf: (filePath) => findIntegrationForFile(context.appConfig.integrations, filePath)?.name,
+			replaceModule: this.replaceModule(context.appConfig),
 		});
 		manager.registerStrategy(strategy);
 		manager.registerDevTransformContributor(

@@ -110,9 +110,12 @@ describe('refetchServerRender', () => {
 		const fetchPage = vi
 			.spyOn(window, 'fetch')
 			.mockResolvedValueOnce(
-				new Response(`<!DOCTYPE html><body><p>render failed ${'x'.repeat(2000)} end</p></body>`, {
-					status: 500,
-				}),
+				new Response(
+					`<!DOCTYPE html><body><style>p{color:red}</style><script>track()</script><p>render failed ${'x'.repeat(2000)} end</p></body>`,
+					{
+						status: 500,
+					},
+				),
 			)
 			.mockResolvedValueOnce(htmlResponse(page('<title>After the fix</title>')));
 

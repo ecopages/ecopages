@@ -1,6 +1,7 @@
 import type { IntegrationRuntimeContext, ServeIntegration } from '@ecopages/core/integration';
 import type { EcoBuildPlugin, ServerRequirement } from '@ecopages/core/integration/build';
 import type { ReactNode } from 'react';
+import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
 import type { ReactBuildHooks, ReactServeOptions } from '../serve.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -18,6 +19,11 @@ export interface ReactServerComponents {
 	serveOptions(react: ReactServeOptions): unknown;
 	createServeIntegration(react: ReactServeOptions, build: ReactBuildHooks): ServeIntegration<ReactNode>;
 	plugins(app: AppConfig): EcoBuildPlugin[];
+	/**
+	 * What `plugins` puts in place of a module in the browser, so the client-graph boundary reads that and does not judge
+	 * server code.
+	 */
+	replaceBrowserModule(app: AppConfig, ...module: Parameters<ReplaceBrowserModule>): ReturnType<ReplaceBrowserModule>;
 	/** The browser plugins for the packages development bundles as vendors, a linked workspace package among them. */
 	vendorPlugins(app: AppConfig): EcoBuildPlugin[];
 	/** Modules the production server graph needs beyond what the routes import. */

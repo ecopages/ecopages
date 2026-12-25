@@ -50,7 +50,6 @@
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
 		"./page-hmr-setup": "./src/hydration/browser/page-hmr-setup.ts",
 		"./foreign-subtree": "./src/hydration/foreign-subtree.ts",
-		"./json-value": "./src/render/json-value.ts",
 		"./render-signal": "./src/render/render-signal.ts",
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
 		"./refresh": "./src/hmr/refresh/refresh-runtime.ts",

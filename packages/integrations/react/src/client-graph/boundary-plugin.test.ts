@@ -16,7 +16,7 @@ import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldo
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
 import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
-import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+import type { ClientGraphBoundaryEntry, ReplaceBrowserModule } from './boundary-plugin.ts';
 
 const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
@@ -485,6 +485,89 @@ describe('createClientGraphBoundaryPlugin', () => {
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
+	});
+
+	describe('a module another plugin replaces', () => {
+		const STUB = "import { parse } from './format.ts'; export const save = () => parse('stub');";
+		const replacing: ReplaceBrowserModule = async (_build, file) => (file.endsWith('/save.ts') ? STUB : undefined);
+		const stubPlugin: EcoBuildPlugin = {
+			name: 'stubs',
+			setup(build) {
+				build.transform({ filter: /\/save\.ts$/ }, () => ({ code: STUB, map: null }));
+			},
+		};
+
+		async function buildIsland(replaceModule?: ReplaceBrowserModule) {
+			const tempDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-'))));
+			const write = (name: string, lines: string[]) => {
+				writeFileSync(path.join(tempDir, name), lines.join('\n'));
+				return path.join(tempDir, name);
+			};
+			write('format.ts', [
+				'export const format = (value) => `formatted-${value}`;',
+				'export const parse = (value) => `parsed-${value}`;',
+			]);
+			write('save.ts', [
+				"import { randomUUID } from 'node:crypto';",
+				"import { insert } from './db.server.ts';",
+				"const KEY = 'server-secret';",
+				'export const save = () => insert(KEY, randomUUID());',
+			]);
+			const island = write('island.tsx', [
+				"import { format } from './format.ts';",
+				"import { save } from './save.ts';",
+				'export default () => format(save());',
+			]);
+			try {
+				const result = await new RolldownBuildAdapter().build({
+					environment: 'browser',
+					entrypoints: { island },
+					outdir: path.join(tempDir, 'dist'),
+					root: tempDir,
+					target: 'browser',
+					format: 'esm',
+					splitting: true,
+					plugins: [
+						createClientGraphBoundaryPlugin({
+							absWorkingDir: tempDir,
+							projectRoot: tempDir,
+							entrypoint: keyed(island),
+							groupedEntrypoints: [island].map(keyed),
+							replaceModule,
+						}),
+						stubPlugin,
+					],
+				});
+				assertBuildSucceeded(result, 'Build failed');
+				return result.outputs
+					.filter((output) => output.path.endsWith('.js'))
+					.map((output) => readFileSync(output.path, 'utf8'))
+					.join('\n');
+			} finally {
+				rmSync(tempDir, { recursive: true, force: true });
+			}
+		}
+
+		it('is not judged by its server code, and keeps the exports its new source imports', async () => {
+			const output = await buildIsland(replacing);
+
+			expect(output).toContain('formatted-');
+			expect(output).toContain('parsed-');
+			expect(output).not.toMatch(/server-secret|node:crypto/);
+		});
+
+		it('leaves an error of the replacement to the plugin that makes it', async () => {
+			const failing: ReplaceBrowserModule = async (...module) => {
+				if (await replacing(...module)) throw new Error('refused');
+				return undefined;
+			};
+
+			await expect(buildIsland(failing)).resolves.not.toMatch(/server-secret|node:crypto/);
+		});
+
+		it('is refused for its server code when nobody says it is replaced', async () => {
+			await expect(buildIsland()).rejects.toThrow(/Forbidden client import/);
+		});
 	});
 
 	it('builds a browser Page after pruning server-only middleware before resolution', async () => {

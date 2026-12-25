@@ -6,9 +6,8 @@
  */
 import type { EcoComponent, EcoComponentConfig } from '@ecopages/core';
 import { getComponentIdentity } from '@ecopages/core';
-import { isDevelopmentRuntime } from '@ecopages/core/integration';
+import { findLostInJson, isDevelopmentRuntime } from '@ecopages/core/integration';
 import { Logger } from '@ecopages/logger';
-import { findNonJsonValue } from './json-value.ts';
 import { ReactRenderError } from './errors.ts';
 
 const appLogger = new Logger('[React]');
@@ -40,10 +39,12 @@ export function assertIsland(
 			`${name} got children, and an island takes none: they would not be in the browser. Render them inside the island, or make only the interactive part of it the island.`,
 		);
 	}
-	const lost = findNonJsonValue(props, 'props');
+	const lost = findLostInJson(props, 'props');
 	if (lost) {
+		const element = /^(.*)\.\$\$typeof$/.exec(lost.path)?.[1];
+		const found = element ? `a React element as ${element}` : `${lost.what} as ${lost.path}`;
 		throw new ReactRenderError(
-			`${name} got ${lost.what} as ${lost.path}, which cannot be sent to the browser. Pass strings, finite numbers, booleans, null, and plain objects or arrays of them, and create functions inside the island.`,
+			`${name} got ${found}, which cannot be sent to the browser. Pass strings, finite numbers, booleans, null, and plain objects or arrays of them, and create functions inside the island.`,
 		);
 	}
 	if (!render.isRoot) {

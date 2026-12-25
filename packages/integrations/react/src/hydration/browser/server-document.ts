@@ -150,7 +150,9 @@ async function fetchServerDocument(href: string, signal: AbortSignal): Promise<D
 	const html = await response.text();
 	const url = new URL(response.url || href);
 	if (!response.ok) {
-		const cause = parseNavigationDocument(html, url).body.textContent.trim().slice(0, MAX_CAUSE_LENGTH);
+		const { body } = parseNavigationDocument(html, url);
+		for (const element of body.querySelectorAll('script, style')) element.remove();
+		const cause = body.textContent.trim().slice(0, MAX_CAUSE_LENGTH);
 		throw new Error(
 			`the server answered ${response.status} for ${window.location.pathname}${cause && `: ${cause}`}`,
 		);

@@ -63,6 +63,7 @@ describe('serverComponents', () => {
 				serveOptions: (react) => ({ react }),
 				createServeIntegration: vi.fn((react, build) => createServeIntegration(react, build)),
 				plugins: () => [plugin],
+				replaceBrowserModule: async () => undefined,
 				vendorPlugins: () => [plugin],
 				serverModules: () => ['/app/.eco/functions.js'],
 				browserBuilt: vi.fn(async () => {}),
@@ -91,6 +92,21 @@ describe('serverComponents', () => {
 		});
 		expect(contract.createServeIntegration).toHaveBeenCalledOnce();
 		expect(reactPlugin({ renderTimeoutMs: 1000 }).serve.module).toBe('@ecopages/react/serve');
+	});
+
+	it('creates the serve half as a method, so the object may use `this`', () => {
+		const contract = {
+			...createServerComponents().contract,
+			created: 0,
+			createServeIntegration(...args: Parameters<ReactServerComponents['createServeIntegration']>) {
+				this.created += 1;
+				return createServeIntegration(...args);
+			},
+		};
+
+		reactPlugin({ serverComponents: contract });
+
+		expect(contract.created).toBe(1);
 	});
 
 	it('adds its plugins, server modules and server requirements, and waits for its work on the browser files', async () => {

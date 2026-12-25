@@ -25,6 +25,15 @@ describe('removeServerOnlyCode', () => {
 		);
 	});
 
+	it('names the file, without the query of a module id, in the map', () => {
+		const source = "import './log.server';\nexport const label: string = 'Votes';\n";
+
+		const result = removeServerOnlyCode(source, '/app/src/widget.ts?eco=1');
+
+		expect(result?.code).not.toContain('log.server');
+		expect(result?.map).toMatchObject({ sources: ['/app/src/widget.ts'] });
+	});
+
 	it('keeps what a call of the framework needs when the caller names the function', () => {
 		const source = [
 			"import { load } from './load';",

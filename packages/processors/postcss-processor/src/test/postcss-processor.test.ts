@@ -109,6 +109,11 @@ describe('PostCssProcessor', () => {
 		['without an @reference', "@import './base.css';\n", false],
 		['with an @reference in a comment only', "/*\n@reference './correct.css';\n*/\n@import './base.css';\n", false],
 		['with an @reference', "@import './base.css';\n@reference './correct.css';\n", true],
+		[
+			'with an @reference between two globs that hold comment marks',
+			`@import './base.css';\n@source "./a/*.html";\n@reference './correct.css';\n@source './b/**/*.html';\n`,
+			true,
+		],
 	])(
 		'transformWithPostcss counts the files Tailwind reports as dependencies only for an @reference: a stylesheet %s',
 		async (_when, css, counted) => {

@@ -66,7 +66,7 @@ export const auth = betterAuth({
 `src/handlers/auth.server.ts`:
 
 ```typescript
-import { createMiddleware, type ApiHandlerContext } from '@ecopages/core';
+import { createMiddleware, redirect, withBasePath, type ApiHandlerContext } from '@ecopages/core';
 import { auth } from '@/lib/auth.server';
 
 export type Session = (typeof auth)['$Infer']['Session'];
@@ -74,7 +74,7 @@ export type Session = (typeof auth)['$Infer']['Session'];
 export const authMiddleware = createMiddleware(async (ctx, next) => {
 	const session = await auth.api.getSession({ headers: ctx.request.headers });
 	if (!session) {
-		return Response.redirect(new URL('/login', ctx.request.url));
+		return redirect(withBasePath('/login/'));
 	}
 	return next({ session });
 });
@@ -122,7 +122,7 @@ export const authClient = createAuthClient({
 
 ## Protected Pages
 
-A Page with `middleware` must set `cache: 'dynamic'`, or the request fails. Read the Locals in `props` and return what `render` needs; `render` receives no `locals`, and `requires` is removed. What `props` returns reaches the browser, so return the user, never the session token:
+A Page with `middleware` must set `cache: 'dynamic'`, or the request fails. Read the Locals in `props` and return what `render` needs; `render` receives no `locals`. What `props` returns reaches the browser, so return the user, never the session token:
 
 ```tsx
 import { eco } from '@ecopages/core';

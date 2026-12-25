@@ -1,19 +1,30 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import { eco, type ComponentIsland, type EcoComponent } from '@ecopages/core';
 import type { ComponentRenderInput, PageClientPlan } from '@ecopages/core/integration';
 import { requireAppRuntime } from '@ecopages/core/integration';
+import { path } from '@ecopages/file-system/path';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
 import type { JSX } from '@solidjs/web';
 import { createMemo, Loading } from 'solid-js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { EcoEmbed } from '../eco-embed.ts';
 import { SolidRenderer } from './solid-renderer.ts';
+
+const rootDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'solid-declared-island-')));
+
+afterAll(() => rmSync(rootDir, { recursive: true, force: true }));
 
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 });
 
-const identity = (name: string, integration = 'solid') => ({ id: name, file: `/app/src/${name}.tsx`, integration });
+const identity = (name: string, integration = 'solid') => ({
+	id: name,
+	file: `${rootDir}/src/${name}.tsx`,
+	integration,
+});
 
 type IslandProps = { label?: unknown; children?: JSX.Element };
 
@@ -34,7 +45,7 @@ async function createRenderer({ hydratesPages = true } = {}) {
 			integrationName: 'deferred',
 		}),
 	});
-	const appConfig = await createTestAppConfig({ rootDir: '/app', integrations: [deferred] });
+	const appConfig = await createTestAppConfig({ rootDir, integrations: [deferred] });
 	vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockImplementation(
 		(key) => ({ srcUrl: `/${key}.js` }) as never,
 	);
@@ -137,9 +148,9 @@ describe('eco.component({ island }) in Solid', () => {
 	});
 
 	it.each<[string, (Like: ReturnType<typeof createIsland>) => JSX.Element, string]>([
-		['a function', (Like) => <Like label={() => 1} />, '/app/src/like.tsx got a function as props.label'],
+		['a function', (Like) => <Like label={() => 1} />, '/src/like.tsx got a function as props.label'],
 		['a nested date', (Like) => <Like label={{ at: new Date(0) }} />, 'got a Date as props.label.at'],
-		['children', (Like) => <Like>text</Like>, '/app/src/like.tsx got children'],
+		['children', (Like) => <Like>text</Like>, '/src/like.tsx got children'],
 	])('refuses %s in production too, with the file', async (_name, view, message) => {
 		vi.stubEnv('NODE_ENV', 'production');
 		const Like = createIsland(true);
@@ -193,7 +204,9 @@ describe('eco.component({ island }) in Solid', () => {
 
 		expect(warn).toHaveBeenCalledTimes(1);
 		const message = warn.mock.calls[0]!.join(' ');
-		expect(message).toContain(`/app/src/${file}.tsx has island: ${JSON.stringify(island)}, which does nothing`);
+		expect(message).toContain(
+			`${rootDir}/src/${file}.tsx has island: ${JSON.stringify(island)}, which does nothing`,
+		);
 		expect(message).toMatch(/Set `solidPlugin\(\{ hydratePages: false \}\)` to hydrate only islands\.$/);
 	});
 
@@ -220,7 +233,7 @@ describe('the assets of declared islands', () => {
 	async function collect(island: ComponentIsland): Promise<unknown[]> {
 		const component = createIsland(island);
 		const plan = {
-			islandEntries: [{ component, file: '/app/src/like.tsx', integrationName: 'solid', declared: true }],
+			islandEntries: [{ component, file: `${rootDir}/src/like.tsx`, integrationName: 'solid', declared: true }],
 		};
 		const renderer = await createRenderer();
 		const entries = await renderer['integrationHooks'].collectAppBrowserClientBuildEntries!(

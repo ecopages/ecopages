@@ -106,7 +106,7 @@ A hover and the click that follows should make one request, and a prefetch must 
 - **A `no-store` page** is downloaded once by a prefetch, since the header is only known from the response. That copy is never shown, so the click fetches the page again.
 - **Older answers lose.** A prefetch that a newer fetch or an invalidation of the URL overtook stores nothing. A navigation aborted while it waits stops waiting at once.
 
-`PrefetchManager` fills the cache ahead of clicks: an `IntersectionObserver` for viewport links and delegated hover/focus listeners for intent (`strategy: 'intent'` prefetches on hover and focus after a 65 ms delay; the observer acts only on links whose strategy, from `data-eco-prefetch` or the option, is `viewport`), `requestIdleCallback` scheduling, `respectDataSaver`, and per-link `data-eco-prefetch`, `data-eco-prefetch-delay` and `data-eco-no-prefetch`. It also warms new stylesheets with low-priority fetches, and the page's critical images through `warmPriorityImage()`.
+`PrefetchManager` fills the cache ahead of clicks: an `IntersectionObserver` for viewport links and delegated hover/focus listeners for intent (`strategy: 'intent'` prefetches on hover and focus after a 65 ms delay; the observer acts only on links whose strategy, from `data-eco-prefetch` or the option, is `viewport`), both set up whatever the strategy, since a link can set another one, `requestIdleCallback` scheduling, `respectDataSaver`, and per-link `data-eco-prefetch`, `data-eco-prefetch-delay` and `data-eco-no-prefetch`. It also warms new stylesheets with low-priority fetches, and the page's critical images through `warmPriorityImage()`.
 
 A prefetched or visited page is not prefetched again until its copy is gone, expired or invalidated. A `no-store` page never enters the cache, so it stays remembered: forgetting it would render it again on every hover. On a data-saving or 2g connection `prefetch()` makes no request at all (`respectDataSaver`), `router.prefetch()` included.
 
@@ -147,7 +147,7 @@ Head elements are keyed by tag and identity: the meta name, the link's rel and h
 
 ### View transitions
 
-`runNavigationViewTransition()` only calls `document.startViewTransition` when the option is on, the browser supports it, and the current or incoming document has `data-view-transition` elements. When the option is on it first ensures the root styles that opt the document out of the UA root group (no lighter flash on dark themes); without a transition it swaps directly. The transition wraps the morph; it never decides whether persisted elements survive.
+`runNavigationViewTransition()` only calls `document.startViewTransition` when the option is on, the browser supports it, and the current or incoming document has an element with `data-view-transition` or `data-eco-transition`, whose preset stylesheet names it. When the option is on it first ensures the root styles that opt the document out of the UA root group (no lighter flash on dark themes); without a transition it swaps directly. The transition wraps the morph; it never decides whether persisted elements survive.
 
 ### Body morph
 

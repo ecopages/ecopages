@@ -185,7 +185,7 @@ reactPlugin({ router: ecoRouter({ scrollBehavior: 'auto' }) });
 
 ### `useRouter()`
 
-Navigates from code. While the server renders, `isNavigating` is `false` and `navigate` throws, so call it from an event handler or an effect. In the browser the hook throws without the router, as in a React island on a page of another Integration, which has none.
+Navigates from code. While the server renders, `isNavigating` is `false` and `navigate` throws, so call it from an event handler or an effect. In the browser the hook throws without the router: in an app that does not pass `ecoRouter()` to `reactPlugin`, and in a React island on a page of another Integration.
 
 ```tsx
 import { useRouter } from '@ecopages/react-router';

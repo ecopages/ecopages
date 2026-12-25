@@ -63,11 +63,12 @@ export type MiddlewareStage<
  * The `next` a guard calls to let the request through, with the locals it provides.
  *
  * @remarks
- * It starts nothing: the later stages and the handler run once the guard has returned what `next` gave it.
+ * It starts nothing: the later stages and the handler run once the guard has returned what `next` gave it. Locals with a
+ * `then` are refused, since they are a promise the guard did not await.
  */
 export interface GuardNext {
 	(): GuardPass<{}>;
-	<TLocals extends object>(locals: TLocals): GuardPass<TLocals>;
+	<TLocals extends object & { then?: never }>(locals: TLocals): GuardPass<TLocals>;
 }
 
 /**

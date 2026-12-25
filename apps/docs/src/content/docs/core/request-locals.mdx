@@ -64,7 +64,9 @@ export const requireEditor = createGuard(async (ctx, next) => {
 });
 ```
 
-Await what the guard looks up. A promise is always truthy, so `if (!readUser(ctx.request))` refuses nobody, and TypeScript does not report it. When the guard passes the promise on with `next({ user })`, the request fails with an error; a guard that only checks it and calls `next()` lets everyone in.
+Await what the guard looks up. A promise is always truthy, so `if (!readUser(ctx.request))` refuses nobody, and TypeScript does not report it. When the guard passes the promise on, with `next(user)` or `next({ user })`, the request fails with an error; a guard that only checks it and calls `next()` lets everyone in.
+
+Return `next()` from the call that decides. A guard that keeps the result for a later request fails that request, since it would hand over the locals of someone else.
 
 List it in `middleware` as any other. The `next` of a guard starts nothing by itself, so nothing behind the guard runs before it has decided, and a guard cannot change the response of what follows. Use `createMiddleware` for that.
 

@@ -3,6 +3,7 @@ import { localsBrand } from '../types/locals-brand.ts';
 import type {
 	AnyEcoMiddleware,
 	EcoMiddleware,
+	GuardNext,
 	GuardResult,
 	GuardStage,
 	ListLocals,
@@ -42,8 +43,10 @@ const guardStages = new WeakSet<RuntimeMiddlewareStage>();
  * It refuses by returning a `Response` or throwing an `HttpError`, and lets the request through by returning
  * `next(locals)`, whose locals are typed as those of {@link createMiddleware}. `next` starts nothing by itself, so
  * nothing behind the guard runs before the guard has decided. Await what it looks up: a promise is truthy, so a check
- * of one refuses nobody. A promise passed to `next` is an error. To change the response of the later stages, use
- * `createMiddleware`.
+ * of one refuses nobody. A promise passed to `next`, or as a local, is an error; one deeper in a local is not found.
+ * To change the response of the later stages, use `createMiddleware`.
+ *
+ * Only what `next` returned in the same call lets a request through, so a guard cannot keep it for the next request.
  *
  * A guard works in every `middleware` list. Code that must not be public by mistake, such as a server function, asks
  * for one, and a middleware that only provides a value, such as a session that may be `null`, does not count.
@@ -80,37 +83,58 @@ export function createGuard(
 	...options: [GuardStage] | [before: readonly AnyEcoMiddleware[], guard: GuardStage<GuardResult, never>]
 ): AnyEcoMiddleware {
 	const [before, guard] = options.length === 1 ? [[], options[0]] : [options[0], options[1] as GuardStage];
+	if (typeof guard !== 'function') throw new TypeError('[ecopages] createGuard() needs the function that decides.');
 	const stage: MiddlewareStage = async (context, next) => {
-		const decision: GuardResult = await guard(context, passGuard);
-		if (decision instanceof GuardPass) {
-			assertAwaited(decision.locals);
-			return next(decision.locals);
-		}
-		if (decision) return decision;
-		throw new TypeError(
-			'[ecopages] A guard returned nothing. Return next() to let the request through, or refuse it with a Response or an HttpError.',
-		);
+		const passes = new Set<unknown>();
+		const pass: GuardNext = (locals: object = {}): GuardPass<any> => {
+			assertAwaited(locals);
+			const made = new GuardPass(locals);
+			passes.add(made);
+			return made;
+		};
+		const decision: unknown = await guard(context, pass);
+		if (decision instanceof GuardPass && passes.has(decision)) return next(decision.locals);
+		if (decision instanceof Response) return decision;
+		throw new TypeError(`[ecopages] A guard returned ${describeDecision(decision)}`);
 	};
 	guardStages.add(stage);
 	return brand([...assertNoDuplicateStages(collectStages(before), 'guard'), stage]);
 }
 
+/** Says what is wrong with a value that is neither a pass of this call nor a `Response`. */
+function describeDecision(decision: unknown): string {
+	if (decision instanceof GuardPass) {
+		return 'the next() of another call. Its locals may belong to another request, so call next() each time the guard runs.';
+	}
+	if (decision instanceof Error) return `${decision.name} instead of throwing it.`;
+	const value = decision === undefined ? 'nothing' : 'a value that decides nothing';
+	return `${value}. Return next() to let the request through, or refuse it with a Response or an HttpError.`;
+}
+
 /**
- * A lookup a guard forgot to await is a promise, which is always truthy, so its check let everyone through.
+ * Refuses what a guard forgot to await: a promise is always truthy, so the check of one let everyone through.
  *
- * @throws When a guard provides a promise as a local.
+ * @remarks
+ * The promise is no longer awaited by anyone once this throws, so its own failure is marked as handled.
+ *
+ * @throws When the locals are a promise, or one of them is.
  */
 function assertAwaited(locals: object): void {
-	for (const [name, value] of Object.entries(locals)) {
-		if (typeof value?.then !== 'function') continue;
-		throw new TypeError(`[ecopages] A guard provided "${name}" as a promise. Await it before the guard checks it.`);
+	if (ignoreFailure(locals)) {
+		throw new TypeError('[ecopages] A guard called next() with a promise. Await it before the guard checks it.');
+	}
+	const pending = Object.entries(locals).filter(([, value]) => ignoreFailure(value));
+	if (pending.length > 0) {
+		const names = pending.map(([name]) => `"${name}"`).join(', ');
+		throw new TypeError(`[ecopages] A guard provided ${names} as a promise. Await it before the guard checks it.`);
 	}
 }
 
-function passGuard(): GuardPass<{}>;
-function passGuard<TLocals extends object>(locals: TLocals): GuardPass<TLocals>;
-function passGuard(locals: object = {}): GuardPass<any> {
-	return new GuardPass(locals);
+/** Marks the failure of a promise as handled. Returns whether the value is one. */
+function ignoreFailure(value: any): boolean {
+	if (typeof value?.then !== 'function') return false;
+	Promise.resolve(value).catch(() => undefined);
+	return true;
 }
 
 /** Whether {@link createGuard} made a stage {@link flattenMiddleware} returned. */

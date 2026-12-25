@@ -19,6 +19,11 @@ const demos = [
 		description: 'Suspense on a Page that hydrates after its last content arrives.',
 	},
 	{
+		title: 'Solid',
+		href: '/streaming/solid/',
+		description: 'Loading around async computations, with one part that fails.',
+	},
+	{
 		title: 'Mixed',
 		href: '/streaming/mixed/',
 		description: 'A React Component that hydrates inside late content of a Kita Page.',

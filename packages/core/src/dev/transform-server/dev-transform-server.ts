@@ -118,6 +118,7 @@ export class DevTransformServer {
 			srcDir: this.appConfig.absolutePaths.srcDir,
 			workspacePackageRoots: resolveWorkspacePackageWatchRoots(this.appConfig.rootDir),
 			workspaceRoot: findWorkspaceRoot(this.appConfig.rootDir),
+			rootDir: this.appConfig.rootDir,
 		});
 		this.installStamp = new DevTransformInstallStamp(this.appConfig.rootDir);
 		this.vendorRegistry = new DevTransformVendorRegistry({

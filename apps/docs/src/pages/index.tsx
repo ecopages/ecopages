@@ -87,6 +87,7 @@ const HOME_FOOTER_COLUMNS: HomeFooterColumnData[] = [
 			{ label: 'Ecopages JSX', href: '/docs/integrations/ecopages-jsx/' },
 			{ label: 'KitaJS', href: '/docs/integrations/kitajs/' },
 			{ label: 'React', href: '/docs/integrations/react/' },
+			{ label: 'Solid', href: '/docs/integrations/solid/' },
 			{ label: 'Lit', href: '/docs/integrations/lit/' },
 			{ label: 'MDX', href: '/docs/integrations/mdx/' },
 		],

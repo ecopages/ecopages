@@ -22,9 +22,17 @@ import type {
 } from '@ecopages/core/integration/build';
 import { Logger } from '@ecopages/logger';
 import type { DefaultHmrContext } from '@ecopages/core/integration';
-import { createClientGraphBoundaryPlugin, createForeignBoundaryPlugin } from '../client-graph/boundary-plugin.ts';
-import { REACT_BOUNDARY_VARIANT } from '../client-graph/foreign-boundary-rewrite.ts';
-import { createForeignModuleReader, type ForeignModule } from '../client-graph/foreign-module.ts';
+import {
+	createClientGraphBoundaryPlugin,
+	createForeignBoundaryPlugin,
+	type ReplaceBrowserModule,
+} from '../client-graph/boundary-plugin.ts';
+import {
+	createForeignModuleReader,
+	foreignBoundaryVariant,
+	type ForeignModule,
+} from '@ecopages/core/integration/browser-graph';
+import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { getReactBrowserPackages } from '../bundling/bootstrap-package-paths.ts';
 import type { HmrPageMetadataCache } from './page-metadata-cache.ts';
@@ -52,6 +60,7 @@ export interface ReactHmrStrategyOptions {
 	allTemplateExtensions?: string[];
 	/** The Integration that owns a file, so React names a foreign Eco Component by its identity. */
 	integrationOf: (filePath: string) => string | undefined;
+	replaceModule?: ReplaceBrowserModule;
 }
 
 /**
@@ -66,6 +75,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 	private readonly context: DefaultHmrContext;
 	private readonly pageMetadataCache: HmrPageMetadataCache;
 	private readonly routerAdapter?: ReactRouterAdapter;
+	private readonly replaceModule?: ReplaceBrowserModule;
 	private readonly foreignModuleOf: (filePath: string) => ForeignModule | undefined;
 
 	private getDevTransformPluginOptions() {
@@ -82,6 +92,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 		this.pageMetadataCache = options.pageMetadataCache;
 		this.routerAdapter = options.routerAdapter;
 		this.getMdxLoaderPlugin = options.getMdxLoaderPlugin;
+		this.replaceModule = options.replaceModule;
 		this.ownedTemplateExtensions = new Set(options.ownedTemplateExtensions ?? ['.tsx']);
 		this.allTemplateExtensions = [...(options.allTemplateExtensions ?? ['.tsx'])].sort(
 			(a, b) => b.length - a.length,
@@ -98,6 +109,7 @@ export class ReactHmrStrategy extends HmrStrategy {
 				projectRoot: this.projectRoot,
 				absWorkingDir: this.projectRoot,
 				access,
+				replaceModule: this.replaceModule,
 			}),
 			createForeignBoundaryPlugin({
 				projectRoot: this.projectRoot,
@@ -225,8 +237,9 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return this.isReactEntrypoint(filePath);
 	}
 
-	override ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean {
-		if (variant === REACT_BOUNDARY_VARIANT) {
+	/** Whether React compiles the module, in the given variant, for the dev server. */
+	ownsDevTransformEntrypoint(sourcePath: string, variant?: string): boolean {
+		if (variant === foreignBoundaryVariant(REACT_PLUGIN_NAME)) {
 			return isPathInside(sourcePath, this.context.getSrcDir());
 		}
 		if (!this.isReactEntrypoint(sourcePath)) {
@@ -234,6 +247,26 @@ export class ReactHmrStrategy extends HmrStrategy {
 		}
 
 		return isPathInside(sourcePath, this.context.getSrcDir());
+	}
+
+	/** React's updates render the Pages React hydrates; an edit that sends a `layout-update` reaches every page. */
+	override updatesPage(filePath: string, pageFile: string): boolean {
+		return this.ownsWatchedEntrypoint(pageFile) || this.sendsLayoutUpdate(path.resolve(filePath));
+	}
+
+	/**
+	 * Whether {@link process} answers an edit to `filePath` with a `layout-update` in every browser.
+	 *
+	 * @remarks
+	 * A refresh candidate a Layout imports does not: the browser applies it in place, and the `layout-update` is only
+	 * the fallback.
+	 */
+	private sendsLayoutUpdate(filePath: string): boolean {
+		const watchedFiles = this.context.getWatchedFiles();
+		if (watchedFiles.size === 0 || this.isRefreshCandidate(filePath)) return false;
+		if (this.isLayoutFile(filePath)) return this.isReactEntrypoint(filePath);
+		return scanDependencyHits(this.createProcessContext(filePath, watchedFiles), watchedFiles.get(filePath))
+			.hasOwnedLayoutDependencyHit;
 	}
 
 	/**

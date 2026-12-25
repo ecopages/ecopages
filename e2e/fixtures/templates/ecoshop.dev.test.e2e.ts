@@ -1005,6 +1005,42 @@ test('the stock message stays when another line changes while it is on its way',
 	await expect(quantityOf(shirt)).toHaveValue('2');
 });
 
+test('the stock message is said when another line changes before the page with it arrives', async ({ page }) => {
+	const { tote, shirt } = await openCartWithThreeLines(page);
+	const held: Route[] = [];
+	await page.route(
+		'**/cart/?notice=short*',
+		(route) => void (held.length === 0 ? held.push(route) : route.continue()),
+	);
+	await quantityOf(tote).fill('10');
+	await quantityOf(tote).press('Tab');
+	await expect.poll(() => held.length).toBe(1);
+	await increment(shirt);
+
+	await expect(page.getByText('only 3 in stock')).toBeVisible();
+	await expect(quantityOf(shirt)).toHaveValue('2');
+	await expect(quantityOf(tote)).toHaveValue('3');
+});
+
+test('the stock message stays until its own line changes', async ({ page }) => {
+	const { tote, shirt } = await openCartWithThreeLines(page);
+	const message = page.getByText('only 3 in stock');
+	await quantityOf(tote).fill('10');
+	await quantityOf(tote).press('Tab');
+	await expect(message).toBeVisible();
+
+	const refresh = () => page.waitForResponse((response) => new URL(response.url()).pathname === '/cart/');
+	await Promise.all([refresh(), increment(shirt)]);
+	await expect(page.locator('cart-editor')).not.toHaveAttribute('aria-busy');
+	await expect(quantityOf(shirt)).toHaveValue('2');
+	await expect(message).toBeVisible();
+
+	await quantityOf(tote).fill('2');
+	await quantityOf(tote).press('Tab');
+	await expect(page.getByText('in stock, so the cart holds')).toHaveCount(0);
+	await expect(quantityOf(tote)).toHaveValue('2');
+});
+
 test('the shipping and returns panel on a product page opens and closes', async ({ page }) => {
 	await page.goto('/products/field-shirt');
 	await page.waitForFunction(() => customElements.get('rui-disclosure'));

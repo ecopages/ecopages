@@ -258,7 +258,7 @@ ECOPAGES_LOGGER_DEBUG=true
 ## Build and deploy
 
 1. Set `baseUrl` in `eco.config.ts` to the public origin of the site. Canonical links, `sitemap.xml` and `toAbsoluteUrl()` use it. A template whose config imports `src/lib/site-origin.ts` reads it from `ECOPAGES_BASE_URL`, so set that variable for the build instead.
-2. Run the `build` script. `dist/client/` holds the static site, and `dist/server/` exists when a route needs a server.
+2. Run the `build` script. `dist/client/` holds the static site, and `dist/server/` exists when a route or an Integration needs a server.
 3. Run the `preview` script and open the URL it prints to check the result.
 4. Deploy `dist/client/` to a static host, or all of `dist/` when the build wrote a server.
 

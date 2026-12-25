@@ -14,6 +14,7 @@ import { Logger } from '@ecopages/logger';
 import type { ReactNode } from 'react';
 import { ReactRenderError } from './errors.ts';
 import type { ReactRuntime } from './layout-compose.ts';
+import { onRenderAbort, runWithRenderSignal } from './render-signal.ts';
 
 const appLogger = new Logger('[ReactSSR]');
 
@@ -162,6 +163,8 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  *   the same outcome as a boundary that throws.
  * - When `clientSignal` aborts, nobody waits for the HTML, so the render fails with its reason and logs nothing,
  *   also when it waited for nothing.
+ * - A component reads the signal that ends the waiting with `getRenderSignal`, so work it started stops with the
+ *   render. In the second render below it has aborted already, so nothing starts again.
  * - `prerender` returns no HTML when the abort lands while the tree has no finished host element
  *   around its pending work: a shell still waiting outside every boundary, or a boundary at the
  *   root of the tree. The tree is then rendered once more with `renderToString`, which serves such
@@ -189,18 +192,23 @@ export async function renderReactHtml(
 	const { signal, stop } = options.signal
 		? { signal: options.signal, stop: () => {} }
 		: startWaiting(budget.deadline, clientSignal);
+	let stopListening = () => {};
 
 	try {
-		const { prelude } = await runtime.reactDomStatic.prerenderToNodeStream(element, {
-			identifierPrefix: options.identifierPrefix,
-			progressiveChunkSize: Number.POSITIVE_INFINITY,
-			signal,
-			onError(error) {
-				if (signal.aborted && (error === signal.reason || isAbortError(error))) {
-					return;
-				}
-				console.error(error);
-			},
+		const { prelude } = await runWithRenderSignal(signal, () => {
+			const rendering = new AbortController();
+			stopListening = onRenderAbort(signal, () => rendering.abort(signal.reason));
+			return runtime.reactDomStatic.prerenderToNodeStream(element, {
+				identifierPrefix: options.identifierPrefix,
+				progressiveChunkSize: Number.POSITIVE_INFINITY,
+				signal: rendering.signal,
+				onError(error) {
+					if (signal.aborted && (error === signal.reason || isAbortError(error))) {
+						return;
+					}
+					console.error(error);
+				},
+			});
 		});
 		clientSignal?.throwIfAborted();
 		const timedOut = signal.aborted;
@@ -209,12 +217,16 @@ export async function renderReactHtml(
 		const prerendered = await text(prelude);
 		const html =
 			timedOut && prerendered === ''
-				? renderFallbackHtml(
-						runtime,
-						element,
-						options.label,
-						options.signal ? 'time limit of the streamed Page' : `${budget.timeoutMs}ms render time limit`,
-						options.identifierPrefix,
+				? runWithRenderSignal(signal, () =>
+						renderFallbackHtml(
+							runtime,
+							element,
+							options.label,
+							options.signal
+								? 'time limit of the streamed Page'
+								: `${budget.timeoutMs}ms render time limit`,
+							options.identifierPrefix,
+						),
 					)
 				: prerendered;
 		if (timedOut && !options.signal && !budget.warned) {
@@ -229,6 +241,7 @@ export async function renderReactHtml(
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} finally {
 		stop();
+		stopListening();
 	}
 }
 

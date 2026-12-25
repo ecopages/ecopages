@@ -26,7 +26,7 @@ This command will:
 4. Write `robots.txt` (and optional `sitemap.xml` when enabled — see [Sitemap](/docs/core/sitemap)).
 5. Write every [Generated File](/docs/core/generated-files) (`*.<ext>.file.ts`) into `dist/client/`.
 6. Process images and CSS.
-7. Bundle the server into `dist/server/` when the app registers API or WebSocket handlers, has endpoint files (`*.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`) in its pages directory, or has a Page or `app.static()` view with `cache: 'dynamic'`, a revalidating `cache` or middleware (one with no `cache` counts when `cache.defaultStrategy` is dynamic or revalidating). Generated Files never need a server. A static-only app has no server bundle. The build first checks each endpoint file's exports and fails, naming the file, on a broken one; see [Endpoint Files](/docs/server/endpoint-files#errors).
+7. Bundle the server into `dist/server/` when the app registers API or WebSocket handlers, has endpoint files (`*.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`) in its pages directory, or has a Page or `app.static()` view with `cache: 'dynamic'`, a revalidating `cache` or middleware (one with no `cache` counts when `cache.defaultStrategy` is dynamic or revalidating), or when an Integration says that something it found needs one, such as a server function. Generated Files never need a server. A static-only app has no server bundle. The build first checks each endpoint file's exports and fails, naming the file, on a broken one; see [Endpoint Files](/docs/server/endpoint-files#errors).
 
 ### Static-only builds
 
@@ -88,7 +88,7 @@ If a route of your app needs a server, host the build on Node or Bun. The same `
 
 ### 1. Using `pnpm run start`
 
-After building, you can start the production server. This needs a server bundle, so it works only for apps that register API or WebSocket handlers, have endpoint files, or have a Dynamic, revalidating or middleware Page (or a dynamic or revalidating `cache.defaultStrategy`):
+After building, you can start the production server. This needs a server bundle, so it works only for apps that register API or WebSocket handlers, have endpoint files, have a Dynamic, revalidating or middleware Page (or a dynamic or revalidating `cache.defaultStrategy`), or use an Integration that needs one:
 
 ```bash
 pnpm run start

@@ -43,6 +43,22 @@ describe('reachesDeniedFile', () => {
 		symlinkSync('.env', path.join(root, 'chain.txt'));
 		const file = path.join(root, name);
 
-		expect(reachesDeniedFile(file, path.fromNative(realpathSync(file)))).toBe(denied);
+		expect(reachesDeniedFile(file, path.fromNative(realpathSync(file)), root)).toBe(denied);
+	});
+
+	it.each([
+		{ name: 'the app', file: 'repo/.git/tree/apps/site/src/a.ts', denied: false },
+		{ name: 'a sibling package of the workspace', file: 'repo/.git/tree/packages/ui/a.ts', denied: false },
+		{ name: 'a .git folder of the app', file: 'repo/.git/tree/apps/site/.git/config', denied: true },
+		{ name: 'the .git folder around the workspace', file: 'repo/.git/config', denied: true },
+		{ name: 'an .env file of the app', file: 'repo/.git/tree/apps/site/.env', denied: true },
+	])('answers $denied for $name, when the workspace lies in a .git folder', ({ file, denied }) => {
+		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'denied-files-git-'))));
+		roots.push(root);
+		mkdirSync(path.join(root, 'repo/.git/tree/apps/site'), { recursive: true });
+		writeFileSync(path.join(root, 'repo/.git/tree/pnpm-workspace.yaml'), '');
+		const target = path.join(root, file);
+
+		expect(reachesDeniedFile(target, target, path.join(root, 'repo/.git/tree/apps/site'))).toBe(denied);
 	});
 });

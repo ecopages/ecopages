@@ -14,6 +14,7 @@ import {
 	RENDER_TIME_LIMIT_MS,
 } from '../../../../core/src/route-renderer/orchestration/streaming/render-lifetime.ts';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
+import { getRenderSignal } from '../render/render-signal.ts';
 
 const testDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'react-streaming-')));
 const FILE = path.join(testDir, 'src/pages/report.tsx');
@@ -616,7 +617,9 @@ describe('the time limit of React children in a Foreign Component', () => {
 			const Direct = ({ children }: { children?: ReactNode }) => children;
 			const Outer = place === 'the shell' ? Direct : Slow;
 			const waiting = Promise.withResolvers<void>();
+			const signals: (AbortSignal | undefined)[] = [];
 			const NeverReady = () => {
+				signals.push(getRenderSignal());
 				waiting.resolve();
 				return <Never />;
 			};
@@ -631,14 +634,104 @@ describe('the time limit of React children in a Foreign Component', () => {
 			await waiting.promise;
 			await vi.advanceTimersByTimeAsync(9_900);
 			expect(ended).toBe(false);
+			expect(signals[0]?.aborted).toBe(false);
 			await vi.advanceTimersByTimeAsync(700);
 			const html = await reading;
 
 			expect(html).toContain('<b>frame');
 			expect(html).toContain('nested fallback');
 			expect(html).toMatch(/<\/html>$/);
+			expect(signals[0]?.aborted).toBe(true);
 		},
 	);
+});
+
+describe('the signal of a render', () => {
+	it.each([true, false])('aborts for a component when the visitor leaves (streamed: %s)', async (stream) => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { Slow, open } = slow();
+		const waiting = Promise.withResolvers<AbortSignal | undefined>();
+		const Reading = () => {
+			waiting.resolve(getRenderSignal());
+			return null;
+		};
+		const Page = page(
+			() => (
+				<main>
+					<Reading />
+					<Slow />
+				</main>
+			),
+			{ stream },
+		);
+		const client = new AbortController();
+		const rendered = execute(await createRenderer(), Page, undefined, client.signal).then((body) => read(body));
+		rendered.catch(() => {});
+		const signal = await waiting.promise;
+		expect(signal?.aborted).toBe(false);
+
+		client.abort(new Error('left'));
+
+		await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+		open();
+		await rendered.catch(() => {});
+		expect(getRenderSignal()).toBeUndefined();
+	});
+
+	/** React decides how often it renders the component again: its development build also does so while it aborts. */
+	it.each([true, false])('is there each time React renders, also past the limit (streamed: %s)', async (stream) => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const rendered = Promise.withResolvers<void>();
+		const never = new Promise<void>(() => {});
+		const aborted: (boolean | undefined)[] = [];
+		const Reading = () => {
+			aborted.push(getRenderSignal()?.aborted);
+			rendered.resolve();
+			use(never);
+			return null;
+		};
+		const Page = page(
+			() => (
+				<Suspense fallback="waited">
+					<Reading />
+				</Suspense>
+			),
+			{ stream },
+		);
+
+		const reading = execute(await createRenderer({ renderTimeoutMs: RENDER_TIME_LIMIT_MS }), Page).then((body) =>
+			read(body),
+		);
+		await rendered.promise;
+		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS + CLOSING_FRAMES_MS);
+		const html = await reading;
+
+		expect(html).toContain('waited');
+		expect(aborted).not.toContain(undefined);
+		expect(aborted.at(-1)).toBe(true);
+	});
+
+	it('stays as it is when the visitor leaves after a finished Page rendered', async () => {
+		const signals: (AbortSignal | undefined)[] = [];
+		const Reading = () => {
+			signals.push(getRenderSignal());
+			return <p>read</p>;
+		};
+		const client = new AbortController();
+		await read(
+			await execute(
+				await createRenderer(),
+				page(() => <Reading />, { stream: false }),
+				undefined,
+				client.signal,
+			),
+		);
+
+		client.abort(new Error('left'));
+
+		expect(signals[0]?.aborted).toBe(false);
+	});
 });
 
 describe('finished React HTML', () => {

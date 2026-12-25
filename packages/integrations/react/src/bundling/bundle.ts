@@ -11,10 +11,11 @@
 import {
 	createClientGraphBoundaryPlugin,
 	createForeignBoundaryPlugin,
+	type ReplaceBrowserModule,
 	createForeignJsxScope,
 	createReactModuleSource,
 } from '../client-graph/boundary-plugin.ts';
-import { createForeignModuleReader } from '../client-graph/foreign-module.ts';
+import { createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
 import { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from '@ecopages/core/build';
 import { findIntegrationForFile, type SourceKeys } from '@ecopages/core/serve';
 import { locateFileAssetSource, type BundleProfile, type IntegrationRuntimeContext } from '@ecopages/core/integration';
@@ -31,6 +32,7 @@ export interface BundleServiceConfig {
 	sourceKeys: SourceKeys;
 	hostIntegrationName: string;
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
+	replaceModule?: ReplaceBrowserModule;
 }
 
 /**
@@ -96,6 +98,7 @@ export class BundleService {
 			absWorkingDir: this.config.rootDir,
 			entrypoint: locate(entrypoint),
 			groupedEntrypoints: groupedEntrypoints?.map(locate),
+			replaceModule: this.config.replaceModule,
 		});
 
 		const mdxPlugin = this.getMdxLoaderPlugin();

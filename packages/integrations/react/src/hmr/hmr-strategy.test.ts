@@ -222,8 +222,10 @@ describe('ReactHmrStrategy', () => {
 		const layoutUpdate = { type: 'broadcast', events: [{ type: 'layout-update' }] };
 		const pageEntrypoint = path.resolve('/tmp/src/pages/index.tsx');
 
-		const createStrategy = (overrides: Partial<DefaultHmrContext>) => {
-			const pageMetadataCache = new HmrPageMetadataCache();
+		const createStrategy = (
+			overrides: Partial<DefaultHmrContext>,
+			pageMetadataCache = new HmrPageMetadataCache(),
+		) => {
 			pageMetadataCache.markOwnedEntrypoint(pageEntrypoint);
 			return new ReactHmrStrategy({
 				integrationOf: () => undefined,
@@ -239,6 +241,32 @@ describe('ReactHmrStrategy', () => {
 
 		it('takes the layout path for a module a Page references as a Layout, wherever it lives', async () => {
 			await expect(createStrategy({}).process(shell)).resolves.toEqual(layoutUpdate);
+		});
+
+		it('updates the Pages React hydrates and no other', () => {
+			const strategy = createStrategy({});
+
+			expect(strategy.updatesPage(unreferenced, pageEntrypoint)).toBe(true);
+			expect(strategy.updatesPage(unreferenced, path.resolve('/tmp/src/pages/other.solid.tsx'))).toBe(false);
+		});
+
+		it('updates every page for an edit that sends a layout-update', () => {
+			const staticPage = path.resolve('/tmp/src/pages/static.tsx');
+			const helper = path.resolve('/tmp/src/lib/navigation.ts');
+			const component = path.resolve('/tmp/src/components/menu.tsx');
+			const pageMetadataCache = new HmrPageMetadataCache();
+			pageMetadataCache.markOwnedEntrypoint(shell);
+			const readByLayout = {
+				getEntrypointDependencyGraph: () => ({
+					...createMockContext().getEntrypointDependencyGraph(),
+					getDependencyEntrypoints: () => new Set([shell]),
+				}),
+			};
+
+			expect(createStrategy({}).updatesPage(shell, staticPage)).toBe(true);
+			expect(createStrategy(readByLayout, pageMetadataCache).updatesPage(helper, staticPage)).toBe(true);
+			expect(createStrategy(readByLayout, pageMetadataCache).updatesPage(component, staticPage)).toBe(false);
+			expect(createStrategy({ getWatchedFiles: () => new Map() }).updatesPage(shell, staticPage)).toBe(false);
 		});
 
 		it('does not take the layout path for a file in a layouts folder that no Page references', async () => {

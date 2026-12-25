@@ -8,7 +8,12 @@ import {
 	type BundleProfile,
 	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
-import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import {
+	IntegrationPlugin,
+	type AppTypes,
+	type EcoBuildPlugin,
+	type ServerRequirement,
+} from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
@@ -17,15 +22,18 @@ import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MAX_MS } from './react.cons
 import type { ReactMdxOptions, ReactPluginOptions } from './react.types.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import { ReactDevTransformContributor } from '../dev-transform/react-dev-transform-contributor.ts';
+import type { ReactServerComponents } from '../contracts/server-components.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
 import { BundleService } from '../bundling/bundle.ts';
+import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
 import { appendMdxExtensions, mdxFileTypes, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
 export type { ReactServeOptions } from '../serve.ts';
+export type { ReactServerComponents } from '../contracts/server-components.ts';
 
 const appLogger = new Logger('[ReactPlugin]');
 
@@ -107,18 +115,25 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	private readonly mdxExtensions: string[];
 	private readonly getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	private readonly hmrPageMetadataCache: HmrPageMetadataCache;
+	private readonly serverComponents: ReactServerComponents | undefined;
 	private bundleService?: BundleService;
 
 	constructor(options?: ReactPluginOptions) {
 		const { serve, mdxCompilerOptions } = resolveReactPluginOptions(options);
 		const hmrPageMetadataCache = new HmrPageMetadataCache();
+		const serverComponents = options?.serverComponents;
 
 		super({
-			serve: { module: '@ecopages/react/serve', options: serve },
-			serveIntegration: createServeIntegration(serve, { hmrPageMetadataCache }),
+			serve: serverComponents
+				? { module: serverComponents.module, options: serverComponents.serveOptions(serve) }
+				: { module: '@ecopages/react/serve', options: serve },
+			serveIntegration: serverComponents
+				? serverComponents.createServeIntegration(serve, { hmrPageMetadataCache })
+				: createServeIntegration(serve, { hmrPageMetadataCache }),
 			jsxImportSource: 'react',
 		});
 
+		this.serverComponents = serverComponents;
 		this.routerAdapter = serve.router;
 		this.hmrPageMetadataCache = hmrPageMetadataCache;
 		this.mdxCompilerOptions = mdxCompilerOptions;
@@ -165,8 +180,14 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			hostIntegrationName: this.name,
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
+			replaceModule: this.replaceModule(appConfig),
 		});
 		return this.bundleService.createProfilePlugins(profile);
+	}
+
+	private replaceModule(appConfig: IntegrationRuntimeContext['appConfig']): ReplaceBrowserModule | undefined {
+		const { serverComponents } = this;
+		return serverComponents && ((...module) => serverComponents.replaceBrowserModule(appConfig, ...module));
 	}
 
 	/** Types the imports of MDX files as React components when MDX is enabled. */
@@ -174,8 +195,20 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions, REACT_MDX_FILE_TYPE) } : {};
 	}
 
+	override listProductionServerModuleEntries(): string[] {
+		return this.appConfig ? (this.serverComponents?.serverModules(this.appConfig) ?? []) : [];
+	}
+
+	override browserBuilt(outputs: readonly string[]): Promise<void> | void {
+		return this.appConfig && this.serverComponents?.browserBuilt(this.appConfig, outputs);
+	}
+
+	override listServerRequirements(app: IntegrationRuntimeContext['appConfig']): ServerRequirement[] {
+		return this.serverComponents?.serverRequirements(app) ?? [];
+	}
+
 	/**
-	 * Returns the MDX loader when MDX is enabled.
+	 * Returns the MDX loader when MDX is enabled, and the plugins of `serverComponents`.
 	 *
 	 * @remarks
 	 * The loader is created on the first read for an app runtime and kept, because the renderer and the HMR
@@ -183,7 +216,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	 */
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
 		const loader = this.mdxCompilerOptions ? this.resolveMdxLoaderPlugin(this.mdxCompilerOptions, app) : undefined;
-		return loader ? [loader] : [];
+		return [...(loader ? [loader] : []), ...(this.serverComponents?.plugins(app) ?? [])];
 	}
 
 	private resolveMdxLoaderPlugin(
@@ -222,11 +255,13 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			ownedTemplateExtensions: this.extensions,
 			allTemplateExtensions: context.appConfig.templatesExt,
 			integrationOf: (filePath) => findIntegrationForFile(context.appConfig.integrations, filePath)?.name,
+			replaceModule: this.replaceModule(context.appConfig),
 		});
 		manager.registerStrategy(strategy);
 		manager.registerDevTransformContributor(
 			new ReactDevTransformContributor({
 				strategy: strategy as ReactHmrStrategy,
+				vendorPlugins: () => this.serverComponents?.vendorPlugins(context.appConfig) ?? [],
 			}),
 		);
 	}

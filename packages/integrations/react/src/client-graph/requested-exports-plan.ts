@@ -1,14 +1,16 @@
-import type { ParseResult } from 'oxc-parser';
-import { analyzeReachability } from './reachability-analyzer.ts';
-import { walkAstNodes } from './ast-walk.ts';
+import { Visitor, type ParseResult } from 'oxc-parser';
+import { analyzeReachability, isServerOnlySpecifier } from '@ecopages/core/build';
+import type { RequestedExports } from '@ecopages/core/integration/browser-graph';
+import { REACT_CLIENT_ROOT_CALLEES } from '../plugin/react.constants.ts';
 import {
 	mergeRequestedExportRules,
 	normalizeRequestedExportsKey,
-	isServerOnlySpecifier,
 	resolveRequestedExportsKey,
-	type RequestedExportRules,
-} from './specifier-classification.ts';
+} from './requested-exports-registry.ts';
 import { toRealPath } from './foreign-jsx-reach.ts';
+
+/** How a replacement was made: the files it was read from, and the error when it could not be made. */
+export type ModuleReplacement = { watchFiles: string[]; error?: unknown };
 
 /** One module as the boundary transforms it: its source after read-file inlining, parsed once. */
 export type PlannedModule = {
@@ -18,6 +20,8 @@ export type PlannedModule = {
 	inlined: boolean;
 	/** The file each read-file placeholder in `source` stands for, by index (`inlineReadFileSyncCalls`). */
 	inlinedFiles: string[];
+	/** Set when `source` stands in place of the file's own, which then never loads. */
+	replacement?: ModuleReplacement;
 };
 
 /**
@@ -32,32 +36,32 @@ export type RequestedExportsPlanOptions = {
 	/** Resolves an import the way the build does. */
 	resolveImport(specifier: string, importer: string): Promise<ResolvedImport>;
 	/** Reads and parses a module the way the boundary transforms it, or `undefined` when it cannot be read. */
-	readModule(filePath: string): PlannedModule | undefined;
+	readModule(filePath: string): Promise<PlannedModule | undefined>;
 	/** Whether the boundary transforms `filePath`, so its imports pass requested exports on. */
 	transforms(filePath: string): boolean;
 };
 
 export type RequestedExportsPlan = {
 	/** The exports the module's importers use, from the whole graph the scan reached; `undefined` for an entry. */
-	requestedExports(filePath: string): RequestedExportRules | undefined;
+	requestedExports(filePath: string): RequestedExports | undefined;
 	/** Hands the scanned module to its load once; later calls, and modules the scan missed, get `undefined`. */
 	takeModule(filePath: string): PlannedModule | undefined;
 };
 
 function importSpecifiers(program: ParseResult['program']): string[] {
 	const specifiers: string[] = [];
-	walkAstNodes(program, (node) => {
-		const source =
-			node.type === 'ImportDeclaration' ||
-			node.type === 'ExportNamedDeclaration' ||
-			node.type === 'ExportAllDeclaration' ||
-			node.type === 'ImportExpression'
-				? node.source
-				: node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'require'
-					? node.arguments?.[0]
-					: undefined;
-		if (typeof source?.value === 'string') specifiers.push(source.value);
-	});
+	const add = (source: object | null | undefined) => {
+		if (source && 'value' in source && typeof source.value === 'string') specifiers.push(source.value);
+	};
+	new Visitor({
+		ImportDeclaration: ({ source }) => add(source),
+		ExportNamedDeclaration: ({ source }) => add(source),
+		ExportAllDeclaration: ({ source }) => add(source),
+		ImportExpression: ({ source }) => add(source),
+		CallExpression: ({ callee, arguments: [source] }) => {
+			if (callee.type === 'Identifier' && callee.name === 'require') add(source);
+		},
+	}).visit(program);
 	return specifiers;
 }
 
@@ -74,6 +78,56 @@ function statementSpecifiers(program: ParseResult['program']): Set<string> {
 		}
 	}
 	return specifiers;
+}
+
+/**
+ * The names a replaced module takes from each module it imports, all of which count: nothing prunes its source.
+ *
+ * @remarks
+ * `export *`, a namespace and a dynamic import take every export. A bare import takes none, so it adds nothing to the
+ * names another statement takes.
+ */
+function importedNames(program: ParseResult['program']): Map<string, RequestedExports> {
+	const names = new Map<string, RequestedExports>();
+	const add = (source: string, name?: { type: string; name?: string }) =>
+		mergeRequestedExportRules(
+			names,
+			source,
+			name?.type === 'Identifier' && name.name !== undefined ? new Set([name.name]) : '*',
+		);
+	new Visitor({
+		ImportDeclaration({ source, specifiers }) {
+			for (const specifier of specifiers) {
+				add(source.value, specifier.type === 'ImportSpecifier' ? specifier.imported : undefined);
+			}
+		},
+		ExportNamedDeclaration({ source, specifiers }) {
+			if (source) for (const { local } of specifiers) add(source.value, local);
+		},
+		ExportAllDeclaration: ({ source }) => add(source.value),
+		ImportExpression({ source }) {
+			if ('value' in source && typeof source.value === 'string') add(source.value);
+		},
+	}).visit(program);
+	for (const specifier of importSpecifiers(program)) {
+		if (!names.has(specifier)) names.set(specifier, '*');
+	}
+	return names;
+}
+
+/** What a module's browser code imports, given the exports its importers use. */
+function readReachableImports(
+	program: ParseResult['program'],
+	{ source, replacement }: PlannedModule,
+	filePath: string,
+	requested: RequestedExports | undefined,
+): Map<string, RequestedExports> {
+	if (replacement) return importedNames(program);
+	return analyzeReachability(source, filePath, {
+		program,
+		requestedExports: requested,
+		clientRootCallees: REACT_CLIENT_ROOT_CALLEES,
+	}).reachableImports;
 }
 
 /**
@@ -97,15 +151,18 @@ function statementSpecifiers(program: ParseResult['program']): Set<string> {
  * as it does when no importer requests anything, and still passes its own imports on. When an import the
  * scan follows resolves nowhere, the plan cannot know what reaches its target, so it requests nothing from
  * any module and every module keeps all of its exports.
+ *
+ * A replaced module counts by the source it becomes, so what only its original code imports is not
+ * reached, and what the new code imports keeps the exports it names.
  */
 export async function createRequestedExportsPlan(options: RequestedExportsPlanOptions): Promise<RequestedExportsPlan> {
 	const modules = new Map<string, PlannedModule | undefined>();
-	const readModule = (filePath: string) => {
-		if (!modules.has(filePath)) modules.set(filePath, options.readModule(filePath));
+	const readModule = async (filePath: string) => {
+		if (!modules.has(filePath)) modules.set(filePath, await options.readModule(filePath));
 		return modules.get(filePath);
 	};
 	const seeds = new Set([...options.seeds].map(toRealPath));
-	const registry = new Map<string, RequestedExportRules>();
+	const registry = new Map<string, RequestedExports>();
 	let complete = true;
 	const requestedExports = (filePath: string) =>
 		!complete || seeds.has(filePath) ? undefined : registry.get(normalizeRequestedExportsKey(filePath));
@@ -138,7 +195,7 @@ export async function createRequestedExportsPlan(options: RequestedExportsPlanOp
 	while (complete && queue.length > 0) {
 		const filePath = queue.shift()!;
 		queued.delete(filePath);
-		const module = readModule(filePath);
+		const module = await readModule(filePath);
 		if (!module?.program) continue;
 		if (!options.transforms(filePath)) {
 			for (const target of (await resolveAll(importSpecifiers(module.program), filePath)).values()) {
@@ -146,10 +203,10 @@ export async function createRequestedExportsPlan(options: RequestedExportsPlanOp
 			}
 			continue;
 		}
-		const reachability = analyzeReachability(module.source, filePath, module.program, requestedExports(filePath));
+		const reachableImports = readReachableImports(module.program, module, filePath, requestedExports(filePath));
 		const keyed = statementSpecifiers(module.program);
-		const targets = await resolveAll(reachability.reachableImports.keys(), filePath);
-		for (const [specifier, rules] of reachability.reachableImports) {
+		const targets = await resolveAll(reachableImports.keys(), filePath);
+		for (const [specifier, rules] of reachableImports) {
 			const target = targets.get(specifier);
 			const key = keyed.has(specifier) ? resolveRequestedExportsKey(filePath, specifier) : undefined;
 			if (key && mergeRequestedExportRules(registry, key, rules) && target) enqueue(target);

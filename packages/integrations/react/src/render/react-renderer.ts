@@ -69,6 +69,7 @@ import {
 	type ReactRuntimeModules,
 } from './react-runtime.ts';
 import { streamReactHtml } from './react-stream.ts';
+import { runWithRenderSignal } from './render-signal.ts';
 import { serializePageRootId } from '../hydration/page-root-id.ts';
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
@@ -432,13 +433,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			return wrapsForeignSubtrees ? wrapForeignSubtreeTokens(restored, runtimeContext) : restored;
 		};
 
-		const { shell, frames } = await streamReactHtml(runtime, element, {
-			renderId: delivery.renderId,
-			nonce: delivery.nonce,
-			signal: delivery.signal,
-			onError: (error) => delivery.onError(error, { retriesInBrowser: isHydratingPage }),
-			isDocument: input.documentPart === 'html',
-		});
+		const { shell, frames } = await runWithRenderSignal(delivery.signal, () =>
+			streamReactHtml(runtime, element, {
+				renderId: delivery.renderId,
+				nonce: delivery.nonce,
+				signal: delivery.signal,
+				onError: (error) => delivery.onError(error, { retriesInBrowser: isHydratingPage }),
+				isDocument: input.documentPart === 'html',
+			}),
+		);
 		this.assertLeavesDocumentToHtml(shell, input);
 		async function* completeFrames(): AsyncGenerator<LateFrame> {
 			if (isHydratingPage) yield { before: serializePageRootId(delivery.renderId), html: '', after: '' };

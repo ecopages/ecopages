@@ -286,9 +286,10 @@ export type EcoPagesUserConfig = {
 		standalone?: false | { include?: readonly string[] };
 		/**
 		 * What the build may produce. `'auto'` writes `<distDir>/server/` only when a route needs a server: an
-		 * endpoint, an app handler or group, a WebSocket, or a Page or `app.static()` view that is dynamic,
-		 * revalidating or uses middleware. `'static'` declares that none does, and fails the build naming each one that
-		 * does, so a site meant for a static host can never need a server unnoticed. Generated Files never need one.
+		 * endpoint, an app handler or group, a WebSocket, a Page or `app.static()` view that is dynamic, revalidating
+		 * or uses middleware, or what an Integration declares, such as a server function. `'static'` declares that
+		 * none does, and fails the build naming each one that does, so a site meant for a static host can never need a
+		 * server unnoticed. Generated Files never need one.
 		 *
 		 * @default 'auto'
 		 */

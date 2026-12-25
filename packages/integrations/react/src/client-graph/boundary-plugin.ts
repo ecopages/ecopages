@@ -14,25 +14,21 @@ import type {
 	EcoBuildPlugin,
 	EcoBuildPluginBuilder,
 } from '@ecopages/core/integration/build';
-import { parseModuleSource } from '@ecopages/core/build';
+import { parseModuleSource, resolveLocalModulePath, rewriteForeignImports } from '@ecopages/core/build';
+import {
+	createForeignBoundaryPlugin as createIntegrationForeignBoundaryPlugin,
+	type ForeignBoundary,
+	type ForeignModule,
+} from '@ecopages/core/integration/browser-graph';
 import { classifyClientGraphModule } from './module-classification.ts';
-import { transformClientGraphModule } from './boundary-plugin-transform.ts';
+import { toLoaderResult, transformClientGraphModule } from './boundary-plugin-transform.ts';
 import { inlineReadFileSyncCalls, resolveInlinedReads } from './boundary-plugin-read-file-inline.ts';
-import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
-import {
-	isReactBoundaryVariant,
-	rewriteForeignImports,
-	type ForeignBoundaryRewriteOptions,
-} from './foreign-boundary-rewrite.ts';
-import {
-	createForeignStubSource,
-	FOREIGN_STUB_ID_PREFIX,
-	FOREIGN_STUB_SCHEME,
-	fromForeignStubSpecifier,
-} from './foreign-module.ts';
+import { scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
+import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
 import { FOREIGN_BOUNDARY_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
 import {
 	createRequestedExportsPlan,
+	type ModuleReplacement,
 	type PlannedModule,
 	type RequestedExportsPlan,
 	type ResolvedImport,
@@ -91,7 +87,21 @@ type ClientGraphBoundaryOptions = {
 	 * included, which the policy does not serve.
 	 */
 	access?: DevTransformFileAccess;
+	replaceModule?: ReplaceBrowserModule;
 };
+
+/**
+ * Gives the source the browser gets in place of that of `file`, or `undefined` when it gets what the author wrote.
+ *
+ * @remarks
+ * The boundary loads the replacement itself and never the author's source, so it need not judge that. An error fails the
+ * build.
+ */
+export type ReplaceBrowserModule = (
+	build: Pick<EcoBuildPluginBuilder, 'resolve' | 'addWatchFile'>,
+	file: string,
+	source: string,
+) => Promise<string | undefined>;
 
 /**
  * A React entry: its source key names it in the cache key, and its file, once this process has located it, is
@@ -102,6 +112,7 @@ export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
 	access?: DevTransformFileAccess;
+	replaceModule?: ReplaceBrowserModule;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -138,6 +149,7 @@ function normalizeClientGraphBoundaryOptions(
 	return {
 		absWorkingDir,
 		access: options?.access,
+		replaceModule: options?.replaceModule,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
@@ -145,20 +157,73 @@ function normalizeClientGraphBoundaryOptions(
 	};
 }
 
-function readBoundaryModule(filePath: string, absWorkingDir: string): PlannedModule | undefined {
+function parseBoundaryModule(filePath: string, source: string): PlannedModule['program'] {
+	try {
+		return parseModuleSource(filePath, source).program;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The module with what stands in place of its source, or `undefined` when the browser gets the author's.
+ *
+ * @remarks
+ * A scan reads modules before they load, so the files to watch and an error are kept for the module's own load.
+ */
+async function readReplacedModule(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	source: string,
+	replaceModule: ReplaceBrowserModule,
+): Promise<PlannedModule | undefined> {
+	const watchFiles: string[] = [];
+	const scanned = {
+		resolve: build.resolve.bind(build),
+		addWatchFile: (file: string) => void watchFiles.push(file),
+	};
+	const kept = { inlined: false, inlinedFiles: [] };
+	try {
+		const replaced = await replaceModule(scanned, filePath, source);
+		if (replaced === undefined) return undefined;
+		const program = parseBoundaryModule(filePath, replaced);
+		return { ...kept, source: replaced, program, replacement: { watchFiles } };
+	} catch (error) {
+		return { ...kept, source: '', program: undefined, replacement: { watchFiles, error } };
+	}
+}
+
+/**
+ * Loads what stands in place of a module, so the author's source is not in the build at all.
+ *
+ * @throws What the replacement failed with.
+ */
+function loadReplacement(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	source: string,
+	{ watchFiles, error }: ModuleReplacement,
+): EcoBuildOnLoadResult {
+	for (const file of watchFiles) build.addWatchFile(file);
+	if (error !== undefined) throw error;
+	return toLoaderResult(filePath, source);
+}
+
+async function readBoundaryModule(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	{ absWorkingDir, replaceModule }: NormalizedClientGraphBoundaryOptions,
+): Promise<PlannedModule | undefined> {
 	let source: string;
 	try {
 		source = fileSystem.readFileSync(filePath);
 	} catch {
 		return undefined;
 	}
+	const replaced = replaceModule && (await readReplacedModule(build, filePath, source, replaceModule));
+	if (replaced) return replaced;
 	const inlining = inlineReadFileSyncCalls(source, filePath, absWorkingDir);
-	let program: PlannedModule['program'];
-	try {
-		program = parseModuleSource(filePath, inlining.transformed).program;
-	} catch {
-		program = undefined;
-	}
+	const program = parseBoundaryModule(filePath, inlining.transformed);
 	return { source: inlining.transformed, program, inlined: inlining.modified, inlinedFiles: inlining.inlinedFiles };
 }
 
@@ -190,9 +255,13 @@ async function resolveScanImport(
 	return { kind: 'module', filePath: toRealPath(id.replace(/[?#].*$/, '')) };
 }
 
-/** The load of a module's source file: a module variant reads the same file as the plain module. */
+/** The source file of a module id: a module variant reads the same file as the plain module. */
+function toSourceFile(id: string): string {
+	return id.replace(/\?eco-variant=[\w-]+$/, '');
+}
+
 function stripVariant(args: EcoBuildOnLoadArgs): EcoBuildOnLoadArgs {
-	return { path: args.path.replace(/\?eco-variant=[\w-]+$/, '') };
+	return { path: toSourceFile(args.path) };
 }
 
 function isTransformedSource(filePath: string, projectRoot: string | undefined): boolean {
@@ -220,16 +289,16 @@ async function takeModule(
 		state.plan = createRequestedExportsPlan({
 			seeds: state.seeds,
 			resolveImport: (specifier, importer) => resolveScanImport(build, specifier, importer, projectRoot),
-			readModule: (filePath) =>
+			readModule: async (filePath) =>
 				state.loadedEntries.has(filePath)
 					? state.loadedEntries.get(filePath)
-					: readBoundaryModule(filePath, options.absWorkingDir),
+					: await readBoundaryModule(build, filePath, options),
 			transforms: transforms(),
 		});
 		void state.plan.then(() => state.loadedEntries.clear());
 	}
 	const plan = await state.plan;
-	const module = plan?.takeModule(realPath) ?? readBoundaryModule(sourcePath, options.absWorkingDir);
+	const module = plan?.takeModule(realPath) ?? (await readBoundaryModule(build, sourcePath, options));
 	if (!plan) state.loadedEntries.set(realPath, module);
 	return { module, plan };
 }
@@ -257,6 +326,7 @@ async function loadClientGraphBoundaryModule(
 
 	const { module, plan } = await takeModule(build, state, sourcePath, options, transforms);
 	if (!module) return undefined;
+	if (module.replacement) return loadReplacement(build, args.path, module.source, module.replacement);
 
 	const result = transformClientGraphModule({
 		filePath: args.path,
@@ -265,7 +335,13 @@ async function loadClientGraphBoundaryModule(
 		requestedExports: plan?.requestedExports(sourcePath),
 	});
 	if (!result || module.inlinedFiles.length === 0 || typeof result.contents !== 'string') return result;
-	const inlined = resolveInlinedReads(result.contents, module.inlinedFiles, sourcePath, options.access);
+	const inlined = resolveInlinedReads(
+		result.contents,
+		module.inlinedFiles,
+		sourcePath,
+		options.projectRoot ?? options.absWorkingDir,
+		options.access,
+	);
 	for (const inlinedFile of inlined.files) build.addWatchFile(inlinedFile);
 	return { ...result, contents: inlined.code };
 }
@@ -366,9 +442,13 @@ function getForeignJsxReach(
 	return context.foreignJsxReach;
 }
 
-/** The stub scheme and its `\0` prefix hold no regular expression syntax, so they match as written. */
-const FOREIGN_STUB_SPECIFIER = new RegExp(`^${FOREIGN_STUB_SCHEME}`);
-const FOREIGN_STUB_ID = new RegExp(`^${FOREIGN_STUB_ID_PREFIX}`);
+const REACT_FOREIGN_BOUNDARY: ForeignBoundary = {
+	integration: REACT_PLUGIN_NAME,
+	module: FOREIGN_BOUNDARY_PACKAGE,
+};
+
+/** The exports of a foreign file, or `undefined` when React's graph has to load the file itself. */
+type ForeignModuleLookup = (filePath: string) => ForeignModule | undefined;
 
 /** The source of a module as React's graph compiles it, or `undefined` when React keeps it as it is. */
 export type ReactModuleSource = (filePath: string, source: string) => string | undefined;
@@ -383,7 +463,7 @@ export type ReactModuleSource = (filePath: string, source: string) => string | u
 export function createReactModuleSource(options: {
 	projectRoot: string;
 	isForeignFile: (filePath: string) => boolean;
-	foreignModuleOf?: ForeignBoundaryRewriteOptions['foreignModuleOf'];
+	foreignModuleOf?: ForeignModuleLookup;
 }): ReactModuleSource | undefined {
 	const { foreignModuleOf } = options;
 	if (!foreignModuleOf) return undefined;
@@ -391,10 +471,11 @@ export function createReactModuleSource(options: {
 		options.isForeignFile(filePath)
 			? undefined
 			: rewriteForeignImports(source, filePath, {
+					boundary: REACT_FOREIGN_BOUNDARY,
 					projectRoot: options.projectRoot,
 					isForeignFile: options.isForeignFile,
 					foreignModuleOf,
-				});
+				})?.code;
 }
 
 /**
@@ -477,7 +558,7 @@ export function createClientGraphBoundaryPlugin(options?: ClientGraphBoundaryOpt
 			) {
 				const entrypointFiles = new Set(
 					Object.values(build.entrypoints ?? {}).map((entrypoint) =>
-						path.resolve(normalizedOptions.absWorkingDir, entrypoint),
+						path.resolve(normalizedOptions.absWorkingDir, toSourceFile(entrypoint)),
 					),
 				);
 				const state: PlanState = {
@@ -535,17 +616,11 @@ function getEntryReach(
 }
 
 /**
- * Instantiates the build plugin that gives React modules the boundary of every Eco Component another Integration
- * owns, in the production bundle and the development transform alike.
+ * Instantiates core's foreign boundary plugin for React's graph.
  *
  * @remarks
- * It rewrites the imports of foreign-owned Components in a module's source after it loads, so MDX, which
- * compiles to such imports, is covered too. A module that imports none is left untouched.
- *
- * A module has one compiled form per id, so a module that another entry also reaches and that imports a foreign
- * Component gets two: React's graph imports it under the id `<path>?eco-variant=react-boundary`, which this plugin
- * rewrites, and the other graph keeps the plain id, which it leaves alone. The variant's own imports follow the
- * same rule. In a build without entries to compare, `isSharedFile` says which modules another graph uses.
+ * React's graph is what the React entries of the build reach. In a build without entries to compare, such as a
+ * development transform, every module compiled is React's and `isSharedFile` says which imports another graph uses.
  */
 export function createForeignBoundaryPlugin(options: {
 	projectRoot: string;
@@ -553,58 +628,23 @@ export function createForeignBoundaryPlugin(options: {
 	isForeignFile: (filePath: string) => boolean;
 	/** Whether another module graph uses `filePath`, in a build whose entries cannot say. */
 	isSharedFile?: (filePath: string) => boolean;
-	/** See {@link ForeignBoundaryRewriteOptions.foreignModuleOf}. */
-	foreignModuleOf?: ForeignBoundaryRewriteOptions['foreignModuleOf'];
+	foreignModuleOf?: ForeignModuleLookup;
 }): EcoBuildPlugin {
+	const { projectRoot, isForeignFile, foreignModuleOf, isSharedFile = () => false } = options;
 	const reactModuleSource = createReactModuleSource(options);
-	const { foreignModuleOf } = options;
-	return {
-		name: 'ecopages-react-foreign-boundary',
-		environments: ['browser'],
-		setup(build) {
-			if (foreignModuleOf) {
-				build.onResolve({ filter: FOREIGN_STUB_SPECIFIER }, (args) => ({ path: `\0${args.path}` }));
-				build.onLoad({ filter: FOREIGN_STUB_ID }, (loaded) => {
-					const filePath = fromForeignStubSpecifier(options.projectRoot, loaded.path.slice(1));
-					build.addWatchFile(filePath);
-					const module = foreignModuleOf(filePath);
-					if (!module)
-						throw new Error(`[ecopages] ${filePath} is no longer a module React can name by identity.`);
-					return { contents: createForeignStubSource(module, FOREIGN_BOUNDARY_PACKAGE), loader: 'js' };
-				});
-			}
-			build.onLoad({ filter: /\?eco-variant=[\w-]+$/, exclude: /^\0|\/node_modules\// }, (loaded) => {
-				const filePath = stripVariant(loaded).path;
-				build.addWatchFile(filePath);
-				return {
-					contents: fileSystem.readFileSync(filePath),
-					loader: path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx',
-				};
-			});
-			build.transform({ filter: /\.(?:[cm]?[jt]sx?|mdx?)$/, exclude: /^\0|\/node_modules\// }, (code, id) => {
-				const filePath = id.replace(/[?#].*$/, '');
-				if (options.isForeignFile(filePath)) return undefined;
-				const context = build.entrypoints ? buildContexts.get(build.entrypoints) : undefined;
-				const reach =
-					context && context.configs.length > 0
-						? getEntryReach(context, options.projectRoot, reactModuleSource)
-						: undefined;
-				const inReactGraph =
-					!reach ||
-					isReactBoundaryVariant(id) ||
-					reach.reactEntryFiles.has(filePath) ||
-					(reach.react.has(filePath) && !reach.others.has(filePath));
-				if (!inReactGraph) return undefined;
-				return rewriteForeignImports(code, filePath, {
-					projectRoot: options.projectRoot,
-					isForeignFile: options.isForeignFile,
-					foreignModuleOf,
-					watchFile: (file) => build.addWatchFile(file),
-					isSharedFile: reach
-						? (file) => reach.others.has(file) && reach.react.has(file)
-						: options.isSharedFile,
-				});
-			});
+	return createIntegrationForeignBoundaryPlugin({
+		boundary: REACT_FOREIGN_BOUNDARY,
+		projectRoot,
+		isForeignFile,
+		foreignModuleOf,
+		graphOf(build) {
+			const context = build.entrypoints ? buildContexts.get(build.entrypoints) : undefined;
+			if (!context || context.configs.length === 0) return { owns: () => true, shares: isSharedFile };
+			const { reactEntryFiles, react, others } = getEntryReach(context, projectRoot, reactModuleSource);
+			return {
+				owns: (filePath) => reactEntryFiles.has(filePath) || (react.has(filePath) && !others.has(filePath)),
+				shares: (filePath) => react.has(filePath) && others.has(filePath),
+			};
 		},
-	};
+	});
 }

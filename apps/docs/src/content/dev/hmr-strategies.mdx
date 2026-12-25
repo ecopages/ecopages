@@ -63,8 +63,8 @@ Before the batch reaches a strategy, the invalidation plan asks two questions th
 
 | Method | Question | Default | Who answers otherwise |
 | --- | --- | --- | --- |
-| `updatesPage(filePath, pageFile)` | Does the update show the edit on the page rendered from `pageFile`? | `true`, right for a `reload` or `layout-update` | React and Solid: only for their own Pages when the edit updates in place. `JsHmrStrategy`: only for a Page that is itself an entrypoint it updates |
-| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid: `true` for a module that exports only components and is no Page or Layout |
+| `updatesPage(filePath, pageFile)` | Does the update show the edit on the page rendered from `pageFile`? | `true`, right for a `reload` or `layout-update` | React: yes for the Pages it hydrates, and for every page when the edit sends a `layout-update`. Solid: yes for its own Pages, and for every page when the edit reloads. `JsHmrStrategy`: only for a Page that is itself an entrypoint it updates |
+| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid: `true` for a module that exports only components and is no Page or Layout, and, for React, only where React Refresh runs and not for an MDX module |
 
 A strategy asks its context whether a file is a Page or a Layout and never reads a folder name:
 

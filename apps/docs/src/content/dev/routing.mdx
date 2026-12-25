@@ -94,7 +94,7 @@ A dotted name with any other ending, such as `api.reference.tsx`, is no asset na
 
 ### The one URL of a Page
 
-Matching ignores the trailing slash and repeated slashes, so `/blog` and `//blog/` reach one Page. `pagePathOf()` gives the path with its slashes in the Page's form, `/blog/`, and `ServerRouteHandler` answers a request for another one with a 308 to it. The redirect keeps the query and the Base Path and runs after the cross-site check and before the Page middleware. Its `Location` always starts with one `/`, so `//blog` never leads to another host.
+Matching ignores the trailing slash and repeated slashes, so `/blog` and `//blog/` reach one Page. `pagePathOf()` gives the Page's URL, `/blog/` (an error page such as `/404` gets no trailing slash), and `ServerRouteHandler` answers any other spelling with a 308 to it. The redirect keeps the query and the Base Path and runs after the cross-site check and before the Page middleware. Its `Location` always starts with one `/`, so `//blog` never leads to another host.
 
 A route that claims a file extension is never redirected, nor is an endpoint or a Generated File. For `app.static` only a known static extension counts: `/feed.xml` is a file, `/docs/api.reference` is the Page `/docs/api.reference/`.
 
@@ -125,13 +125,35 @@ flowchart LR
 | `explicit` | `app.static` routes | `:name`, `[name]` | `:...name`, `[...name]` | segments joined with `/` |
 | `websocket` | `app.websocket` routes | `:name` | none | none |
 
-A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`. Parsing splits at the first dot of a colon param and after the first `]` of a bracket param; the suffix is decoded once, like a literal segment. A match needs the suffix and a non-empty name before it, and captures the name. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal, and a suffix that holds `:`, `[` or `]` throws when the pattern compiles. `segmentPathPatternKey()` keeps the suffix so `/blog/[slug].md` and `/blog/[slug]` are different routes, and `buildSegmentPath()` appends it. A suffixed segment ranks between a literal and a bare parameter for every route kind. A Filesystem Route takes the same grammar: `[handle].md.api.ts` serves `/products/linen-shirt.md`, and an explicit route is still tried first.
+A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`, for every route kind: `[handle].md.api.ts` serves `/products/linen-shirt.md`.
 
-API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`: from left to right, the first segment that differs decides, a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs. A pattern that ends ranks before the same one with a wildcard after it (`/admin` before `/admin/*`), and patterns of one shape keep registration order. `findRoutesWithoutWildcardMiddleware()` lists a startup warning for that pair when only the wildcard has middleware; an empty `middleware` list on the plain route, which `app.group()` keeps too, turns it off. Unlike the registry, API handlers are not split by kind first: among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
+- **Parsing** splits at the first dot of a colon param and after the first `]` of a bracket param. The suffix is decoded once, like a literal segment. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal.
+- **Matching** needs the suffix and a non-empty name before it, and captures the name.
+- **What throws** when the pattern compiles: a suffix that holds `:`, `[` or `]`. A suffixed catch-all must be the last segment, otherwise the pattern throws too.
+- **Order.** A suffixed parameter ranks between a literal and a bare parameter.
+- **Identity.** `segmentPathPatternKey()` keeps the suffix, so `/blog/[slug].md` and `/blog/[slug]` are different routes.
+
+### Order of `app.ts` routes
+
+API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`.
+
+- **The first segment that differs decides**, from left to right: a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs.
+- **A pattern that ends** ranks before the same one with a wildcard after it, `/admin` before `/admin/*`. When only the wildcard has middleware, `findRoutesWithoutWildcardMiddleware()` lists a startup warning. An empty `middleware` list on the plain route, which `app.group()` keeps too, turns it off.
+- **Patterns of one shape** keep registration order.
+- **No split by kind**, unlike the registry. Among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
 
 WebSocket routes are compiled when the upgrade handler is attached and ordered by a score of their own (`scoreWebSocketPattern()`), which counts literal segments wherever they are; `app.static` routes keep declaration order.
 
-`buildSegmentPath()` is the inverse: it fills a pattern from Params one segment at a time, so a param `id` never rewrites `:idx` and a catch-all array becomes one segment per value (a catch-all string or element is split at its slashes first). A Param is a decoded value, as a match gives it, so each value is percent-encoded into the pathname: `café` is `/blog/caf%C3%A9`, `100%` is `/blog/100%25`, and a slash in a non-catch-all Param is `%2F`, which `areFileSegments()` rejects. A value listed already encoded, `caf%C3%A9`, is a Param that holds those characters, not `café`. Static export and the registry share it, and each then renders with the Params the matcher gives the built path (`matchPath()`, `matchSegmentPath()`), never the listed ones: a catch-all listed as `'a/b'`, `['a', 'b']` or `['a/b']` all give `['a', 'b']` at build and at request time, so build and request Params are the same for every route kind. An `explicit` route keeps the joined string `'a/b'` its requests get. `parseSearchParams()` gives every route kind the same query shape: a repeated key becomes an array in order, a single value stays a string.
+### From Params to a path
+
+`buildSegmentPath()` is the inverse of matching: it fills a pattern from Params one segment at a time, so a param `id` never rewrites `:idx`. Static export and the registry share it.
+
+- **A Param is a decoded value**, as a match gives it, so each value is percent-encoded into the pathname: `café` is `/blog/caf%C3%A9`, `100%` is `/blog/100%25`. A value listed already encoded, `caf%C3%A9`, is a Param that holds those characters, not `café`.
+- **A slash** in a Param that is no catch-all becomes `%2F`, which `areFileSegments()` rejects.
+- **A catch-all array** becomes one segment per value, and a catch-all string or element is split at its slashes first.
+- **Build and request Params are the same.** Each render uses the Params the matcher gives the built path (`matchPath()`, `matchSegmentPath()`), never the listed ones: a catch-all listed as `'a/b'`, `['a', 'b']` or `['a/b']` gives `['a', 'b']`. An `explicit` route keeps the joined string `'a/b'` its requests get.
+
+`parseSearchParams()` gives every route kind the same query shape: a repeated key becomes an array in order, a single value stays a string.
 
 ## Content negotiation
 
@@ -183,10 +205,35 @@ A matched Generated File goes to `GeneratedFileRouteHandler`. Its default export
 
 ## Middleware
 
-An API route, a group and a Page each declare a `middleware` list of entries: middleware made by `createMiddleware` or `composeMiddleware`, and plain `(ctx, next)` functions. `flattenMiddleware` turns the list into the ordered stages a pipeline runs, and rejects a list that holds the same stage twice, naming both positions. The routes and Pages are checked when they are defined (`eco.page`, the route registration), so the mistake fails at startup instead of on the first request.
+An API route, a group and a Page each declare a `middleware` list: middleware made by `createMiddleware` or `composeMiddleware`, and plain `(ctx, next)` functions. `flattenMiddleware` turns the list into the ordered stages a pipeline runs. It rejects a list that holds the same stage twice, naming both positions, when the route or Page is defined, so the mistake fails at startup instead of on the first request.
 
-`runMiddlewareChain` runs the stages for both the API pipeline and the Page pipeline. Each stage gets a `next` that continues the chain once: a second call throws before the chain advances, also when a later stage makes it while the first is still running, since a shared cursor would let it resume past a guard that had already answered. `next` also throws once its stage has returned or thrown, so a stage that answered cannot start the rest of the chain from a timer. `next(locals)` defines each key the stage provides on `ctx.locals` before the next stage runs, a later key overriding an earlier one; keys are defined rather than assigned, so a `__proto__` key stays a plain local. When a stage continues, every key an earlier stage provided must still hold its value, so a plain function that overwrote or deleted one makes its own `next` throw instead of leaving readers with a value their types do not describe. A stage answers with what it returns: the response `next` resolved with, edited, or a response that wraps or replaces it, which an outer stage needs to add headers to an immutable `Response.redirect()`. A stage that returns or throws before the rest of the chain it started settles waits for it first, so the handler never runs after the request was answered. `next` returns a `Promise` subclass (`ContinuationPromise`) that records whether the stage looked at it: awaiting it, returning it, or calling `then`, `catch` or `finally` on it, since `await` calls `then` on a promise whose `constructor` is not `Promise`. When the rest of the chain fails, a stage that looked keeps its own result, so `try { await next() } catch { return fallback }` answers with the fallback; a stage that never looked, as in `next(); return new Response('ok')`, has dropped the failure, so the chain rethrows it after the stage returns, also when the failure comes later. The two factories store a middleware's stages in a non-enumerable property, so a spread copy, which keeps the brand in its type, has none and `flattenMiddleware` rejects it when the route or Page is defined.
+The two factories store a middleware's stages in a non-enumerable property. A spread copy keeps the brand in its type but has no stages, so `flattenMiddleware` rejects it too.
 
-The types follow the same order. A made middleware carries the locals it leaves available in a brand: a required property keyed by a symbol the package does not export (`types/locals-brand.ts`), so only `createMiddleware` and `composeMiddleware` make one, and invariant in its locals, so a middleware cannot be upcast to one that proves fewer keys. `ListLocals` folds a list in order with the runtime's override rule, starting from the group's locals for a group route. A list that is not a fixed tuple, such as a spread array, may overwrite any key its elements provide, so the fold widens those keys and keeps no proof from before it. An entry of unknown locals, typed `AnyEcoMiddleware`, in the fixed part or the rest, turns every key before it into `unknown`; a later entry proves its own keys again. A route list typed exactly `MiddlewareList` is read as no list, because that is the default an inferred list falls back to when the route declares none. `next` has two overloads, `next()` and `next(locals)`, so a stage cannot claim locals it does not pass. Handlers read the result as `ctx.locals`, and `eco.page` types the `locals` of a Dynamic Page's `props` hook and inline layout factories from the list (`PageOptionsWithTypedLocals`); `render` receives no `locals`. The typed overload infers the list as a `const` generic, so a call that names the page's props or element type explicitly gives up the inference and sees no locals keys. Nothing else types locals: core declares no global locals interface, so a list is the only source, and the base it folds onto is `{}`. A plain function's context (`ApiMiddlewareContext`, `FileRouteMiddlewareContext`) types `ctx.locals` as the untyped `Record<string, unknown>` store it shares with the pipeline: it may write any key, and the fold counts it as providing nothing.
+### Running the chain
+
+`runMiddlewareChain` runs the stages for both the API pipeline and the Page pipeline.
+
+- **`next` continues the chain once.** A second call throws before the chain advances, also when a later stage makes it while the first is still running, since a shared cursor would let it resume past a guard that had already answered.
+- **`next` throws once its stage has returned or thrown**, so a stage that answered cannot start the rest of the chain from a timer.
+- **`next(locals)` provides locals.** Each key is defined on `ctx.locals` before the next stage runs, a later key overriding an earlier one. Keys are defined rather than assigned, so a `__proto__` key stays a plain local.
+- **A provided key keeps its value.** When a stage continues, every key an earlier stage provided must still hold it. A plain function that overwrote or deleted one makes its own `next` throw, instead of leaving readers with a value their types do not describe.
+- **A stage answers with what it returns**: the response `next` resolved with, edited, or one that wraps or replaces it, which an outer stage needs to add headers to an immutable `Response.redirect()`.
+- **A stage waits for the rest it started.** When it returns or throws earlier, its result is held until the rest settles, so the handler never runs after the request was answered.
+- **A failed rest is rethrown unless the stage looked.** `next` returns a `Promise` subclass (`ContinuationPromise`) that records whether the stage awaited it, returned it, or called `then`, `catch` or `finally` on it. A stage that looked keeps its own result, so `try { await next() } catch { return fallback }` answers with the fallback. One that never looked, as in `next(); return new Response('ok')`, dropped the failure, so the chain rethrows it.
+
+### Typing the locals
+
+The types follow the same order as the chain. Handlers read the result as `ctx.locals`, and `eco.page` types the `locals` of a Dynamic Page's `props` hook and inline layout factories from the list (`PageOptionsWithTypedLocals`); `render` receives none.
+
+- **The brand.** A made middleware carries the locals it leaves available in a required property keyed by a symbol the package does not export (`types/locals-brand.ts`), so only the two factories make one. It is invariant in its locals, so a middleware cannot be upcast to one that proves fewer keys.
+- **The fold.** `ListLocals` folds a list in order with the runtime's override rule, starting from the group's locals for a group route and from `{}` otherwise. Core declares no global locals interface, so a list is the only source.
+- **A list that is no fixed tuple**, such as a spread array, may overwrite any key its elements provide, so the fold widens those keys and keeps no proof from before it.
+- **An entry of unknown locals** (`AnyEcoMiddleware`) turns every key before it into `unknown`; a later entry proves its own keys again.
+- **A list typed exactly `MiddlewareList`** is read as no list, because an inferred list falls back to that default when the route declares none.
+- **`next` has two overloads**, `next()` and `next(locals)`, so a stage cannot claim locals it does not pass.
+- **A plain function provides nothing.** Its context (`ApiMiddlewareContext`, `FileRouteMiddlewareContext`) types `ctx.locals` as the untyped `Record<string, unknown>` store it shares with the pipeline, and it may write any key.
+- **Explicit type arguments give up the inference.** The typed overload infers the list as a `const` generic, so a call that names the page's props or element type sees no locals keys.
+
+### Origin policy
 
 The default origin policy in `request-origin.ts` runs before schema validation, route middleware and body reads. The API pipeline applies the selected handler's `crossSite` option, and Pages and the file fallback use the app policy. WebSocket upgrades have an Origin policy of their own. [Same-origin requests](/docs/server/api-handlers#same-origin-requests) gives the decision order and options.

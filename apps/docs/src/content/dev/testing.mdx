@@ -139,7 +139,7 @@ The production builds also run `pages.test.e2e.ts`, which follows the links from
 Projects that edit sources use the worker app fixture (`e2e/app-fixture.ts`): a private copy of the app per worker with a server of its own, so tests change files in parallel without sharing edits.
 
 - **A copy belongs outside the repository**, where `copyFixtureApp()` puts it. Inside, it would sit in a gitignored folder, and Tailwind scans everything below a scan root that is itself ignored: about 140,000 installed files for the kitchen sink on each rescan.
-- **`serve: 'moved-start'`** builds in one folder, moves it to another depth and runs `ecopages start`. Its specs check that a moved build serves and that `dist/` holds no absolute path.
+- **`serve: 'moved-start'`** builds in one folder, moves it to another depth and runs `ecopages start`, or `ecopages preview --serve-only` when the build is static. Its specs check that a moved build serves and that `dist/` holds no absolute path.
 - **`linkOutside`** copies a package the app links to the worker's folder, so a spec edits a package outside the workspace without touching the one other workers read.
 
 Kitchen-sink tests are tagged for `--grep`: `@parity` is the one spec the Bun cell runs, `@hmr` marks specs that edit sources, `@content` the page checks and `@stress` the rapid navigations. The rapid navigations follow fixed sequences. `ECOPAGES_E2E_HOPS=random` adds random hops and logs them, and `ECOPAGES_E2E_HOPS=/docs,/react-lab` runs those hops. Their project has a server of its own and requests every page before a browser connects, because a first render can move the vendor graph, which reloads every open tab.

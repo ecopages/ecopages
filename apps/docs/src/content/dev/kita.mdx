@@ -6,69 +6,76 @@ order: 24
 sources:
   - packages/integrations/kitajs/src/
   - packages/core/src/plugins/define-integration.ts
+  - packages/core/src/route-renderer/orchestration/foreign-child/await-foreign-children.ts
 ---
 
 # Kita
 
-`@ecopages/kitajs` renders `.kita.tsx` Pages, Layouts and document shells to strings with `@kitajs/html`. It is the reference for how little an Integration has to declare: everything else comes from core's shared route and document-shell pipeline ([Graph to HTML](/dev/graph-to-html)).
+`@ecopages/kitajs` renders `.kita.tsx` Pages, Layouts and Html templates to strings with `@kitajs/html`. It shows how little an Integration has to declare: a name, an extension and a renderer. Core's shared pipeline does the rest ([Graph to HTML](/dev/graph-to-html)). Start here when you write an Integration, then read [Integrations and Foreign Children](/dev/integrations-foreign-children).
 
 ## What it plugs into core
 
-| Contract                     | Kita                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------- |
-| Plugin name / extensions     | `kitajs` / `['.kita.tsx']`                                                                        |
-| Declaration                  | `./serve`: `createServeIntegration()` through `defineServeIntegration()`; main entry: `defineIntegration({ module: '@ecopages/kitajs/serve', createServeIntegration, jsxImportSource })` |
-| `jsxImportSource`            | `@kitajs/html`                                                                                    |
-| Renderer                     | `KitaRenderer`: `createIntegrationRenderer('kitajs')` with `streamComponent`, `normalizeForeignChildProps` and `renderQueuedChildren` |
-| Build plugins (`plugins()`)  | none                                                                                              |
-| `serverDom`                  | none                                                                                              |
-| `bundlesPageDependencies`    | core default (`false`)                                                                            |
-| HMR strategy                 | none; no `hmr()` override                                                                         |
-| Hydration                    | none                                                                                              |
+| Contract | Kita |
+| --- | --- |
+| Name, extensions | `kitajs`, `['.kita.tsx']` |
+| `jsxImportSource` | `@kitajs/html` |
+| Renderer | `KitaRenderer`, from `createIntegrationRenderer('kitajs')` with three hooks: `streamComponent`, `normalizeForeignChildProps` and `renderQueuedChildren` |
+| `acceptsParams` | `true` |
+| `bundlesPageDependencies` | `false` |
+| `plugins()`, `serverDom`, `hmr()`, hydration | none |
 
-`defineIntegration` builds an `IntegrationPlugin` subclass whose `serve` names `@ecopages/kitajs/serve` with the factory's options (`extensions`, `integrationDependencies`), and whose serve half is `createServeIntegration(options)`. `kitajsPlugin` is both the factory and, through `.Plugin`, the class; `KitaHtmlPlugin` is a deprecated alias of `.Plugin`. Kita is the model for a third-party Integration's two entries ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
+An Integration has two entries, and Kita's are the smallest pair:
 
-## Renderer
+- **`@ecopages/kitajs/serve`** exports `createServeIntegration(options)`, the serve half: name, extensions and renderer. A production start loads only this one.
+- **`@ecopages/kitajs`** exports `kitajsPlugin`, from `defineIntegration({ module, createServeIntegration, jsxImportSource })`. It names the serve module and passes it the options (`extensions`, `integrationDependencies`), which must be JSON, since the build records them for the start.
 
-`createIntegrationRenderer` supplies the whole route pipeline. Kita adds the `AutoSuspense` support of `@kitajs/html/suspense`.
+`kitajsPlugin` is the factory, and its class is `kitajsPlugin.Plugin`. `KitaHtmlPlugin` is a deprecated alias of that class.
 
 ## Suspense
 
-Each render opens a `KitaSuspenseScope`, its own Kita request with a process-wide unique id. One per render, as core reads [streamed Pages](/dev/route-rendering#streamed-pages).
+Kita's own renderer code exists for `AutoSuspense` of `@kitajs/html/suspense`. Each render opens a `KitaSuspenseScope` (`suspense-scope.ts`): its own Kita request with a process-wide unique id, so no two renders share boundary numbers, order or state. A boundary therefore works in a Page, a Layout, the Html template and a Component.
 
-- **State.** The scope registers the request with its root pending, and reads its stream itself, because `resolveHtmlStream` ends at the first rejection. A release with pending boundaries (throw, unread frames, abort) stops reading; Kita deletes the state when the last one settles. In a streamed document, content outside every boundary that is not ready at the time limit fails the render, and the state stays until that content settles. A finished document waits for it without a limit, until the visitor leaves (`delivery.clientSignal`).
-- **Streaming.** A frame waits until its fallback was sent. An unreadable chunk is an error.
-- **Finished renders.** `KitaRenderer` overrides `renderStringComponentWithSerializedChildren` to put the content in place. A failed boundary leaves its fallback, and fails a static or cached Page.
-- **Lazy triggers** on a wrapper move to the content (`addTriggerAttribute`).
-- **Limits.** A boundary passed to a Foreign Child as a prop other than `children` is not found, and Kita's `<div>` breaks one between table rows or in `<head>`. After a throw, a boundary created outside every other one can reject unhandled, as with `renderToStream`.
+What core does with the result depends on the render ([streamed Pages](/dev/route-rendering#streamed-pages)):
+
+- **A streamed Page** sends the fallback, then the content of each boundary as a late frame. A frame waits until its fallback was sent.
+- **Every other render** waits for the boundaries and puts the content in place of the fallbacks. `KitaRenderer` overrides `renderStringComponentWithSerializedChildren` for this, because a `renderComponent` hook would replace core's handling of `children`.
+
+### How long a render waits
+
+| Content | Streamed document | Finished document |
+| --- | --- | --- |
+| Inside a boundary | Until the time limit; then the fallback stays | The same |
+| Outside every boundary | Until the time limit; then the render fails | Without a limit, until the visitor leaves (`delivery.clientSignal`) |
+
+A boundary that fails keeps its fallback. In a build, or in a render whose result is cached, the failure fails the render instead.
+
+### Invariants
+
+- **The scope reads Kita's stream itself.** `resolveHtmlStream` would end the response at the first boundary that rejects.
+- **The state is registered before the content renders, with its root pending.** Otherwise Kita drops it as soon as the boundaries created so far settle, and numbers later ones from the start again.
+- **A released scope may leave the state registered.** A pending boundary can still create a nested one. If the state were gone, Kita would create a new one with no error listener, and a rejection there would be unhandled. Kita deletes the state when the last boundary settles.
+- **An unreadable chunk is an error.** The scope matches the exact markup Kita 5 writes (`BOUNDARY_CHUNK`), so a Kita release that changes it fails with a message instead of losing content.
+- **A lazy trigger on a fallback wrapper moves to the content** that replaces it (`addTriggerAttribute`).
+
+### Limits
+
+- A boundary passed to a Foreign Child as a prop other than `children` is not found.
+- Kita wraps each fallback in a `<div>`, which breaks a boundary between table rows or in `<head>`.
+- After a throw, a boundary created outside every other one can reject unhandled, as with Kita's `renderToStream`.
 
 ## Mixed rendering
 
-A Lit element a Kita Component declares with an `ssr: true` script gets its declarative shadow root on a Kita Page: core passes the document through Lit's server renderer ([Lit](/dev/lit)). Kita is meant to be the outer shell. An async component in the children of a Foreign Child settles before the Foreign Child is queued (`awaitForeignChildren`), so Kita waits for the Foreign Child as for any async component, inside the boundary around it if there is one. When a Kita-owned Page reaches a Foreign Child, core resolves that Foreign Subtree with the owning renderer and splices the HTML back in ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
+Kita is meant to be the outer shell of a Page that holds Components of other Integrations. Core resolves each Foreign Child with its owning renderer and splices the HTML back in; [Integrations and Foreign Children](/dev/integrations-foreign-children) covers that contract. Kita adds two hooks to it:
 
-```mermaid
-flowchart TD
-  P["Kita Page renders its Components to a string"] --> FC{"Reaches a Foreign Child?"}
-  FC -- yes --> OR["Owning renderer renders the Foreign Subtree, HTML spliced back in"]
-  FC -- no --> H
-  OR --> H["Document string"]
-  H --> LE{"Lit assigned an ssr: true script?"}
-  LE -- yes --> LR["Lit renderCustomElements adds declarative shadow roots"]
-  LE -- no --> Z["Page Package injected, document returned"]
-  LR --> Z
-```
+- **`normalizeForeignChildProps`** (`awaitForeignChildren`) waits for async Components in the children of a Foreign Child before core queues it, since the owning renderer would print a promise as text. Kita then waits for the Foreign Child as for any async Component, inside the boundary around it if there is one.
+- **`renderQueuedChildren`** joins the array Kita passes for several JSX children into one string, which another Integration would treat as plain text, and puts settled boundary content in place.
 
-- The Component must list the child in `config.dependencies.components`. Ownership is validated from declared Dependencies during route preparation, not discovered from rendered HTML.
-- Route-level dependency resolvers can add Components at request time; they count for handoff.
-- Kita children of Kita do not go through a separate child serialization contract.
+A Component must list its Foreign Child in `dependencies.components`. Core validates ownership from declared Dependencies during route preparation and does not discover it from the HTML.
 
-`@ecopages/kitajs/eco-embed` exports `EcoEmbed`, a thin Kita-JSX wrapper over `eco.embed(component, props, children)`. Use it to render a foreign or same-Integration Component from a Kita file without inline mixed-JSX authoring.
+A Lit element a Kita Component declares with an `ssr: true` script gets its declarative shadow root on a Kita Page: core passes the finished document through Lit's server renderer ([Lit](/dev/lit)).
+
+`@ecopages/kitajs/eco-embed` exports `EcoEmbed`, a Kita JSX wrapper over `eco.embed(component, props, children)`. It renders any Component from a Kita file without mixing two JSX runtimes in one file.
 
 ## Islands
 
-Kita emits no Island Host markup of its own and ships no client runtime. Interactivity inside a Kita Page comes from a Component owned by another Integration, which stamps and hydrates its own host: see [React](/dev/react), [Lit](/dev/lit) and [Ecopages JSX](/dev/ecopages-jsx), and [Islands and hydration](/dev/islands-hydration) for the shared contract.
-
-## See also
-
-- [Plugin pipeline](/dev/plugin-pipeline) for how `plugins()` and `jsxImportSource` are consumed.
-- [Pages, layouts and components](/dev/pages-layouts-components).
+Kita ships no client runtime and emits no Island Host. Interactivity in a Kita Page comes from a Component another Integration owns, which stamps and hydrates its own host: see [Islands and hydration](/dev/islands-hydration), [React](/dev/react), [Lit](/dev/lit) and [Ecopages JSX](/dev/ecopages-jsx).

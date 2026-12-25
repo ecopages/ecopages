@@ -28,92 +28,79 @@ sources:
   - packages/core/src/utils/source-key.ts
   - packages/core/src/eco/discovered-dependency-paths.ts
   - packages/core/src/utils/package-path.ts
+  - packages/core/src/build/production-route-list.ts
+  - packages/core/src/adapters/runtime-base-url-start.test.ts
+  - packages/core/src/adapters/sealed-start.test.ts
   - packages/ecopages/bin/launch-plan.js
   - templates/electrobun/app.ts
-  - templates/electrobun/desktop/dev.ts
-  - templates/electrobun/desktop/main.ts
-  - templates/electrobun/desktop/live-server.ts
+  - templates/electrobun/desktop/
   - templates/electrobun/eco.config.ts
-  - templates/electrobun/src/includes/html.tsx
   - templates/electrobun/electrobun.config.ts
-  - templates/electrobun/src/layouts/shell-layout/shell-layout.css
-  - templates/electrobun/src/layouts/shell-layout/shell-layout.tsx
-  - templates/electrobun/src/layouts/shell-layout/window-header.script.ts
-  - templates/electrobun/src/layouts/shell-layout/window-header.tsx
-  - templates/electrobun/src/lib/auth.server.ts
-  - templates/electrobun/src/lib/credentials.server.ts
-  - templates/electrobun/src/lib/forms.server.ts
-  - templates/electrobun/src/lib/github-flow.server.ts
-  - templates/electrobun/src/lib/github.server.ts
-  - templates/electrobun/src/lib/http.server.ts
-  - templates/electrobun/src/lib/settings.ts
-  - templates/electrobun/src/pages/account.tsx
-  - templates/electrobun/src/pages/dashboard.tsx
-  - templates/electrobun/src/pages/index.tsx
-  - templates/electrobun/src/lib/github-sign-in.ts
+  - templates/electrobun/src/
 ---
 
 # Ledger and start
 
-`ecopages start` restores the records a build wrote and serves requests from them. It still renders Pages per request, but it never runs the bundler, never runs a Processor and never writes into `dist/`. Anything the build did not produce is an error that says to run `ecopages build` again, not a fallback compile. [Build pipeline](/dev/build-pipeline) covers how those records are produced.
+`ecopages build` compiles the app and writes down what it produced. `ecopages start` restores those records and serves requests from them. It renders Pages per request, but it never bundles, never runs a Processor and never writes into `dist/`.
 
-## The processed-asset ledger
+Two reasons shape this design. A deploy may hold only `dist/`, without the source tree. And a compile at start would hide a gap in the build, so anything the build did not produce is an error that says to run `ecopages build` again.
 
-`ProcessedAssetLedger`, stored on `AppRuntime.processedAssets`, maps a dependency key (`getAssetDependencyKey`) to the emitted asset. A script's key names its bundle profile (`bundleOptions.profile`), not the plugins the build ran, so `ecopages start` keys a React island or Page module without constructing a bundler plugin or importing the module that would ([Asset processing](/dev/asset-processing#bundle-profiles)). Two writers fill it during a build:
-
-- `buildAppBrowserClient()` records each entry's output under the key of every dependency that declared it, then records every emitted file, chunks included, as `browserOutputs`. It stores the digest of those names as `browserBuildId` for request-time document rendering. [Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)
-- `AssetProcessingService` records every dependency it processes in production, stylesheets included, as each one lands in its cache. An inline content script is written as authored and never recorded.
-
-After the app-wide build, each planned route runs its preparation, so asset processing records every remaining dependency those routes are served with. A bundleable script the build already produced resolves to the recorded output instead of being bundled again. Inline assets keep their content and drop `filepath`, since no file reaches `dist/`.
-
-`writeProductionAssetLedger()` writes the ledger, plus the HTML module-script URLs by source key ([Build pipeline](/dev/build-pipeline#portable-paths)), to `dist/server/processed-assets.json`. It runs right after prebuild, because the Lit static-render worker restores the ledger, unsealed, during the export. When the build has a server bundle, it runs again after rendering to add what rendering processed. A failed generation clears the file, so a retry records only its own outputs.
-
-## Recorded shells
-
-A route's shell is its Html template, Layouts and Page, and its Dependencies are fixed by the Page and the Html template. `RouteRenderOrchestrator` records them with `ProcessedAssetLedger.recordShell()` the first time the build prepares a route of each Page, keyed by the root-relative file and id of the Page and of the Html template (`src/pages/index.tsx#3qjod37nyk6na|src/includes/html.tsx#rt56n6iljz2q`), and writes them under `shells`. It records them through `processDependenciesInDeclarationOrder()`, which returns the recorded outputs in the order a sealed start returns them, so the build and start render one shell the same. Every later preparation, in the build or in `ecopages start`, reads the record. Start therefore never packages or processes a shell, and collects from it only the lazy entries of its components, which the page client build reads: packaging reads stylesheet sources to bundle a Page stylesheet, which a deploy without the source tree does not hold. A Page with no identity is processed on each request through the ledger, like any other Dependency. A shell's outputs are not checked against `dist/` on each request, so the missing-output error below covers the other Dependencies of a Page.
-
-## Recorded Page Dependencies
-
-The Dependencies a Page's `dependencies` function returns are collected on each render. An Integration that bundles Page Dependencies (`bundlesPageDependencies`, React and ecopages-jsx) packages them in production, and packaging reads the stylesheet sources to bundle consecutive plain stylesheets into one Page stylesheet. `DependencyResolverService` therefore records the processed result with `ProcessedAssetLedger.recordPackaged()`, keyed by the Integration and a hash of the collected Dependency keys, and the ledger writes it under `packagedDependencies`. It records only while `ecopages build` renders in its own process (`beginBuildRecord()` in `StaticSiteGenerator.run()`, `isRecordingBuild`): an unsealed start would hold a record for every distinct list it ever served, and the Lit static-render worker renders into a ledger no file receives. Lit does not bundle Page Dependencies, so a worker render records nothing the build needs. A shell is resolved in declaration order and has its own record ([Recorded shells](#recorded-shells)), so it is not recorded here as well. The build plans every Page, Dynamic Pages included, so a list a Page's `dependencies` function returns without a request is recorded too.
-
-A sealed start looks the list up (`lookupPackaged()`) and returns the recorded outputs: it packages nothing and reads no stylesheet, so it renders the one Page stylesheet the build rendered whether or not the source tree is deployed. A list the build never rendered, such as one a Dynamic Page returns for one request, has no bundle, since a bundle exists only once processed, as in other frameworks that fix a route's CSS at build time. Start serves each of its Dependencies from its own recorded output, one link per stylesheet, and fails as for any Dependency when one was never recorded. When such a list holds two or more consecutive plain stylesheets, the ones the build would have bundled, start logs a warning once the list is served: ``The production build never rendered the Page stylesheets <names> together, so ecopages start serves each one on its own instead of one bundle. ...`` A list that fails gives none. Warnings are told apart by the names of those stylesheets, so lists that hold the same run share one, and each integration renderer's dependency resolver logs at most 64 (`MAX_UNRECORDED_LIST_WARNINGS`), since a Dynamic Page can return a new list for each request.
-
-## Templates at start
-
-The build records the Html template and error-page templates it emitted in `server-modules.json` (`templates`), by name, with the root-relative path and source key of each. A candidate with no file, such as an optional Html template in an `includesDir` that holds none, emitted nothing and is never keyed, wherever its folder is. A start from a server graph passes the graph into config finalization (`serverGraph`), which takes those templates and reads no file of the source tree, so a template that is a symlink, or a second template file added to the source tree after the build, changes nothing. Any other load, of a source config (`loadEcoPagesConfig({ configFile })`), finds its templates on disk. At a sealed start a template exists only when the graph emitted a module for it (`hasServerTemplate`). Route records in `routes.json` carry their source key the same way. `restoreProductionBrowserBuild()` gives both sets of keys to `SourceKeys.seal()` (`files`), so a start keys the module of a route or template by the build's record, even for a source folder beside the root that the deploy left out (`srcDir: '../shared-site'`).
-
-The two commands share records, not code paths. The build reads the sources and writes them down; start reads only `dist/`:
+[Build pipeline](/dev/build-pipeline) covers how the build makes the outputs. This page covers the records and the start.
 
 ```mermaid
 flowchart LR
-  subgraph Build["ecopages build (reads src/)"]
-    T["Transform of each declaring module: discovery records stylesheets and ecopages: virtual imports on the identity, then emits them in the module"]
-    PP["Route preparation for each planned route"]
-    T --> PP
-    PP --> RS["ledger.recordShell: Page, Layouts and Html Dependencies"]
-    PP --> RD["ledger.record: every other processed Dependency"]
-    RS --> W["writeProductionAssetLedger"]
-    RD --> W
+  subgraph Build["ecopages build, reads src/"]
+    BB["App-wide browser build"] --> L["ProcessedAssetLedger"]
+    PP["Preparation of each planned route"] --> L
+    L --> W["writeProductionAssetLedger"]
+    G["Server graph"]
   end
-  W --> PA[("dist/server/processed-assets.json: outputs, browserOutputs, browserBuildId, shells, packagedDependencies (version 9)")]
-  T --> SM[("dist/server/server-modules.json and the emitted modules")]
-  subgraph Start["ecopages start (reads dist/ only)"]
-    RE["restoreProductionBrowserBuild and seal"]
-    RQ["Request: route preparation"]
-    LK["ledger.lookupShell: read the shell, process nothing"]
-    RE --> RQ --> LK
+  W --> PA[("processed-assets.json")]
+  G --> SM[("server-modules.json, routes.json and the emitted modules")]
+  subgraph Start["ecopages start, reads dist/ only"]
+    RE["Check, restore and seal"] --> RQ["Render each request"]
   end
   PA --> RE
-  SM --> RQ
+  SM --> RE
 ```
+
+## The processed-asset ledger
+
+`ProcessedAssetLedger`, at `AppRuntime.processedAssets`, maps a dependency key (`getAssetDependencyKey`) to the asset the build emitted for it. The build fills it from two places:
+
+- **The app-wide browser build** records each script's output under the key of every dependency that declared it, and the names of all emitted files (`browserOutputs`). A digest of those names is the `browserBuildId` ([Build pipeline](/dev/build-pipeline#outputs-of-the-browser-build)).
+- **Asset processing** records every other dependency it processes in production, stylesheets included. A script the browser build already made resolves to that output.
+
+A script's key names its bundle profile, not the plugins that ran. `ecopages start` can then compute the key without loading a bundler plugin ([Asset processing](/dev/asset-processing#bundle-profiles)). An inline script declared as `content` is never recorded, since it is written as authored.
+
+The ledger is written to `dist/server/processed-assets.json` twice:
+
+1. Right after the planned routes are prepared, because the Lit static-render worker restores it, unsealed, during the export.
+2. After rendering, when the build has a server bundle, to add what rendering processed.
+
+A failed build removes the file, so a retry records only its own outputs. Raise `PRODUCTION_ASSET_LEDGER_VERSION` when the format changes: a start then refuses an older file instead of misreading it.
+
+Most dependencies have a record of their own. Two kinds of list also have one record for the whole list.
+
+### Recorded shells
+
+A route's shell is its Html template, Layouts and Page. The Page and the Html template fix its Dependencies, so they are processed once per pair and stored with `recordShell()`. The key is the source key and id of both files.
+
+Every later preparation reads the record, in the build and at start. Start collects only the lazy entries from the shell, which the page client build reads. A shell cannot be processed again at start, because joining its stylesheets into the Page stylesheet reads their sources.
+
+The assets are recorded in declaration order (`processDependenciesInDeclarationOrder()`), the order a sealed start returns, so the build and the start render the same document. A Page without an identity has no record. Its Dependencies resolve one by one on each request.
+
+### Recorded Page Dependencies
+
+What a Page's `dependencies` function returns is collected on each render. React and Ecopages JSX join its stylesheets into one Page stylesheet in production (`bundlesPageDependencies`), which again reads the sources. The build therefore records the result with `recordPackaged()`, under the Integration and a hash of the list.
+
+It records only while the build renders in its own process (`isRecordingBuild`). An unsealed start would otherwise keep a record for every distinct list it ever served.
+
+A sealed start looks up the list and packages nothing. A list the build never rendered, such as one a Dynamic Page returns for one request, has no joined stylesheet. Start then serves each stylesheet from its own output and logs a warning, once per run of stylesheets and at most 64 times per renderer.
 
 ## What start restores
 
-`ecopages start` does not load `eco.config.ts`. `createLaunchPlan()` finds the one directory with `server/manifest.json` (or the `--dist-dir` given) and runs the server entry the manifest names, `dist/server/app.mjs`. It sets no config for the app: the graph loads the serve config the manifest names beside it, `eco.serve.mjs` ([App runtime](/dev/app-runtime#loading-the-config)), and `--config` and `ECOPAGES_CONFIG_FILE` do not apply to a start. That loader records its directory, which marks the start as one from a complete `dist/`. The CLI process imports only `@ecopages/core/cli` to plan the launch, so it does not load the bundler before it spawns the app ([CLI](/dev/cli) covers the launch of every command).
-
-`createLaunchPlan()` also checks the platform of a standalone build's native packages before it spawns anything, since a package that loads its addon as it is imported would fail first with its own error, and runs Bun with `--no-install`, so a package missing from `dist/` fails instead of being installed from the registry at another version. A direct `node dist/server/app.mjs` is a production run too: the graph sets `NODE_ENV` before any of its modules runs ([Build pipeline](/dev/build-pipeline#the-graph-in-place)), and under the CLI `createApp()` sets it for any mode but `dev` (`setRuntimeModeForCliCommand`).
-
-One resolver, `ProductionBundle` (`deployment/production-bundle.ts`), reads the selected bundle for the launcher, for the graph's serve config loader and for the completeness check, so every file a start executes or imports is checked against the bundle before anything runs it: the launcher refuses an entry the manifest names outside the bundle, or that links out of it, before it spawns the runtime, and the serve config loader does the same for `eco.serve.mjs` before it imports it (`ProductionBundle.serveConfig()`), whether `ecopages start` launched the graph or `node dist/server/app.mjs` ran it. A manifest that names no serve config was written by an earlier version, and the start fails asking for a new build. During a build the graph's app is the one the build prepared, so no serve config is loaded then. `dist/` is trusted executable code: the check gives a clear error for a broken layout, not a security boundary.
+`ecopages start` does not load `eco.config.ts`, so `--config` and `ECOPAGES_CONFIG_FILE` have no effect on it.
 
 ```mermaid
 sequenceDiagram
@@ -121,86 +108,100 @@ sequenceDiagram
     participant A as NodeServerAdapter
     participant D as dist/server
     participant R as Request
-    CLI->>A: run app.mjs
+    CLI->>D: read manifest.json, check platform
+    CLI->>A: run app.mjs, which loads eco.serve.mjs
     A->>D: assertProductionDistComplete
     A->>D: load server-modules.json
-    A->>D: restore processed-assets.json
-    A->>A: seal ledger
+    A->>D: restore processed-assets.json, then seal
+    A->>A: set up Integrations
     R->>A: GET /page
-    A->>D: import emitted Page module
-    A->>A: resolve Dependencies from ledger
+    A->>D: import the emitted Page module
+    A->>A: resolve Dependencies from the ledger
     A-->>R: rendered HTML
 ```
 
-`NodeServerAdapter.initializeResources()` then:
+1. **Launch.** `createLaunchPlan()` finds the one directory with `server/manifest.json`, or takes `--dist-dir`. It checks the platform of a standalone build's native packages first, since a package that loads its addon on import would fail with its own error. Bun runs with `--no-install`, so a missing package fails instead of coming from the registry in another version.
+2. **Config.** The server graph loads `eco.serve.mjs`, which the manifest names ([App runtime](/dev/app-runtime#loading-the-config)).
+3. **Check.** `assertProductionDistComplete()` compares the build id of all manifests and checks that every listed file exists.
+4. **Restore.** `restoreProductionBrowserBuild(appConfig, { seal: true })` loads the ledger and seals it, along with the source keys the build recorded.
+5. **Routes.** The registry reads `routes.json` and never scans the pages directory.
+6. **Integrations.** Each one's `setup()` receives a `LedgerAssetResolver`, which only looks up.
 
-1. Calls `assertProductionDistComplete()`: one build id across the manifests, the server entry, the serve config, the route list, every listed server module and every ledger output must exist. For a standalone build it first checks that every native package it copied was built for this platform, architecture and libc (`assertStandalonePlatform()`), naming the package and both platforms, and reads the running platform only when one is native, since on Linux that reads a process report for the libc, and then that every copied package is in `dist/server/node_modules/`, by existence only. It reads no source. Every listed path must lie in `dist/`, checked by path before any listed file is touched, and a file of `dist/` is followed through links only while they stay in it, so a listed file outside, or a link to a sibling file, fails without that file being read. A link target, relative or absolute, is followed one segment at a time as the system resolves it, so a `..` after a linked folder climbs from where that link leads. The `dist` folder itself may be a link. The app module loader imports each server module from the file this same walk resolves it to (`ProductionBundle.resolve()`), once per module, so it imports the file the check validated, and a module that links out of `dist/` fails there too.
-2. Loads the server-modules map with `requireProductionServerModules()`.
-3. Restores the ledger with `restoreProductionBrowserBuild(appConfig, { seal: true })`. Every Integration activates after this, in `completeInitialization()` or on a request, and each activation resolves the Integration's global scripts through the restored ledger right after its `setup()`.
+No Processor is set up. The deploy may have no sources to scan, and what a Page needs from a Processor is already in `dist/`: an imported image or a content collection is a module of the server graph, and a stylesheet is a ledger output. Only the Lit static-render worker calls `restoreBuildOutputs()`, during a build.
 
-It sets no Processor up: it calls neither `setup()` nor `restoreBuildOutputs()`. Why: the deploy may hold no sources to scan, and what a Page needs from a Processor is already in `dist/`, as a module of the server graph (the values of imported images, compiled content collections) or as a ledger output (stylesheets). Only a build worker, the Lit static-render worker, calls `restoreBuildOutputs()` (`setupAppRuntimePlugins()` in that thread), after the main thread ran `setup()`.
+`node dist/server/app.mjs` is a production start too and goes through the same steps from the config on. Only a start from a complete `dist/` seals the ledger. Any other start restores none, so an edited source is never served from old outputs.
 
-It does not copy the public directory or touch `dist/`, because the build already did. The route registry loads its routes from `routes.json` instead of scanning the pages directory.
+### One bundle, checked before it runs
 
-## Another base URL at start
+`ProductionBundle` resolves every file a start executes or imports: for the launcher, the config loader, the completeness check and the module loader. A listed path must lie inside `dist/`, and links are followed only while they stay in it. `dist` itself may be a link. The check gives a clear error for a broken layout. It is not a security boundary, because `dist/` is trusted code.
 
-`ECOPAGES_BASE_URL` can give a start another origin than the build's, so one image serves several environments ([App runtime](/dev/app-runtime#finalization)). Pages render per request and read the start's `baseUrl`, but the build wrote the sitemap and the Generated Files once, with its own. `completeInitialization()` therefore calls `ServerRequestPipeline.renderRuntimeBaseUrlFiles()` once, after the Integrations are set up and before the server reports itself ready, when the start's `baseUrl` differs from `recordedBaseUrl` (trailing slashes aside). `renderRuntimeBaseUrlFiles()` (`runtime-base-url-files.ts`) returns the files to serve instead, by path relative to `dist/client`:
+### Templates at start
 
-- The sitemap at `sitemapPath`, with every `<loc>` that starts with the recorded origin moved to the start's (`rebaseSitemap()`). The build writes each Page and relative `extraUrls` entry as that origin joined with its path, so this is the file the build would write for the start's origin, without the page metadata it read to choose the Pages. An absolute `extraUrls` entry on another origin stays as written.
-- Every file a Generated File wrote whose bytes hold the recorded origin, from its `content` run again (`GeneratedFileRouteHandler.renderFilesForBaseUrl()`), which reads the start's `baseUrl` through `appConfig.baseUrl`, `getBaseUrl()` and `toAbsoluteUrl()`. A file without the recorded origin cannot depend on it, so it is not run, which leaves `eco.file()` without an option to declare it. The paths come from the start's `paths`, and only a path the build wrote is kept. When `content` fails, as a Markdown twin that reads its source through a Processor does, since a start sets none up, every file of that route keeps its written bytes, which is what the build served too, logged at debug level.
+The build records the Html template and the error-page templates it emitted in `server-modules.json`, with the path and source key of each. A start takes those and reads no source file, so a template added or moved after the build changes nothing. `hasServerTemplate()` answers from the same map.
 
-The pipeline holds the result in one map that `serveDistFile` consults before the disk (`memoryFiles`), from both the no-match fallback and the Generated File branch, so the response has the content type, ETag and cache headers of a written file. Nothing is written into `dist/`, which may be read-only or shared by several replicas, and robots, which holds no origin, is served as written. `ecopages preview` and a static host serve the written files, whose only origin is the build's. `packages/core/src/adapters/runtime-base-url-start.test.ts` builds an app, starts it with another `ECOPAGES_BASE_URL`, and checks the sitemap, a Generated File and a Page carry that origin while a file without an origin is served as written.
+Routes in `routes.json` carry their source key too. Both sets go to `SourceKeys.seal()`, so a start can key a module from a source folder beside the root that the deploy left out.
 
 ## What start refuses
 
-Once sealed, each Integration's `setup()` takes a `LedgerAssetResolver` as its asset resolver, a pure lookup. It returns the recorded output of every dependency and loads no Processor or bundler, writes no file and gzips nothing. Island and lazy entries resolve through the same ledger. Neither config loading nor rendering compiles, writes or reads the build machine's source tree.
+A missing piece is always an error that names it and asks for a new build. Nothing falls back to a compile.
 
-| Missing at start | Result |
+| Missing or wrong | Fails |
 | --- | --- |
-| A `dist/` file, a recorded output at startup, or mismatched build ids | Startup fails: ``... Run `ecopages build` again.`` |
-| A `server-modules.json` entry or its file | Request fails: ``No compiled server module for <source>. Run `ecopages build`.`` |
-| A dependency the ledger does not record | Request fails: ``The production build did not record the <kind> <name>. Run `ecopages build` again.`` |
-| The shell of a Page the build never prepared | Request fails: ``The production build did not record the shell Dependencies of <file>#<id>. Run `ecopages build` again.`` |
-| A recorded output of a shell or a packaged list, at startup | Startup fails: `The production asset ledger references missing output <file>. Run `ecopages build` again.`, since a start replays those records without a check on each request |
-| An output of another recorded Dependency removed from `dist/` after startup | Request fails: `The production build recorded <file> but it is missing.` A shell or packaged output removed after startup is not checked again, and its link answers 404 |
-| A ledger in another format | Startup fails: ``dist/server/processed-assets.json was written by another version of Ecopages (format <n>; this version reads format 11). Run `ecopages build` again.`` |
-| `processed-assets.json` itself, or one that cannot be read | Startup fails: ``The production asset ledger dist/server/processed-assets.json is missing. Run `ecopages build` again.`` (or ``is invalid or unreadable``), rather than starting unsealed |
-| A `routes.json` that is missing a valid route list | Startup fails: ``The production route list dist/server/routes.json is invalid or unreadable. Run `ecopages build` again.`` A sealed `RouteRegistry` requires the list and never scans the pages directory |
-| A format 3 `server-modules.json` without a `templates` map of paths and source keys | Startup fails: ``dist/server/server-modules.json is invalid: format 3 records each emitted template by name, with its path and source key. Run `ecopages build` again.`` |
-| The graph's `eco.serve.mjs` | Startup fails: ``The production serve config dist/server/eco.serve.mjs is missing. Run `ecopages build` again.`` A start never falls back to `eco.config.ts` |
-| A manifest that names no serve config | Startup fails: ``dist/server/manifest.json names no serve config, so an older @ecopages/core built it. Run `ecopages build` again.`` |
-| A listed file outside `dist/`, or a file of `dist/` that links out of it | Startup fails: ``<manifest> lists <file>, which is outside dist. ...`` or ``The production <kind> <file> links outside dist. ...`` |
+| A manifest, its format, a build id, a listed module or a recorded output | At startup |
+| `eco.serve.mjs`, or a manifest that names no serve config | At startup |
+| A listed file outside `dist/`, or a link that leaves it | At startup |
+| A native package built for another platform, or a copied package that is absent | At startup |
+| A module that `server-modules.json` does not list | On the request that imports it |
+| A dependency or a shell the ledger does not record | On the request that needs it |
+| A recorded output removed while the server runs | On the request that needs it |
 
-## A build that stays open
-
-`warnWhenBuildStaysOpen()` lives in `adapters/shared/runtime/app-process.ts`: `ecopages build` runs `app.ts`, so a timer or connection a module opens keeps the finished build alive. An unreferenced timer then logs the kinds of open resources; the build never calls `process.exit()`, which would hide the cause and could cut off a write.
+The outputs of a shell or a packaged list are checked only at startup. If one is removed later, its link answers 404.
 
 ## A moved build
 
-A build copied or moved to another folder starts like one that stayed. Every dependency key is free of the build machine's location: source files, package stylesheets included, are named by source key, relative to the app root inside it and by package outside it, a node-module script declared by an absolute path is keyed as any other source file, by package name, version and subpath rather than store folder, so a standalone start keys the compiled `.js` of a workspace package by the `.ts` source the build keyed (`standalone.keys`), and no bundle profile holds an absolute path. The emitted modules name their sources by source key too, so the dependencies rendering collects resolve against the new root, at any depth, and match the keys the build recorded. Each recorded asset names its source by key (`sourceKey`, `bundledSourceKeys`), and the HTML module-script URLs are keyed the same way, so `ecopages start` finds an output by the key rendering carries, and never resolves a key back to a package folder. Keying a path inside an installed package still reads that package's `package.json` under `node_modules` for its name and version; it reads nothing in the source tree. The keys of project paths the build reached through a symlink, and of paths outside the root in no installed package, such as a source folder beside the root, travel in the same file (`pathKeys`), so a sealed start keys every path the build keyed without reading the source tree. `processed-assets.json` is version 11, which records the packages the root's `node_modules` links from a folder outside every `node_modules` that the build keyed a file of (`linkedPackages`); a file from an earlier format fails startup and asks for a new build.
+A build that is copied or moved to another folder starts like one that stayed. Two rules make that work.
 
-The bundle owns its layout. A start from a graph takes its outputs and its serve config from the selected bundle, never from a root inferred from the config or from the working directory:
+**Records hold no absolute path.** A source file is named by its source key: its path from the app root, or its package's name, version and path inside the package ([Build pipeline](/dev/build-pipeline#portable-paths)). An output is named relative to the output directory. `ecopages start` finds an output by key and never resolves a key back to a source.
 
-- The serve config records the app root relative to the graph's folder (`rootFromGraph`), and the graph records the working directory of the build that emitted it the same way (`ServerGraph.cwd`). The root, and a relative `createApp({ configFile })`, resolve there, so they name what they named in the build wherever the process runs: from the folder above the app with `--dist-dir app/dist`, or from any folder with `node app/dist/server/app.mjs`.
-- The output directory is the folder that holds the graph (`serverGraphBundleDir()`), whatever `distDir` the config names: Node names the graph's modules by their real path, so through `dist -> releases/v1` the graph is `releases/v1/server`, the root `releases`, and the output `releases/v1`, not `releases/dist`. `loadEcoPagesConfig({ directories })` that names another output fails.
-- The ledger names each output relative to that output directory (`client/assets/...`), so it resolves from the bundle at any depth.
+**The bundle owns its layout.** A start takes its outputs and config from the selected bundle, not from the working directory:
 
-Nothing reads the root a start computes this way: it is where the build's root lies in the bundle's frame, which may not exist.
+- The output directory is the folder that holds the server graph, whatever `distDir` says.
+- The serve config stores the app root relative to the graph (`rootFromGraph`), and the graph stores the build's working directory the same way. The root may not exist on the machine that starts, and nothing reads it.
 
-Through `@ecopages/file-system`, a sealed server reads nothing outside `dist/` but installed packages (the `ecopages start` launcher, a separate process, still reads the root's `.env` files and looks for the build output there): a folder under `node_modules`, or a package folder that `node_modules` links to. The source tree is the configured `srcDir`, which may be the app root itself (`srcDir: '.'`), so this holds whether the build sat beside `src/` or beside its pages at the root. A path outside the root that the build did not record is keyed only in an installed package: under `node_modules`, or in the real folder of a linked package the build recorded (`linkedPackages`), which start finds by reading the one `node_modules/<name>` entry of each, never a listing of `node_modules`; `SourceKeys` then compares its real path, or its path as given, with the root as named and never reads the root's real path. Any other such path has no key, and nothing of it is read. Module loads through Node's loader and `createRequire` do not go through `@ecopages/file-system`. `packages/core/src/adapters/sealed-start.test.ts` checks this, and that the start lists no `node_modules` folder, for a `src/` folder, the app root, and a source folder beside the root, with the source tree present, with it removed, and from a copied `dist/`. It also starts a `dist` that links to a folder of another name at the same depth (`dist -> release`), and the build from the folder above the app, through `ecopages start` and through `node`. The graph's folder is then the link's real folder, and the serve config resolves the root from it. A link to a folder at another depth (`dist -> releases/v1`) starts when the packages are inside the bundle, as a standalone build puts them ([Build pipeline](/dev/build-pipeline#a-standalone-graph)): every package file is then under `node_modules` and keyed by its package. With `build.standalone: false` the root's `node_modules` lies outside the bundle, so an installed package's file lies outside the root the bundle's frame gives, and has no key.
+Some keys cannot be computed without the source tree, so the build records them in the ledger file:
 
-Only a start from a complete `dist/` restores and seals the ledger. Any other start restores no ledger, so a source edited after the build is never served from stale outputs. For how content collections join this map, see [Content processor](/dev/content-processor).
+| Field | Holds the keys of |
+| :-- | :-- |
+| `pathKeys` | Project files reached through a symlink, and files beside the root that are in no installed package |
+| `declaredKeys` | Declared paths and package specifiers that path arithmetic would not resolve |
+| `linkedPackages` | Workspace packages linked into `node_modules`, so a start reads one entry for each and never lists the folder |
+
+A sealed server reads nothing outside `dist/` except installed packages, whose `package.json` gives their name and version. The launcher is a separate process that still reads the `.env` files beside the app. `sealed-start.test.ts` checks this with the source tree present, removed, and from a copied `dist/`.
+
+One layout does not work. When `dist` links to a folder at another depth (`dist -> releases/v1`) and the build has `standalone: false`, the root's `node_modules` lies outside the bundle and its files have no key. Use a standalone build there ([Build pipeline](/dev/build-pipeline#a-standalone-graph)).
+
+## Another base URL at start
+
+`ECOPAGES_BASE_URL` can give a start another origin than the build's, so one image serves several environments. Pages render per request and use the new origin, but the sitemap and the Generated Files were written once, with the old one.
+
+When the two origins differ, `renderRuntimeBaseUrlFiles()` makes new versions before the server is ready and keeps them in memory. `dist/` stays untouched, since it may be read-only or shared by several replicas.
+
+- **Sitemap.** Each `<loc>` on the recorded origin moves to the new one. An `extraUrls` entry on another origin stays.
+- **Generated Files.** A file whose bytes hold the recorded origin runs its `content` again. A file without it cannot depend on it, so `eco.file()` needs no option for this.
+
+When `content` fails, all files of that route keep their written bytes, and the reason is logged at debug level only. This happens to a file that needs a Processor, such as a Markdown twin that reads its source. Its links then keep the build's origin.
+
+A static host and `ecopages preview` serve the written files, so there the build's origin is the only one.
+
+## A build that stays open
+
+`ecopages build` runs `app.ts`, so a timer or a connection that a module opens keeps the finished build alive. After a few seconds `warnWhenBuildStaysOpen()` logs the kinds of open resources. The build never calls `process.exit()`, which would hide the cause and could cut off a write.
 
 ## Desktop host
 
-The Electrobun starter copies `dist/` alone into the application resources, since a standalone build holds the packages its server imports. Its Bun main process changes to the web app root and awaits the same `dist/server/app.mjs` loader before opening a window on the loopback origin. The Route Registry and the processed-asset ledger keep their usual startup and request-time behavior. The window and server share the main process lifetime. The SQLite database lives under Electrobun's user-data directory so app updates can replace the resources.
+The Electrobun template shows a start inside another process. Its packaged app contains only `dist/`, because a standalone build holds the packages its server imports.
 
-The starter uses Electrobun's draggable-region preload. macOS uses inset native window buttons to retain AppKit's minimize behavior. On Windows and Linux the app header draws the buttons, and the desktop host handles the three window commands from that webview. The window limits navigation to its loopback origin, and the server config applies a same-origin content policy. Run in a browser with `pnpm dev`, the same app sends no content policy, draws no window buttons, and opens GitHub sign-in in a second tab.
+- **Packaged.** `desktop/main.ts` changes to the web app root and imports `dist/server/app.mjs`, then opens a window on the loopback origin. The server and the window share one process. The SQLite database lives in the user-data directory, so an update can replace the resources.
+- **Development.** `desktop/live-server.ts` starts `ecopages dev` as a child process, waits until it answers, and stops it when the window closes.
 
-All starter Pages use `ShellLayout` for the window header and Zed Compact styles. Dashboard and Account pass `workspace` layout props to add the sidebar and content panel. The sign-in Page uses the same header and supplies its own content.
-
-The Html shell runs no theme script: the Zed Compact theme follows the webview's `color-scheme`, which is `light dark`, so the window changes with the system appearance while it is open. The packaged content policy allows scripts from the loopback origin only.
-
-Explicit Route handlers run Effect workflows for credentials, session lookup, and the GitHub handoff. The POST handlers check Host and Origin before parsing input with Effect Schema, and the GitHub GET handlers that the system browser calls check Host and turn workflow outcomes into redirects, cookies, or status codes. The app entry and Page bundles share one Effect runtime per process. Its auth Layer opens SQLite in a scope, uses Drizzle for app settings, and runs Better Auth's migrations on the same connection. The GitHub browser script runs an Effect with a timeout that cancels pending fetches.
-
-`pnpm desktop:dev` launches the Ecopages development CLI from the native process and waits for the loopback server to answer before it opens the window. The development content policy permits the HMR bootstrap and the loopback WebSocket. The native process stops the CLI when the window closes. Packaged startup uses the compiled server and the platform icons declared in `electrobun.config.ts`.
+`eco.config.ts` adds a same-origin content policy for the desktop only, and the window can navigate only within its own origin. How to work on the template is in its README.

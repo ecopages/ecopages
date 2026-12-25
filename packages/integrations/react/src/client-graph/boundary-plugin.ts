@@ -265,7 +265,13 @@ async function loadClientGraphBoundaryModule(
 		requestedExports: plan?.requestedExports(sourcePath),
 	});
 	if (!result || module.inlinedFiles.length === 0 || typeof result.contents !== 'string') return result;
-	const inlined = resolveInlinedReads(result.contents, module.inlinedFiles, sourcePath, options.access);
+	const inlined = resolveInlinedReads(
+		result.contents,
+		module.inlinedFiles,
+		sourcePath,
+		options.projectRoot ?? options.absWorkingDir,
+		options.access,
+	);
 	for (const inlinedFile of inlined.files) build.addWatchFile(inlinedFile);
 	return { ...result, contents: inlined.code };
 }

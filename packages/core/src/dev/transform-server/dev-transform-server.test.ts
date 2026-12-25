@@ -1767,9 +1767,33 @@ describe('DevTransformServer', () => {
 		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(page)}`));
 		const leak = await server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/leak.ts`));
 
-		expect(response?.status).toBe(200);
+		expect(response?.status).toBe(500);
+		expect(await response!.text()).toContain('src/page.script.ts imports src/leak.ts, which leads to ');
 		expect(leak?.status ?? 404).toBe(404);
 		expect(opened).toEqual([]);
+	});
+
+	it('serves a module again once the denied link it imports is an ordinary file', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-recovers')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const { srcDir } = config.absolutePaths;
+		const settings = path.join(srcDir, 'settings.json');
+		fileSystem.write(path.join(srcDir, '.env.json'), '{"title":"secret"}');
+		fs.symlinkSync('.env.json', settings);
+		fileSystem.write(path.join(srcDir, 'page.script.ts'), "export { title } from './settings.json';\n");
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const server = new DevTransformServer({ appConfig: config });
+		const get = (file: string) =>
+			server.tryHandleRequest(new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/${file}`));
+		expect((await get('page.script.ts'))?.status).toBe(500);
+
+		fs.rmSync(settings);
+		fileSystem.write(settings, '{"title":"public"}');
+		server.invalidateSource(settings);
+
+		expect((await get('page.script.ts'))?.status).toBe(200);
+		expect((await get('settings.json'))?.status).toBe(200);
 	});
 
 	it('never opens a barrel the deny list names that a tsconfig alias names, to resolve it or to discover its Components', async () => {
@@ -1810,7 +1834,7 @@ describe('DevTransformServer', () => {
 		}
 
 		const response = await server.tryHandleRequest(new Request(`http://localhost${server.registerModule(card)}`));
-		expect(await response?.text()).toContain(`${outside}/lib/index.ts`);
+		expect(await response?.text()).toContain('src/card.kita.tsx imports .git/lib/index.ts');
 
 		expect(opened).toEqual([]);
 	});
@@ -1929,7 +1953,7 @@ describe('DevTransformServer', () => {
 				code: "const env = new Worker(new URL('../.env.ts', import.meta.url), { type: 'module' });",
 			},
 		])(
-			'serves no file a denied link leads to, before or after $name of it is served',
+			'serves no file a denied link leads to, before or after a module with $name of it is requested',
 			async ({ tsconfig, code }) => {
 				const { get, config } = await rootSourceApp();
 				const { rootDir } = config;
@@ -1944,14 +1968,18 @@ describe('DevTransformServer', () => {
 				fs.symlinkSync('node_modules/env/production.json', path.join(rootDir, '.env.json'));
 				fs.symlinkSync('node_modules/env/production.ts', path.join(rootDir, '.env.ts'));
 				fs.symlinkSync('node_modules/env/public.json', path.join(rootDir, 'public.json'));
-				write('pages/leak.ts', `import open from '../public.json';\n${code}\nexport { env, open };\n`);
+				write('pages/leak.ts', `${code}\nexport { env };\n`);
+				write('pages/open.ts', "export { default } from '../public.json';\n");
 				const denied = [urlOf('node_modules/env/production.json'), urlOf('node_modules/env/production.ts')];
 
 				for (const url of denied) expect(await get(url)).toBeNull();
 				const page = await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/leak.ts`);
 
-				expect(page?.status).toBe(200);
-				expect(await page!.text()).not.toContain('linked-secret');
+				expect(page?.status).toBe(500);
+				const text = await page!.text();
+				expect(text).toMatch(/pages\/leak\.ts imports \.env\.(?:json|ts)\n/u);
+				expect(text).not.toContain('linked-secret');
+				expect((await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/open.ts`))?.status).toBe(200);
 				for (const url of denied) expect(await get(url)).toBeNull();
 				expect((await get(urlOf('node_modules/env/public.json')))?.status).toBe(200);
 			},

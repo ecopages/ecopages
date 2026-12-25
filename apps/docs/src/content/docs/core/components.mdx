@@ -82,6 +82,12 @@ Name a browser script `<name>.script.ts` (or `.tsx`, `.js`, `.jsx`). The suffix 
 
 Browser scripts can import a local JSON file as an ES module. Its default export is the JSON value, and an object’s properties are available as named exports. Editing the file in development updates the scripts that import it.
 
+### Files browser code cannot import
+
+Everything a browser script or a hydrated component imports is sent to the visitor. `ecopages dev` and `ecopages build` therefore fail when browser code, or a package it uses, imports a file that may hold secrets: `.env`, `.env.*`, `.npmrc`, `.yarnrc.yml`, a file with the extension `.pem`, `.key`, `.crt`, `.cer`, `.der`, `.p12` or `.pfx`, anything inside `.git`, or a link to or from one of these. The error lists each import. In a TypeScript file, an import whose value the code never uses is removed first, so it is not reported. In React, `fs.readFileSync(path.resolve('.env'), 'utf8')` in browser code fails in the same way.
+
+Read the value on the server instead, for example in [`props`](/docs/core/data-fetching), and return only what the visitor may see. If the content is public, rename the file, for example `.env.json` to `settings.json`. No other name is taken for a secret, so do not import a file that holds one under another name. The files in `public/` are copied as they are and are not checked: everything there is public, so keep secrets out of it.
+
 ## Inline scripts that run before first paint
 
 A script entry with `content` instead of `src` is written into the document `<head>` exactly as authored, as a classic script, so it runs before the page paints. Use it for what must happen first, such as applying a stored theme from the Html shell:

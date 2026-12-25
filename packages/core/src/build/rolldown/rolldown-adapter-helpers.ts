@@ -766,7 +766,7 @@ async function buildRolldownInputPlugins(
 	);
 	const assetModules = createAssetModulePlugins(contextRoot, options.assets, records.watchFiles);
 	return [
-		...(options.refuseDeniedFiles ? [createDeniedFileGuardPlugin(contextRoot)] : []),
+		...(options.environment === 'browser' ? [createDeniedFileGuardPlugin(contextRoot, records.pluginModules)] : []),
 		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
@@ -818,7 +818,7 @@ async function buildRolldownInputOptions(
 		transform: buildRolldownTransformOptions(options),
 		resolve: {
 			...(conditionNames ? { conditionNames } : {}),
-			...(options.refuseDeniedFiles ? DENIED_FILE_GUARD_RESOLVE_OPTIONS : {}),
+			...(options.environment === 'browser' ? DENIED_FILE_GUARD_RESOLVE_OPTIONS : {}),
 		},
 		treeshake: typeof options.treeshaking === 'boolean' ? options.treeshaking : true,
 		...(options.packageChunks ? { preserveEntrySignatures: 'allow-extension' as const } : {}),

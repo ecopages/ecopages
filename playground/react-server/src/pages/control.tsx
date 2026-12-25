@@ -15,8 +15,8 @@ export default eco.page({
 		<>
 			<h1>A client component in a server part</h1>
 			<p>
-				A component declared with <code>island: true</code> renders on the server, and then runs in the
-				browser: view the page source, and the button is already there. It is not "client only".
+				A component declared with <code>island: true</code> renders on the server, and then runs in the browser:
+				view the page source, and the button is already there. It is not "client only".
 			</p>
 			<LiveStock productId="1" />
 		</>

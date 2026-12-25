@@ -46,8 +46,12 @@ export function createBrowserStub(
 		...importFrom(flightHelpers, 'flight-browser'),
 		...clientModules.flatMap(({ id, file, names }, index) => {
 			const locals = names?.map((name, position) => ({ name, local: `client${index}_${position}` }));
-			const imported = locals ? `{ ${locals.map(({ name, local }) => `${name} as ${local}`).join(', ')} }` : `* as client${index}`;
-			const module = locals ? `{ ${locals.map(({ name, local }) => `${name}: ${local}`).join(', ')} }` : `client${index}`;
+			const imported = locals
+				? `{ ${locals.map(({ name, local }) => `${name} as ${local}`).join(', ')} }`
+				: `* as client${index}`;
+			const module = locals
+				? `{ ${locals.map(({ name, local }) => `${name}: ${local}`).join(', ')} }`
+				: `client${index}`;
 			return [
 				`import ${imported} from ${JSON.stringify(file)};`,
 				`registerClientModule(${JSON.stringify(id)}, ${module});`,

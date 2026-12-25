@@ -126,6 +126,10 @@ export interface IImageRenderer {
 	renderToString(props: EcoImageProps): string;
 }
 
+function escapeAttribute(value: string): string {
+	return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
 export class LayoutAttributesManager {
 	static shouldIncludeWidthHeight(layout: ImageLayout): boolean {
 		return layout === 'fixed';
@@ -206,18 +210,17 @@ export class ImageRenderer implements IImageRenderer {
 		const userStyles = props.style || '';
 
 		return {
-			...htmlAttributes,
 			...rest,
 			...dimensions,
+			...htmlAttributes,
 			style: userStyles ? `${generatedStyles};${userStyles}` : generatedStyles,
 		};
 	}
 
+	/** The attributes the caller passes for the `<img>`. They win over the generated ones, unless they are `undefined`. */
 	private getHtmlAttributes(props: EcoImageProps): Record<string, any> {
 		return Object.fromEntries(
-			Object.entries(props).filter(
-				([key]) => !this.internalProps.includes(key) && key !== 'attributes' && key !== 'variants',
-			),
+			Object.entries(props).filter(([key, value]) => value !== undefined && !this.internalProps.includes(key)),
 		);
 	}
 
@@ -234,10 +237,6 @@ export class ImageRenderer implements IImageRenderer {
 			layout: props.layout,
 		});
 
-		const validHtmlAttributes = Object.fromEntries(
-			Object.entries(props).filter(([key]) => !this.internalProps.includes(key)),
-		);
-
 		const generatedStyles = styles ? this.createCamelCaseKeysOnStyle(styles) : {};
 		const userStyles = typeof props.style === 'object' ? props.style : {};
 
@@ -249,7 +248,7 @@ export class ImageRenderer implements IImageRenderer {
 			srcSet: srcset,
 			sizes,
 			...dimensions,
-			...validHtmlAttributes,
+			...this.getHtmlAttributes(props),
 			style: { ...generatedStyles, ...userStyles },
 		};
 	}
@@ -385,16 +384,22 @@ export class ImageRenderer implements IImageRenderer {
 			styles,
 		};
 	}
+
+	/**
+	 * Writes attributes as HTML, without the empty ones.
+	 *
+	 * @remarks An empty `alt` stays: it marks an image as decorative, and without one a screen reader reads the file name.
+	 */
 	private stringifyAttributes(attributes: GenerateAttributesResult): string {
 		const attributePairs: string[] = [];
 
 		for (const [key, value] of Object.entries(attributes)) {
-			if (value == null || value === '') continue;
+			if (value == null || (value === '' && key !== 'alt')) continue;
 
 			if (typeof value === 'boolean') {
 				if (value) attributePairs.push(key);
 			} else {
-				attributePairs.push(`${key}="${value}"`);
+				attributePairs.push(`${key}="${escapeAttribute(String(value))}"`);
 			}
 		}
 

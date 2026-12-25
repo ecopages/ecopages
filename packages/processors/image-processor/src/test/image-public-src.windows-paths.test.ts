@@ -20,11 +20,14 @@ describe('toPublicImageSrc with Windows paths', () => {
 		vi.resetModules();
 	});
 
-	test('joins the public path and the file name with /', async () => {
+	test('joins the public path or origin and the file name with /', async () => {
 		const toPublicImageSrc = await importWithWin32Path();
 
 		expect(toPublicImageSrc('/assets/optimized', 'D:/app/dist/assets/optimized/fc1781c3.webp')).toBe(
 			'/assets/optimized/fc1781c3.webp',
+		);
+		expect(toPublicImageSrc('https://cdn.example.com/images/', 'D:/app/dist/images/fc1781c3.webp')).toBe(
+			'https://cdn.example.com/images/fc1781c3.webp',
 		);
 	});
 });

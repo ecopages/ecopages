@@ -72,9 +72,19 @@ async function main(): Promise<void> {
 	}
 
 	const wanted = process.argv.slice(2);
-	const fixtures = readdirSync(fixturesDir)
-		.filter((name) => existsSync(path.join(fixturesDir, name, 'tsconfig.json')))
-		.filter((name) => wanted.length === 0 || wanted.includes(name));
+	const checkable = readdirSync(fixturesDir).filter((name) =>
+		existsSync(path.join(fixturesDir, name, 'tsconfig.json')),
+	);
+	const unknown = wanted.filter((name) => !checkable.includes(name));
+	if (unknown.length > 0) {
+		console.error(`No e2e fixture with a tsconfig.json: ${unknown.join(', ')}`);
+		process.exit(1);
+	}
+	const fixtures = wanted.length > 0 ? wanted : checkable;
+	if (fixtures.length === 0) {
+		console.error(`No fixture with a tsconfig.json in ${fixturesDir}`);
+		process.exit(1);
+	}
 	const failed: string[] = [];
 	const queue = [...fixtures];
 

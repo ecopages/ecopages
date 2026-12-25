@@ -7,7 +7,7 @@ import type { ContentEntry } from './types.ts';
 /** The object of one entry, whose image fields hold the bindings of the images the module imports. */
 function serializeEntry(entry: ContentEntry, images: Readonly<Record<string, string>>): string {
 	const fields = Object.entries({ ...entry, ...images }).filter(([, value]) => value !== undefined);
-	return `{ ${fields.map(([name, value]) => `${JSON.stringify(name)}: ${Object.hasOwn(images, name) ? value : JSON.stringify(value)}`).join(', ')} }`;
+	return `{${fields.map(([name, value]) => `${JSON.stringify(name)}:${Object.hasOwn(images, name) ? value : JSON.stringify(value)}`).join(',')}}`;
 }
 
 function parseEntryTypeImport(entryType: string): { module: string; name: string } {

@@ -48,8 +48,8 @@ describe('codegen', () => {
 			"import { HttpError } from '@ecopages/core/errors';",
 			'import image0 from "../plant.jpg";',
 		]);
-		expect(output).toContain('"title": "A", "cover": image0,');
-		expect(output).toContain('"title": "B", "cover": image0,');
+		expect(output).toContain('"title":"A","cover":image0,');
+		expect(output).toContain('"title":"B","cover":image0,');
 		expect(output).not.toContain('"./plant.jpg"');
 	});
 

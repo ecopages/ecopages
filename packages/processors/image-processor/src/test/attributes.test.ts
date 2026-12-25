@@ -82,7 +82,7 @@ describe('imageAttributes', () => {
 	});
 
 	it.each(['x onerror=alert(1)', 'a>b', 'a"b', "a'b", 'a/b', '', 'a\nb'])('leaves out the name %j', (name) => {
-		expect(imageAttributes(photo, { alt: '', [name]: 'x' })).not.toHaveProperty([name]);
+		expect(Object.keys(imageAttributes(photo, { alt: '', [name]: 'x' }))).not.toContain(name);
 	});
 });
 

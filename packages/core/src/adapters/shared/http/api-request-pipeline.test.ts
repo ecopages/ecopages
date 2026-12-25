@@ -7,7 +7,8 @@ import { appLogger } from '../../../global/app-logger.ts';
 import { ClientDisconnectedError } from '../../../errors/client-disconnected-error.ts';
 import { NodeHttpRequestBridge } from '../../node/http-request-bridge.ts';
 import { defineGet } from './define-api-handler.ts';
-import { createMiddleware } from '../../../middleware/create-middleware.ts';
+import { createGuard, createMiddleware } from '../../../middleware/create-middleware.ts';
+import { HttpError } from '../../../errors/http-error.ts';
 import { ApiRequestPipeline, compileApiRoutes } from './api-request-pipeline.ts';
 import { createRequestPath } from '../../../router/server/request-path.ts';
 
@@ -179,6 +180,24 @@ describe('ApiRequestPipeline', () => {
 
 		expect(response!.status).toBe(403);
 		expect(handled).toBe(0);
+	});
+
+	it.each([401, 403])('answers with the %i of a guard and does not run the handler', async (status) => {
+		const handler = vi.fn(() => new Response('secret'));
+		const guard = createGuard((_ctx, next) => {
+			if (status === 401) throw HttpError.Unauthorized();
+			if (status === 403) return new Response(null, { status });
+			return next();
+		});
+		const response = await tryHandle(
+			createPipeline(),
+			new Request('http://localhost/api/secret'),
+			compileApiRoutes([{ path: '/api/secret', method: 'GET', middleware: [guard], handler }]),
+			undefined,
+		);
+
+		expect(response!.status).toBe(status);
+		expect(handler).not.toHaveBeenCalled();
 	});
 
 	it('selects the more specific literal route when dynamic and literal routes overlap', async () => {

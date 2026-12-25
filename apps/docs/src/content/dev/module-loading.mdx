@@ -111,6 +111,7 @@ An edit that only the browser reads marks nothing here.
 - an edit to a file of `app.ts`'s static graph;
 - an edit that turns a view `app.ts` imports into a plain module, since a reference stands in its place;
 - a route that reaches a module of `app.ts`'s graph that holds a View Reference (see above). The module must then import the real view;
+- a change in a Processor's data that `app.ts`'s graph imports, or a save to that graph the watcher did not report: the next build finds the app stale;
 - any change that would mark a module stale, under `ecopages dev:watch`.
 
 From the moment a restart is requested, every import and request answers 503 (`DevServerRestartError`), and later reasons are dropped. The child exits with `ECOPAGES_DEV_RESTART_EXIT_CODE` and the CLI starts it again ([CLI](/dev/cli#from-command-to-process)).

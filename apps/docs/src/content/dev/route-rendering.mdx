@@ -108,7 +108,7 @@ A Page that opted in still returns a finished document in these cases:
 
 Responses of such a Page carry `Vary: x-ecopages-finished-html`, because middleware may allow a shared cache to store them.
 
-All renders of one route share a `RouteDelivery`: render ids, failures, late frames and one time limit of 10 seconds, which starts when a render first waits. Render ids start with a hash of the file and its Params, not a random value, so a stored document is the same on every render. `ctx.renderPartial()` uses a random one, since a page can add the same fragment twice.
+All renders of one route share a `RouteDelivery`: render ids, failures, late frames and one time limit of 10 seconds, which starts when a render first waits. Render ids start with a hash of the page file, its Params, the query of a request and, for an explicit view, the path. A stored document is therefore the same on every render, and content kept from the previous page shares no id with the next one. `ctx.renderPartial()` uses a random one, since a page can add the same fragment twice.
 
 ### The hook
 

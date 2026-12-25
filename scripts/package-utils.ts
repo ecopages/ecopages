@@ -74,6 +74,18 @@ export function findPublishablePackageDirs(dir: string): string[] {
 }
 
 /**
+ * Maps the name of every public package under `packages/` to the absolute path of its `dist` folder.
+ */
+export function publicPackageDistDirs(repoRoot: string): Record<string, string> {
+	return Object.fromEntries(
+		findPublishablePackageDirs(path.join(repoRoot, 'packages')).map((packageDir) => [
+			readJsonFile<PackageNameManifest>(path.join(packageDir, 'package.json')).name,
+			path.join(packageDir, 'dist'),
+		]),
+	);
+}
+
+/**
  * Rewrites `workspace:*` dependency ranges to a concrete publish version.
  */
 export function rewriteWorkspaceRanges(

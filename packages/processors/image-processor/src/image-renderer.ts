@@ -126,6 +126,9 @@ export interface IImageRenderer {
 	renderToString(props: EcoImageProps): string;
 }
 
+/** Matches a name that would end its attribute, or its tag, and start another. */
+const UNSAFE_ATTRIBUTE_NAME = /[\s"'<>/=]/;
+
 function escapeAttribute(value: string): string {
 	return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
@@ -193,6 +196,11 @@ export class ImageRenderer implements IImageRenderer {
 		'cacheKey',
 	];
 
+	/**
+	 * @remarks
+	 * A generated attribute gives way to one the caller passes in any case, such as `fetchPriority`: HTML keeps the first
+	 * of two attributes that differ only in case.
+	 */
 	generateAttributes(props: EcoImageProps): GenerateAttributesResult | null {
 		this.originalProps = props;
 		const collected = this.collectAttributes(props);
@@ -206,12 +214,15 @@ export class ImageRenderer implements IImageRenderer {
 		});
 
 		const htmlAttributes = this.getHtmlAttributes(props);
+		const passedNames = new Set(Object.keys(htmlAttributes).map((name) => name.toLowerCase()));
+		const generated = Object.fromEntries(
+			Object.entries({ ...rest, ...dimensions }).filter(([name]) => !passedNames.has(name)),
+		) as Omit<GenerateAttributesResult, 'style'>;
 		const generatedStyles = styles ? this.generateStyleString(styles) : '';
 		const userStyles = props.style || '';
 
 		return {
-			...rest,
-			...dimensions,
+			...generated,
 			...htmlAttributes,
 			style: userStyles ? `${generatedStyles};${userStyles}` : generatedStyles,
 		};
@@ -386,7 +397,7 @@ export class ImageRenderer implements IImageRenderer {
 	}
 
 	/**
-	 * Writes attributes as HTML, without the empty ones.
+	 * Writes attributes as HTML, without the empty ones and those whose name is not one.
 	 *
 	 * @remarks An empty `alt` stays: it marks an image as decorative, and without one a screen reader reads the file name.
 	 */
@@ -394,7 +405,7 @@ export class ImageRenderer implements IImageRenderer {
 		const attributePairs: string[] = [];
 
 		for (const [key, value] of Object.entries(attributes)) {
-			if (value == null || (value === '' && key !== 'alt')) continue;
+			if (value == null || (value === '' && key !== 'alt') || UNSAFE_ATTRIBUTE_NAME.test(key)) continue;
 
 			if (typeof value === 'boolean') {
 				if (value) attributePairs.push(key);

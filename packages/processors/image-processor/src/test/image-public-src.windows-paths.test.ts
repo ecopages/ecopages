@@ -29,5 +29,6 @@ describe('toPublicImageSrc with Windows paths', () => {
 		expect(toPublicImageSrc('https://cdn.example.com/images/', 'D:/app/dist/images/fc1781c3.webp')).toBe(
 			'https://cdn.example.com/images/fc1781c3.webp',
 		);
+		expect(toPublicImageSrc('', 'D:/app/dist/images/fc1781c3.webp')).toBe('fc1781c3.webp');
 	});
 });

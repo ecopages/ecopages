@@ -9,5 +9,6 @@ import { path } from '@ecopages/file-system/path';
  * `image-utils.ts`, which client code imports and so cannot use `node:path`.
  */
 export function toPublicImageSrc(publicPath: string, outputPath: string): string {
-	return `${publicPath.replace(/\/+$/, '')}/${path.basename(outputPath)}`;
+	const fileName = path.basename(outputPath);
+	return publicPath === '' ? fileName : `${publicPath.replace(/\/+$/, '')}/${fileName}`;
 }

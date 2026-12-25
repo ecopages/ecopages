@@ -125,7 +125,7 @@ export class ImageProcessor {
 				.sort((a, b) => b.width - a.width);
 
 			if (applicableSizes.length === 0) {
-				applicableSizes = this.config.sizes.sort((a, b) => b.width - a.width).slice(0, 1);
+				applicableSizes = [...this.config.sizes].sort((a, b) => b.width - a.width).slice(0, 1);
 			}
 
 			const variants: ImageVariant[] = await Promise.all(

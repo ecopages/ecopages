@@ -347,6 +347,19 @@ describe('ImageRenderer', () => {
 			expect(html).toContain('title="Salt &amp; &quot;pepper&quot;"');
 		});
 
+		it('writes each attribute once, as the caller passes it', () => {
+			const html = renderer.renderToString({ ...ImageProps, fetchPriority: 'high', srcSet: '/own.webp 1x' });
+
+			expect(html.match(/fetchpriority=/gi)).toHaveLength(1);
+			expect(html).toContain('fetchPriority="high"');
+			expect(html.match(/srcset=/gi)).toHaveLength(1);
+			expect(html).toContain('srcSet="/own.webp 1x"');
+		});
+
+		it('leaves out a name that would start another attribute', () => {
+			expect(renderer.renderToString({ ...ImageProps, 'x onload="alert(1)" y': 'z' })).not.toContain('onload');
+		});
+
 		it('leaves out empty attributes, but keeps the empty alt of a decorative image', () => {
 			const html = renderer.renderToString({
 				...ImageProps,

@@ -2141,7 +2141,7 @@ export interface StaticRoute<P = any> {
 }
 
 /** The loader of an error page view, which may ignore the {@link ErrorPageTemplateProps} it is given. */
-export type ErrorPageLoader = ViewLoader<ErrorPageTemplateProps> | ViewLoader<{}>;
+export type ErrorPageLoader = ViewLoader<ErrorPageTemplateProps> | ViewLoader<Partial<ErrorPageTemplateProps>>;
 
 /**
  * Lazy view loaders registered through `app.errorPage()` and the named

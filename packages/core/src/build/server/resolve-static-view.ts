@@ -9,9 +9,11 @@ import { assertViewDeclaredIn } from '../../eco/page-declaration.ts';
 export type StaticViewInput<P = Record<string, unknown>> = ViewLoader<P> | ViewReference<P> | EcoPageComponent<P>;
 
 /**
- * A view for `app.errorPage()` and its named helpers: one that takes {@link ErrorPageTemplateProps}, or no props.
+ * A view for `app.errorPage()` and its named helpers: one that takes {@link ErrorPageTemplateProps}, some of
+ * them, or no props.
  */
-export type ErrorPageViewInput = StaticViewInput<ErrorPageTemplateProps> | StaticViewInput<{}>;
+export type ErrorPageViewInput =
+	StaticViewInput<ErrorPageTemplateProps> | StaticViewInput<Partial<ErrorPageTemplateProps>>;
 
 const PATH_VIEW_REMOVED =
 	'String and URL view paths are removed. Import the view and pass it to app.static(), ctx.render(), or the error-page helpers.';

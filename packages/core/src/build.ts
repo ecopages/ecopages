@@ -1,3 +1,14 @@
+export {
+	type ForeignBoundaryRewriteOptions,
+	rewriteForeignImports,
+} from './build/browser-graph/foreign-boundary-rewrite.ts';
+export { resolveLocalModulePath } from './build/browser-graph/local-module-path.ts';
+export {
+	analyzeReachability,
+	type AnalyzeReachabilityOptions,
+	type ReachabilityResult,
+} from './build/browser-graph/reachability-analyzer.ts';
+export { isServerOnlySpecifier } from './build/browser-graph/server-only-specifier.ts';
 export { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from './build/browser/jsx-ownership-plugins.ts';
 export { isLitStaticRenderWorkerThread } from './build/browser/lit-static-render-worker-context.ts';
 export { restoreProductionBrowserBuild } from './adapters/shared/runtime/restore-production-browser-build.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageAttributes, sourceAttributes, type ImageSource } from '../attributes.ts';
+import { imageAttributes, sourceAttributes, type ImageProps, type ImageSource } from '../attributes.ts';
 import { EcoImage as HtmlImage } from '../component/html.ts';
 import * as react from '../component/react.ts';
 
@@ -82,7 +82,7 @@ describe('imageAttributes', () => {
 	});
 
 	it.each(['x onerror=alert(1)', 'a>b', 'a"b', "a'b", 'a/b', '', 'a\nb'])('leaves out the name %j', (name) => {
-		expect(Object.keys(imageAttributes(photo, { alt: '', [name]: 'x' }))).not.toContain(name);
+		expect(Object.keys(imageAttributes(photo, { alt: '', [name]: 'x' } as ImageProps))).not.toContain(name);
 	});
 });
 

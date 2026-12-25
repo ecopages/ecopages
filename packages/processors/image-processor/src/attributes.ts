@@ -29,6 +29,23 @@ export interface ImageProps extends ImageOwnProps {
 	readonly [attribute: string]: unknown;
 }
 
+/** The attributes only an `<img>` has, by their HTML names, besides those an {@link ImageSource} decides. */
+export interface ImgOnlyAttributes {
+	crossorigin?: 'anonymous' | 'use-credentials' | '';
+	decoding?: 'async' | 'auto' | 'sync';
+	elementtiming?: string;
+	fetchpriority?: 'auto' | 'high' | 'low';
+	ismap?: boolean;
+	loading?: 'eager' | 'lazy';
+	referrerpolicy?: ReferrerPolicy;
+	sizes?: string;
+	usemap?: string;
+}
+
+/** What {@link imageAttributes} returns; the other attributes it was given are there too, but not in the type. */
+export type ImageAttributes = Required<Pick<ImageOwnProps, 'alt' | 'width' | 'height'>> &
+	Pick<ImgOnlyAttributes, 'decoding' | 'fetchpriority' | 'loading' | 'sizes'> & { src: string; srcset?: string };
+
 /** Matches a name that would end its attribute, or its tag, and start another. */
 const UNSAFE_ATTRIBUTE_NAME = /[\s"'<>/=]/u;
 
@@ -56,7 +73,7 @@ const GENERATED_NAMES: ReadonlySet<string> = new Set([
  * An attribute in `props` wins over a generated one, in any case, and `null` leaves it out. Each attribute is there
  * once, because HTML keeps the first of two that differ only in case. A name that is no attribute name is left out.
  */
-export function imageAttributes(source: ImageSource, { priority, ...props }: ImageProps): Record<string, unknown> {
+export function imageAttributes(source: ImageSource, { priority, ...props }: ImageProps): ImageAttributes {
 	const given = collectGivenAttributes(props);
 	const { width, height, isSized } = resolveBox(source, given);
 	const loading = given.loading === undefined ? (priority ? 'eager' : 'lazy') : given.loading;
@@ -70,7 +87,10 @@ export function imageAttributes(source: ImageSource, { priority, ...props }: Ima
 		...(priority ? { fetchpriority: 'high' } : { decoding: 'async' }),
 		...given,
 	};
-	return Object.fromEntries(Object.entries(attributes).filter(([, value]) => value !== null));
+	const present: Record<string, unknown> = Object.fromEntries(
+		Object.entries(attributes).filter(([, value]) => value !== null),
+	);
+	return present as ImageAttributes;
 }
 
 /**

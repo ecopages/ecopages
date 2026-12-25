@@ -3,36 +3,27 @@
  * @module @ecopages/image-processor/component/html
  */
 
-import { imageAttributes, type ImageOwnProps, type ImageSource } from '../attributes.ts';
+import { imageAttributes, type ImageOwnProps, type ImageSource, type ImgOnlyAttributes } from '../attributes.ts';
 
 export { imageAttributes, sourceAttributes } from '../attributes.ts';
 
 /** The attributes of an HTML `<img>`, besides those an {@link ImageSource} decides. */
-export interface HtmlImageAttributes {
+export interface HtmlImageAttributes extends ImgOnlyAttributes {
 	class?: string;
-	crossorigin?: 'anonymous' | 'use-credentials' | '';
-	decoding?: 'async' | 'auto' | 'sync';
 	dir?: 'auto' | 'ltr' | 'rtl';
 	draggable?: boolean | 'true' | 'false';
-	elementtiming?: string;
-	fetchpriority?: 'auto' | 'high' | 'low';
 	hidden?: boolean | 'until-found';
 	id?: string;
 	inert?: boolean;
-	ismap?: boolean;
 	itemprop?: string;
 	lang?: string;
-	loading?: 'eager' | 'lazy';
 	part?: string;
-	referrerpolicy?: ReferrerPolicy;
 	role?: string;
-	sizes?: string;
 	slot?: string;
 	style?: string;
 	tabindex?: number | `${number}`;
 	title?: string;
 	translate?: 'no' | 'yes';
-	usemap?: string;
 	[attribute: `aria-${string}` | `data-${string}`]: string | number | boolean | undefined;
 }
 

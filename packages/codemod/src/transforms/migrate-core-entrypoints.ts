@@ -6,11 +6,18 @@ import { printOptions } from './print-options.ts';
 
 export const parser = 'tsx';
 
-const coreEntryBySubpath: Record<string, string> = {
+/**
+ * The role entries that hold the exports of each former subpath.
+ *
+ * @remarks
+ * A subpath whose exports went to several entries lists them in order of preference: `integration` before
+ * `integration/build`, since a production start loads only the first.
+ */
+const coreEntriesBySubpath: Record<string, string | readonly string[]> = {
 	'assets/hashed-browser-asset': 'processor',
 	'build/browser-runtime-manifest': 'build',
 	'build/browser-runtime-plugin': 'build',
-	'build/build-adapter': 'build',
+	'build/build-adapter': ['build', 'build/contracts'],
 	'build/build-queue': 'build',
 	'build/contracts/content-virtual-modules': 'build/contracts',
 	'build/contracts/server-only-specifier': 'build/contracts',
@@ -26,20 +33,20 @@ const coreEntryBySubpath: Record<string, string> = {
 	'dev-toolbar/define-dev-tool': 'dev-client',
 	'dev-toolbar/dev-toolbar-manifest-contract': 'dev-client',
 	'dev/development-restart': 'build',
-	'dev/transform-server': 'integration',
+	'dev/transform-server': ['integration', 'integration/build'],
 	'diagnostics/request-pipeline-metrics': 'build',
 	'eco/page-layout-normalization': 'client',
 	hash: 'build',
-	'hmr/hmr-entrypoint-output': 'integration',
-	'hmr/hmr-registered-entrypoints-context': 'integration',
-	'hmr/hmr-strategy': 'integration',
+	'hmr/hmr-entrypoint-output': ['integration', 'integration/build'],
+	'hmr/hmr-registered-entrypoints-context': 'integration/build',
+	'hmr/hmr-strategy': ['integration', 'integration/build'],
 	'internal/finalize-config': 'config',
-	'plugins/define-integration': 'integration',
-	'plugins/integration-plugin': 'integration',
+	'plugins/define-integration': 'integration/build',
+	'plugins/integration-plugin': ['integration', 'integration/build', 'build/contracts'],
 	'plugins/jsx-import-source.utils': 'integration',
 	'plugins/package-specifier': 'build',
-	'plugins/processor': 'processor',
-	'plugins/tsconfig-import-resolver': 'build',
+	'plugins/processor': ['processor', 'build/contracts'],
+	'plugins/tsconfig-import-resolver': ['build', 'processor'],
 	'route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader': 'integration',
 	'route-renderer/orchestration/custom-element-scripts/custom-element-server-module-importer': 'integration',
 	'route-renderer/orchestration/custom-element-scripts/custom-element-ssr-preload-entrypoint': 'integration',
@@ -57,7 +64,7 @@ const coreEntryBySubpath: Record<string, string> = {
 	'router/navigation-coordinator': 'client',
 	'router/navigation-lifecycle': 'client',
 	'router/navigation-pipeline': 'client',
-	'services/asset-processing-service': 'integration',
+	'services/asset-processing-service': ['integration', 'integration/build'],
 	'utils/path-containment': 'build',
 	'utils/resolve-entry-file': 'build',
 };
@@ -73,14 +80,14 @@ function removedSubpathAdvice(specifier: string): string | undefined {
 	return specifier.startsWith(prefix) ? removedCoreSubpaths[specifier.slice(prefix.length)] : undefined;
 }
 
-function entrypointFor(specifier: string): string | undefined {
+function entrypointsFor(specifier: string): readonly string[] {
 	const prefix = '@ecopages/core/';
 	if (!specifier.startsWith(prefix)) {
-		return undefined;
+		return [];
 	}
 
-	const entry = coreEntryBySubpath[specifier.slice(prefix.length)];
-	return entry ? `${prefix}${entry}` : undefined;
+	const entries = coreEntriesBySubpath[specifier.slice(prefix.length)] ?? [];
+	return (typeof entries === 'string' ? [entries] : entries).map((entry) => `${prefix}${entry}`);
 }
 
 /**
@@ -226,9 +233,39 @@ function requestedNames(node: unknown): { names: string[] } | { reason: string }
 	return { names };
 }
 
-function warnUnsupported(file: FileInfo, specifier: string, entrypoint: string, detail: string): void {
+/**
+ * The specifiers of an import, by the entry each name is taken from.
+ *
+ * @remarks
+ * One entry that exports every name wins over a split. The installed core may be older than an entry, which then
+ * holds nothing.
+ */
+function assignEntrypoints(
+	names: string[],
+	exportsByEntry: ReadonlyMap<string, Set<string>>,
+): { namesByEntry: Map<string, Set<string>>; missing: string[] } {
+	for (const [entry, exported] of exportsByEntry) {
+		if (names.every((name) => exported.has(name))) {
+			return { namesByEntry: new Map([[entry, new Set(names)]]), missing: [] };
+		}
+	}
+
+	const namesByEntry = new Map<string, Set<string>>();
+	const missing: string[] = [];
+	for (const name of names) {
+		const entry = [...exportsByEntry].find(([, exported]) => exported.has(name))?.[0];
+		if (!entry) {
+			missing.push(name);
+			continue;
+		}
+		namesByEntry.set(entry, (namesByEntry.get(entry) ?? new Set()).add(name));
+	}
+	return { namesByEntry, missing };
+}
+
+function warnUnsupported(file: FileInfo, specifier: string, entrypoints: readonly string[], detail: string): void {
 	console.warn(
-		`[migrate-core-entrypoints] ${file.path}: left ${specifier} unchanged for ${entrypoint}; ${detail}. Review this import manually.`,
+		`[migrate-core-entrypoints] ${file.path}: left ${specifier} unchanged for ${entrypoints.join(' and ')}; ${detail}. Review this import manually.`,
 	);
 }
 
@@ -243,22 +280,30 @@ function literalValue(node: unknown): string | undefined {
 		: undefined;
 }
 
-function rewriteLiteral(node: unknown): boolean {
-	const value = literalValue(node);
-	const entrypoint = value ? entrypointFor(value) : undefined;
-	if (!entrypoint || !node || typeof node !== 'object') {
+function setLiteral(node: unknown, value: string): void {
+	(node as { value?: unknown }).value = value;
+}
+
+/** Rewrites the subpath a resolution call names, or warns when its exports went to several entries. */
+function rewriteResolvedLiteral(node: unknown, file: FileInfo): boolean {
+	const specifier = literalValue(node);
+	const entrypoints = specifier ? entrypointsFor(specifier) : [];
+	if (!specifier || entrypoints.length === 0) {
 		return false;
 	}
-
-	(node as { value?: unknown }).value = entrypoint;
+	if (entrypoints.length > 1) {
+		warnUnsupported(file, specifier, entrypoints, 'its exports are split over these entries');
+		return false;
+	}
+	setLiteral(node, entrypoints[0]);
 	return true;
 }
 
 function warnUnverifiedDynamicAccess(node: unknown, file: FileInfo): void {
 	const specifier = literalValue(node);
-	const entrypoint = specifier ? entrypointFor(specifier) : undefined;
-	if (specifier && entrypoint) {
-		warnUnsupported(file, specifier, entrypoint, 'dynamic module access cannot be verified');
+	const entrypoints = specifier ? entrypointsFor(specifier) : [];
+	if (specifier && entrypoints.length > 0) {
+		warnUnsupported(file, specifier, entrypoints, 'dynamic module access cannot be verified');
 	}
 }
 
@@ -314,22 +359,22 @@ function rewriteModuleImports(
 	];
 	for (const collection of staticDeclarations) {
 		collection.forEach((nodePath) => {
-			const declaration = nodePath.node as { source?: unknown };
+			const declaration = nodePath.node as { source?: unknown; specifiers?: unknown[] };
 			const specifier = literalValue(declaration.source);
 			const removed = specifier ? removedSubpathAdvice(specifier) : undefined;
 			if (specifier && removed) {
 				console.warn(`[migrate-core-entrypoints] ${file.path}: left ${specifier} unchanged; ${removed}.`);
 				return;
 			}
-			const entrypoint = specifier ? entrypointFor(specifier) : undefined;
-			if (!specifier || !entrypoint) {
+			const entrypoints = specifier ? entrypointsFor(specifier) : [];
+			if (!specifier || entrypoints.length === 0) {
 				return;
 			}
 			if (!sourceRoot) {
 				warnUnsupported(
 					file,
 					specifier,
-					entrypoint,
+					entrypoints,
 					'no installed @ecopages/core with that entry was found, so install the version you upgrade to first',
 				);
 				return;
@@ -337,26 +382,44 @@ function rewriteModuleImports(
 
 			const requested = requestedNames(nodePath.node);
 			if ('reason' in requested) {
-				warnUnsupported(file, specifier, entrypoint, requested.reason);
+				warnUnsupported(file, specifier, entrypoints, requested.reason);
 				return;
 			}
-			const availableNames = coreEntrypointNames(entrypoint, sourceRoot);
-			if (!availableNames) {
-				warnUnsupported(file, specifier, entrypoint, `the ${entrypoint} entry could not be inspected`);
+			const exportsByEntry = new Map<string, Set<string>>();
+			for (const entrypoint of entrypoints) {
+				const names = coreEntrypointNames(entrypoint, sourceRoot);
+				if (names) exportsByEntry.set(entrypoint, names);
+			}
+			if (exportsByEntry.size === 0) {
+				warnUnsupported(file, specifier, entrypoints, 'no such entry could be inspected');
 				return;
 			}
-			const missing = requested.names.filter((name) => !availableNames.has(name));
+			const { namesByEntry, missing } = assignEntrypoints(requested.names, exportsByEntry);
 			if (missing.length > 0) {
 				warnUnsupported(
 					file,
 					specifier,
-					entrypoint,
+					entrypoints,
 					`${missing.map((name) => `'${name}'`).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not exported`,
 				);
 				return;
 			}
 
-			changed = rewriteLiteral(declaration.source) || changed;
+			const [first, ...others] = [...namesByEntry];
+			const specifiersOf = (names: Set<string>) =>
+				(declaration.specifiers ?? []).filter((_, index) => names.has(requested.names[index]));
+			const added = others.map(([entrypoint, names]) => ({
+				...declaration,
+				specifiers: specifiersOf(names),
+				source: j.stringLiteral(entrypoint),
+				comments: null,
+				original: null,
+				loc: null,
+			}));
+			declaration.specifiers = specifiersOf(first[1]);
+			setLiteral(declaration.source, first[0]);
+			if (added.length > 0) nodePath.insertAfter(...added);
+			changed = true;
 		});
 	}
 
@@ -372,7 +435,7 @@ function rewriteModuleImports(
 				console.warn(`[migrate-core-entrypoints] ${file.path}: left ${resolved} unchanged; ${removed}.`);
 				return;
 			}
-			changed = rewriteLiteral(call.arguments[0]) || changed;
+			changed = rewriteResolvedLiteral(call.arguments[0], file) || changed;
 		} else if (
 			call.callee?.type === 'Import' ||
 			(call.callee?.type === 'Identifier' && call.callee.name === 'require')

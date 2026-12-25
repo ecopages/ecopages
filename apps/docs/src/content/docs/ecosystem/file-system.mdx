@@ -136,6 +136,8 @@ const nodeFs = new NodeFileSystem();
 
 ## Error Handling
 
+Reading, hashing or writing a file fails with an error that names the file and has Node's error as its `cause`, so check `error.cause.code`, such as `'ENOENT'`.
+
 The package exports a custom error class for file not found scenarios:
 
 ```typescript

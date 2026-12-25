@@ -105,6 +105,17 @@ describe('PostCssProcessor', () => {
 		},
 	);
 
+	test('transformWithPostcss reads a long run of escaped quotes once', async () => {
+		const url = '\\"'.repeat(100_000);
+
+		const result = await transformWithPostcss(`.a { background: url(${url}); }\n`, {
+			filePath: path.resolve(__dirname, './css/import.css'),
+			plugins: [noop],
+		});
+
+		expect(result.dependencies).toEqual([]);
+	});
+
 	test.each([
 		['without an @reference', "@import './base.css';\n", false],
 		['with an @reference in a comment only', "/*\n@reference './correct.css';\n*/\n@import './base.css';\n", false],

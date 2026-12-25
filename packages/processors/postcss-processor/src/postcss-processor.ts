@@ -71,8 +71,15 @@ const CONTENT_SCANNING_PLUGINS = new Set(['tailwindcss', '@tailwindcss/postcss']
 /** The Tailwind v4 at-rule that reads another stylesheet for its theme and utilities, and emits nothing of it. */
 const TAILWIND_REFERENCE = /^\s*@reference\s/mu;
 
-/** A comment, or a string in `text`, which can hold the marks of a comment, as the glob `./a/*.html` does. */
-const CSS_COMMENT_OR_STRING = /\/\*[\s\S]*?\*\/|(?<text>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')/gu;
+/**
+ * A comment, or a string in `text`, which can hold the marks of a comment, as the glob `./a/*.html` does.
+ *
+ * @remarks
+ * One left open runs to the end of the file, or of the line for a string, as CSS reads it. A pattern that needed the
+ * closing mark would search for it again from every later mark.
+ */
+const CSS_COMMENT_OR_STRING =
+	/\/\*[\s\S]*?(?:\*\/|$)|(?<text>"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"?|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'?)/gu;
 
 /** What a content scanning plugin read to generate a stylesheet: the files it scanned and the directories it watches. */
 export type ContentSources = {

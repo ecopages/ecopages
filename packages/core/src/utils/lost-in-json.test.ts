@@ -9,16 +9,17 @@ const loop: Record<string, unknown> = {};
 loop.self = loop;
 
 it.each([
-	[{ d: new Date(0) }, 'a Date as props.d'],
-	[{ m: new Map() }, 'a Map as props.m'],
-	[{ n: Number.NaN }, 'NaN as props.n'],
-	[{ f: () => {} }, 'a function as props.f'],
-	[{ id: 1n }, 'a bigint as props.id'],
-	[{ rows: [{ price: new Price() }] }, 'a Price as props.rows.0.price'],
-	[{ list: [1, undefined] }, 'undefined in an array as props.list.1'],
-	[loop, 'an object that holds itself as props.self'],
-])('names what JSON loses in %o', (props, lost) => {
-	expect(findLostInJson(props, 'props')).toBe(lost);
+	[{ d: new Date(0) }, 'a Date', 'props.d'],
+	[{ m: new Map() }, 'a Map', 'props.m'],
+	[{ n: Number.NaN }, 'NaN', 'props.n'],
+	[{ f: () => {} }, 'a function', 'props.f'],
+	[{ id: 1n }, 'a bigint', 'props.id'],
+	[{ rows: [{ price: new Price() }] }, 'a Price', 'props.rows.0.price'],
+	[{ price: new (class {})() }, 'a class instance', 'props.price'],
+	[{ list: [1, undefined] }, 'undefined in an array', 'props.list.1'],
+	[loop, 'an object that holds itself', 'props.self'],
+])('names what JSON loses in %o', (props, what, path) => {
+	expect(findLostInJson(props, 'props')).toEqual({ what, path });
 });
 
 it('finds nothing in what JSON keeps', () => {

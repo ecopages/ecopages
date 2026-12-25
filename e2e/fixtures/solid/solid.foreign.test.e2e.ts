@@ -24,6 +24,28 @@ test.describe('Solid beside other Integrations', () => {
 		expect(reports).toEqual([]);
 	});
 
+	test('hydrates the other islands while one module does not arrive', async ({ page, request }) => {
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const html = await (await request.get('/')).text();
+		const [, panelModule] = /data-eco-root-module="([^"]+)"[^>]*>(?:<!--.*?-->)*<aside/.exec(html)!;
+		await page.route(
+			(url) => url.pathname === panelModule.split('?')[0],
+			async (route) => {
+				await held;
+				await route.continue();
+			},
+		);
+
+		await page.goto('/', { waitUntil: 'commit' });
+		await expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(2);
+		await expectCounter(page, 'one', 0);
+
+		release();
+		await hydrated(page);
+		await expectCounter(page, 'panel', 0);
+	});
+
 	test('hosts Components of every other Integration in a Solid Page', async ({ page }) => {
 		const reports = collectReports(page);
 		await markServerElements(page);
@@ -121,6 +143,13 @@ test.describe('Solid beside other Integrations', () => {
 			expect(reports).toEqual([]);
 		});
 	}
+
+	test('renders a partial whose props JSON would change', async ({ request }) => {
+		const response = await request.get('/dated');
+
+		expect(response.status()).toBe(200);
+		expect(await response.text()).toContain('1970-01-01T00:00:00.000Z');
+	});
 
 	test('renders a partial', async ({ request }) => {
 		const response = await request.get('/partial');

@@ -19,6 +19,13 @@ export type RootBootstrap = {
 	scriptId: string;
 };
 
+const rootFiles = new WeakMap<AppConfig, Set<string>>();
+
+/** Whether a document this process prepared has the component of `file` as a root, so the browser hydrates it. */
+export function isRootOfDocument(app: AppConfig, file: string): boolean {
+	return rootFiles.get(app)?.has(requireAppRuntime(app).sourceKeys.toKey(file)) ?? false;
+}
+
 function getHmrManager(app: AppConfig) {
 	const manager = app.appRuntime?.build?.hmr;
 	return manager?.isEnabled() ? manager : undefined;
@@ -33,9 +40,9 @@ export async function createRootAssets(
 	if (files.length === 0) return [];
 	const { sourceKeys } = requireAppRuntime(app);
 	const hmr = getHmrManager(app);
-	const sources = [...new Set(files.map((file) => sourceKeys.toKey(file)))].map((key) =>
-		locateFileAssetSource(sourceKeys, key),
-	);
+	const keys = new Set(files.map((file) => sourceKeys.toKey(file)));
+	rootFiles.set(app, new Set([...(rootFiles.get(app) ?? []), ...keys]));
+	const sources = [...keys].map((key) => locateFileAssetSource(sourceKeys, key));
 	if (hmr) await hmr.registerEntrypoints(sources.flatMap(({ filepath }) => (filepath ? [filepath] : [])));
 	return [
 		AssetFactory.createNodeModuleScript({

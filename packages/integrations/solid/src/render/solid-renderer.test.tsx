@@ -6,8 +6,10 @@ import { type JSX, useHead } from '@solidjs/web';
 import { createMemo, Loading, Show } from 'solid-js';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
+import { createRootAssets } from '../root/root-assets.ts';
 import { readRootElement } from '../root/root-element.ts';
 import { SolidRenderer } from './solid-renderer.ts';
+import { prepareView } from './solid-root.ts';
 
 const FILE = '/app/src/pages/report.tsx';
 const identity = (name: string) => ({
@@ -201,6 +203,37 @@ describe('SolidRenderer', () => {
 		);
 		vi.stubEnv('NODE_ENV', 'test');
 		await expect(execute(page({ date: new Date(0) }))).resolves.toBeDefined();
+	});
+
+	it.each([
+		['development', '/assets/comments.js'],
+		['production', undefined],
+	])('takes any prop in %s for a component that only renderPartial renders', async (environment, moduleUrl) => {
+		onTestFinished(() => void vi.unstubAllEnvs());
+		vi.stubEnv('NODE_ENV', environment);
+		const Comments = eco.component<{ date: Date }, JSX.Element>({
+			identity: identity('comments'),
+			integration: 'solid',
+			render: (props) => <time>{props.date.toISOString()}</time>,
+		});
+		const appConfig = await createTestAppConfig({ rootDir: '/app' });
+		vi.spyOn(requireAppRuntime(appConfig).processedAssets, 'lookupEntrySource').mockReturnValue(
+			(moduleUrl && { srcUrl: moduleUrl }) as never,
+		);
+		const prepare = () =>
+			prepareView(
+				appConfig,
+				{ component: Comments as EcoComponent, props: { date: new Date(0) } },
+				'eco-1-',
+				undefined,
+			);
+
+		expect((await prepare()).open === '').toBe(moduleUrl === undefined);
+
+		if (!moduleUrl) return;
+		const bootstrap = { importPath: 'boot', developmentImportPath: 'boot', scriptId: 'boot' };
+		await createRootAssets(appConfig, ['/app/src/comments.tsx'], bootstrap);
+		await expect(prepare()).rejects.toThrow('/app/src/comments.tsx got a Date as props.date');
 	});
 
 	it.each([true, false])('fails around an Html template without <head>, with stream: %s', async (stream) => {

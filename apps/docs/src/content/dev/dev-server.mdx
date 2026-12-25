@@ -119,6 +119,7 @@ A module keeps serving its last good code, with the error beside it, while its s
 
 - The last good code is rewritten when it is served, so its imports have the URLs of now. If one of its own imports was deleted, it cannot be served.
 - It is served only while the path still leads to the file it was compiled from.
+- A save that only breaks a module sends its error and no `update`, so the page keeps its modules and their state.
 - A module that never compiled answers `500` with the error, and one whose source is gone answers `404`.
 - An import that resolves to no file fails the module, as it fails a build. A URL is left as written.
 - The files a failed compile declared with `addWatchFile` are watched too. A plugin must declare a file before it parses it, or a fix in that file is not noticed.

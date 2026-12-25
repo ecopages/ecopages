@@ -9,24 +9,28 @@ sources:
   - packages/core/src/adapters/node/dev-session.ts
   - packages/core/src/dev/transform-server/dev-transform-server.ts
   - packages/integrations/react/src/hmr/hmr-strategy.ts
+  - packages/integrations/solid/src/dev/solid-hmr-strategy.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-strategy.ts
 ---
 
 # Strategies
 
-`HmrManager` receives the files the [watcher](/dev/hmr-watcher-invalidation) delegated to it and turns each into zero or more browser events. The [HMR client](/dev/hmr-client) applies those events in the browser and reads the active Page module from a shared Browser Runtime when deciding whether to reload it.
+`HmrManager` receives the files the [watcher](/dev/hmr-watcher-invalidation) delegated to it and turns each into zero or more browser events. A strategy only chooses the browser update: the watcher has already marked server modules and Page Browser Graph records dirty. The [HMR client](/dev/hmr-client) applies the events.
 
+For each changed file, `handleFileChanges()`:
 
-`HmrManager.handleFileChanges()` clears recorded dev-transform failures and the build errors that requests reported (`reportBuildError`), then for each file invalidates the dev-transform modules of that file and of every entrypoint that imports it, selects a strategy, and collects its events. A missing file is skipped and its entrypoint registration cleared. A registered entrypoint first runs the Integrations' `onScriptEntrypointChanged` handlers, which Lit and Ecopages JSX (with Radiant) use to invalidate their custom-element SSR preload state.
+1. invalidates the browser modules of the file and of the entrypoints that import it
+2. skips a file that no longer exists
+3. runs the Integrations' `onScriptEntrypointChanged` handlers when the file is a registered entrypoint, which Lit and Ecopages JSX use to drop their custom-element preload state
+4. selects one strategy and collects its events
 
-Strategies only choose the browser update. The watcher batch already marked server modules and Page Browser Graph records dirty before the manager runs, and a registered entrypoint's server module is imported again on the next request, not on the file event. Generic invalidation policy stays in core services, framework-specific update behavior in strategies, and the WebSocket transport in the adapter.
-
-Strategies extend `HmrStrategy` and are tried in descending `priority` (`type` plus `priorityOffset`); the first whose `matches()` returns true wins. Core registers three, Integrations add their own in their `hmr()` hook through `registerStrategy()`, and `DefaultHmrStrategy` sits outside the list as the last resort.
+Strategies extend `HmrStrategy` and are tried by descending `priority`, which is `type` plus `priorityOffset`. The first whose `matches()` returns true wins. Integrations add theirs in their `hmr()` hook. `DefaultHmrStrategy` stands outside the list as the last resort.
 
 | Strategy | Owner | Priority | Claims | Sends |
 | --- | --- | --- | --- | --- |
 | `ServerRenderedTemplateHmrStrategy` | core | 150 | files in the includes directory and the views the server entry imported (View References) | `layout-update` |
 | `ReactHmrStrategy` | React | 100 | React entrypoints, files React-owned entrypoints import, and React modules the browser loaded | `update` of a changed component module with the Page update as `fallback`; otherwise `update` per module URL, or `layout-update` for a Layout |
+| `SolidHmrStrategy` | Solid | 100 | the files Solid compiles | `update` of a module that exports only components, with `reload` as `fallback`; `reload` for a Page, a Layout or any other module |
 | `EcopagesJsxHmrStrategy` | Ecopages JSX | 100 | JSX Pages and Layouts, and files rendered under JSX ownership | `layout-update` |
 | `JsHmrStrategy` | core | 25 | watched JS/TS entrypoints and their JS, TS, stylesheet and JSON dependencies in the source directory | `update` per entrypoint URL, or `reload` |
 | `TemplateSourceHmrStrategy` | core | 0 | any unclaimed template-extension file that is not a registered script entrypoint | `layout-update` |
@@ -37,7 +41,7 @@ flowchart TD
   F[Changed file] --> T{"Include or view?"}
   T -->|yes| L1[layout-update]
   T -->|no| N{"Integration claims it?"}
-  N -->|yes| IU["update or layout-update"]
+  N -->|yes| IU["update, layout-update or reload"]
   N -->|no| J{"Served JS/TS module?"}
   J -->|yes| U[update]
   J -->|no| X{"Template extension?"}
@@ -45,32 +49,51 @@ flowchart TD
   X -->|no| RL[reload]
 ```
 
-A strategy also answers two questions for the invalidation plan. `updatesPage(filePath, pageFile)` says whether the update it sends shows the edit on the page rendered from `pageFile`. The default is `true`, which holds for a `reload` and a `layout-update`. An `update` of browser modules does not reach every page: React answers for the Pages it hydrates, Solid for its own Pages, and `JsHmrStrategy` for the entrypoints its update goes to, since a script that takes the update says nothing about a Page that reads the same file. `appliesInPlaceOnForeignPages(filePath)`, through `HmrManager.appliesInPlaceOnForeignPages`, which asks the strategy that would handle the file: whether its Integration's Island Hosts apply an edit to the file in place on a page another Integration renders. The default is `false`, so such an edit reloads that page; React answers `true` for a module that exports only components ([React](/dev/react#hmr)). Both are answered by the HMR manager, and the plan reloads a page the update misses unless the edit applies in place ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
+Reasons behind the order:
 
-Integration strategies ask the HMR context whether a file is a Page or a Layout (`isPageFile`, `isLayoutFile`) and never read a folder. A Page is a file the Route Registry holds as a Page route (`RouteRegistry.isPageFile`, reached through `AppRuntime.router`). A Layout is a module a rendered Page passed as `eco.page({ layout })`: route preparation records the file of every Layout node in `AppRuntime.layoutFiles`. The set only grows within a session and holds the Layouts that were rendered, so a Layout no Page has rendered yet takes the component path until one does, and a plain Layout function, which carries no identity, is known only through the Pages that import it. A file in `src/layouts/` that no Page references is not a Layout.
+- **Includes and views come before Integrations.** They only shape server output. An Integration that matched one as a shared dependency would send a module update and leave the markup stale.
+- **`JsHmrStrategy` skips an entrypoint an Integration's strategy matches** (`shouldProcessEntrypoint`), so its generic update does not override the Integration's own.
+- **`JsHmrStrategy` claims only modules the dev server served, or that a served one imports.** An update would not apply a server-only module or a classic script of an HTML Page.
+- **`TemplateSourceHmrStrategy` never claims a registered script entrypoint.** A soft refresh keeps a head module script whose URL did not change, so the edited script would not run again.
+- **No edit is dropped in silence.** When a strategy returns `none` for a file that is no registered entrypoint, the manager sends a `reload`.
 
-Design choices in the order:
+## What a strategy answers
 
-- `ServerRenderedTemplateHmrStrategy` outranks Integrations because includes and views only shape server output, and an Integration strategy matching a shared dependency would otherwise send a module update that leaves the markup stale.
-- `JsHmrStrategy` skips any entrypoint an Integration strategy above `SCRIPT` priority matches (`shouldProcessEntrypoint`), so a shared dependency does not produce a generic update that overrides the Integration's own.
-- `JsHmrStrategy` claims only modules the dev transform has served or that a served module imports. A server-only module or an HTML Page classic script falls through, because a hot update would not apply it.
-- `TemplateSourceHmrStrategy` never claims a registered script entrypoint: a soft reload keeps a head module script whose URL did not change, so the edited script would not run again.
-- A strategy that returns `none` for a file that is not a registered dev-transform entrypoint becomes a `reload`, so no edit goes unapplied silently.
+Before the batch reaches a strategy, the invalidation plan asks two questions through the manager, to decide whether a page needs a reload ([Watcher and invalidation](/dev/hmr-watcher-invalidation#when-a-source-edit-reloads-the-page)):
 
-A linked stylesheet does not go through strategies. It is a `processor-owned-asset` with `delegateToHmr: false`; core's development stylesheet service rebuilds it and calls `bridge.cssUpdate(file)` when its output changed ([PostCSS processor](/dev/postcss-processor#development-lifecycle)), and the bridge sends the exact href `sourceRelativeStylesheetHref` names for that file. That rule lives in the shared `ClientBridge` (`adapters/shared/hmr/client-bridge.ts`), which every adapter's bridge extends with only its transport. A stylesheet outside `srcDir` has no stable href and sends nothing.
+| Method | Question | Default | Who answers otherwise |
+| --- | --- | --- | --- |
+| `updatesPage(filePath, pageFile)` | Does the update show the edit on the page rendered from `pageFile`? | `true`, right for a `reload` or `layout-update` | React for the Pages it hydrates, Solid for its own Pages, `JsHmrStrategy` for the entrypoints it updates |
+| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid, for a module that exports only components |
 
-A stylesheet a served module imports as text also goes to HMR: the invalidation plan sets `delegateToHmr` when a browser entrypoint read it, and `JsHmrStrategy` sends an `update` for each watched entrypoint that imports it, whose new module URL names the new CSS. The dev transform server versions a stylesheet import by the output the stylesheet service last produced, not by the file's bytes (by those only when the service has no output for it), and the watcher plans a stylesheet whose output changed as changed, so an edit to an `@import` partial or to content Tailwind scans hot-updates the importers the same way. When the Processor throws, the dev transform server keeps serving the last compiled module and the error shows; the next save that compiles clears it, even one that restores the previous bytes.
+A strategy asks its context whether a file is a Page or a Layout and never reads a folder name:
 
-### Coalescing and errors
+- `isPageFile`: the Route Registry holds the file as a Page route.
+- `isLayoutFile`: a rendered Page passed the module as `eco.page({ layout })`. Route preparation records these in `AppRuntime.layoutFiles`, which only grows. A Layout no Page has rendered yet is treated as a component, and so is a file in `src/layouts/` that no Page uses.
 
-The manager merges the batch before broadcasting: any `reload` replaces every other update, several `layout-update` events collapse into one, and other distinct events are all kept, so an edit shared by two islands hot-updates both. A file whose strategy throws becomes an `error` event without dropping the others, and an `update` that gives a page nothing, because the save only broke a module, is not sent ([Dev server](/dev/dev-server#the-vendor-graph)). Every event of a batch carries the batch's number (`batch`, internal), the same for the whole batch and higher for the next, from the same counter (`nextHmrBatch`, `hmr-batch.ts`) that numbers an `update` a Processor sends with `bridge.update()` as a batch of its own, so a browser module that refetches the page after an update shares one refetch among the updates of a batch: the watcher marked the whole batch dirty before the manager runs, so they all see the same server state. Every error that stands goes last, not only those of the batch, because the client clears the errors it shows on every event but an `error`. When an error ended and the batch sends no such event, an `errors-changed` goes before them ([HMR client](/dev/hmr-client)). With no browser connected the events are dropped rather than queued, and only their change is counted, so a page that was loading or reconnecting meanwhile reloads when it connects, and a tab opened later does not ([HMR client](/dev/hmr-client#a-change-the-page-could-not-hear-of)).
+## Stylesheets
 
-Errors are the exception, and are replayed:
+A linked stylesheet goes through no strategy. The development stylesheet service rebuilds it and calls `bridge.cssUpdate(file)` when its output changed. The bridge sends the href `sourceRelativeStylesheetHref` gives the file. A stylesheet outside `srcDir` has no such href and sends nothing.
 
-- A dev-transform compile failure is broadcast when the module is requested, which on a fresh page load can be before its HMR socket connects. `DevTransformServer` records the message under the module until the next `handleFileChanges()` clears every failure (the cause can be another file) or a request for that module succeeds. The module itself keeps answering with its last compiled form, so the error shows while the page keeps working.
-- A file whose strategy or script-change handler throws is recorded under that file until it processes without error, so its error survives a `reload` that another file of the same save triggers.
-- The Node host calls `sendPendingBuildErrors()` right after subscribing a socket, which sends one `error` event per recorded failure.
+One that a browser module imports as text also goes to HMR, and `JsHmrStrategy` sends an `update` for each entrypoint that imports it. The import's version comes from the output the stylesheet service last produced, not from the file's bytes. An edited `@import` partial, or content Tailwind scans, therefore updates the importers too.
 
-## Errors reported by a request
+## Coalescing
 
-`reportBuildError(source, message)` shows an error found while answering a request, such as a stylesheet or script a Page request could not process in development, or an `ssr: true` script that failed to preload on the server, and keeps it for `sendPendingBuildErrors`, so a page that loads after the request still shows it. The next file change clears it, and a request that still fails reports it again. The errors of stylesheets the development stylesheet service holds as failed are appended to every batch as `error` events, after the updates, because the client clears a shown error on any other event.
+The manager merges the events of a batch: a `reload` replaces every other update, several `layout-update` events become one, and other distinct events are kept, so an edit shared by two islands updates both. An `update` that gives a page nothing, because the save only broke a module, is not sent ([Dev server](/dev/dev-server#a-module-that-does-not-compile)).
+
+Every event carries the number of its batch. A browser module that refetches the page after an update uses it to share one refetch among the updates of a batch. An `update` a Processor sends is a batch of its own.
+
+With no browser connected the events are dropped and only their change is counted. A page that was loading meanwhile reloads when it connects ([HMR client](/dev/hmr-client#a-change-the-page-could-not-hear-of)).
+
+## Errors
+
+The server owns which errors stand, because the client clears those it shows on every event but an `error`. The manager therefore sends all of them after every other event, and to each browser that connects (`greetClient()`). When an error ended and no such event is due, it sends `errors-changed` first.
+
+| Error | Stands until |
+| --- | --- |
+| A module in the graph of a registered entrypoint does not compile, whether a browser requested it or not | It compiles, or nothing imports it any more |
+| A strategy or script-change handler threw for a file | That file is processed without an error |
+| A request failed, reported with `reportBuildError(source, message)`, such as a script the Page could not process | The next file change; a request that still fails reports it again |
+| A Processor failed on a batch | The next batch |
+| A stylesheet failed | A save fixes it |
+| The HMR client itself does not build | Its build succeeds, which reloads the pages |

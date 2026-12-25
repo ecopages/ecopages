@@ -68,7 +68,7 @@ Before it acts on `reload`, `layout-update` or `update`, the client waits up to 
 
 The client never calls `location.reload()`. It hands every reload to the recovery script, a classic script that the injector adds ahead of it, which leaves the document only once the dev server answers. A tab that navigated during a restart would land on the browser's connection error page and never come back.
 
-A **recovery reload** also counts against a budget that every recovery path shares: three in 30 seconds. A page whose updates keep failing therefore stops reloading and says so. The script, its budget and the `409` it answers are in [Dev server](/dev/dev-server#the-vendor-graph).
+A **recovery reload** also counts against a budget that every recovery path shares: three in 30 seconds. A page whose updates keep failing therefore stops reloading and says so. The script, its budget and the `409` it answers are in [Dev server](/dev/dev-server#the-recovery-script).
 
 ## Applying a module update
 

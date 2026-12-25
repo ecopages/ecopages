@@ -678,13 +678,13 @@ describe('the signal of a render', () => {
 		expect(getRenderSignal()).toBeUndefined();
 	});
 
-	it('aborts at the time limit of a finished Page, before the fallback renders the component again', async () => {
+	/** React decides how often it renders the component again: its development build also does so while it aborts. */
+	it.each([true, false])('is there each time React renders, also past the limit (streamed: %s)', async (stream) => {
 		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const never = new Promise<void>(() => {});
-		const seen: { signal?: AbortSignal; aborted?: boolean }[] = [];
+		const aborted: (boolean | undefined)[] = [];
 		const Reading = () => {
-			const signal = getRenderSignal();
-			seen.push({ signal, aborted: signal?.aborted });
+			aborted.push(getRenderSignal()?.aborted);
 			use(never);
 			return null;
 		};
@@ -694,14 +694,14 @@ describe('the signal of a render', () => {
 					<Reading />
 				</Suspense>
 			),
-			{ stream: false },
+			{ stream },
 		);
 
 		const html = await read(await execute(await createRenderer({ renderTimeoutMs: 40 }), Page));
 
 		expect(html).toContain('waited');
-		expect(seen.map(({ aborted }) => aborted)).toEqual([false, true]);
-		expect(seen[0]?.signal?.aborted).toBe(true);
+		expect(aborted).not.toContain(undefined);
+		expect(aborted.at(-1)).toBe(true);
 	});
 
 	it('stays as it is when the visitor leaves after a finished Page rendered', async () => {

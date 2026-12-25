@@ -26,9 +26,11 @@ export const RouterContext = createContext<RouterContextValue | null>(null);
 
 /**
  * Hook to access the router's navigate function and navigation state.
- * Must be used within an EcoRouter.
  *
- * @throws Error if used outside of EcoRouter
+ * @remarks
+ * The `node` export condition selects the server's version, `context-server.ts`, which needs no `EcoRouter`.
+ *
+ * @throws Error if used outside of EcoRouter in the browser
  */
 export const useRouter = (): RouterContextValue => {
 	const context = useContext(RouterContext);

@@ -170,7 +170,7 @@ const nodeFs = new NodeFileSystem();
 
 ## Error Handling
 
-`stat`, `lstat`, `readdir`, `readlink`, `mkdtemp`, `rename` and `moveDirectory` throw Node's error unchanged, so check `error.code`, such as `'ENOENT'`. `verifyFileExists()` throws `FileNotFoundError`:
+`stat`, `lstat`, `readdir`, `readlink`, `mkdtemp`, `rename` and `moveDirectory` throw Node's error unchanged, so check `error.code`, such as `'ENOENT'`. Reading, hashing or writing a file throws an error that names the file, with Node's error as its `cause`, so check `error.cause.code`. `verifyFileExists()` throws `FileNotFoundError`:
 
 ```typescript
 import { fileSystem, FileNotFoundError } from '@ecopages/file-system';

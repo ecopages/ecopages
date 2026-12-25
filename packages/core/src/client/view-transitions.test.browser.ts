@@ -22,6 +22,12 @@ describe('navigationHasNamedViewTransitions', () => {
 		);
 		expect(navigationHasNamedViewTransitions(document, incoming)).toBe(true);
 	});
+
+	it('counts an element with a transition preset, which the preset stylesheet names', () => {
+		document.body.innerHTML = '<main data-eco-transition="slide"></main>';
+		expect(navigationHasNamedViewTransitions(document, new Document())).toBe(true);
+		expect(navigationHasNamedViewTransitions(new Document(), document)).toBe(true);
+	});
 });
 
 describe('ensureRootViewTransitionStyles', () => {

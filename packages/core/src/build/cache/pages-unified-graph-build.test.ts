@@ -300,18 +300,22 @@ describe('production server-module graph', () => {
 		const broken = write('broken.ts', 'export const = 1;\n');
 		const { buildInputIndex } = requireBuildRuntime(appConfig);
 		assert.equal(buildInputIndex.hasWatchPath(broken), false);
+		const readSince = new Map<string, number | undefined>();
+		buildInputIndex.subscribeToWatchPaths((file, since) => readSince.set(file, since));
 
-		await assert.rejects(
-			buildServerGraphEntries(appConfig, {
-				entryPaths: [page],
-				outdir: path.join(appDir, 'graph'),
-				serverEntryPath: path.join(appDir, 'app.ts'),
-				reuseModules: new Map(),
-			}),
-			/broken\.ts/u,
-		);
+		const failing = buildServerGraphEntries(appConfig, {
+			entryPaths: [page],
+			outdir: path.join(appDir, 'graph'),
+			serverEntryPath: path.join(appDir, 'app.ts'),
+			reuseModules: new Map(),
+		});
+		const begunAt = Date.now();
+		await assert.rejects(failing, /broken\.ts/u);
 
-		for (const file of [page, reads, broken]) assert.equal(buildInputIndex.hasWatchPath(file), true, file);
+		for (const file of [page, reads, broken]) {
+			assert.equal(buildInputIndex.hasWatchPath(file), true, file);
+			assert.ok(readSince.get(file)! <= begunAt, file);
+		}
 	});
 
 	it('drops the outside-root warning an earlier graph build recorded, so a build logs only its own', async () => {

@@ -523,6 +523,44 @@ test('reports an edit made while an add() waits for the paths added before it', 
 	}
 }, 20_000);
 
+test('add() reports what changed since the time it is given, and nothing dated in the future', async () => {
+	const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-add-since-'))));
+	const [firstDir, laterDir] = [path.join(rootDir, 'first'), path.join(rootDir, 'later')];
+	const now = Date.now();
+	const write = (directory: string, name: string, modifiedAt: number) => {
+		const file = path.join(directory, name);
+		writeFileSync(file, 'export const value = 1;', 'utf8');
+		utimesSync(file, new Date(modifiedAt), new Date(modifiedAt));
+		return file;
+	};
+	mkdirSync(firstDir);
+	mkdirSync(laterDir);
+	const saved = write(firstDir, 'saved.ts', now - 5_000);
+	write(firstDir, 'future.ts', now + 60_000);
+	const savedLater = write(laterDir, 'saved.ts', now - 5_000);
+	write(laterDir, 'older.ts', now - 20_000);
+	write(laterDir, 'future.ts', now + 60_000);
+	nativeWatchers.watchers.length = 0;
+	const changes: Array<{ type: string; path: string }> = [];
+	const watcher = new NodeFileSystem().watch([firstDir], {
+		modifiedSince: now - 10_000,
+		onChange: (change) => changes.push(change),
+		onError: (error) => {
+			throw error;
+		},
+	});
+
+	try {
+		await watcher.ready;
+		expect(changes).toEqual([{ type: 'change', path: saved }]);
+		await watcher.add([laterDir], now - 10_000);
+		expect(changes.slice(1)).toEqual([{ type: 'change', path: savedLater }]);
+	} finally {
+		await watcher.close();
+		rmSync(rootDir, { recursive: true, force: true });
+	}
+}, 20_000);
+
 test('lets native recursive watchers skip subtrees the caller always ignores', async () => {
 	const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-node-fs-watch-native-ignore-'))));
 	mkdirSync(path.join(rootDir, 'node_modules'));

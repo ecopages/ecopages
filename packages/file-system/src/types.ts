@@ -57,8 +57,8 @@ export interface WatchOptions {
 	 *
 	 * @remarks
 	 * Indexing takes what it finds for the existing state, so without this an edit made before the watch indexed the
-	 * file is never reported. A file system whose clock runs ahead of this process's, such as a network share,
-	 * reports recently written files too.
+	 * file is never reported. A file dated in the future is not reported, since its date does not tell when it was
+	 * edited: a network share whose clock runs ahead can write one.
 	 */
 	modifiedSince?: number;
 }
@@ -69,9 +69,12 @@ export interface FileWatcher {
 	ready: Promise<void>;
 	/**
 	 * Adds paths to the running subscription and indexes their existing entries without reporting them, except files
-	 * modified after the call, which are reported as a `change`.
+	 * modified at or after `modifiedSince`, which are reported as a `change`.
+	 *
+	 * @param modifiedSince - When the caller read the files, in milliseconds since the epoch. The time of the call by
+	 * default.
 	 */
-	add(paths: readonly string[]): Promise<void>;
+	add(paths: readonly string[], modifiedSince?: number): Promise<void>;
 	close(): Promise<void>;
 }
 

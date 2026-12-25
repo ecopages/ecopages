@@ -183,9 +183,8 @@ export class RecursiveFileWatcher implements FileWatcher {
 	 * @remarks
 	 * A failed registration rejects this call but does not poison later calls queued on the same watcher.
 	 */
-	public add(paths: readonly string[]): Promise<void> {
-		const requestedAt = Date.now();
-		const update = this.pathUpdates.then(() => this.addPaths(paths, requestedAt));
+	public add(paths: readonly string[], modifiedSince = Date.now()): Promise<void> {
+		const update = this.pathUpdates.then(() => this.addPaths(paths, modifiedSince));
 		this.pathUpdates = update.catch((error: unknown) => this.handleError(error)).catch(() => undefined);
 		return update;
 	}
@@ -212,7 +211,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 		this.watchers.clear();
 	}
 
-	private async addPaths(paths: readonly string[], requestedAt: number): Promise<void> {
+	private async addPaths(paths: readonly string[], modifiedSince: number): Promise<void> {
 		const initial = !this.initialIndexStarted;
 		this.initialIndexStarted = true;
 		if (this.closed || paths.length === 0) return;
@@ -233,7 +232,7 @@ export class RecursiveFileWatcher implements FileWatcher {
 		try {
 			this.watchedPaths.push(...newPaths);
 			for (const watcher of this.getWatchRoots()) this.openWatcher(watcher);
-			this.reportModifiedSince = initial ? this.options.modifiedSince : requestedAt - TIMESTAMP_LAG_MS;
+			this.reportModifiedSince = initial ? this.options.modifiedSince : modifiedSince - TIMESTAMP_LAG_MS;
 			await this.seedKnownEntries(newPaths);
 			this.reportModifiedSince = undefined;
 			if (this.closed) return;
@@ -889,17 +888,21 @@ export class RecursiveFileWatcher implements FileWatcher {
 	}
 
 	/**
-	 * Records a file modified since `options.modifiedSince`, or since the `add()` that asked for it, which `addPaths`
+	 * Records a file modified since `options.modifiedSince`, or since the time `add()` was given, which `addPaths`
 	 * reports once indexing is done and before `ready` or `add()` resolves.
 	 *
 	 * @remarks
 	 * Paths are added once something has read them, such as a linked package a render first reached, so their state at
 	 * the call is what the caller has seen. An `add()` waits for the ones before it, and each may index a large folder,
 	 * so an edit made in the meantime would be taken for the existing state.
+	 *
+	 * A file dated later than now is skipped: its date says nothing about an edit, and it would be reported by every
+	 * watch until the clock passes that date.
 	 */
 	private reportIfModifiedSince(entryPath: string, kind: EntryKind, stats: Stats): void {
 		const since = this.reportModifiedSince;
 		if (since === undefined || kind !== 'file' || stats.mtimeMs < since) return;
+		if (stats.mtimeMs > Date.now() + TIMESTAMP_LAG_MS) return;
 		this.modifiedDuringIndex.set(entryPath, this.getMappedPaths(entryPath, stats));
 	}
 

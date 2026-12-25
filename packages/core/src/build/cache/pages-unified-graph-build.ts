@@ -471,7 +471,8 @@ export type ServerGraphEntriesOutput = {
  * `onReusedModule` for one (X1).
  *
  * A failed build has no closure to register, so the files it read are recorded to be watched: a fix may be in a linked
- * package, whose folder is watched only once a file in it is recorded.
+ * package, whose folder is watched only once a file in it is recorded. They come with the time the build began, so a fix
+ * saved while it was still failing is noticed too.
  */
 export async function buildServerGraphEntries(
 	appConfig: EcoPagesAppConfig,
@@ -493,6 +494,7 @@ export async function buildServerGraphEntries(
 		entrypoints[createSafeGraphEntryKey(entryPath, appConfig.rootDir)] = entryPath;
 	}
 	const ssrScripts = new Set<string>();
+	const startedAt = Date.now();
 	const buildResult = await requireBuildQueue(appConfig).build(
 		createServerBuildRequest(appConfig, {
 			entrypoints,
@@ -524,7 +526,7 @@ export async function buildServerGraphEntries(
 	);
 	if (!buildResult.success) {
 		const { buildInputIndex } = requireBuildRuntime(appConfig);
-		for (const file of buildResult.watchFiles ?? []) buildInputIndex.recordWatchPath(file);
+		for (const file of buildResult.watchFiles ?? []) buildInputIndex.recordWatchPath(file, startedAt);
 	}
 	assertBuildSucceeded(buildResult, 'Server graph build of new entries failed');
 	return {

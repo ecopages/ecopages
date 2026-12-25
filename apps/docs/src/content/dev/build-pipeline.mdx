@@ -78,7 +78,7 @@ flowchart TD
     B --> L[load and check Endpoints]
     L --> F[plan routes, app-wide browser build]
     F --> H[render static HTML into dist/client]
-    H --> GF[write Generated Files into dist/client]
+    H --> GF[write Generated Files, then the framework defaults, into dist/client]
     GF --> X{server needed?}
     X -- yes --> I[write processed-assets.json]
     I --> S[copy the packages the graph imports]
@@ -376,7 +376,7 @@ sequenceDiagram
     G->>B: plan routes, app-wide browser build
     B-->>G: ledger written, route preparations
     X-->>G: staticExportsReady, awaited before the first render
-    G->>G: render Pages, explicit routes, error pages, sitemap
+    G->>G: render Pages, explicit routes, custom error pages<br/>write configured robots.txt, sitemap
     G->>X: release in reverse order, also after a failure
 ```
 
@@ -406,11 +406,11 @@ Authored output beats a framework default, and two authored sources for one file
 
 | Authored | Framework default |
 | --- | --- |
-| A Page, an `app.static()` route, a registered error page | The `robots.txt` of an app without `robotsTxt` |
-| A file in `public/` | The built-in 404 and 500 pages |
+| A Page, an `app.static()` route, a registered error page, a Generated File | The `robots.txt` of an app without `robotsTxt` |
+| A file in `public/` | The built-in error pages |
 | `robots.txt` with `robotsTxt` set, and the enabled sitemap | |
 
-The default `robots.txt` is written after the Pages, the `app.static()` routes and the error pages, and only when none of them and no `public/` file has the name. The sitemap and the Generated Files come after it. A `public/404.html` also answers in development and at a start, so all commands agree.
+The defaults come last: after `StaticSiteGenerator.run()` and the Generated Files, `writeDefaults()` writes the built-in error pages and the default `robots.txt`. It skips each file the output already has (`StaticOutputWriter.writeDefault()`), so a default yields to any authored source, whatever wrote it. A `public/404.html` or a `404.html.file.ts` also answers in development and at a start, so all commands agree ([Error pages](/dev/route-rendering#error-pages)).
 
 ### Serving the export
 
@@ -422,4 +422,4 @@ Eligibility comes from the metadata of each successful render, so no Page is loa
 
 ### Generated Files
 
-Generated Files are written after the Pages, the error pages, `robots.txt` and the sitemap, and before the ledger and the deploy manifest. One that throws, lists a bad path, or collides with a file already in the output fails the build, so no `manifest.json` names a build whose files are missing ([Routing](/dev/routing#generated-files)).
+Generated Files are written after the Pages, the custom error pages, the configured `robots.txt` and the sitemap, and before the framework defaults, the ledger and the deploy manifest. One that throws, lists a bad path, or collides with a file already in the output, which is always an authored one, fails the build, so no `manifest.json` names a build whose files are missing ([Routing](/dev/routing#generated-files)).

@@ -193,7 +193,7 @@ An Explicit Route on an endpoint's pathname wins for its method and logs one war
 
 A matched Generated File goes to `GeneratedFileRouteHandler`. Its default export is the record `eco.file()` returns, branded with `Symbol.for('ecopages.generated-file')`, so the brand holds whichever graph loaded the module. A dynamic or catch-all route needs `paths`; an exact route takes none.
 
-**In the build**, `writeFiles()` runs after static generation, so Pages, public files, `robots.txt` and the Sitemap are already in the output ([Build pipeline](/dev/build-pipeline#generated-files)). Each listed path must be one the registry routes to this file, made of plain file segments, listed once and not taken by a written file or folder. An error names the file.
+**In the build**, `writeFiles()` runs after static generation, so Pages, public files, the configured `robots.txt` and the Sitemap are already in the output, and before the framework defaults, which yield to its files ([Build pipeline](/dev/build-pipeline#generated-files)). Each listed path must be one the registry routes to this file, made of plain file segments, listed once and not taken by a written file or folder. An error names the file.
 
 `content` receives `{ params, appConfig }`. A string is written as UTF-8 and a `Uint8Array` as it is. On a `.json` route any other JSON value is serialized. `assertJsonValue()` refuses what `JSON.stringify` would change without a word, such as a `Map` or a function.
 

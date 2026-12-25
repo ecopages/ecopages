@@ -16,7 +16,7 @@ import type {
 } from '@ecopages/core/integration/build';
 import { parseModuleSource } from '@ecopages/core/build';
 import { classifyClientGraphModule } from './module-classification.ts';
-import { transformClientGraphModule } from './boundary-plugin-transform.ts';
+import { toLoaderResult, transformClientGraphModule } from './boundary-plugin-transform.ts';
 import { inlineReadFileSyncCalls, resolveInlinedReads } from './boundary-plugin-read-file-inline.ts';
 import { resolveLocalModulePath, scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import {
@@ -33,6 +33,7 @@ import {
 import { FOREIGN_BOUNDARY_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
 import {
 	createRequestedExportsPlan,
+	type ModuleReplacement,
 	type PlannedModule,
 	type RequestedExportsPlan,
 	type ResolvedImport,
@@ -95,11 +96,11 @@ type ClientGraphBoundaryOptions = {
 };
 
 /**
- * Gives the source another browser plugin puts in place of `file`, or `undefined` when the browser gets the module
- * its author wrote.
+ * Gives the source the browser gets in place of that of `file`, or `undefined` when it gets what the author wrote.
  *
  * @remarks
- * The boundary neither changes nor checks such a module, since the code it would judge never reaches the browser.
+ * The boundary loads the replacement itself and never the author's source, so it need not judge that. An error fails the
+ * build.
  */
 export type ReplaceBrowserModule = (
 	build: Pick<EcoBuildPluginBuilder, 'resolve' | 'addWatchFile'>,
@@ -170,11 +171,10 @@ function parseBoundaryModule(filePath: string, source: string): PlannedModule['p
 }
 
 /**
- * The module another plugin replaces, or `undefined` when none does.
+ * The module with what stands in place of its source, or `undefined` when the browser gets the author's.
  *
  * @remarks
- * A replacement that fails counts as one with no imports: the plugin fails again when it transforms the module, where
- * the build names the file and the error reaches the developer once.
+ * A scan reads modules before they load, so the files to watch and an error are kept for the module's own load.
  */
 async function readReplacedModule(
 	build: EcoBuildPluginBuilder,
@@ -182,16 +182,36 @@ async function readReplacedModule(
 	source: string,
 	replaceModule: ReplaceBrowserModule,
 ): Promise<PlannedModule | undefined> {
-	const quiet = { resolve: build.resolve.bind(build), addWatchFile: () => undefined };
-	const replacement = await replaceModule(quiet, filePath, source).catch(() => '');
-	if (replacement === undefined) return undefined;
-	return {
-		source: replacement,
-		program: parseBoundaryModule(filePath, replacement),
-		inlined: false,
-		inlinedFiles: [],
-		replaced: true,
+	const watchFiles: string[] = [];
+	const scanned = {
+		resolve: build.resolve.bind(build),
+		addWatchFile: (file: string) => void watchFiles.push(file),
 	};
+	const kept = { inlined: false, inlinedFiles: [] };
+	try {
+		const replaced = await replaceModule(scanned, filePath, source);
+		if (replaced === undefined) return undefined;
+		const program = parseBoundaryModule(filePath, replaced);
+		return { ...kept, source: replaced, program, replacement: { watchFiles } };
+	} catch (error) {
+		return { ...kept, source: '', program: undefined, replacement: { watchFiles, error } };
+	}
+}
+
+/**
+ * Loads what stands in place of a module, so the author's source is not in the build at all.
+ *
+ * @throws What the replacement failed with.
+ */
+function loadReplacement(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	source: string,
+	{ watchFiles, error }: ModuleReplacement,
+): EcoBuildOnLoadResult {
+	for (const file of watchFiles) build.addWatchFile(file);
+	if (error !== undefined) throw error;
+	return toLoaderResult(filePath, source);
 }
 
 async function readBoundaryModule(
@@ -306,7 +326,8 @@ async function loadClientGraphBoundaryModule(
 	}
 
 	const { module, plan } = await takeModule(build, state, sourcePath, options, transforms);
-	if (!module || module.replaced) return undefined;
+	if (!module) return undefined;
+	if (module.replacement) return loadReplacement(build, args.path, module.source, module.replacement);
 
 	const result = transformClientGraphModule({
 		filePath: args.path,

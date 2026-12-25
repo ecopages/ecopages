@@ -10,6 +10,9 @@ import {
 } from './specifier-classification.ts';
 import { toRealPath } from './foreign-jsx-reach.ts';
 
+/** How a replacement was made: the files it was read from, and the error when it could not be made. */
+export type ModuleReplacement = { watchFiles: string[]; error?: unknown };
+
 /** One module as the boundary transforms it: its source after read-file inlining, parsed once. */
 export type PlannedModule = {
 	source: string;
@@ -18,8 +21,8 @@ export type PlannedModule = {
 	inlined: boolean;
 	/** The file each read-file placeholder in `source` stands for, by index (`inlineReadFileSyncCalls`). */
 	inlinedFiles: string[];
-	/** Whether `source` is what another plugin puts in place of the file, so the boundary leaves the module to it. */
-	replaced?: boolean;
+	/** Set when `source` stands in place of the file's own, which then never loads. */
+	replacement?: ModuleReplacement;
 };
 
 /**
@@ -78,18 +81,36 @@ function statementSpecifiers(program: ParseResult['program']): Set<string> {
 	return specifiers;
 }
 
-/** The names each import statement of a replaced module takes, which all count: nothing prunes its source. */
+/**
+ * The names a replaced module takes from each module it imports, all of which count: nothing prunes its source.
+ *
+ * @remarks
+ * `export *`, a namespace and a dynamic import take every export. A bare import takes none, so it adds nothing to the
+ * names another statement takes.
+ */
 function importedNames(program: ParseResult['program']): Map<string, RequestedExportRules> {
 	const names = new Map<string, RequestedExportRules>();
-	for (const statement of program.body) {
-		if (statement.type !== 'ImportDeclaration') continue;
-		for (const specifier of statement.specifiers) {
-			const imported =
-				specifier.type === 'ImportSpecifier' && specifier.imported.type === 'Identifier'
-					? new Set([specifier.imported.name])
-					: '*';
-			mergeRequestedExportRules(names, statement.source.value, imported);
+	const add = (source: string, name: { type: string; name?: string } | undefined) =>
+		mergeRequestedExportRules(
+			names,
+			source,
+			name?.type === 'Identifier' && name.name !== undefined ? new Set([name.name]) : '*',
+		);
+	walkAstNodes(program, (node) => {
+		if (node.type === 'ImportDeclaration') {
+			for (const specifier of node.specifiers) {
+				add(node.source.value, specifier.type === 'ImportSpecifier' ? specifier.imported : undefined);
+			}
+		} else if (node.type === 'ExportNamedDeclaration' && node.source) {
+			for (const specifier of node.specifiers) add(node.source.value, specifier.local);
+		} else if (node.type === 'ExportAllDeclaration') {
+			add(node.source.value, undefined);
+		} else if (node.type === 'ImportExpression' && typeof node.source?.value === 'string') {
+			add(node.source.value, undefined);
 		}
+	});
+	for (const specifier of importSpecifiers(program)) {
+		if (!names.has(specifier)) names.set(specifier, '*');
 	}
 	return names;
 }
@@ -97,11 +118,11 @@ function importedNames(program: ParseResult['program']): Map<string, RequestedEx
 /** What a module's browser code imports, given the exports its importers use. */
 function readReachableImports(
 	program: ParseResult['program'],
-	{ source, replaced }: PlannedModule,
+	{ source, replacement }: PlannedModule,
 	filePath: string,
 	requested: RequestedExportRules | undefined,
 ): Map<string, RequestedExportRules> {
-	if (replaced) return importedNames(program);
+	if (replacement) return importedNames(program);
 	return analyzeReachability(source, filePath, program, requested).reachableImports;
 }
 
@@ -127,7 +148,7 @@ function readReachableImports(
  * scan follows resolves nowhere, the plan cannot know what reaches its target, so it requests nothing from
  * any module and every module keeps all of its exports.
  *
- * A module another plugin replaces counts by the source it becomes, so what only its original code imports is not
+ * A replaced module counts by the source it becomes, so what only its original code imports is not
  * reached, and what the new code imports keeps the exports it names.
  */
 export async function createRequestedExportsPlan(options: RequestedExportsPlanOptions): Promise<RequestedExportsPlan> {

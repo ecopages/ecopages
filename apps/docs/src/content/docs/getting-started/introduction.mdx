@@ -1,131 +1,74 @@
 ---
 title: 'Introduction'
-description: 'Get started with Ecopages — a modern static site generator that runs on Node.js or Bun.'
+description: 'What Ecopages is, what it builds, and a first look at a Page, a Component and an API handler.'
 order: 1
 ---
 
-import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
-
 # Welcome to Ecopages
 
-<CodeTabs
-	name="introduction-init"
-	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npx ecopages init ecopages-app' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm dlx ecopages init ecopages-app' },
-		{ id: 'bun', label: 'bun', code: 'bunx ecopages init ecopages-app' },
-	]}
-	defaultSelectedKey="npm"
-/>
+Ecopages is a TypeScript web framework that renders Pages to HTML at build time and adds a server only for the routes that need one. It runs on Node.js, or on [Bun](https://bun.sh/) through its Node API support.
 
-Ecopages is a **modern, basic** web framework. It runs on Node.js, or on [Bun](https://bun.sh/) through its Node API support.
+To start now, run `npx ecopages init my-app` and follow [Installation](/docs/getting-started/installation).
 
-No virtual DOM. No complex state management. No framework-specific mental models. Just TypeScript and HTML.
+## What you get
 
-## What Makes Ecopages Different?
+- **Static by default**: `ecopages build` writes each Page as an HTML file that any static host can serve. A Page that needs the request opts in with `cache: 'dynamic'`.
+- **HTML first**: a Page sends HTML and CSS. Browser JavaScript is only what you add: a script, a hydrated component or a client router.
+- **A server when you need one**: handle requests with endpoint files (`*.api.ts`) in `src/pages`, or with `app.get()` and `app.post()` in `app.ts`. A schema validates the request and types the handler. An app without server routes builds no server.
+- **Your choice of rendering library**: an Integration owns the files of one library, and one app can use several.
+- **Typed throughout**: Page props, Params, metadata, request data and asset imports have types.
 
-Most frameworks require you to adopt an entirely new way of thinking: hooks, signals, reactivity systems, and layers of abstraction. Ecopages takes the opposite approach. You write functions that return HTML. That's it.
+The Integrations:
 
-The result? Fast static pages, minimal dependencies, and code you can actually understand. When you need server-side logic, add it, but you'll find that static is often exactly what you need.
+| Integration | Page files | Use it for |
+| :-- | :-- | :-- |
+| [Ecopages JSX](/docs/integrations/ecopages-jsx) | `.tsx` | The default: JSX rendered to HTML, with optional Radiant web components |
+| [React](/docs/integrations/react) | `.tsx` | React 19 Pages with hydration, or React islands |
+| [Lit](/docs/integrations/lit) | `.lit.tsx` | Web components with server rendering |
+| [KitaJS](/docs/integrations/kitajs) | `.kita.tsx` | JSX compiled to HTML strings |
+| [MDX](/docs/integrations/mdx) | `.mdx` | Markdown with components |
 
-### Key Features
+## Quick example
 
-1. **Plain TypeScript**: No framework DSL, no compiler magic. Write standard TypeScript functions that return HTML strings. Your IDE's autocomplete just works.
+Two files make a Page. They run inside an app that has a config, an entry file and an HTML template, which `ecopages init` creates and [Installation](/docs/getting-started/installation#set-up-by-hand) shows how to write.
 
-2. **Web Fundamentals**: Embrace HTML, CSS, and browser APIs directly. No virtual DOM abstraction layer between you and the web.
+### 1. A Component
 
-3. **Static by Default**: Generate HTML at build time. Host anywhere. No server costs for most sites.
-
-4. **Lightweight, Safe Backend**:
-    - **Typed Handlers**: Define API handlers with `defineApiHandler`, whose schema types and validates the request.
-    - **Explicit Routing**: Use `app.get()`, `app.post()`, etc. for granular control over your API handlers. Or add an endpoint file (`*.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`) under `src/pages`.
-    - **Zero Overhead**: The server module is tree-shaken away when you only build static pages.
-
-5. **Choose Your Templating**:
-
-- **[Ecopages JSX](/docs/integrations/ecopages-jsx)** – Default: `.tsx` Pages, optional Radiant
-- **[React 19](/docs/integrations/react)** – React Pages or islands, with hydration
-- **[Lit](/docs/integrations/lit)** – Web Components with SSR
-- **[MDX](/docs/integrations/mdx)** – Markdown with embedded components
-- **[KitaJS](/docs/integrations/kitajs)** – `.kita.tsx` Pages via `@kitajs/html`
-
-6. **TypeScript-First**: Typed props and API handlers: the request schema types the handler context. No runtime overhead.
-
-7. **Node or Bun**: Runs on Node.js by default, with Bun as an optional runtime. Builds go through Rolldown on either.
-
-## What Can You Build?
-
-- **Marketing sites** – Static pages with excellent SEO
-- **Documentation** – MDX-powered docs like the one you're reading
-- **Blogs** – Dynamic routes with `paths` for each post
-- **Portfolios** – Beautiful static sites with interactive components
-- **Full-Stack Apps** – Combine static pages with typed API handlers for dynamic features
-- **Dashboards** – React or Lit components with live API data
-- **APIs** – REST endpoints alongside your static pages
-- **Everything Else** – Ecopages is flexible enough to build whatever you can imagine
-
-## How agents should read this site
-
-This site is documentation for the open-source framework, not a hosted SaaS or authenticated API. Scaffolded Ecopages apps do **not** emit these files unless you add a generator. The [docs-starter template](https://github.com/ecopages/ecopages/tree/main/templates/docs-starter) shows the pattern.
-
-Read in this order:
-
-1. [`/llms.txt`](/llms.txt) — discovery index only (when-to-use, CLI, section links).
-2. [`/docs/<section>/<slug>.md`](/docs/getting-started/introduction.md) — full MDX body for one page. HTML docs pages also advertise that URL as `rel="alternate"`.
-3. [`/.well-known/agent-skills/building-with-ecopages/SKILL.md`](/.well-known/agent-skills/building-with-ecopages/SKILL.md) — progressive build guide. Read one reference module for the task. The [Agent Skills Discovery](/docs/ecosystem/agent-readiness#agent-skills) index, [`/.well-known/agent-skills/index.json`](/.well-known/agent-skills/index.json), lists it.
-
-`llms.txt` lists exported pages. Set `llms: false` in frontmatter to omit the page from the index and omit its Markdown twin.
-
-## Quick Example
-
-Here's how you can combine static pages with a typed backend:
-
-### 1. Create a Component
-
-Use `eco.component` to create reusable components with isolated dependencies.
+A Component is a plain function. Wrap it in `eco.component()` only when it needs browser scripts, stylesheet attributes or rendering by another Integration ([Components](/docs/core/components)).
 
 ```tsx
-// src/components/Greeting.tsx
-import { eco } from '@ecopages/core';
-
-export const Greeting = eco.component({
-  render: ({ name }: { name: string }) => {
-    return <div class="greeting">Hello, {name}!</div>;
-  },
-});
+// src/components/greeting.tsx
+export function Greeting({ name }: { name: string }) {
+	return <p class="greeting">Hello, {name}!</p>;
+}
 ```
 
-### 2. Create a Page
+### 2. A Page
 
-Compose your page using components. Import local components directly — Ecopages discovers them automatically.
+A file in `src/pages` is a Page, and its path is its URL: `src/pages/index.tsx` answers `/`. A stylesheet that a Page or its Components import reaches the document by itself.
 
 ```tsx
 // src/pages/index.tsx
 import { eco } from '@ecopages/core';
-import { Greeting } from '../components/Greeting';
-import '../styles.css';
+import { Greeting } from '../components/greeting';
 
 export default eco.page({
-  metadata: () => ({
-    title: 'Welcome to Ecopages',
-    description: 'My first Ecopages page',
-  }),
-  render: () => (
-    <main>
-      <h1>Welcome to Ecopages</h1>
-      <Greeting name="Developer" />
-    </main>
-  ),
+	metadata: () => ({
+		title: 'Welcome to Ecopages',
+		description: 'My first Ecopages page',
+	}),
+	render: () => (
+		<main>
+			<h1>Welcome to Ecopages</h1>
+			<Greeting name="Developer" />
+		</main>
+	),
 });
 ```
 
-### 3. Add Typed API Handlers
+### 3. An API handler
 
-You can define handlers inline or use `defineApiHandler` for better organization and type safety.
-
-#### Inline Handler
-
-Good for simple, quick endpoints.
+Register a handler in `app.ts`, the file the `ecopages` commands load. The app then has a server, so `ecopages build` writes one to `dist/server/`.
 
 ```typescript
 // app.ts
@@ -140,69 +83,23 @@ app.get('/api/hello', async (ctx) => {
 await app.start();
 ```
 
-#### Organized & Type-Safe Handlers
+To validate the request, or to keep handlers in files of their own, see [Define Handlers](/docs/server/define-handlers) and [Endpoint Files](/docs/server/endpoint-files).
 
-For larger apps, define handlers in separate files using `defineApiHandler`. The `schema` types and validates the body, query, headers and Params the handler receives; the `path` string only selects the URL.
+## Where to go next
 
-```typescript
-// handlers/greet.ts
-import { defineApiHandler } from '@ecopages/core';
-import { z } from 'zod';
+1. [Installation](/docs/getting-started/installation): create an app, run it and build it.
+2. [Concepts](/docs/core/concepts): the parts of an app and how styles and scripts reach a Page.
+3. [Pages](/docs/core/pages), [Routing](/docs/core/routing) and [Layouts](/docs/core/layouts): write the site.
+4. [Deployment](/docs/reference/deployment): put it online.
 
-export const greetHandler = defineApiHandler({
-	path: '/api/greet',
-	method: 'POST',
-	schema: {
-		body: z.object({ name: z.string() }),
-	},
-	handler: async (ctx) => {
-		// ctx.body is automatically typed as { name: string }
-		const { name } = ctx.body;
-		return ctx.response.json({ message: `Hello, ${name}!` });
-	},
-});
-```
+## How agents should read this site
 
-```typescript
-// app.ts
-import { greetHandler } from './handlers/greet';
+This site is documentation for the open-source framework, not a hosted SaaS or authenticated API. Apps created with `ecopages init` do **not** emit these files unless you add a generator. The [docs-starter template](https://github.com/ecopages/ecopages/tree/main/templates/docs-starter) shows the pattern.
 
-// ... app initialization
+Read in this order:
 
-app.add(greetHandler);
-```
+1. [`/llms.txt`](/llms.txt) — discovery index only (when-to-use, CLI, section links).
+2. [`/docs/<section>/<slug>.md`](/docs/getting-started/introduction.md) — one page as Markdown. HTML docs pages also advertise that URL as `rel="alternate"`.
+3. [`/.well-known/agent-skills/building-with-ecopages/SKILL.md`](/.well-known/agent-skills/building-with-ecopages/SKILL.md) — progressive build guide. Read one reference module for the task. The [Agent Skills Discovery](/docs/ecosystem/agent-readiness#agent-skills) index, [`/.well-known/agent-skills/index.json`](/.well-known/agent-skills/index.json), lists it.
 
-## Getting Started
-
-Ready to try Ecopages? Check out the [Installation Guide](/docs/getting-started/installation) to create your first project.
-
-<CodeTabs
-	name="introduction-next-steps"
-	tabs={[
-		{
-			id: 'npm',
-			label: 'npm',
-			code: `npx ecopages init my-ecopages
-cd my-ecopages
-npm install
-npm run dev`,
-		},
-		{
-			id: 'pnpm',
-			label: 'pnpm',
-			code: `pnpm dlx ecopages init my-ecopages
-cd my-ecopages
-pnpm install
-pnpm run dev`,
-		},
-		{
-			id: 'bun',
-			label: 'bun',
-			code: `bunx ecopages init my-ecopages
-cd my-ecopages
-bun install
-bun run dev`,
-		},
-	]}
-	defaultSelectedKey="npm"
-/>
+`llms.txt` lists exported pages. Set `llms: false` in frontmatter to omit the page from the index and omit its Markdown twin.

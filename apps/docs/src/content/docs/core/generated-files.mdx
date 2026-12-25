@@ -1,7 +1,7 @@
 ---
 title: "Generated Files"
 description: "Write llms.txt, feeds, search indexes and Markdown twins at build with eco.file(), served by any static host."
-order: 15
+order: 10
 ---
 
 # Generated Files
@@ -31,7 +31,7 @@ The name is `<name>.<ext>.file.ts`, or `.file.js`. Everything before `.file.ts` 
 
 - `<ext>` is required and must have a known content type (`txt`, `md`, `json`, `xml`, `html`, `css`, `csv`, ...), since a static host picks the content type from the extension alone. `index.file.ts` and an unknown extension fail when the routes are scanned, naming the file.
 - `.file.tsx` and `.file.jsx` are reserved and fail the same way.
-- A Generated File runs only at build and in dev, so a browser module that imports one fails the build, as it does for a `.server` module.
+- A Generated File runs only on the server, so a browser module that imports one fails the build, as it does for a `.server` module.
 - `[handle].md` writes `<handle>.md`, so `products/[handle].md.file.ts` sits beside the Page `products/[handle].tsx`: `/products/shoe` renders the Page and `/products/shoe.md` is the file.
 
 ## content
@@ -42,7 +42,7 @@ The name is `<name>.<ext>.file.ts`, or `.file.js`. Everything before `.file.ts` 
 - a `Uint8Array`, written as it is;
 - on a `.json` route only, any JSON value, written with `JSON.stringify`.
 
-There is no request: `content` runs at build, so it sees no headers, cookies or query string, and it cannot return a `Response`. A JSON value must be plain: a `Map`, a class instance, a function or a non-finite number fails the build, naming where it sits (`$.pages[2]`).
+There is no request: `content` does not run for a visitor, so it sees no headers, cookies or query string, and it cannot return a `Response`. A JSON value must be plain: a `Map`, a class instance, a function or a non-finite number fails the build, naming where it sits (`$.pages[2]`).
 
 ## paths
 
@@ -66,7 +66,8 @@ export default eco.file({
 
 - **Dev.** `ecopages dev` calls `paths` and `content` on each request, so an edit shows without a restart. The response is the one the built file gets: the content type of its extension and its ETag. A method other than `GET` or `HEAD` answers 405 with `Allow: GET, HEAD`.
 - **Build.** `ecopages build` writes every Generated File into `dist/client/` after the Pages and the Sitemap. A `paths` or `content` that throws fails the build, naming the file and the error.
-- **Serving.** `ecopages start`, `ecopages preview` and any static host serve the written file. A server never imports the module, so a query string never reaches `content`, and the sources need not be deployed.
+- **Serving.** `ecopages start`, `ecopages preview` and any static host serve the written file, and no request runs `content`.
+- **Another origin at start.** When `ecopages start` has an `ECOPAGES_BASE_URL` other than the build's origin, it runs `paths` and `content` once more at startup for the files that contain the build's origin, and serves the result from memory. `dist/` stays as built. A `content` that fails there, such as one that reads its source through a Processor, keeps the built file with the build's links.
 - **Server bundle.** A Generated File never makes the build emit `dist/server/`. An app with no route that needs a server is a static site, whatever Generated Files it has: see [Deployment](/docs/reference/deployment#static-only-builds).
 
 ## Markdown twins
@@ -81,7 +82,7 @@ The route scan skips folders whose name starts with a dot, except `src/pages/.we
 
 ## From an endpoint with paths
 
-An endpoint no longer exports `paths`; loading one that does fails with a message that points here. Move its `GET` body into `content`:
+An endpoint cannot export `paths`; loading one that does fails with a message that points here. Move its `GET` body into `content`:
 
 ```typescript
 // Before: src/pages/feed.xml.api.ts

@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { publicPackageDistDirs } from './package-utils.ts';
 
 type PackageJson = {
 	name?: string;
@@ -33,22 +34,7 @@ const templatesRoot = path.join(repoRoot, 'templates');
 const templateManifest = readJson<TemplateManifest>(path.join(repoRoot, 'packages/ecopages/templates.json'));
 const sourceFilePattern = /\.[cm]?[jt]sx?$/u;
 
-const localPackageTargets: Record<string, string> = {
-	ecopages: 'packages/ecopages/dist',
-	'@ecopages/browser-router': 'packages/browser-router/dist',
-	'@ecopages/core': 'packages/core/dist',
-	'@ecopages/docs-kit': 'packages/docs-kit/dist',
-	'@ecopages/file-system': 'packages/file-system/dist',
-	'@ecopages/ecopages-jsx': 'packages/integrations/ecopages-jsx/dist',
-	'@ecopages/content-processor': 'packages/processors/content-processor/dist',
-	'@ecopages/kitajs': 'packages/integrations/kitajs/dist',
-	'@ecopages/lit': 'packages/integrations/lit/dist',
-	'@ecopages/mdx': 'packages/integrations/mdx/dist',
-	'@ecopages/react': 'packages/integrations/react/dist',
-	'@ecopages/react-router': 'packages/react-router/dist',
-	'@ecopages/image-processor': 'packages/processors/image-processor/dist',
-	'@ecopages/postcss-processor': 'packages/processors/postcss-processor/dist',
-};
+const localPackageTargets = publicPackageDistDirs(repoRoot);
 
 const rootPackageJson = readJson<PackageJson>(path.join(repoRoot, 'package.json'));
 
@@ -295,7 +281,7 @@ function createSandboxPackageJson(packageJson: PackageJson, packageNames: string
 
 		for (const packageName of packageNames) {
 			if (block[packageName] === 'workspace:*') {
-				block[packageName] = toFileSpec(path.join(repoRoot, localPackageTargets[packageName]));
+				block[packageName] = toFileSpec(localPackageTargets[packageName]);
 			}
 		}
 	}
@@ -318,7 +304,7 @@ function createSandboxPackageJson(packageJson: PackageJson, packageNames: string
  */
 function assertLocalPackageBuildOutputsExist(packageNames: string[]): void {
 	const missingTargets = packageNames.filter((packageName) => {
-		const targetDir = path.join(repoRoot, localPackageTargets[packageName]);
+		const targetDir = localPackageTargets[packageName];
 		return !existsSync(path.join(targetDir, 'package.json'));
 	});
 

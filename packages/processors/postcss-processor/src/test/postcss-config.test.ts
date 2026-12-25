@@ -3,7 +3,7 @@ import os from 'node:os';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { createRecordingBridge, DevelopmentStylesheetService } from '@ecopages/core/processor/contract';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { PostCssProcessorPlugin } from '../plugin.ts';
 
 const roots: string[] = [];
@@ -12,10 +12,10 @@ afterEach(() => {
 	for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-/** A plugin package that appends a rule named after its `name` option. */
+/** A plugin package that appends a rule named after its options: a string, or an object with a `name`. */
 const MARKER_PLUGIN = `module.exports = (options = {}) => ({
 	postcssPlugin: 'marker',
-	OnceExit: (root) => void root.append('.' + (options.name ?? 'unnamed') + ' { top: 0 }'),
+	OnceExit: (root) => void root.append('.' + (typeof options === 'string' ? options : (options.name ?? 'unnamed')) + ' { top: 0 }'),
 });
 module.exports.postcss = true;`;
 
@@ -72,8 +72,16 @@ describe('PostCSS config file', () => {
 		);
 		expect(await app.transform()).toContain('.named');
 
-		const withoutOptions = await createApp('postcss.config.mjs', 'export default { plugins: { marker: {} } };');
-		expect(await withoutOptions.transform()).toContain('.unnamed');
+		const withText = await createApp('postcss.config.mjs', "export default { plugins: { marker: 'text' } };");
+		expect(await withText.transform()).toContain('.text');
+
+		for (const none of ['{}', 'true', 'null', 'undefined']) {
+			const withoutOptions = await createApp(
+				'postcss.config.mjs',
+				`export default { plugins: { marker: ${none} } };`,
+			);
+			expect(await withoutOptions.transform()).toContain('.unnamed');
+		}
 
 		const disabled = await createApp(
 			'postcss.config.mjs',
@@ -89,6 +97,27 @@ describe('PostCSS config file', () => {
 		);
 
 		expect(await app.transform()).toContain('.production-root');
+	});
+
+	test('keeps the plugins of the latest save when an earlier load of the config ends after it', async () => {
+		const started = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
+		vi.stubGlobal('postcssConfigLoad', { started: started.resolve, gate: gate.promise });
+		const app = await createApp(
+			'postcss.config.mjs',
+			`postcssConfigLoad.started();\nawait postcssConfigLoad.gate;\nexport default ${colorConfig('green')};`,
+		);
+		const early = app.transform();
+		await started.promise;
+
+		app.processor.invalidateStylesheets([
+			app.write('postcss.config.mjs', `export default ${colorConfig('blue')};`),
+		]);
+		expect(await app.transform()).toContain('color: blue');
+		gate.resolve();
+
+		expect(await early).toContain('color: blue');
+		expect(await app.transform()).toContain('color: blue');
 	});
 
 	test.each([

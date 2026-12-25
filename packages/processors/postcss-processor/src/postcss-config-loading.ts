@@ -49,8 +49,17 @@ function createNamedPluginFactory(configPath: string, name: string, options: unk
 	if (typeof plugin !== 'function') {
 		throw new Error(`"${name}" does not export a function that creates a PostCSS plugin`);
 	}
-	return () => (isRecord(options) && Object.keys(options).length > 0 ? plugin(options) : plugin());
+	const hasOptions =
+		options !== undefined &&
+		options !== null &&
+		options !== true &&
+		!(isRecord(options) && Object.keys(options).length === 0);
+	return () => (hasOptions ? plugin(options) : plugin());
 }
+
+const REPLACES_PRESET =
+	'A postcss.config in the app root replaces the plugins of the processor options, a preset included. ' +
+	"If the file belongs to another tool, move it out of the app root; otherwise export the preset's plugins from it.";
 
 /**
  * Reads the `plugins` and `pluginFactories` of a config export.
@@ -61,7 +70,9 @@ function createNamedPluginFactory(configPath: string, name: string, options: unk
  * created again like a preset's. A list has no names to match with `pluginFactories`, so the factories win over it.
  */
 function readPostcssConfig(postcssConfig: unknown, configPath: string): LoadedPostcssConfig {
-	if (!isRecord(postcssConfig)) throw new Error('it must export an object, or a function that returns one');
+	if (!isRecord(postcssConfig)) {
+		throw new Error(`it must export an object, or a function that returns one. ${REPLACES_PRESET}`);
+	}
 
 	const pluginFactories = isRecord(postcssConfig.pluginFactories)
 		? (postcssConfig.pluginFactories as PluginFactoryRecord)
@@ -71,7 +82,7 @@ function readPostcssConfig(postcssConfig: unknown, configPath: string): LoadedPo
 	}
 	if (!isRecord(postcssConfig.plugins)) {
 		if (pluginFactories && postcssConfig.plugins === undefined) return { pluginFactories };
-		throw new Error('it must export `plugins`, an array or an object');
+		throw new Error(`it must export \`plugins\`, an array or an object. ${REPLACES_PRESET}`);
 	}
 
 	const plugins: PluginsRecord = {};
@@ -96,13 +107,22 @@ let configLoads = 0;
  *
  * @remarks
  * The runtime keeps a module, or its failure, under its URL, and a CommonJS one under its path, so each load uses a new
- * URL and drops the CommonJS entry. The modules the config imports stay cached.
+ * URL and drops the CommonJS entry. The modules the config imports stay cached, and so can their failure: Bun keeps
+ * every failed import, Node one that threw while it ran. In development the error therefore names the restart.
  */
 async function importConfig(configPath: string): Promise<unknown> {
 	delete createRequire(configPath).cache[path.toNative(configPath)];
 	const configUrl = `${path.toFileUrl(configPath)}?load=${++configLoads}`;
-	const configModule = await import(/* @vite-ignore */ configUrl);
-	return configModule.default ?? configModule;
+	try {
+		const configModule = await import(/* @vite-ignore */ configUrl);
+		return configModule.default ?? configModule;
+	} catch (error) {
+		if (!isDevelopmentRuntime()) throw error;
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(`${reason}\nIf you fixed this in a file the config imports, restart the development server.`, {
+			cause: error,
+		});
+	}
 }
 
 /**

@@ -179,29 +179,52 @@ export class PostCssProcessorPlugin extends Processor<PostCssProcessorPluginConf
 	 *
 	 * @remarks
 	 * Config finalization does not load the plugins, so a build that starts before `setup()` and a `setup()` of an
-	 * app without stylesheets both work. A failed load is dropped so the next stylesheet retries.
+	 * app without stylesheets both work. A stylesheet that waits for a load an edit to the config has replaced waits
+	 * for the new one too.
 	 */
-	private ensurePostcssPlugins(): Promise<void> {
-		this.postcssPluginsLoading ??= this.collectPostcssPlugins().catch((error) => {
-			this.postcssPluginsLoading = undefined;
-			throw error;
-		});
-		return this.postcssPluginsLoading;
+	private async ensurePostcssPlugins(): Promise<void> {
+		let loading: Promise<void>;
+		do {
+			loading = this.postcssPluginsLoading ??= this.startLoadingPlugins();
+			await loading;
+		} while (loading !== this.postcssPluginsLoading);
 	}
 
-	private async collectPostcssPlugins(): Promise<void> {
+	/**
+	 * Starts a load that stores its result, or its failure, only while it is the current one.
+	 *
+	 * @remarks
+	 * A slow load can end after the load of a newer config. A failed current load is dropped, so the next stylesheet
+	 * retries.
+	 */
+	private startLoadingPlugins(): Promise<void> {
+		const loading: Promise<void> = this.loadConfiguredPlugins().then(
+			(configured) => {
+				if (this.postcssPluginsLoading === loading) this.usePlugins(configured);
+			},
+			(error) => {
+				if (this.postcssPluginsLoading !== loading) return;
+				this.postcssPluginsLoading = undefined;
+				throw error;
+			},
+		);
+		return loading;
+	}
+
+	private async loadConfiguredPlugins(): Promise<LoadedPostcssConfig> {
 		if (!this.context) {
 			throw new Error('Context must be set');
 		}
 
-		const foundConfigPath = findPostcssConfigPath(this.context.rootDir);
-		const loaded = foundConfigPath
-			? await loadPostcssConfigFromFile(foundConfigPath)
-			: (logger.debug('No PostCSS config file found in root directory.'), {});
+		const configPath = findPostcssConfigPath(this.context.rootDir);
+		if (configPath) return loadPostcssConfigFromFile(configPath);
+		logger.debug('No PostCSS config file found in root directory.');
+		return this.options ?? {};
+	}
 
-		this.configuredPlugins = loaded.plugins || loaded.pluginFactories ? loaded : (this.options ?? {});
+	private usePlugins(configured: LoadedPostcssConfig): void {
+		this.configuredPlugins = configured;
 		this.refreshPlugins();
-
 		if (this.postcssPlugins.length === 0) {
 			logger.warn(
 				'No PostCSS plugins configured. Use a preset like tailwindV3Preset() or tailwindV4Preset(), ' +

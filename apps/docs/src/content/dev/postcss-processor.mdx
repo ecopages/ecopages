@@ -64,7 +64,7 @@ flowchart TD
 
 The plugin list loads lazily, once, on the first `transformStylesheet` (`ensurePostcssPlugins`); a failed load rejects the transform and is dropped, so the next stylesheet retries. Config finalization does not load the plugins, so a build that starts before `setup()` and an app without stylesheets both work.
 
-Resolution order in `collectPostcssPlugins`:
+Resolution order in `loadConfiguredPlugins`:
 
 1. `postcss.config.{js,cjs,mjs,ts}` in `rootDir`, imported dynamically. It may export `pluginFactories` and `plugins` (array or record). A record value that is not a plugin holds the options of the plugin its key names, which `createNamedPluginFactory` requires from the config file; `false` leaves it out. A function export is called once with `{ env, cwd }`. A config or a named plugin that fails to load, or a config without `plugins` or `pluginFactories`, throws, since the stylesheets would otherwise be written without the app's plugins.
 2. Otherwise `options.plugins` and `options.pluginFactories`.
@@ -74,7 +74,7 @@ Note that a config file wins over options.
 
 `createPluginList` (`plugin-list.ts`) makes the list from `plugins` and `pluginFactories`, on the first load and again after each content change: the order of `plugins`, a new instance from the factory of the same name where there is one, then the factories `plugins` does not name. `createPresetPlugins` records which plugin each preset factory made, so a preset plugin the app replaced or left out stays so. A `plugins` array in a config file has no names, so `pluginFactories` win over it.
 
-`setContext` adds the four config paths to the Processor's watched paths. A change to one makes `invalidateStylesheets` drop the plugin list and answer `'all'`, so an edit, or the fix of a broken config, needs no restart. `importConfig` imports it under a new URL each time and drops its `require` cache entry, because the runtime keeps a module and its failure by URL, and a CommonJS one by path. Modules the config imports stay cached.
+`setContext` adds the four config paths to the Processor's watched paths. A change to one makes `invalidateStylesheets` drop the plugin list and answer `'all'`, so an edit, or the fix of a broken config, needs no restart. A load stores its plugins only while it is the current one, and a stylesheet that waited for a replaced load waits for the new one. `importConfig` imports it under a new URL each time and drops its `require` cache entry, because the runtime keeps a module and its failure by URL, and a CommonJS one by path. Modules the config imports stay cached, and Bun also keeps their failure, so in development the error says to restart after a fix in one of them.
 
 `transformWithPostcss` runs the plugins and the `transformOutput` hook and returns the CSS with its dependencies; `PostCssProcessor.processStringOrBuffer` returns only the CSS. A PostCSS error rejects, and a `CssSyntaxError` names the file, line and column in its message. Nothing returns empty CSS for a failed stylesheet.
 

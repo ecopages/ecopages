@@ -142,7 +142,7 @@ The examples below import `autoprefixer`, `cssnano` and `postcss-import`. Instal
 
 ### Using `postcss.config.js`
 
-A `postcss.config.js`, `.cjs`, `.mjs` or `.ts` in the app root is used when there is one, and its plugins replace those of the options, a preset included. Its `plugins` are an array of plugins, or an object whose keys name packages installed in your app and whose values hold their options. `false` leaves a plugin out, and a value can also be a plugin you created:
+A `postcss.config.js`, `.cjs`, `.mjs` or `.ts` in the app root is used when there is one, and its plugins replace those of the options, a preset included. Its `plugins` are an array of plugins, or an object whose keys name packages installed in your app and whose values hold their options. `false` leaves a plugin out, and a value can also be a plugin you created. Named plugins are loaded with `require`, so import a package that only supports `import` in the config and give the plugin it creates:
 
 ```javascript
 // postcss.config.js
@@ -157,7 +157,7 @@ export default {
 
 The config can also be a function that returns that object, or a promise of it. It gets `env`, which is `development` in `ecopages dev` and `production` otherwise, and `cwd`, the app root. It runs once for all stylesheets, so it gets no `file`.
 
-A config that fails to load, exports no `plugins`, or names a plugin that is not installed fails `ecopages build`. `ecopages dev` shows the error, and loads the config again when you save it. After an edit to a file the config imports, restart the server.
+A config that fails to load, exports no `plugins`, or names a plugin that is not installed fails `ecopages build`. If the file belongs to another tool, move it out of the app root; otherwise export the preset's plugins from it. `ecopages dev` shows the error, and loads the config again when you save it. After an edit to a file the config imports, restart the server.
 
 Add the processor without arguments:
 

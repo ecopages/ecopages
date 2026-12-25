@@ -1,0 +1,12 @@
+{
+	"name": "@ecopages/e2e-solid-kit",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./index.ts"
+	},
+	"devDependencies": {
+		"@solidjs/web": "~2.0.6",
+		"solid-js": "~2.0.6"
+	}
+}

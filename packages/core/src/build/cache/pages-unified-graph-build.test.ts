@@ -360,4 +360,19 @@ describe('production server-module graph', () => {
 			fileSystem.readFileSync(path.join(manifest.outdir, nestedOutput)).toString(),
 		);
 	});
+
+	it('names the Integration that compiles a Page but cannot record it', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		const page = path.join(appDir, 'src/pages/about.html');
+		writeFileSync(page, '<main>about</main>');
+		const owner = appConfig.integrations.find((integration) => integration.compilePageModule);
+		assert.ok(owner);
+		Object.defineProperty(owner, 'serializeCompiledPageModule', { value: undefined });
+
+		await assert.rejects(
+			emitProductionServerModules({ appConfig, router: { templateRoutes: [{ filePath: page }] } }),
+			(error: Error) => error.message.includes(`The Integration "${owner.name}" compiles`),
+		);
+	});
 });

@@ -81,7 +81,9 @@ async function emitCompiledPageModule(
 		throw new Error(`No compilePageModule implementation for ${filePath}`);
 	}
 	if (!owner.serializeCompiledPageModule) {
-		throw new Error(`No serializeCompiledPageModule implementation for ${filePath}`);
+		throw new Error(
+			`The Integration "${owner.name}" compiles ${filePath} with compilePageModule() but has no serializeCompiledPageModule(), which a production build needs to record the result.`,
+		);
 	}
 
 	const compiled = await owner.compilePageModule(filePath, appConfig);

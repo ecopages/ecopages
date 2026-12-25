@@ -1767,6 +1767,7 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 *   // apiKey is guaranteed to be a valid UUID
 	 *   return ctx.json({ received: true });
 	 * }, {
+	 *   crossSite: 'allow-non-browser',
 	 *   schema: {
 	 *     headers: z.object({
 	 *       'x-api-key': z.string().uuid()
@@ -1779,10 +1780,12 @@ export interface ApiHandlerContext<TRequest extends Request = Request, TServer =
 	 * ```typescript
 	 * app.post('/webhooks/stripe', async (ctx) => {
 	 *   const signature = ctx.headers['stripe-signature'];
-	 *   // signature is guaranteed to exist
-	 *   const isValid = verifyStripeSignature(ctx.body, signature);
-	 *   return ctx.json({ verified: isValid });
+	 *   // The signature covers the bytes Stripe sent, so the route declares no `schema.body`: a parsed body does not verify.
+	 *   const rawBody = await ctx.request.text();
+	 *   if (!verifyStripeSignature(rawBody, signature)) throw HttpError.Unauthorized();
+	 *   return ctx.json({ received: true });
 	 * }, {
+	 *   crossSite: 'allow-non-browser',
 	 *   schema: {
 	 *     headers: z.object({
 	 *       'stripe-signature': z.string().min(1)
@@ -1888,6 +1891,26 @@ export const API_HANDLER_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OP
 export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
 
 /**
+ * One failure of a request part against its schema: the message, and the path of the value inside that part.
+ */
+export type RequestValidationIssue = { message: string; path?: Array<string | number> };
+
+/**
+ * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
+ *
+ * @remarks
+ * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
+ * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
+ * locals middleware provided and an unset `body`.
+ */
+export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
+	issues: RequestValidationIssue[],
+	context: ApiHandlerContext<TRequest, TServer>,
+) => Promise<Response> | Response;
+
+export type CrossSitePolicy = false | 'allow-non-browser';
+
+/**
  * Represents an API handler in EcoPages.
  * Defines the path, method, handler function, optional middleware, and validation schemas.
  *
@@ -1947,26 +1970,6 @@ export type ApiHandlerMethod = (typeof API_HANDLER_METHODS)[number];
  * });
  * ```
  */
-/**
- * One failure of a request part against its schema: the message, and the path of the value inside that part.
- */
-export type RequestValidationIssue = { message: string; path?: Array<string | number> };
-
-/**
- * Answers a request that failed its route's `schema`, in place of the default HTTP 400 JSON.
- *
- * @remarks
- * It receives every issue of the part that failed. The context is the route's base context: `params`, `query` and
- * `headers` are validated before the route's middleware and the body after it, so a body failure comes with the
- * locals middleware provided and an unset `body`.
- */
-export type InvalidRequestHandler<TRequest extends Request = Request, TServer = any> = (
-	issues: RequestValidationIssue[],
-	context: ApiHandlerContext<TRequest, TServer>,
-) => Promise<Response> | Response;
-
-export type CrossSitePolicy = false | 'allow-non-browser';
-
 export interface ApiHandler<TPath extends string = string, TRequest extends Request = Request, TServer = any> {
 	/**
 	 * The URL pattern. `''` for a handler built without `path`, which an endpoint file exports;

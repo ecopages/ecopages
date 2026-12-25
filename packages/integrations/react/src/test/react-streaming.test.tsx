@@ -617,7 +617,9 @@ describe('the time limit of React children in a Foreign Component', () => {
 			const Direct = ({ children }: { children?: ReactNode }) => children;
 			const Outer = place === 'the shell' ? Direct : Slow;
 			const waiting = Promise.withResolvers<void>();
+			const signals: (AbortSignal | undefined)[] = [];
 			const NeverReady = () => {
+				signals.push(getRenderSignal());
 				waiting.resolve();
 				return <Never />;
 			};
@@ -632,12 +634,14 @@ describe('the time limit of React children in a Foreign Component', () => {
 			await waiting.promise;
 			await vi.advanceTimersByTimeAsync(9_900);
 			expect(ended).toBe(false);
+			expect(signals[0]?.aborted).toBe(false);
 			await vi.advanceTimersByTimeAsync(700);
 			const html = await reading;
 
 			expect(html).toContain('<b>frame');
 			expect(html).toContain('nested fallback');
 			expect(html).toMatch(/<\/html>$/);
+			expect(signals[0]?.aborted).toBe(true);
 		},
 	);
 });
@@ -672,6 +676,53 @@ describe('the signal of a render', () => {
 		open();
 		await rendered.catch(() => {});
 		expect(getRenderSignal()).toBeUndefined();
+	});
+
+	it('aborts at the time limit of a finished Page, before the fallback renders the component again', async () => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const never = new Promise<void>(() => {});
+		const seen: { signal?: AbortSignal; aborted?: boolean }[] = [];
+		const Reading = () => {
+			const signal = getRenderSignal();
+			seen.push({ signal, aborted: signal?.aborted });
+			use(never);
+			return null;
+		};
+		const Page = page(
+			() => (
+				<Suspense fallback="waited">
+					<Reading />
+				</Suspense>
+			),
+			{ stream: false },
+		);
+
+		const html = await read(await execute(await createRenderer({ renderTimeoutMs: 40 }), Page));
+
+		expect(html).toContain('waited');
+		expect(seen.map(({ aborted }) => aborted)).toEqual([false, true]);
+		expect(seen[0]?.signal?.aborted).toBe(true);
+	});
+
+	it('stays as it is when the visitor leaves after a finished Page rendered', async () => {
+		const signals: (AbortSignal | undefined)[] = [];
+		const Reading = () => {
+			signals.push(getRenderSignal());
+			return <p>read</p>;
+		};
+		const client = new AbortController();
+		await read(
+			await execute(
+				await createRenderer(),
+				page(() => <Reading />, { stream: false }),
+				undefined,
+				client.signal,
+			),
+		);
+
+		client.abort(new Error('left'));
+
+		expect(signals[0]?.aborted).toBe(false);
 	});
 });
 

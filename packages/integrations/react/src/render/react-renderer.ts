@@ -293,16 +293,14 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		delivery: RenderDelivery | undefined,
 		identifierPrefix: string | undefined,
 	): Promise<string> {
-		return runWithRenderSignal(delivery?.streams ? delivery.signal : delivery?.clientSignal, () =>
-			renderReactHtml(this.getReactRuntimeModules(), element, {
-				timeoutMs: this.getRuntimeState().renderTimeoutMs,
-				label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
-				nonce: delivery?.nonce,
-				identifierPrefix,
-				signal: delivery?.streams ? delivery.signal : undefined,
-				clientSignal: delivery?.clientSignal,
-			}),
-		);
+		return renderReactHtml(this.getReactRuntimeModules(), element, {
+			timeoutMs: this.getRuntimeState().renderTimeoutMs,
+			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
+			nonce: delivery?.nonce,
+			identifierPrefix,
+			signal: delivery?.streams ? delivery.signal : undefined,
+			clientSignal: delivery?.clientSignal,
+		});
 	}
 
 	/**

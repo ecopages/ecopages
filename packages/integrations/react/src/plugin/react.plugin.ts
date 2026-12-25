@@ -126,9 +126,9 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			serve: serverComponents
 				? { module: serverComponents.module, options: serverComponents.serveOptions(serve) }
 				: { module: '@ecopages/react/serve', options: serve },
-			serveIntegration: (serverComponents?.createServeIntegration ?? createServeIntegration)(serve, {
-				hmrPageMetadataCache,
-			}),
+			serveIntegration: serverComponents
+				? serverComponents.createServeIntegration(serve, { hmrPageMetadataCache })
+				: createServeIntegration(serve, { hmrPageMetadataCache }),
 			jsxImportSource: 'react',
 		});
 

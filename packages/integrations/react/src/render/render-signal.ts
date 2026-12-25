@@ -6,5 +6,11 @@ const renderSignal = new AsyncLocalStorage<AbortSignal | undefined>();
 export const runWithRenderSignal = <T>(signal: AbortSignal | undefined, render: () => T): T =>
 	renderSignal.run(signal, render);
 
-/** The signal that aborts the server render around the caller, or `undefined` when nothing can abort it. */
+/**
+ * The signal React renders the caller's tree with: it aborts when the visitor leaves and when the render reaches its
+ * time limit. `undefined` outside a render.
+ *
+ * @remarks
+ * HTML that is shared or cached waits for no visitor, so there it aborts at the time limit alone.
+ */
 export const getRenderSignal = (): AbortSignal | undefined => renderSignal.getStore();

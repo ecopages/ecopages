@@ -51,8 +51,11 @@ function getLinkIneligibilityReason(
 	}
 
 	const href = link.getAttribute('href');
-	if (!href || href.startsWith('#') || href.startsWith('javascript:')) {
+	if (!href || href.startsWith('javascript:')) {
 		return 'invalid-href';
+	}
+	if (href.startsWith('#')) {
+		return isSamePageHref(link.href) ? 'same-page-hash' : 'invalid-href';
 	}
 
 	const url = new URL(link.href);
@@ -108,6 +111,56 @@ export function isSamePageHref(href: string, currentHref: string = window.locati
 /** Returns whether an href adds a fragment to the current page. */
 export function isSamePageHashNavigationHref(href: string): boolean {
 	return new URL(href, window.location.href).hash.length > 0 && isSamePageHref(href);
+}
+
+/** A click on a link to a fragment of the current page, which the browser is about to follow. */
+export type EcoFragmentClick = {
+	href: string;
+	event: MouseEvent;
+	timestamp: number;
+};
+
+/** Returns the click to remember for {@link isFragmentPopState}, or `null` when it follows no fragment of the page. */
+export function getFragmentClick(
+	event: MouseEvent,
+	link: HTMLAnchorElement,
+	decision: LinkNavigationDecision,
+	timestamp: number,
+): EcoFragmentClick | null {
+	if (decision.shouldIntercept || decision.reason !== 'same-page-hash') return null;
+	return { href: link.href, event, timestamp };
+}
+
+/**
+ * Returns whether a `popstate` only moved within the shown page, so a router leaves it to the browser.
+ *
+ * @param href - The absolute URL the browser is at now
+ * @param shownHref - The absolute URL the shown page was committed at, or the last fragment followed in it
+ * @param click - The last click, when it was on a fragment link and no `popstate` came since
+ * @param now - The current time, on the clock of `click.timestamp`
+ *
+ * @remarks
+ * The browser fires `popstate` for a followed fragment link too, and has moved scroll and focus by then. A router that
+ * answered by loading the page again would replace the focused element.
+ *
+ * Without a click, only a different fragment counts. Two equal URLs do not: a script may have pushed an entry of its
+ * own and changed the page, and going back from it has to load the page again. The click tells a fragment followed
+ * twice from that case, and also one followed after a script changed the URL.
+ *
+ * A click counts only for the `popstate` it causes. One that a script cancelled causes none, and `defaultPrevented`
+ * tells so once every listener ran. The age limit covers any other click without a `popstate`.
+ */
+export function isFragmentPopState(
+	href: string,
+	shownHref: string,
+	click: EcoFragmentClick | null,
+	now: number,
+	maxAgeMs = 1000,
+): boolean {
+	if (click && click.href === href && !click.event.defaultPrevented && now - click.timestamp <= maxAgeMs) {
+		return true;
+	}
+	return href !== shownHref && (href.includes('#') || shownHref.includes('#')) && isSamePageHref(href, shownHref);
 }
 
 /**

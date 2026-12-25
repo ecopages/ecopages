@@ -18,3 +18,22 @@ test('hydrates a Page behind middleware in an app where Solid renders the whole 
 	expect(await readViolations()).toEqual([]);
 	expect(reports).toEqual([]);
 });
+
+test('hydrates a component a workspace package ships uncompiled, without its server code', async ({ page }) => {
+	const reports = collectReports(page);
+	const scripts: Promise<string>[] = [];
+	page.on('response', (response) => {
+		if (response.request().resourceType() === 'script') scripts.push(response.text());
+	});
+
+	await page.goto('/');
+	await expect(page.locator('eco-solid-root[data-eco-hydrated]')).toHaveCount(1);
+
+	await expect(page.getByTestId('note-length')).toHaveText('27');
+	await page.getByTestId('kit-meter').click();
+	await expect(page.getByTestId('kit-meter')).toHaveText('kit-meter: 1');
+	const code = (await Promise.all(scripts)).join('\n');
+	expect(code).toContain('kit-meter');
+	expect(code).not.toContain('only-on-the-server');
+	expect(reports).toEqual([]);
+});

@@ -31,7 +31,13 @@ import {
 } from 'react';
 import { type EcoRouterOptions, DEFAULT_OPTIONS } from './types.ts';
 import { RouterContext, type RouterNavigateRequestOptions } from './context.ts';
-import { getLinkNavigationDecision, isSamePageHashNavigationHref } from '@ecopages/core/client';
+import {
+	type EcoFragmentClick,
+	getFragmentClick,
+	getLinkNavigationDecision,
+	isFragmentPopState,
+	isSamePageHashNavigationHref,
+} from '@ecopages/core/client';
 import { invalidateNavigationHtml } from '@ecopages/core/client';
 import { type PageState } from './navigation.ts';
 import { PageErrorBoundary } from './page-error-boundary.ts';
@@ -271,6 +277,7 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 	const queuedNavigationHrefRef = useRef<string | null>(null);
 	const committedPathRef = useRef('');
 	const previousUrlRef = useRef<string | null>(null);
+	const fragmentClickRef = useRef<EcoFragmentClick | null>(null);
 
 	useEffect(() => {
 		isNavigatingRef.current = isNavigating;
@@ -419,6 +426,7 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 	});
 
 	const handleClick = useEffectEvent((event: MouseEvent) => {
+		fragmentClickRef.current = null;
 		if (!runtimeActiveRef.current) {
 			pendingPointerNavigationRef.current = null;
 			return;
@@ -448,6 +456,7 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 			reloadAttribute: options.reloadAttribute,
 		});
 		if (!decision.shouldIntercept) {
+			fragmentClickRef.current = getFragmentClick(event, link, decision, performance.now());
 			if (options.debug) {
 				console.debug('[EcoRouter] Not intercepting link click:', decision.reason, link.href);
 			}
@@ -468,11 +477,26 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 	});
 
 	const handlePopState = useEffectEvent(() => {
+		const fragmentClick = fragmentClickRef.current;
+		fragmentClickRef.current = null;
 		if (!runtimeActiveRef.current) {
 			return;
 		}
 
-		navigate(window.location.pathname + window.location.search + window.location.hash, { isPopState: true });
+		const { href, pathname, search, hash } = window.location;
+		const path = pathname + search + hash;
+		const shownHref = previousUrlRef.current;
+		if (
+			shownHref !== null &&
+			!getEcoNavigationRuntime().hasPendingNavigationTransaction() &&
+			isFragmentPopState(href, shownHref, fragmentClick, performance.now())
+		) {
+			previousUrlRef.current = href;
+			committedPathRef.current = path;
+			return;
+		}
+
+		navigate(path, { isPopState: true });
 	});
 
 	useEffect(() => {

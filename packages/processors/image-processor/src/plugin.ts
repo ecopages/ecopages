@@ -68,7 +68,8 @@ export class ImageProcessorPlugin extends Processor<EncodingOptions> {
 				rootDir,
 				cacheDir,
 				outputDir: path.join(distDir, OUTPUT_PATH),
-				publicUrl: `${config.basePath}/${OUTPUT_PATH}`,
+				distDir,
+				basePath: config.basePath,
 			},
 			this.encoding,
 		);

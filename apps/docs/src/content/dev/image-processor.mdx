@@ -54,7 +54,7 @@ The key is a hash of the image's bytes with the format, the quality, the widths 
 
 The server and the browser build ask for the same image at about the same time, so calls for the same bytes share one promise. `setup()` removes entries whose image is gone, and the files no entry names.
 
-`writeHashedBrowserAsset` puts each file in `<client output>/assets/images`, served at `<basePath>/assets/images`, under a name from its bytes, so its URL can be cached for good.
+`writeHashedBrowserAsset` puts each file in `<client output>/assets/images`, and `distPublicUrl`, the one rule for the URL of a built file, gives its URL, under a name from its bytes, so its URL can be cached for good.
 
 ## Attributes
 

@@ -1,4 +1,4 @@
-import { contentHash, writeHashedBrowserAsset } from '@ecopages/core/processor';
+import { contentHash, distPublicUrl, writeHashedBrowserAsset } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import type { ImageSource } from './attributes.ts';
@@ -24,8 +24,9 @@ export interface EncodedImageLocations {
 	cacheDir: string;
 	/** The folder of the client output the files are copied into. */
 	outputDir: string;
-	/** The URL of `outputDir`, without a slash at the end. */
-	publicUrl: string;
+	/** The client output, which holds `outputDir`. */
+	distDir: string;
+	basePath: string;
 }
 
 /**
@@ -105,13 +106,14 @@ export class EncodedImageCache {
 	}
 
 	private publish(files: CacheEntry['files']): ImageSource {
+		const { basePath, distDir, outputDir } = this.locations;
 		const candidates = files.map(({ name, width, height }) => {
 			const written = writeHashedBrowserAsset({
 				bytes: fileSystem.readFileAsBuffer(this.cached(name)),
-				directory: this.locations.outputDir,
+				directory: outputDir,
 				extension: path.extname(name),
 			});
-			return { src: `${this.locations.publicUrl}/${path.basename(written)}`, width, height };
+			return { src: distPublicUrl(basePath, distDir, written), width, height };
 		});
 		const largest = candidates[candidates.length - 1]!;
 		if (candidates.length === 1) return largest;

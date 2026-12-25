@@ -26,7 +26,11 @@ function createRenderer(hydrates = false): ReactRenderer {
 	return renderer;
 }
 
-const identity = (name: string) => ({ id: name, file: `/app/${name}.tsx`, integration: 'react' });
+const identity = (name: string) => ({
+	id: name,
+	file: path.join(appConfig.rootDir, `app/${name}.tsx`),
+	integration: 'react',
+});
 
 type IslandProps = { label?: unknown; children?: ReactNode };
 

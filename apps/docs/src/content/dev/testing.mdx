@@ -135,8 +135,8 @@ A test that starts a server process of its own uses `e2e/utils/server-process.ts
 
 - `spawnServer()` starts it, and `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it.
 - `anyPortEnv` is the environment of a server that starts once (`start`, `preview` or `dist/server/app.mjs`): the OS picks the port as the server binds it.
-- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, or a build that names its own origin. The port is free on `127.0.0.1` and on `::1`, since `localhost` can be either, lies below the range the OS uses for outgoing connections, and comes from a block of ports only that test worker uses.
-- `waitForServedOrigin()` returns the origin the server logs once it listens, and fails at once when `ecopages dev` reports a failed start, after which it stays alive and waits for a file change. Wait for it before the first request: another process can take a reserved port first, and would answer until the server exits.
+- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, or a build that names its own origin. The port is free on `127.0.0.1` and on `::1`, since `localhost` can be either, lies below the range the OS uses for outgoing connections, and comes from a block of ports that no other worker of the same run uses; two runs at once can still pick the same port.
+- `waitForServedOrigin()` returns the origin the server logs once it listens, and fails at once when `ecopages dev` reports a failed start, after which it stays alive and waits for a file change. A test of that recovery waits with `waitForResponse()` instead. Wait for it before the first request: another process can take a reserved port first, and would answer until the server exits.
 - `waitForResponse()` requests a URL until a response passes its `ready` check. Before the ready line, as for the error page of a dev server that fails to start, `ready` accepts only what that server answers.
 - `waitUntil()` waits for any other condition.
 

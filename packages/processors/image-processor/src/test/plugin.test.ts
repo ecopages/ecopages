@@ -1,446 +1,200 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
+import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { path } from '@ecopages/file-system/path';
 import sharp from 'sharp';
-import { finalizeEcoPagesConfig } from '@ecopages/core/config';
-import { GENERATED_BASE_PATHS } from '@ecopages/core/build';
-import type { EcoBuildOnLoadResult, EcoBuildPluginBuilder } from '@ecopages/core/processor';
-import { ImageProcessor } from '../image-processor';
-import { imageProcessorPlugin } from '../plugin';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as encoder from '../image-encoder.ts';
+import { imageProcessorPlugin, type ImageProcessorOptions, type ImageProcessorPlugin } from '../plugin.ts';
 
-const tempRoots: string[] = [];
+vi.mock('../image-encoder.ts', { spy: true });
 
-async function createTestImage(filePath: string, background = '#ffffff'): Promise<void> {
-	await sharp({
-		create: {
-			width: 1200,
-			height: 800,
-			channels: 4,
-			background,
-		},
-	})
-		.png()
-		.toFile(filePath);
-}
+describe('imageProcessorPlugin', () => {
+	let rootDir: string;
+	let photo: string;
 
-function createImageProcessorPlugin(options: {
-	sourceDir: string;
-	outputDir: string;
-	publicPath?: string;
-	sizes?: Array<{ width: number; label: string }>;
-}) {
-	return imageProcessorPlugin({
-		options: {
-			sourceDir: options.sourceDir,
-			outputDir: options.outputDir,
-			publicPath: options.publicPath ?? '/images',
-			quality: 80,
-			format: 'webp',
-			sizes: options.sizes ?? [{ width: 320, label: 'sm' }],
-		},
-	});
-}
+	const outputDir = () => path.join(rootDir, 'dist/client/assets/images');
+	const cacheDir = () => path.join(rootDir, '.eco/cache/ecopages-image-processor');
+	const outputs = () => fs.readdirSync(outputDir()).filter((name) => !name.startsWith('.'));
 
-afterEach(() => {
-	vi.restoreAllMocks();
-	for (const root of tempRoots.splice(0)) {
-		fs.rmSync(root, { recursive: true, force: true });
-	}
-});
+	const createPhoto = (file: string, width = 1200, height = 800, background = '#336699') => {
+		const target = path.join(rootDir, file);
+		fs.mkdirSync(path.dirname(target), { recursive: true });
+		return sharp({ create: { width, height, channels: 3, background } })
+			.toFormat(path.extname(file).toLowerCase() === '.jpg' ? 'jpeg' : 'png')
+			.toFile(target)
+			.then(() => target);
+	};
 
-describe('ImageProcessorPlugin', () => {
-	test('routes the source images of a watch batch through one processing call and each deleted source', async () => {
-		const rootDir = path.fromNative(
-			fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-watch-batch-')),
-		);
-		tempRoots.push(rootDir);
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const plugin = createImageProcessorPlugin({
-			sourceDir,
-			outputDir: path.join(rootDir, 'dist', 'client', 'images'),
-		});
-		plugin.setContext(
-			await finalizeEcoPagesConfig({ rootDir, baseUrl: 'http://localhost:3000', processors: [plugin] }),
-		);
-		await plugin.setup();
-		const processSpy = vi.spyOn(plugin, 'process').mockResolvedValue();
-		const deleteSpy = vi.spyOn(plugin, 'deleteProcessedImagesbyPath').mockResolvedValue();
-		const watchConfig = plugin.getWatchConfig();
-		if (!watchConfig?.onChanges) {
-			throw new Error('Expected image processor batched watch handler');
-		}
+	const createPlugin = async (options?: ImageProcessorOptions, basePath = ''): Promise<ImageProcessorPlugin> => {
+		const plugin = imageProcessorPlugin(options);
+		plugin.setContext(await finalizeEcoPagesConfig({ rootDir, basePath, processors: [plugin] }));
+		return plugin;
+	};
 
-		await watchConfig.onChanges({
-			created: [`${sourceDir}/created.png`, `${rootDir}/src/public/hero.png`],
-			changed: [`${sourceDir}/changed.png`],
-			deleted: [`${sourceDir}/deleted.png`, `${rootDir}/src/public/hero.png`],
-			bridge: {} as never,
-		});
-
-		expect(processSpy).toHaveBeenCalledTimes(1);
-		expect(processSpy).toHaveBeenCalledWith([`${sourceDir}/created.png`, `${sourceDir}/changed.png`]);
-		expect(deleteSpy).toHaveBeenCalledTimes(1);
-		expect(deleteSpy).toHaveBeenCalledWith(`${sourceDir}/deleted.png`);
+	beforeEach(async () => {
+		vi.mocked(encoder.encodeImage).mockClear();
+		rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'image-processor-'))));
+		photo = await createPhoto('src/plant.jpg');
 	});
 
-	test('finalization leaves images and their types alone until setup', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-prepare-')));
-		tempRoots.push(rootDir);
-
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(path.join(sourceDir, 'hero.png'));
-
-		const plugin = createImageProcessorPlugin({ sourceDir, outputDir });
-
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		plugin.setContext(appConfig);
-
-		expect(plugin.appTypes().declarations).not.toContain('heroPng');
-		expect(fs.existsSync(outputDir)).toBe(false);
-
-		await plugin.setup();
-
-		expect(plugin.appTypes().declarations).toContain('export const heroPng: ImageSpecifications;');
-		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
+	afterEach(() => {
+		fs.rmSync(rootDir, { recursive: true, force: true });
 	});
 
-	test.each([
-		['the default', 'default', '/sub/assets/optimized'],
-		['the default of options that leave it out', 'partial', '/sub/assets/optimized'],
-		['an explicit value as written', 'explicit', '/images'],
-	] as const)('serves images at %s publicPath under a Base Path', async (_name, kind, expected) => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-base-path-')));
-		tempRoots.push(rootDir);
-		const sourceDir = path.join(rootDir, 'src', 'public', 'assets', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(path.join(sourceDir, 'hero.png'));
-		const plugin = {
-			default: () => imageProcessorPlugin({}),
-			partial: () => imageProcessorPlugin({ options: { sourceDir, quality: 80 } }),
-			explicit: () =>
-				createImageProcessorPlugin({ sourceDir, outputDir: path.join(rootDir, 'dist', 'client', 'images') }),
-		}[kind]();
-		vi.stubEnv('__ECOPAGES_BASE_PATH__', '');
-		const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/sub', processors: [plugin] });
-		plugin.setContext(appConfig);
+	it('encodes an image at each width below its own, and at its own', async () => {
+		const image = await (await createPlugin()).loadAsset(photo);
 
-		await plugin.setup();
-
-		const srcs = Object.values(plugin.processedImages).map((image) => image.attributes.src);
-		expect(srcs).toHaveLength(1);
-		expect(srcs[0]).toMatch(new RegExp(`^${expected}/[^/]+$`, 'u'));
+		expect(image).toMatchObject({ width: 1200, height: 800 });
+		expect(image.srcset?.split(', ').map((candidate) => candidate.split(' ')[1])).toEqual([
+			'320w',
+			'640w',
+			'960w',
+			'1200w',
+		]);
+		expect(image.srcset).toContain(`${image.src} 1200w`);
+		expect(outputs()).toHaveLength(4);
+		const file = path.join(outputDir(), path.basename(image.src));
+		expect(await sharp(file).metadata()).toMatchObject({ format: 'webp', width: 1200, height: 800 });
 	});
 
-	test('finalization followed by setup processes images exactly once', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-once-')));
-		tempRoots.push(rootDir);
+	it('never encodes an image above the largest configured width', async () => {
+		const image = await (await createPlugin({ widths: [600, 300] })).loadAsset(photo);
 
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(path.join(sourceDir, 'hero.png'));
-
-		const processDirectorySpy = vi.spyOn(ImageProcessor.prototype, 'processDirectory');
-		const plugin = createImageProcessorPlugin({ sourceDir, outputDir });
-
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		plugin.setContext(appConfig);
-
-		expect(processDirectorySpy).not.toHaveBeenCalled();
-
-		await plugin.setup();
-
-		expect(processDirectorySpy).toHaveBeenCalledTimes(1);
-		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
+		expect(image).toMatchObject({ width: 600, height: 400 });
+		expect(outputs()).toHaveLength(2);
 	});
 
-	test('setup rehydrates generated files after dist cleanup removes them', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-plugin-')));
-		tempRoots.push(rootDir);
+	it('gives an image smaller than every width one file and no srcset', async () => {
+		const image = await (await createPlugin()).loadAsset(await createPhoto('src/icon.png', 64, 32));
 
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-		const imagePath = path.join(sourceDir, 'hero.png');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(imagePath);
-
-		const processDirectorySpy = vi.spyOn(ImageProcessor.prototype, 'processDirectory');
-		const plugin = createImageProcessorPlugin({ sourceDir, outputDir });
-
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		plugin.setContext(appConfig);
-
-		expect(processDirectorySpy).not.toHaveBeenCalled();
-		expect(
-			fs.existsSync(outputDir) ? fs.readdirSync(outputDir).some((file) => file.endsWith('.webp')) : false,
-		).toBe(false);
-
-		await plugin.setup();
-
-		const runtimeVirtualModulePath = path.join(
-			rootDir,
-			'dist',
-			'client',
-			GENERATED_BASE_PATHS.cache,
-			'ecopages-image-processor',
-			'virtual-module.ts',
-		);
-
-		expect(processDirectorySpy).toHaveBeenCalledTimes(1);
-		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
-		expect(fs.existsSync(runtimeVirtualModulePath)).toBe(true);
-
-		fs.rmSync(path.join(rootDir, 'dist'), { recursive: true, force: true });
-
-		await plugin.setup();
-
-		expect(processDirectorySpy).toHaveBeenCalledTimes(2);
-		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
-		expect(fs.existsSync(runtimeVirtualModulePath)).toBe(true);
+		expect(image).toEqual({ src: expect.stringMatching(/^\/assets\/images\/\w+\.webp$/), width: 64, height: 32 });
 	});
 
-	test('setup syncs processed images from disk without invoking sharp', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-sync-')));
-		tempRoots.push(rootDir);
+	it('serves images under the base path', async () => {
+		const image = await (await createPlugin({}, '/docs')).loadAsset(photo);
 
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(path.join(sourceDir, 'hero.png'));
-
-		const plugin = createImageProcessorPlugin({ sourceDir, outputDir });
-
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		plugin.setContext(appConfig);
-
-		await plugin.setup();
-
-		const processDirectorySpy = vi.spyOn(ImageProcessor.prototype, 'processDirectory');
-
-		await plugin.setup();
-
-		expect(processDirectorySpy).not.toHaveBeenCalled();
-		expect(Object.keys(plugin.processedImages)).toContain('hero.png');
-		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
+		expect(image.src).toMatch(/^\/docs\/assets\/images\//);
+		expect(image.srcset).toContain(', /docs/assets/images/');
 	});
 
-	test('the server module exports images prepared by another process without setup', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-worker-')));
-		tempRoots.push(rootDir);
+	it('gives a turned photo the size it is shown at', async () => {
+		const turned = path.join(rootDir, 'src/turned.jpg');
+		await sharp(photo).withMetadata({ orientation: 6 }).toFile(turned);
 
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(path.join(sourceDir, 'hero.png'));
+		const image = await (await createPlugin({ widths: [] })).loadAsset(turned);
 
-		const mainPlugin = createImageProcessorPlugin({ sourceDir, outputDir });
-		mainPlugin.setContext(
-			await finalizeEcoPagesConfig({ rootDir, baseUrl: 'http://localhost:3000', processors: [mainPlugin] }),
-		);
-		await mainPlugin.setup();
+		expect(image).toMatchObject({ width: 800, height: 1200 });
+	});
 
-		const workerPlugin = createImageProcessorPlugin({ sourceDir, outputDir });
-		workerPlugin.setContext(
-			await finalizeEcoPagesConfig({ rootDir, baseUrl: 'http://localhost:3000', processors: [workerPlugin] }),
-		);
-		const processDirectorySpy = vi.spyOn(ImageProcessor.prototype, 'processDirectory');
-		let loadModule: (() => Promise<EcoBuildOnLoadResult> | EcoBuildOnLoadResult) | undefined;
-		const [imagePlugin] = workerPlugin.plugins();
-		await imagePlugin?.setup({
-			module: (_specifier, callback) => {
-				loadModule = callback;
+	it('shares one encode between the builds that import an image at once', async () => {
+		const plugin = await createPlugin();
+
+		const [server, browser] = await Promise.all([plugin.loadAsset(photo), plugin.loadAsset(photo)]);
+
+		expect(server).toEqual(browser);
+		expect(encoder.encodeImage).toHaveBeenCalledOnce();
+	});
+
+	it('takes the files of the last build when the output was emptied', async () => {
+		const first = await (await createPlugin()).loadAsset(photo);
+		fs.rmSync(path.join(rootDir, 'dist'), { recursive: true });
+
+		const second = await (await createPlugin()).loadAsset(photo);
+
+		expect(second).toEqual(first);
+		expect(outputs()).toHaveLength(4);
+		expect(encoder.encodeImage).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		['the image changed', async () => void (await createPhoto('src/plant.jpg', 1200, 800, '#aa0000')), {}],
+		['the quality changed', async () => {}, { quality: 40 }],
+		['the format changed', async () => {}, { format: 'jpeg' as const }],
+		[
+			'a cached file is gone',
+			async () => {
+				const files = path.join(cacheDir(), 'files');
+				fs.rmSync(path.join(files, fs.readdirSync(files)[0]!));
 			},
-		} as EcoBuildPluginBuilder);
+			{},
+		],
+	])('encodes again when %s', async (_case, change, options) => {
+		await (await createPlugin()).loadAsset(photo);
+		await change();
 
-		const result = await loadModule?.();
+		await (await createPlugin(options)).loadAsset(photo);
 
-		expect(result?.contents).toContain('export const heroPng = ');
-		expect(processDirectorySpy).not.toHaveBeenCalled();
+		expect(encoder.encodeImage).toHaveBeenCalledTimes(2);
 	});
 
-	test('setup processes images when virtual module exists but outputs were removed', async () => {
-		const rootDir = path.fromNative(
-			fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-stale-module-')),
+	it('drops the cached files of images that are gone when it is set up', async () => {
+		const plugin = await createPlugin();
+		await plugin.loadAsset(photo);
+		await plugin.loadAsset(await createPhoto('src/icon.png', 64, 32));
+		fs.rmSync(photo);
+
+		await plugin.setup();
+
+		expect(fs.readdirSync(path.join(cacheDir(), 'files'))).toHaveLength(1);
+		expect(fs.readdirSync(cacheDir()).filter((name) => name.endsWith('.json'))).toHaveLength(1);
+	});
+
+	it('encodes nothing until a module imports an image', async () => {
+		await (await createPlugin()).setup();
+
+		expect(encoder.encodeImage).not.toHaveBeenCalled();
+		expect(fs.existsSync(outputDir())).toBe(false);
+	});
+
+	it('fails on a file that is not an image, and loads it once it is repaired', async () => {
+		const plugin = await createPlugin();
+		fs.writeFileSync(photo, 'not an image');
+
+		await expect(plugin.loadAsset(photo)).rejects.toThrow(/unsupported image format/);
+
+		await createPhoto('src/plant.jpg');
+		expect(await plugin.loadAsset(photo)).toMatchObject({ width: 1200 });
+	});
+
+	it('keeps an animation as webp and refuses it in another format', async () => {
+		const frames = await Promise.all(
+			['#ff0000', '#0000ff'].map((background) =>
+				sharp({ create: { width: 40, height: 20, channels: 3, background } }).png().toBuffer(),
+			),
 		);
-		tempRoots.push(rootDir);
+		const animation = path.join(rootDir, 'src/loop.gif');
+		await sharp(frames, { join: { animated: true } }).gif().toFile(animation);
 
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		await createTestImage(path.join(sourceDir, 'hero.png'));
+		const image = await (await createPlugin()).loadAsset(animation);
 
-		const processDirectorySpy = vi.spyOn(ImageProcessor.prototype, 'processDirectory');
-		const plugin = createImageProcessorPlugin({ sourceDir, outputDir });
-
-		const appConfig = await finalizeEcoPagesConfig({
-			rootDir,
-			baseUrl: 'http://localhost:3000',
-			processors: [plugin],
-		});
-		plugin.setContext(appConfig);
-
-		await plugin.setup();
-		expect(processDirectorySpy).toHaveBeenCalledTimes(1);
-
-		for (const file of fs.readdirSync(outputDir)) {
-			if (file.endsWith('.webp')) {
-				fs.rmSync(path.join(outputDir, file));
-			}
-		}
-
-		await plugin.setup();
-
-		expect(processDirectorySpy).toHaveBeenCalledTimes(2);
-		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
+		expect(image).toMatchObject({ width: 40, height: 20 });
+		const encoded = await sharp(path.join(outputDir(), path.basename(image.src))).metadata();
+		expect(encoded.pages).toBe(2);
+		await expect((await createPlugin({ format: 'avif' })).loadAsset(animation)).rejects.toThrow('it is animated');
 	});
 
-	test('setup encodes an image again that was replaced while no server ran', async () => {
-		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-replaced-')));
-		tempRoots.push(rootDir);
-		const sourceDir = path.join(rootDir, 'src', 'images');
-		fs.mkdirSync(sourceDir, { recursive: true });
-		const setupNewPlugin = async () => {
-			const plugin = createImageProcessorPlugin({
-				sourceDir,
-				outputDir: path.join(rootDir, 'dist', 'client', 'images'),
-			});
-			plugin.setContext(
-				await finalizeEcoPagesConfig({ rootDir, baseUrl: 'http://localhost:3000', processors: [plugin] }),
-			);
-			await plugin.setup();
-			return plugin.processedImages['hero.png'].attributes.src;
-		};
+	it('puts a transparent image on white in a format without transparency', async () => {
+		const clear = path.join(rootDir, 'src/clear.png');
+		await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+			.png()
+			.toFile(clear);
 
-		await createTestImage(path.join(sourceDir, 'hero.png'), '#ffffff');
-		const before = await setupNewPlugin();
-		await createTestImage(path.join(sourceDir, 'hero.png'), '#000000');
+		const image = await (await createPlugin({ format: 'jpeg' })).loadAsset(clear);
 
-		expect(await setupNewPlugin()).not.toBe(before);
+		const pixels = await sharp(path.join(outputDir(), path.basename(image.src))).raw().toBuffer();
+		expect(pixels[0]).toBeGreaterThan(250);
 	});
 
-	describe('watch deletions and edits', () => {
-		async function setupPlugin(rootDir: string, images: Record<string, string>) {
-			const sourceDir = path.join(rootDir, 'src', 'images');
-			fs.mkdirSync(sourceDir, { recursive: true });
-			for (const [name, background] of Object.entries(images)) {
-				await createTestImage(path.join(sourceDir, name), background);
-			}
+	it('types the extensions it loads, in both cases', async () => {
+		const { fileTypes } = (await createPlugin()).appTypes();
 
-			const plugin = createImageProcessorPlugin({
-				sourceDir,
-				outputDir: path.join(rootDir, 'dist', 'client', 'images'),
-				sizes: [
-					{ width: 320, label: 'sm' },
-					{ width: 640, label: 'md' },
-				],
-			});
-			const appConfig = await finalizeEcoPagesConfig({
-				rootDir,
-				baseUrl: 'http://localhost:3000',
-				processors: [plugin],
-			});
-			plugin.setContext(appConfig);
-			await plugin.setup();
+		expect(Object.keys(fileTypes ?? {})).toEqual(expect.arrayContaining(['.jpg', '.JPG', '.png', '.avif']));
+	});
 
-			const outputDir = path.join(rootDir, 'dist', 'client', 'images');
-			const onChanges = plugin.getWatchConfig()?.onChanges;
-			if (!onChanges) {
-				throw new Error('Expected image processor batched watch handler');
-			}
-
-			return {
-				plugin,
-				sourceDir,
-				outputDir,
-				notify: (changes: { created?: string[]; changed?: string[]; deleted?: string[] }) =>
-					onChanges({ created: [], changed: [], deleted: [], ...changes, bridge: {} as never }),
-			};
-		}
-
-		test('deleting a source image removes its optimized files', async () => {
-			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-delete-')));
-			tempRoots.push(rootDir);
-			const { plugin, sourceDir, outputDir, notify } = await setupPlugin(rootDir, {
-				'hero.png': '#ff0000',
-				'other.png': '#0000ff',
-			});
-			const heroFiles = plugin.processedImages['hero.png'].variants.map((variant) => path.basename(variant.src));
-			const otherFiles = plugin.processedImages['other.png'].variants.map((variant) =>
-				path.basename(variant.src),
-			);
-			expect(heroFiles).toHaveLength(2);
-
-			fs.rmSync(path.join(sourceDir, 'hero.png'));
-			await notify({ deleted: [path.join(sourceDir, 'hero.png')] });
-
-			for (const file of heroFiles) {
-				expect(fs.existsSync(path.join(outputDir, file))).toBe(false);
-			}
-			for (const file of otherFiles) {
-				expect(fs.existsSync(path.join(outputDir, file))).toBe(true);
-			}
-			expect(plugin.processedImages['hero.png']).toBeUndefined();
-		});
-
-		test('editing a source image removes the files of its previous version', async () => {
-			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-edit-')));
-			tempRoots.push(rootDir);
-			const { plugin, sourceDir, outputDir, notify } = await setupPlugin(rootDir, { 'hero.png': '#ff0000' });
-			const before = plugin.processedImages['hero.png'].variants.map((variant) => path.basename(variant.src));
-
-			await createTestImage(path.join(sourceDir, 'hero.png'), '#00ff00');
-			await notify({ changed: [path.join(sourceDir, 'hero.png')] });
-
-			const after = plugin.processedImages['hero.png'].variants.map((variant) => path.basename(variant.src));
-			expect(after).not.toEqual(before);
-			for (const file of before) {
-				expect(fs.existsSync(path.join(outputDir, file))).toBe(false);
-			}
-			for (const file of after) {
-				expect(fs.existsSync(path.join(outputDir, file))).toBe(true);
-			}
-		});
-
-		test('keeps a shared optimized file until its last source image is gone', async () => {
-			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-shared-')));
-			tempRoots.push(rootDir);
-			const { plugin, sourceDir, outputDir, notify } = await setupPlugin(rootDir, {
-				'a.png': '#ff00ff',
-				'b.png': '#ff00ff',
-			});
-			const files = plugin.processedImages['a.png'].variants.map((variant) => path.basename(variant.src));
-			expect(plugin.processedImages['b.png'].variants.map((variant) => path.basename(variant.src))).toEqual(
-				files,
-			);
-
-			await notify({ deleted: [path.join(sourceDir, 'a.png')] });
-			for (const file of files) {
-				expect(fs.existsSync(path.join(outputDir, file))).toBe(true);
-			}
-
-			await notify({ deleted: [path.join(sourceDir, 'b.png')] });
-			for (const file of files) {
-				expect(fs.existsSync(path.join(outputDir, file))).toBe(false);
-			}
-		});
+	it('names an option it does not take', () => {
+		expect(() => imageProcessorPlugin({ options: { sourceDir: 'src/images' } } as ImageProcessorOptions)).toThrow(
+			'Unknown option "options". imageProcessorPlugin() takes widths, quality and format.',
+		);
 	});
 });

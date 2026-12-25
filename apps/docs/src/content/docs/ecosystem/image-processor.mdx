@@ -1,21 +1,30 @@
 ---
 title: 'Image Processor'
-description: 'Optimize images at build time and render responsive EcoImage markup.'
+description: 'Import an image file, and render it at the right size with EcoImage.'
 order: 9
 ---
 
 import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { janKoprivaNex3P5IbnpgUnsplashJpg } from 'ecopages:images';
+import plant from '../../../images/jan-kopriva-nex3P5iBnPg-unsplash.jpg';
 
 # Image Processor
 
-The `@ecopages/image-processor` package provides powerful image processing capabilities for transforming and optimizing images for web use in your Ecopages project.
+With `@ecopages/image-processor` a module imports an image file, and `EcoImage` renders it. The build encodes the image at several widths, the browser downloads the one that fits, and the page keeps the room for it, so nothing jumps.
+
+```tsx
+import { EcoImage } from '@ecopages/image-processor/component/jsx';
+import plant from './plant.jpg';
+
+<EcoImage src={plant} alt="A green plant" width={600} class="card-image" />;
+```
+
+<EcoImage src={plant} alt="A green plant on a person's hand" width={600} />
+
+Photo by <a href="https://unsplash.com/@jxk?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Jan Kopřiva</a> on <a href="https://unsplash.com/photos/green-plant-on-persons-hand-nex3P5iBnPg?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Unsplash</a>
 
 ## Installation
-
-Install the package:
 
 <CodeTabs
 	name="image-processor-install"
@@ -27,231 +36,157 @@ Install the package:
 	defaultSelectedKey="npm"
 />
 
-## Configuration
-
-Add the image processor to your Ecopages configuration:
+Add the plugin to `eco.config.ts`:
 
 ```typescript
-import path from 'node:path';
 import { defineConfig } from '@ecopages/core/config';
-import { ecopagesJsxPlugin } from '@ecopages/ecopages-jsx';
 import { imageProcessorPlugin } from '@ecopages/image-processor';
 
-const appRoot = process.cwd();
-
 export default defineConfig({
-	rootDir: appRoot,
-	baseUrl: 'https://example.com',
-	processors: [
-		imageProcessorPlugin({
-			options: {
-				sourceDir: path.resolve(appRoot, 'src/images'),
-				outputDir: path.resolve(appRoot, 'dist/client/images'),
-				publicPath: '/images',
-				acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-				quality: 80,
-				format: 'webp',
-				sizes: [
-					{ width: 320, label: 'sm' },
-					{ width: 768, label: 'md' },
-					{ width: 1024, label: 'lg' },
-					{ width: 1920, label: 'xl' },
-				],
+	processors: [imageProcessorPlugin()],
+});
+```
+
+If your CSS has no such rule yet, add it, so an image shrinks with the page. Tailwind already has it.
+
+```css
+img {
+	max-width: 100%;
+	height: auto;
+}
+```
+
+## Import an image
+
+Keep an image next to the code that uses it, or in any other folder of the app, and import it by its path or by an alias such as `@/`. The import works in server and browser modules. AVIF, GIF, JPEG, PNG, TIFF and WebP files can be imported.
+
+The import is an object, `{ src, width, height, srcset }`:
+
+- `src` is the URL of the largest encoded file, `width` and `height` are the size of that file.
+- `srcset` lists every encoded file. An image with a single file has none.
+
+Only imported images are encoded and deployed. An image in the public folder is copied as it is, at its own URL; that is the place for one a URL names, such as a favicon.
+
+A missing or broken image fails the build, and the error names the image and the module that imports it. In development the page shows the error, and works again once you fix the file.
+
+The types come from the app's types entry, `.eco/types.d.ts`; see [`ecopages types`](/docs/reference/cli-reference#types).
+
+## EcoImage
+
+Import the component for your renderer:
+
+| Renderer | Import from |
+| --- | --- |
+| Ecopages JSX | `@ecopages/image-processor/component/jsx` |
+| React | `@ecopages/image-processor/component/react` |
+| KitaJS, or a function that returns HTML | `@ecopages/image-processor/component/html` |
+
+It takes the attributes of an `<img>` in that renderer, and these props:
+
+| Prop | Meaning |
+| --- | --- |
+| `src` | The imported image. |
+| `alt` | The text that stands for the image. Required; use `alt=""` for one that is only decoration. |
+| `width`, `height` | The size in CSS pixels. Give one, and the other follows from the shape of the image. Without either, it is the size of the largest file. |
+| `priority` | Loads the image at once, and before others. Use it for the one a visitor sees first. |
+
+An image loads lazily unless it has `priority`. The browser picks the file by the size the image has on the page (`sizes="auto"`). A browser without automatic sizes, and an image with `priority`, go by `width`. If your CSS gives a `priority` image another size, pass `sizes`:
+
+```tsx
+<EcoImage src={hero} alt="" priority sizes="(min-width: 60rem) 50vw, 100vw" />
+```
+
+An attribute you pass replaces the one `EcoImage` writes.
+
+### Size and crop
+
+`EcoImage` writes no styles. `width` and `height` give the image its room, and your CSS gives it any other size:
+
+```tsx
+<EcoImage src={plant} alt="A green plant" class="banner" />
+```
+
+```css
+.banner {
+	width: 100%;
+	height: 12rem;
+	object-fit: cover;
+}
+```
+
+## Another image on a small screen
+
+Write a `<picture>`. `sourceAttributes` gives a `<source>` its files and size, and `imageAttributes` gives an `<img>` what `EcoImage` would:
+
+```tsx
+import { imageAttributes, sourceAttributes } from '@ecopages/image-processor/component/jsx';
+import portrait from './plant-portrait.jpg';
+import plant from './plant.jpg';
+
+<picture>
+	<source media="(max-width: 40rem)" {...sourceAttributes(portrait)} />
+	<img {...imageAttributes(plant, { alt: 'A green plant', width: 600 })} />
+</picture>;
+```
+
+Each component module exports both helpers with the attribute names of its renderer. For another renderer, `@ecopages/image-processor/attributes` has them with HTML names.
+
+## Images in content collections
+
+Name the front matter fields that hold an image in the [collection](/docs/ecosystem/content-processor):
+
+```typescript
+contentProcessorPlugin({
+	options: {
+		collections: {
+			posts: {
+				contentDir: 'content/posts',
+				schema: z.object({ title: z.string(), cover: z.string() }),
+				images: ['cover'],
 			},
-		}),
-	],
-	integrations: [ecopagesJsxPlugin()],
+		},
+	},
 });
 ```
 
-The processor name and image asset capabilities are fixed inside the plugin factory. Pass options only through `imageProcessorPlugin({ options })`.
+Write a path that starts with `./` or `../`, relative to the content file:
 
-`outputDir` commonly targets a deployable path such as `dist/client/images`. Use a work-dir path only when processed files should stay inside `.eco` or another internal workspace.
+```yaml
+---
+title: A plant
+cover: ./plant.jpg
+---
+```
 
-### Configuration Options
+The entry then holds the imported image:
 
-All options live under `imageProcessorPlugin({ options })`:
+```tsx
+import { entries } from 'ecopages:content/posts';
 
-- `sourceDir`: Directory containing your source images
-- `outputDir`: Where processed images will be saved
-- `publicPath`: Public URL path for accessing images, written as given; include the app's [`basePath`](/docs/getting-started/configuration) in it. With no `options`, it is `/assets/optimized` under the `basePath`
-- `acceptedFormats`: Array of input image formats to process
-- `quality`: Output image quality (1-100)
-- `format`: Default output format
-- `sizes`: Array of responsive image sizes to generate
+entries.map((post) => <EcoImage src={post.cover} alt={post.title} />);
+```
 
-## Package Structure
+In MDX, import an image and render `EcoImage`. A Markdown image, `![A plant](./plant.jpg)`, is not processed: its URL stays as you wrote it.
 
-The image processor provides several entry points:
+## Options
 
-- Main processor: `@ecopages/image-processor`
-- Type definitions: `@ecopages/image-processor/types`
-- HTML Component: `@ecopages/image-processor/component/html`
-- Ecopages JSX Component: `@ecopages/image-processor/component/jsx`
-- React Component: `@ecopages/image-processor/component/react`
-
-The app's types entry, `.eco/types.d.ts`, types `ecopages:images` with one named export per image. Ecopages
-writes it at dev and build time and with `ecopages types`; list it first in the `include` of `tsconfig.json`.
-
-## Components Usage
-
-Spread an image imported from `ecopages:images` into the component: it carries the attributes and the size variants the processor generated. Images load lazily; pass `priority` for one that must load at once.
-
-### HTML Component
-
-Returns a markup string. Call it as a function, or use it as JSX in string-based runtimes such as KitaJS.
+All options are optional:
 
 ```typescript
-import { EcoImage } from '@ecopages/image-processor/component/html';
-import { heroImage } from 'ecopages:images';
-
-const imageHtml = EcoImage({
-	...heroImage,
-	alt: 'Hero image',
-	width: 800,
-	height: 600,
+imageProcessorPlugin({
+	widths: [320, 640, 960, 1280, 1920],
+	quality: 80,
+	format: 'webp',
 });
 ```
 
-### Ecopages JSX Component
+- `widths`: the widths to encode, in pixels. An image is never enlarged: it gets the widths below its own, and its own width up to the largest one listed.
+- `quality`: from 1 to 100.
+- `format`: `webp`, `avif`, `jpeg` or `png`. An animated image needs `webp`.
 
-```tsx
-import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { heroImage } from 'ecopages:images';
-
-function MyComponent() {
-	return <EcoImage {...heroImage} alt="Hero image" width={800} height={600} />;
-}
-```
-
-### React Component
-
-```tsx
-import { EcoImage } from '@ecopages/image-processor/component/react';
-import { heroImage } from 'ecopages:images';
-
-function MyComponent() {
-	return <EcoImage {...heroImage} alt="Hero image" width={800} height={600} />;
-}
-```
-
-## Importing Images
-
-The `ecopages:images` virtual module provides a unified, type-safe way to handle images across your project:
-
-```typescript
-// All images from your source directory are available as named exports
-import { heroImage, profilePicture, blogThumbnail } from 'ecopages:images';
-
-// Names are automatically converted to camelCase
-// example:
-// src/images/hero-image.jpg -> heroImage
-// src/images/profile_picture.png -> profilePicture
-```
-
-Import from `ecopages:images` in any module that needs it: a server render and a browser module each resolve it from their own graph, and no declaration is needed.
-
-#### Benefits:
-
-- **TypeScript Integration**: Full autocompletion support for image names
-- **Automatic Processing**: Images are processed at build time
-- **Tree Shaking**: Only imported images and their required metadata are included in the final bundle
-- **Type Safety**: Prevents imports of non-existent images
-- **Unified API**: Consistent way to handle images across your project
-
-## Dependencies
-
-The image processor uses:
-
-- [sharp](https://sharp.pixelplumbing.com/) for high-performance image processing
-- React 19 for the React component integration
-- [@ecopages/logger](https://www.npmjs.com/package/@ecopages/logger) for logging
-
-## Examples
-
-```tsx
-import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { janKoprivaNex3P5IbnpgUnsplashJpg } from 'ecopages:images';
-
-<div class="grid gap-8">
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		alt="green plant on persons hand"
-		layout="full-width"
-		height={200}
-	/>
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		alt="green plant on persons hand"
-		width={600}
-		height={200}
-		layout="constrained"
-	/>
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		alt="green plant on persons hand"
-		layout="fixed"
-		width={200}
-		height={200}
-	/>
-</div>;
-```
-
-<div class="grid gap-8 resize-x overflow-auto border border-on-background max-w-full place-items-center">
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		alt="green plant on persons hand"
-		layout="full-width"
-		height={200}
-	/>
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		alt="green plant on persons hand"
-		width={600}
-		height={200}
-		layout="constrained"
-	/>
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		alt="green plant on persons hand"
-		layout="fixed"
-		width={200}
-		height={200}
-	/>
-</div>
-
-```tsx
-import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { janKoprivaNex3P5IbnpgUnsplashJpg } from 'ecopages:images';
-
-<div class="grid gap-8">
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		width={400}
-		alt="green plant on persons hand"
-		priority={true}
-		unstyled={true}
-		data-test="attribute"
-	/>
-	<EcoImage {...janKoprivaNex3P5IbnpgUnsplashJpg} alt="green plant on persons hand" width={300} aspectRatio="1/2" />
-</div>;
-```
-
-<div class="grid gap-8 resize-x overflow-auto border border-on-background max-w-full place-items-center">
-	<EcoImage
-		{...janKoprivaNex3P5IbnpgUnsplashJpg}
-		width={400}
-		alt="green plant on persons hand"
-		priority={true}
-		unstyled={true}
-		data-test="attribute"
-	/>
-	<EcoImage {...janKoprivaNex3P5IbnpgUnsplashJpg} alt="green plant on persons hand" width={300} aspectRatio="1/2" />
-</div>
-
-Photo by <a href="https://unsplash.com/@jxk?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Jan Kopřiva</a> on <a href="https://unsplash.com/photos/green-plant-on-persons-hand-nex3P5iBnPg?utm_content=creditCopyText&utm_medium=referral&utm_source=unsplash">Unsplash</a>
+The files are served at `/assets/images`, under the app's [`basePath`](/docs/getting-started/configuration). Encoded images are kept in `.eco/cache`, outside `dist`, so a build encodes only what changed. In CI, keep that folder between runs to save the time.
 
 ## See also
 
-- [Custom Processor](/docs/plugins/custom-processor) — authoring processors
-- [Plugin Lifecycle](/docs/core/plugin-lifecycle) — when processor hooks run
+- [Content processor](/docs/ecosystem/content-processor): collections and front matter
+- [Custom Processor](/docs/plugins/custom-processor): load other files as imports

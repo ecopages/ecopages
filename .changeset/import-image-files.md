@@ -1,0 +1,46 @@
+---
+'@ecopages/image-processor': minor
+---
+
+Import an image file, and render it with `EcoImage`. The `ecopages:images` module is gone, with its generated names and its source folder.
+
+```tsx
+// Before
+import { EcoImage } from '@ecopages/image-processor/component/jsx';
+import { plantJpg } from 'ecopages:images';
+
+<EcoImage {...plantJpg} alt="A plant" width={600} layout="constrained" />;
+
+// After
+import { EcoImage } from '@ecopages/image-processor/component/jsx';
+import plant from '../images/plant.jpg';
+
+<EcoImage src={plant} alt="A plant" width={600} />;
+```
+
+Migrate an app with the codemod. It names each place it leaves to you:
+
+```bash
+npx @ecopages/codemod migrate-image-imports
+```
+
+- `EcoImage` writes no styles. If your CSS has no such rule, add `img { max-width: 100%; height: auto; }`. Replace `layout`, `aspectRatio`, `unstyled` and `staticVariant` with CSS, `width` or `sizes`.
+- `alt` is required by type. Use `alt=""` for decoration. The other props are the attributes of the renderer's own `<img>`.
+- Width and height are always written, and a lazy image lets the browser pick the file by its size on the page.
+- For a `<picture>`, or another renderer, use `imageAttributes` and `sourceAttributes`.
+- Encoded images are kept between builds, and an image no module imports is neither encoded nor deployed.
+- A missing or broken image fails the build, and the error names the image and its importer.
+
+The options are now `widths`, `quality` and `format`, all optional:
+
+```ts
+// Before
+imageProcessorPlugin({
+	options: { sourceDir: 'src/images', quality: 70, sizes: [{ width: 640, label: 'md' }] },
+});
+
+// After
+imageProcessorPlugin({ quality: 70, widths: [640] });
+```
+
+Images are served at `/assets/images`, under the app's `basePath`. `publicPath` is gone, so images can no longer have a host of their own. The `@ecopages/image-processor/types` entry is gone; an imported image is an `ImageSource`.

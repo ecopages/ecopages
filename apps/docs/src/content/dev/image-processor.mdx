@@ -30,7 +30,7 @@ flowchart TD
   E --> F["export default ImageSource"]
 ```
 
-An image nobody imports never reaches `loadAsset()`, so it is neither encoded nor deployed. `setup()` encodes nothing. The plugin checks its options as the config is read (`resolveEncodingOptions()`), so a wrong width fails before any build, and an `undefined` option keeps its default. A process that does not run it, such as the Lit static-render worker, loads images the same way.
+An image nobody imports never reaches `loadAsset()`, so it is neither encoded nor deployed. `setup()` encodes nothing. A process that does not run it, such as the Lit static-render worker, loads images the same way. The plugin checks its options as the config is read (`resolveEncodingOptions()`), so a wrong width fails before any build, and an `undefined` option keeps its default.
 
 ## Encoding
 

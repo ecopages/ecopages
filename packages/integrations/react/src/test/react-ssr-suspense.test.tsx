@@ -239,7 +239,7 @@ describe('React server rendering waits for Suspense', () => {
 			),
 		});
 
-		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page);
+		const html = await renderPage(await createRenderer(undefined, { hydratePages: true }), Page);
 
 		expect(html).toContain(
 			`<aside>${renderForeignSubtreeBoundary(
@@ -268,7 +268,7 @@ describe('React server rendering waits for Suspense', () => {
 			render: () => <p>page body</p>,
 		});
 
-		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page, Layout);
+		const html = await renderPage(await createRenderer(undefined, { hydratePages: true }), Page, Layout);
 
 		expect(html).toContain(
 			`<div data-layout="root">${renderForeignSubtreeBoundary(
@@ -311,7 +311,7 @@ describe('React server rendering waits for Suspense', () => {
 			render: () => <server.Content />,
 		});
 
-		const html = await renderPage(await createRenderer(undefined, { forceBrowserGraph: true }), Page, Layout);
+		const html = await renderPage(await createRenderer(undefined, { hydratePages: true }), Page, Layout);
 
 		expect(html).toContain('<p>from the layout</p>');
 		expect(html).toContain('<button data-testid="deferred-widget">');

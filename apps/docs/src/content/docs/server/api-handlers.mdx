@@ -279,7 +279,7 @@ await app.start();
 The group registration:
 
 - Prepends the prefix to each route (`/` becomes `/admin`, `/posts/:id` becomes `/admin/posts/:id`)
-- Applies middleware to all routes in the group
+- Applies middleware to all routes in the group, and to no route outside it. When a route outside the group matches the same URL, [the more specific one](/docs/core/routing#route-priority) answers
 - The middleware context is available in all handlers
 
 ## Extracted handlers

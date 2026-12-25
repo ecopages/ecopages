@@ -121,7 +121,9 @@ export function restoreRuntimeChildHtml(
  *
  * @remarks
  * Run it before the tokens are resolved. Only tokens of this tree are present: those queued while rendering a
- * Foreign Subtree's own children end up inside that subtree's HTML, which the browser keeps whole.
+ * Foreign Subtree's own children end up inside that subtree's HTML, which the browser keeps whole. A token before
+ * `<body` stays unwrapped, since a custom element in the document head ends it. An explicit view rendered with
+ * `partial` reaches this when it renders the document itself: nothing names it as the Html template.
  */
 export function wrapForeignSubtreeTokens(
 	html: string,
@@ -129,6 +131,9 @@ export function wrapForeignSubtreeTokens(
 ): string {
 	let wrappedHtml = html;
 	for (const { token, component, props } of runtimeContext?.queuedResolutions ?? []) {
+		const tokenIndex = wrappedHtml.indexOf(token);
+		const bodyIndex = wrappedHtml.indexOf('<body');
+		if (tokenIndex < 0 || (bodyIndex >= 0 && tokenIndex < bodyIndex)) continue;
 		wrappedHtml = wrappedHtml
 			.split(token)
 			.join(renderForeignSubtreeBoundary(getForeignSubtreeKey(component, props), token));

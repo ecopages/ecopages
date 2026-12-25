@@ -133,6 +133,12 @@ describe('serverComponent({ refresh })', () => {
 			serverFunction({ middleware, handler: async () => ({ title: 'a', card: createElement('p') }) });
 			serverFunction({ middleware, handler: (): ReactNode => null });
 			serverFunction({ middleware, handler: () => ({ parsed: JSON.parse('1') }) });
+			type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+			type Row = { id: string; settings: Json; tags: readonly string[] | null };
+			serverFunction({ middleware, handler: async (): Promise<Json> => null });
+			serverFunction({ middleware, handler: async (): Promise<Row[]> => [] });
+			serverFunction({ middleware, handler: () => ({ name: 'a', message: 'b' }) });
+			serverFunction({ middleware, handler: () => ({ settings: null as Json, card: createElement('p') }) });
 			serverFunction({
 				middleware,
 				handler: ({ signal }) => (signal.aborted ? { ok: false as const, why: 'late' } : { ok: true as const }),
@@ -141,6 +147,10 @@ describe('serverComponent({ refresh })', () => {
 			serverFunction({ middleware, handler: () => ({ at: new Date() }) });
 			// @ts-expect-error JSON loses what a Map holds, at any depth.
 			serverFunction({ middleware, handler: async () => ({ deep: [{ found: new Map<string, number>() }] }) });
+			// @ts-expect-error JSON turns a Date into a string, also beside data that is JSON.
+			serverFunction({ middleware, handler: () => ({ settings: null as Json, at: new Date() }) });
+			// @ts-expect-error JSON turns a URL into a string.
+			serverFunction({ middleware, handler: () => new URL('http://localhost/') });
 			// @ts-expect-error A function stays on the server.
 			serverFunction({ middleware, handler: () => ({ next: () => 1 }) });
 			// @ts-expect-error JSON has no bigint.

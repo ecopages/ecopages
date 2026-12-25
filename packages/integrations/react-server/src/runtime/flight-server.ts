@@ -78,20 +78,26 @@ class FlightText extends Writable {
 	private ended = false;
 	private wake: (() => void) | undefined;
 
-	override _write(chunk: Buffer, _encoding: BufferEncoding, callback: () => void): void {
+	/** Adds `chunk`, or at the end, without one, refuses a character that was cut. */
+	private decode(chunk?: Buffer): void {
 		try {
-			this.text += this.decoder.decode(chunk, { stream: true });
+			this.text += this.decoder.decode(chunk, { stream: chunk !== undefined });
 		} catch (cause) {
 			this.failure ??= new TypeError(
 				'A server component sent binary data, which a page cannot hold. Send a base64 string, or an address the browser loads it from.',
 				{ cause },
 			);
 		}
+	}
+
+	override _write(chunk: Buffer, _encoding: BufferEncoding, callback: () => void): void {
+		this.decode(chunk);
 		this.wake?.();
 		callback();
 	}
 
 	override _final(callback: () => void): void {
+		this.decode();
 		this.ended = true;
 		this.wake?.();
 		callback();

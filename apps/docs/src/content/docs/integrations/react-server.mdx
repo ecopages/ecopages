@@ -181,7 +181,7 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 - **`signal`** aborts when the caller leaves or the time limit passes. It does not stop the handler: one that ignores `signal` works on after the caller got the `504`, so pass it to whatever takes long.
 - **A failed call** throws `ServerFunctionError` from `@ecopages/react-server/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
 
-`ecopages build` prints the functions the browser can call and who may call each. One that no script of the app calls answers `404` in production. `ecopages dev` answers for every function you declare.
+`ecopages build` prints the functions the browser can call and who may call each. One that no script file of the app calls answers `404` in production. That includes a function only a script with `inline: true` calls, so call it from a script file or an island. `ecopages dev` answers for every function you declare.
 
 ### Limits and callers
 

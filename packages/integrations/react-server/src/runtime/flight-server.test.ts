@@ -89,8 +89,11 @@ describe('props that do not reach the browser as they are', () => {
 		await expect(renderHtml(part)).rejects.toThrow(/^Chart got binary data as props\.data\.0\.points/);
 	});
 
-	it('refuses bytes that hide in a promise', async () => {
-		const later = Promise.resolve(new Uint8Array([200, 201, 255, 1]));
+	it.each([
+		['that are no text', [200, 201, 255, 1]],
+		['cut in the middle of a character at the very end', [200]],
+	])('refuses bytes %s that hide in a promise', async (_name, bytes) => {
+		const later = Promise.resolve(new Uint8Array(bytes));
 		const part = flight.createPart(identity, async () => createElement(Chart, { later }));
 		await expect(renderHtml(part)).rejects.toThrow(/sent binary data|got binary data/);
 	});

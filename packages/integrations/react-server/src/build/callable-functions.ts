@@ -1,10 +1,13 @@
 /**
- * Which functions the browser can call: those its own scripts name, and no other.
+ * Which functions the browser can call: those the script files of the browser build name, and no other.
  *
  * @remarks
  * A function is an endpoint, and one that no page asked for, such as an admin function of a shared package, must not
  * be reachable because its file is there. The route of a production start answers `404` to any other id. Development has
  * no finished set of scripts to read, so it answers for every declared function.
+ *
+ * A script the app declares with `inline: true` is no file of that build: it is bundled later, with the page it goes into.
+ * A function only such a script calls is not in the list, so a production start answers `404` for it.
  *
  * @module
  */

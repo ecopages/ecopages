@@ -47,6 +47,8 @@ export type ServerFunctionOptions<
 	handler: (context: ServerFunctionContext<TSchema, TMiddleware>) => Promise<TResult> | TResult;
 };
 
+type Json = string | number | boolean | null | undefined | readonly Json[] | { readonly [key: string]: Json };
+
 type NotSent<TReason extends string> = { readonly notSent: TReason };
 
 /**
@@ -55,23 +57,27 @@ type NotSent<TReason extends string> = { readonly notSent: TReason };
  *
  * @remarks
  * React elements stay as they are, since the result of a function that holds JSX travels as Flight. `any` and `unknown`
- * pass, and the server checks the value again before it answers.
+ * pass, and the server checks the value again before it answers. What fits {@link Json} passes as a whole, since a type
+ * that names itself, such as that of a JSON column, has no end to walk to. An `Error` passes too: its type is that of any
+ * object with a name and a message, and the server refuses a real one.
  */
 type Sent<T> = unknown extends T
 	? T
-	: [ReactNode] extends [T]
+	: [T] extends [Json]
 		? T
-		: T extends string | number | boolean | null | undefined | void | ReactElement
+		: [ReactNode] extends [T]
 			? T
-			: T extends bigint | symbol
-				? NotSent<'JSON has no such value'>
-				: T extends (...args: never) => unknown
-					? NotSent<'A function stays on the server'>
-					: T extends { toJSON(...args: never): unknown }
-						? NotSent<'JSON changes it, send a string or a number'>
-						: T extends NotPlain
-							? NotSent<'JSON loses it, send a plain object or an array'>
-							: { [K in keyof T]: Sent<T[K]> };
+			: T extends string | number | boolean | null | undefined | void | ReactElement
+				? T
+				: T extends bigint | symbol
+					? NotSent<'JSON has no such value'>
+					: T extends (...args: never) => unknown
+						? NotSent<'A function stays on the server'>
+						: T extends { toJSON(...args: never): unknown }
+							? NotSent<'JSON changes it, send a string or a number'>
+							: T extends NotPlain
+								? NotSent<'JSON loses it, send a plain object or an array'>
+								: { [K in keyof T]: Sent<T[K]> };
 
 /**
  * Nothing for a result the caller gets as it is. For another, a `handler` that returns {@link Sent}, so the error of
@@ -83,7 +89,6 @@ type NotPlain =
 	| ReadonlyMap<unknown, unknown>
 	| ReadonlySet<unknown>
 	| RegExp
-	| Error
 	| Promise<unknown>
 	| ArrayBuffer
 	| ArrayBufferView

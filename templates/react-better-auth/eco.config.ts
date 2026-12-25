@@ -26,20 +26,7 @@ export default defineConfig({
 		}),
 	],
 	processors: [
-		imageProcessorPlugin({
-			options: {
-				sourceDir: path.resolve(appRoot, 'src/images'),
-				acceptedFormats: ['jpg', 'jpeg', 'png', 'avif', 'webp', 'gif'],
-				quality: 80,
-				format: 'avif',
-				sizes: [
-					{ width: 320, label: 'sm' },
-					{ width: 768, label: 'md' },
-					{ width: 1024, label: 'lg' },
-					{ width: 1920, label: 'xl' },
-				],
-			},
-		}),
+		imageProcessorPlugin({ format: 'avif' }),
 		lightningCssProcessorPlugin({
 			...tailwindV4Preset({
 				referencePath: path.resolve(appRoot, 'src/styles/app.css'),

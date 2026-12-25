@@ -1,26 +1,22 @@
 /**
- * Image component that renders as a Solid element.
+ * Image component for Solid.
  * @module @ecopages/image-processor/component/solid
  */
 
-import { Dynamic, type JSX } from '@solidjs/web';
+import { Dynamic, type ComponentProps, type JSX } from '@solidjs/web';
 import { createComponent, createMemo, merge } from 'solid-js';
-import { type EcoImageProps, renderer } from '../image-renderer.ts';
+import { imageAttributes, type ImageOwnProps, type ImageSource } from '../attributes.ts';
 
-/**
- * EcoImage
- * This component generates the image element based on the provided props as a Solid element, and updates the element
- * when they change
- * @param props {@link EcoImageProps}
- */
+export { imageAttributes, sourceAttributes } from '../attributes.ts';
+
+export type EcoImageProps = ImageOwnProps &
+	Omit<ComponentProps<'img'>, keyof ImageOwnProps | 'children' | 'src' | 'srcset'> & { src: ImageSource };
+
+/** An `<img>` for an imported image, which follows its props; see {@link imageAttributes}. */
 export const EcoImage = (props: EcoImageProps): JSX.Element => {
-	const attributes = createMemo(() => renderer.generateAttributes(props));
-	return createComponent(
-		Dynamic,
-		merge(attributes, {
-			get component() {
-				return attributes() && 'img';
-			},
-		}),
-	);
+	const attributes = createMemo(() => {
+		const { src, ...rest } = props;
+		return imageAttributes(src, rest);
+	});
+	return createComponent(Dynamic, merge(attributes, { component: 'img' as const }));
 };

@@ -7,6 +7,7 @@
 		"@ecopages/core/html-pages/serve",
 		"@ecopages/react/eco-embed",
 		"@ecopages/solid/eco-embed",
+		"@ecopages/image-processor/attributes",
 		"@ecopages/image-processor/component/html",
 		"@ecopages/image-processor/component/jsx",
 		"@ecopages/image-processor/component/react",

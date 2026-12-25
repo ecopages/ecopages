@@ -3,7 +3,6 @@ import { EcoImage } from '@ecopages/image-processor/component/solid';
 import type { JSX } from '@solidjs/web';
 import { entries } from 'ecopages:content/posts';
 import { For } from 'solid-js';
-import { resolvePostImage } from '@/content/post-image';
 import { BaseLayout } from '@/layouts/base-layout';
 import './index.css';
 
@@ -22,7 +21,7 @@ export default eco.page<object, JSX.Element>({
 					<article class="post-card">
 						<a href={withBasePath(`/posts/${encodeURIComponent(post.slug)}/`)} class="post-card-link">
 							<div class="post-card-image" data-view-transition={`hero-image-${post.slug}`}>
-								<EcoImage {...resolvePostImage(post.image)} alt={post.title} />
+								<EcoImage src={post.image} alt={post.title} />
 							</div>
 							<div class="post-card-content">
 								<h2>{post.title}</h2>

@@ -1,8 +1,8 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/solid';
 import type { JSX } from '@solidjs/web';
-import { logoOnGhDarkPng } from 'ecopages:images';
 import { BaseLayout } from '@/layouts/base-layout';
+import logo from '../images/logo-on-gh-dark.png';
 
 export default eco.page<object, JSX.Element>({
 	layout: { component: BaseLayout, props: () => ({ prose: true }) },
@@ -20,7 +20,7 @@ export default eco.page<object, JSX.Element>({
 				data-view-transition-duration="600ms"
 				class="inline-block"
 			>
-				<EcoImage {...logoOnGhDarkPng} alt="Logo on GitHub dark" width={800} height={600} class="rounded" />
+				<EcoImage src={logo} alt="Logo on GitHub dark" width={800} class="rounded" />
 			</div>
 			<p>
 				<a href={withBasePath('/image/')}>Back to the image page</a>

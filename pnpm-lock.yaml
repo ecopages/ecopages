@@ -1335,12 +1335,6 @@ importers:
       '@ecopages/file-system':
         specifier: workspace:*
         version: link:../../file-system
-      '@ecopages/logger':
-        specifier: ^0.3.0
-        version: 0.3.0
-      react:
-        specifier: ^19.2.6
-        version: 19.3.1
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@24.19.5)
@@ -1357,9 +1351,9 @@ importers:
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.3.0
-        version: 19.3.0(@types/react@19.3.4)
+      react:
+        specifier: ^19.2.6
+        version: 19.3.1
       solid-js:
         specifier: ~2.0.6
         version: 2.0.6
@@ -4050,13 +4044,6 @@ packages:
   '@modelcontextprotocol/server@2.6.0':
     resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
     engines: {node: '>=20'}
-
-  '@napi-rs/wasm-runtime@1.2.3':
-    resolution: {integrity: sha512-UMduMbqO5s5zF2NkNacMT/yK5Y5QiKvWr2+50bzIIxFDwVJ2h49b+oyjaCGPhJxd2/gC2x39EHv/gHVuu36x2Q==}
-    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
-    peerDependencies:
-      '@emnapi/core': ^1.7.1 || ^2.0.0-alpha.4
-      '@emnapi/runtime': ^1.7.1 || ^2.0.0-alpha.4
 
   '@napi-rs/wasm-runtime@1.2.7':
     resolution: {integrity: sha512-zJccwplOAbgfZju95IUHazLnx9RAPtPN2YGJXI6UbrgeaR9QfPjGrQL6ERkSAtnVCA4Q+83ApGyaX5zdpCaKkQ==}
@@ -7547,8 +7534,8 @@ packages:
     peerDependencies:
       seroval: ^1.8.0
 
-  seroval@1.9.5:
-    resolution: {integrity: sha512-oNr6ehlrUNc3AaxwYEiqWxolMnAXj4GZmQ6IlNrgfUmkMzJ6Bg2+RWcIPIfldhpYVOwkI61TJBujemAPfMsc7A==}
+  seroval@1.9.6:
+    resolution: {integrity: sha512-sB5G7jhKffvevGY3+6uljNunyWXi+dYDuDFlYt6/s2To1NQzotXo/8WG3qI42EkE8C7qyQf2gSjtZo+ryBx/rQ==}
     engines: {node: '>=20'}
 
   serve-static@2.2.1:
@@ -9177,7 +9164,7 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       zod: 4.6.7
 
-  '@napi-rs/wasm-runtime@1.2.3(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)':
+  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)':
     dependencies:
       '@emnapi/core': 1.11.3
       '@emnapi/runtime': 1.11.3
@@ -9548,7 +9535,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.11.3
       '@emnapi/runtime': 1.11.3
-      '@napi-rs/wasm-runtime': 1.2.3(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
+      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
     optional: true
 
   '@solidjs/compiler-win32-x64-msvc@2.0.5':
@@ -9568,8 +9555,8 @@ snapshots:
   '@solidjs/web@2.0.6(solid-js@2.0.6)':
     dependencies:
       csstype: 3.2.4
-      seroval: 1.9.5
-      seroval-plugins: 1.9.1(seroval@1.9.5)
+      seroval: 1.9.6
+      seroval-plugins: 1.9.1(seroval@1.9.6)
       solid-js: 2.0.6
 
   '@standard-schema/spec@1.1.0': {}
@@ -12628,11 +12615,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  seroval-plugins@1.9.1(seroval@1.9.5):
+  seroval-plugins@1.9.1(seroval@1.9.6):
     dependencies:
-      seroval: 1.9.5
+      seroval: 1.9.6
 
-  seroval@1.9.5: {}
+  seroval@1.9.6: {}
 
   serve-static@2.2.1(supports-color@7.2.0):
     dependencies:
@@ -12793,8 +12780,8 @@ snapshots:
   solid-js@2.0.6:
     dependencies:
       '@solidjs/signals': 2.0.6
-      seroval: 1.9.5
-      seroval-plugins: 1.9.1(seroval@1.9.5)
+      seroval: 1.9.6
+      seroval-plugins: 1.9.1(seroval@1.9.6)
 
   source-map-js@1.3.0: {}
 

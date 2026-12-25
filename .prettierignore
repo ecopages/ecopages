@@ -16,3 +16,5 @@ templates/*/build/
 playground/kitchen-sink/bench/results/mitata-bench*.json
 # Written by `pnpm schemas` in the ecoshop template from its Zod definitions and compared byte for byte by a test.
 templates/ecoshop/src/lib/agents/store-tool-schemas.json
+# What the codemod writes from the input files, compared byte for byte by its test.
+packages/codemod/src/transforms/__fixtures__/migrate-image-imports/*/output

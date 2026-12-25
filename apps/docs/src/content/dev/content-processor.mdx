@@ -9,6 +9,7 @@ sources:
   - packages/processors/content-processor/src/content-plugins.ts
   - packages/processors/content-processor/src/content-server-boundary-plugin.ts
   - packages/processors/content-processor/src/codegen.ts
+  - packages/processors/content-processor/src/entry-images.ts
   - packages/processors/content-processor/src/ownership.ts
   - packages/processors/content-processor/src/types.ts
   - packages/processors/content-processor/src/collection-types.ts
@@ -45,6 +46,12 @@ Per collection, `regenerateCollectionModule` writes three files under the Proces
 The `.d.ts` files type each entry with the collection's `entryType`, `<module>#<Type>`. A relative module under `src` is imported through the app's `@/` alias, any other relative module by a path from the `.d.ts` file, and a package specifier, such as `@ecopages/docs-kit/config#DocsFrontmatter`, as written.
 
 `/component` is one specifier with two resolutions. The server graph backs it with the same module as `/server`, so a Page importing both shares one component cache per slug. The Page Browser Graph backs it with the browser module, which loads a browser-compiled entry and returns the module's own default export.
+
+## Images in front matter
+
+A collection lists the front matter fields that hold an image in `images`. The scan leaves their values as paths, so the schema of the app validates a string. The generated entries module then imports each file, and writes the imported value in place of the path, as if a module of the app had imported it ([Imported assets](/dev/build-pipeline#imported-assets)). The entry's type replaces the type of those fields with `ImageSource`.
+
+A path is relative to the content file and starts with `./` or `../`. The import sits in a generated file, so `createEntryImagePlugin` reports a missing image with the content file that names it.
 
 ## Server and client boundary
 

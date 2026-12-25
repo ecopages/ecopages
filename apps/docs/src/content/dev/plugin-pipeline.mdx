@@ -105,7 +105,8 @@ Real contributors:
 | MDX Integration | MDX loader | both |
 | React and Ecopages JSX Integrations | MDX loader, when MDX is enabled | both |
 | Content Processor | content plugin, plus browser collection plugins | `server`, `browser` |
-| Image Processor | image plugin (`module('ecopages:images')`) | both |
+
+The image Processor contributes no plugin: core imports files for it through `loadAsset()` ([Imported assets](/dev/build-pipeline#imported-assets)).
 
 ## Environments
 

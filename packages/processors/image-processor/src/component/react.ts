@@ -1,20 +1,31 @@
 /**
- * Image component that renders the image as a string.
+ * Image component for React.
  * @module @ecopages/image-processor/component/react
  */
 
-import { createElement, type JSX } from 'react';
-import { type EcoImageProps, renderer } from '../image-renderer.ts';
+import { createElement, type ComponentProps, type JSX } from 'react';
+import * as html from '../attributes.ts';
+import type { ImageOwnProps, ImageProps, ImageSource } from '../attributes.ts';
 
-/**
- * EcoImage
- * This component generates the image element based on the provided props as JSX
- * @param props {@link EcoImageProps}
- * @returns
- */
-export const EcoImage = (props: EcoImageProps): JSX.Element => {
-	return createElement('img', {
-		...renderer.generateAttributesJsx(props),
-		suppressHydrationWarning: true,
-	});
-};
+export type EcoImageProps = ImageOwnProps &
+	Omit<ComponentProps<'img'>, keyof ImageOwnProps | 'children' | 'src' | 'srcSet'> & { src: ImageSource };
+
+/** `imageAttributes` of `@ecopages/image-processor/attributes`, by the names React gives the attributes. */
+export function imageAttributes(source: ImageSource, props: ImageProps): ComponentProps<'img'> {
+	const { srcset: srcSet, fetchpriority: fetchPriority, ...attributes } = html.imageAttributes(source, props);
+	return {
+		...attributes,
+		...(srcSet === undefined ? {} : { srcSet }),
+		...(fetchPriority === undefined ? {} : { fetchPriority }),
+	};
+}
+
+/** `sourceAttributes` of `@ecopages/image-processor/attributes`, by the names React gives the attributes. */
+export function sourceAttributes(source: ImageSource): { srcSet: string; width: number; height: number } {
+	const { srcset: srcSet, ...size } = html.sourceAttributes(source);
+	return { srcSet, ...size };
+}
+
+/** An `<img>` for an imported image; see `imageAttributes` of `@ecopages/image-processor/attributes`. */
+export const EcoImage = ({ src, ...props }: EcoImageProps): JSX.Element =>
+	createElement('img', imageAttributes(src, props));

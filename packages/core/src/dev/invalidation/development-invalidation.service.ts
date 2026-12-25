@@ -1,4 +1,5 @@
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import { resolveAppAssets } from '../../plugins/app-assets.ts';
 import { importsFile } from './imports-file.ts';
 import { path } from '@ecopages/file-system/path';
 import { isDevEnvFilePath } from '../development-restart-watch-paths.ts';
@@ -246,7 +247,8 @@ export class DevelopmentInvalidationService {
 	/**
 	 * @remarks
 	 * An `additionalWatchPaths` file can be read by any page without recording it, so a match clears
-	 * every cached document. Every other edit evicts only the entries that recorded the path.
+	 * every cached document. Every other edit evicts only the entries that recorded the path. A public file no server
+	 * module reads is in none of them.
 	 */
 	private async invalidatePageHtmlCache(files: AppliedDevFileChange[]): Promise<void> {
 		if (files.some((file) => file.plan.category === 'additional-watch')) {
@@ -255,7 +257,11 @@ export class DevelopmentInvalidationService {
 		}
 
 		const sourcePaths = files
-			.filter((file) => file.plan.category !== 'public-asset' && file.plan.category !== 'runtime-restart')
+			.filter(
+				({ plan }) =>
+					plan.category !== 'runtime-restart' &&
+					(plan.category !== 'public-asset' || plan.invalidateServerModules),
+			)
 			.map((file) => file.filePath);
 		if (sourcePaths.length === 0) {
 			return;
@@ -289,7 +295,8 @@ export class DevelopmentInvalidationService {
 	 * imports no longer re-hash their dependencies. A source file reloads the browser when its update would leave a
 	 * page that reads it with old markup ({@link leavesPageStale}, {@link showsInForeignSubtree}). A processor-owned
 	 * stylesheet a browser module imports also goes to HMR, which hot-updates that module with the new CSS, while the
-	 * Processor still refreshes the links that deliver it. Other categories keep their own reload and processing
+	 * Processor still refreshes the links that deliver it. An asset a Processor loads for the modules that import it,
+	 * such as an image, reloads the browser, since its importers hold the new value. Other categories keep their own reload and processing
 	 * behavior.
 	 */
 	planFileChange(
@@ -313,11 +320,17 @@ export class DevelopmentInvalidationService {
 			invalidateServerModules: plan.invalidateServerModules || readByServerRouteModule,
 			reloadBrowser:
 				plan.reloadBrowser ||
+				(category === 'processor-owned-asset' && this.isImportedAsset(filePath)) ||
 				(category === 'source' &&
 					(this.leavesPageStale(filePath, serverRouteModules, context) ||
 						(readByBrowserEntrypoint &&
 							this.showsInForeignSubtree(filePath, serverRouteModules, context)))),
 		};
+	}
+
+	/** Whether modules import files like `filePath` as a value, through `Processor.loadAsset`. */
+	private isImportedAsset(filePath: string): boolean {
+		return resolveAppAssets(this.appConfig)?.extensions.includes(path.extname(filePath).toLowerCase()) ?? false;
 	}
 
 	/**

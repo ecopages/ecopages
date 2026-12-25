@@ -3,7 +3,7 @@ title: Content processor collections
 description: Frontmatter schemas, virtual modules, and MDX posts from one content directory.
 excerpt: Scan MDX frontmatter once and reuse it in pages, RSS, and the feed.
 date: 2024-02-01
-image: theodorePoncetQzephogqd7WUnsplashJpg
+image: ../../images/theodore-poncet-QZePhoGqD7w-unsplash.jpg
 ---
 
 The **content processor** turns a folder of MDX files into typed data and lazy components. This template uses it for blog posts, but the same pattern works for docs, changelogs, or any file-backed collection.
@@ -30,6 +30,7 @@ posts: {
   contentDir: 'content/posts',
   schema: postsFrontmatterSchema,
   orderBy: comparePosts,
+  images: ['image'],
 }
 ```
 
@@ -39,10 +40,10 @@ Each MDX file keeps metadata in YAML frontmatter. Invalid fields fail the build 
 
 ```ts
 // posts.ts
-image: z.enum(POST_IMAGE_IMPORTS)
+image: z.string()
 
-// post-image.ts
-import { heroJpg } from 'ecopages:images'
+// eco.config.ts
+images: ['image']
 ```
 
 ### 3. Import virtual modules
@@ -74,5 +75,5 @@ The home page and this article both import `entries` from `ecopages:content/post
 
 1. Add a new MDX file under `src/content/posts/`.
 2. Extend `postsFrontmatterSchema` if you need new fields.
-3. Add an `image` field with the matching `ecopages:images` import name, then register it in `post-image.ts`.
+3. Add an `image` field with the path of the image file, relative to the post.
 4. Reload dev to update the route expansion; open [/rss.xml](/rss.xml) to check the feed.

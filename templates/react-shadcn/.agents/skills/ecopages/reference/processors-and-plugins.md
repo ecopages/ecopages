@@ -33,17 +33,19 @@ Setup: see [styling.md](styling.md#tailwind-v4-setup). `@ecopages/lightningcss-p
 ```typescript
 import { imageProcessorPlugin } from '@ecopages/image-processor';
 
-imageProcessorPlugin({
-	options: {
-		sourceDir: path.resolve(appRoot, 'src/images'),
-		quality: 80,
-		format: 'webp',
-		sizes: [{ width: 768, label: 'md' }],
-	},
-});
+imageProcessorPlugin();
 ```
 
-Name and image `capabilities` are fixed inside the factory. Pass options only under `options`. Leave `outputDir` and `publicPath` out: the defaults write to `dist/client/assets/optimized` and serve it under the app's `basePath`, which a fixed `publicPath` replaces.
+Import the image file itself, from any folder, and pass it to `EcoImage` from `@ecopages/image-processor/component/jsx`, `/react`, `/solid` or `/html`:
+
+```tsx
+import { EcoImage } from '@ecopages/image-processor/component/jsx';
+import plant from './plant.jpg';
+
+<EcoImage src={plant} alt="A plant" width={600} class="card-image" />;
+```
+
+`alt` is required; use `alt=""` for decoration. The height follows from the width. Set `priority` on the image a visitor sees first. `EcoImage` writes no styles: size and crop with CSS, and keep `img { max-width: 100%; height: auto; }`. The options are `widths`, `quality` and `format`. For front matter images, list the fields in the collection: `images: ['cover']`, with `cover: ./cover.jpg`.
 
 ## Custom processors
 

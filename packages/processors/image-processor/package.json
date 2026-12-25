@@ -1,7 +1,7 @@
 {
 	"name": "@ecopages/image-processor",
 	"version": "0.17.0",
-	"description": "Image processor, transform and optimize images for web",
+	"description": "Import image files in an Ecopages app and render them at the right size",
 	"keywords": [
 		"image",
 		"processor"
@@ -10,7 +10,7 @@
 	"engines": {
 		"node": "^24.22.0 || >=26.0.0"
 	},
-	"main": "./src/image-processor.ts",
+	"main": "./src/index.ts",
 	"type": "module",
 	"publishConfig": {
 		"access": "public"
@@ -30,6 +30,7 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/jsx": "^0.16.0",
 		"@solidjs/web": "~2.0.6",
+		"react": "^19.2.6",
 		"solid-js": "~2.0.6"
 	},
 	"peerDependenciesMeta": {
@@ -39,14 +40,15 @@
 		"@solidjs/web": {
 			"optional": true
 		},
+		"react": {
+			"optional": true
+		},
 		"solid-js": {
 			"optional": true
 		}
 	},
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
-		"@ecopages/logger": "^0.3.0",
-		"react": "^19.2.6",
 		"sharp": "^0.35.6"
 	},
 	"devDependencies": {
@@ -54,7 +56,7 @@
 		"@ecopages/jsx": "^0.16.3",
 		"@solidjs/web": "~2.0.6",
 		"@types/react": "^19.3.4",
-		"@types/react-dom": "^19.3.0",
+		"react": "^19.2.6",
 		"solid-js": "~2.0.6"
 	},
 	"exports": {
@@ -62,8 +64,9 @@
 			"default": "./src/index.ts",
 			"types": "./src/index.ts"
 		},
-		"./types": {
-			"types": "./src/image-types.d.ts"
+		"./attributes": {
+			"default": "./src/attributes.ts",
+			"types": "./src/attributes.ts"
 		},
 		"./component/html": {
 			"default": "./src/component/html.ts",

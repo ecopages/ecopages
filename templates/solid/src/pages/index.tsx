@@ -1,9 +1,9 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/solid';
 import type { JSX } from '@solidjs/web';
-import { logoOnGhDarkPng } from 'ecopages:images';
 import { Counter } from '@/components/counter';
 import { BaseLayout } from '@/layouts/base-layout';
+import logo from '../images/logo-on-gh-dark.png';
 import './index.css';
 
 type CardProps = {
@@ -64,7 +64,7 @@ export default eco.page<object, JSX.Element>({
 					label="See image optimization"
 				>
 					<div class="image-demo">
-						<EcoImage {...logoOnGhDarkPng} alt="Logo on GitHub dark" width={120} class="rounded" />
+						<EcoImage src={logo} alt="Logo on GitHub dark" width={120} class="rounded" />
 					</div>
 				</Card>
 				<Card

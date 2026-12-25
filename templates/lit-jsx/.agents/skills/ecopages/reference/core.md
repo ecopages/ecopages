@@ -140,7 +140,7 @@ Included URLs: successfully exported static pages whose metadata resolves and `r
 
 **Data fetching:** Prefer direct function calls in `paths` / `props` over HTTP to your own API during static generation.
 
-**Type checking:** `ecopages:images` and `ecopages:content/*` get their types only when the processors set up, so a fresh checkout has none. Run `ecopages types && tsc --noEmit` (the templates' `typecheck` script) instead of bare `tsc`. It needs TypeScript 7.1.
+**Type checking:** Imported images and `ecopages:content/*` get their types only when the processors set up, so a fresh checkout has none. Run `ecopages types && tsc --noEmit` (the templates' `typecheck` script) instead of bare `tsc`. It needs TypeScript 7.1.
 
 ## Best practices
 

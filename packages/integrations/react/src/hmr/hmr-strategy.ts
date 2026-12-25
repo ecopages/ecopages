@@ -241,9 +241,24 @@ export class ReactHmrStrategy extends HmrStrategy {
 		return isPathInside(sourcePath, this.context.getSrcDir());
 	}
 
-	/** React's updates render the Pages React hydrates, and no other page. */
-	override updatesPage(_filePath: string, pageFile: string): boolean {
-		return this.ownsWatchedEntrypoint(pageFile);
+	/** React's updates render the Pages React hydrates; an edit that sends a `layout-update` reaches every page. */
+	override updatesPage(filePath: string, pageFile: string): boolean {
+		return this.ownsWatchedEntrypoint(pageFile) || this.sendsLayoutUpdate(path.resolve(filePath));
+	}
+
+	/**
+	 * Whether {@link process} answers an edit to `filePath` with a `layout-update` in every browser.
+	 *
+	 * @remarks
+	 * A refresh candidate a Layout imports does not: the browser applies it in place, and the `layout-update` is only
+	 * the fallback.
+	 */
+	private sendsLayoutUpdate(filePath: string): boolean {
+		const watchedFiles = this.context.getWatchedFiles();
+		if (watchedFiles.size === 0 || this.isRefreshCandidate(filePath)) return false;
+		if (this.isLayoutFile(filePath)) return this.isReactEntrypoint(filePath);
+		return scanDependencyHits(this.createProcessContext(filePath, watchedFiles), watchedFiles.get(filePath))
+			.hasOwnedLayoutDependencyHit;
 	}
 
 	/**

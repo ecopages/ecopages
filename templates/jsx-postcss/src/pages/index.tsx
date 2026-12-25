@@ -1,6 +1,6 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import { logoOnGhDarkPng } from 'ecopages:images';
+import logo from '../images/logo-on-gh-dark.png';
 import { BaseLayout } from '@/layouts/base-layout';
 import { Counter } from '@/components/counter';
 import ShowcaseMdx from '@/components/showcase.mdx';
@@ -62,7 +62,7 @@ export default eco.page({
 							) : card.demo === 'image' ? (
 								<div class="image-demo">
 									<EcoImage
-										{...logoOnGhDarkPng}
+										src={logo}
 										alt="Logo on GitHub dark"
 										width={120}
 										class="rounded"

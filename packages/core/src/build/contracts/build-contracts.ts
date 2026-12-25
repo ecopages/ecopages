@@ -76,7 +76,10 @@ export interface BuildFailure {
 	success: false;
 	/** The errors of the build. */
 	logs: BuildLog[];
-	/** The files its plugins declared with `addWatchFile` before it failed; a fix may be in any of them. */
+	/**
+	 * The files outside `node_modules` it read before it failed, and those its plugins declared with `addWatchFile`; a
+	 * fix may be in any of them.
+	 */
 	watchFiles?: string[];
 }
 

@@ -469,6 +469,9 @@ export type ServerGraphEntriesOutput = {
  * So the process keeps one instance of each module, and only new modules are written. A module of the server entry's
  * graph that imports views as View References is reused too, so the caller that cares, the dev graph, watches
  * `onReusedModule` for one (X1).
+ *
+ * A failed build has no closure to register, so the files it read are recorded to be watched: a fix may be in a linked
+ * package, whose folder is watched only once a file in it is recorded.
  */
 export async function buildServerGraphEntries(
 	appConfig: EcoPagesAppConfig,
@@ -519,6 +522,10 @@ export async function buildServerGraphEntries(
 		}),
 		'build',
 	);
+	if (!buildResult.success) {
+		const { buildInputIndex } = requireBuildRuntime(appConfig);
+		for (const file of buildResult.watchFiles ?? []) buildInputIndex.recordWatchPath(file);
+	}
 	assertBuildSucceeded(buildResult, 'Server graph build of new entries failed');
 	return {
 		buildResult,

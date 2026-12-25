@@ -9,6 +9,8 @@ import { HMR_MUTATION_ASSERT_TIMEOUT_MS, gotoPathSimple } from './test-support';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
 const ROUTE = '/explicit/package-react-view';
+/** A Page that imports a component of the package, which `app.ts` does not. */
+const PAGE_ROUTE = '/react-lab/';
 
 /**
  * @remarks
@@ -74,5 +76,39 @@ test('serves an edit of a view of a package linked from outside the workspace, a
 		await expect(page.locator('[data-package-react-value]')).toHaveText('1');
 	} finally {
 		fs.writeFileSync(viewFile, original);
+	}
+});
+
+/**
+ * @remarks
+ * Only a Page imports the component, so the server starts with the error in it and the first build of the Page fails.
+ * No reload is asked for here: the open tab has to show the fix by itself.
+ */
+test('an open Page shows the fix of an error in a component of a linked package', async ({ page, app }) => {
+	const file = path.join(app.linkedPackages['@ecopages/testing']!, 'src/kitchen-sink/react-shell.react.tsx');
+	const original = fs.readFileSync(file, 'utf8');
+	const label = page.locator('[data-react-shell="react-lab-counter"] .integration-shell__label');
+	const shown = { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS };
+	try {
+		await gotoPathSimple(page, PAGE_ROUTE);
+		await expect(label).toHaveText('React shell · react-lab-counter');
+
+		fs.writeFileSync(file, original.replace('React shell ·', 'Edited shell ·'));
+		await expect(label).toHaveText('Edited shell · react-lab-counter', shown);
+
+		fs.writeFileSync(file, original.replace('</section>', '</section'));
+		await expect
+			.poll(async () => {
+				const response = await pageRequest(page)
+					.get(PAGE_ROUTE)
+					.catch(() => undefined);
+				return response?.status() === 500 ? await response.text() : '';
+			}, shown)
+			.toContain('react-shell.react.tsx');
+
+		fs.writeFileSync(file, original.replace('React shell ·', 'Fixed shell ·'));
+		await expect(label).toHaveText('Fixed shell · react-lab-counter', shown);
+	} finally {
+		fs.writeFileSync(file, original);
 	}
 });

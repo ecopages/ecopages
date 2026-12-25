@@ -185,13 +185,12 @@ reactPlugin({ router: ecoRouter({ scrollBehavior: 'auto' }) });
 
 ### `useRouter()`
 
-Navigates from code. The router exists only in the browser, and the hook throws without it, so render the component inside [`ClientOnly`](/docs/integrations/react#clientonly). A React island on a page of another Integration has no router.
+Navigates from code. While the server renders, `isNavigating` is `false` and `navigate` throws, so call it from an event handler or an effect. In the browser the hook throws without the router, as in a React island on a page of another Integration, which has none.
 
 ```tsx
-import { ClientOnly } from '@ecopages/react/utils/client-only';
 import { useRouter } from '@ecopages/react-router';
 
-const AboutButton = () => {
+export const AboutButton = () => {
 	const { navigate, isNavigating } = useRouter();
 
 	const handleClick = () => {
@@ -204,12 +203,6 @@ const AboutButton = () => {
 		</button>
 	);
 };
-
-export const AboutLink = () => (
-	<ClientOnly fallback={<a href="/about">Go to About</a>}>
-		<AboutButton />
-	</ClientOnly>
-);
 ```
 
 `navigate(url)` adds a history entry. `navigate(url, { replace: true })` replaces the current one. `isNavigating` is `true` while a navigation runs.

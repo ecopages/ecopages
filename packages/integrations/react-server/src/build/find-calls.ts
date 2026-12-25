@@ -1,7 +1,7 @@
 import { contentHash } from '@ecopages/core/integration';
 import { parseModuleSource } from '@ecopages/core/build';
 import { explainMissingGuard } from '../runtime/missing-guard.ts';
-import { isNode, nameOf, readImports, unwrap, walk, type AstNode, type ImportedName } from './ast.ts';
+import { isNode, nameOf, readImports, runtimeChildren, unwrap, walk, type AstNode, type ImportedName } from './ast.ts';
 
 /** The public names this package gives an app. Rename one here and in `../index.ts`. */
 export const SERVER_PACKAGE = '@ecopages/react-server';
@@ -163,6 +163,28 @@ export function mayDeclareCalls(source: string): boolean {
 }
 
 /**
+ * Refuses a declaring function in a module the build cannot name and replace: an MDX file, or one a plugin generates.
+ *
+ * @remarks
+ * It reads imports, not text, since a page about this package may mention the names.
+ *
+ * @param code - The module as script, once its loader compiled it.
+ */
+export function assertDeclaresNothing(file: string, code: string): undefined {
+	if (!code.includes(SERVER_PACKAGE)) return;
+	const isScript = /\.[cm]?[jt]sx?$/.test(file);
+	const { program } = parseModuleSource(isScript ? file : `${file}.jsx`, code);
+	const declaring = [...readImports(program as unknown as AstNode).values()].find(
+		({ from, imported }) => from === SERVER_PACKAGE && (isDeclaring(imported) || imported === '*'),
+	);
+	if (!declaring) return;
+	const name = isDeclaring(declaring.imported) ? declaring.imported : SERVER_FUNCTION;
+	throw new Error(
+		`${file} imports ${name}() from '${SERVER_PACKAGE}', which works only in a .ts or .tsx file of the app. Move the declaration to such a file and import it from there.`,
+	);
+}
+
+/**
  * Finds the literal calls of the declaring functions in a module and refuses the ones the build cannot honour.
  *
  * @remarks
@@ -171,7 +193,8 @@ export function mayDeclareCalls(source: string): boolean {
  * on the source the author wrote, before any other plugin changes it.
  *
  * @throws {ServerComponentsError} For a call in another place, another value export beside a call, a
- * `serverFunction()` or `refresh` with no `middleware`, and `'use server'`.
+ * `serverFunction()` or `refresh` with no `middleware`, a declaring function used other than by calling its import, and
+ * `'use server'`.
  */
 export function findDeclaredCalls(filePath: string, source: string): DeclaredCall[] {
 	const { program: parsed, errors } = parseModuleSource(filePath, source);
@@ -198,6 +221,7 @@ export function findDeclaredCalls(filePath: string, source: string): DeclaredCal
 		return origin.imported as DeclaredCall['kind'];
 	};
 
+	assertCalledByName(program, imports, fail);
 	const calls: DeclaredCall[] = [];
 	const accepted = new Set<AstNode>();
 	for (const declarator of readExportedConstants(program)) {
@@ -235,6 +259,59 @@ export function findDeclaredCalls(filePath: string, source: string): DeclaredCal
 	assertOnlyDeclaredExports(program, calls, fail);
 	return calls;
 }
+
+/**
+ * Refuses a declaring function under a name the build does not follow: a namespace import, a variable or a re-export.
+ *
+ * @remarks
+ * Such a call would get no identity and fail only when its module runs.
+ */
+function assertCalledByName(
+	program: AstNode,
+	imports: ReadonlyMap<string, ImportedName>,
+	fail: (offset: number, message: string) => never,
+): void {
+	const advice = (name: string) =>
+		`Write import { ${name} } from '${SERVER_PACKAGE}' in the file that declares, and call it there, so the build can see it.`;
+	for (const statement of program.body as AstNode[]) {
+		const isImport = statement.type === 'ImportDeclaration';
+		if (statement.importKind === 'type' || statement.exportKind === 'type') continue;
+		const from = isNode(statement.source) ? statement.source.value : undefined;
+		if (isImport || from !== undefined) {
+			if (from !== SERVER_PACKAGE) continue;
+			const specifiers = (statement.specifiers ?? []) as AstNode[];
+			const takesAll =
+				statement.type === 'ExportAllDeclaration' ||
+				specifiers.some(({ type }) => type === 'ImportNamespaceSpecifier');
+			const passed = isImport ? undefined : specifiers.map(({ local }) => nameOf(local)).find(isDeclaring);
+			if (takesAll)
+				fail(
+					statement.start,
+					`The build does not follow "*" from ${SERVER_PACKAGE}. ${advice(SERVER_FUNCTION)}`,
+				);
+			if (passed) fail(statement.start, `${passed} cannot be passed on. ${advice(passed)}`);
+			continue;
+		}
+		assertNoOtherUse(statement);
+	}
+
+	function assertNoOtherUse(node: AstNode): void {
+		const name = node.type === 'Identifier' ? String(node.name) : '';
+		const origin = imports.get(name);
+		if (origin?.from === SERVER_PACKAGE && isDeclaring(origin.imported)) {
+			fail(
+				node.start,
+				`${name} can only be called, not kept under another name or passed on. ${advice(origin.imported)}`,
+			);
+		}
+		for (const child of runtimeChildren(node)) {
+			const isCalled = node.type === 'CallExpression' && child === node.callee && child.type === 'Identifier';
+			if (!isCalled) assertNoOtherUse(child);
+		}
+	}
+}
+
+const isDeclaring = (name: string | undefined): name is string => name !== undefined && DECLARING_FUNCTIONS.has(name);
 
 /** The declarators of each top-level `export const`. */
 function readExportedConstants(program: AstNode): AstNode[] {

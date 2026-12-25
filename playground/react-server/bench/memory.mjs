@@ -14,7 +14,7 @@ const idOf = (name) => list.functions.find((entry) => entry.name === name).id;
 
 function send({ path, body, leave }) {
 	return new Promise((resolve, reject) => {
-		const headers = { 'Sec-Fetch-Site': 'same-origin', ...(body ? { 'Content-Type': 'application/json' } : {}) };
+		const headers = { 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' };
 		const request = http.request(
 			origin + path,
 			{ agent, method: path.startsWith('/_eco') ? 'POST' : 'GET', headers },

@@ -7,7 +7,7 @@ import {
 } from '@ecopages/core/build';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { childNodes, isNode, nameOf, readImports, type AstNode, type ImportedName } from './ast.ts';
+import { childNodes, isNode, nameOf, readImports, runtimeChildren, type AstNode, type ImportedName } from './ast.ts';
 import { explainBrowserCode } from '../runtime/browser-code-message.ts';
 import { readModuleOutline, ServerComponentsError, type ModuleOutline } from './find-calls.ts';
 
@@ -87,19 +87,6 @@ function boundNames(pattern: AstNode): string[] {
 	if (pattern.type === 'Identifier') return [String(pattern.name)];
 	if (pattern.type === 'Property') return boundNames(pattern.value as AstNode);
 	return childNodes(pattern).flatMap(boundNames);
-}
-
-/** The nodes of an expression or statement that run, leaving out types and names that are not references. */
-function runtimeChildren(node: AstNode): AstNode[] {
-	const skipped: unknown[] = [];
-	if (node.type === 'MemberExpression' && !node.computed) skipped.push(node.property);
-	if (['Property', 'MethodDefinition', 'PropertyDefinition'].includes(node.type) && !node.computed) {
-		if (!node.shorthand) skipped.push(node.key);
-	}
-	if (node.type === 'JSXAttribute') skipped.push(node.name);
-	return childNodes(node).filter(
-		(child) => !skipped.includes(child) && (!child.type.startsWith('TS') || isNode(child.expression)),
-	);
 }
 
 /**

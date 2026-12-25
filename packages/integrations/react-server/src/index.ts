@@ -11,6 +11,7 @@ import { validateStandardSchema, type MiddlewareList, type StandardSchema } from
 import type { FunctionComponent, ReactNode } from 'react';
 import { createServerPart } from './runtime/server-part.ts';
 import type { FlightRuntime, PartRender } from './runtime/flight-server.ts';
+import { MISSING_IDENTITY } from './runtime/missing-identity.ts';
 import { definePartRefresh, defineServerFunction, readRefreshCheck } from './runtime/server-function.ts';
 import type {
 	DeclaredIdentity,
@@ -26,7 +27,7 @@ export type { CallOptions, PartContext, RefreshCheckContext, ServerFunction, Ser
 function requireIdentity(identity: DeclaredIdentity | undefined, caller: string): DeclaredIdentity {
 	if (identity) return identity;
 	throw new Error(
-		`${caller}() ran without the identity the build gives it. Add serverComponents() to reactPlugin() in eco.config.ts, and call it as the value of a top-level "export const" in the app or in a package linked to it: the build does not change a package installed in node_modules.`,
+		`${caller}() ${MISSING_IDENTITY}. Add serverComponents() to reactPlugin() in eco.config.ts, and call it as the value of a top-level "export const" in the app or in a package linked to it: the build does not change a package installed in node_modules.`,
 	);
 }
 

@@ -3,7 +3,7 @@ import { expect, test, type App } from '../../../e2e/app-fixture.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createDeclaredId } from '../../../packages/integrations/react-server/src/build/find-calls.ts';
-import { hydrate, watch } from './helpers';
+import { hydrate, SERVER_ONLY_TEXT, watch } from './helpers';
 
 const originals = new Map<string, string>();
 
@@ -31,6 +31,25 @@ test.afterEach(async () => {
 
 const markDocument = () => void ((window as Window & { sameDocument?: boolean }).sameDocument = true);
 const isSameDocument = () => (window as Window & { sameDocument?: boolean }).sameDocument === true;
+
+test('files with their own server imports work, and none of their code is served', async ({ page }) => {
+	const problems = await watch(page);
+	const served: Promise<string>[] = [];
+	page.on('response', (response) => {
+		if (response.request().resourceType() === 'script') served.push(response.text().catch(() => ''));
+	});
+	await page.goto('/server-function/');
+	await hydrate(page);
+	await page.getByRole('button', { name: 'Server time' }).click();
+	await expect(page.getByTestId('answer')).toContainText('"now":"20');
+	await page.goto('/server-part/');
+	await hydrate(page);
+	await expect(page.getByTestId('seal')).toHaveText(/^[0-9a-f]{64}$/);
+	const scripts = (await Promise.all(served)).join('\n');
+	expect(scripts).toContain('serverFunctionReference');
+	for (const text of SERVER_ONLY_TEXT) expect(scripts).not.toContain(text);
+	expect(problems).toEqual([]);
+});
 
 test('an edit to a plain part shows, and the page keeps its state', async ({ page, app }) => {
 	const problems = await watch(page);
@@ -179,7 +198,8 @@ test('development answers for a function no script calls yet, and refuses anothe
 		"export const uncalled = serverFunction({ middleware: [anyone], handler: () => 'called' });\n\nexport const serverTime",
 	);
 	const id = createDeclaredId('src/functions/product.ts', 'uncalled');
-	const call = (site: string) => request.post(`/_eco/server/${id}`, { headers: { 'Sec-Fetch-Site': site } });
+	const call = (site: string) =>
+		request.post(`/_eco/server/${id}`, { headers: { 'Sec-Fetch-Site': site }, data: {} });
 	await expect.poll(async () => (await call('same-origin')).status()).toBe(200);
 	expect((await call('cross-site')).status()).toBe(403);
 });

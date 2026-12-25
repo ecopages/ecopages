@@ -17,7 +17,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 <RuiAlert variant="warning">
 	<RuiAlertTitle>What a guard does not protect</RuiAlertTitle>
 	<RuiAlertDescription>
-		A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it. And a guard on a function knows who calls, not what they ask for, so check in the handler that the record belongs to the caller.
+		A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it. And a guard on a function knows who calls, not what they ask for, so check in the handler that the record belongs to the caller. The guard and `check` of a component's `refresh` run only for a refresh: when a Page renders the component, the Page itself decides who sees it.
 	</RuiAlertDescription>
 </RuiAlert>
 
@@ -40,7 +40,7 @@ They are optional. A component you declare with neither works as before: it rend
 	defaultSelectedKey="npm"
 />
 
-It extends [`@ecopages/react`](/docs/integrations/react), which the app needs as well. `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, and the build says so when it has not.
+It extends [`@ecopages/react`](/docs/integrations/react), which the app needs as well. `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not.
 
 Then pass `serverComponents()` to the React plugin:
 
@@ -61,6 +61,8 @@ export default defineConfig({
 
 `react` and `react-server-dom-parcel` are peer dependencies, so a fix in React does not wait for an Ecopages release. Update `react`, `react-dom` and `react-server-dom-parcel` together, then build and deploy again: the build contains the code of `react-server-dom-parcel`.
 
+The build refuses a React older than 19.3.1. Versions [19.3.0](https://github.com/advisories/GHSA-xqc2-xf4c-x3h3) and [19.2.0](https://github.com/advisories/GHSA-fv66-9v8q-g76r) have holes through which a request can run code on the server.
+
 ## A server component
 
 ```tsx
@@ -77,9 +79,9 @@ export const Product = serverComponent({
 });
 ```
 
-Use it as any component: `<Product id="1" />`. `render` may be async, and it may read a database or a secret, since the browser never gets this file. `input` is a [Standard Schema](https://standardschema.dev), and it checks and types the props. `signal` aborts when the visitor leaves.
+Use it as any component: `<Product id="1" />`. `render` may be async, and it may read a database or a secret, since the browser never gets this file. `input` is a [Standard Schema](https://standardschema.dev), and it checks and types the props. A prop is a string, a finite number, a boolean, `null`, or a plain object or array of them. Another value, such as a `Date`, is an error. `signal` aborts when the visitor leaves.
 
-A server component is the value of a top-level `export const`, and its file exports nothing else but server components, server functions and types.
+A server component is the value of a top-level `export const`, and its file exports nothing else but server components, server functions and types. It is a `.ts` or `.tsx` file: an MDX page can use one, not declare it.
 
 ### Interactive parts
 
@@ -101,6 +103,8 @@ export const AddToCart = eco.component({
 ```
 
 A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build.
+
+**All props of an island reach the browser**, also those it does not show. Pass the fields it needs, never a whole database row. Binary data is an error there: send a base64 string, or an address the browser loads it from.
 
 The build cannot see everything. It reads the source and renders the static pages, so it misses a handler in spread props or in an installed package when only some requests reach it. Production then sends the page, and that button does nothing. The server log says so once, with the component, the file of the server component and what to do: make it an island. Development shows the same as an error, so open such a page there with the data that reaches the code.
 
@@ -145,9 +149,9 @@ The island calls it with `useRefresh()` from `@ecopages/react-server/client`:
 const { refresh, pending } = useRefresh();
 ```
 
-A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`. Leaving either out is an error.
+A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. Neither runs when a Page renders the component, so a Page that shows `<Order id={id} />` checks the order itself. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`. Leaving either out is an error.
 
-When `refresh()` fails, its promise rejects and the component keeps what it shows. When new props make the browser ask for the component and that request fails, the error goes to the nearest error boundary, and trying again sends a new request.
+The component shows the answer to its last request, and never one for props it no longer has. When `refresh()` fails, its promise rejects and the component keeps what it shows. When new props make the browser ask for the component and that request fails, the error goes to the nearest error boundary, and trying again sends a new request.
 
 `useRefresh()` needs a Page that hydrates, with a `router` or `explicitGraph`.
 
@@ -173,7 +177,8 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 - **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react-server`. It runs before the input is read.
 - **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
 - **`input`** checks what the caller sent. Without it the function takes no input.
-- **The result** is JSON, or JSX written in the same file. JSX may hold islands. A `Date`, a `Map` or another value JSON would change is an error when the function answers.
+- **The result** is JSON, or JSX written in the same file, which may hold islands. In a JSON answer, a `Date`, a `Map` or another value JSON would change is an error. A function with JSX in its options answers in React's own format, which keeps a `Date` and a `Map` and refuses a class instance.
+- **`signal`** aborts when the caller leaves or the time limit passes. It does not stop the handler: one that ignores `signal` works on after the caller got the `504`, so pass it to whatever takes long.
 - **A failed call** throws `ServerFunctionError` from `@ecopages/react-server/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
 
 `ecopages build` prints the functions the browser can call and who may call each. One that no script of the app calls answers `404` in production. `ecopages dev` answers for every function you declare.
@@ -188,7 +193,7 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 | `timeoutMs` | `number` | `30000` | How long a call may run. Past it the call ends with status `504`, and its `signal` aborts |
 | `allowedOrigins` | `string[]` | `[]` | Other origins whose pages may call |
 
-Only pages of the app itself can call a function or refresh a component. Any other site gets a `403`, also when the app turns its own [`csrf`](/docs/server/api-handlers#same-origin-requests) check off. To let another origin in, name it:
+Only pages of the app itself can call a function or refresh a component. Any other site gets a `403`, also when the app turns its own [`csrf`](/docs/server/api-handlers#same-origin-requests) check off or lists that site in `csrf.trustedOrigins`. To let another origin in, name it:
 
 ```ts
 serverComponents({ functions: { allowedOrigins: ['https://admin.example.com'] } });

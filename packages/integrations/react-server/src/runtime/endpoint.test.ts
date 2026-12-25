@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { anyone, serverFunction } from '../index.ts';
 import type { ServerFunctionOptions } from '../types.ts';
-import { createServerFunctionRoute, type ServerFunctionsOptions } from './endpoint.ts';
+import { createServerFunctionRoute, type CallLifetime, type ServerFunctionsOptions } from './endpoint.ts';
 import { getServerFunctionDefinition } from './server-function.ts';
 
 const identity = { id: 'known', name: 'save', file: 'src/save.ts' };
@@ -125,6 +125,48 @@ describe('the server function route', () => {
 		expect(decide).not.toHaveBeenCalled();
 		expect((await call({ name: 'x'.repeat(100) })).response.status).toBe(413);
 		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it.each(['text/plain', 'application/x-www-form-urlencoded', 'application/jsonp', ''])(
+		'answers 415 to a call sent as "%s", before its guard runs',
+		async (type) => {
+			const decide = vi.fn<GuardStage>((_context, next) => next());
+			const { call } = setup(guarded(decide));
+			expect((await call({ name: 'a' }, { headers: { 'Content-Type': type } })).response.status).toBe(415);
+			expect(decide).not.toHaveBeenCalled();
+		},
+	);
+
+	it('takes a content type with a charset', async () => {
+		const { call } = setup();
+		const headers = { 'Content-Type': 'application/json; charset=utf-8' };
+		expect((await call({ name: 'a' }, { headers })).response.status).toBe(200);
+	});
+
+	it('aborts the signal of the handler when nobody reads its stream to the end', async () => {
+		let signal: AbortSignal | undefined;
+		const flight = {
+			respond: (_value: unknown, lifetime: CallLifetime) => {
+				lifetime.leave();
+				lifetime.end();
+				return new Response('partial');
+			},
+		};
+		const reference = serverFunction(
+			{ middleware: [anyone], handler: (context) => void (signal = context.signal) },
+			identity,
+			flight,
+		);
+		const route = createServerFunctionRoute({
+			appMaxBodySize: 1024,
+			find: async () => getServerFunctionDefinition(reference),
+		});
+		const request = new Request('http://app.test/_eco/server/known', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+		});
+		await route.handler({ request, params: { id: 'known' }, locals: {} } as unknown as ApiHandlerContext);
+		expect(signal?.aborted).toBe(true);
 	});
 
 	it('answers 400 with the issues of an invalid input, and to broken JSON', async () => {

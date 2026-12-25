@@ -21,7 +21,10 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const FUNCTION = `import { serverFunction } from '@ecopages/react-server'; export const save = serverFunction({ middleware: [guard], handler: () => 'SERVER_CODE' });`;
 const PLAIN_PART = `import { serverComponent } from '@ecopages/react-server'; export const Note = serverComponent({ input, render: () => null });`;
 
-async function transform(name: string, source: string): Promise<string | undefined> {
+type Result = { code: string; map: unknown };
+
+/** Runs the plugin on `name`, whose `code` other plugins may have changed. */
+async function run(name: string, source: string, code = source): Promise<Result | undefined> {
 	const file = path.join(root, name);
 	mkdirSync(path.dirname(file), { recursive: true });
 	writeFileSync(file, source);
@@ -29,7 +32,7 @@ async function transform(name: string, source: string): Promise<string | undefin
 	const app = { rootDir: root, absolutePaths: { srcDir: path.join(root, 'src') } } as unknown as Parameters<
 		typeof createBrowserStubPlugin
 	>[0];
-	let result: string | undefined;
+	let result: Result | undefined;
 	const build = {
 		resolve: async () => undefined,
 		addWatchFile: () => undefined,
@@ -38,7 +41,7 @@ async function transform(name: string, source: string): Promise<string | undefin
 			handler: (code: string, id: string) => unknown,
 		) => {
 			if (!options.filter.test(file) || options.exclude?.test(file)) return;
-			result = ((await handler(source, file)) as { code: string } | undefined)?.code;
+			result = (await handler(code, file)) as Result | undefined;
 		},
 	};
 	let running: Promise<void> | undefined;
@@ -50,10 +53,23 @@ async function transform(name: string, source: string): Promise<string | undefin
 	return result;
 }
 
+const transform = async (name: string, source: string) => (await run(name, source))?.code;
+
 it('puts a stub in place of a function in the app', async () => {
 	const stub = await transform('src/save.ts', FUNCTION);
 	expect(stub).toContain('save');
 	expect(stub).not.toContain('SERVER_CODE');
+});
+
+it('reads what the author wrote when another plugin already took the server imports out', async () => {
+	const pruned = `export const save = serverFunction({ handler: () => 'SERVER_CODE' }); const KEY = 'SERVER_CODE';`;
+	const stub = await run('src/save.ts', FUNCTION, pruned);
+	expect(stub?.code).toContain('serverFunctionReference(');
+	expect(stub?.code).not.toContain('SERVER_CODE');
+});
+
+it('has a source map of its own, so that of the server module does not stay', async () => {
+	expect((await run('src/save.ts', FUNCTION))?.map).toEqual({ version: 3, sources: [], names: [], mappings: '' });
 });
 
 it('refuses a function in a file it does not search, which nobody could call', async () => {

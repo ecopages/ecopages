@@ -2,9 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../../e2e/app-fixture.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { browserScripts, connectionOf, hydrate, pathOf, watch } from './helpers';
-
-const SERVER_ONLY_TEXT = ['DATABASE_MODULE_MARKER', 'Delivery ', 'demo-user=(', 'randomUUID().slice'];
+import { browserFiles, browserScripts, connectionOf, hydrate, pathOf, SERVER_ONLY_TEXT, watch } from './helpers';
 
 const allFromServer = (page: Page) =>
 	page
@@ -46,8 +44,8 @@ test('a client navigation shows the HTML of the next part and reloads nothing', 
 	expect(problems).toEqual([]);
 });
 
-test('no script in the build holds the code of a part, a function or the database module', ({ app }) => {
-	const scripts = browserScripts(app.dir);
+test('no script or source map in the build holds the code of a part, a function or the database module', ({ app }) => {
+	const scripts = browserFiles(app.dir, /\.(?:m?js|map|css|json)$/);
 	const holds = (text: string) => [...scripts].filter(([, code]) => code.includes(text)).map(([file]) => file);
 	expect(holds('Clicked')).not.toEqual([]);
 	expect(Object.fromEntries(SERVER_ONLY_TEXT.map((text) => [text, holds(text)]))).toEqual(
@@ -102,8 +100,14 @@ test('a page of another site cannot call a function, whatever the function allow
 	baseURL,
 }) => {
 	const path = pathOf(app.dir, 'serverTime');
-	expect((await request.post(path, { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status()).toBe(200);
-	const refused: Record<string, string>[] = [{ 'Sec-Fetch-Site': 'cross-site' }, { Origin: 'https://evil.test' }, {}];
+	expect((await request.post(path, { headers: { 'Sec-Fetch-Site': 'same-origin' }, data: {} })).status()).toBe(200);
+	expect((await request.post(path, { headers: { 'Sec-Fetch-Site': 'same-origin' } })).status()).toBe(415);
+	const refused: Record<string, string>[] = [
+		{ 'Sec-Fetch-Site': 'cross-site' },
+		{ Origin: 'https://evil.test' },
+		{ 'Sec-Fetch-Site': 'cross-site', Origin: 'https://partner.test' },
+		{},
+	];
 	for (const headers of refused) {
 		expect((await request.post(path, { headers })).status()).toBe(403);
 	}

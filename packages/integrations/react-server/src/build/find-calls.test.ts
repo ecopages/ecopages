@@ -19,6 +19,32 @@ export const save = serverFunction({ middleware: [anyone], handler: async () => 
 		]);
 	});
 
+	it.each([
+		[
+			'a namespace import',
+			`import * as rs from '@ecopages/react-server';\nexport const save = rs.serverFunction({});`,
+		],
+		['another name', `${functions}const sf = serverFunction;\nexport const save = sf({});`],
+		['a wrapper that takes it', `${functions}export const save = wrap(serverFunction);`],
+		['a re-export', `export { serverFunction as sf } from '@ecopages/react-server';`],
+		['a re-export of all', `export * from '@ecopages/react-server';`],
+		['a local export', `${functions}export { serverFunction };`],
+	])('refuses %s, under which it would find no call', (_name, source) => {
+		expect(() => find(source)).toThrow(
+			/x\.tsx:\d+:\d+: .*import \{ serverFunction \} from '@ecopages\/react-server'/,
+		);
+	});
+
+	it('leaves alone other names of the package, and keys called like its functions', () => {
+		expect(
+			find(
+				`import { anyone, type ServerFunction } from '@ecopages/react-server';
+${functions.replace(', anyone', '')}export const save = serverFunction({ middleware: [anyone], handler: () => ({ serverFunction: 1 }) });
+export type Save = typeof save;`,
+			),
+		).toHaveLength(1);
+	});
+
 	it('leaves alone a function of the same name from another package', () => {
 		expect(find(`import { serverFunction } from './mine';\nserverFunction({});`)).toEqual([]);
 	});

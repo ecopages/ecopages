@@ -10,6 +10,7 @@
  */
 
 import { createElement, type ComponentType } from 'react';
+import { assertTextProps } from './text-props.ts';
 
 const CLIENT_REFERENCE = Symbol.for('react.client.reference');
 
@@ -50,9 +51,27 @@ export function markClientReference<T>(value: T, id: string, name: string): T {
 	if (typeof value !== 'function' && !isComponentObject) return value;
 	const reference = isMarkedAs(value, id, name) ? value : mark(value as ComponentType, id, name);
 	const module = modules.get(id) ?? {};
-	module[name] = reference;
+	module[name] = checkProps(reference as object, name);
 	modules.set(id, module);
 	return reference as T;
+}
+
+/**
+ * What the HTML of a part renders for the reference: the component itself, once its props are checked.
+ *
+ * @remarks
+ * Props are read here because this is the first place that has them by name after Flight wrote them. A module may
+ * export functions that are no components, and those take any argument.
+ */
+function checkProps(reference: object, name: string): object {
+	const isComponent = typeof reference === 'function' && (name === 'default' || /^[A-Z]/.test(name));
+	if (!isComponent) return reference;
+	return new Proxy(reference as (...values: unknown[]) => unknown, {
+		apply(component, self, values) {
+			assertTextProps(name, values[0]);
+			return Reflect.apply(component, self, values);
+		},
+	});
 }
 
 const isMarkedAs = (value: object, id: string, name: string): boolean =>

@@ -6,11 +6,12 @@
 
 import { assertTrustedOrigins } from '@ecopages/core/integration';
 import type { ReactServerComponents } from '@ecopages/react';
-import { createBrowserStubPlugin, createServerIdentityPlugin } from './build/transform-plugin.ts';
-import { writeCallableFunctions } from './build/callable-functions.ts';
+import { createBrowserStubPlugin, createServerIdentityPlugin, readBrowserStub } from './build/transform-plugin.ts';
+import { assertNoServerCode, writeCallableFunctions } from './build/callable-functions.ts';
 import { assertMatchingReact } from './build/flight-module.ts';
 import { findServerFunctions, writeFunctionRegistry } from './build/function-registry.ts';
 import type { ServerFunctionsOptions } from './runtime/endpoint.ts';
+import { assertFunctionLimits } from './runtime/function-limits.ts';
 import { createServeIntegration } from './serve.ts';
 
 export type ServerComponentsOptions = {
@@ -28,6 +29,7 @@ export type ServerComponentsOptions = {
  */
 export function serverComponents(options: ServerComponentsOptions = {}): ReactServerComponents {
 	assertTrustedOrigins('functions.allowedOrigins', options.functions?.allowedOrigins);
+	assertFunctionLimits(options.functions);
 	return {
 		module: '@ecopages/react-server/serve',
 		serveOptions: (react) => ({ react, ...options }),
@@ -43,9 +45,13 @@ export function serverComponents(options: ServerComponentsOptions = {}): ReactSe
 			assertMatchingReact();
 			return [createServerIdentityPlugin(app), createBrowserStubPlugin(app)];
 		},
+		replaceBrowserModule: readBrowserStub,
 		vendorPlugins: (app) => [createBrowserStubPlugin(app)],
 		serverModules: (app) => [writeFunctionRegistry(app)],
-		browserBuilt: writeCallableFunctions,
+		browserBuilt: (app, outputs) => {
+			assertNoServerCode(outputs);
+			writeCallableFunctions(app, outputs);
+		},
 		serverRequirements: (app) =>
 			findServerFunctions(app).map(({ file, exportName, kind }) => ({
 				source: file,

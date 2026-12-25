@@ -7,9 +7,9 @@ import {
 	type RequestValidationIssue,
 } from '@ecopages/core';
 import { readSchemaBody, refuseCrossSiteRequest, runMiddlewareChain } from '@ecopages/core/integration';
-import { findNonJsonValue } from '@ecopages/react/json-value';
 import { describeTarget } from './describe-target.ts';
 import { SERVER_FUNCTION_PATH } from './endpoint-path.ts';
+import { findUnsendable } from './sendable-props.ts';
 import type { ServerFunctionDefinition } from './server-function.ts';
 
 /** What holds for every call, as plain data so a production start can read it. */
@@ -51,8 +51,8 @@ const refuse = (status: number, error: string, extra: Record<string, unknown> = 
  * The one route that answers every call to a server function.
  *
  * @remarks
- * Core refuses another method before the handler runs. Then, in order: a caller of this site, a known id, a declared
- * body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
+ * Core refuses another method before the handler runs. Then, in order: a caller of this site, a known id, a JSON
+ * request, which a browser never sends to another origin unasked, a declared body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
  * time limit covers all of it, so a call always ends, and no step starts after that: a write must not follow a `504`.
  * Nothing a caller sent is read before the guard allows it. An error a handler throws goes to the app's own error
  * handling, which hides its message.
@@ -79,6 +79,7 @@ export function createServerFunctionRoute(options: ServerFunctionRouteOptions): 
 				return await lifetime.race(async () => {
 					const definition = await options.find(String(context.params.id));
 					if (!definition) return refuse(404, 'Unknown server function');
+					if (!isJson(context.request)) return refuse(415, 'Unsupported Media Type');
 					if (Number(context.request.headers.get('content-length')) > maxBodySize) {
 						return refuse(413, 'Payload Too Large');
 					}
@@ -98,6 +99,9 @@ export function createServerFunctionRoute(options: ServerFunctionRouteOptions): 
 		},
 	};
 }
+
+const isJson = (request: Request): boolean =>
+	/^application\/json\s*(?:;|$)/i.test(request.headers.get('content-type') ?? '');
 
 /** The answer of a call that ended before its handler ran. Its caller left or has the `504`, so nobody reads it. */
 const refuseEnded = (): Response => refuse(499, 'The call has ended');
@@ -173,6 +177,9 @@ export type CallLifetime = {
 	signal: AbortSignal;
 	/** Whether nobody waits for the answer, so an error in it is not worth a log line. A passed time limit is. */
 	hasLeft(): boolean;
+	/** Aborts `signal` because nobody reads the rest of the answer. */
+	leave(): void;
+	/** Releases the timer and the listener. */
 	end(): void;
 };
 
@@ -189,9 +196,9 @@ function startLifetime(
 ): CallLifetime & { hasExpired(): boolean; race<T>(task: () => Promise<T>): Promise<T> } {
 	const controller = new AbortController();
 	const { signal } = controller;
-	const leave = () => controller.abort(caller.reason);
-	if (caller.aborted) leave();
-	else caller.addEventListener('abort', leave, { once: true });
+	const follow = () => controller.abort(caller.reason);
+	if (caller.aborted) follow();
+	else caller.addEventListener('abort', follow, { once: true });
 	let expire: (error: Error) => void = () => undefined;
 	let expired = false;
 	const timer = setTimeout(() => {
@@ -204,19 +211,24 @@ function startLifetime(
 		signal,
 		hasLeft: () => caller.aborted,
 		hasExpired: () => expired,
+		leave: () => controller.abort(new Error('The caller left before the answer ended.')),
 		race: (task) => Promise.race([task(), new Promise<never>((_resolve, reject) => (expire = reject))]),
 		end() {
 			clearTimeout(timer);
-			caller.removeEventListener('abort', leave);
+			caller.removeEventListener('abort', follow);
 		},
 	};
 }
 
 /**
  * Fails a result JSON would change without a word, such as a `Date`, a `Map` or a class instance.
+ *
+ * @remarks
+ * A function with JSX in its file answers with Flight instead, which keeps a `Date` and a `Map` and refuses a class
+ * instance itself.
  */
 function assertJsonResult({ identity }: ServerFunctionDefinition, value: unknown): void {
-	const problem = findNonJsonValue(value, 'the result');
+	const problem = findUnsendable(value, 'the result');
 	if (!problem) return;
 	const hint =
 		problem.what === 'a React element'

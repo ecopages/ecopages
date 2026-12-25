@@ -56,7 +56,7 @@ it('answers the first call to a function from its source, and in production mode
 	const call = async (id: string) => {
 		const request = new Request('http://app.test/', {
 			method: 'POST',
-			headers: { 'Sec-Fetch-Site': 'same-origin' },
+			headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
 		});
 		const response = (await route.handler({ request, params: { id }, locals: {} } as never)) as Response;
 		return response.status === 200 ? ((await response.json()) as { value: unknown }).value : response.status;

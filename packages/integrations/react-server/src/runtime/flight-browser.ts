@@ -39,6 +39,7 @@ import {
 } from './flight-data.ts';
 import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
 import { describeForeignAnswer, readFailure } from './read-failure.ts';
+import { nextRequest, showRefreshed, type ShownOutput } from './shown-output.ts';
 
 export { registerClientModule } from './client-reference.ts';
 
@@ -226,13 +227,18 @@ export function flightPartReference(
 		const instance = useId();
 		const partKey = getForeignSubtreeKey(identity, props);
 		const [first] = useState(() => findFirstOutput(instance, partKey, () => fetchTree(props)));
-		const [shown, setShown] = useState({ root: first.root, partKey, from: first.from });
+		const [shown, setShown] = useState<ShownOutput>(() => ({
+			root: first.root,
+			partKey,
+			from: first.from,
+			request: nextRequest(),
+		}));
 		const [pending, startTransition] = useTransition();
 		const from = getPageState()?.document;
 
 		if (shown.partKey !== partKey || shown.from !== from) {
 			const root = findOutput(partKey, from, () => (shown.partKey === partKey ? shown.root : fetchTree(props)));
-			setShown({ root, partKey, from });
+			setShown({ root, partKey, from, request: nextRequest() });
 		}
 
 		useEffect(() => {
@@ -245,17 +251,20 @@ export function flightPartReference(
 			() =>
 				new Promise<void>((resolve, reject) => {
 					startTransition(async () => {
+						const request = nextRequest();
 						try {
 							const root = fetchTree(JSON.parse(propsText));
 							await root;
-							startTransition(() => setShown((current) => ({ ...current, root })));
+							startTransition(() =>
+								setShown((current) => showRefreshed(current, { root, partKey, from, request })),
+							);
 							resolve();
 						} catch (error) {
 							reject(error);
 						}
 					});
 				}),
-			[propsText],
+			[propsText, partKey, from],
 		);
 		const refreshApi = useMemo(() => (refreshable ? { refresh, pending } : undefined), [refresh, pending]);
 		const slots = useMemo(() => ({ children: children as ReactNode }), [children]);

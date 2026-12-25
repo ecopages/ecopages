@@ -16,7 +16,7 @@ sources:
 
 React's Flight renderer needs the `react-server` build of React beside it, which has no `useState` and cannot render HTML. The usual answer is a second server graph for all server components. Ecopages keeps one graph with ordinary React: `writeFlightModule()` bundles only the renderer with that build of React, into `<workDir>/react-server/flight-renderer.js`. So a module of the app has one instance, and a server function shares its database pool with the Pages.
 
-`assertMatchingReact()` fails the build when `react-server-dom-parcel` is not the exact version of `react`, because the two share private fields.
+`assertMatchingReact()` fails the build when `react-server-dom-parcel` is not the exact version of `react`, because the two share private fields. It also refuses a version older than 19.3.1, the first with the fixes for two holes in reading Flight. The app reads only its own Flight output, but that can hold props a visitor chose.
 
 ## Two kinds of part
 
@@ -30,16 +30,20 @@ The code calls a declared server component a _part_. `walkServerModule()` follow
 
 A plain part sits in the element React already uses for a Component of another Integration, whose content React leaves alone ([Foreign Children](/dev/integrations-foreign-children)).
 
-A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary. The browser renders the same chain and reads each piece when React hydrates its boundary. No inline script runs, so a strict Content Security Policy needs no exception.
+A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary. The browser renders the same chain and reads each piece when React hydrates its boundary. No inline script runs, so a strict Content Security Policy needs no exception. The elements hold text, so binary data in a part's output is an error: `assertTextProps()` names the prop of an island that has it, and `FlightText` stops on bytes that are no text.
+
+In the browser each output has the number of the request that asked for it. `showRefreshed()` drops an answer for other props, for another page, or from before the output on show.
 
 ## The build
 
 Two plugins read the same declarations:
 
 - `createServerIdentityPlugin()` gives each part, function and island its id, as an argument after the author's own. The id is the hash of a file and an export name.
-- `createBrowserStubPlugin()` replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph.
+- `createBrowserStubPlugin()` replaces a module that declares parts or functions with references. The stub imports only the client modules the parts hold, so a database module never enters the browser graph. `readBrowserStub()` makes the stub from the file as its author wrote it. React's client-graph boundary loads that stub in place of the module (`replaceBrowserModule`), and the plugin does the same for what the boundary does not load, such as a module only another Integration's scripts import. A stub has an empty source map, since the map of the module would show the server code.
 
-`writeFunctionRegistry()` adds an entry to the server graph that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`. After the browser build, its `browserBuilt()` lets `writeCallableFunctions()` look for the ids in the written scripts. A function that no script names is not callable, and production answers `404` for it. Development has no finished scripts, so it answers for every declared function.
+Both plugins refuse a declaration they cannot read from a script file: one in MDX, or in a module a plugin generates (`assertDeclaresNothing()`).
+
+`writeFunctionRegistry()` adds an entry to the server graph that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`. After the browser build, its `browserBuilt()` lets `writeCallableFunctions()` look for the ids in the written scripts. Before that, `assertNoServerCode()` fails the build when a written script still holds a declaration as its author wrote it. A function that no script names is not callable, and production answers `404` for it. Development has no finished scripts, so it answers for every declared function.
 
 ## Browser code in a server component
 
@@ -57,11 +61,11 @@ The second check reads the hooks of React from an internal field. A test fails w
 `POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when it declares a function or a part with `refresh` (`serverRequirements`). The order is fixed, and nothing the caller sent is read before the guard allows it:
 
 1. Core refuses another method, and the route a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `functions.allowedOrigins` adds an origin.
-2. The id is looked up, and the declared body size compared with `maxBodySize`.
+2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.
 4. The body is read and `input` validated.
 5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
 
-One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent.
+One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent. When the caller drops a streamed answer, the signal aborts too.
 
 A function without a guard throws when its module is evaluated, so it fails the build. A module that no Page imports statically was not evaluated by then, and `checkUnseenFunctions()` loads it before the server listens.

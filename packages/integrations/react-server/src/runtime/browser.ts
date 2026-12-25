@@ -52,9 +52,8 @@ export function serverFunctionReference(
 		const response = await fetch(withBasePath(`${SERVER_FUNCTION_PATH}/${id}`), {
 			method: 'POST',
 			signal: options?.signal,
-			...(input === undefined
-				? {}
-				: { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
+			headers: { 'Content-Type': 'application/json' },
+			body: input === undefined ? undefined : JSON.stringify(input),
 		});
 		if (!response.ok) throw await readFailure(name, response);
 		const streamed = readFlight?.(response);

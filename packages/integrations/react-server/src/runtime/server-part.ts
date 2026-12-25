@@ -9,6 +9,7 @@ import { createElement, type FunctionComponent } from 'react';
 import type { DeclaredIdentity } from '../types.ts';
 import type { PartRender } from './flight-server.ts';
 import { explainServerError } from './explain-server-error.ts';
+import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { inspectPart, markInspected } from './inspect-part.ts';
 import { isInsideFlight } from './inside-flight.ts';
@@ -54,22 +55,12 @@ export function createServerPart(
 	);
 }
 
-/**
- * @remarks
- * The key leaves out what the server and the browser cannot compare, so two parts that differ only in such a prop
- * would share their HTML after a navigation.
- */
-function assertPlainProps({ name, file }: DeclaredIdentity, props: object): void {
-	for (const [prop, value] of Object.entries(props)) {
-		if (prop === 'children') {
-			throw new TypeError(
-				`${name} (${file}) got children, and its render does not take them. Write render: (input, { children }) => ... in the options, so the build can see it.`,
-			);
-		}
-		if (typeof value === 'function' || typeof value === 'symbol') {
-			throw new TypeError(
-				`${name} (${file}) got the prop "${prop}", which cannot be sent to a server part. Pass strings, numbers, booleans, and plain objects or arrays of them.`,
-			);
-		}
+/** Refuses the props a part without slots cannot take. */
+function assertPlainProps(identity: DeclaredIdentity, props: object): void {
+	if ('children' in props) {
+		throw new TypeError(
+			`${identity.name} (${identity.file}) got children, and its render does not take them. Write render: (input, { children }) => ... in the options, so the build can see it.`,
+		);
 	}
+	assertPartProps(identity, props);
 }

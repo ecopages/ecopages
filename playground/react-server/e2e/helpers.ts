@@ -2,12 +2,25 @@ import { expect, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-/** The scripts of the build in `appDir`, by file name. */
-export function browserScripts(appDir: string): Map<string, string> {
+/** The files of the build in `appDir` whose name `matches`, such as scripts and source maps, by file name. */
+export function browserFiles(appDir: string, matches: RegExp): Map<string, string> {
 	const clientDir = path.join(appDir, 'dist/client');
-	const files = readdirSync(clientDir, { recursive: true, encoding: 'utf8' }).filter((file) => /\.m?js$/.test(file));
+	const files = readdirSync(clientDir, { recursive: true, encoding: 'utf8' }).filter((file) => matches.test(file));
 	return new Map(files.map((file) => [file, readFileSync(path.join(clientDir, file), 'utf8')]));
 }
+
+export const browserScripts = (appDir: string): Map<string, string> => browserFiles(appDir, /\.m?js$/);
+
+/** Text of the demo's server code, some of it in files that import `node:crypto` or a `.server` module themselves. */
+export const SERVER_ONLY_TEXT = [
+	'DATABASE_MODULE_MARKER',
+	'Delivery ',
+	'demo-user=(',
+	'randomUUID().slice',
+	'RECEIPT_KEY_LITERAL',
+	'REPORT_KEY_LITERAL',
+	'RECEIPT_NUMBER_FROM_THE_SERVER',
+];
 
 /** Marks the server's elements before any script runs, and collects what the page reports. */
 export async function watch(page: Page): Promise<string[]> {

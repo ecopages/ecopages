@@ -1,7 +1,12 @@
+import { createHmac } from 'node:crypto';
 import { anyone, serverFunction } from '@ecopages/react-server';
 import { z } from 'zod';
 import { connection, db } from '../data/db';
+import { receiptNumber } from '../data/receipts.server';
 import { requireEditor } from './guards';
+
+/** Stands for a secret written into the file, which must reach no browser file. */
+const RECEIPT_KEY = 'RECEIPT_KEY_LITERAL';
 
 export const renameProduct = serverFunction({
 	input: z.object({ id: z.string(), name: z.string().min(1).max(80) }),
@@ -10,6 +15,7 @@ export const renameProduct = serverFunction({
 		saved: await db.rename(input.id, input.name),
 		name: input.name,
 		by: locals.user.name,
+		receipt: createHmac('sha256', RECEIPT_KEY).update(receiptNumber()).digest('hex').slice(0, 8),
 		connection,
 	}),
 });

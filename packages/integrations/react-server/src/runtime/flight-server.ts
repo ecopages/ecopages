@@ -30,6 +30,7 @@ import {
 } from './flight-data.ts';
 import { explainServerError } from './explain-server-error.ts';
 import { isInsideFlight, runInsideFlight } from './inside-flight.ts';
+import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
 
@@ -55,7 +56,7 @@ export type FlightRenderer = {
 /** What the parts and functions of an app use of a Flight binding. */
 export type FlightRuntime = {
 	createPart(identity: DeclaredIdentity, render: PartRender): FunctionComponent<Record<string, unknown>>;
-	/** Streams `model` to the caller, and ends the call's lifetime with the response. */
+	/** Streams `model` to the caller, and ends the call's lifetime with the response, or aborts it when nobody reads on. */
 	respond(model: unknown, lifetime: CallLifetime): Response;
 	/** The element a refresh renders: the part with slots in place of the children the Page keeps. */
 	renderPart(render: PartRender, props: Record<string, unknown>, signal: AbortSignal): ReactNode;
@@ -63,15 +64,29 @@ export type FlightRuntime = {
 
 export type PartRender = (props: Record<string, unknown>, context: PartContext) => Promise<ReactNode>;
 
-/** The text of a Flight stream, in batches of what arrived together. */
+/**
+ * The text of a Flight stream, in batches of what arrived together.
+ *
+ * @remarks
+ * Binary data is refused where a prop holds it (`assertTextProps`). What gets past that, such as the value of a promise,
+ * ends here, since bytes that are no text would reach the browser as other bytes.
+ */
 class FlightText extends Writable {
-	private readonly decoder = new TextDecoder();
+	private readonly decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 	private text = '';
+	private failure: Error | undefined;
 	private ended = false;
 	private wake: (() => void) | undefined;
 
 	override _write(chunk: Buffer, _encoding: BufferEncoding, callback: () => void): void {
-		this.text += this.decoder.decode(chunk, { stream: true });
+		try {
+			this.text += this.decoder.decode(chunk, { stream: true });
+		} catch (cause) {
+			this.failure ??= new TypeError(
+				'A server component sent binary data, which a page cannot hold. Send a base64 string, or an address the browser loads it from.',
+				{ cause },
+			);
+		}
 		this.wake?.();
 		callback();
 	}
@@ -84,9 +99,12 @@ class FlightText extends Writable {
 
 	/** Waits for text or the end, then for the rest of the same turn, so a part with no slow content is one batch. */
 	async next(): Promise<{ text: string; last: boolean }> {
-		while (!this.text && !this.ended) await new Promise<void>((resolve) => (this.wake = resolve));
+		while (!this.text && !this.ended && !this.failure) {
+			await new Promise<void>((resolve) => (this.wake = resolve));
+		}
 		this.wake = undefined;
 		await new Promise((resolve) => setImmediate(resolve));
+		if (this.failure) throw this.failure;
 		const text = this.text;
 		this.text = '';
 		return { text, last: this.ended };
@@ -172,7 +190,11 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 			);
 		}
 		return Object.assign(
-			(props: Record<string, unknown>) => createElement(isInsideFlight() ? Nested : FlightPart, props),
+			(props: Record<string, unknown>) => {
+				const { children: _children, ...sent } = props;
+				assertPartProps(identity, sent);
+				return createElement(isInsideFlight() ? Nested : FlightPart, props);
+			},
 			{ displayName: identity.name },
 		);
 	};
@@ -186,7 +208,10 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 				signal: lifetime.signal,
 				hasLeft: () => body.destroyed || lifetime.hasLeft(),
 			});
-			body.once('close', () => lifetime.end());
+			body.once('close', () => {
+				if (!body.readableEnded) lifetime.leave();
+				lifetime.end();
+			});
 			flightRender.pipe(body);
 			return new Response(Readable.toWeb(body) as ReadableStream, {
 				headers: { 'Content-Type': FLIGHT_CONTENT_TYPE, 'Cache-Control': 'no-store' },

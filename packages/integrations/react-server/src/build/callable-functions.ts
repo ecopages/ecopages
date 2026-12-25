@@ -17,6 +17,7 @@ import {
 	type CallableFunction,
 	type CallableFunctionsFile,
 } from '../runtime/callable-functions-file.ts';
+import { MISSING_IDENTITY } from '../runtime/missing-identity.ts';
 import { getEvaluatedCallers } from '../runtime/server-function.ts';
 import { findServerFunctions, type RegisteredFunction } from './function-registry.ts';
 
@@ -24,6 +25,24 @@ type AppConfig = IntegrationRuntimeContext['appConfig'];
 
 const buildLogger = new Logger('[@ecopages/react-server]');
 const GUARD_LENGTH = 100;
+
+const readScripts = (outputs: readonly string[]): { file: string; code: string }[] =>
+	outputs.filter((file) => /\.m?js$/.test(file)).map((file) => ({ file, code: fileSystem.readFileSync(file) }));
+
+/**
+ * Fails a production build whose browser scripts hold a server part or function as its author wrote it.
+ *
+ * @remarks
+ * Each such module should have become a stub. This reads what was written, so it holds whichever build made a script and
+ * whatever other plugins did. The declaring functions are in a script only when a module still calls them.
+ */
+export function assertNoServerCode(outputs: readonly string[]): void {
+	const script = readScripts(outputs).find(({ code }) => code.includes(MISSING_IDENTITY));
+	if (!script) return;
+	throw new Error(
+		`The browser script ${script.file} holds the code of a server component or server function. Do not deploy this build. Check that no other build plugin loads the files that call serverComponent() or serverFunction().`,
+	);
+}
 
 /**
  * Lists the functions the scripts of a production build can call, writes the list a start reads, and prints it.
@@ -36,8 +55,8 @@ const GUARD_LENGTH = 100;
 export function writeCallableFunctions(app: AppConfig, outputs: readonly string[]): void {
 	const declared = findServerFunctions(app);
 	if (declared.length === 0) return;
-	const scripts = outputs.filter((file) => /\.m?js$/.test(file)).map((file) => fileSystem.readFileSync(file));
-	const isCalled = ({ id }: RegisteredFunction) => scripts.some((script) => script.includes(id));
+	const scripts = readScripts(outputs);
+	const isCalled = ({ id }: RegisteredFunction) => scripts.some(({ code }) => code.includes(id));
 	const functions = declared
 		.filter(isCalled)
 		.map(({ id, exportName, sourceKey, kind, middleware, checksInput }): CallableFunction => {

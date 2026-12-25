@@ -75,6 +75,49 @@ describe('a part with a client component', () => {
 	});
 });
 
+describe('props that do not reach the browser as they are', () => {
+	const island = (render: (props: Record<string, unknown>) => ReactNode) =>
+		markClientReference(render, 'binary-module', 'Chart');
+	const Chart = island(() => createElement('i'));
+
+	it.each<[string, unknown]>([
+		['a typed array', new Uint8Array([200, 201, 255, 1])],
+		['an ArrayBuffer', new ArrayBuffer(4)],
+		['a Blob', new Blob(['x'])],
+	])('names the island and the prop that got %s', async (_name, points) => {
+		const part = flight.createPart(identity, async () => createElement(Chart, { data: [{ points }] }));
+		await expect(renderHtml(part)).rejects.toThrow(/^Chart got binary data as props\.data\.0\.points/);
+	});
+
+	it('refuses bytes that hide in a promise', async () => {
+		const later = Promise.resolve(new Uint8Array([200, 201, 255, 1]));
+		const part = flight.createPart(identity, async () => createElement(Chart, { later }));
+		await expect(renderHtml(part)).rejects.toThrow(/sent binary data|got binary data/);
+	});
+
+	it('leaves alone the arguments of a function that is no component', () => {
+		const module: Record<string, unknown> = { size: (value: Uint8Array) => value.length };
+		const size = markClientReference(module.size, 'size-module', 'size') as (value: Uint8Array) => number;
+		expect(size(new Uint8Array(3))).toBe(3);
+	});
+
+	it.each<[string, unknown, RegExp]>([
+		['a Date', new Date(0), /Panel \(src\/panel\.tsx\) got a Date as props\.value/],
+		['a Map', new Map(), /got a Map as props\.value/],
+		['a function', () => undefined, /got a function as props\.value/],
+		['an element', createElement('i'), /got a React element as props\.value/],
+	])('refuses %s as a prop of both kinds of part', async (_name, value, message) => {
+		const render: PartRender = async () => 'done';
+		await expect(renderHtml(flight.createPart(identity, render), { value })).rejects.toThrow(message);
+		await expect(renderHtml(createServerPart(identity, render), { value })).rejects.toThrow(message);
+	});
+
+	it('takes elements as the children of a part with slots', async () => {
+		const part = flight.createPart(identity, async (_props, { children }) => createElement('p', null, children));
+		expect(await renderHtml(part, { children: createElement('i', null, 'slot') })).toContain('slot');
+	});
+});
+
 describe('the signal of a part', () => {
 	it.each([
 		['HTML only', (render: PartRender) => createServerPart(identity, render)],
@@ -102,6 +145,7 @@ describe('the signal of a part', () => {
 			const response = flight.respond(slow(), {
 				signal: limit.signal,
 				end: () => undefined,
+				leave: () => undefined,
 				hasLeft: () => left,
 			});
 			limit.abort(new Error('TOO_SLOW'));
@@ -112,14 +156,18 @@ describe('the signal of a part', () => {
 
 	it('lives as long as the response of a refresh, and is released with it', async () => {
 		const end = vi.fn();
+		const leave = vi.fn();
 		const { signal } = new AbortController();
-		const response = flight.respond(createElement('p', null, 'late'), { signal, end, hasLeft: () => false });
+		const lifetime = { signal, end, leave, hasLeft: () => false };
+		const response = flight.respond(createElement('p', null, 'late'), lifetime);
 		expect(end).not.toHaveBeenCalled();
 		expect(await response.text()).toContain('late');
 		await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
-		const left = flight.respond(createElement('p'), { signal, end, hasLeft: () => false });
+		expect(leave).not.toHaveBeenCalled();
+		const left = flight.respond(createElement('p'), lifetime);
 		await left.body!.cancel();
 		await vi.waitFor(() => expect(end).toHaveBeenCalledTimes(2));
+		expect(leave).toHaveBeenCalledOnce();
 	});
 });
 

@@ -146,6 +146,43 @@ test('a part with new props asks the server once and keeps the page', async ({ p
 	expect(problems).toEqual([]);
 });
 
+test('a slow refresh does not take back the product chosen after it', async ({ page }) => {
+	await page.goto('/new-input/');
+	await hydrate(page);
+	let answerRefresh = () => {};
+	const held = new Promise<void>((resolve) => (answerRefresh = resolve));
+	await page.route('**/_eco/server/*', async (route) => {
+		if (route.request().postData() === '{"productId":"1"}') await held;
+		await route.fallback();
+	});
+	const refreshed = page.waitForResponse((response) => response.request().postData() === '{"productId":"1"}');
+	await page.getByTestId('refresh').click();
+	await expect(page.getByTestId('refresh')).toHaveText('Refreshing');
+	await page.getByRole('button', { name: 'Product 2' }).click();
+	answerRefresh();
+	await (await refreshed).finished();
+	await expect(page.getByTestId('refresh')).toHaveText('Refresh');
+	await expect(page.getByTestId('live-stock')).toContainText('Lamp');
+	await page.waitForTimeout(300);
+	await expect(page.getByTestId('live-stock')).toContainText('Lamp');
+});
+
+test('a page with a policy that runs only scripts with its nonce works', async ({ page }) => {
+	const problems = await watch(page);
+	const response = await page.goto('/strict-policy/');
+	expect(response?.headers()['content-security-policy']).toContain("'strict-dynamic'");
+	await hydrate(page);
+	const stepper = page.getByTestId('stepper-in-part');
+	await stepper.click();
+	await expect(stepper).toHaveText('in-part: 1');
+	const before = left(await page.getByTestId('left').textContent());
+	await page.getByTestId('refresh').click();
+	await expect(page.getByTestId('left')).toHaveText(String(before - 1));
+	await page.getByRole('button', { name: 'Load a card' }).click();
+	await expect(page.getByTestId('card')).toHaveCount(1);
+	expect(problems).toEqual([]);
+});
+
 test('trying again after a failed request for new props sends a new one', async ({ page }) => {
 	await page.goto('/new-input/');
 	await hydrate(page);

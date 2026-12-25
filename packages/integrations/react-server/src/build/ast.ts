@@ -16,6 +16,19 @@ export function walk(node: AstNode, visit: (node: AstNode) => void): void {
 	for (const child of childNodes(node)) walk(child, visit);
 }
 
+/** The nodes of an expression or statement that run, leaving out types and names that are not references. */
+export function runtimeChildren(node: AstNode): AstNode[] {
+	const skipped: unknown[] = [];
+	if (node.type === 'MemberExpression' && !node.computed) skipped.push(node.property);
+	if (['Property', 'MethodDefinition', 'PropertyDefinition'].includes(node.type) && !node.computed) {
+		if (!node.shorthand) skipped.push(node.key);
+	}
+	if (node.type === 'JSXAttribute') skipped.push(node.name);
+	return childNodes(node).filter(
+		(child) => !skipped.includes(child) && (!child.type.startsWith('TS') || isNode(child.expression)),
+	);
+}
+
 export function unwrap(node: unknown): AstNode | undefined {
 	let current = node;
 	while (

@@ -28,6 +28,18 @@ describe('assertMatchingReact', () => {
 		).not.toThrow();
 	});
 
+	it.each(['19.2.0', '19.2.9', '19.3.0', '19.3.1-canary-1'])('refuses React %s, which is too old', (version) => {
+		expect(() => assertMatchingReact(installed({ react: version, 'react-server-dom-parcel': version }))).toThrow(
+			/needs React 19\.3\.1 or later.*GHSA-xqc2-xf4c-x3h3/,
+		);
+	});
+
+	it.each(['19.4.0', '19.3.10', '20.0.0', '19.4.0-canary-1'])('accepts the later React %s', (version) => {
+		expect(() =>
+			assertMatchingReact(installed({ react: version, 'react-server-dom-parcel': version })),
+		).not.toThrow();
+	});
+
 	it.each([
 		[
 			'another version',

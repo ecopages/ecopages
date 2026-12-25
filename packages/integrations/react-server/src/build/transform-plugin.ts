@@ -1,10 +1,11 @@
 import { isDevelopmentRuntime, isPathInside } from '@ecopages/core/build';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
-import type { EcoBuildFilter, EcoBuildPlugin } from '@ecopages/core/integration/build';
+import type { EcoBuildFilter, EcoBuildPlugin, EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
 import { fileSystem } from '@ecopages/file-system';
 import MagicString from 'magic-string';
 import { createBrowserStub } from './browser-stubs.ts';
 import {
+	assertDeclaresNothing,
 	createClientModuleId,
 	createDeclaredId,
 	findDeclaredCalls,
@@ -22,6 +23,9 @@ type AppConfig = IntegrationRuntimeContext['appConfig'];
 const SCRIPT = /\.[cm]?[jt]sx?(?:\?.*)?$/;
 const SOURCE_MODULES: EcoBuildFilter = { filter: SCRIPT, exclude: /^\0|\/node_modules\// };
 const BROWSER_MODULES: EcoBuildFilter = { filter: SCRIPT, exclude: /^\0/ };
+
+/** What another loader turns into script, such as MDX. */
+const OTHER_MODULES: EcoBuildFilter = { filter: /^[^\0]/, exclude: SCRIPT };
 
 const fileOf = (id: string): string => id.replace(/[?#].*$/, '');
 
@@ -100,6 +104,7 @@ export function createServerIdentityPlugin(app: AppConfig): EcoBuildPlugin {
 		name: 'ecopages-react-server-identity',
 		environments: ['server'],
 		setup(build) {
+			build.transform(OTHER_MODULES, (code, id) => assertDeclaresNothing(fileOf(id), code));
 			build.transform(SOURCE_MODULES, async (code, id) => {
 				const declares = mayDeclareCalls(code);
 				const mayBeClient = code.includes('use client') || code.includes('island');
@@ -139,34 +144,53 @@ function assertDeclaredInApp(file: string, calls: readonly DeclaredCall[], roots
 	);
 }
 
+/** The source map of a stub. Without one, the map of the module it replaces would stay, with the server code in it. */
+const NO_SOURCES = { version: 3, sources: [], names: [], mappings: '' };
+
+/**
+ * The stub the browser gets in place of the module `file`, or `undefined` when that declares no part or function.
+ *
+ * @param source - The module as its author wrote it. Other plugins remove the server imports a stub is made without.
+ */
+export async function readBrowserStub(
+	app: AppConfig,
+	build: Pick<EcoBuildPluginBuilder, 'resolve' | 'addWatchFile'>,
+	file: string,
+	source: string,
+): Promise<string | undefined> {
+	if (!mayDeclareCalls(source)) return undefined;
+	const calls = findDeclaredCalls(file, source);
+	if (calls.length === 0) return undefined;
+	assertDeclaredInApp(file, calls, functionRoots(app));
+	const { sourceKeys } = requireAppRuntime(app);
+	const clientModules = (await walkServerModule(build, file, app.rootDir)).clientModules.map((use) => ({
+		...use,
+		id: createClientModuleId(sourceKeys.key(use.file)),
+	}));
+	const fastRefresh = isDevelopmentRuntime() && isPathInside(file, app.absolutePaths.srcDir);
+	return createBrowserStub(sourceKeys.key(file), calls, clientModules, fastRefresh);
+}
+
 /**
  * Puts a stub in place of each module that declares server parts or functions in the browser build.
  *
  * @remarks
  * The stub imports nothing the module imported but its client modules, so a database module behind a part never enters
- * the browser graph. It reads the file as the author wrote it, because the client-graph boundary has already changed
- * `code`.
+ * the browser graph. It reads the file, because another plugin may have changed `code` already: without its server
+ * imports a module may no longer look like one that declares anything.
  */
 export function createBrowserStubPlugin(app: AppConfig): EcoBuildPlugin {
 	return {
 		name: 'ecopages-react-server-browser-stubs',
 		environments: ['browser'],
 		setup(build) {
-			let roots: string[] | undefined;
+			build.transform(OTHER_MODULES, (code, id) => assertDeclaresNothing(fileOf(id), code));
 			build.transform(BROWSER_MODULES, async (code, id) => {
 				const file = fileOf(id);
-				if (!mayDeclareCalls(code) || !fileSystem.exists(file)) return undefined;
-				const calls = findDeclaredCalls(file, fileSystem.readFileSync(file));
-				if (calls.length === 0) return undefined;
-				roots ??= functionRoots(app);
-				assertDeclaredInApp(file, calls, roots);
-				const { sourceKeys } = requireAppRuntime(app);
-				const clientModules = (await walkServerModule(build, file, app.rootDir)).clientModules.map((use) => ({
-					...use,
-					id: createClientModuleId(sourceKeys.key(use.file)),
-				}));
-				const fastRefresh = isDevelopmentRuntime() && isPathInside(file, app.absolutePaths.srcDir);
-				return { code: createBrowserStub(sourceKeys.key(file), calls, clientModules, fastRefresh), map: null };
+				if (!fileSystem.exists(file)) return assertDeclaresNothing(file, code);
+				if (file.includes('/node_modules/') && !mayDeclareCalls(code)) return undefined;
+				const stub = await readBrowserStub(app, build, file, fileSystem.readFileSync(file));
+				return stub === undefined ? undefined : { code: stub, map: NO_SOURCES };
 			});
 		},
 	};

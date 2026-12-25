@@ -1,21 +1,17 @@
 /**
- * Image component that renders as an Ecopages JSX element.
+ * Image component for Ecopages JSX.
  * @module @ecopages/image-processor/component/jsx
  */
 
-import { jsx, type JsxRenderable } from '@ecopages/jsx';
-import { type EcoImageProps, renderer } from '../image-renderer.ts';
+import { jsx, type JsxIntrinsicAttributes, type JsxRenderable } from '@ecopages/jsx';
+import { imageAttributes, type ImageOwnProps, type ImageSource } from '../attributes.ts';
 
-/**
- * EcoImage
- * This component generates the image element based on the provided props as JSX
- * @param props {@link EcoImageProps}
- */
-export const EcoImage = (props: EcoImageProps): JsxRenderable => {
-	const attributes = renderer.generateAttributes(props);
-	if (!attributes) {
-		return null;
-	}
+export { imageAttributes, sourceAttributes } from '../attributes.ts';
 
-	return jsx('img', attributes);
-};
+export type EcoImageProps = ImageOwnProps &
+	Omit<JsxIntrinsicAttributes<HTMLImageElement>, keyof ImageOwnProps | 'children' | 'src' | 'srcset'> & {
+		src: ImageSource;
+	};
+
+/** An `<img>` for an imported image; see {@link imageAttributes}. */
+export const EcoImage = ({ src, ...props }: EcoImageProps): JsxRenderable => jsx('img', imageAttributes(src, props));

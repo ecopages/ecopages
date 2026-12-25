@@ -122,7 +122,7 @@ describe('ImageProcessor', () => {
 		const result = await createProcessor({ sizes }).processImage(testImage);
 
 		expect(result?.attributes).toMatchObject({ width, height });
-		const output = path.join(testDir, 'optimized', path.basename(result!.attributes.src));
+		const output = fs.readFileSync(path.join(testDir, 'optimized', path.basename(result!.attributes.src)));
 		const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
 		expect(info).toMatchObject({ width, height });
 		const [red, , blue] = data;

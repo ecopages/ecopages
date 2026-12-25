@@ -21,6 +21,6 @@ You are affected if two routes with the same method match one URL, and one of th
 **Check your guards.** Only the middleware of the route that answers runs, so in each of these cases the middleware of the route that no longer answers does not run. If it guarded that URL, add it to the route that answers now:
 
 - With `/:org/admin` guarded and `/acme/*` open, `GET /acme/admin` ran the guard. It now goes to `/acme/*`, without it.
-- With `/admin/*` guarded and `/admin` open, `GET /admin` ran the guard. It now goes to `/admin`, without it. Startup warns about this case. If `/admin` is meant to be open, set `middleware: []` on it.
+- With `/admin/*` guarded and `/admin` open, `GET /admin` ran the guard. It now goes to `/admin`, without it. Startup warns only if `/admin` has no middleware at all; if it is meant to have none, set `middleware: []` on it. With other middleware on `/admin`, such as a session, and the guard only on `/admin/*`, nothing warns, so check these routes yourself.
 
 To check an app, list its routes with `*`, `[...param]` or a param. For each one, look for a route with the same method that matches one of its URLs, and request that URL.

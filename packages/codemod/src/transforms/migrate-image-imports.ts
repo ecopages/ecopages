@@ -24,6 +24,7 @@ import {
 	relativeSpecifier,
 	type ImageCatalog,
 } from './image-catalog.ts';
+import { readMdxProgram } from './mdx-code.ts';
 import {
 	applyEdits,
 	isNode,
@@ -146,10 +147,8 @@ function readComponents({ j, root }: Code): Set<string> {
 
 /**
  * Replaces each import of `ecopages:images` by one import per file, and records the local names in `images`.
- *
- * @param uses - The tree that uses the imports, when it is not the one that has them.
  */
-function migrateImports(code: Code, file: string, catalog: ImageCatalog, images: Images, uses = code.root): void {
+function migrateImports(code: Code, file: string, catalog: ImageCatalog, images: Images): void {
 	const { j, root, pos, source, edits, report } = code;
 	root.find(j.ImportDeclaration, { source: { value: IMAGES_MODULE } }).forEach(({ node }) => {
 		const declaration = node as unknown as NodeLike;
@@ -162,7 +161,8 @@ function migrateImports(code: Code, file: string, catalog: ImageCatalog, images:
 				report(`${name} is left: ${found.problem}.`, lineOf(declaration));
 				return false;
 			}
-			imports.push(`import ${local} from ${quote}${relativeSpecifier(file, found.file)}${quote};`);
+			const specifier = relativeSpecifier(file, found.file).replaceAll(quote, `\\${quote}`);
+			imports.push(`import ${local} from ${quote}${specifier}${quote};`);
 			images.names.add(local);
 			return true;
 		};
@@ -173,7 +173,7 @@ function migrateImports(code: Code, file: string, catalog: ImageCatalog, images:
 				if (!add(name, local)) left.push(name === local ? name : `${name} as ${local}`);
 				continue;
 			}
-			const members = migrateNamespace({ ...code, root: uses }, local, add);
+			const members = migrateNamespace(code, local, add);
 			if (members) images.namespaces.set(local, members);
 			else left.push(`* as ${local}`);
 		}
@@ -253,61 +253,96 @@ function imageOf(node: unknown, images: Images): string | undefined {
 
 /** Rewrites what a program does with its images: `EcoImage` elements and calls, and reads of the old shape. */
 function migrateUses(code: Code, images: Images): void {
-	const { j, root, pos, edits, report } = code;
+	const { j, root, pos } = code;
 	const handled = new Set<unknown>();
 
 	root.find(j.JSXOpeningElement).forEach(({ node }) => {
 		const name = node.name.type === 'JSXIdentifier' ? node.name.name : undefined;
 		if (!name || !images.components.has(name)) return;
 		const attributes = (node.attributes ?? []) as unknown as NodeLike[];
-		const nameOf = (attribute: NodeLike) =>
-			isNode(attribute.name) && typeof attribute.name.name === 'string' ? attribute.name.name : undefined;
-		const spreads = attributes.filter((attribute) => attribute.type === 'JSXSpreadAttribute');
-		const spread = spreads.find((attribute) => imageOf(attribute.argument, images));
-		if (spread) {
-			const image = imageOf(spread.argument, images);
-			handled.add(spread.argument);
-			edits.push({ start: pos.start(spread), end: pos.end(spread), text: `src={${image}}` });
-		} else if (!attributes.some((attribute) => nameOf(attribute) === 'src')) {
-			report('pass the image to EcoImage as src={...} in place of the spread.', lineOf(node));
-		}
-		const values = new Map<string, unknown>();
-		for (const attribute of attributes) {
-			const attributeName = nameOf(attribute);
-			if (attributeName === undefined) continue;
-			const value = attribute.value;
-			values.set(
-				attributeName,
-				isNode(value) && value.type === 'JSXExpressionContainer' ? value.expression : (value ?? true),
-			);
-			if (REMOVED_PROPS.includes(attributeName)) edits.push(removeWithSpace(code.source, pos, attribute));
-		}
-		if (!values.has('alt'))
-			report('EcoImage needs alt; write alt="" for an image that is only decoration.', lineOf(node));
-		reportStyles(values, report, lineOf(node));
+		migrateProps(code, images, handled, {
+			line: lineOf(node),
+			props: attributes.map((attribute) => {
+				const isSpread = attribute.type === 'JSXSpreadAttribute';
+				const { value, name: attributeName } = attribute;
+				return {
+					node: attribute,
+					name: !isSpread && isNode(attributeName) ? (attributeName.name as string) : undefined,
+					spread: isSpread ? attribute.argument : undefined,
+					value:
+						isNode(value) && value.type === 'JSXExpressionContainer' ? value.expression : (value ?? true),
+				};
+			}),
+			writeSrc: (image) => `src={${image}}`,
+			remove: (attribute) => removeWithSpace(code.source, pos, attribute),
+		});
 	});
 
 	root.find(j.CallExpression).forEach(({ node }) => {
 		const callee = node.callee;
 		if (callee.type !== 'Identifier' || !images.components.has(callee.name)) return;
-		const props = node.arguments[0] as unknown;
-		if (!isNode(props) || props.type !== 'ObjectExpression') return;
-		const values = new Map<string, unknown>();
-		for (const property of props.properties as NodeLike[]) {
-			const image = property.type.startsWith('Spread') ? imageOf(property.argument, images) : undefined;
-			if (image) {
-				handled.add(property.argument);
-				edits.push({ start: pos.start(property), end: pos.end(property), text: `src: ${image}` });
-			}
-			const propertyName = keyName(property);
-			if (propertyName === undefined) continue;
-			values.set(propertyName, property.value);
-			if (REMOVED_PROPS.includes(propertyName)) edits.push(removeProperty(code.source, pos, property));
-		}
-		reportStyles(values, report, lineOf(node));
+		const argument = node.arguments[0] as unknown;
+		if (!isNode(argument) || argument.type !== 'ObjectExpression') return;
+		migrateProps(code, images, handled, {
+			line: lineOf(node),
+			props: (argument.properties as NodeLike[]).map((property) => ({
+				node: property,
+				name: keyName(property),
+				spread: property.type.startsWith('Spread') ? property.argument : undefined,
+				value: property.value,
+			})),
+			writeSrc: (image) => `src: ${image}`,
+			remove: (property) => removeProperty(code.source, pos, property),
+		});
 	});
 
 	migrateReads(code, images, handled);
+}
+
+/** The props of one use of `EcoImage`, as an element or a call. */
+interface ImageUse {
+	line: number | undefined;
+	props: ReadonlyArray<{ node: NodeLike; name?: string; spread?: unknown; value: unknown }>;
+	writeSrc: (image: string) => string;
+	remove: (node: NodeLike) => Edit;
+}
+
+/** Gives an `EcoImage` its image as `src`, removes the props that are gone, and reports what is left to a person. */
+function migrateProps(
+	{ pos, edits, report }: Code,
+	images: Images,
+	handled: Set<unknown>,
+	{ line, props, writeSrc, remove }: ImageUse,
+): void {
+	const spreads = props.filter(({ spread }) => spread !== undefined);
+	const imageProp = spreads.find(({ spread }) => imageOf(spread, images));
+	const sources = props.filter(({ name }) => name === 'src');
+	const isOverridden =
+		imageProp !== undefined && sources.some((prop) => props.indexOf(prop) > props.indexOf(imageProp));
+	if (imageProp && isOverridden) {
+		handled.add(imageProp.spread);
+		report('src comes after the image and replaces it: keep one of the two.', line);
+	} else if (imageProp) {
+		handled.add(imageProp.spread);
+		const text = writeSrc(imageOf(imageProp.spread, images)!);
+		edits.push({ start: pos.start(imageProp.node), end: pos.end(imageProp.node), text });
+		edits.push(...sources.map(({ node }) => remove(node)));
+	} else if (sources.length === 0) {
+		report('pass the image to EcoImage as src={...} in place of the spread.', line);
+	}
+	if (imageProp ? spreads.length > 1 : sources.length > 0 && spreads.length > 0) {
+		report(
+			'another spread is left on this EcoImage: it must hold no image, layout, aspectRatio, unstyled or staticVariant.',
+			line,
+		);
+	}
+	const values = new Map(props.flatMap(({ name, value }) => (name === undefined ? [] : [[name, value] as const])));
+	edits.push(...props.filter(({ name }) => name && REMOVED_PROPS.includes(name)).map(({ node }) => remove(node)));
+	if (!values.has('alt') && spreads.length <= 1) {
+		report('EcoImage needs alt; write alt="" for an image that is only decoration.', line);
+	}
+	const isMigrated = spreads.length === 0 && sources.length > 0;
+	reportStyles(values, isMigrated, report, line);
 }
 
 type VisitedPath = { node: unknown; parent: { node: NodeLike; parent?: { node: NodeLike } } };
@@ -368,7 +403,12 @@ function reportGoneField(image: string, field: string | undefined, report: Repor
 }
 
 /** Says which CSS stands for the props an `EcoImage` had. */
-function reportStyles(values: ReadonlyMap<string, unknown>, report: Report, line: number | undefined): void {
+function reportStyles(
+	values: ReadonlyMap<string, unknown>,
+	isMigrated: boolean,
+	report: Report,
+	line: number | undefined,
+): void {
 	const variant = values.get('staticVariant');
 	if (variant !== undefined) {
 		report(
@@ -377,16 +417,20 @@ function reportStyles(values: ReadonlyMap<string, unknown>, report: Report, line
 		);
 	}
 	if (values.has('unstyled')) return;
-	const rules: string[] = [];
+	const rules = new Set<string>();
 	const layout = stringValue(values.get('layout'));
-	if (layout === 'full-width') rules.push('width: 100%');
-	if (layout === 'fixed') rules.push('max-width: none');
+	if (layout === 'full-width') rules.add('width: 100%');
+	if (layout === 'fixed') rules.add('max-width: none');
 	const height = numberValue(values.get('height'));
-	if (layout === 'full-width' && height !== undefined) rules.push(`height: ${height}px`, 'object-fit: cover');
+	if (layout === 'full-width' && height !== undefined) rules.add(`height: ${height}px`).add('object-fit: cover');
 	const ratio = stringValue(values.get('aspectRatio'));
-	if (ratio) rules.push(`aspect-ratio: ${ratio}`, 'object-fit: cover');
-	if (rules.length > 0) report(`EcoImage writes no styles: give this image the CSS { ${rules.join('; ')} }.`, line);
-	else if (values.has('layout') && layout === undefined) {
+	if (ratio) rules.add(`aspect-ratio: ${ratio}`).add('object-fit: cover');
+	const hasBothSides = !isMigrated && values.has('width') && values.has('height');
+	if (hasBothSides) rules.add('object-fit: cover');
+	if (rules.size > 0) {
+		const hint = hasBothSides && rules.size === 1 ? ', or drop width or height to show it whole' : '';
+		report(`EcoImage writes no styles: give this image the CSS { ${[...rules].join('; ')} }${hint}.`, line);
+	} else if (values.has('layout') && layout === undefined) {
 		report('EcoImage writes no styles: write CSS for the layouts this image had.', line);
 	}
 }
@@ -415,13 +459,7 @@ function removeProperty(source: string, pos: Offsets, node: NodeLike): Edit {
 	return { start, end: end + comma, text: '' };
 }
 
-/**
- * Migrates the front matter, the imports and the elements of a Markdown or MDX file.
- *
- * @remarks
- * Only the imports and the opening tags are code this transform reads, so each is parsed on its own. A code block is
- * text: one that shows `ecopages:images` is reported with the leftovers.
- */
+/** Migrates the front matter and the code of a Markdown or MDX file; its code blocks are reported with the leftovers. */
 function migrateMarkdown(
 	j: JSCodeshift,
 	source: string,
@@ -430,78 +468,77 @@ function migrateMarkdown(
 	report: Report,
 ): string {
 	const edits = migrateFrontMatter(source, file, catalog, report);
-	const blank = (text: string) => text.replace(/[^\n]/g, ' ');
-	const code = source
-		.replace(/^---\r?\n[\s\S]*?\r?\n---/, blank)
-		.replace(/^([ \t]*)(`{3,}|~{3,})[\s\S]*?^[ \t]*\2[^\n]*$/gm, blank)
-		.replace(/`[^`\n]*`/g, blank);
-	const imports = [...code.matchAll(/^import\s[^;]*?from\s*(['"])[^'"\n]+\1;?/gm)];
-	const tags = findOpeningTags(code);
-	const program = [...imports.map((match) => match[0]), ...tags.map(({ text }) => `(${text});`)].join('\n');
-	if (!program.includes(IMAGES_MODULE) && !/\/component\/(?:html|jsx|react)/.test(program)) {
+	if (!source.includes(IMAGES_MODULE) && !source.includes('@ecopages/image-processor/component/')) {
 		return applyEdits(source, edits);
 	}
-
-	const whole = readCode(j, program, () => {});
-	const images: Images = { names: new Set(), namespaces: new Map(), components: readComponents(whole) };
-	const lineAt = (offset: number) => source.slice(0, offset).split('\n').length;
-	const migratePart = (text: string, offset: number, migrate: (part: Code) => void) => {
-		const part = readCode(j, text, (message, line = 1) => report(message, lineAt(offset) + line - 1));
-		migrate(part);
-		edits.push(...part.edits.map((edit) => ({ ...edit, start: edit.start + offset, end: edit.end + offset })));
-	};
-	for (const match of imports) {
-		if (!match[0].includes(IMAGES_MODULE)) continue;
-		migratePart(match[0], match.index, (part) => migrateImports(part, file, catalog(), images, whole.root));
-	}
-	for (const tag of tags) migratePart(tag.text, tag.offset, (part) => migrateUses(part, images));
-	return applyEdits(source, edits);
-}
-
-/** Each opening tag of an element, closed, with where it starts. */
-function findOpeningTags(code: string): Array<{ text: string; offset: number }> {
-	const tags: Array<{ text: string; offset: number }> = [];
-	for (const match of code.matchAll(/<([A-Za-z][\w.]*)(?=[\s/>])/g)) {
-		let depth = 0;
-		let quote = '';
-		for (let index = match.index + match[0].length; index < code.length; index += 1) {
-			const character = code[index]!;
-			if (quote) {
-				if (character === quote) quote = '';
-			} else if (/['"`]/.test(character)) {
-				quote = character;
-			} else if (character === '{') {
-				depth += 1;
-			} else if (character === '}') {
-				depth -= 1;
-			} else if (character === '>' && depth === 0) {
-				const text = code.slice(match.index, index + 1);
-				tags.push({ text: text.endsWith('/>') ? text : `${text}</${match[1]}>`, offset: match.index });
-				break;
-			}
+	const parses = (text: string) => {
+		try {
+			readCode(j, text, () => {});
+			return true;
+		} catch {
+			return false;
 		}
-	}
-	return tags.filter(({ text }) => /\{\s*\.\.\.|EcoImage|\.attributes/.test(text));
+	};
+	const program = readMdxProgram(source, parses, (text) => readImportedNames(readCode(j, text, () => {})));
+	const code = readCode(j, program.source, (message, line) =>
+		report(message, line === undefined ? undefined : program.toFileLine(line)),
+	);
+	const images: Images = { names: new Set(), namespaces: new Map(), components: readComponents(code) };
+	migrateImports(code, file, catalog(), images);
+	migrateUses(code, images);
+	return applyEdits(source, [...edits, ...program.toFileEdits(code.edits)]);
 }
 
-/** Turns each front matter value that is the old name of an image into the path of its file. */
+/** The local names a program imports from `ecopages:images`. */
+function readImportedNames({ j, root }: Code): string[] {
+	return root
+		.find(j.ImportDeclaration, { source: { value: IMAGES_MODULE } })
+		.nodes()
+		.flatMap((node) => (node.specifiers ?? []).map((specifier) => String(specifier.local?.name)));
+}
+
+/** The pattern of the names `ecopages:images` gave. */
+const OLD_NAME = '[a-z][A-Za-z0-9]*(?:Jpe?g|Png|Webp|Avif|Gif|Tiff)';
+
+/**
+ * Turns each front matter value that is the old name of an image into the path of its file, and reports the names in a
+ * list or a nested field, since a collection takes images only from its own fields.
+ */
 function migrateFrontMatter(source: string, file: string, catalog: () => ImageCatalog, report: Report): Edit[] {
-	const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source);
-	if (!block) return [];
+	const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1];
+	if (block === undefined) return [];
 	const edits: Edit[] = [];
-	const field =
-		/^([ \t]*(?:-[ \t]+)?)([\w-]+):[ \t]*(['"]?)([a-z][A-Za-z0-9]*(?:Jpe?g|Png|Webp|Avif|Gif|Tiff))\3[ \t]*\r?$/gm;
-	const start = block[0].indexOf(block[1]!);
-	for (const match of block[1]!.matchAll(field)) {
-		const [, indent, key, , name] = match as unknown as [string, string, string, string, string];
-		const line = source.slice(0, start + match.index).split('\n').length;
+	const field = new RegExp(`^([\\w-]+):[ \\t]*((['"]?)(${OLD_NAME})\\3)[ \\t]*\\r?$`);
+	let start = source.indexOf(block);
+	for (const [index, text] of block.split('\n').entries()) {
+		const line = index + 2;
+		const lineStart = start;
+		start += text.length + 1;
+		const [, key, value, , name] = field.exec(text) ?? [];
+		if (key === undefined || value === undefined || name === undefined) {
+			const names = (text.match(new RegExp(`\\b${OLD_NAME}\\b`, 'g')) ?? []).filter((word) =>
+				catalog().has(word),
+			);
+			if (names.length > 0) {
+				report(
+					`${names.join(', ')} is left: a collection takes an image from a field of its own, not from a list or a nested field.`,
+					line,
+				);
+			}
+			continue;
+		}
 		const found = catalog().lookup(name);
 		if ('problem' in found) {
 			report(`${name} is left: ${found.problem}.`, line);
 			continue;
 		}
-		const valueStart = start + match.index + match[0].indexOf(name, indent.length + key.length + 1);
-		edits.push({ start: valueStart, end: valueStart + name.length, text: relativeSpecifier(file, found.file) });
+		const valueStart = lineStart + text.lastIndexOf(value);
+		const specifier = relativeSpecifier(file, found.file);
+		edits.push({
+			start: valueStart,
+			end: valueStart + value.length,
+			text: /^[\w./@+-]+$/.test(specifier) ? specifier : JSON.stringify(specifier),
+		});
 		report(
 			`"${key}" is now a path: add images: ['${key}'] to the collection, and let its schema take a string.`,
 			line,
@@ -569,14 +606,29 @@ function renderOptions({ pos, source, report }: Code, options: NodeLike): string
 	if (quality && numberValue(quality) !== 80) kept.push(`quality: ${textOf(quality)}`);
 	const format = propertyValue(options, 'format');
 	if (format && stringValue(format) !== 'webp') kept.push(`format: ${textOf(format)}`);
-	const publicPath = propertyValue(options, 'publicPath');
-	if (publicPath && !stringValue(publicPath)?.match(/^\/(?!\/)/)) {
-		report(
-			`publicPath ${textOf(publicPath)} is gone: images are served by the app, at /assets/images under its base path. For another host, rewrite src and srcset of the image before you pass it to EcoImage.`,
-			lineOf(publicPath),
-		);
-	}
+	reportGoneOptions(options, textOf, report);
 	return kept.length > 0 ? `{ ${kept.join(', ')} }` : '';
+}
+
+/** Says what stands for each old option that has no place in the new ones. */
+function reportGoneOptions(options: NodeLike, textOf: (node: NodeLike) => string, report: Report): void {
+	const replacements: Record<string, string> = {
+		outputDir: 'the images go to assets/images in the client output',
+		acceptedFormats: 'every AVIF, GIF, JPEG, PNG, TIFF and WebP file can be imported',
+		cacheEnabled: 'encoded images are always kept between builds',
+	};
+	for (const property of options.properties as NodeLike[]) {
+		const name = keyName(property);
+		const value = isNode(property.value) ? property.value : undefined;
+		if (name === 'publicPath' && value && !stringValue(value)?.match(/^\/(?!\/)/)) {
+			report(
+				`publicPath ${textOf(value)} is gone: images are served by the app, at /assets/images under its base path. For another host, rewrite src and srcset of the image before you pass it to EcoImage.`,
+				lineOf(property),
+			);
+		} else if (name !== undefined && Object.hasOwn(replacements, name)) {
+			report(`${name} is gone: ${replacements[name]}.`, lineOf(property));
+		}
+	}
 }
 
 /** Removes the imports and constants among `names` that nothing reads any more. */

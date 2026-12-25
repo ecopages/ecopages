@@ -49,7 +49,7 @@ Run it in the app's folder, before you change `eco.config.ts` by hand: it reads 
 It rewrites `.js`, `.jsx`, `.ts`, `.tsx`, `.md` and `.mdx` files:
 
 - each `ecopages:images` name to a relative import of its file, with the name kept;
-- `{...plantJpg}` on `EcoImage` to `src={plantJpg}`;
+- `{...plantJpg}` on `EcoImage` to `src={plantJpg}`, in place of a `src` before it;
 - `layout`, `aspectRatio`, `unstyled` and `staticVariant` out of `EcoImage`;
 - a front matter image name to the path of the file, relative to the content file;
 - the options of `imageProcessorPlugin()` to `widths`, `quality` and `format`, without those that equal the default, and the imports and constants only the old options read.
@@ -57,10 +57,14 @@ It rewrites `.js`, `.jsx`, `.ts`, `.tsx`, `.md` and `.mdx` files:
 It reports, with the line:
 
 - a name that two files could mean, or none;
-- CSS an image now needs in place of a removed prop;
+- CSS an image now needs in place of a removed prop, and `object-fit: cover` for one with both `width` and `height`;
+- another spread on `EcoImage`, or a `src` after the image, which replaces it;
 - an image spread on a plain `<img>`, passed to other code, or found by a computed name;
 - front matter it changed: list the field in `images` of the collection;
+- an image name in a front matter list or nested field, which it leaves;
+- an `outputDir` or `acceptedFormats` it removed;
 - a `publicPath` on another host, which has no replacement;
+- code in an MDX file that it cannot read and that names an image;
 - text, comments and types that still name the old API.
 
 ### `migrate-react-html-template`

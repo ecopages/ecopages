@@ -197,6 +197,8 @@ export const image = EcoImage({ ...plantJpg, layout: 'constrained', alt: 'A plan
 		['layout="full-width" height={420}', '{ width: 100%; height: 420px; object-fit: cover }'],
 		['aspectRatio="16/9"', '{ aspect-ratio: 16/9; object-fit: cover }'],
 		['layout={mode}', 'write CSS for the layouts this image had'],
+		['width={320} height={240}', '{ object-fit: cover }, or drop width or height'],
+		['layout="fixed" width={320} height={240}', '{ max-width: none; object-fit: cover }'],
 		['staticVariant="sm"', 'staticVariant="sm" is gone'],
 	])('says what stands for %s', (props, message) => {
 		const { reports } = migrateSource(`${JSX_COMPONENT}
@@ -219,6 +221,116 @@ export const Card = ({ mode }) => <EcoImage {...plantJpg} alt="" ${props} />;
 			`${JSX_COMPONENT}\nimport plantJpg from '../images/plant.jpg';\n\n<EcoImage src={plantJpg} alt="A > B" />\n\n${block}`,
 		);
 		expect(reports).toEqual(['line 7: ecopages:images is gone; import the file of each image.']);
+	});
+
+	describe('in an MDX file', () => {
+		const migrateMdx = (source: string, images?: string[]) => migrateSource(source, images, 'src/pages/plant.mdx');
+
+		it('migrates reads in expressions, props and exports', () => {
+			const { output, reports } = migrateMdx(`import * as images from 'ecopages:images';
+import { Card } from './card';
+
+export const cover = images.plantJpg.attributes.src;
+
+The images are {images.plantJpg.attributes.src} and:
+
+<Card image={images.plantJpg} />
+`);
+
+			expect(output).toBe(`import plantJpg from '../images/plant.jpg';
+import { Card } from './card';
+
+export const cover = plantJpg.src;
+
+The images are {plantJpg.src} and:
+
+<Card image={plantJpg} />
+`);
+			expect(reports).toEqual([
+				'line 8: plantJpg is passed on here. It is now { src, width, height, srcset }; give it to EcoImage as src.',
+			]);
+		});
+
+		it('reads an export with a blank line and a template literal', () => {
+			const { output } = migrateMdx(
+				"import { plantJpg } from 'ecopages:images';\n\nexport function cover() {\n\n\treturn `url(${plantJpg.attributes.src})`;\n}\n",
+			);
+
+			expect(output).toContain('return `url(${plantJpg.src})`;');
+		});
+
+		it('leaves names in prose and code alone', () => {
+			const source =
+				"import plantJpg from '../images/plant.jpg';\n\nWe don't use images or `{images.plantJpg}`.\n";
+
+			expect(migrateMdx(source)).toEqual({ output: source, reports: [] });
+		});
+
+		it('keeps and reports a namespace that code it cannot read uses', () => {
+			const source = `import * as images from 'ecopages:images';\n\n{images.plantJpg.attributes.src}\n\n{images.plantJpg +}\n`;
+
+			const { output, reports } = migrateMdx(source);
+
+			expect(output).toBe(source);
+			expect(reports[0]).toBe('line 5: images is left: import each image this needs by its file.');
+		});
+
+		it('reports a named image that code it cannot read uses', () => {
+			const { reports } = migrateMdx(`import { plantJpg } from 'ecopages:images';\n\n{plantJpg.attributes +}\n`);
+
+			expect(reports[0]).toMatch(/^line 3: plantJpg is passed on here/);
+		});
+
+		it('reports the images of a list and of a nested field in front matter', () => {
+			const source = '---\ngallery: [plantJpg]\nmore:\n  - plantJpg\nseo:\n  cover: plantJpg\n---\n';
+
+			const { output, reports } = migrateMdx(source);
+
+			expect(output).toBe(source);
+			expect(reports.map((report) => report.split(':')[0])).toEqual(['line 2', 'line 4', 'line 6']);
+			expect(reports[0]).toContain('plantJpg is left: a collection takes an image from a field of its own');
+		});
+
+		it('quotes a front matter path that YAML would read as something else', () => {
+			const { output } = migrateMdx("---\ncover: 'plantJpg'\nhero: roseSJpg\n---\n", [
+				'src/images/plant.jpg',
+				"src/images/rose's.jpg",
+			]);
+
+			expect(output).toBe('---\ncover: ../images/plant.jpg\nhero: "../images/rose\'s.jpg"\n---\n');
+		});
+	});
+
+	it('imports a file whose name has an apostrophe', () => {
+		const { output } = migrateSource(`import { roseSJpg } from 'ecopages:images';\n`, ["src/images/rose's.jpg"]);
+
+		expect(output).toBe(`import roseSJpg from '../images/rose\\'s.jpg';\n`);
+	});
+
+	it.each([
+		['src="/x.png" {...plantJpg}', ' src={plantJpg}', undefined],
+		['{...plantJpg} src="/x.png"', ' {...plantJpg} src="/x.png"', 'src comes after the image and replaces it'],
+		['{...plantJpg} {...rest}', ' src={plantJpg} {...rest}', 'another spread is left on this EcoImage'],
+	])('gives one src for %s', (props, expected, message) => {
+		const { output, reports } = migrateSource(`${JSX_COMPONENT}
+import { plantJpg } from 'ecopages:images';
+export const Card = (rest) => <EcoImage ${props} alt="" />;
+`);
+
+		expect(output).toContain(`<EcoImage${expected} alt="" />`);
+		expect(reports.length).toBe(message === undefined ? 0 : 1);
+		if (message !== undefined) expect(reports[0]).toContain(message);
+	});
+
+	it('reports the options that have no place in the new ones', () => {
+		const config = CONFIG.replace('options: {', "options: { outputDir: 'dist/img', acceptedFormats: ['png'],");
+
+		const { reports } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(reports).toEqual([
+			expect.stringContaining('outputDir is gone'),
+			expect.stringContaining('acceptedFormats is gone'),
+		]);
 	});
 
 	it('removes the imports and constants only the old options needed', () => {
@@ -261,7 +373,7 @@ export default defineConfig({
 
 	it('changes nothing the second time', () => {
 		const root = createApp({
-			'src/pages/index.tsx': `${JSX_COMPONENT}\nimport { plantJpg } from 'ecopages:images';\nexport const Card = () => <EcoImage {...plantJpg} alt="" />;\n`,
+			'src/pages/index.tsx': `${JSX_COMPONENT}\nimport { plantJpg } from 'ecopages:images';\nexport const Card = () => <EcoImage {...plantJpg} alt="" width={320} height={240} />;\n`,
 		});
 		for (const file of ['src/pages/index.tsx', 'eco.config.ts']) {
 			const { output } = migrate(root, file);

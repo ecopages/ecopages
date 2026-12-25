@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { path } from '@ecopages/file-system/path';
-import { isEcopagesEnvEnabled } from '@ecopages/core/processor';
+import { isDevelopmentRuntime, isEcopagesEnvEnabled } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { Logger } from '@ecopages/logger';
 import type postcss from 'postcss';
@@ -61,7 +61,7 @@ function createNamedPluginFactory(configPath: string, name: string, options: unk
  * created again like a preset's. A list has no names to match with `pluginFactories`, so the factories win over it.
  */
 function readPostcssConfig(postcssConfig: unknown, configPath: string): LoadedPostcssConfig {
-	if (!isRecord(postcssConfig)) return {};
+	if (!isRecord(postcssConfig)) throw new Error('it must export an object, or a function that returns one');
 
 	const pluginFactories = isRecord(postcssConfig.pluginFactories)
 		? (postcssConfig.pluginFactories as PluginFactoryRecord)
@@ -69,7 +69,10 @@ function readPostcssConfig(postcssConfig: unknown, configPath: string): LoadedPo
 	if (Array.isArray(postcssConfig.plugins)) {
 		return pluginFactories ? { pluginFactories } : { plugins: Object.fromEntries(postcssConfig.plugins.entries()) };
 	}
-	if (!isRecord(postcssConfig.plugins)) return { pluginFactories };
+	if (!isRecord(postcssConfig.plugins)) {
+		if (pluginFactories && postcssConfig.plugins === undefined) return { pluginFactories };
+		throw new Error('it must export `plugins`, an array or an object');
+	}
 
 	const plugins: PluginsRecord = {};
 	const factories: PluginFactoryRecord = { ...pluginFactories };
@@ -105,17 +108,19 @@ async function importConfig(configPath: string): Promise<unknown> {
 /**
  * Loads the plugins of a PostCSS config file.
  *
- * @throws When the file, or a plugin it names, fails to load: without its plugins the stylesheets would be written
- * unprocessed.
+ * @remarks
+ * A config that is a function gets the `env` and `cwd` other PostCSS loaders pass. It gets no `file`, since the plugins
+ * are loaded once for every stylesheet.
+ *
+ * @throws When the file, or a plugin it names, fails to load, or when it exports no plugins: the stylesheets would
+ * otherwise be written without the plugins the app configured.
  */
 export async function loadPostcssConfigFromFile(configPath: string): Promise<LoadedPostcssConfig> {
 	logger.debug(`Loading PostCSS config from: ${configPath}`);
 	try {
-		const loaded = readPostcssConfig(await importConfig(configPath), configPath);
-		if (!loaded.plugins && !loaded.pluginFactories) {
-			logger.warn(`PostCSS config file found (${configPath}), but no valid 'plugins' export detected.`);
-		}
-		return loaded;
+		const exported = await importConfig(configPath);
+		const context = { cwd: path.dirname(configPath), env: isDevelopmentRuntime() ? 'development' : 'production' };
+		return readPostcssConfig(typeof exported === 'function' ? await exported(context) : exported, configPath);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 		throw new Error(`Failed to load the PostCSS config ${configPath}: ${reason}`, { cause: error });

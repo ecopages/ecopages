@@ -4,7 +4,7 @@ import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { createRecordingBridge, DevelopmentStylesheetService } from '@ecopages/core/processor/contract';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { PostCssProcessorPlugin, type PostCssProcessorPluginConfig } from '../plugin.ts';
+import { PostCssProcessorPlugin } from '../plugin.ts';
 
 const roots: string[] = [];
 
@@ -22,7 +22,7 @@ module.exports.postcss = true;`;
 const colorConfig = (color: string) =>
 	`{ plugins: [{ postcssPlugin: 'color', Declaration(decl) { if (decl.value !== '${color}') decl.value = '${color}'; } }] }`;
 
-async function createApp(configName: string, config: string, options?: PostCssProcessorPluginConfig) {
+async function createApp(configName: string, config: string) {
 	const rootDir = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'postcss-config-'))));
 	roots.push(rootDir);
 	const write = (relativePath: string, contents: string) => {
@@ -36,7 +36,7 @@ async function createApp(configName: string, config: string, options?: PostCssPr
 	write('node_modules/marker/index.cjs', MARKER_PLUGIN);
 	write(configName, config);
 	const stylesheet = write('src/page.css', '.page { color: red }');
-	const processor = new PostCssProcessorPlugin({ options });
+	const processor = new PostCssProcessorPlugin();
 	const appConfig = await finalizeEcoPagesConfig({
 		rootDir,
 		srcDir: 'src',
@@ -57,6 +57,8 @@ describe('PostCSS config file', () => {
 		['a syntax error', 'export default {', 'postcss.config.mjs'],
 		['a missing import', "import 'not-installed';\nexport default { plugins: [] };", 'not-installed'],
 		['a plugin that is not installed', "export default { plugins: { 'not-installed': {} } };", '"not-installed"'],
+		['no plugins', 'export default { map: false };', 'must export `plugins`'],
+		['a function that returns nothing', 'export default () => {};', 'must export an object'],
 	])('fails the stylesheet on %s', async (_name, config, message) => {
 		const app = await createApp('postcss.config.mjs', config);
 
@@ -80,12 +82,13 @@ describe('PostCSS config file', () => {
 		expect(await disabled.transform()).toBe('.page { color: red }');
 	});
 
-	test('falls back to the options when the config exports no plugins', async () => {
-		const app = await createApp('postcss.config.mjs', 'export default { map: false };', {
-			plugins: { marker: { postcssPlugin: 'marker', OnceExit: (root) => void root.append('.option {}') } },
-		});
+	test('calls a config that is a function with the environment and the app root', async () => {
+		const app = await createApp(
+			'postcss.config.mjs',
+			"export default async ({ env, cwd }) => ({ plugins: { marker: { name: env + (cwd === import.meta.dirname ? '-root' : '') } } });",
+		);
 
-		expect(await app.transform()).toContain('.option');
+		expect(await app.transform()).toContain('.production-root');
 	});
 
 	test.each([

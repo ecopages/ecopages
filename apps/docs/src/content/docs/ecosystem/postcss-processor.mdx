@@ -155,7 +155,9 @@ export default {
 };
 ```
 
-A config that fails to load, or that names a plugin that is not installed fails `ecopages build`. `ecopages dev` shows the error, and loads the config again when you save it. After an edit to a file the config imports, restart the server.
+The config can also be a function that returns that object, or a promise of it. It gets `env`, which is `development` in `ecopages dev` and `production` otherwise, and `cwd`, the app root. It runs once for all stylesheets, so it gets no `file`.
+
+A config that fails to load, exports no `plugins`, or names a plugin that is not installed fails `ecopages build`. `ecopages dev` shows the error, and loads the config again when you save it. After an edit to a file the config imports, restart the server.
 
 Add the processor without arguments:
 

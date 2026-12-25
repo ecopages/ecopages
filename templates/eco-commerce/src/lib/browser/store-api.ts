@@ -35,12 +35,17 @@ export function getJson<T>(url: string, { signal }: StoreApiDeps = {}): Promise<
 /**
  * Posts a cart change through the same Endpoint and form fields the page's forms use. `keepalive` lets the request
  * finish when the visitor leaves the page.
+ *
+ * @remarks
+ * `signal` stops a change that is not sent yet, never one on its way: the store may have saved it already, and only its
+ * answer says what the cart holds. Taking the change off the page then would let a second add count twice.
  */
 export async function postCartChange(
 	action: '/cart/add' | '/cart/update',
 	fields: { variantId: string; quantity: number },
 	{ signal }: StoreApiDeps = {},
 ): Promise<CartJson | StoreError> {
+	if (signal?.aborted) return { error: 'The change was cancelled before it was sent.' };
 	const body = new FormData();
 	body.set('variantId', fields.variantId);
 	body.set('quantity', String(fields.quantity));
@@ -49,7 +54,6 @@ export async function postCartChange(
 		body,
 		headers: { accept: 'application/json' },
 		keepalive: true,
-		signal,
 	}).catch(() => null);
 	return response ? readJson<CartJson>(response) : { error: 'The store could not be reached.' };
 }

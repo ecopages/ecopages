@@ -284,10 +284,10 @@ test('module() serves each specifier as its own \\0 virtual module', async () =>
 
 test('a module() virtual module bundles and stays out of transforms', async () => {
 	const transformed: string[] = [];
-	const chunk = await bundle({ 'entry.ts': "import images from 'ecopages:images';\nconsole.log(images);\n" }, [
+	const chunk = await bundle({ 'entry.ts': "import images from 'app:images';\nconsole.log(images);\n" }, [
 		{
-			name: 'ecopages:images',
-			setup: (build) => build.module('ecopages:images', () => ({ contents: 'export default "hero.png";' })),
+			name: 'app:images',
+			setup: (build) => build.module('app:images', () => ({ contents: 'export default "hero.png";' })),
 		},
 		{
 			name: 'record-every-module',

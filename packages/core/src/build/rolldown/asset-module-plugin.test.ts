@@ -1,0 +1,190 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { DevModuleAccess } from '../../dev/transform-server/dev-module-access.ts';
+import { DevTransformBundler, ModuleCompileError } from '../../dev/transform-server/dev-transform-bundler.ts';
+import { DevTransformVendorRegistry } from '../../dev/transform-server/dev-transform-vendor-registry.ts';
+import { Processor } from '../../plugins/processor.ts';
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
+import type { BuildResult } from '../contracts/build-contracts.ts';
+import type { EcoBuildPlugin } from '../contracts/build-types.ts';
+import { createBrowserBuildRequest, createServerBuildRequest } from '../runtime/build-request-policy.ts';
+
+class PhotoProcessor extends Processor {
+	readonly load = vi.fn(async (file: string) => {
+		const text = fs.readFileSync(file, 'utf8');
+		if (text === 'corrupt') throw new Error('not a photo');
+		return { src: `/photos/${text}` };
+	});
+
+	constructor(name = 'photos') {
+		super({ name, capabilities: [{ kind: 'image', extensions: ['*.{jpg,png}'] }] });
+	}
+
+	async setup(): Promise<void> {}
+
+	override loadAsset(file: string) {
+		return this.load(file);
+	}
+}
+
+describe('importing an asset file', () => {
+	let root: string;
+	let importer: string;
+	let photo: string;
+
+	const write = (file: string, text: string) => {
+		const target = path.join(root, file);
+		fs.mkdirSync(path.dirname(target), { recursive: true });
+		fs.writeFileSync(target, text);
+		return target;
+	};
+
+	const configure = (processors: Processor[] = [new PhotoProcessor()]) =>
+		finalizeEcoPagesConfig({ rootDir: root, integrations: [], processors });
+
+	const build = async (
+		environment: 'server' | 'browser',
+		options: { processors?: Processor[]; plugins?: EcoBuildPlugin[] } = {},
+	): Promise<BuildResult> => {
+		const config = await configure(options.processors);
+		const createRequest = environment === 'server' ? createServerBuildRequest : createBrowserBuildRequest;
+		return requireBuildRuntime(config).buildAdapter.build(
+			createRequest(config, {
+				entrypoints: { entry: importer },
+				root,
+				outdir: path.join(root, 'out'),
+				writeToDisk: false,
+				plugins: options.plugins,
+			}),
+		);
+	};
+
+	const messagesOf = (result: BuildResult) =>
+		result.success ? [] : result.logs.map((log) => log.message.replaceAll('\\', '/'));
+
+	beforeEach(() => {
+		root = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'asset-import-'))));
+		write('package.json', JSON.stringify({ type: 'module' }));
+		write('tsconfig.json', JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }));
+		photo = write('src/plant.jpg', 'plant');
+		importer = write('src/card.ts', "import plant from './plant.jpg';\nconsole.log(plant);\n");
+	});
+
+	afterEach(() => {
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+
+	it.each(['server', 'browser'] as const)('gives a %s build the value its Processor returns', async (environment) => {
+		const result = await build(environment);
+
+		expect(messagesOf(result)).toEqual([]);
+		if (!result.success) return;
+		expect(result.outputs.map((output) => String(output.content)).join('\n')).toContain('/photos/plant');
+		expect(Object.values(result.dependencyGraph.entrypoints).flat()).toContain(photo);
+	});
+
+	it.each([
+		['a tsconfig alias', "import plant from '@/plant.jpg';\nconsole.log(plant);\n"],
+		['an extension in capitals', "import plant from './LOUD.JPG';\nconsole.log(plant);\n"],
+	])('loads a file imported with %s', async (_case, code) => {
+		write('src/LOUD.JPG', 'loud');
+		fs.writeFileSync(importer, code);
+
+		const result = await build('server');
+
+		expect(messagesOf(result)).toEqual([]);
+	});
+
+	it.each(['server', 'browser'] as const)(
+		'names the file and its importer when a %s build cannot load it',
+		async (environment) => {
+			fs.writeFileSync(photo, 'corrupt');
+
+			const messages = messagesOf(await build(environment)).join('\n');
+
+			expect(messages).toContain('Cannot load src/plant.jpg, imported by src/card.ts: not a photo');
+		},
+	);
+
+	it('names the importer of a file that does not exist, and watches for the file', async () => {
+		fs.rmSync(photo);
+
+		const result = await build('server');
+
+		expect(messagesOf(result).join('\n')).toContain('Cannot find "./plant.jpg", imported by src/card.ts.');
+		expect(result.success ? [] : result.watchFiles).toContain(photo);
+	});
+
+	it.each(['server', 'browser'] as const)(
+		'names the Processor to add when no Processor loads an image in a %s build',
+		async (environment) => {
+			const messages = messagesOf(await build(environment, { processors: [] })).join('\n');
+
+			expect(messages).toContain('Cannot load src/plant.jpg, imported by src/card.ts: No Processor');
+			expect(messages).toContain('imageProcessorPlugin()');
+		},
+	);
+
+	it('leaves an image to a plugin of the app that loads it', async () => {
+		const plugin: EcoBuildPlugin = {
+			name: 'own-images',
+			setup(setup) {
+				setup.onLoad({ filter: /\.jpg$/ }, () => ({ contents: 'export default "own";', loader: 'js' }));
+			},
+		};
+
+		expect(messagesOf(await build('server', { processors: [], plugins: [plugin] }))).toEqual([]);
+	});
+
+	it('refuses two Processors that load one extension', async () => {
+		await expect(build('server', { processors: [new PhotoProcessor(), new PhotoProcessor('other')] })).rejects.toThrow(
+			'Only one Processor may load .jpg files, but "photos" and "other" both do.',
+		);
+	});
+
+	describe('in the development transform', () => {
+		const compile = async (processors?: Processor[]) => {
+			const appConfig = await configure(processors);
+			const access = new DevModuleAccess({ srcDir: appConfig.absolutePaths.srcDir, workspaceRoot: root });
+			const bundler = new DevTransformBundler({
+				appConfig,
+				access,
+				contributors: [],
+				vendorRegistry: new DevTransformVendorRegistry({ appConfig }),
+			});
+			return bundler.compileModule(access.authorize(importer)!);
+		};
+
+		it.each(["'./plant.jpg'", "'@/plant.jpg'"])(
+			'inlines the value of %s and lists the file as an input',
+			async (specifier) => {
+				fs.writeFileSync(importer, `import plant from ${specifier};\nconsole.log(plant);\n`);
+
+				const compiled = await compile();
+
+				expect(compiled.code).toContain('/photos/plant');
+				expect(compiled.code).not.toContain('import ');
+				expect(compiled.inputs).toContain(photo);
+			},
+		);
+
+		it.each([
+			['a file that fails to load', () => fs.writeFileSync(photo, 'corrupt')],
+			['a file that does not exist', () => fs.rmSync(photo)],
+		])('lists %s as an input of the failed compile', async (_case, breakPhoto) => {
+			breakPhoto();
+
+			const error = await compile().catch((reason: unknown) => reason);
+
+			expect(error).toBeInstanceOf(ModuleCompileError);
+			expect((error as ModuleCompileError).inputs).toContain(photo);
+		});
+
+		it('names the Processor to add when none loads the image', async () => {
+			await expect(compile([])).rejects.toThrow('imageProcessorPlugin()');
+		});
+	});
+});

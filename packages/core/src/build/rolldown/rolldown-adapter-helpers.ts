@@ -40,6 +40,7 @@ import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
 import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
+import { createAssetModulePlugins } from './asset-module-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
@@ -163,12 +164,12 @@ const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
  */
 function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
 	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
-	const stylesheetExtensions = options.stylesheets?.extensions ?? ['.css'];
+	const loadedExtensions = [...(options.stylesheets?.extensions ?? ['.css']), ...(options.assets?.extensions ?? [])];
 	const declaresView = (file: string) =>
 		!isScriptModule(file) || exportsEcoPageAsDefault(fileSystem.readFileSync(file), file);
 	const isCompiled = (file: string) =>
 		COMPILED_SOURCE_FILE.test(file) ||
-		stylesheetExtensions.some((extension) => file.endsWith(extension)) ||
+		loadedExtensions.some((extension) => file.toLowerCase().endsWith(extension)) ||
 		(viewExtensions.some((extension) => file.endsWith(extension)) && declaresView(file));
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
 	return {
@@ -745,6 +746,7 @@ async function buildRolldownInputPlugins(
 		contextRoot,
 		{ entrypoints, ...records },
 	);
+	const assetModules = createAssetModulePlugins(contextRoot, options.assets, records.watchFiles);
 	return [
 		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
@@ -760,7 +762,9 @@ async function buildRolldownInputPlugins(
 			options.stylesheets,
 			records.watchFiles,
 		),
+		assetModules.beforeApp,
 		...appPlugins,
+		assetModules.afterApp,
 		...(options.environment === 'browser' && options.workerEntries !== false ? [createWorkerEntriesPlugin()] : []),
 		...(options.ssrScriptEntries === true
 			? [

@@ -6,6 +6,7 @@ import { DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
 import { GENERATED_BASE_PATHS } from '../constants.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { deepMerge } from '../utils/deep-merge.ts';
+import type { JsonValue } from '../types/generated-file.ts';
 import type { AppTypes, AppTypesContext } from './app-types.ts';
 
 export type {
@@ -271,6 +272,23 @@ export abstract class Processor<TOptions = unknown> {
 	 * @param file - Absolute path of the stylesheet, or the `processingOrigin` of a content dependency.
 	 */
 	transformStylesheet?(css: string, file: string): Promise<StylesheetTransformResult>;
+
+	/**
+	 * Loads a file a module of the app imports, as in `import plant from './plant.jpg'`, and returns the default export
+	 * the importer receives.
+	 *
+	 * @remarks
+	 * Core calls it for the files the Processor's `image` capability matches, in server and browser builds alike, and
+	 * may call it for the same file many times and at once, so the Processor shares work between calls. It can run
+	 * before {@link setup}, or without it, so it must prepare what it needs itself. Declare the type of the default
+	 * export in {@link AppTypes.fileTypes}.
+	 *
+	 * A rejection fails the build; core adds the file and its importer to the message. In development the file is an
+	 * input of every module that imports it, so an edit loads it again.
+	 *
+	 * @param file - Absolute path of the imported file.
+	 */
+	loadAsset?(file: string): Promise<JsonValue>;
 
 	/**
 	 * Names the stylesheets a change to other files makes stale, such as the stylesheets Tailwind generates from the

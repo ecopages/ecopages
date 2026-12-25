@@ -171,7 +171,7 @@ export default defineConfig({
 });
 ```
 
-A plain `postcss-import` in the config file inlines whatever file an `@import` names, so an `@import` of a file with a secret publishes it. The presets' one inlines only `.css`, `.pcss` and `.postcss` files.
+A plain `postcss-import` or `@tailwindcss/postcss` in the config file reads whatever file the CSS names, so an `@import` of a file with a secret publishes it. The presets check each file first, and inline only `.css`, `.pcss` and `.postcss` files.
 
 ### Manual Plugin Configuration
 

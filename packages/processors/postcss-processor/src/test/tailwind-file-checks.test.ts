@@ -64,6 +64,21 @@ describe('the Tailwind v4 preset', () => {
 		expect(String((error as Error).stack)).not.toContain(SECRET);
 	});
 
+	test.each([
+		['in parentheses', '@config (../.env.json);'],
+		['in parentheses, for a @plugin', '@plugin (../.env.json);'],
+		['with text after the string', '@config "../.env.json" "";'],
+		['in a referenced stylesheet', '@reference "./partials/unquoted.css";\n.a { color: red; }'],
+	])('fails for a value that is not one quoted path, %s', async (_name, css) => {
+		write('src/partials/unquoted.css', '@config (../../.env.json);');
+
+		const error = await v4(css);
+
+		expect(error).toBeInstanceOf(Error);
+		expect((error as Error).message).toContain('must be one quoted path');
+		expect(String((error as Error).stack)).not.toContain(SECRET);
+	});
+
 	test('still loads a plugin and a config', async () => {
 		write('src/plugin.js', "module.exports = ({ addBase }) => addBase({ '.from-plugin': { color: 'red' } });");
 		write('src/config.json', '{"theme":{"extend":{"colors":{"configured":"#123456"}}}}');

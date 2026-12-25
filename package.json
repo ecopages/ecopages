@@ -60,7 +60,7 @@
 		"@changesets/changelog-github": "^2.0.1",
 		"@changesets/cli": "^3.2.0",
 		"@ecopages/logger": "^0.3.0",
-		"@ecopages/scripts-injector": "^0.1.6",
+		"@ecopages/scripts-injector": "^0.2.0",
 		"@manypkg/get-packages": "^3.1.0",
 		"@playwright/test": "^1.66.1",
 		"@types/node": "^24.19.5",

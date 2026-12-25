@@ -55,7 +55,7 @@ At render, a resolved Foreign Subtree carries a component instance id. Core stam
 - **Server render.** The Integration decides through the `isolatesIsland` hook. React isolates the Component where the tree around it does not hydrate: core then queues it like a Foreign Child of its own Integration, so it gets an instance id, a React root and an Island Host. In a tree that hydrates, or inside another Island, it renders in place, and `selectIslands` leaves it out of the page's assets. An Integration without the hook fails the render of a Component that sets the option.
 - **Checks.** `assertIsland` fails an Island with children, with a prop JSON would drop or change, or without a single root element. In development `warnIdleTrigger` says when a trigger does nothing.
 
-A host with a trigger carries `data-eco-late-island-module` and `data-eco-late-island-trigger` in place of `data-eco-island-module`, so neither a preload nor the island bootstrap touches it. Its Page links `late-island-bootstrap`, which imports neither React nor the module. When the trigger fires it imports the island bootstrap, gives the host its `data-eco-island-module` and hydrates it. `bindTrigger` holds `click`, `submit` and the events of `on:interaction` until the first commit of that root, or until loading has failed, and then replays them. A `click` or `submit` starts the Island whatever its trigger is.
+A host with a trigger carries `data-eco-late-island-module` and `data-eco-late-island-trigger` in place of `data-eco-island-module`, so neither a preload nor the island bootstrap touches it. Its Page links `late-island-bootstrap`, which imports neither React nor the module. When the trigger fires it imports the island bootstrap, gives the host its `data-eco-island-module` and hydrates it. `bindTrigger` of `@ecopages/scripts-injector/triggers` holds `click`, `submit` and the events of `on:interaction` until the first commit of that root, or until loading has failed, and then replays them. A `click` or `submit` starts the Island whatever its trigger is.
 
 ## Matching a host to its entry
 
@@ -154,7 +154,7 @@ A script entry of a Component can declare when it loads with `lazy`:
 
 | Trigger | Meaning |
 | --- | --- |
-| `{ 'on:idle': true }` | after page load, when the injector is idle |
+| `{ 'on:idle': true }` | when the browser is idle, after two seconds at most; without `requestIdleCallback`, after page load |
 | `{ 'on:interaction': 'mouseenter,focusin,click' }` | when one of the listed events fires; only those are held and replayed, so a first `click` is lost unless it is listed |
 | `{ 'on:visible': true }` or a margin string such as `'100px'` | when the Component enters the viewport, with an optional margin |
 

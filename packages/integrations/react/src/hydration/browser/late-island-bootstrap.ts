@@ -8,13 +8,13 @@
  * @module
  */
 import { registerRerunScript } from '@ecopages/core/client';
+import { bindTrigger, type LoadTrigger } from '@ecopages/scripts-injector/triggers';
 import {
 	ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
 	LATE_ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_TRIGGER_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
-import { bindTrigger, type LoadTrigger } from './triggers.ts';
 
 const waiting = new Map<HTMLElement, () => void>();
 

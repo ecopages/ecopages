@@ -768,9 +768,34 @@ test('leaving the cart sends the lines not saved yet in one request, which repla
 	expect(held[2].request().postDataJSON()).toMatchObject({ lines: [{ quantity: 3 }] });
 });
 
+test('a change made after leaving twice during one slow answer is sent once both answers are in', async ({ page }) => {
+	const { wraps, tote, shirt } = await openCartWithThreeLines(page);
+	const held: Route[] = [];
+	await page.route('**/api/cart', (route) => void held.push(route));
+	const leave = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+	const answer = async (route: Route) => route.fulfill({ response: await fetchRoute(route) });
+	await increment(wraps);
+	await leave();
+	await expect.poll(() => held.length).toBe(1);
+	await increment(shirt);
+	await expect(page.locator('cart-editor')).toHaveAttribute('aria-busy', 'true');
+	await leave();
+	await expect.poll(() => held.length).toBe(2);
+	await increment(tote);
+	await page.waitForTimeout(600);
+
+	await answer(held[0]);
+	await page.waitForTimeout(200);
+	expect(held).toHaveLength(2);
+	await answer(held[1]);
+
+	await expect.poll(() => held.length).toBe(3);
+	expect(held[2].request().postDataJSON()).toMatchObject({ lines: [{ quantity: 2 }] });
+});
+
 /**
  * The save fails as browsers fail it: a page load cancels every request on its way before `pagehide`, in Firefox and
- * WebKit as soon as the load starts.
+ * WebKit as soon as the load starts. Safari on iOS says nothing before it, since it has no `beforeunload`.
  */
 test('a save the browser cancels as the next page starts to load is sent again on leaving, with no failure said', async ({
 	page,
@@ -783,7 +808,6 @@ test('a save the browser cancels as the next page starts to load is sent again o
 	await page.getByRole('link', { name: 'Shipping, returns and other policies' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Store policies' })).toBeVisible();
 
-	await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 	const failed = page.waitForEvent('requestfailed', isSave);
 	await held[0].abort();
 	await failed;

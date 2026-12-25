@@ -41,15 +41,15 @@ export function isAnimatedPng(input: Buffer): boolean {
 	return false;
 }
 
-/** libuv runs four jobs at a time by default; more would only hold more decoded pictures in memory. */
-const MAX_CONCURRENT_ENCODES = 4;
+/** libuv runs four jobs at a time by default; more images at once would only hold more of them in memory. */
+export const MAX_CONCURRENT_IMAGES = 4;
 
 let running = 0;
 const waiting: Array<() => void> = [];
 
-/** Runs `encode` once fewer than {@link MAX_CONCURRENT_ENCODES} run in this process. */
+/** Runs `encode` once fewer than {@link MAX_CONCURRENT_IMAGES} run in this process. */
 async function limited<T>(encode: () => Promise<T>): Promise<T> {
-	if (running >= MAX_CONCURRENT_ENCODES) await new Promise<void>((resolve) => waiting.push(resolve));
+	if (running >= MAX_CONCURRENT_IMAGES) await new Promise<void>((resolve) => waiting.push(resolve));
 	else running += 1;
 	try {
 		return await encode();
@@ -65,7 +65,7 @@ async function limited<T>(encode: () => Promise<T>): Promise<T> {
  * own width, or the largest configured one if that is smaller.
  */
 export function selectWidths(width: number, configured: readonly number[]): number[] {
-	const largest = Math.min(width, configured.length > 0 ? Math.max(...configured) : width);
+	const largest = Math.min(width, Math.max(...configured));
 	return [...new Set([...configured.filter((candidate) => candidate < largest), largest])].sort((a, b) => a - b);
 }
 
@@ -79,8 +79,15 @@ export function selectWidths(width: number, configured: readonly number[]): numb
  * frame. sharp loads on the first call, so a process that finds every image in
  * the cache never loads it. It gets the bytes, not the path: given a path it keeps the file open, which stops Windows
  * from deleting it, and may reuse what it read before an edit.
+ *
+ * An image takes one of the {@link MAX_CONCURRENT_IMAGES} places from the read to its last width, so the images that wait
+ * hold no memory.
  */
-export async function encodeImage(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
+export function encodeImage(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
+	return limited(() => encodeWidths(file, options));
+}
+
+async function encodeWidths(file: string, options: EncodingOptions): Promise<EncodedImage[]> {
 	const { default: sharp } = await import('sharp');
 	const input = fileSystem.readFileAsBuffer(file);
 	if (isAnimatedPng(input)) {
@@ -103,5 +110,5 @@ export async function encodeImage(file: string, options: EncodingOptions): Promi
 			.toBuffer({ resolveWithObject: true });
 		return { bytes: data, width: info.width, height: info.pageHeight ?? info.height };
 	};
-	return Promise.all(selectWidths(autoOrient.width, options.widths).map((width) => limited(() => encodeAt(width))));
+	return Promise.all(selectWidths(autoOrient.width, options.widths).map(encodeAt));
 }

@@ -32,7 +32,7 @@ npx @ecopages/codemod migrate-image-imports
 - Encoded images are kept between builds, and an image no module imports is neither encoded nor deployed.
 - A missing or broken image fails the build, and the error names the image and its importer. So does an animated PNG, of which only the first frame was kept.
 
-The options are now `widths`, `quality` and `format`, all optional:
+The options are now `widths`, `quality` and `format`, all optional. A value that cannot be used, such as `widths: [0]`, fails as the config is read:
 
 ```ts
 // Before

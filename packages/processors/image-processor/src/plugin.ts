@@ -8,11 +8,9 @@ import { Processor, type AppTypes } from '@ecopages/core/processor';
 import type { ImageSource } from './attributes.ts';
 import { EncodedImageCache } from './encoded-image-cache.ts';
 import type { EncodingOptions } from './image-encoder.ts';
+import { resolveEncodingOptions, type ImageProcessorOptions } from './options.ts';
 
-/** The options of {@link imageProcessorPlugin}, all optional. */
-export type ImageProcessorOptions = Partial<EncodingOptions>;
-
-const DEFAULT_OPTIONS: EncodingOptions = { widths: [320, 640, 960, 1280, 1920], quality: 80, format: 'webp' };
+export type { ImageProcessorOptions } from './options.ts';
 
 /** The files a module may import as an image. */
 const IMAGE_EXTENSIONS = ['.avif', '.gif', '.jpeg', '.jpg', '.png', '.tiff', '.webp'];
@@ -30,17 +28,11 @@ export class ImageProcessorPlugin extends Processor<EncodingOptions> {
 	private readonly encoding: EncodingOptions;
 
 	constructor(options: ImageProcessorOptions = {}) {
-		const unknown = Object.keys(options).filter((name) => !(name in DEFAULT_OPTIONS));
-		if (unknown.length > 0) {
-			throw new Error(
-				`[@ecopages/image-processor] Unknown option ${unknown.map((name) => JSON.stringify(name)).join(', ')}. imageProcessorPlugin() takes widths, quality and format.`,
-			);
-		}
 		super({
 			name: 'ecopages-image-processor',
 			capabilities: [{ kind: 'image', extensions: IMAGE_EXTENSIONS }],
 		});
-		this.encoding = { ...DEFAULT_OPTIONS, ...options };
+		this.encoding = resolveEncodingOptions(options);
 	}
 
 	async setup(): Promise<void> {

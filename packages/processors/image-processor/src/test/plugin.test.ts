@@ -92,7 +92,7 @@ describe('imageProcessorPlugin', () => {
 		const turned = path.join(rootDir, 'src/turned.jpg');
 		await sharp(fs.readFileSync(photo)).withMetadata({ orientation: 6 }).toFile(turned);
 
-		const image = await (await createPlugin({ widths: [] })).loadAsset(turned);
+		const image = await (await createPlugin({ widths: [2000] })).loadAsset(turned);
 
 		expect(image).toMatchObject({ width: 800, height: 1200 });
 	});
@@ -242,6 +242,29 @@ describe('imageProcessorPlugin', () => {
 		const { fileTypes } = (await createPlugin()).appTypes();
 
 		expect(Object.keys(fileTypes ?? {})).toEqual(expect.arrayContaining(['.jpg', '.JPG', '.png', '.avif']));
+	});
+
+	it.each([
+		['widths', []],
+		['widths', [0]],
+		['widths', [320.5]],
+		['widths', 640],
+		['quality', 0],
+		['quality', 101],
+		['format', 'gif'],
+	])('refuses %s: %j when the config is read', (name, value) => {
+		expect(() => imageProcessorPlugin({ [name]: value })).toThrow(
+			`The option "${name}" is ${JSON.stringify(value)}`,
+		);
+	});
+
+	it('takes the default of an option that is undefined', async () => {
+		const options = { widths: undefined, quality: undefined, format: undefined };
+
+		const image = await (await createPlugin(options)).loadAsset(photo);
+
+		expect(image.src).toMatch(/\.webp$/);
+		expect(image.srcset).toContain('640w');
 	});
 
 	it('names an option it does not take', () => {

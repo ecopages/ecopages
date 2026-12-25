@@ -8,7 +8,7 @@ const distDir = artifactScope ? `dist-${artifactScope}` : 'dist';
 const workDir = artifactScope ? `.eco-${artifactScope}` : '.eco';
 
 export default defineConfig({
-	rootDir: import.meta.dir,
+	rootDir: import.meta.dirname,
 	baseUrl: process.env.ECOPAGES_BASE_URL,
 	distDir,
 	workDir,

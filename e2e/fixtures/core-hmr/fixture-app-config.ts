@@ -18,7 +18,7 @@ export async function createCoreHmrAppConfig(options: CreateCoreHmrAppConfigOpti
 }
 
 export type CreateCoreHmrAppOptions = CreateCoreHmrAppConfigOptions &
-	Omit<EcopagesAppOptions, 'appConfig' | 'configFile'>;
+	Omit<EcopagesAppOptions, 'appConfig' | 'configFile' | 'userConfig'>;
 
 export async function createCoreHmrApp(options: CreateCoreHmrAppOptions = {}) {
 	const { configFile, ...appOptions } = options;

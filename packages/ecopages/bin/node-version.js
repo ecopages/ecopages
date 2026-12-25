@@ -9,6 +9,7 @@ export const SUPPORTED_NODE_RANGE = '^24.22.0 || >=26.0.0';
  * @remarks
  * Bun reports its own Node compatibility version in `process.versions.node`, which is not a Node release, so a Bun
  * launch is never checked.
+ * @param {{ node: string, bun?: string }} [versions]
  */
 export function getUnsupportedNodeMessage(versions = process.versions) {
 	if (versions.bun) return undefined;

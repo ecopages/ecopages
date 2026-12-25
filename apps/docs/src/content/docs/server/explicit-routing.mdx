@@ -6,15 +6,7 @@ order: 5
 
 # Explicit Routing
 
-Explicit routing gives you full control over your application routes. Define handlers, middleware, validation, and render views programmatically in your `app.ts` file.
-
-## Overview
-
-While file-system routing via the `pages/` directory works well for many use cases, explicit routing offers:
-
-- **Flexibility**: Structure your code however you prefer
-- **Control**: Clear overview of all routes in one place
-- **Freedom**: Choose your own architecture (MVC, handlers, services)
+Explicit Routes are routes you register in `app.ts`: handlers, middleware, validation and rendered views. Use them next to Filesystem Routes, or in place of them. The path syntax is in [Route Parameters](/docs/server/server-api#route-parameters).
 
 For architectural patterns and code organization examples, see [Routing Patterns](./routing-patterns).
 
@@ -48,6 +40,7 @@ Route handlers render `eco.page` views with `ctx.render(View, props)`. Import th
 A view whose Integration compiles it itself, such as an `.html` view, can only be a view reference: import it from the server entry or from a module only the server entry reaches. Any other module that imports one, such as a Page, or a barrel both the server entry and a Page import, fails `ecopages build`, naming the importing module, the view and, for a module both reach, the route that reaches it.
 
 ```typescript
+import { HttpError } from '@ecopages/core/errors';
 import PostView from './src/views/post-view.kita';
 
 app.get('/posts/:slug', async (ctx) => {
@@ -61,7 +54,7 @@ app.get('/posts/:slug', async (ctx) => {
 
 ### Error pages without `pages/`
 
-Explicit-route apps can register not-found and server-error views on the app instance. Filesystem `src/pages/404.*` and `500.*` still win when they exist.
+Explicit-route apps can register not-found and server-error views on the app instance. Filesystem `src/pages/404.*` and `500.*` win when they exist. `app.badRequest()`, `app.unauthorized()`, `app.forbidden()` and `app.conflict()` do the same for 400, 401, 403 and 409, and `app.errorPage(status, view)` takes any of the six; see [Routing](/docs/core/routing#400-401-403-and-409-pages). They answer unmatched URLs and errors of Pages; an `HttpError` from a handler is answered as JSON.
 
 ```typescript
 import NotFoundView from './src/views/not-found.kita';
@@ -191,7 +184,7 @@ const authMiddleware = createMiddleware(async (ctx, next) => {
 });
 ```
 
-Handlers read the value from `ctx.locals`, and its type is **automatically inferred** from the middleware you provide - no need to manually specify it:
+Handlers read the value from `ctx.locals`, typed from the `middleware` list:
 
 ```typescript
 import AdminDashboard from './src/views/admin-dashboard.tsx';
@@ -200,7 +193,6 @@ app.group(
 	'/admin',
 	(r) => {
 		r.get('/', async (ctx) => {
-			// ctx.locals.session is fully typed automatically!
 			console.log(ctx.locals.session.userId);
 			return ctx.render(AdminDashboard, { user: ctx.locals.session.user });
 		});
@@ -210,11 +202,11 @@ app.group(
 			return ctx.json(post);
 		});
 	},
-	{ middleware: [authMiddleware] } // Type inferred from here!
+	{ middleware: [authMiddleware] }
 );
 ```
 
-The locals are fully type-safe across all handlers in the group. A later middleware that provides the same key overrides an earlier one. Use `composeMiddleware(a, b, (ctx, next) => ...)` to chain stages; see [Request Locals](/docs/core/request-locals#compose-stages).
+Every handler in the group reads the same locals. A later middleware that provides the same key overrides an earlier one. Use `composeMiddleware(a, b, (ctx, next) => ...)` to chain stages; see [Request Locals](/docs/core/request-locals#compose-stages).
 
 ### Per-Route Middleware
 
@@ -277,7 +269,7 @@ The signal works the same in an [endpoint file](/docs/server/endpoint-files), in
 
 ## Request Validation
 
-EcoPages supports [Standard Schema](https://github.com/standard-schema/standard-schema) for type-safe request validation. Use any compatible library: Zod, Valibot, ArkType, or Effect Schema.
+Ecopages supports [Standard Schema](https://github.com/standard-schema/standard-schema) for type-safe request validation. Use any compatible library: Zod, Valibot, ArkType, or Effect Schema.
 
 ### Basic Validation
 
@@ -368,7 +360,7 @@ Validate required headers like API keys or webhook signatures:
 // API key header validation (check the key against your store before trusting it)
 app.post('/api/webhooks', async (ctx) => {
 	const apiKey = ctx.headers['x-api-key'];
-	// apiKey is guaranteed to be a valid UUID
+	// apiKey is a UUID, which does not make it a valid key
 	return ctx.json({ received: true });
 }, {
 	crossSite: 'allow-non-browser',
@@ -382,18 +374,20 @@ app.post('/api/webhooks', async (ctx) => {
 // Webhook signature validation
 app.post('/webhooks/stripe', async (ctx) => {
 	const signature = ctx.headers['stripe-signature'];
-	const isValid = verifyStripeSignature(ctx.body, signature);
-	return ctx.json({ verified: isValid });
+	const rawBody = await ctx.request.text();
+	if (!verifyStripeSignature(rawBody, signature)) throw HttpError.Unauthorized();
+	return ctx.json({ received: true });
 }, {
 	crossSite: 'allow-non-browser',
 	schema: {
-		body: z.any(),
 		headers: z.object({
 			'stripe-signature': z.string().min(1)
 		})
 	}
 });
 ```
+
+A signature covers the bytes the sender wrote, so the Stripe route reads the raw body and declares no `schema.body`: a parsed body does not verify. A handler that reads `request` itself is not held to `maxRequestBodySize`.
 
 A server-to-server sender sends neither `Sec-Fetch-Site` nor `Origin`, so these routes set `crossSite: 'allow-non-browser'`; without it the [origin check](/docs/server/api-handlers#same-origin-requests) answers HTTP 403 before the schema runs.
 
@@ -437,7 +431,13 @@ HttpError.Unauthorized(message?)
 HttpError.Forbidden(message?)
 HttpError.NotFound(message?)
 HttpError.Conflict(message?, details?)
-HttpError.InternalServerError(message?)
+HttpError.InternalServerError(message?, options?)
+```
+
+For any other status, use the constructor: `new HttpError(status, message, details?, options?)`. `options` takes the `cause` of the error. The response is JSON with the message, the status and the `details` you passed, so put nothing private in them:
+
+```json
+{ "error": "Post not found", "status": 404 }
 ```
 
 ### Global Error Handler
@@ -445,6 +445,8 @@ HttpError.InternalServerError(message?)
 Use `app.onError()` to centralize error handling across all routes. This is useful for logging, transforming errors into consistent API responses, or handling unexpected exceptions. It receives errors thrown by API handlers and their middleware, and unexpected errors that escape request handling. Page render failures render your error page instead and do not reach `onError`.
 
 ```typescript
+import { HttpError } from '@ecopages/core/errors';
+
 app.onError((error, ctx) => {
 	if (error instanceof HttpError) {
 		return ctx.json(error.toJSON(), { status: error.status });
@@ -588,7 +590,7 @@ app.group('/api/v1/admin', (r) => {
 		const post = await createPost({
 			title,
 			content,
-			authorId: ctx.locals.session.userId // Fully typed from middleware!
+			authorId: ctx.locals.session.userId
 		});
 		return ctx.json(post, { status: 201 });
 	}, {

@@ -1,5 +1,6 @@
 /** @jsxImportSource @kitajs/html */
 import { eco } from '@ecopages/core';
+import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { Badge } from '@/components/islands/badge';
 
 export default eco.page({
@@ -9,10 +10,10 @@ export default eco.page({
 	}),
 	render: () => (
 		<main>
-			<Badge />
-			<Badge>
+			<EcoEmbed component={Badge} props={{}} />
+			<EcoEmbed component={Badge} props={{}}>
 				<i data-testid="view-child">view child</i>
-			</Badge>
+			</EcoEmbed>
 		</main>
 	),
 });

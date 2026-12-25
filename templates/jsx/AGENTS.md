@@ -1,6 +1,6 @@
 # Agent instructions
 
-Ecopages JSX app with Radiant hosts.
+Ecopages JSX app. The interactive components are plain custom elements; only the 500 Page script uses Radiant.
 
 - [Building with Ecopages](.agents/skills/ecopages/SKILL.md)
 - [Radiant reactive hosts](.agents/skills/radiant/SKILL.md)

@@ -1,40 +1,29 @@
 ---
 title: 'Concepts'
-description: 'Learn how Ecopages core works before diving into pages, routing, and integrations.'
+description: 'The parts of an Ecopages app: Integrations, styles, browser scripts and the files that hold them.'
 order: 1
 ---
 
-import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
+# Concepts
 
-# Understanding Ecopages Core
+An Ecopages app is a set of [Pages](/docs/core/pages) that the build renders to HTML. This page explains the parts around them: Integrations, styles, browser scripts, and where files go.
 
-Before diving into the specifics of writing code for Ecopages, it's important to understand how the core of Ecopages works. This knowledge will help you make better decisions when structuring your project and writing your code.
+## Integrations
 
-## Integration System
-
-Ecopages uses a flexible integration system to extend its functionality. Each integration plugin can provide:
-
-1. Template extensions
-2. Custom loaders
-3. `plugins(app)` for build-facing declarations
-
-For example, the KitaJS integration might set up template extensions like this:
+An [Integration](/docs/integrations/overview) connects one rendering library to Ecopages. It owns a file extension, such as `.tsx` for Ecopages JSX or `.kita.tsx` for KitaJS, and renders the Pages, Layouts and Components in those files. Register it in `eco.config.ts`:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
 import { kitajsPlugin } from '@ecopages/kitajs';
 
-// html.kita.tsx, 404.kita.tsx, and 500.kita.tsx are discovered automatically
 export default defineConfig({ integrations: [kitajsPlugin()] });
 ```
 
-Those extensions are then used to resolve semantic files such as `html.*`, `404.*`, and `500.*`.
+Ecopages finds the document shell and the error pages by the same extensions, so this app has `src/includes/html.kita.tsx`, `src/pages/404.kita.tsx` and `src/pages/500.kita.tsx`.
 
 ## CSS Processing
 
-By default, Ecopages uses plain css for styling.
-The starter templates use the [Lightning CSS Processor](/docs/ecosystem/lightningcss-processor), which runs Tailwind v4 through a preset and supports CSS Modules. The [PostCSS Processor](/docs/ecosystem/postcss-processor) stays available for PostCSS plugins and Tailwind v3.
-You can customize this in your `eco.config.ts` file:
+Plain CSS needs no setup. The starter templates use the [Lightning CSS Processor](/docs/ecosystem/lightningcss-processor), which runs Tailwind v4 through a preset and supports CSS Modules. Use the [PostCSS Processor](/docs/ecosystem/postcss-processor) for PostCSS plugins and Tailwind v3. An app has one stylesheet Processor, registered in `eco.config.ts`:
 
 ```typescript
 import path from 'node:path';
@@ -61,30 +50,24 @@ export default defineConfig({
 
 ## Script and CSS Loading
 
-Ecopages injects scripts and CSS by walking declared Component Dependencies.
+Ecopages adds to each Page the scripts and stylesheets of the Components that Page uses.
 
 ### Discovered and explicit Dependencies
 
-In modules that declare `eco.component()`, `eco.layout()`, `eco.html()`, or `eco.page()`, and in MDX compiled through the `@ecopages/mdx` loader:
+Import a Component or a stylesheet, and Ecopages delivers its CSS and scripts with the Page:
 
-- Direct local Eco Component imports and relative or aliased side-effect CSS imports are discovered automatically.
-- A side-effect import of a package stylesheet, such as `import 'react-day-picker/style.css'`, is discovered the same way. A specifier ending in `.css` resolves through the package's `exports`, preferring the `style` condition; any other specifier, such as `import 'swiper/css'`, counts only when the package resolves it to a `.css` file. Ecopages links the stylesheet once and copies the fonts and images its relative `url()` references into the build. Your CSS Processor (PostCSS, Tailwind) does not run on it, so a package must ship built CSS: importing a package file your Processor handles, such as `some-lib/theme.scss`, fails the build. The build fails when such a `url()` or a relative `@import` names a missing file. Only fonts, images and media are copied, never a dotfile; any other file a `url()` names is left as written with a warning.
-- Plain CSS needs no Processor. Ecopages inlines the relative `@import`s of a stylesheet in the build (`@import './partials/buttons.css';`, with `layer()`, `supports()` and media conditions), copies the fonts, images and media files its relative `url()` references name, and rewrites the references to the copies. A missing partial or file logs a warning that names the importing file and leaves the reference as written; in development, creating the file fixes it with no restart.
-- Plain function components are followed too: their side-effect CSS reaches the page through the nearest declared component, layout or page that imports them, and editing their imports in development refreshes the page's stylesheets.
-- Cascade order: explicit `dependencies.stylesheets` come first, then each declaration's own imported CSS, each before the CSS of the plain components it imports. A stylesheet that plain components reach from several declarations on the page takes the position of its last occurrence, after the CSS of every declaration importing it.
-- In development and in `ecopages build`, the build fails, naming the file and the import, for a plain module's side-effect CSS import inside the app that no declaration reaches, and for a CSS Module import when no stylesheet Processor scopes CSS Modules (it names the importer, the specifier and `@ecopages/lightningcss-processor`). Modules outside the app root, such as linked workspace packages, are treated as packages and not checked.
-- `import styles from './card.module.css'` gives the component a map of its local class names to scoped ones, and the scoped CSS reaches the Page like side-effect CSS, from the declaration that imports the module. It needs a Processor that scopes CSS Modules, such as [Lightning CSS](/docs/ecosystem/lightningcss-processor); a CSS Module imported from a package works the same way. A browser script that imports a CSS Module gets the same class names, but the CSS reaches the Page only when the component that uses the script also imports the module or lists it in `dependencies.stylesheets`.
-- A browser script delivers no CSS, so the stylesheets of a component it mounts, such as a React app started with `createRoot()`, do not follow the import in the script. Import that component in the module that declares the script as well: its stylesheets then reach the page, also when nothing else in that module uses it. If it is an `eco.component()`, you can list it in `dependencies.components` instead of leaving the import unused; a plain function there throws.
-- Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. A layout is a plain function typed with `LayoutProps` unless it needs one of those, then `eco.layout()`; the document shell uses `eco.html()`.
-- Browser scripts stay explicit in `dependencies.scripts`. Ecopages does **not** detect script files by name pattern.
-- Explicit `dependencies.stylesheets` entries override discovered references to the same resolved file (for example `media="print"`). Discovered CSS is not copied into that array.
+- **Components** you import in a Page, a Layout, another Component or an MDX file are found by their imports, plain functions included.
+- **Stylesheets** are found by a side-effect import, such as `import './home-page.css'`, from your app or from a package.
+- **Browser scripts** are always listed, in `dependencies.scripts`. A script file is never found by its name.
+
+A component is a plain function until it needs a browser script, stylesheet attributes, an `integration` override, or rendering by another Integration. Then wrap it in `eco.component()`. [Dependency discovery](/docs/reference/eco-namespace#dependency-discovery) has the full rules: what is followed, the order of stylesheets, package CSS and CSS Modules.
 
 ```tsx
 import { BaseLayout } from '@/layouts/base-layout';
 import { eco } from '@ecopages/core';
 import './home-page.css';
 
-const HomePage = eco.page({
+export default eco.page({
 	layout: BaseLayout,
 	dependencies: {
 		scripts: ['./home-page.script.ts'],
@@ -97,19 +80,9 @@ const HomePage = eco.page({
 });
 ```
 
-<RuiAlert variant="info" layout="banner" class="unstyled">
-	<RuiAlertTitle>Browser scripts stay explicit</RuiAlertTitle>
-	<RuiAlertDescription>
-		<p>
-			Always list browser scripts in the <code>dependencies.scripts</code> array if you want them processed and
-			included in the build. CSS side-effect imports and local Eco Component imports do not need that listing.
-		</p>
-	</RuiAlertDescription>
-</RuiAlert>
-
 ### Lazy Dependencies
 
-You can also defer loading of scripts until they are needed using per-entry `dependencies.scripts[].lazy` options. This is useful for improving initial page load performance.
+The `lazy` option of a `dependencies.scripts` entry loads the script when it is needed instead of with the page.
 
 The supported triggers are:
 
@@ -120,7 +93,8 @@ The supported triggers are:
 ```tsx
 const MyComponent = eco.component({
 	dependencies: {
-		scripts: [{ src: './heavy-script.ts', lazy: { 'on:visible': true } }], // or provide a specific selector string
+		// A string instead of `true` is the root margin: '200px' loads the script 200px before the element is visible.
+		scripts: [{ src: './heavy.script.ts', lazy: { 'on:visible': true } }],
 	},
 	render: () => <div>Heavy Content</div>,
 });
@@ -132,13 +106,20 @@ Ecopages writes `robots.txt` on every static export from the `robotsTxt` prefere
 
 Optional `sitemap.xml` generation is separate and disabled by default. Enable it with `sitemap: { enabled: true }` — see [Sitemap](/docs/core/sitemap) for eligibility, `exclude`, `extraUrls`, and page-level `metadata.robots.index`.
 
-## Import CSS as String in JS Files
+## Import CSS as a string
 
-Ecopages provides a way to load CSS directly into your JavaScript files as strings through Ecopages build plugins. This feature is enabled when you register a stylesheet Processor, such as `@ecopages/lightningcss-processor` or `@ecopages/postcss-processor`, in your `eco.config.ts`.
+A stylesheet imported with a name gives the module its CSS as a string, on the server and in the browser. The CSS does not reach the page by itself, so use this where code places it, such as the shadow root of a web component:
+
+```ts
+import styles from './counter.css';
+
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(styles);
+```
+
+A registered stylesheet Processor runs on the file first. A `*.module.css` import gives the class names instead.
 
 ## Import MDX as a Component
-
-Ecopages allows you to import MDX files as components. This is useful for creating reusable content and components that can be used across your site.
 
 MDX is compiled by the Integration you enable it in: `ecopagesJsxPlugin({ mdx: {} })`, `reactPlugin({ mdx: {} })`, or the standalone [MDX Integration](/docs/integrations/mdx) for other JSX runtimes. Import the file with its extension:
 
@@ -151,96 +132,34 @@ export default eco.page({
 });
 ```
 
-## Project Structure
+## Project structure
 
-Ecopages expects a specific project structure:
+[Installation](/docs/getting-started/installation#project-structure) lists the files of an app. Only two folders under `src/` carry meaning for routing and rendering: `pages` is the URL space and `includes` holds the document shell. `src/public/` is copied to the output as written. `src/components/` and `src/layouts/` are conventions that no config option reads, so a file is a Layout because a Page passes it to `eco.page({ layout })`, not because of its folder ([Layouts](/docs/core/layouts#how-layouts-are-assigned)). `srcDir`, `pagesDir`, `includesDir` and `publicDir` can be changed in `eco.config.ts`.
 
-```
-my-project/
-├── src/
-│ ├── pages/
-│ ├── layouts/
-│ ├── components/
-│ ├── includes/
-│ └── public/
-├── eco.config.ts
-└── package.json
+## Data
 
-```
+A Page loads its data in the `props` hook, and a dynamic route lists its URLs in `paths`. Call your data functions directly in both instead of requesting your own API over HTTP. See [Data Fetching](/docs/core/data-fetching).
 
-- `src/components/`: Stores reusable components (Convention)
-- `src/pages/`: Contains your page files (e.g., `.tsx`, `.mdx`, `.kita.tsx`, `.lit.tsx`, or plain `.html` [HTML Pages](/docs/core/pages#html-pages)) (**Default**)
-- `src/layouts/`: Holds layout components (Convention)
-- `src/includes/`: Contains include templates (e.g., `head.tsx`, `html.tsx`, or integration-specific suffixes) (**Default**)
-- `src/public/`: Static assets copied to the build directory as written (Default)
-- `eco.config.ts`: Ecopages configuration file (**Mandatory**)
+## Runtime
 
-Only `src/pages/` and `src/includes/` carry meaning for Ecopages: `pages` is the URL space and `includes` holds the document shell. `src/components/` and `src/layouts/` are conventions that no config option reads, so a file is a Layout because a Page passes it to `eco.page({ layout })`, not because of its folder ([Layouts](/docs/core/layouts#how-layouts-are-assigned)). `srcDir`, `pagesDir`, `includesDir` and `publicDir` can be changed in `eco.config.ts`.
+Ecopages runs on Node or Bun through Node APIs. The CLI uses the runtime that launched it, and `--runtime` picks one ([CLI Reference](/docs/reference/cli-reference)).
 
-## Runtime Origin and API Requests
+## Server and API handlers
 
-When fetching data in `paths` or `props`, Ecopages provides different approaches. **For most cases, calling your data functions directly is recommended** for better performance and reliability.
-
-### Direct Function Calls (Recommended)
-
-For the best performance during static generation, call your data layer functions directly:
-
-```tsx
-import { eco } from '@ecopages/core';
-import { getAllBlogPosts, getBlogPost } from '@/data/blog';
-
-export default eco.page({
-	paths: async () => {
-		const posts = getAllBlogPosts();
-
-		return posts.map((post) => ({
-			params: { slug: post.slug },
-		}));
-	},
-
-	props: async ({ params }) => {
-		const slug = params.slug;
-		const post = getBlogPost(slug);
-
-		if (!post) {
-			throw new Error(`Post not found: ${slug}`);
-		}
-
-		return { post };
-	},
-
-	render: ({ post }) => <article>{post.title}</article>,
-});
-```
-
-## Runtime Support
-
-Ecopages runs on Node or Bun through Node APIs. The CLI picks the runtime that launched it.
-
-This means you'll need to:
-
-- Launch the app with Node or with Bun
-- Install dependencies with your preferred package manager (for this repo, `pnpm` is used)
-- Ensure that runtime can execute your app entrypoint and scripts
-
-## Server and API Handlers
-
-Ecopages provides a simple and intuitive way to create API endpoints and handle server-side logic. You can find more details in the [Server API](/docs/server/server-api) documentation. A handler can also be an endpoint file (`*.api.ts`, or `.api.tsx`, `.api.js`, `.api.jsx`) under `src/pages`; see [Endpoint Files](/docs/server/endpoint-files).
+Register request handlers in `app.ts`, or write them as endpoint files (`*.api.ts`, or `.api.tsx`, `.api.js`, `.api.jsx`) under `src/pages`. See [Server API](/docs/server/server-api) and [Endpoint Files](/docs/server/endpoint-files).
 
 ```typescript
 import { createApp } from '@ecopages/core/create-app';
 
 const app = await createApp();
 
-app.get('/api/hello', async () => {
-	return new Response(JSON.stringify({ message: 'Hello world!' }));
-});
+app.get('/api/hello', async ({ response }) => response.json({ message: 'Hello world!' }));
 
 await app.start();
 ```
 
-## Additional Features
+## Next steps
 
-- **Hot Reload**: Ecopages supports hot reloading during development, making the development process more efficient.
-- **Static Site Generation**: Ecopages generates static HTML files, improving performance and reducing server load.
-- **TypeScript Support**: Ecopages is built with TypeScript and provides excellent TypeScript support out of the box.
+- [Pages](/docs/core/pages) and [Routing](/docs/core/routing): write Pages and give them URLs.
+- [Layouts](/docs/core/layouts) and [Components](/docs/core/components): share markup, styles and scripts.
+- [Architecture](/docs/core/architecture): what `ecopages build`, `start` and `dev` do.

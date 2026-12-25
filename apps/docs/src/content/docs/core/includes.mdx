@@ -1,16 +1,16 @@
 ---
 title: "Includes"
 description: "Define shared head and shell templates that structure every rendered page."
-order: 10
+order: 5
 ---
 
 # Includes in Ecopages
 
-Includes are special templates that define the structure of your pages. They help maintain consistency across your site and allow you to configure common elements like the HTML head and SEO meta tags.
+Includes hold the parts of the document every Page shares: the `<html>` element, the `<head>` and the meta tags.
 
 ## Basic Structure
 
-Ecopages looks for one include file, the HTML template `src/includes/html.{ext}`, and renders every Page inside it. No configuration is needed: the extension is one a registered Integration owns (e.g. `.tsx` for Ecopages JSX, `.kita.tsx`, `.lit.tsx`), and `includesDir` in `eco.config.ts` changes the folder.
+Ecopages looks for one include file, the HTML template `src/includes/html.{ext}`, and renders every Page inside it. No configuration is needed: the extension is one a registered Integration owns (e.g. `.tsx` for Ecopages JSX, `.kita.tsx`, `.lit.tsx`), and `includesDir` in `eco.config.ts` changes the folder. A Page fails with `Missing Html template` when the file does not exist; only [HTML Pages](/docs/core/pages#html-pages) have a built-in one.
 
 The HTML template can also be plain HTML, `src/includes/html.html`; see [Plain HTML template](#plain-html-template). An app has one `html` template file: `html.tsx` and `html.html` together are an error.
 
@@ -23,7 +23,7 @@ By convention the template splits its `<head>` into two components beside it, wh
 
 ### HTML Template
 
-The HTML template defines the overall structure of your pages. Use `eco.html()` to clearly signal that this component owns the full document shell:
+The HTML template defines the overall structure of your pages. Declare it with `eco.html()`. `metadata` is the Page's `metadata` merged over `defaultMetadata`, `children` is the Page inside its Layouts, and Ecopages adds the stylesheets, the scripts and the tag of `metadata.robots` to the document itself:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -71,20 +71,21 @@ The template has no props, so it cannot render `metadata`. For HTML Pages that i
 The head template manages your document's head section:
 
 ```tsx
-import { eco, type PageHeadProps } from '@ecopages/core';
+import { eco, withBasePath, type PageHeadProps } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 import Seo from './seo';
 
 const Head = eco.component({
 	render: ({ metadata, children }: PageHeadProps<JsxRenderable>) => (
-	<head>
-		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>{metadata.title}</title>
-		<Seo {...metadata} />
-		{children}
-	</head>
-	)
+		<head>
+			<meta charset="UTF-8" />
+			<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+			<title>{metadata.title}</title>
+			<link rel="icon" href={withBasePath('/favicon.ico')} />
+			<Seo {...metadata} />
+			{children}
+		</head>
+	),
 });
 
 export default Head;
@@ -100,7 +101,7 @@ import { eco, type PageMetadataProps } from '@ecopages/core';
 const Seo = eco.component({
 	render: ({ title, description, image, keywords }: PageMetadataProps) => <>
 		<meta name="description" content={description} />
-		<meta name="keywords" content={keywords?.join(',')} />
+		{keywords?.length ? <meta name="keywords" content={keywords.join(',')} /> : null}
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
 		{image ? <meta property="og:image" content={image} /> : null}
@@ -110,9 +111,8 @@ const Seo = eco.component({
 export default Seo;
 ```
 
-## Best Practices
+Write an absolute URL in `image`, since link previews cannot load a relative one; `toAbsoluteUrl()` from `@ecopages/core` makes one from a path.
 
-1. **Keep Templates Simple**: Include templates should focus on structure and essential metadata
-2. **Use TypeScript**: Define proper interfaces for your template props
-3. **Maintain Consistency**: Use the same extension for all includes
-4. **Handle Dependencies**: Import the styles an include needs, or declare its scripts and styles in its `dependencies`
+## Styles and scripts
+
+A stylesheet the template or its components import reaches every Page. Declare a script that must run before the first paint, such as one that applies a stored theme, in the template's `dependencies.scripts` ([Inline scripts](/docs/core/components#inline-scripts-that-run-before-first-paint)).

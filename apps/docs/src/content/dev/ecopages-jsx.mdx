@@ -63,6 +63,10 @@ flowchart TD
 - Both hooks call the component inside the render, and report a failed boundary with `retriesInBrowser: false`.
 - Reading `delivery.signal` starts the time limit, and `@ecopages/jsx` rejects a render given an aborted one. A finished render therefore follows it through its own `AbortController`, only once it has waited a task. A streamed render that starts after the abort renders finished and yields no frames.
 
+## Element ids
+
+A finished render passes its render id as `idPrefix` too. The ids that Radiant's `createRenderId()` gives are therefore unique among the Page, the Layout and the Html template, and the same each time a URL renders. A render with no `delivery`, such as a queued child, gets a random prefix from `@ecopages/jsx`.
+
 ## Hydration story
 
 There is no island entry generator here. The two pieces are:

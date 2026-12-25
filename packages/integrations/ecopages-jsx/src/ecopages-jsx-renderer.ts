@@ -232,7 +232,11 @@ async function renderWithinTimeLimit(
 	});
 
 	try {
-		return await renderToStringAsync(view, { signal: controller.signal, onError: reportTo(delivery) });
+		return await renderToStringAsync(view, {
+			signal: controller.signal,
+			onError: reportTo(delivery),
+			idPrefix: delivery.renderId,
+		});
 	} finally {
 		clearTimeout(timer);
 		followed?.removeEventListener('abort', abort);

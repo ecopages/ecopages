@@ -969,6 +969,22 @@ export const Button = eco.component({ render: () => '' });`,
 					: { name: 'kitajs', jsxImportSource: '@kitajs/html' };
 			expect(() => attribute('page.react.tsx', 'react', { integrationOf: withPragma })).not.toThrow();
 		});
+		it('takes the JSX runtime of a file from the comments before its first code only', () => {
+			const { file, attribute } = plainFixture();
+			const integrationOf = (target: string) =>
+				target.endsWith('.react.tsx')
+					? { name: 'react', jsxImportSource: 'react' }
+					: { name: 'kitajs', jsxImportSource: '@kitajs/html' };
+			const page = `import { eco } from '@ecopages/core';\nimport { Card } from './card.react';\nexport default eco.page({ render: () => <main><Card /></main> });`;
+			const card = 'export function Card() { return <article />; }';
+			file('page.kita.tsx', page);
+
+			file('card.react.tsx', `/* MIT */\n${card}\n/** Unlike @jsxImportSource @kitajs/html files. */`);
+			expect(() => attribute('page.kita.tsx', 'kitajs', { integrationOf })).toThrow('a plain react component');
+
+			file('card.react.tsx', `// MIT\n/** @jsxImportSource @kitajs/html */\n${card}`);
+			expect(() => attribute('page.kita.tsx', 'kitajs', { integrationOf })).not.toThrow();
+		});
 		it('allows a helper of another Integration that the importer does not render', () => {
 			const { file, attribute } = plainFixture();
 			const integrationOf = (target: string) =>

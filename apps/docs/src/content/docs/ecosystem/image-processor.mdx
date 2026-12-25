@@ -58,7 +58,7 @@ img {
 
 ## Import an image
 
-Keep an image next to the code that uses it, or in any other folder of the app, and import it by its path or by an alias such as `@/`. The import works in server and browser modules. AVIF, GIF, JPEG, PNG, TIFF and WebP files can be imported.
+Keep an image next to the code that uses it, or in any other folder of the app, and import it by its path or by an alias such as `@/`. The import works in server and browser modules. AVIF, GIF, JPEG, PNG, TIFF and WebP files can be imported. Name a TIFF file `.tiff`; `.tif` is not accepted.
 
 The import is an object, `{ src, width, height, srcset }`:
 
@@ -96,7 +96,7 @@ An image loads lazily unless it has `priority`. The browser picks the file by th
 <EcoImage src={hero} alt="" priority sizes="(min-width: 60rem) 50vw, 100vw" />
 ```
 
-An attribute you pass replaces the one `EcoImage` writes.
+An attribute you pass replaces the one `EcoImage` writes, and `null` leaves it out.
 
 ### Size and crop
 
@@ -192,7 +192,7 @@ imageProcessorPlugin({
 
 - `widths`: the widths to encode, in whole pixels, one or more. An image is never enlarged: it gets the widths below its own, and its own width up to the largest one listed.
 - `quality`: from 1 to 100.
-- `format`: `webp`, `avif`, `jpeg` or `png`. An animated GIF or WebP needs `webp`. An animated PNG fails the build; save it as an animated WebP.
+- `format`: `webp`, `avif`, `jpeg` or `png`. An animated GIF or WebP needs `webp`. An animated PNG fails the build; save it as an animated WebP. `jpeg` has no transparency, so a transparent image gets a white background.
 
 A WebP file holds at most 16383 pixels on each side. A taller image, such as a screenshot of a long page, fails the build: list smaller `widths`, or use `jpeg` or `png`.
 

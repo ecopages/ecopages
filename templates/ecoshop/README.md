@@ -181,7 +181,7 @@ The template does not use these controls:
 - `app.ts` and `src/handlers/agents.server.ts` — the `/llms.txt` and Markdown routes, as Explicit Routes
 - `.agents/skills` — Ecopages, Radiant and Radiant UI skill packs; see [AGENTS.md](./AGENTS.md)
 
-The demo cart keeps no server state: its id encodes its lines, so it survives restarts and works on serverless hosts. Each change returns a new id, which the cookie and MCP clients keep.
+The demo cart keeps no server state: its id encodes its lines, so it survives restarts and works on serverless hosts. Each change returns a new id, which the cookie and MCP clients keep. So when two changes overlap, the last answer wins: the cart page saves one change at a time, but a full page load can still overtake the last save of the page before it. A cart kept on a server, as Shopify's, keeps both when they change different lines.
 
 ## Test and build
 

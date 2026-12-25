@@ -55,6 +55,8 @@ instead of the catalog.
 
 Before you publish the site, set `ECOPAGES_BASE_URL` to its public address, in the environment or in `app/.env`. Canonical links, `sitemap.xml` and `llms.txt` use it, and it defaults to `http://localhost:3333`.
 
+The `pnpm` commands load `app/.env`. A server started directly does not: pass the file with `node --env-file=.env dist/server/app.mjs`.
+
 ## Diagrams
 
 A fenced `mermaid` block in a wiki page is rendered to inline SVG at build time with [Pele](https://pele.run), the renderer Obsidian uses. The browser receives plain SVG and no diagram JavaScript, and colours follow the light and dark theme. An invalid diagram fails `pnpm dev` and `pnpm build` with the file and the line and column of the error. Pele supports the common Mermaid diagram types; others fail the same way.

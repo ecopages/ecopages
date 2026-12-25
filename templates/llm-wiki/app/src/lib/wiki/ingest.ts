@@ -14,18 +14,18 @@ export type IngestVaultOptions = {
 	outputDir?: string;
 };
 
-/** Resolves the wiki source directory from the `WIKI_DIR` environment variable. */
-export function resolveVaultDir(_appRoot: string): string {
-	return env.WIKI_DIR;
+/** The wiki source directory: the `WIKI_DIR` environment variable, or `wiki/` next to the app folder. */
+export function resolveVaultDir(appRoot: string): string {
+	return env.WIKI_DIR ?? join(appRoot, '../wiki');
 }
 
 export function resolveContentOutputDir(appRoot: string): string {
 	return join(appRoot, 'src/content/wiki');
 }
 
-/** Resolves the sources directory from the `SOURCES_DIR` environment variable. */
-export function resolveSourcesDir(_appRoot: string): string {
-	return env.SOURCES_DIR;
+/** The raw sources directory: the `SOURCES_DIR` environment variable, or `sources/` next to the app folder. */
+export function resolveSourcesDir(appRoot: string): string {
+	return env.SOURCES_DIR ?? join(appRoot, '../sources');
 }
 
 function generatedPageMarkdown(page: VaultPage): string {

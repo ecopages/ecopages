@@ -1,9 +1,16 @@
 import { eco } from '@ecopages/core';
-import { env } from '@/lib/env';
+import { resolveSourcesDir } from '@/lib/wiki/ingest';
 import { listSourceNames, readSource } from '@/lib/wiki/sources';
 
-/** Every raw source in the vault's `sources/`, as it is, at `/sources/<name>.md`. */
+const sourcesDir = () => resolveSourcesDir(process.cwd());
+
+/**
+ * Every raw source in the vault's `sources/`, as it is, at `/sources/<name>.md`.
+ *
+ * @remarks
+ * The build writes them all, in the app folder, so a server started from another folder serves the written files.
+ */
 export default eco.file({
-	paths: async () => (await listSourceNames(env.SOURCES_DIR)).map((name) => ({ params: { name } })),
-	content: ({ params }) => readSource(env.SOURCES_DIR, String(params.name)),
+	paths: async () => (await listSourceNames(sourcesDir())).map((name) => ({ params: { name } })),
+	content: ({ params }) => readSource(sourcesDir(), String(params.name)),
 });

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { pageRequest } from '../../base-test.ts';
+import { fetchRoute, pageRequest } from '../../base-test.ts';
 import { expect, test } from '../../app-fixture.ts';
 import { warmUpStorefront } from './eco-commerce.warm-up.ts';
 
@@ -7,11 +7,13 @@ const SUBCATEGORY = '/collections/living/seating/lounge-chairs/';
 
 /**
  * A stand-in for the browser's `document.modelContext`, after the WebMCP draft: `registerTool(tool, { signal })`
- * resolves, a duplicate name rejects with `InvalidStateError`, and aborting the signal removes the tool.
+ * resolves, a duplicate name rejects with `InvalidStateError`, and aborting the signal removes the tool. `cancel`
+ * aborts the latest call, as an agent does that gives up on it.
  */
 function installFakeModelContext(): void {
 	type Tool = { name: string; execute: (input: unknown, options: { signal: AbortSignal }) => Promise<unknown> };
 	const tools = new Map<string, Tool>();
+	let latestCall = new AbortController();
 	const modelContext = {
 		registerTool(tool: Tool, options: { signal: AbortSignal }) {
 			if (tools.has(tool.name)) return Promise.reject(new DOMException(tool.name, 'InvalidStateError'));
@@ -29,13 +31,15 @@ function installFakeModelContext(): void {
 			call: async (name: string, input: unknown) => {
 				const tool = tools.get(name);
 				if (!tool) throw new Error(`No tool ${name}`);
-				return JSON.parse(JSON.stringify(await tool.execute(input, { signal: new AbortController().signal })));
+				latestCall = new AbortController();
+				return JSON.parse(JSON.stringify(await tool.execute(input, { signal: latestCall.signal })));
 			},
+			cancel: () => latestCall.abort(),
 		},
 	});
 }
 
-type Agent = { names(): string[]; call(name: string, input: unknown): Promise<unknown> };
+type Agent = { names(): string[]; call(name: string, input: unknown): Promise<unknown>; cancel(): void };
 
 function toolNames(page: Page): Promise<string[]> {
 	return page.evaluate(() => (window as unknown as { __agent: Agent }).__agent.names());
@@ -104,6 +108,42 @@ test.describe('WebMCP tools', () => {
 		expect(await page.evaluate(() => (window as Window & { __loadMarker?: boolean }).__loadMarker)).toBe(true);
 		const cart = await (await pageRequest(page).get('/api/cart')).json();
 		expect(cart.lines).toEqual([expect.objectContaining({ quantity: 2 })]);
+	});
+
+	test('an add the agent cancels after the store has it stays on the page, and a second one is not added on top', async ({
+		page,
+	}) => {
+		await openProduct(page);
+		await expect.poll(() => toolNames(page)).toContain('add_to_cart');
+		await callTool(page, 'add_to_cart', {});
+		const count = page.locator('cart-link [data-ref="count"]');
+		await expect(count).toHaveText('1');
+		const saved = Promise.withResolvers<void>();
+		const answer = Promise.withResolvers<void>();
+		await page.route(
+			'**/cart/add',
+			async (route) => {
+				const response = await fetchRoute(route);
+				saved.resolve();
+				await answer.promise;
+				await route.fulfill({ response }).catch(() => undefined);
+			},
+			{ times: 1 },
+		);
+
+		const cancelled = callTool(page, 'add_to_cart', {});
+		await saved.promise;
+		await page.evaluate(() => (window as unknown as { __agent: Agent }).__agent.cancel());
+		const again = await callTool(page, 'add_to_cart', {});
+		answer.resolve();
+		await cancelled;
+
+		const cart = await (await pageRequest(page).get('/api/cart')).json();
+		expect(cart.itemCount).toBe(2);
+		await expect(count).toHaveText('2');
+		expect(again).toEqual({
+			error: 'Another addition to the cart is still on its way. Read the cart before trying again.',
+		});
 	});
 
 	test('an agent picks a finish and the cart line carries it', async ({ page }) => {

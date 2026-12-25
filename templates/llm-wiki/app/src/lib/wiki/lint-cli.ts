@@ -1,11 +1,13 @@
 import { join } from 'node:path';
 import { env } from '../env';
+import { resolveSourcesDir, resolveVaultDir } from './ingest';
 import { lintWiki } from './lint';
 
+const wikiDir = resolveVaultDir(process.cwd());
 const result = await lintWiki({
-	wikiDir: env.WIKI_DIR,
-	sourcesDir: env.SOURCES_DIR,
-	wikiRoot: join(env.WIKI_DIR, '..'),
+	wikiDir,
+	sourcesDir: resolveSourcesDir(process.cwd()),
+	wikiRoot: join(wikiDir, '..'),
 	categoryMode: env.WIKI_CATEGORY_MODE,
 	homeSlug: env.WIKI_HOME_SLUG,
 });

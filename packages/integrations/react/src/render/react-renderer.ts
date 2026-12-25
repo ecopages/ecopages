@@ -94,7 +94,7 @@ type ReactRendererRuntimeState = {
 	routerAdapter?: ReactRouterAdapter;
 	mdxExtensions: string[];
 	hmrPageMetadataCache?: HmrPageMetadataCache;
-	forceBrowserGraph: boolean;
+	hydratePages: boolean;
 	renderTimeoutMs: number;
 	pageModuleService: PageModuleService;
 	hydrationAssetService: HydrationAssetService;
@@ -184,8 +184,9 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return this.getRuntimeState().hmrPageMetadataCache;
 	}
 
-	get forceBrowserGraph(): boolean {
-		return this.getRuntimeState().forceBrowserGraph;
+	/** Whether the browser hydrates the tree of a Page, whatever the Page's own config holds. */
+	get hydratePages(): boolean {
+		return this.getRuntimeState().hydratePages;
 	}
 
 	get pageModuleService(): PageModuleService {
@@ -230,7 +231,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	/** The Islands with a root of their own: a declared one inside a tree that hydrates has none. */
 	private selectIslands(plan: PageClientPlan): { file: string; config?: EcoComponentConfig }[] {
 		return selectHydrationIslandEntries(plan, this.name)
-			.filter(({ declared }) => !declared || !this.hydratesPageTree())
+			.filter(({ declared }) => !declared || !this.hydratePages)
 			.map(({ file, component }) => ({ file, config: component.config }));
 	}
 
@@ -277,7 +278,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * config does not say whether the Page hydrates; only the Page's does.
 	 */
 	override render(options: IntegrationRendererRenderOptions<ReactNode>) {
-		return pageTreeHydration.run(this.hydratesPageTree(), () => super.render(options));
+		return pageTreeHydration.run(this.hydratePages, () => super.render(options));
 	}
 
 	/**
@@ -301,16 +302,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			signal: delivery?.streams ? delivery.signal : undefined,
 			clientSignal: delivery?.clientSignal,
 		});
-	}
-
-	/**
-	 * Whether the browser hydrates the tree of the Page `component`.
-	 *
-	 * @remarks
-	 * A Page hydrates with a router adapter or `explicitGraph`, whatever its own config holds.
-	 */
-	private hydratesPageTree(): boolean {
-		return this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
 	}
 
 	/**
@@ -392,7 +383,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	/** Whether the browser hydrates the tree `component` is part of, when it is no island. */
 	private hydratesRenderedTree(): boolean {
-		return pageTreeHydration.getStore() ?? this.hydratesPageTree();
+		return pageTreeHydration.getStore() ?? this.hydratePages;
 	}
 
 	/**
@@ -633,8 +624,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	): Promise<PageBrowserGraphDeclaration> {
 		try {
 			const { file: pagePath, pageModule } = context;
-			const shouldHydrate = this.forceBrowserGraph || this.pageModuleService.shouldHydratePage();
-			if (!shouldHydrate) {
+			if (!this.hydratePages) {
 				return {};
 			}
 
@@ -769,7 +759,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		partial,
 		renderOptions,
 	}: HtmlDocumentContributionContext<C>): HtmlDocumentContribution[] | undefined {
-		if (partial || !renderOptions || !this.hydratesPageTree()) return undefined;
+		if (partial || !renderOptions || !this.hydratePages) return undefined;
 		const moduleUrl = this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage);
 		if (!moduleUrl) {
 			throw new ReactRenderError(
@@ -834,12 +824,11 @@ function createReactRendererHookFactory(
 		const routerAdapter = reactConfig?.routerAdapter;
 		const mdxExtensions = reactConfig?.mdxExtensions ?? ['.mdx'];
 		const hmrPageMetadataCache = reactConfig?.hmrPageMetadataCache;
-		const forceBrowserGraph = reactConfig?.forceBrowserGraph ?? false;
+		const hydratePages = reactConfig?.hydratePages ?? routerAdapter !== undefined;
 		const renderTimeoutMs = reactConfig?.renderTimeoutMs ?? REACT_SSR_RENDER_TIMEOUT_MS;
 		const pageModuleService = new PageModuleService({
 			mdxExtensions,
 			integrationName: REACT_PLUGIN_NAME,
-			hasRouterAdapter: Boolean(routerAdapter),
 		});
 		const hydrationAssetService = new HydrationAssetService({
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
@@ -855,7 +844,7 @@ function createReactRendererHookFactory(
 			routerAdapter,
 			mdxExtensions,
 			hmrPageMetadataCache,
-			forceBrowserGraph,
+			hydratePages,
 			renderTimeoutMs,
 			pageModuleService,
 			hydrationAssetService,

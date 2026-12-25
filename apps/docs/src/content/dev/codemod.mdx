@@ -77,7 +77,7 @@ A transform that reports a skipped node asserts the report with a spy on `report
 
 ## When to add one
 
-A breaking change with a mechanical migration ships a codemod in the same pull request as its changeset. Before 1.0 such a change is a `minor` bump and carries no alias or fallback, so the codemod is the migration path; see [AGENTS.md](https://github.com/ecopages/ecopages/blob/next/AGENTS.md). To add one:
+A breaking change with a mechanical migration ships a codemod in the same pull request as its changeset. Before 1.0 such a change is a `minor` bump and carries no alias or fallback, so the codemod is the migration path, except that a one-line config key whose old name fails with an error that names its successor does not need one; see [AGENTS.md](https://github.com/ecopages/ecopages/blob/next/AGENTS.md). To add one:
 
 1. Add `src/transforms/<name>.ts`, with a doc comment showing the before and after, and the `export default` transformer.
 2. Add it to `TRANSFORMS` in `src/cli.ts`, a `transform:*` script and an `exports` entry in `package.json`, and a row in the package README with the version that adds it.

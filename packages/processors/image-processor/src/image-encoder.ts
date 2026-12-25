@@ -27,13 +27,14 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
  *
  * @remarks
  * sharp reads one as a still image and does not tell, so this looks for the `acTL` chunk, which an animated PNG has
- * before its pixels (`IDAT`). Each chunk is its length, its type, the data and a checksum.
+ * before its pixels (`IDAT`). Each chunk is its length, its type, the data and a checksum, and the data of `acTL` starts
+ * with the number of frames; a PNG with one frame is a still image.
  */
 export function isAnimatedPng(input: Buffer): boolean {
 	if (!input.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return false;
 	for (let offset = PNG_SIGNATURE.length; offset + 8 <= input.length;) {
 		const type = input.toString('latin1', offset + 4, offset + 8);
-		if (type === 'acTL') return true;
+		if (type === 'acTL') return offset + 12 <= input.length && input.readUInt32BE(offset + 8) > 1;
 		if (type === 'IDAT') return false;
 		offset += input.readUInt32BE(offset) + 12;
 	}

@@ -204,22 +204,25 @@ describe('imageProcessorPlugin', () => {
 		await expect((await createPlugin({ format: 'avif' })).loadAsset(animation)).rejects.toThrow('it is animated');
 	});
 
-	it('refuses an animated PNG, and takes a still one', async () => {
+	it('refuses an animated PNG, and takes one with a single frame', async () => {
 		const still = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#336699' } })
 			.png()
 			.toBuffer();
 		const afterHeader = still.indexOf('IHDR') + 4 + 13 + 4;
-		const chunk = Buffer.alloc(20);
-		chunk.writeUInt32BE(8, 0);
-		chunk.write('acTL', 4, 'latin1');
-		chunk.writeUInt32BE(2, 8);
-		chunk.writeUInt32BE(crc32(chunk.subarray(4, 16)), 16);
+		const withFrames = (count: number) => {
+			const chunk = Buffer.alloc(20);
+			chunk.writeUInt32BE(8, 0);
+			chunk.write('acTL', 4, 'latin1');
+			chunk.writeUInt32BE(count, 8);
+			chunk.writeUInt32BE(crc32(chunk.subarray(4, 16)), 16);
+			return Buffer.concat([still.subarray(0, afterHeader), chunk, still.subarray(afterHeader)]);
+		};
 		const animated = path.join(rootDir, 'src/loop.png');
-		fs.writeFileSync(animated, Buffer.concat([still.subarray(0, afterHeader), chunk, still.subarray(afterHeader)]));
+		fs.writeFileSync(animated, withFrames(2));
 
 		await expect((await createPlugin()).loadAsset(animated)).rejects.toThrow('it is an animated PNG');
 
-		fs.writeFileSync(animated, still);
+		fs.writeFileSync(animated, withFrames(1));
 		expect(await (await createPlugin()).loadAsset(animated)).toMatchObject({ width: 8 });
 	});
 

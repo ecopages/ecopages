@@ -79,6 +79,34 @@ function collectPendingLazyClientEntries(
 }
 
 /**
+ * The nodes a Component of another Integration renders, itself or through Components of their own Integration.
+ *
+ * @remarks
+ * The tree of the Page does not reach them. Whether the Component between them and the Page hydrates is known only when
+ * it renders, since one that gets children does not, so an Island among them always counts as one.
+ */
+function collectNodesOutsidePageTree(
+	graph: PreparedComponentGraph,
+	getNode: (component: object, integrationName: string) => PreparedComponentGraphNode | undefined,
+): ReadonlySet<PreparedComponentGraphNode | undefined> {
+	const outside = new Set<PreparedComponentGraphNode | undefined>();
+	const visit = (node: PreparedComponentGraphNode): void => {
+		if (outside.has(node)) return;
+		outside.add(node);
+		for (const child of node.children) {
+			if (child.integrationName === node.integrationName) visit(child);
+		}
+	};
+	for (const event of graph.events) {
+		const edge = event.type === 'component' ? event.node : event;
+		if (edge.source === 'html-template' || edge.integrationName === edge.parentIntegrationName) continue;
+		const node = getNode(edge.component, edge.integrationName);
+		if (node) visit(node);
+	}
+	return outside;
+}
+
+/**
  * Walks the declared component graph once and returns every client entry for the page.
  *
  * @remarks
@@ -110,6 +138,10 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		nodesByComponent.set(node.component, nodes);
 	}
 
+	const getNode = (component: object, integrationName: string) =>
+		nodesByComponent.get(component)?.find((node) => node.integrationName === integrationName);
+	const outsidePageTree = collectNodesOutsidePageTree(graph, getNode);
+
 	const recordIsland = (input: {
 		component: EcoComponent;
 		parentIntegrationName: string;
@@ -124,13 +156,9 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		}
 
 		const islands = islandsByComponent.get(component) ?? new Map<string, PageClientPlanIslandEntry>();
-		const recorded = islands.get(integrationName);
-		if (recorded) {
-			if (isForeign) delete recorded.declared;
-			return;
-		}
+		if (islands.has(integrationName)) return;
 		const entry: PageClientPlanIslandEntry = { component, file, integrationName };
-		if (!isForeign) entry.declared = true;
+		if (!outsidePageTree.has(getNode(component, integrationName))) entry.declared = true;
 		islands.set(integrationName, entry);
 		islandsByComponent.set(component, islands);
 		islandEntries.push(entry);

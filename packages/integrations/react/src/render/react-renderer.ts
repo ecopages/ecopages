@@ -8,7 +8,6 @@
  *
  * @module
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EcoComponent, EcoComponentConfig, EcoPageComponent, EcoPageFile } from '@ecopages/core';
 import type {
 	ComponentRenderInput,
@@ -80,7 +79,8 @@ import {
 	LATE_ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_TRIGGER_ATTRIBUTE,
 } from '../bundling/bootstrap-package-paths.ts';
-import { assertIsland, warnIdleTrigger } from './declared-island.ts';
+import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger } from './declared-island.ts';
+import { pageTreeHydration } from './page-tree-hydration.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -124,9 +124,6 @@ type ReactRendererHookTargets = Pick<
 
 const ReactIntegrationRenderer = createIntegrationRenderer<ReactNode>(REACT_PLUGIN_NAME);
 
-/** Whether the Page being rendered hydrates, for the Components rendered as part of its tree. */
-const pageTreeHydration = new AsyncLocalStorage<boolean>();
-
 /** Renderer adapter that contributes React-specific behavior through core hooks. */
 export class ReactRenderer extends ReactIntegrationRenderer {
 	private reactRuntimeModules?: ReactRuntimeModules;
@@ -134,6 +131,8 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	private readonly hookTargets: Partial<ReactRendererHookTargets>;
 	/** The tracker of each composed Page, for the children its render passes to a Foreign Component. */
 	private readonly renderTrackers = new WeakMap<EcoComponent, LayoutRenderTracker>();
+	/** A declared Island that each island render holds in place, by the context of that render. */
+	private readonly islandsInPlace = new WeakMap<object, EcoComponent>();
 
 	constructor(options: ReactRendererOptions) {
 		const { reactConfig, ...rendererOptions } = options;
@@ -235,12 +234,14 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
-	 * Isolates a declared Island in a tree the browser does not hydrate: that of a Page without a browser graph, or a
-	 * Component that got children and so is no Island itself.
+	 * Isolates a declared Island in a tree the browser does not hydrate: that of a Page without a browser graph, a Layout
+	 * around a Page of another Integration, or a Component that got children and so is no Island itself.
 	 */
 	private isolatesIslandHook({ component }: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
-		const isIslandRender = render.integrationContext?.componentInstanceId !== undefined;
-		const hydrates = isIslandRender ? render.children === undefined : this.hydratesRenderedTree();
+		const { integrationContext } = render;
+		const isIslandRender = integrationContext?.componentInstanceId !== undefined;
+		const hydrates = isIslandRender ? render.children === undefined : (pageTreeHydration.getStore() ?? false);
+		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
 		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
 		return !hydrates;
 	}
@@ -510,7 +511,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		if (componentConfig?.island) {
 			assertIsland(componentConfig, props, { hasChildren: children !== undefined, isRoot });
 		}
-		if (!canAttachAttributes || !isRoot || !componentFile) return undefined;
+		if (!canAttachAttributes || !isRoot || !componentFile) {
+			assertSingleRootAroundIsland(component, integrationContext && this.islandsInPlace.get(integrationContext));
+			return undefined;
+		}
 
 		return {
 			html: `<eco-island style="display:contents">${html}</eco-island>`,

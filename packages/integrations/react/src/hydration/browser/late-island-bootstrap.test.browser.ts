@@ -67,3 +67,40 @@ it('hydrates an island once when a navigation keeps it while its module loads', 
 	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(2));
 	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
 });
+
+it('tries again on the next click after its code failed to load, and not by itself', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	hydrateIslandHost.mockRejectedValueOnce(new Error('offline'));
+	const host = addHost({ 'on:idle': true });
+	const button = host.querySelector('button')!;
+	const onClick = vi.fn();
+	button.addEventListener('click', onClick);
+	navigate();
+
+	button.click();
+	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(1));
+	expect(host.getAttribute(LATE_ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
+	expect(host.hasAttribute(ISLAND_MODULE_ATTRIBUTE)).toBe(false);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
+
+	button.click();
+	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(2));
+	expect(hydrateIslandHost).toHaveBeenCalledTimes(2);
+	expect(host.getAttribute(ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
+	vi.restoreAllMocks();
+});
+
+it('releases the listeners of a host that left the page, and loads nothing for it', async () => {
+	const host = addHost({ 'on:interaction': 'mouseenter' });
+	const release = vi.spyOn(host, 'removeEventListener');
+	navigate();
+	expect(release).not.toHaveBeenCalled();
+
+	host.remove();
+	await vi.waitFor(() => expect(release).toHaveBeenCalled());
+	expect(release.mock.calls.map(([type]) => type).sort()).toEqual(['click', 'mouseenter', 'submit']);
+	host.dispatchEvent(new MouseEvent('mouseenter'));
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(hydrateIslandHost).not.toHaveBeenCalled();
+});

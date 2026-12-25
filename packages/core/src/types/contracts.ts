@@ -6,7 +6,7 @@ import type { ViewReference } from './view-reference.ts';
 import type { ApiResponseBuilder } from './api-response.ts';
 import type { AssetDefinition, ProcessedAsset } from './asset-types.ts';
 import type { CacheStats, CacheStrategy } from './cache-types.ts';
-import type { InteractionEventsString as ScriptsInjectorInteractionEventsString } from '@ecopages/scripts-injector/types';
+import type { LoadTrigger } from '@ecopages/scripts-injector/triggers';
 import type { DevTransformBundleContributor } from './dev-transform-types.ts';
 import type {
 	StandardSchema,
@@ -200,10 +200,8 @@ export type WebSocketDefinition<TPath extends string = string, TContext = undefi
 > & {
 	path: TPath;
 };
-type InteractionEventsString = ScriptsInjectorInteractionEventsString;
 
-export type DependencyLazyTrigger =
-	{ 'on:idle': true } | { 'on:interaction': InteractionEventsString } | { 'on:visible': true | string };
+export type DependencyLazyTrigger = LoadTrigger;
 
 /**
  * Whether a Component is an Island of its own: `true` hydrates it with the page, a trigger later.
@@ -1366,7 +1364,10 @@ export type PageClientPlanIslandEntry = {
 	component: EcoComponent;
 	file: string;
 	integrationName: string;
-	/** Set when the Component is an Island by its own `island` option alone, inside a tree of its own Integration. */
+	/**
+	 * Set when the Component is an Island by its own `island` option alone, and only the tree of the Page renders it, so
+	 * it is none where that tree hydrates.
+	 */
 	declared?: true;
 };
 

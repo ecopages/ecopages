@@ -111,6 +111,24 @@ export function registerIslandTests(
 		});
 	}
 
+	test('hydrates a declared island inside a React component that got children on a Kita Page', async ({
+		page,
+		app,
+	}) => {
+		const reports = collectReports(page);
+		await page.goto(`${app.url}/card/`);
+
+		await expect(page.locator('[data-eco-island]')).toHaveCount(2);
+		await expect(page.getByTestId('card-load')).toHaveAttribute('data-mounts', '1');
+		for (const name of ['card-load', 'card-interaction']) {
+			await page.getByTestId(name).click();
+			await expect(page.getByTestId(name)).toHaveText('1');
+			await expect(page.getByTestId(name)).toHaveAttribute('data-mounts', '1');
+		}
+		await expect(page.getByText('from Kita')).toBeVisible();
+		expect(reports).toEqual([]);
+	});
+
 	if (options.hasReactRouter) {
 		test('hydrates declared islands with the Page around them', async ({ page, app }) => {
 			await page.goto(`${app.url}/waiting/`);

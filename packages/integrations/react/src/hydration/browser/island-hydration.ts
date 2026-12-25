@@ -216,7 +216,8 @@ export function hydrateTarget(
 	component: IslandComponent,
 	{ runtime, runtimeState }: IslandHydrationOptions,
 ): void {
-	const { promise: ready, resolve: markReady } = Promise.withResolvers<void>();
+	let markReady = (): void => {};
+	const ready = new Promise<void>((resolve) => (markReady = resolve));
 	const root = runtime.hydrateRoot(target, createIslandTree(target, component, { runtime, runtimeState }), {
 		identifierPrefix: getComponentId(target) ?? undefined,
 		onRecoverableError: (error) => {
@@ -243,37 +244,44 @@ function collectPendingHosts(runtimeState: IslandHydrationRuntime): Map<string, 
 }
 
 /**
+ * Imports the module that `hosts` name and hydrates them together.
+ *
+ * @remarks
+ * A host that already has a record is skipped, so a duplicate start never calls `hydrateRoot` twice for one host. When a
+ * navigation removed them all while the module loaded, nothing is left to do.
+ */
+async function hydrateHostsOfModule(
+	moduleUrl: string,
+	hosts: readonly HTMLElement[],
+	options: IslandHydrationOptions,
+): Promise<void> {
+	const { hmr } = options.runtimeState;
+	const isShown = () => hosts.some((host) => host.isConnected);
+	const module = await (hmr ? hmr.importModule(options, moduleUrl, isShown) : options.importModule(moduleUrl));
+	if (!isShown()) return;
+	for (const host of hosts) {
+		if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;
+		const key = getComponentKey(host);
+		const component = options.runtimeState.islandComponents[key] ?? resolveComponent(module, getComponentRef(host));
+		if (!component) continue;
+		options.runtimeState.islandComponents[key] = component;
+		hydrateTarget(host, component, options);
+	}
+}
+
+/**
  * Hydrates every pending host in the document, importing each module they name once.
  *
  * @remarks
- * A host that already has a record is skipped, so a rerun after navigation hydrates only the hosts that
- * arrived, and a duplicate start never calls `hydrateRoot` twice for one host. Hosts of one module hydrate
- * together, after one import. When a navigation removed them all while the module loaded, nothing is left to do.
+ * A rerun after navigation hydrates only the hosts that arrived.
  */
 export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
 	ensureObserver(options.runtimeState);
-	await Promise.all(
-		[...collectPendingHosts(options.runtimeState)].map(async ([moduleUrl, hosts]) => {
-			const { hmr } = options.runtimeState;
-			const isShown = () => hosts.some((host) => host.isConnected);
-			const module = await (hmr
-				? hmr.importModule(options, moduleUrl, isShown)
-				: options.importModule(moduleUrl));
-			if (!isShown()) return;
-			for (const host of hosts) {
-				if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;
-				const key = getComponentKey(host);
-				const component =
-					options.runtimeState.islandComponents[key] ?? resolveComponent(module, getComponentRef(host));
-				if (!component) continue;
-				options.runtimeState.islandComponents[key] = component;
-				hydrateTarget(host, component, options);
-			}
-		}),
-	);
+	const pending = [...collectPendingHosts(options.runtimeState)];
+	await Promise.all(pending.map(([moduleUrl, hosts]) => hydrateHostsOfModule(moduleUrl, hosts, options)));
 }
 
-/** Hydrates one host that has its module URL now, and settles when it can take events. */
+/** Hydrates one host that has its module URL now, whatever the others do, and settles when it can take events. */
 export type HydrateIslandHost = (host: HTMLElement) => Promise<void>;
 
 /**
@@ -297,7 +305,8 @@ export function bootIslands(options: IslandBootstrapOptions): HydrateIslandHost 
 		hydrate();
 	}
 	return async (host) => {
-		await hydrateIslandHosts(hydration);
+		ensureObserver(hydration.runtimeState);
+		await hydrateHostsOfModule(getModuleUrl(host), [host], hydration);
 		await hydration.runtimeState.hosts.get(host)?.ready;
 	};
 }

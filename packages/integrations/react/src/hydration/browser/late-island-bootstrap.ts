@@ -18,19 +18,77 @@ const LATE_MODULE: typeof names.LATE_ISLAND_MODULE_ATTRIBUTE = 'data-eco-late-is
 const LATE_TRIGGER: typeof names.LATE_ISLAND_TRIGGER_ATTRIBUTE = 'data-eco-late-island-trigger';
 const ISLAND_MODULE: typeof names.ISLAND_MODULE_ATTRIBUTE = 'data-eco-island-module';
 
-/** Takes the module URL off the host at once, so a navigation while the module loads does not bind the host again. */
+/** What starts an Island again after its code failed to load: the next click or submit. */
+const RETRY: LoadTrigger = { 'on:interaction': 'click' };
+
+/**
+ * Loads the code of a host and hydrates it.
+ *
+ * @remarks
+ * The module URL leaves the host at once, so a navigation while the module loads does not bind the host again. It comes
+ * back when loading fails, or when the host left the page before.
+ */
 async function hydrate(host: HTMLElement): Promise<void> {
 	const url = host.getAttribute(LATE_MODULE);
-	if (url === null) return;
+	if (url === null || !host.isConnected) return;
 	host.removeAttribute(LATE_MODULE);
-	const { hydrateIslandHost } = await import('./island-bootstrap.ts');
-	if (!host.isConnected) return;
-	host.setAttribute(ISLAND_MODULE, url);
-	await hydrateIslandHost(host);
+	try {
+		const { hydrateIslandHost } = await import('./island-bootstrap.ts');
+		if (!host.isConnected) {
+			host.setAttribute(LATE_MODULE, url);
+			return;
+		}
+		host.setAttribute(ISLAND_MODULE, url);
+		await hydrateIslandHost(host);
+	} catch (error) {
+		host.removeAttribute(ISLAND_MODULE);
+		host.setAttribute(LATE_MODULE, url);
+		throw error;
+	}
 }
 
 function startLateIslands(): void {
 	const waiting = new Map<HTMLElement, () => void>();
+
+	/** Releases the hosts that left the page, with what they listen to. */
+	const observer = new MutationObserver((mutations) => {
+		if (mutations.every(({ removedNodes }) => removedNodes.length === 0)) return;
+		for (const [host, unbind] of waiting) {
+			if (host.isConnected) continue;
+			unbind();
+			forget(host);
+		}
+	});
+
+	const forget = (host: HTMLElement): void => {
+		waiting.delete(host);
+		if (waiting.size === 0) observer.disconnect();
+	};
+
+	const bind = (host: HTMLElement, trigger: LoadTrigger): void => {
+		const start = async (): Promise<void> => {
+			forget(host);
+			try {
+				await hydrate(host);
+			} catch (error) {
+				setTimeout(bindAgain, 0, host);
+				throw error;
+			}
+		};
+		if (waiting.size === 0) observer.observe(document.documentElement, { childList: true, subtree: true });
+		waiting.set(host, bindTrigger(host, trigger, start));
+	};
+
+	/**
+	 * Lets the next click try a host whose code failed to load.
+	 *
+	 * @remarks
+	 * It runs in a task of its own, after the events held for the host are replayed: a replayed click would start it
+	 * again at once, and again after each failure.
+	 */
+	const bindAgain = (host: HTMLElement): void => {
+		if (host.isConnected && host.hasAttribute(LATE_MODULE) && !waiting.has(host)) bind(host, RETRY);
+	};
 
 	/**
 	 * Binds the trigger of each host that waits.
@@ -40,15 +98,12 @@ function startLateIslands(): void {
 	 * watches.
 	 */
 	const bindHosts = (): void => {
-		for (const unbind of waiting.values()) unbind();
-		waiting.clear();
+		for (const [host, unbind] of waiting) {
+			unbind();
+			forget(host);
+		}
 		for (const host of document.querySelectorAll<HTMLElement>(`[${LATE_MODULE}]`)) {
-			const trigger: LoadTrigger = JSON.parse(host.getAttribute(LATE_TRIGGER) ?? '{}');
-			const start = (): Promise<void> => {
-				waiting.delete(host);
-				return hydrate(host);
-			};
-			waiting.set(host, bindTrigger(host, trigger, start));
+			bind(host, JSON.parse(host.getAttribute(LATE_TRIGGER) ?? '{}'));
 		}
 	};
 

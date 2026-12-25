@@ -107,6 +107,30 @@ describe('eco.component({ island })', () => {
 		expect(html).toContain('data-eco-island-module="/island.js"');
 	});
 
+	it('is a host of its own in the Html template, around a Page that hydrates too', async () => {
+		const Like = createIsland(true);
+		const Html = eco.component<{ children?: ReactNode }, ReactNode>({
+			identity: identity('html'),
+			dependencies: { components: [Like] },
+			render: () => (
+				<main>
+					<Like />
+				</main>
+			),
+		});
+
+		const { html } = await pageTreeHydration.run(true, () =>
+			createRenderer(true).renderComponentWithForeignChildren({
+				component: Html,
+				props: {},
+				documentPart: 'html',
+			}),
+		);
+
+		expect(html).toContain('data-eco-island-module="/island.js"');
+		expect(html).not.toContain('eco-foreign-subtree');
+	});
+
 	it.each([true, { 'on:visible': true }] as const)(
 		'names both components when the one around it on a Page of another Integration returns a fragment (%o)',
 		async (island) => {

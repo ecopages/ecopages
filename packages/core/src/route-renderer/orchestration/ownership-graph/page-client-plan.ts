@@ -79,10 +79,11 @@ function collectPendingLazyClientEntries(
 }
 
 /**
- * The nodes a Component of another Integration renders, itself or through Components of their own Integration.
+ * The nodes the Html template or a Component of another Integration renders, itself or through Components of their own
+ * Integration.
  *
  * @remarks
- * The tree of the Page does not reach them. Whether the Component between them and the Page hydrates is known only when
+ * The tree of the Page does not reach them, and nothing hydrates the Html template. Whether the Component between them and the Page hydrates is known only when
  * it renders, since one that gets children does not, so an Island among them always counts as one.
  */
 function collectNodesOutsidePageTree(
@@ -99,7 +100,7 @@ function collectNodesOutsidePageTree(
 	};
 	for (const event of graph.events) {
 		const edge = event.type === 'component' ? event.node : event;
-		if (edge.source === 'html-template' || edge.integrationName === edge.parentIntegrationName) continue;
+		if (edge.source !== 'html-template' && edge.integrationName === edge.parentIntegrationName) continue;
 		const node = getNode(edge.component, edge.integrationName);
 		if (node) visit(node);
 	}

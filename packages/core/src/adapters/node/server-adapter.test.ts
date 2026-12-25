@@ -299,6 +299,26 @@ describe('NodeServerAdapter', () => {
 		expect(answers).toHaveBeenCalledTimes(2);
 	});
 
+	it('refuses, when it is created, an Integration route without a path and one two Integrations share', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-paths-')));
+		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const integration = appConfig.integrations[0]!;
+		const serveRoute = (route: string) => {
+			integration.serveIntegration.routes = () => [
+				{ path: route, method: 'POST', handler: () => new Response('own') },
+			];
+		};
+		const create = () => makeNodeServerAdapter({ appConfig, options: { watch: false } });
+
+		serveRoute('');
+		expect(create).toThrow(`Invalid route path for POST in the "${integration.name}" Integration`);
+		serveRoute('/own/:id');
+		expect(create).not.toThrow();
+		appConfig.integrations.push(integration);
+		expect(create).toThrow('answer the same requests. Give one of them another path.');
+	});
+
 	it('sets an Integration up before its route runs, also when no render did', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-ready-')));
 		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));

@@ -235,12 +235,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	/**
 	 * Isolates a declared Island in a tree the browser does not hydrate: that of a Page without a browser graph, a Layout
-	 * around a Page of another Integration, or a Component that got children and so is no Island itself.
+	 * around a Page of another Integration, the Html template, or a Component that got children and so is no Island
+	 * itself.
 	 */
 	private isolatesIslandHook({ component }: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
 		const { integrationContext } = render;
 		const isIslandRender = integrationContext?.componentInstanceId !== undefined;
-		const hydrates = isIslandRender ? render.children === undefined : (pageTreeHydration.getStore() ?? false);
+		const hydrates = isIslandRender
+			? render.children === undefined
+			: render.documentPart !== 'html' && (pageTreeHydration.getStore() ?? false);
 		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
 		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
 		return !hydrates;
@@ -392,6 +395,17 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
+	 * Whether the Foreign Subtrees `input` renders need the element React finds them by in the browser.
+	 *
+	 * @remarks
+	 * The Html template never hydrates. A wrapper of its own directly in `<body>` would stand where React looks for the
+	 * first one of the Page, which it matches by tag alone.
+	 */
+	private wrapsForeignSubtrees({ documentPart }: ComponentRenderInput): boolean {
+		return documentPart !== 'html' && this.hydratesRenderedTree();
+	}
+
+	/**
 	 * Streams the Page, composed with its Layouts when they are React components, a separate Layout or the Html
 	 * template.
 	 *
@@ -411,7 +425,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const runtimeContext = this.getReactRuntimeContext(input);
 		const runtime = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react: runtime.react });
-		const wrapsForeignSubtrees = this.hydratesRenderedTree();
+		const wrapsForeignSubtrees = this.wrapsForeignSubtrees(input);
 		const isHydratingPage = input.documentPart === 'page' && wrapsForeignSubtrees;
 		const complete = (html: string) => {
 			const restored = restoreChildren(html);
@@ -490,7 +504,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		html = await this.resolveReactQueuedForeignSubtreeHtml(
 			html,
 			runtimeContext,
-			isIslandRoot || (!componentInstanceId && this.hydratesRenderedTree()),
+			isIslandRoot || (!componentInstanceId && this.wrapsForeignSubtrees(input)),
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 

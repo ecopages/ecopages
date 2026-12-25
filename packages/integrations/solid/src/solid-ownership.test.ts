@@ -15,6 +15,13 @@ it.each([
 	['the runtime of Solid', 'b.tsx', '/** @jsxImportSource @solidjs/web */', true],
 	['another runtime', 'c.tsx', '/** @jsxImportSource @ecopages/jsx */', false],
 	['another runtime named further down', 'd.tsx', "const text = '/** @jsxImportSource react */';", true],
+	[
+		'another runtime in the documentation of a component',
+		'f.tsx',
+		'/* MIT */\nexport const A = () => <b />;\n/** Unlike @jsxImportSource react files, this is Solid. */',
+		true,
+	],
+	['another runtime after a line comment', 'g.tsx', '// MIT\n/** @jsxImportSource react */', false],
 	['another extension', 'e.ts', '', false],
 ])('decides who compiles a file with %s', (_, name, source, expected) => {
 	const file = path.join(dir, name);

@@ -4,9 +4,19 @@ export function createJsxImportSourcePragma(jsxImportSource: string): string {
 	return `/** @jsxImportSource ${jsxImportSource} */\n`;
 }
 
-/** The JSX runtime a module names in its leading `@jsxImportSource` pragma, ignoring mentions further down. */
+/**
+ * The JSX runtime a module names in a `@jsxImportSource` pragma: a block comment before its first code.
+ *
+ * @remarks
+ * Any other mention is text, such as one in the documentation of a component or in a `//` line.
+ */
 export function readJsxImportSourcePragma(source: string): string | undefined {
-	return /^\s*\/\*[\s\S]*?@jsxImportSource\s+(\S+)[\s\S]*?\*\//.exec(source)?.[1];
+	const leadingComment = /\s*(?:\/\/.*|\/\*([\s\S]*?)\*\/)/y;
+	for (let comment = leadingComment.exec(source); comment; comment = leadingComment.exec(source)) {
+		const runtime = /@jsxImportSource\s+(\S+)/.exec(comment[1] ?? '')?.[1];
+		if (runtime) return runtime;
+	}
+	return undefined;
 }
 
 export function isJsxSourceExtension(extension: string): boolean {

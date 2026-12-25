@@ -221,6 +221,25 @@ describe('JsHmrStrategy', () => {
 		});
 	});
 
+	it('updates the page of an entrypoint its update goes to, not one that only reads the file too', () => {
+		const [page, claimedPage, shared] = ['page.ts', 'claimed.solid.tsx', 'shared.ts'].map((name) =>
+			path.join(srcDir, name),
+		) as [string, string, string];
+		const dependencyGraph = createDependencyGraph();
+		dependencyGraph.setEntrypointDependencies(page, [shared]);
+		dependencyGraph.setEntrypointDependencies(claimedPage, [shared]);
+		const strategy = new JsHmrStrategy(
+			createMockContext({
+				getWatchedFiles: () => new Map([page, claimedPage].map((file) => [file, devTransformUrl(file)])),
+				getEntrypointDependencyGraph: () => dependencyGraph,
+				shouldProcessEntrypoint: (entrypoint) => entrypoint !== claimedPage,
+			}),
+		);
+
+		expect(strategy.updatesPage(shared, page)).toBe(true);
+		expect(strategy.updatesPage(shared, claimedPage)).toBe(false);
+	});
+
 	describe('process', () => {
 		it('returns none when no watched files are registered', async () => {
 			const context = createMockContext({

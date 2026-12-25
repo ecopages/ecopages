@@ -1,0 +1,38 @@
+{
+	"name": "@ecopages/template-blog-solid",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "ecopages build && ecopages start",
+		"dev": "ecopages dev",
+		"build": "ecopages build",
+		"preview": "ecopages preview",
+		"dev:watch": "ecopages dev:watch",
+		"typecheck": "ecopages types && tsc --noEmit"
+	},
+	"devDependencies": {
+		"@ecopages/browser-router": "workspace:*",
+		"@ecopages/content-processor": "workspace:*",
+		"@ecopages/core": "workspace:*",
+		"@ecopages/ecopages-jsx": "workspace:*",
+		"@ecopages/image-processor": "workspace:*",
+		"@ecopages/jsx": "^0.16.3",
+		"@ecopages/lightningcss-processor": "workspace:*",
+		"@ecopages/mdx": "workspace:*",
+		"@ecopages/radiant": "^0.16.3",
+		"@ecopages/solid": "workspace:*",
+		"@mdx-js/mdx": "^3.1.1",
+		"@tailwindcss/node": "^4.3.5",
+		"@tailwindcss/oxide": "^4.3.5",
+		"@types/node": "^24.19.5",
+		"ecopages": "workspace:*",
+		"remark-gfm": "^4.0.1",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^7.1.2",
+		"zod": "^4.6.7"
+	},
+	"dependencies": {
+		"@solidjs/web": "~2.0.6",
+		"solid-js": "~2.0.6"
+	}
+}

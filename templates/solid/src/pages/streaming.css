@@ -1,0 +1,9 @@
+.late-fallback {
+	@apply m-0 h-5 animate-pulse text-sm;
+	color: var(--color-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+	.late-fallback {
+		animation: none;
+	}
+}

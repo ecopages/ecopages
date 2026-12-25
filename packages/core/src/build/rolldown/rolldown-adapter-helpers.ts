@@ -16,6 +16,7 @@ import { path, type PathApi } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { stripVTControlCharacters } from 'node:util';
 import { recordBuildEntryOutput, resolveBuildEntryPath, resolveRequestedBuildEntries } from '../build-graph.ts';
+import { moduleVariantFile } from '../module-variant.ts';
 import type {
 	BundleError,
 	ChunkingContext,
@@ -1184,7 +1185,7 @@ function isHashedSourceMap(fileName: string, hashedFileNames: ReadonlySet<string
 function sourceModulePath(moduleId: string, root: string): string[] {
 	if (moduleId.startsWith('\0')) return [];
 	const filePath = moduleId.startsWith('file:') ? path.fromFileUrl(moduleId) : moduleId;
-	return path.isAbsolute(filePath) ? [resolveBuildEntryPath(filePath, root)] : [];
+	return path.isAbsolute(filePath) ? [resolveBuildEntryPath(moduleVariantFile(filePath), root)] : [];
 }
 
 /** Maps a Rolldown `output` to the output fields of a {@link BuildSuccess}. */

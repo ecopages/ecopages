@@ -61,6 +61,19 @@ export const streamingDemos: readonly StreamingDemo[] = [
 		},
 	},
 	{
+		name: 'Solid',
+		path: '/streaming/solid/',
+		parts: ['timetable', 'seats'],
+		failingParts: ['seats'],
+		interact: async (page) => {
+			await expect(page.locator('eco-solid-root:not([data-eco-hydrated])')).toHaveCount(0);
+			for (const part of ['stream-shell', 'stream-timetable']) {
+				await page.getByTestId(part).locator('[data-solid-inc]').click();
+				await expect(page.getByTestId(part).locator('[data-solid-value]')).toHaveText('1');
+			}
+		},
+	},
+	{
 		name: 'mixed',
 		path: '/streaming/mixed/',
 		parts: ['island'],

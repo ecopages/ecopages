@@ -14,6 +14,7 @@ import {
 	VENDOR_URL_PREFIX,
 	withGraphVersion,
 } from '../../hmr/hmr-asset-paths.ts';
+import { readModuleVariant } from '../../build/module-variant.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
@@ -519,7 +520,7 @@ function resolveImportTarget(
 	if (!specifier.startsWith('.') && isBarePackageImportSpecifier(specifier, projectRoot)) {
 		return { target: { kind: 'vendor', specifier }, read: [] };
 	}
-	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
+	const variant = readModuleVariant(specifier);
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
 	const absolute = resolveAbsoluteModulePath(withoutQuery);
 	const { path: resolvedPath, read } = absolute

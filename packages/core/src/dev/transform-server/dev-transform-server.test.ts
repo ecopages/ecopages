@@ -10,6 +10,9 @@ import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { contentHash } from '../../utils/content-hash.ts';
+import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
+import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
+import { createForeignModuleReader } from '../../build/browser-graph/foreign-module.ts';
 import { DevTransformBundler } from './dev-transform-bundler.ts';
 import { DevTransformServer, type DevTransformServerOptions } from './dev-transform-server.ts';
 import { appLogger } from '../../global/app-logger.ts';
@@ -605,6 +608,47 @@ describe('DevTransformServer', () => {
 		for (const modulePath of index.resolveKeys('entrypoint', inlinedPath)) server.invalidateSource(modulePath);
 
 		expect(await request()).toContain('"after"');
+	});
+
+	it('serves the foreign boundaries of a shared module again after an edit to the foreign file they come from', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-variant-inputs')));
+		const barrel = path.join(rootDir, 'src', 'cards.ts');
+		const card = path.join(rootDir, 'src', 'card.other.tsx');
+		const component =
+			"import { eco } from '@ecopages/core';\nexport const Card = eco.component({ render: () => '' });\n";
+		fileSystem.write(barrel, "export * from './card.other.tsx';\n");
+		fileSystem.write(card, component);
+		const integrationOf = (file: string) => (file.endsWith('.other.tsx') ? 'other' : undefined);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const index = new BuildInputDependencyIndex();
+		const server = new DevTransformServer({
+			appConfig: config,
+			contributors: [
+				{
+					ownsModule: (_file, variant) => variant === foreignBoundaryVariant('zest'),
+					getModulePlugins: async () => [
+						createForeignBoundaryPlugin({
+							boundary: { integration: 'zest', module: '@ecopages/core/client' },
+							projectRoot: rootDir,
+							isForeignFile: (file) => integrationOf(file) !== undefined,
+							foreignModuleOf: createForeignModuleReader({ rootDir, integrationOf }),
+							graphOf: () => ({ owns: () => false, shares: () => true }),
+						}),
+					],
+				},
+			],
+			onModuleDependencies: (modulePath, dependencies) =>
+				index.register({ consumer: 'entrypoint', key: modulePath }, [modulePath, ...dependencies]),
+		});
+		const url = `${server.registerModule(barrel)}?eco-variant=${foreignBoundaryVariant('zest')}`;
+		const request = async () => (await server.tryHandleRequest(new Request(`http://localhost${url}`)))?.text();
+
+		expect(await request()).not.toContain('Badge');
+		fileSystem.write(card, `${component}export const Badge = eco.component({ render: () => '' });\n`);
+		expect(index.resolveKeys('entrypoint', card)).toContain(barrel);
+		for (const modulePath of index.resolveKeys('entrypoint', card)) server.invalidateSource(modulePath);
+
+		expect(await request()).toContain('Badge');
 	});
 
 	it("serves a module with a Processor's new data once the plugin that resolved a module it inlined is marked stale", async () => {

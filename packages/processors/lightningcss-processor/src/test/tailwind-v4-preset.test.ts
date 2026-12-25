@@ -185,6 +185,18 @@ describe('an @import of a file that is not a stylesheet, with Tailwind', () => {
 		expect(error?.message).not.toContain(SECRET);
 	});
 
+	test('compiles the Tailwind entry when a plugin rewrites every stylesheet', async () => {
+		const { processor, write } = await createAppWithSecrets({
+			plugins: [{ name: 'comment', transformSource: (css: string) => `${css}\n/* seen */` }],
+		});
+		write('src/pages/index.tsx', '<div className="p-4" />');
+		const css = '@import "tailwindcss";';
+
+		const result = await processor.transformStylesheet(css, write('src/main.css', css));
+
+		expect(result.css).toContain('.p-4');
+	});
+
 	test('fails for a partial a plugin rewrites', async () => {
 		const { processor, write } = await createAppWithSecrets({
 			plugins: [{ name: 'comment', transformSource: (css: string) => `${css}\n/* seen */` }],

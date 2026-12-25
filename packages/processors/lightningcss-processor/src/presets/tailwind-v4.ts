@@ -238,13 +238,10 @@ async function resolveImport(
 	const origin = rewritten?.originOf(base) ?? base;
 	const local = id.startsWith('.') ? path.resolve(origin, id) : undefined;
 	const aliased = local ? undefined : resolveProjectImportPath(rootDir, path.join(origin, 'index.css'), id);
-	const existing = [local, aliased, path.isAbsolute(id) ? id : undefined].find(
-		(file) => file && fileSystem.exists(file),
-	);
-	if (existing) {
-		assertImportable(id, origin, existing);
-		return resolveExisting(existing, existing === aliased, base, rewritten);
-	}
+	const existing = [local, aliased].find((file) => file && fileSystem.exists(file));
+	const named = existing ?? (path.isAbsolute(id) && fileSystem.exists(id) ? id : undefined);
+	if (named) assertImportable(id, origin, named);
+	if (existing) return resolveExisting(existing, existing === aliased, base, rewritten);
 	if (local || !rewritten?.holdsCopy(base)) return undefined;
 	try {
 		return resolvePackageStylesheetPath(path.join(origin, 'index.css'), id);

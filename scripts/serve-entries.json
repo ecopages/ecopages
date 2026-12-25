@@ -17,7 +17,7 @@
 		"@ecopages/lit/serve",
 		"@ecopages/mdx/serve",
 		"@ecopages/react/serve",
-		"@ecopages/react-server/serve",
+		"@ecopages/react/server/serve",
 		"@ecopages/solid/serve",
 		"@ecopages/content-processor",
 		"@ecopages/react-router",
@@ -40,6 +40,7 @@
 	"build": [
 		"packages/core/src/build/rolldown/**",
 		"packages/core/src/static-site-generator/**",
+		"packages/integrations/react/src/server/build/**",
 		"packages/core/src/adapters/create-app.ts",
 		"packages/core/src/adapters/shared/runtime/server-static-builder.ts"
 	],

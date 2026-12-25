@@ -8,7 +8,7 @@
 		"./order-note": "./src/order-note.tsx"
 	},
 	"dependencies": {
-		"@ecopages/react-server": "workspace:*",
+		"@ecopages/react": "workspace:*",
 		"react": "^19.3.1",
 		"zod": "^4.6.7"
 	},

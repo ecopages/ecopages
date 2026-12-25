@@ -1,8 +1,8 @@
 import type { AssetDefinition } from '@ecopages/core/integration';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
-import type { ReactServerComponents } from '../contracts/server-components.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
+import type { ServerFunctionsOptions } from '../server/runtime/function-limits.ts';
 
 export type ReactMdxOptions = MdxCompilerOptionsInput;
 
@@ -53,15 +53,22 @@ export type ReactPluginOptions = {
 	 * ```
 	 */
 	mdx?: ReactMdxOptions;
-	/**
-	 * Server parts and server functions.
-	 * @example
-	 * ```ts
-	 * import { serverComponents } from '@ecopages/react-server/plugin';
-	 * reactPlugin({ router: ecoRouter(), serverComponents: serverComponents() })
-	 * ```
-	 */
-	serverComponents?: ReactServerComponents;
+	/** Features whose API may change in a minor version. */
+	experimental?: {
+		/**
+		 * Turns on `serverComponent()` and `serverFunction()` of `@ecopages/react/server`. An object also sets what holds for
+		 * every call to a function and every refresh of a component.
+		 *
+		 * @remarks
+		 * It needs `react-server-dom-parcel` at the exact version of `react`, 19.3.1 or later.
+		 *
+		 * @example
+		 * ```ts
+		 * reactPlugin({ router: ecoRouter(), experimental: { serverComponents: { timeoutMs: 5000 } } })
+		 * ```
+		 */
+		serverComponents?: true | ServerFunctionsOptions;
+	};
 	/**
 	 * How long server rendering waits for Suspense before serving unfinished
 	 * boundaries as their fallback.

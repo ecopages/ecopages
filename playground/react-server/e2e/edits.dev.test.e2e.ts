@@ -2,7 +2,7 @@ import { pageRequest } from '../../../e2e/base-test.ts';
 import { expect, test, type App } from '../../../e2e/app-fixture.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createDeclaredId } from '../../../packages/integrations/react-server/src/build/find-calls.ts';
+import { createDeclaredId } from '../../../packages/integrations/react/src/server/build/find-calls.ts';
 import { hydrate, SERVER_ONLY_TEXT, watch } from './helpers';
 
 const originals = new Map<string, string>();

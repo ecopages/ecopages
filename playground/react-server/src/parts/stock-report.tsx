@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { serverComponent } from '@ecopages/react-server';
+import { serverComponent } from '@ecopages/react/server';
 import { z } from 'zod';
 import { connection, db } from '../data/db';
 import { receiptNumber } from '../data/receipts.server';

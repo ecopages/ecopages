@@ -1,3 +1,13 @@
+/**
+ * What a production start loads of the React Integration.
+ *
+ * @remarks
+ * Internal: the build names this module, and an app never imports it. What an app declares its server components with is
+ * `@ecopages/react/server`.
+ *
+ * @module
+ */
+
 import { defineServeIntegration, type AssetDefinition, type ServeIntegration } from '@ecopages/core/integration';
 import type React from 'react';
 import type { ReactRouterAdapter } from './contracts/router-adapter.ts';

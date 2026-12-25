@@ -1339,40 +1339,6 @@ importers:
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../__internals/testing
-
-  packages/integrations/react-server:
-    dependencies:
-      '@ecopages/file-system':
-        specifier: workspace:*
-        version: link:../../file-system
-      '@ecopages/logger':
-        specifier: ^0.3.0
-        version: 0.3.0
-      magic-string:
-        specifier: ^1.5.2
-        version: 1.5.2
-      rolldown:
-        specifier: ^1.5.1
-        version: 1.5.1
-    devDependencies:
-      '@ecopages/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@ecopages/react':
-        specifier: workspace:*
-        version: link:../react
-      '@types/react':
-        specifier: ^19
-        version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19
-        version: 19.3.0(@types/react@19.3.4)
-      react:
-        specifier: ^19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.3.1
-        version: 19.3.1(react@19.3.1)
       react-server-dom-parcel:
         specifier: 19.3.1
         version: 19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1854,9 +1820,6 @@ importers:
       '@ecopages/react-router':
         specifier: workspace:*
         version: link:../../packages/react-router
-      '@ecopages/react-server':
-        specifier: workspace:*
-        version: link:../../packages/integrations/react-server
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
@@ -1875,9 +1838,9 @@ importers:
 
   playground/react-server-shared:
     dependencies:
-      '@ecopages/react-server':
+      '@ecopages/react':
         specifier: workspace:*
-        version: link:../../packages/integrations/react-server
+        version: link:../../packages/integrations/react
       react:
         specifier: ^19.3.1
         version: 19.3.1

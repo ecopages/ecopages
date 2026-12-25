@@ -1,4 +1,4 @@
-import { serverComponent } from '@ecopages/react-server';
+import { serverComponent } from '@ecopages/react/server';
 import { z } from 'zod';
 
 export const OrderNote = serverComponent({

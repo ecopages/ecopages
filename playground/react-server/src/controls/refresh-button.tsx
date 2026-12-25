@@ -1,5 +1,5 @@
 import { eco } from '@ecopages/core';
-import { useRefresh } from '@ecopages/react-server/client';
+import { useRefresh } from '@ecopages/react/client';
 import { useState, type ReactNode } from 'react';
 
 function Button() {

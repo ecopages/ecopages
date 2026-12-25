@@ -1,5 +1,5 @@
 import { HttpError } from '@ecopages/core/errors';
-import { serverComponent } from '@ecopages/react-server';
+import { serverComponent } from '@ecopages/react/server';
 import { z } from 'zod';
 import { RefreshButton } from '../controls/refresh-button';
 import { db } from '../data/db';

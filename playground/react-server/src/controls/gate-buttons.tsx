@@ -1,4 +1,4 @@
-import { ServerFunctionError } from '@ecopages/react-server/client';
+import { ServerFunctionError } from '@ecopages/react/client';
 import { useState } from 'react';
 import { failOnPurpose, neverAnswers, renameProduct } from '../functions/product';
 

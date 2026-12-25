@@ -1,4 +1,4 @@
-import { anyone, serverFunction } from '@ecopages/react-server';
+import { anyone, serverFunction } from '@ecopages/react/server';
 import { z } from 'zod';
 import { Stepper } from '../controls/stepper';
 import { connection, db } from '../data/db';

@@ -1,4 +1,4 @@
-import { anyone, serverFunction } from '@ecopages/react-server';
+import { anyone, serverFunction } from '@ecopages/react/server';
 import { z } from 'zod';
 
 const SHARED_SERVER_ONLY = 'SHARED_SERVER_ONLY';

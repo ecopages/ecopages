@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1
+
+### Patch Changes
+
+- [#1608](https://github.com/ecopages/ecopages/pull/1608) [`4198b0a`](https://github.com/ecopages/ecopages/commit/4198b0aeb6d59374ea0628b4135de8bab312cf97) Thanks [@andeeplus](https://github.com/andeeplus)! - Fix a memory leak in Pages with `stream: true`: the server kept about 500 bytes for each request.
+- Updated dependencies [[`8f20ec4`](https://github.com/ecopages/ecopages/commit/8f20ec4287f240a305e06fb2b920587fb69797eb)]:
+    - @ecopages/core@0.17.1
+    - @ecopages/mdx@0.17.1
+    - @ecopages/file-system@0.17.1
+
 ## 0.17.0
 
 ### Minor Changes

@@ -6,6 +6,8 @@
  */
 
 import {
+	describeRefusedImport,
+	isImportableStylesheet,
 	rebaseStylesheetReferences,
 	resolvePackageStylesheetPath,
 	resolveProjectImportPath,
@@ -195,9 +197,37 @@ class RewrittenPartials {
 	}
 }
 
+/** The extensions of the modules a `@plugin` or `@config` loads, which Tailwind reports as it does a stylesheet. */
+const MODULE_EXTENSIONS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.json', '.node']);
+
+/**
+ * Throws when `file`, which Tailwind is about to read, is neither a stylesheet nor a module.
+ *
+ * @remarks
+ * Tailwind reports a stylesheet before it reads it. This covers the files its own resolver finds, such as those a
+ * package exports; {@link assertImportable} covers the others and names the `@import`.
+ */
+function assertReadable(file: string): void {
+	if (MODULE_EXTENSIONS.has(path.extname(file).toLowerCase()) || isImportableStylesheet(file)) return;
+	throw new Error(`An @import names ${file}, which is not a stylesheet.`);
+}
+
+/**
+ * Throws when an `@import` of a stylesheet in `folder` names a `file` that is not a stylesheet, before it is read.
+ *
+ * @remarks
+ * Tailwind puts the content of any file an `@import` names into the CSS, so the `@import` cannot be left for the
+ * browser, as `bundleStylesheet` leaves it.
+ */
+function assertImportable(id: string, folder: string, file: string): void {
+	const real = fileSystem.realpath(file);
+	if (fileSystem.isDirectory(real) || isImportableStylesheet(real)) return;
+	throw new Error(`${describeRefusedImport(id, folder, real)}.`);
+}
+
 /**
  * The file Tailwind reads for an `@import`: an app stylesheet a plugin rewrites, a tsconfig alias, or `undefined` to
- * leave it to Tailwind's resolver.
+ * leave it to Tailwind's resolver. Throws for a file that is not a stylesheet ({@link assertImportable}).
  */
 async function resolveImport(
 	id: string,
@@ -208,8 +238,13 @@ async function resolveImport(
 	const origin = rewritten?.originOf(base) ?? base;
 	const local = id.startsWith('.') ? path.resolve(origin, id) : undefined;
 	const aliased = local ? undefined : resolveProjectImportPath(rootDir, path.join(origin, 'index.css'), id);
-	const existing = [local, aliased].find((file) => file && fileSystem.exists(file));
-	if (existing) return resolveExisting(existing, existing === aliased, base, rewritten);
+	const existing = [local, aliased, path.isAbsolute(id) ? id : undefined].find(
+		(file) => file && fileSystem.exists(file),
+	);
+	if (existing) {
+		assertImportable(id, origin, existing);
+		return resolveExisting(existing, existing === aliased, base, rewritten);
+	}
 	if (local || !rewritten?.holdsCopy(base)) return undefined;
 	try {
 		return resolvePackageStylesheetPath(path.join(origin, 'index.css'), id);
@@ -265,8 +300,10 @@ function createTailwindPreprocessor(options: TailwindV4PresetOptions): Lightning
 					polyfills: entry.endsWith('.module.css')
 						? TAILWIND_FLAGS.polyfillsAll ^ TAILWIND_FLAGS.polyfillsAtProperty
 						: TAILWIND_FLAGS.polyfillsAll,
-					onDependency: (dependency) =>
-						dependencies.add(path.resolve(rewritten?.fileOf(dependency) ?? dependency)),
+					onDependency: (dependency) => {
+						assertReadable(path.fromNative(dependency));
+						dependencies.add(path.resolve(rewritten?.fileOf(dependency) ?? dependency));
+					},
 					customCssResolver: (id, base) => resolveImport(id, base, context.rootDir, rewritten),
 				});
 				state.dependencies = dependencies;

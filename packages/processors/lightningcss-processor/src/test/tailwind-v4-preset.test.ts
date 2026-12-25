@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { path } from '@ecopages/file-system/path';
 import { TAILWIND_FLAGS } from '../presets/tailwind-v4.ts';
@@ -145,5 +146,53 @@ describe('tailwindV4Preset', () => {
 		expect(error).toBeInstanceOf(Error);
 		expect((error as Error).message).toContain('syntax.css');
 		expect((error as Error).message).not.toContain('undefined');
+	});
+});
+
+describe('an @import of a file that is not a stylesheet, with Tailwind', () => {
+	const SECRET = 'the-secret-value';
+
+	async function createAppWithSecrets(options = {}) {
+		const app = await createTailwindApp(options);
+		app.write('.yarnrc.yml', `npmAuthToken: "${SECRET}"\n`);
+		app.write('settings.json', `{"token":"${SECRET}"}`);
+		app.write('src/.env.css', `.${SECRET} { color: red; }`);
+		app.write('src/partials/leaky.css', '@import "../../.yarnrc.yml";');
+		app.write('node_modules/acme/package.json', '{"name":"acme","exports":{"./env":{"style":"./.env.css"}}}');
+		app.write('node_modules/acme/.env.css', `.${SECRET} { color: red; }`);
+		fs.symlinkSync('../.yarnrc.yml', path.join(app.rootDir, 'src/theme.css'));
+		return app;
+	}
+
+	test.each([
+		['a file of another type', '@import "../.yarnrc.yml";', '.yarnrc.yml'],
+		['a JSON file', '@import "../settings.json";', 'settings.json'],
+		['a dotfile', '@import "./.env.css";', 'src/.env.css'],
+		['a link', '@import "./theme.css";', '.yarnrc.yml'],
+		['a partial that imports one', '@import "./partials/leaky.css";', '.yarnrc.yml'],
+		['a rule after another', '.a { color: red; }\n@import "../.yarnrc.yml";', '.yarnrc.yml'],
+		['a package', '@import "acme/env";', 'node_modules/acme/.env.css'],
+	])('fails for %s without quoting it', async (_name, css, refused) => {
+		const { processor, write, rootDir } = await createAppWithSecrets();
+		const main = write('src/main.css', css);
+
+		const error = await processor.transformStylesheet(css, main).then(
+			() => undefined,
+			(reason: Error) => reason,
+		);
+
+		expect(error?.message).toContain(`names ${path.join(rootDir, refused)}, which is not a stylesheet.`);
+		expect(error?.message).not.toContain(SECRET);
+	});
+
+	test('fails for a partial a plugin rewrites', async () => {
+		const { processor, write } = await createAppWithSecrets({
+			plugins: [{ name: 'comment', transformSource: (css: string) => `${css}\n/* seen */` }],
+		});
+		const css = '@import "./partials/leaky.css";';
+
+		await expect(processor.transformStylesheet(css, write('src/main.css', css))).rejects.toThrow(
+			'which is not a stylesheet.',
+		);
 	});
 });

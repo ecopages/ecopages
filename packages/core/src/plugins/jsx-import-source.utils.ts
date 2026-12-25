@@ -4,6 +4,11 @@ export function createJsxImportSourcePragma(jsxImportSource: string): string {
 	return `/** @jsxImportSource ${jsxImportSource} */\n`;
 }
 
+/** The JSX runtime a module names in its leading `@jsxImportSource` pragma, ignoring mentions further down. */
+export function readJsxImportSourcePragma(source: string): string | undefined {
+	return /^\s*\/\*[\s\S]*?@jsxImportSource\s+(\S+)[\s\S]*?\*\//.exec(source)?.[1];
+}
+
 export function isJsxSourceExtension(extension: string): boolean {
 	return extension.endsWith('.tsx') || extension.endsWith('.jsx');
 }

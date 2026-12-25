@@ -129,8 +129,9 @@ async function importConfig(configPath: string): Promise<unknown> {
  * Loads the plugins of a PostCSS config file.
  *
  * @remarks
- * A config that is a function gets the `env` and `cwd` other PostCSS loaders pass. It gets no `file`, since the plugins
- * are loaded once for every stylesheet.
+ * A config that is a function gets the `env` and `cwd` other PostCSS loaders pass, `cwd` with the separators of the
+ * system, as `import.meta.dirname` and `process.cwd()` have. It gets no `file`, since the plugins are loaded once for
+ * every stylesheet.
  *
  * @throws When the file, or a plugin it names, fails to load, or when it exports no plugins: the stylesheets would
  * otherwise be written without the plugins the app configured.
@@ -139,7 +140,10 @@ export async function loadPostcssConfigFromFile(configPath: string): Promise<Loa
 	logger.debug(`Loading PostCSS config from: ${configPath}`);
 	try {
 		const exported = await importConfig(configPath);
-		const context = { cwd: path.dirname(configPath), env: isDevelopmentRuntime() ? 'development' : 'production' };
+		const context = {
+			cwd: path.toNative(path.dirname(configPath)),
+			env: isDevelopmentRuntime() ? 'development' : 'production',
+		};
 		return readPostcssConfig(typeof exported === 'function' ? await exported(context) : exported, configPath);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);

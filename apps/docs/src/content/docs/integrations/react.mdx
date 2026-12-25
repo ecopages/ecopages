@@ -165,7 +165,7 @@ The component renders on the server in every case. `island` also says when the b
 | `{ 'on:idle': true }` | when the browser is idle, after two seconds at most |
 | `{ 'on:interaction': 'mouseenter,focusin' }` | on the first of these events |
 
-It takes one trigger. A click or a submit that comes before the component is ready starts it at once, is kept, and runs when it is ready, whatever the trigger is. The events of `on:interaction` are kept too. Nothing else is: with `on:idle` or `on:visible`, a key press your component handles does nothing before it is ready, and React resets a field it controls to its own value. List `keydown` or `input` in `on:interaction` for such a component. If the code fails to load, the next click tries again.
+It takes one trigger. A click or a submit that comes before the component is ready starts it at once, is kept, and runs when it is ready, whatever the trigger is. The events of `on:interaction` are kept too. Nothing else is: with `on:idle` or `on:visible`, a key press your component handles does nothing before it is ready, and React resets a field it controls to its own value. List `keydown` or `input` in `on:interaction` for such a component. If the code fails to load, the next click tries again in browsers that ask for a failed file once more. Others keep the failure until the visitor reloads the page.
 
 The choice belongs to the component, not to each place that uses it. Declare a second component for another trigger.
 

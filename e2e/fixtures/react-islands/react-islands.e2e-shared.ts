@@ -129,6 +129,19 @@ export function registerIslandTests(
 		expect(reports).toEqual([]);
 	});
 
+	test('loads no React for an island inside one that still waits', async ({ page, app }) => {
+		const reports = collectReports(page);
+		await page.goto(`${app.url}/waiting-card/`, { waitUntil: 'networkidle' });
+		await expect(page.locator('script[data-eco-script-id="ecopages-react-island-bootstrap"]')).toHaveCount(0);
+		await expect(page.getByTestId('card-in-place')).toHaveAttribute('data-mounts', '0');
+
+		await page.getByTestId('card-in-place').click();
+
+		await expect(page.getByTestId('card-in-place')).toHaveText('1');
+		await expect(page.getByTestId('card-in-place')).toHaveAttribute('data-mounts', '1');
+		expect(reports).toEqual([]);
+	});
+
 	if (options.hasReactRouter) {
 		test('hydrates declared islands with the Page around them', async ({ page, app }) => {
 			await page.goto(`${app.url}/waiting/`);

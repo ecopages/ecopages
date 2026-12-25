@@ -34,6 +34,7 @@ import {
 	ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_BOOTSTRAP_PACKAGE,
 	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
+	LATE_ISLAND_MODULE_ATTRIBUTE,
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 	PAGE_HMR_SETUP_PACKAGE,
@@ -147,14 +148,18 @@ export class HydrationAssetService {
 	 * @remarks
 	 * The tag has one src and one id on every Page, so a navigation that brings a Page with the same bootstrap
 	 * reruns it instead of loading it again, and the bootstrap reads the new Page's data.
+	 *
+	 * @param options.hostAttribute - Links the script only where the document has a host with this attribute: an Island
+	 * of the plan can render in place, inside another one that waits, and React must not load for it.
 	 */
 	private createBootstrapScript(
 		importPath: string,
 		scriptId: string,
-		extra: Record<string, string> = {},
+		{ attributes, hostAttribute }: { attributes?: Record<string, string>; hostAttribute?: string } = {},
 	): AssetDefinition {
 		return AssetFactory.createNodeModuleScript({
 			position: 'head',
+			...(hostAttribute && { requiredElementAttribute: hostAttribute }),
 			importPath,
 			name: scriptId,
 			bundle: true,
@@ -165,7 +170,7 @@ export class HydrationAssetService {
 				'data-eco-rerun': 'true',
 				'data-eco-script-id': scriptId,
 				'data-eco-persist': 'true',
-				...extra,
+				...attributes,
 			},
 		});
 	}
@@ -293,7 +298,7 @@ export class HydrationAssetService {
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('page')] : []),
 			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
-				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
+				attributes: { 'data-eco-page-bootstrap': routerAdapter?.name ?? 'react' },
 			}),
 			this.createModuleScript({
 				source,
@@ -375,10 +380,18 @@ export class HydrationAssetService {
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('island')] : []),
 			...(uniqueIslands.some((island) => !isLateIsland(island))
-				? [this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID)]
+				? [
+						this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID, {
+							hostAttribute: ISLAND_MODULE_ATTRIBUTE,
+						}),
+					]
 				: []),
 			...(uniqueIslands.some(isLateIsland)
-				? [this.createBootstrapScript(LATE_ISLAND_BOOTSTRAP_PACKAGE, LATE_ISLAND_BOOTSTRAP_SCRIPT_ID)]
+				? [
+						this.createBootstrapScript(LATE_ISLAND_BOOTSTRAP_PACKAGE, LATE_ISLAND_BOOTSTRAP_SCRIPT_ID, {
+							hostAttribute: LATE_ISLAND_MODULE_ATTRIBUTE,
+						}),
+					]
 				: []),
 			...modules,
 		];

@@ -335,6 +335,19 @@ const projects: AppProject[] = [
 		},
 	},
 	{
+		name: 'react-islands-html-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.html.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/react-islands',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_REACT_ROUTER: 'true', ECOPAGES_E2E_REACT_HTML: 'true' },
+			},
+		},
+	},
+	{
 		name: 'react-streaming-dev-e2e',
 		testMatch: 'e2e/fixtures/react-streaming/react-streaming.dev.test.e2e.ts',
 		timeout: 60_000,

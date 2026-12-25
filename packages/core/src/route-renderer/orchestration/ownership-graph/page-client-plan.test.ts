@@ -90,6 +90,26 @@ test('collectPageClientPlan does not treat the Html shell as an island', () => {
 	);
 });
 
+test('collectPageClientPlan counts an Island in the Html template, whichever Integration owns the Page', () => {
+	const island = createComponent({ integration: 'react', file: '/app/island.tsx' });
+	island.config!.island = true;
+	const nav = createComponent({ integration: 'react', file: '/app/nav.tsx', children: [island] });
+	const html = createComponent({ integration: 'react', file: '/app/html.tsx', children: [nav] });
+	for (const integration of ['kitajs', 'react']) {
+		const page = createComponent({ integration, file: '/app/page.tsx' });
+		const plan = collectPageClientPlan(
+			[
+				{ component: html, source: 'html-template' },
+				{ component: page, source: 'page' },
+			],
+			integration,
+		);
+		assert.deepEqual(plan.islandEntries, [
+			{ component: island, file: '/app/island.tsx', integrationName: 'react' },
+		]);
+	}
+});
+
 test('selectHydrationIslandEntries hydrates only Foreign Children of a contributing integration', () => {
 	const reactIsland = createComponent({ integration: 'react', file: '/app/island.tsx' });
 	const page = createComponent({

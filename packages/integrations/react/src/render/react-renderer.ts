@@ -235,12 +235,15 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	/**
 	 * Isolates a declared Island in a tree the browser does not hydrate: that of a Page without a browser graph, a Layout
-	 * around a Page of another Integration, or a Component that got children and so is no Island itself.
+	 * around a Page of another Integration, the Html template, or a Component that got children and so is no Island
+	 * itself.
 	 */
 	private isolatesIslandHook({ component }: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
 		const { integrationContext } = render;
 		const isIslandRender = integrationContext?.componentInstanceId !== undefined;
-		const hydrates = isIslandRender ? render.children === undefined : (pageTreeHydration.getStore() ?? false);
+		const hydrates = isIslandRender
+			? render.children === undefined
+			: render.documentPart !== 'html' && (pageTreeHydration.getStore() ?? false);
 		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
 		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
 		return !hydrates;

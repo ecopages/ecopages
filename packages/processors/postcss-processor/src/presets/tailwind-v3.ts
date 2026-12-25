@@ -6,15 +6,15 @@
  */
 
 import { path } from '@ecopages/file-system/path';
-import autoprefixer from 'autoprefixer';
-import browserslist from 'browserslist';
 import cssnano from 'cssnano';
 import postcss from 'postcss';
 import { createAppAwarePostcssImport } from '../postcss-import-app-aware.ts';
 import { checkTailwindV3Config } from '../tailwind-file-checks.ts';
 import tailwindcss from 'tailwindcss';
 import tailwindcssNesting from 'tailwindcss/nesting/index.js';
-import type { PluginFactoryRecord, PluginsRecord, PostCssProcessorPluginConfig } from '../plugin.ts';
+import { createPresetPlugins } from '../plugin-list.ts';
+import type { PluginFactoryRecord, PostCssProcessorPluginConfig } from '../plugin.ts';
+import { createAutoprefixer } from './browser-targets.ts';
 
 /**
  * Creates a PostCSS processor config preset for Tailwind CSS v3.
@@ -44,30 +44,13 @@ import type { PluginFactoryRecord, PluginsRecord, PostCssProcessorPluginConfig }
 export function tailwindV3Preset(): PostCssProcessorPluginConfig {
 	const appRoot = path.cwd();
 
-	// Check if browserslist config exists
-	const browserslistConfig = browserslist.loadConfig({ path: path.cwd() });
-	const autoprefixerOptions = browserslistConfig
-		? {}
-		: {
-				overrideBrowserslist: ['>0.3%', 'not ie 11', 'not dead', 'not op_mini all'],
-			};
-
 	const pluginFactories: PluginFactoryRecord = {
 		'postcss-import': () => createAppAwarePostcssImport(appRoot),
 		'tailwindcss/nesting': () => tailwindcssNesting(),
 		tailwindcss: () => postcss([checkTailwindV3Config(appRoot), tailwindcss()]),
-		autoprefixer: () => autoprefixer(autoprefixerOptions),
+		autoprefixer: createAutoprefixer,
 		cssnano: () => cssnano(),
 	};
 
-	const plugins: PluginsRecord = Object.fromEntries(
-		Object.entries(pluginFactories).map(([name, factory]) => [name, factory()]),
-	) as PluginsRecord;
-
-	/**
-	 * Keep both forms:
-	 * - `plugins` are used immediately by the processor
-	 * - `pluginFactories` let the processor recreate fresh plugin instances later
-	 */
-	return { plugins, pluginFactories };
+	return { plugins: createPresetPlugins(pluginFactories), pluginFactories };
 }

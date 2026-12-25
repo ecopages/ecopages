@@ -95,11 +95,11 @@ For Tailwind v4 without PostCSS, see the [Tailwind v4 preset of the Lightning CS
 
 By default, the presets target a broad range of modern browsers (`>0.3%, not ie 11, not dead, not op_mini all`).
 
-To override this, add a `browserslist` configuration to your `package.json` or create a `.browserslistrc` file in your project root. The presets look for it from the folder you run `ecopages` in.
+To override this, add a `browserslist` configuration to your `package.json` or create a `.browserslistrc` file in your project root. The presets look for it from the folder of each stylesheet upwards.
 
 ### Add a plugin to a preset
 
-Add it to `pluginFactories`, and unset `plugins`. In development the processor creates the plugins again when a template changes, and it does that from the factories:
+Add it to the preset's `plugins`. A plugin under a name the preset uses, such as `cssnano`, replaces the preset's one:
 
 ```typescript
 import path from 'node:path';
@@ -111,10 +111,11 @@ const preset = tailwindV4Preset({ referencePath: path.resolve(import.meta.dirnam
 
 postcssProcessorPlugin({
 	...preset,
-	plugins: undefined,
-	pluginFactories: { ...preset.pluginFactories, 'my-plugin': () => myPlugin() },
+	plugins: { ...preset.plugins, 'my-plugin': myPlugin() },
 });
 ```
+
+In development the preset's plugins are created again when a template changes. Add a plugin that keeps state between runs to `pluginFactories` instead, as a function that creates it: `{ ...preset.pluginFactories, 'my-plugin': () => myPlugin() }`.
 
 ## Custom Configuration
 
@@ -141,20 +142,24 @@ The examples below import `autoprefixer`, `cssnano` and `postcss-import`. Instal
 
 ### Using `postcss.config.js`
 
-A `postcss.config.js`, `.cjs`, `.mjs` or `.ts` in the app root is used when there is one, and its plugins replace those of the options, a preset included. Its `plugins` must be plugin instances, in an array or an object. The form that maps plugin names to options, such as `{ autoprefixer: {} }`, is not supported:
+A `postcss.config.js`, `.cjs`, `.mjs` or `.ts` in the app root is used when there is one, and its plugins replace those of the options, a preset included. Its `plugins` are an array of plugins, or an object whose keys name packages installed in your app and whose values hold their options. `false` leaves a plugin out, and a value can also be a plugin you created. Named plugins are loaded with `require`, so import a package that only supports `import` in the config and give the plugin it creates:
 
 ```javascript
 // postcss.config.js
-import autoprefixer from 'autoprefixer';
-import cssnano from 'cssnano';
-import postcssImport from 'postcss-import';
-
 export default {
-	plugins: [postcssImport(), autoprefixer(), cssnano()],
+	plugins: {
+		'postcss-import': {},
+		autoprefixer: {},
+		cssnano: {},
+	},
 };
 ```
 
-Add the processor without arguments. A config file that fails to load is logged, and the stylesheets are then processed without its plugins:
+The config can also be a function that returns that object, or a promise of it. It gets `env`, which is `development` in `ecopages dev` and `production` otherwise, and `cwd`, the app root. It runs once for all stylesheets, so it gets no `file`.
+
+A config that fails to load, exports no `plugins`, or names a plugin that is not installed fails `ecopages build`. If the file belongs to another tool, move it out of the app root; otherwise export the preset's plugins from it. `ecopages dev` shows the error, and loads the config again when you save it. After an edit to a file the config imports, restart the server.
+
+Add the processor without arguments:
 
 ```typescript
 // eco.config.ts

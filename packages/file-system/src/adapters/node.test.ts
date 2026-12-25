@@ -40,6 +40,19 @@ test('NodeFileSystem.glob uses native Node glob semantics with ignore support', 
 	}
 });
 
+test("NodeFileSystem reads and hashes a missing file with Node's error as the cause", async () => {
+	const fileSystem = new NodeFileSystem();
+	const missing = path.join(path.fromNative(tmpdir()), 'eco-node-fs-missing.txt');
+	const failure = {
+		message: expect.stringContaining(missing),
+		cause: expect.objectContaining({ code: 'ENOENT' }),
+	};
+
+	await expect(fileSystem.readFile(missing)).rejects.toMatchObject(failure);
+	expect(() => fileSystem.readFileSync(missing)).toThrow(expect.objectContaining(failure));
+	expect(() => fileSystem.hash(missing)).toThrow(expect.objectContaining(failure));
+});
+
 test('NodeFileSystem.moveDirectory moves a directory to a free path and refuses a taken one', () => {
 	const rootDir = path.fromNative(fs.mkdtempSync(path.join(tmpdir(), 'eco-node-fs-move-')));
 	const fileSystem = new NodeFileSystem();

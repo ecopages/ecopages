@@ -7,6 +7,8 @@ import { applyDocumentNonce } from './document-nonce.ts';
 import { ECO_PERSIST_ATTRIBUTE } from './navigation-attributes.ts';
 
 const VIEW_TRANSITION_ATTR = 'data-view-transition';
+/** Set on elements that `ecopages/css/view-transitions.css` names, such as `data-eco-transition="slide"`. */
+const TRANSITION_PRESET_ATTR = 'data-eco-transition';
 const VIEW_TRANSITION_ANIMATE_ATTR = 'data-view-transition-animate';
 const VIEW_TRANSITION_DURATION_ATTR = 'data-view-transition-duration';
 const DYNAMIC_STYLES_ID = 'eco-vt-dynamic-styles';
@@ -29,7 +31,7 @@ const ROOT_STYLES_CSS = `html {
  * Whether a document tree contains elements that participate in named view transitions.
  */
 function documentHasNamedViewTransitions(doc: Document): boolean {
-	return doc.querySelector(`[${VIEW_TRANSITION_ATTR}]`) !== null;
+	return doc.querySelector(`[${VIEW_TRANSITION_ATTR}], [${TRANSITION_PRESET_ATTR}]`) !== null;
 }
 
 /**

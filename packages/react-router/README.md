@@ -34,7 +34,7 @@ Every React page then hydrates and navigates on the client. Mark a link with `da
 <a href="/logout" data-eco-reload>Log out</a>
 ```
 
-`useRouter()` navigates from code. The router exists only in the browser, so render a component that uses the hook inside `ClientOnly` from `@ecopages/react/utils/client-only`.
+`useRouter()` navigates from code. While the server renders, `isNavigating` is `false` and `navigate` throws, so call it from an event handler or an effect. In the browser the hook throws in an app without `ecoRouter()` and in a React island on a page of another Integration.
 
 If the site also has pages without React, run [`@ecopages/browser-router`](../browser-router/README.md) on them. The two routers hand navigations to each other.
 

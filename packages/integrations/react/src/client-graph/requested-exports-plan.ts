@@ -81,7 +81,13 @@ function statementSpecifiers(program: ParseResult['program']): Set<string> {
 	return specifiers;
 }
 
-/** The names a replaced module takes from each module it imports, all of which count: nothing prunes its source. */
+/**
+ * The names a replaced module takes from each module it imports, all of which count: nothing prunes its source.
+ *
+ * @remarks
+ * `export *`, a namespace and a dynamic import take every export. A bare import takes none, so it adds nothing to the
+ * names another statement takes.
+ */
 function importedNames(program: ParseResult['program']): Map<string, RequestedExportRules> {
 	const names = new Map<string, RequestedExportRules>();
 	const add = (source: string, name: { type: string; name?: string } | undefined) =>
@@ -90,15 +96,19 @@ function importedNames(program: ParseResult['program']): Map<string, RequestedEx
 			source,
 			name?.type === 'Identifier' && name.name !== undefined ? new Set([name.name]) : '*',
 		);
-	for (const statement of program.body) {
-		if (statement.type === 'ImportDeclaration') {
-			for (const specifier of statement.specifiers) {
-				add(statement.source.value, specifier.type === 'ImportSpecifier' ? specifier.imported : undefined);
+	walkAstNodes(program, (node) => {
+		if (node.type === 'ImportDeclaration') {
+			for (const specifier of node.specifiers) {
+				add(node.source.value, specifier.type === 'ImportSpecifier' ? specifier.imported : undefined);
 			}
-		} else if (statement.type === 'ExportNamedDeclaration' && statement.source) {
-			for (const specifier of statement.specifiers) add(statement.source.value, specifier.local);
+		} else if (node.type === 'ExportNamedDeclaration' && node.source) {
+			for (const specifier of node.specifiers) add(node.source.value, specifier.local);
+		} else if (node.type === 'ExportAllDeclaration') {
+			add(node.source.value, undefined);
+		} else if (node.type === 'ImportExpression' && typeof node.source?.value === 'string') {
+			add(node.source.value, undefined);
 		}
-	}
+	});
 	for (const specifier of importSpecifiers(program)) {
 		if (!names.has(specifier)) names.set(specifier, '*');
 	}

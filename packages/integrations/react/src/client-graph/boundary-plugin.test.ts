@@ -496,7 +496,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 			"export const save = () => parse('stub');",
 		].join('\n');
 		const replacing: ReplaceBrowserModule = async (_build, file) => (file.endsWith('/save.ts') ? STUB : undefined);
-		async function buildIsland(replaceModule?: ReplaceBrowserModule) {
+		async function buildIsland(replaceModule?: ReplaceBrowserModule, more = '') {
 			const tempDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-'))));
 			const write = (name: string, lines: string[]) => {
 				writeFileSync(path.join(tempDir, name), lines.join('\n'));
@@ -506,6 +506,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 				'export const format = (value) => `formatted-${value}`;',
 				'export const parse = (value) => `parsed-${value}`;',
 				'export const trim = (value) => `trimmed-${value}`;',
+				'export const unnamed = (value) => `unnamed-${value}`;',
 			]);
 			write('setup.ts', ["globalThis.ready = 'set-up';"]);
 			write('save.ts', [
@@ -518,6 +519,7 @@ describe('createClientGraphBoundaryPlugin', () => {
 				"import { format } from './format.ts';",
 				"import { save, trim } from './save.ts';",
 				'export default () => format(trim(save()));',
+				more,
 			]);
 			try {
 				const result = await new RolldownBuildAdapter().build({
@@ -552,7 +554,18 @@ describe('createClientGraphBoundaryPlugin', () => {
 			const output = await buildIsland(replacing);
 
 			for (const kept of ['formatted-', 'parsed-', 'trimmed-', 'set-up']) expect(output).toContain(kept);
+			expect(output).not.toContain('unnamed-');
 			expect(output).not.toMatch(/server-secret|node:crypto/);
+		});
+
+		it.each([
+			['export *', "export * from './format.ts';"],
+			['a dynamic import', "export const later = () => import('./format.ts');"],
+		])('keeps every export of a module it also takes with %s', async (_name, statement) => {
+			const taking: ReplaceBrowserModule = async (...module) =>
+				(await replacing(...module)) && `${STUB}\n${statement}`;
+
+			expect(await buildIsland(taking, "export * from './save.ts';")).toContain('unnamed-');
 		});
 
 		it('fails the build with the error of its replacement, and names the file', async () => {

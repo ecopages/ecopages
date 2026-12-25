@@ -1851,7 +1851,7 @@ describe('DevTransformServer', () => {
 			path.join(srcDir, 'page.script.ts'),
 			[
 				"export const load = (require: (id: string) => unknown) => require('./.env.json');",
-				"export const later = () => [require('node:fs'), require('some-package'), require('./open.json')];",
+				"export const later = () => [require('some-package'), require('./open.json')];",
 			].join('\n'),
 		);
 		const server = new DevTransformServer({ appConfig: config });

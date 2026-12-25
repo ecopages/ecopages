@@ -1,3 +1,4 @@
+import { NoHydration } from '@solidjs/web';
 import { createMemo, Errored, Loading } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { createDelivery } from '../test/delivery.ts';
@@ -37,22 +38,26 @@ describe('renderFinished', () => {
 		expect(readSignal).not.toHaveBeenCalled();
 	});
 
-	it('answers with the fallbacks at the time limit and reports it once', async () => {
-		const { delivery, limit, readSignal, onError } = createDelivery();
-		const reason = new Error('time limit');
+	it.each([true, false])(
+		'answers with the fallbacks at the time limit and reports it once, hydrates: %s',
+		async (hydrates) => {
+			const { delivery, limit, readSignal, onError } = createDelivery();
+			const reason = new Error('time limit');
 
-		const rendered = renderFinished({
-			view: () => <Boundary load={never} />,
-			renderId: 'eco-1-',
-			hydrates: true,
-			delivery,
-		});
-		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
-		limit.abort(reason);
+			const rendered = renderFinished({
+				view: () =>
+					hydrates ? <Boundary load={never} /> : <NoHydration>{<Boundary load={never} />}</NoHydration>,
+				renderId: 'eco-1-',
+				hydrates,
+				delivery,
+			});
+			await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
+			limit.abort(reason);
 
-		expect(await rendered).toContain('Loading');
-		expect(onError.mock.calls).toEqual([[reason, { retriesInBrowser: true }]]);
-	});
+			expect(await rendered).toContain('Loading');
+			expect(onError.mock.calls).toEqual([[reason, { retriesInBrowser: hydrates }]]);
+		},
+	);
 
 	it('fails at the time limit when content outside every <Loading> is pending', async () => {
 		const { delivery, limit, readSignal } = createDelivery();

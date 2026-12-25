@@ -110,6 +110,19 @@ type AppLifecycle =
 	| { phase: 'ready'; session: AppSession }
 	| { phase: 'stopping'; stopped: Promise<void>; finished: Promise<void> };
 
+/**
+ * The path of a route in a group: `users` and `/users` in `/api` or `/api//` are `/api/users`, and `/` is `/api`.
+ *
+ * @throws When the route has no path, as a handler written for an endpoint file.
+ */
+function joinGroupPath(prefix: string, method: ApiHandler['method'], routePath: string): string {
+	invariant(
+		routePath !== '',
+		`The ${method} handler in group "${prefix}" has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` ("/" for the group root) to register it with app.group().`,
+	);
+	return `${prefix}/${routePath}`.replace(/\/{2,}/gu, '/').replace(/(?<=.)\/$/u, '');
+}
+
 export class EcopagesApp implements AsyncDisposable {
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly serverOptions: Record<string, unknown>;
@@ -246,7 +259,6 @@ export class EcopagesApp implements AsyncDisposable {
 			return this.registerGroup(prefixOrGroup);
 		}
 
-		const normalizedPrefix = prefixOrGroup.endsWith('/') ? prefixOrGroup.slice(0, -1) : prefixOrGroup;
 		const groupMiddleware = options?.middleware ?? [];
 
 		const createHandler =
@@ -260,7 +272,7 @@ export class EcopagesApp implements AsyncDisposable {
 			> =>
 			(path, handler, routeOptions) => {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
-				const fullPath = path === '/' ? normalizedPrefix || '/' : `${normalizedPrefix}${path}`;
+				const fullPath = joinGroupPath(prefixOrGroup, method, path);
 				this.addRouteHandler(fullPath, method, handler, {
 					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
 					schema: routeOptions?.schema,
@@ -286,16 +298,10 @@ export class EcopagesApp implements AsyncDisposable {
 	}
 
 	private registerGroup(group: RouteGroupDefinition<Request, unknown>): this {
-		const normalizedPrefix = group.prefix.endsWith('/') ? group.prefix.slice(0, -1) : group.prefix;
 		const groupMiddleware = group.middleware ?? [];
 
 		for (const route of group.routes) {
-			invariant(
-				route.path !== '',
-				`The ${route.method} handler in group "${group.prefix}" has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` ("/" for the group root) to register it with app.group().`,
-			);
-			const normalizedPath = route.path.startsWith('/') ? route.path : `/${route.path}`;
-			const fullPath = route.path === '/' ? normalizedPrefix || '/' : `${normalizedPrefix}${normalizedPath}`;
+			const fullPath = joinGroupPath(group.prefix, route.method, route.path);
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
 			this.addRouteHandler(fullPath, route.method, route.handler, {
 				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,

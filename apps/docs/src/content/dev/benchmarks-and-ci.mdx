@@ -110,7 +110,7 @@ The comment is posted only for pull requests from the repository itself; a fork 
 | `fast` | nothing; fails if `static` or `unit` did, so one check stands for both | pull requests |
 | `windows` | type checks, the production smoke start and the unit suites on Windows | pull requests |
 | `e2e` | Playwright in four shards; one job fails if a shard failed | pull requests and pushes |
-| docs end-to-end | the docs app's Playwright suite, only when docs inputs changed | pull requests and pushes |
+| docs end-to-end | the docs app's Playwright suite, only when docs inputs changed or in a run by hand | pull requests and pushes |
 | `standalone-macos`, `standalone-linux` | macOS builds ecoshop's standalone output, and Linux starts the `dist/` built there | pull requests into `main`, or by hand |
 
 ## Canary publish

@@ -198,6 +198,6 @@ Static checks run beside them:
 - **`e2e`**: the four-shard `pnpm test:e2e` matrix behind one required check; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
 - **`windows`** (pull requests): `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests delete their database folder in a global teardown that retries, because Windows refuses to delete a folder right after its database is closed.
 - **`standalone-macos`** and **`standalone-linux`** (pull requests into `main` and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads `dist/`. The Linux job starts it in a `node:24-slim` container and expects `/` to answer 200, so a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. Without an upload the Linux job is skipped.
-- **`docs`**: `test:e2e:docs`, only when `apps/docs`, a package it builds on, the docs specs, the shared e2e code, the lockfile, `package.json`, the Playwright config or `ci.yml` changed.
+- **`docs`**: `test:e2e:docs`, only when `apps/docs`, a package it builds on, the docs specs, the shared e2e code, the lockfile, `package.json`, the Playwright config or `ci.yml` changed, and always in a run by hand.
 
 Pushes to `next` and `main` run only the `e2e` and `docs` jobs.

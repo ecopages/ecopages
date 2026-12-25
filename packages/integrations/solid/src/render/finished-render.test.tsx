@@ -54,7 +54,9 @@ describe('renderFinished', () => {
 			await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
 			limit.abort(reason);
 
-			expect(await rendered).toContain('Loading');
+			const html = await rendered;
+			expect(html).toContain('Loading');
+			expect(html.includes('<script')).toBe(hydrates);
 			expect(onError.mock.calls).toEqual([[reason, { retriesInBrowser: hydrates }]]);
 		},
 	);
@@ -182,5 +184,29 @@ describe('renderFinished', () => {
 		});
 
 		expect(html).toContain('Unavailable');
+	});
+
+	it.each([true, false])('sends scripts only with content the browser hydrates: %s', async (hydrates) => {
+		const { delivery, onError } = createDelivery();
+		const view = () => (
+			<main>
+				<Boundary load={async () => 'late'} />
+				<Errored fallback={<b>Unavailable</b>}>
+					<Boundary load={() => Promise.reject(new Error('service down'))} />
+				</Errored>
+			</main>
+		);
+
+		const html = await renderFinished({
+			view: () => (hydrates ? view() : <NoHydration>{view()}</NoHydration>),
+			renderId: 'eco-1-',
+			hydrates,
+			delivery,
+		});
+
+		expect(html).toContain('late');
+		expect(html).toContain('Unavailable');
+		expect(html.includes('<script')).toBe(hydrates);
+		expect(onError).toHaveBeenCalledTimes(1);
 	});
 });

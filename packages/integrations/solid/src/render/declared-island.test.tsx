@@ -3,7 +3,7 @@ import type { ComponentRenderInput, PageClientPlan } from '@ecopages/core/integr
 import { requireAppRuntime } from '@ecopages/core/integration';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
 import type { JSX } from '@solidjs/web';
-import { createMemo, Errored, Loading } from 'solid-js';
+import { createMemo, Loading } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EcoEmbed } from '../eco-embed.ts';
 import { SolidRenderer } from './solid-renderer.ts';
@@ -134,41 +134,6 @@ describe('eco.component({ island }) in Solid', () => {
 		));
 
 		expect(await renderAround(() => <Like />, [Like])).toContain('ready');
-	});
-
-	it.each<[string, Around]>([
-		['a Layout', { part: 'layout' }],
-		['a Page that does not hydrate', { part: 'page', hydratesPages: false }],
-	])('sends no script with async content of %s', async (_name, around) => {
-		const Slow = () => {
-			const text = createMemo(() => Promise.resolve('ready'));
-			return <b>{text()}</b>;
-		};
-		const Broken = () => {
-			const text = createMemo(() => Promise.reject<string>(new Error('down')));
-			return <b>{text()}</b>;
-		};
-
-		const html = await renderAround(
-			() => (
-				<>
-					<Loading fallback="waits">
-						<Slow />
-					</Loading>
-					<Errored fallback={<i>failed</i>}>
-						<Loading fallback="waits">
-							<Broken />
-						</Loading>
-					</Errored>
-				</>
-			),
-			[],
-			around,
-		);
-
-		expect(html).toContain('ready');
-		expect(html).toContain('failed');
-		expect(html).not.toContain('<script');
 	});
 
 	it.each<[string, (Like: ReturnType<typeof createIsland>) => JSX.Element, string]>([

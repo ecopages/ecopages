@@ -108,6 +108,8 @@ A root with a trigger has `data-eco-late-root-module` and `data-eco-late-root-tr
 
 If a view throws in its first pass, `renderToStream` throws too and leaves any `<Loading>` content that already waits running. That content rejects later with nobody to listen, which ends a Node process. `guardView` catches the error inside the pass instead, and the render ends through its signal. Streamed renders use it too.
 
+A finished view the browser does not hydrate is sent without Solid's scripts (`noScripts`). They hold the data for hydration, and need the recording script, which only a Page with a root has.
+
 ## Streamed renders
 
 `streamView` turns what Solid's `pipe` writes into the shell and late frames ([streamed Pages](/dev/route-rendering#streamed-pages)).

@@ -111,6 +111,19 @@ export function isSamePageHashNavigationHref(href: string): boolean {
 }
 
 /**
+ * Returns whether moving from one absolute URL to another stays on the page and only follows a fragment.
+ *
+ * @remarks
+ * The browser fires `popstate` for a followed fragment link too, also when its fragment is already in the URL, and
+ * has moved scroll and focus by then. A router that answered by loading the page again would replace the focused
+ * element. Two equal URLs without a fragment do not match, so going back after a script pushed an entry of its own
+ * still loads the page. An empty fragment (`href="#"`) counts.
+ */
+export function isFragmentNavigation(href: string, previousHref: string): boolean {
+	return (href.includes('#') || previousHref.includes('#')) && isSamePageHref(href, previousHref);
+}
+
+/**
  * Decides whether a pointer or click on an anchor should be handled as SPA navigation.
  *
  * @remarks

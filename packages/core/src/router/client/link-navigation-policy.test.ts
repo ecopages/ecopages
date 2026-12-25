@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isHtmlPageResponse, isSamePageHref } from './link-navigation-policy.ts';
+import { isFragmentNavigation, isHtmlPageResponse, isSamePageHref } from './link-navigation-policy.ts';
 
 describe('isHtmlPageResponse', () => {
 	it.each([
@@ -42,5 +42,21 @@ describe('isSamePageHref', () => {
 		vi.stubGlobal('window', {});
 
 		expect(isSamePageHref('/docs/page#section', '/docs/page')).toBe(true);
+	});
+});
+
+describe('isFragmentNavigation', () => {
+	const page = 'http://localhost:3000/docs/page';
+
+	it.each([
+		['a fragment added', `${page}#section`, page, true],
+		['a fragment removed', page, `${page}#section`, true],
+		['the same fragment again', `${page}#section`, `${page}#section`, true],
+		['an empty fragment', `${page}#`, page, true],
+		['the same URL without a fragment', page, page, false],
+		['another query', `${page}?tab=2#section`, page, false],
+		['another page', 'http://localhost:3000/docs/other#section', page, false],
+	])('answers for %s', (_name, href, previousHref, expected) => {
+		expect(isFragmentNavigation(href, previousHref)).toBe(expected);
 	});
 });

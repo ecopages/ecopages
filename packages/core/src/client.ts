@@ -49,6 +49,7 @@ export {
 	getLinkNavigationDecision,
 	getNavigableHrefFromClick,
 	getNavigableHrefFromSubmit,
+	isFragmentNavigation,
 	isSamePageHashNavigationHref,
 	isSamePageHref,
 	shouldPrefetchLink,

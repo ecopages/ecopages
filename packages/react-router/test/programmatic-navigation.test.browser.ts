@@ -1,3 +1,4 @@
+import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { getPageState } from '@ecopages/react/page-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { createElement, useEffect } from 'react';
@@ -85,5 +86,19 @@ describe('EcoRouter programmatic navigation', () => {
 		await waitUntil(() => expect(window.location.pathname).toBe('/'));
 		await waitUntil(() => expect(getPageState()?.props).toEqual({ label: '/' }));
 		expect(pushState).toHaveBeenCalledOnce();
+	});
+
+	it('leaves a fragment of the shown page to the browser, also on back', async () => {
+		await mountRouter();
+		const nextPopState = () =>
+			new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }));
+
+		await Promise.all([nextPopState(), Promise.resolve((window.location.hash = '#section'))]);
+		expect(getEcoNavigationRuntime().hasPendingNavigationTransaction()).toBe(false);
+
+		await Promise.all([nextPopState(), Promise.resolve(window.history.back())]);
+		expect(window.location.hash).toBe('');
+		expect(getEcoNavigationRuntime().hasPendingNavigationTransaction()).toBe(false);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});
 });

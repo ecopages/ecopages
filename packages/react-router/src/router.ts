@@ -31,7 +31,7 @@ import {
 } from 'react';
 import { type EcoRouterOptions, DEFAULT_OPTIONS } from './types.ts';
 import { RouterContext, type RouterNavigateRequestOptions } from './context.ts';
-import { getLinkNavigationDecision, isSamePageHashNavigationHref } from '@ecopages/core/client';
+import { getLinkNavigationDecision, isFragmentNavigation, isSamePageHashNavigationHref } from '@ecopages/core/client';
 import { invalidateNavigationHtml } from '@ecopages/core/client';
 import { type PageState } from './navigation.ts';
 import { PageErrorBoundary } from './page-error-boundary.ts';
@@ -472,7 +472,20 @@ export const EcoRouter: FC<EcoRouterProps> = ({
 			return;
 		}
 
-		navigate(window.location.pathname + window.location.search + window.location.hash, { isPopState: true });
+		const { href, pathname, search, hash } = window.location;
+		const path = pathname + search + hash;
+		const shownHref = previousUrlRef.current;
+		if (
+			shownHref !== null &&
+			!getEcoNavigationRuntime().hasPendingNavigationTransaction() &&
+			isFragmentNavigation(href, shownHref)
+		) {
+			previousUrlRef.current = href;
+			committedPathRef.current = path;
+			return;
+		}
+
+		navigate(path, { isPopState: true });
 	});
 
 	useEffect(() => {

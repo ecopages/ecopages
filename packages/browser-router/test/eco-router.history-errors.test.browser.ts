@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { getEcoNavigationRuntime } from '@ecopages/core/client';
 import { createRouter } from '../src/client/eco-router';
 import {
 	createDeferred,
+	createLink,
 	htmlFetchResponse,
 	installEcoRouterTestHooks,
+	nextFrame,
 	type EcoRouterTestFixtures,
 	waitForNavigation,
 } from './eco-router.harness';
@@ -52,6 +55,46 @@ describe('EcoRouter', () => {
 				expect.anything(),
 			);
 			expect(document.body.innerHTML).toContain('Popstate Content');
+		});
+	});
+
+	describe('A fragment of the shown page', () => {
+		function nextPopState(): Promise<void> {
+			return new Promise((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }));
+		}
+
+		it('is left to the browser when followed, followed again and left with back', async () => {
+			fixtures.router = createRouter();
+			const link = createLink({ href: '#target' });
+			const target = document.createElement('main');
+			target.id = 'target';
+			target.tabIndex = -1;
+			document.body.append(target);
+
+			for (const _visit of ['first', 'again']) {
+				await userEvent.click(link);
+				await nextFrame();
+				expect(getEcoNavigationRuntime().hasPendingNavigationTransaction()).toBe(false);
+				expect(document.activeElement).toBe(target);
+			}
+
+			await Promise.all([nextPopState(), Promise.resolve(window.history.back())]);
+
+			expect(window.location.hash).toBe('');
+			expect(getEcoNavigationRuntime().hasPendingNavigationTransaction()).toBe(false);
+			expect(target.isConnected).toBe(true);
+			expect(fixtures.fetchSpy).not.toHaveBeenCalled();
+		});
+
+		it('loads the page when it is reached from another page', async () => {
+			fixtures.router = createRouter();
+			window.history.pushState({}, '', '/article#part');
+			await fixtures.router.navigate('/other');
+
+			await Promise.all([waitForNavigation(), Promise.resolve(window.history.back())]);
+
+			expect(window.location.pathname + window.location.hash).toBe('/article#part');
+			expect(fixtures.fetchSpy).toHaveBeenLastCalledWith(expect.stringContaining('/article'), expect.anything());
 		});
 	});
 

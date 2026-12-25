@@ -34,6 +34,8 @@ flowchart TD
 
 Link listeners are capture-phase `pointerdown` and `click` on `document`, plus `popstate`; forms have their own listener, described under [Form submission](#form-submission). `getLinkNavigationDecision()` in core is the one policy: it declines modified clicks, non-left clicks, a `target` other than `_self`, `data-eco-reload`, `download`, `#` and `javascript:` hrefs, cross-origin URLs, URLs outside the app's `basePath` (`isWithinBasePath()`), static-asset URLs, and same-page hash links. `navigate()` loads a cross-origin URL or one outside the `basePath` as a full document, and the prefetch manager neither prefetches nor marks such a URL. The anchor is found through `composedPath()`, so links inside shadow roots work.
 
+The browser fires `popstate` for a followed fragment link as well as for back and forward. `isFragmentNavigation()` in core compares the new URL with the URL of the shown page: when only a fragment was followed and no navigation is in flight, both routers leave it to the browser, which has already moved scroll and focus. Loading the page again would replace the element that got the focus.
+
 `pointerdown` records the intended href with a timestamp. If a navigation is already in flight, the click is queued: the router cancels the running transaction and, once it settles, replays the queued href through `decideQueuedNavigationReplay()` (skipped when it is the same page with the same hash). The recorded intent also recovers the href when the DOM changed between press and click, for up to one second.
 
 When another runtime owns the document (`isAnotherNavigationRuntimeActive()`), the click is stopped and routed through `requestNavigation()`, so a page shell with both routers has one navigating at a time.

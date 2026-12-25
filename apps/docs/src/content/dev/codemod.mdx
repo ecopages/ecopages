@@ -81,8 +81,6 @@ Traps in both:
 - Check a name with `isShadowed` (`shadowed-names.ts`) before you rewrite it. jscodeshift's scopes are those of functions, so they miss a name that a block or a loop declares.
 - jscodeshift cannot parse MDX. `readMdxProgram` (`mdx-code.ts`) copies the imports, exports, tags and expressions of an MDX file into one program and moves the edits back.
 
-`migrate-data-hooks.ts` imports nothing but jscodeshift types and carries its own `printOptions`, so that jscodeshift can also run that one file from a URL.
-
 ## The transforms
 
 | Transform | Migrates | Worth knowing before you change it |
@@ -95,7 +93,7 @@ Traps in both:
 | `migrate-data-hooks` | `staticProps` and `staticPaths` of `eco.page()` to `props` and `paths`, with their types | A return value it cannot see through becomes `(await value).props` and is reported. |
 | `migrate-to-eco-page` | Module-level data exports and `Page.config` to one `eco.page()` | It ends by running `migrate-data-hooks`, so a page reaches the current API in one run. |
 | `migrate-to-eco-component` | `Component.config` assignments to `eco.component()` | It skips a component that already uses `eco.component`. |
-| `migrate-core-entrypoints` | Deep imports of `@ecopages/core/<subpath>` to the role-based entries | It rewrites a named import only when it finds `packages/core/src` above the working directory and the entry there exports the name. In an app without that checkout it warns and changes no import. |
+| `migrate-core-entrypoints` | Deep imports of `@ecopages/core/<subpath>` to the role-based entries | It rewrites a named import only when the entry exports each name in the `@ecopages/core` installed for that file, so the app installs the new core first. The exports of some subpaths went to several entries, such as `integration` and `integration/build`; the import is then split. |
 
 The doc comment at the top of each transform holds its exact rules and what it reports.
 

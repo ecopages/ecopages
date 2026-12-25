@@ -13,6 +13,7 @@ import { Loading, type JsxRenderable } from '@ecopages/jsx';
 import * as jsxRuntime from '@ecopages/jsx/jsx-runtime';
 import { evaluate } from '@mdx-js/mdx';
 import { RadiantElement } from '@ecopages/radiant/core/radiant-element';
+import { createRenderId } from '@ecopages/radiant/helpers/create-render-id';
 import { createStringMarkupIntegration, createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { createRenderContext } from '../../../../core/src/adapters/shared/runtime/render-context.ts';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
@@ -61,9 +62,19 @@ class LateGreeting extends RadiantElement {
 }
 customElements.define('ejsx-late-greeting', LateGreeting);
 
+class LabelledField extends RadiantElement {
+	private readonly inputId = createRenderId();
+
+	override render() {
+		return <input id={this.inputId} />;
+	}
+}
+customElements.define('ejsx-labelled-field', LabelledField);
+
 declare module '@ecopages/jsx' {
 	interface JsxCustomIntrinsicElements {
 		'ejsx-late-greeting': { 'data-name': string; children?: JsxRenderable };
+		'ejsx-labelled-field': { children?: JsxRenderable };
 	}
 }
 
@@ -465,6 +476,26 @@ describe('a finished Ecopages JSX Page', () => {
 		const Report = page(() => <Late content={Promise.resolve('Ready')} />, { cache: 'static', stream: false });
 
 		expect(await finished(Report)).toContain('<p>Ready</p>');
+	});
+
+	it('gives the elements of the Page and of the Layout their own ids, the same in each build', async () => {
+		const Fields = page(() => <ejsx-labelled-field />, {
+			cache: 'static',
+			stream: false,
+			layout: layout(({ children }) => (
+				<div>
+					<ejsx-labelled-field />
+					{children}
+				</div>
+			)),
+		});
+		const inputIds = (html: string) => [...html.matchAll(/<input[^>]* id="([^"]+)"/g)].map(([, id]) => id);
+
+		const ids = inputIds(await finished(Fields));
+
+		expect(ids).toHaveLength(2);
+		expect(new Set(ids).size).toBe(2);
+		expect(inputIds(await finished(Fields))).toEqual(ids);
 	});
 
 	it('fails a build when a boundary fails, even with an error view', async () => {

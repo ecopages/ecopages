@@ -137,15 +137,21 @@ Each component module exports both helpers with the attribute names of its rende
 
 ## Images in content collections
 
-Name the front matter fields that hold an image in the [collection](/docs/ecosystem/content-processor):
+Name the front matter fields that hold an image in the [collection](/docs/ecosystem/content-processor), and the type of its front matter in `entryType`, which types the images too:
 
 ```typescript
+// src/content/post.ts
+export const postSchema = z.object({ title: z.string(), cover: z.string() });
+export type Post = z.infer<typeof postSchema>;
+
+// eco.config.ts
 contentProcessorPlugin({
 	options: {
 		collections: {
 			posts: {
 				contentDir: 'content/posts',
-				schema: z.object({ title: z.string(), cover: z.string() }),
+				schema: postSchema,
+				entryType: './src/content/post#Post',
 				images: ['cover'],
 			},
 		},
@@ -184,9 +190,11 @@ imageProcessorPlugin({
 });
 ```
 
-- `widths`: the widths to encode, in pixels. An image is never enlarged: it gets the widths below its own, and its own width up to the largest one listed.
+- `widths`: the widths to encode, in whole pixels, one or more. An image is never enlarged: it gets the widths below its own, and its own width up to the largest one listed.
 - `quality`: from 1 to 100.
 - `format`: `webp`, `avif`, `jpeg` or `png`. An animated GIF or WebP needs `webp`. An animated PNG fails the build; save it as an animated WebP.
+
+A WebP file holds at most 16383 pixels on each side. A taller image, such as a screenshot of a long page, fails the build: list smaller `widths`, or use `jpeg` or `png`.
 
 The files are served at `/assets/images`, under the app's [`basePath`](/docs/getting-started/configuration). Encoded images are kept in `.eco/cache`, outside `dist`, so a build encodes only what changed. In CI, keep that folder between runs to save the time.
 

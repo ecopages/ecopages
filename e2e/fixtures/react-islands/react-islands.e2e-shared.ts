@@ -176,6 +176,68 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 		});
 	}
 
+	for (const { name, url, heading } of [
+		{ name: 'again', url: '/late-links/?again', heading: 'late-links' },
+		{ name: 'away', url: '/ids-next/', heading: 'ids-next' },
+	]) {
+		test(`follows a link inside an island once when it is clicked before the island is ready: ${name}`, async ({
+			page,
+			app,
+		}) => {
+			const reports = collectReports(page);
+			await page.goto(`${app.url}/late-links/`);
+			const island = page.getByTestId('links');
+			const host = page.locator('[data-eco-late-island-module]', { has: island });
+			const module = new URL((await host.getAttribute('data-eco-late-island-module'))!, app.url).pathname;
+			const release = Promise.withResolvers<void>();
+			const requested = Promise.withResolvers<void>();
+			await page.route(
+				({ pathname }) => pathname === module,
+				async (route) => {
+					requested.resolve();
+					await release.promise;
+					await route.continue();
+				},
+			);
+			await page.route(`${app.url}${url}`, async (route) => {
+				await requested.promise;
+				await route.continue();
+			});
+			await markDocument(page);
+			await page.evaluate(() => {
+				Object.assign(window, { swaps: 0 });
+				document.addEventListener('eco:after-swap', () => (window as unknown as { swaps: number }).swaps++);
+			});
+
+			await page.getByRole('link', { name, exact: true }).click();
+			await expect(page).toHaveURL(`${app.url}${url}`);
+			await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+			const loaded = page.waitForResponse((response) => new URL(response.url()).pathname === module);
+			release.resolve();
+			await loaded;
+
+			if (name === 'again') await expect(island).toHaveAttribute('data-mounts', '1');
+			await page.waitForTimeout(200);
+			expect(await isSameDocument(page)).toBe(true);
+			expect(await page.evaluate(() => (window as unknown as { swaps: number }).swaps)).toBe(1);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('hydrates an island on a Page of another Integration when it comes into view', async ({ page, app }) => {
+		await page.goto(`${app.url}/late-links/`, { waitUntil: 'networkidle' });
+		const button = page.getByTestId('far');
+		const host = page.locator('eco-island', { has: button });
+		await expect(host).toHaveCSS('display', 'contents');
+		await expect(button).toHaveAttribute('data-mounts', '0');
+
+		await button.scrollIntoViewIfNeeded();
+
+		await expect(button).toHaveAttribute('data-mounts', '1');
+		await button.click();
+		await expect(button).toHaveText('1');
+	});
+
 	test('preloads the module of each island a page shows, once, and of no other island', async ({
 		page,
 		request,

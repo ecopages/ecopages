@@ -11,6 +11,7 @@ import {
 	type EcoComponentDirPluginOptions,
 } from '../../plugins/eco-component-meta-plugin.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import { resolveAppAssets } from '../../plugins/app-assets.ts';
 import { isProductionRuntime } from '../../env.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { createPreserveImportMetaPlugin } from '../preserve-import-meta-transform.ts';
@@ -192,6 +193,7 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
 		environment: 'server',
 		entrypoints: input.entrypoints,
 		stylesheets: resolveBuildStylesheets(appConfig),
+		assets: resolveAppAssets(appConfig),
 		...(plugins.length > 0 ? { plugins } : {}),
 	};
 }
@@ -222,6 +224,7 @@ export function createBrowserBuildRequest(appConfig: EcoPagesAppConfig, input: B
 		environment: 'browser',
 		entrypoints: input.entrypoints,
 		stylesheets: resolveBuildStylesheets(appConfig),
+		assets: resolveAppAssets(appConfig),
 		plugins,
 	};
 }

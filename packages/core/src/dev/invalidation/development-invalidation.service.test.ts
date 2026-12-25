@@ -37,6 +37,18 @@ class StylesheetProcessor extends Processor {
 	override async setup(): Promise<void> {}
 }
 
+class ImageProcessor extends Processor {
+	constructor() {
+		super({ name: 'image', capabilities: [{ kind: 'image', extensions: ['.jpg'] }] });
+	}
+
+	override async setup(): Promise<void> {}
+
+	override async loadAsset(file: string) {
+		return { src: file };
+	}
+}
+
 class ContentCollectionProcessor extends Processor {
 	constructor() {
 		super({
@@ -670,6 +682,23 @@ describe('DevelopmentInvalidationService', () => {
 		});
 	});
 
+	it('reloads the browser for an image, which its importers hold as a value', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		appConfig.processors.set('image', new ImageProcessor());
+		const service = new DevelopmentInvalidationService(appConfig);
+		const image = path.join(appConfig.absolutePaths.srcDir, 'pages/plant.JPG');
+		requireBuildRuntime(appConfig).buildInputIndex.register(
+			{ consumer: 'server-route-module', key: path.resolve('/test/project/page.tsx') },
+			[image],
+		);
+
+		expect(service.planFileChange(image)).toMatchObject({
+			category: 'processor-owned-asset',
+			invalidateServerModules: true,
+			reloadBrowser: true,
+		});
+	});
+
 	it('invalidates server modules for a public file or processor-owned asset a route module read', async () => {
 		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
 		appConfig.processors.set('css', new StylesheetProcessor());
@@ -899,6 +928,31 @@ describe('DevelopmentInvalidationService', () => {
 		expect(clearHtml).not.toHaveBeenCalled();
 		expect(affectedRenders).toBe(2);
 		expect(unrelatedRenders).toBe(1);
+		runtime.pageCache = null;
+	});
+
+	it('evicts the cached HTML of a page whose modules read a changed public file', async () => {
+		const appConfig = await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') });
+		const runtime = requireAppRuntime(appConfig);
+		const pageCache = new PageCacheService({ dependencyIndex: runtime.build!.buildInputIndex });
+		runtime.pageCache = pageCache;
+		const service = new DevelopmentInvalidationService(appConfig);
+		const publicImage = path.join(appConfig.absolutePaths.publicDir, 'plant.jpg');
+		runtime.build!.buildInputIndex.register(
+			{ consumer: 'server-route-module', key: path.resolve('/test/project/page.tsx') },
+			[publicImage],
+		);
+		const render = vi.fn(async () => ({
+			html: '<img>',
+			strategy: 'static' as const,
+			sourceDependencyPaths: [publicImage],
+		}));
+
+		await pageCache.getOrCreate('/', render);
+		await service.applyDevFileChanges({ changed: [publicImage], created: [], deleted: [] });
+		await pageCache.getOrCreate('/', render);
+
+		expect(render).toHaveBeenCalledTimes(2);
 		runtime.pageCache = null;
 	});
 

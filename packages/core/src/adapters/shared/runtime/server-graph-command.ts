@@ -381,7 +381,7 @@ function onProcessEnd(cleanup: () => void): void {
  * @remarks
  * 1. The config graph is built and loaded ({@link loadConfigGraph}); that app is the dev app. It records the source
  *    config and the project files it imports, so an edit to either restarts the child.
- * 2. The Processors are set up, once, so virtual modules such as `ecopages:images` have their data.
+ * 2. The Processors are set up, once, so virtual modules such as `ecopages:content/posts` have their data.
  * 3. `app.ts`'s graph is built into `<workDir>/server-graph/<pid>-<uuid>/` (`DevServerGraph`), a folder of this
  *    process's own, so two dev servers on one project never share files; it goes when the process exits, and the
  *    folders of dead processes go at the next start. Routes join the graph on their first request. Nothing removes

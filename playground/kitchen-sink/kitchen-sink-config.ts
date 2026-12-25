@@ -73,22 +73,7 @@ export function createKitchenSinkUserConfig(options: KitchenSinkConfigOptions): 
 					},
 				},
 			}),
-			imageProcessorPlugin({
-				options: {
-					sourceDir: path.resolve(projectRoot, 'src/images'),
-					outputDir: path.resolve(projectRoot, distDir, 'client', 'images'),
-					publicPath: '/images',
-					acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-					quality: 80,
-					format: 'webp',
-					sizes: [
-						{ width: 320, label: 'sm' },
-						{ width: 768, label: 'md' },
-						{ width: 1024, label: 'lg' },
-						{ width: 1600, label: 'xl' },
-					],
-				},
-			}),
+			imageProcessorPlugin({ widths: [320, 768, 1024, 1600] }),
 			lightningCssProcessorPlugin({
 				...tailwindV4Preset({
 					referencePath: path.resolve(projectRoot, 'src/styles/tailwind.css'),

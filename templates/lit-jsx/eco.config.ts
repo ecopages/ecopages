@@ -28,19 +28,6 @@ export default defineConfig({
 			}),
 			targets: ['chrome >= 112', 'safari >= 16.4', 'firefox >= 128'],
 		}),
-		imageProcessorPlugin({
-			options: {
-				sourceDir: path.resolve(appRoot, 'src/images'),
-				acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-				quality: 80,
-				format: 'webp',
-				sizes: [
-					{ width: 320, label: 'sm' },
-					{ width: 768, label: 'md' },
-					{ width: 1024, label: 'lg' },
-					{ width: 1920, label: 'xl' },
-				],
-			},
-		}),
+		imageProcessorPlugin(),
 	],
 });

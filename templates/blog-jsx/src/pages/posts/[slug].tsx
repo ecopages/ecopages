@@ -1,8 +1,6 @@
 import { eco, withBasePath } from '@ecopages/core';
 import { RuiButton } from '@ecopages/radiant-ui/button';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
-import type { PostEntry } from '@/content/posts';
-import { resolvePostImage } from '@/content/post-image';
 import { entries, getEntry } from 'ecopages:content/posts';
 import { getComponent, getEntryDependencies } from 'ecopages:content/posts/server';
 import { BaseLayout } from '@/layouts/base-layout';
@@ -13,7 +11,7 @@ export default eco.page({
 	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
 	props: async ({ params }) => {
 		const slug = params.slug as string;
-		const entry = getEntry(slug) as PostEntry;
+		const entry = getEntry(slug);
 		return { title: entry.title, description: entry.description, slug, image: entry.image };
 	},
 	metadata: ({ props }) => ({ title: `${props.title} | Blog`, description: props.description }),
@@ -28,12 +26,11 @@ export default eco.page({
 				<article class="post-article">
 					<h1>{title}</h1>
 					<EcoImage
-						{...resolvePostImage(image)}
+						src={image}
 						alt={title}
 						class="post-image-float"
 						width={192}
 						height={144}
-						unstyled
 						data-view-transition={`hero-image-${slug}`}
 					/>
 					{await Content({})}

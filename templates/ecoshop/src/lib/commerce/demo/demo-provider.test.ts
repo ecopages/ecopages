@@ -80,6 +80,7 @@ describe('demo provider stock', () => {
 				content: 'Canvas Tote: only 3 in stock, so the cart holds 3 instead of 5.',
 				variantId: tote,
 				wanted: 5,
+				held: 3,
 			},
 		]);
 	});

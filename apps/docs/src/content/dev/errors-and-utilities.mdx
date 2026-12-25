@@ -6,52 +6,73 @@ order: 3
 sources:
   - packages/core/src/errors/
   - packages/core/src/utils/
+  - packages/core/src/deployment/
   - packages/core/src/eco/eco-declared-component.ts
   - packages/core/src/adapters/shared/http/fs-server-response-matcher.ts
   - packages/core/src/adapters/shared/http/file-route-middleware-pipeline.ts
+  - packages/core/src/adapters/shared/http/api-request-pipeline.ts
 ---
 
 # Errors and utilities
 
-`errors/` and `utils/` sit in the Foundation layer of [core's source layers](/dev#core-source-layers): they import nothing from the systems that use them. `errors/` is exported as `@ecopages/core/errors`. This page lists what is thrown and by whom, then groups the utilities that carry real behavior. Error pages as a rendering feature are in [Route rendering](/dev/route-rendering#error-pages).
+`errors/`, `utils/` and `deployment/` sit in the Foundation layer of [core's source layers](/dev#core-source-layers): they know nothing of the systems that use them. This page says what is thrown, by whom, and which response it becomes. It then lists the shared utilities that carry real behavior, so you find one before you write another.
+
+Error pages as a rendering feature are in [Route rendering](/dev/route-rendering#error-pages).
 
 ## Error classes
 
+`@ecopages/core/errors` exports `HttpError`, `LocalsAccessError` and `UndeclaredComponentDependencyError`. The other two are internal.
+
 | Class | Thrown when | What the user sees |
 | --- | --- | --- |
-| `HttpError` | A Page, endpoint handler or middleware throws one, usually through a factory: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `InternalServerError` (500). | An endpoint answers `{ error, status, details? }` as JSON with that status. A Page renders the semantic error page for the status (see below). |
-| `DevServerRestartError` (internal) | The dev server graph interrupts a module import for a restart. | The request answers 503 with the restart reason and `Retry-After: 1`, which tells a dev tab waiting to reload that the next server will answer. |
-| `ClientDisconnectedError` (internal) | The client closes the connection before the response is finished. It is the `reason` of `request.signal` and of the render's `delivery.signal`, and fails the read of an interrupted upload. | Nothing: nobody is there to answer, and nothing is logged ([App runtime](/dev/app-runtime#request-order)). |
-| `LocalsAccessError` | A Page has file route middleware but is not `cache: 'dynamic'` (`FileRouteMiddlewarePipeline.assertValidConfiguration`). No code reads `locals` on a non-dynamic Page any more: `render` never receives them, and a static Page's `props` and layout factories have none in their types. | The message names the Page and says to set `cache: 'dynamic'`; the request fails like any render error. |
-| `UndeclaredComponentDependencyError` | A `dependencies.components` entry is not an `eco.component()`, `eco.layout()` or `eco.html()` result, so it has no component identity. | The message says the entry must be one of those, names the declaring file when known, and fails that Page. |
+| `HttpError` | A Page, Endpoint or middleware throws one, usually through a factory: `BadRequest` (400), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `InternalServerError` (500). | An Endpoint answers `{ error, status, details? }` as JSON with that status. A Page renders the error page for the status. |
+| `DevServerRestartError` | The dev server graph interrupts a module import for a restart. An `HttpError`, so every layer that passes one through passes it too. | The request answers 503 with the restart reason and `Retry-After: 1`, which tells a dev tab waiting to reload that the next server will answer. |
+| `ClientDisconnectedError` | The client closes the connection before the response is finished. It is the `reason` of `request.signal` and of the render's `delivery.signal`, and fails the read of an interrupted upload. | Nothing: nobody is there to answer, and nothing is logged ([App runtime](/dev/app-runtime#request-order)). |
+| `LocalsAccessError` | A Page has file route middleware but does not itself declare `cache: 'dynamic'` (`FileRouteMiddlewarePipeline.assertValidConfiguration`). An app default of `'dynamic'` is not enough: it gives the Page's `props` and layout factories no request. | The message names the Page and the missing option; the request fails like any render error. |
+| `UndeclaredComponentDependencyError` | A `dependencies.components` entry is not an `eco.component()`, `eco.layout()` or `eco.html()` result, so it has no component identity (`eco-declared-component.ts`). | The message names the declaring file when known, and that Page fails. |
 
-Code that catches errors from Pages tests `instanceof HttpError` and answers with `error.toResponse()`. Identity holds because every server module loads from one server graph, which keeps core external, so a Page and the code that catches its error share one `HttpError` class.
+Test for an error of a Page with `instanceof HttpError`. That holds because every server module loads from one server graph, which keeps core external, so a Page and the code that catches its error share one class.
 
-### From a throw to a response
+To tell whether an error is only the end of an aborted request, use `isCausedByAbort(error, signal)`. It looks for the signal's own reason in the `cause` chain, not for an error class, so a failure that merely happens after the abort is still reported.
 
-`http-error-page-contract.ts` is the table the adapters read: the six semantic statuses (400, 401, 403, 404, 409, 500), the kind for each (`badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict`, `serverError`) and the built-in copy and CSS modifier of each page. `classifyPageFailure` maps a thrown value to a status, a kind and whether to log it as a server error.
+## From a throw to a response
+
+A Page answers with HTML and an Endpoint with JSON, so the two take different paths.
+
+### A Page
+
+`classifyPageFailure` in `http-error-page-contract.ts` maps a thrown value to a status, an error page kind and whether to log it. Six statuses have a page of their own: 400, 401, 403, 404, 409 and 500 (`HTTP_ERROR_PAGE_STATUSES`). The same file holds the built-in copy of each.
 
 ```mermaid
 flowchart TD
   F["Thrown while rendering a Page"] --> C{"What is it?"}
   C -- "Response" --> R["Returned as is"]
   C -- "HttpError with a 4xx or 5xx status" --> H["That status"]
-  C -- "HttpError with another status" --> H500["500"]
-  C -- "any other value" --> H500
+  C -- "any other value, or HttpError with another status" --> H500["500"]
   H --> K{"Status"}
-  H500 --> K
-  K -- "400 401 403 404 409" --> P["Custom page, app view or built-in page; not logged as a server error"]
-  K -- "500 or another 5xx" --> S["Log the error chain, render the server error page at the same status"]
-  K -- "other 4xx" --> B["Built-in document"]
-  S --> X{"The error page throws?"}
-  X -- "yes" --> BI["Built-in document at the same status"]
+  H500 --> S
+  K -- "400 401 403 404 409" --> P["Error page of that status; not logged"]
+  K -- "other 4xx" --> B["Built-in document; not logged"]
+  K -- "5xx" --> S["Log the error chain, render the 500 page at the same status"]
+  P -- "the page throws" --> H500
+  S -- "the page throws" --> BI["Log it too, built-in document at the same status"]
 ```
 
-A 5xx Page failure is logged with `formatErrorChain`; a 4xx is not. For an endpoint, `api-request-pipeline` and `server-route-handler` turn an `HttpError` into `error.toResponse()` and let anything else fall to a custom error handler or a plain 500 `Internal Server Error`. A Generated File that fails in development (a bad `paths` list, a throwing `content`) renders the app's server error, logged as a Page's 5xx is.
+A server failure is logged with `formatErrorChain`. A Generated File that fails in development, for a bad `paths` list or a throwing `content`, takes this path too: it renders and logs the app's server error.
+
+### An Endpoint
+
+`ApiRequestPipeline.handleError` takes the first that applies:
+
+1. A thrown `Response` is returned.
+2. An error the request's own abort caused answers 499 and is not logged: the client left.
+3. The app's `onError` handler answers, for an `HttpError` too. When the handler itself throws, that is logged and the next step runs.
+4. An `HttpError` answers with `error.toResponse()`.
+5. Anything else is logged and answers a plain 500 `Internal Server Error`.
 
 ## Utilities
 
-Most modules in `utils/` are small and named for what they do. These carry behavior worth knowing, grouped by purpose.
+A new utility belongs in `utils/` only if more than one layer needs it. A helper used by one system lives with that system. A module that is not listed here is a constant or a one-line helper.
 
 ### Paths and files
 
@@ -59,21 +80,33 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | --- | --- |
 | `path-containment` | `isPathInside` is true for the directory itself or a descendant, `isPathStrictlyInside` excludes the directory. Both delegate to `path.isWithin`, so `src/public-api` is not inside `src/public`, and neither follows symlinks. |
 | `root-relative-path` | `toRootRelativePath` returns a path relative to a root with forward slashes. |
-| `source-key` | `toSourceKey` names a source file the way a build records it: by its real path, relative to the app root inside it and outside its `node_modules`, `package:<name>@<version>/<path>` otherwise, and throws for a file outside both the root and every named package. `findSourceKey` returns `undefined` there instead, for lookups. `sourceKeyDir`, `joinSourceKey` and `packageSourceKey` do key arithmetic without a path. `SourceKeys`, owned by the app runtime, keys files and records each package's folder, and resolves a key only to a folder it recorded. See [Build pipeline](/dev/build-pipeline#portable-paths). |
-| `package-path` | Names a file inside an installed package as `<name>@<version>/<path>` (`toPackagePath`) and finds the package root from the nearest named `package.json`. Dependency keys for node-module scripts use it. |
+| `workspace-root` | `findWorkspaceRoot` finds the workspace folder the app belongs to, or the app root. The route scan and the dev server follow no link that leads outside it. |
+| `denied-files` | `isDeniedFile` names the files that can hold secrets, such as `.env`, `*.pem` and anything in `.git`, as Vite 8 does by default. `reachesDeniedFile` also looks at every link on the way. The dev server never serves such a file and a build never copies one for code that names it. |
+| `source-key` | `toSourceKey` names a source file the way a build records it, so a moved build still finds it: relative to the app root for a file inside it and outside its `node_modules`, `package:<name>@<version>/<path>` for any other. It throws for a file that has neither; `findSourceKey` returns `undefined`, for lookups. `sourceKeyDir`, `joinSourceKey` and `packageSourceKey` do key arithmetic without a path. `SourceKeys`, owned by the app runtime, also records each package's folder, and resolves a key only to a folder it recorded. See [Build pipeline](/dev/build-pipeline#portable-paths). |
+| `package-path` | Names a file inside an installed package without its place on disk: `<name>@<version>/<path>` (`toPackagePath`). `findPackageRoot` takes the nearest `package.json` with a `name`. `toPackageScopeFile` gives the path a CSS Module of a package is scoped from ([Plugin pipeline](/dev/plugin-pipeline#css-modules)). |
 | `file-roles` | Role suffixes `.api`, `.file`, `.server` and `.script` before a script extension; `matchRoleSuffix` reads a file's role and `findMisplacedRole` reports a role segment in the wrong place, which the build rejects. See [Routing](/dev/routing). |
 | `static-file-extensions`, `server-utils.module` | The list of static asset extensions, content types, and `resolveStaticFilePath`, which tries the path, then `<path>/index.html`, then `<path>.html`. |
+
+### URLs and headers
+
+| Module | Behavior |
+| --- | --- |
+| `base-path` | Everything about the Base Path: `normalizeBasePath` checks the option, `joinBasePath` adds the prefix and is not idempotent, `isPathWithinBasePath` compares whole segments, and `getBasePath`, `getBaseUrl`, `withBasePath` and `toAbsoluteUrl` read the running app's values. |
+| `page-format` | The one rule for a Page's URL: `toPagePath` gives a Site Path its trailing slash. `routePagePath` applies it to a route, and `collapseRequestPathname` joins repeated slashes so a redirect stays on the site's origin. |
+| `sitemap-file` | The sitemap's file name and its Site Path. The generator that writes the file and the links to it share it. |
+| `csp-nonce`, `vary-header` | `readPolicyNonces` and `readReportOnlyNonces` read the nonces a response's policy allows; `addVaryField` adds a `Vary` field once. |
 
 ### Entry and runtime
 
 | Module | Behavior |
 | --- | --- |
 | `entry-command-flags` | `ENTRY_COMMAND_FLAGS` (`keep-going` for `build`, `serve-only` for `preview`) is the one list read both by the `ecopages` wrapper, to decide which flags a command accepts, and by the entry's parser. See [CLI](/dev/cli). |
-| `parse-cli-args` | `resolveEntryCommand` reads the app's command without side effects: the mode from `ECOPAGES_MODE` (`readEntryMode`), which only the `ecopages` CLI sets on the process it starts, and the entry flags (`--keep-going`, `--serve-only`) from the command line. A process without `ECOPAGES_MODE` is a server, whatever its command line says, so a host's own `--dev`, `--build` or `--port` changes nothing. `parseCliArgs` ignores unknown options from the host and, only under the CLI, sets `NODE_ENV` to `development` for `dev` and `production` otherwise. The Ecopages CLI validates its own arguments before launching the app. |
+| `parse-cli-args` | `resolveEntryCommand` reads the app's command without side effects: the mode from `ECOPAGES_MODE`, which only the `ecopages` CLI sets, and the entry flags from the command line. A process without `ECOPAGES_MODE` is a server, whatever its command line says, so a host's own `--dev`, `--build` or `--port` changes nothing. `parseCliArgs` also sets `NODE_ENV`, only under the CLI. |
 | `resolve-entry-file` | The one precedence chain for the entry file: explicit argument, then `ECOPAGES_ENTRY_FILE`, then `--entry-file` or `-e`, then `app.ts`. |
-| `runtime`, `app-runtime` | `getProcessRuntime` names Bun or Node by `process.versions.bun`; `requireAppRuntime` throws when a config skipped finalization. See [App runtime](/dev/app-runtime). |
-| `deployment/server-graph` | The `ServerGraph` record, which `serverGraphAt()` makes from the location a graph-local module passes to `createAppFromServerGraph()` (a location with no `cwd`, from a graph an older core built, fails with "Run ecopages build again"), the bundle it belongs to (`serverGraphBundleDir()`), and the apps the CLI prepared for their graph, each with its app host (`registerPreparedServerGraphApp()`, `takePreparedServerGraphApp()`). It detects no second copy of core: the graph build refuses to bundle one (`createOneCorePlugin`). See [Build pipeline](/dev/build-pipeline#one-server-graph). |
-| `deployment/production-bundle` | `ProductionBundle`: one build output directory and its deploy manifest, which the `ecopages start` launcher, the graph's config loader and the completeness check share, so every file a start executes or imports is checked against the selected bundle first. See [Ledger and start](/dev/ledger-and-start#what-start-restores). |
+| `runtime`, `app-runtime` | `getProcessRuntime` names Bun or Node, to report it and never to branch on it. `requireAppRuntime` throws when a config skipped finalization, and `requireBuildRuntime` also when the app runs from a serve config, which has no build state. See [App runtime](/dev/app-runtime). |
+| `deployment/server-graph` | The `ServerGraph` record, which `serverGraphAt()` makes from the location the graph passes to `createAppFromServerGraph()`. A location with no `cwd`, from a graph an older core built, fails with "Run ecopages build again". It also keeps the apps the CLI prepared for their graph, each with its app host (`registerPreparedServerGraphApp()`, `takePreparedServerGraphApp()`). See [Build pipeline](/dev/build-pipeline#one-server-graph). |
+| `deployment/production-bundle` | `ProductionBundle`: one build output directory and its deploy manifest. The `ecopages start` launcher, the graph's config loader and the completeness check share it, so every file a start executes or imports is first checked to lie in the selected bundle. See [Ledger and start](/dev/ledger-and-start#what-start-restores). |
+| `deployment/serve-config`, `deployment/standalone-manifest` | The shapes of `eco.serve.mjs` and of the packages a standalone build copied. |
 
 ### Watching and matching
 
@@ -81,7 +114,8 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | --- | --- |
 | `additional-watch-paths` | Resolves an `additionalWatchPaths` entry against the root: a literal path, or a glob split into the directory before its first glob segment (what the watcher subscribes to) and the rest (what is matched against it). Only entries containing `*` count as globs. See [Watcher and invalidation](/dev/hmr-watcher-invalidation). |
 | `path-pattern` | `normalizePathname` and `matchPathPattern`, which supports an exact path or a `/**` suffix and treats anything else as exact. Not a glob engine. |
-| `node-builtin` | `isNodeBuiltinSpecifier`, true for a Node built-in with or without the `node:` prefix; the browser guard and the React client graph both ask it. |
+| `node-builtin` | `isNodeBuiltinSpecifier`, true for a Node built-in with or without the `node:` prefix. Bun also lists `undici` and `ws` as built-in; they stay packages here, so a build decides the same on either runtime. |
+| `script-specifier` | `isScriptPackageSpecifier` tells a script `src` that names a package from one that names a file: only a path that starts with `./`, `../`, `/` or a drive letter is a file. |
 
 ### Text and data
 
@@ -90,9 +124,8 @@ Most modules in `utils/` are small and named for what they do. These carry behav
 | `html-escaping` | `escapeHtml` for text, `escapeHtmlAttribute` for a double-quoted attribute, `escapeScriptEnd` for the text between `<script>` tags, `escapeInlineScript` for the text of an inline classic script (it also breaks `<!--`), and `escapeXmlText` for sitemap values. |
 | `html-entities` | `decodeHtmlEntities` decodes numeric references and a short list of named ones in one pass. |
 | `content-hash` | `contentHash` is a SHA-256 hex digest, optionally cut to a prefix of 1 to 64 characters; it throws `RangeError` outside that range. |
-| `deep-merge`, `regex-escaping` | Recursive merge of two objects or arrays into a new value, and a regex escape. |
+| `deep-merge` | Merges two objects into a new one. Arrays are concatenated, not merged by index, and an `undefined` in the source keeps the target's value. |
+| `regex-escaping` | Escapes a literal string for a regular expression. |
 | `format-error-chain` | Joins an error's stack with each `cause` as `Caused by:` lines, stopping at a repeated error, because the logger prints only `stack`. |
 | `invariant` | Throws a prefixed `Error` when the condition is false and forwards `ErrorOptions`, so a caller can keep the original failure as `cause`. |
 | `ecopages-route-info` | `toEcopagesRouteInfo` and `resolveAppStartRoutes` map static routes to the slim route shape. |
-
-Everything else in the folder is a constant or a one-line helper. A new utility belongs here only if more than one layer needs it; a helper used by one system lives with that system, because Foundation code must not know about the code that calls it.

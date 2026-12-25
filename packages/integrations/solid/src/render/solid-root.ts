@@ -1,4 +1,4 @@
-import type { EcoComponent } from '@ecopages/core';
+import type { ComponentIdentity, EcoComponent } from '@ecopages/core';
 import {
 	type ComponentRenderInput,
 	findLostInJson,
@@ -26,13 +26,14 @@ export type PreparedView = {
 };
 
 /**
- * Fails, in development, a root whose props the browser would not get as the server had them.
+ * Fails a root whose props the browser would not get as the server had them: a declared Island always, another root in
+ * development.
  *
  * @remarks
  * Production does not look through the props of every request: it hydrates with what JSON keeps of them.
  */
 function assertPropsReachBrowser(component: EcoComponent, { props, layouts = [] }: RootPayload): void {
-	if (!isDevelopmentRuntime()) return;
+	if (!component.config?.island && !isDevelopmentRuntime()) return;
 	const { identity, layouts: layoutComponents = [] } = component.config ?? {};
 	const parts = [
 		{ props, file: identity?.file },
@@ -76,43 +77,58 @@ function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'p
 	const hasChildren = children !== undefined;
 	const readChildren = hasChildren ? () => foreignSubtree(children) : undefined;
 	const payload: RootPayload = { props, ...(hasChildren && { hasChildren }) };
+	const { island } = input.component.config ?? {};
 	return {
 		isIsland: true,
 		view: () => renderPart({ component: input.component, props }, readChildren),
-		...renderRootElement({ ...root, kind: 'component', payload }),
+		...renderRootElement({ ...root, kind: 'component', payload }, typeof island === 'object' ? island : undefined),
 	};
+}
+
+/**
+ * Prepares a Component: a root when the app has a browser module for it, and HTML otherwise.
+ *
+ * @remarks
+ * The production build has no module for a Component that no document of the app shows as an island, such as one only
+ * `ctx.renderPartial` renders. The dev server has one for every file, so there such a Component gets a root, but takes
+ * any prop, as in production.
+ */
+async function prepareComponent(
+	app: AppConfig,
+	input: ComponentRenderInput,
+	{ file, id: componentId }: ComponentIdentity,
+	renderId: string,
+): Promise<PreparedView> {
+	const { component } = input;
+	const { children: _, ...props } = input.props;
+	const moduleUrl = await resolveRootModuleUrl(app, file);
+	if (component.config?.island || isRootOfDocument(app, file)) assertPropsReachBrowser(component, { props });
+	return moduleUrl ? prepareIsland(input, { moduleUrl, componentId, renderId }) : prepareStatic(input);
 }
 
 /**
  * Prepares what one render of the document needs.
  *
  * @remarks
- * A Layout or Html template that is not in one render with the Page is static, and so is a Component that no
- * document of the app shows as an island, such as one only `ctx.renderPartial` renders: the production build has no
- * browser module for it. The dev server has one for every file, so there such a Component gets a root, but takes any
- * prop, as in production.
+ * A Layout or Html template that is not in one render with the Page is static.
  *
- * @throws When a Page has no browser module, so it could never hydrate, and in development when JSON does not keep the
- * props of a root.
+ * @param options.hydratesPages - Whether a Page is a root. Without it, a Page is static and only Components are roots.
+ * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
+ * see {@link assertPropsReachBrowser}.
  */
 export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	composed: ComposedPageRoot | undefined,
+	{ composed, hydratesPages }: { composed?: ComposedPageRoot; hydratesPages: boolean },
 ): Promise<PreparedView> {
-	const isPage = input.documentPart === 'page';
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
-	if (!identity || (input.documentPart && !isPage)) return prepareStatic(input);
+	if (!identity) return prepareStatic(input);
+	if (!input.documentPart) return prepareComponent(app, input, identity, renderId);
+	if (input.documentPart !== 'page' || !hydratesPages) return prepareStatic(input);
 	const { file, id: componentId } = identity;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
-	if (!isPage) {
-		if (!moduleUrl) return prepareStatic(input);
-		const { children: _, ...props } = input.props;
-		if (isRootOfDocument(app, file)) assertPropsReachBrowser(component, { props });
-		return prepareIsland(input, { moduleUrl, componentId, renderId });
-	}
 	if (!moduleUrl) throw new Error(`[ecopages] The Solid Page ${file} has no browser module to hydrate it.`);
 	const payload = composed?.payload ?? { props: input.props };
 	assertPropsReachBrowser(component, payload);

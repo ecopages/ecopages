@@ -5,6 +5,7 @@ import {
 	type ServeIntegration,
 } from '@ecopages/core/integration';
 import { SolidRenderer } from './render/solid-renderer.ts';
+import { ROOT_KIND_ATTRIBUTE } from './root/root-element.ts';
 import { SOLID_PLUGIN_NAME } from './solid.constants.ts';
 import { readHydrationScript } from './solid-internals/hydration-script.ts';
 
@@ -19,6 +20,13 @@ export type SolidOptions = {
 	 */
 	extensions?: string[];
 	integrationDependencies?: AssetDefinition[];
+	/**
+	 * Whether the browser hydrates the Pages. With `false` they are HTML, and only Islands hydrate.
+	 *
+	 * @default true
+	 * @internal
+	 */
+	hydratePages?: boolean;
 };
 
 /** The serve half of the Solid Integration: its renderer, and the script that records events until Solid hydrates. */
@@ -26,13 +34,14 @@ export function createServeIntegration(options: SolidOptions = {}): ServeIntegra
 	return defineServeIntegration({
 		name: SOLID_PLUGIN_NAME,
 		extensions: options.extensions ?? ['.tsx'],
-		renderer: (base) => new SolidRenderer(base),
+		renderer: (base) => new SolidRenderer(base, { hydratesPages: options.hydratePages ?? true }),
 		bundlesPageDependencies: true,
 		acceptsParams: true,
 		integrationDependencies: [
 			AssetFactory.createInlineScript({
 				position: 'head',
 				content: readHydrationScript(),
+				requiredElementAttribute: ROOT_KIND_ATTRIBUTE,
 				name: 'ecopages-solid-hydration',
 				attributes: { 'data-eco-persist': 'true' },
 			}),

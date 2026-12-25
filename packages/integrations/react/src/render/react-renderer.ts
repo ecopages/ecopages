@@ -80,7 +80,7 @@ import {
 	LATE_ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_TRIGGER_ATTRIBUTE,
 } from '../bundling/bootstrap-package-paths.ts';
-import { assertIsland, assertSingleRootAroundIsland, warnIdleTrigger } from './declared-island.ts';
+import { assertIsland, assertSingleRootAroundIsland } from './declared-island.ts';
 import { pageTreeHydration } from './page-tree-hydration.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -246,7 +246,6 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			? render.children === undefined
 			: render.documentPart !== 'html' && (pageTreeHydration.getStore() ?? false);
 		if (isIslandRender && hydrates) this.islandsInPlace.set(integrationContext, component);
-		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
 		return !hydrates;
 	}
 

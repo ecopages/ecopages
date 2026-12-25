@@ -1,30 +1,7 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import type { Page } from '@playwright/test';
-import { expect, test } from '../../app-fixture.ts';
+import { expect } from '../../app-fixture.ts';
 import { collectReports } from '../../utils/client-reports.ts';
-import { trackHmrBatches } from '../../utils/hmr.ts';
-import { expectCounter, hydrated } from './solid-page.ts';
-
-type Edit = (file: string, from: string, to: string) => Promise<void>;
-
-const markDocument = (page: Page) => page.evaluate(() => Object.assign(window, { sameDocument: true }));
-const isSameDocument = (page: Page) => page.evaluate(() => 'sameDocument' in window);
-
-const devTest = test.extend<{ edit: Edit }>({
-	edit: async ({ app, page }, use) => {
-		const save = trackHmrBatches(page);
-		const originals = new Map<string, string>();
-		await use(async (name, from, to) => {
-			const file = path.join(app.dir, 'src', name);
-			const source = readFileSync(file, 'utf8');
-			if (!originals.has(file)) originals.set(file, source);
-			expect(source).toContain(from);
-			await save([[file, source.replace(from, to)]]);
-		});
-		await save(originals);
-	},
-});
+import { devTest, isSameDocument, markDocument } from './dev-test.ts';
+import { expectCounter, hydrated, rootOf } from './solid-page.ts';
 
 devTest.describe('Edits of Solid modules', () => {
 	devTest('refreshes a component and keeps the state outside it', async ({ page, edit }) => {
@@ -205,5 +182,28 @@ devTest.describe('Edits of Solid modules', () => {
 		await expect(page.locator('h1[data-fixed]')).toBeVisible();
 		await hydrated(page);
 		await expectCounter(page, 'page-counter', 3);
+	});
+
+	devTest('refreshes a declared island in a Solid Layout', async ({ page, edit }) => {
+		await page.goto('/declared/');
+		await expect(rootOf(page, 'load-in-layout')).toHaveAttribute('data-eco-hydrated');
+
+		await edit('components/load-island.solid.tsx', '<p>', '<p data-edited>');
+
+		await expect(page.locator('p[data-edited]')).toBeVisible();
+		await expectCounter(page, 'load-in-layout', 0);
+	});
+
+	devTest('shows an edit of an island that still waits', async ({ page, edit }) => {
+		const reports = collectReports(page);
+		await page.goto('/waiting/');
+		await expect(rootOf(page, 'interaction')).not.toHaveAttribute('data-eco-hydrated');
+
+		await edit('components/interaction-island.solid.tsx', '<p>', '<p data-edited>');
+
+		await expect(page.locator('p[data-edited]')).toBeVisible();
+		await page.getByTestId('interaction').click();
+		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
+		expect(reports).toEqual([]);
 	});
 });

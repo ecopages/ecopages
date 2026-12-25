@@ -3,6 +3,7 @@ import { foreignBoundaryVariant } from '@ecopages/core/integration/browser-graph
 import { path } from '@ecopages/file-system/path';
 import {
 	DEVELOPMENT_BOOTSTRAP_PACKAGE,
+	DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
 	FOREIGN_BOUNDARY_PACKAGE,
 	REFRESH_PACKAGE,
 	SOLID_PLUGIN_NAME,
@@ -38,6 +39,7 @@ export function createSolidDevTransformContributor(options: {
 				'solid-js/refresh',
 				'@solidjs/web',
 				DEVELOPMENT_BOOTSTRAP_PACKAGE,
+				DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
 				FOREIGN_BOUNDARY_PACKAGE,
 				REFRESH_PACKAGE,
 			],

@@ -19,11 +19,13 @@ export class SolidHmrStrategy extends HmrStrategy {
 	readonly type = HmrStrategyType.INTEGRATION;
 	private readonly context: HmrContext;
 	private readonly owns: (file: string) => boolean;
+	private readonly hydratesPages: boolean;
 
-	constructor(context: HmrContext, owns: (file: string) => boolean) {
+	constructor(context: HmrContext, owns: (file: string) => boolean, hydratesPages: boolean) {
 		super();
 		this.context = context;
 		this.owns = owns;
+		this.hydratesPages = hydratesPages;
 	}
 
 	matches(filePath: string): boolean {
@@ -43,9 +45,9 @@ export class SolidHmrStrategy extends HmrStrategy {
 		);
 	}
 
-	/** A module that is not refreshable reloads every page; an update in place renders the Pages of Solid. */
+	/** A module that is not refreshable reloads every page; an update in place renders the hydrated Pages of Solid. */
 	override updatesPage(filePath: string, pageFile: string): boolean {
-		return this.owns(pageFile) || !this.isRefreshable(filePath);
+		return (this.hydratesPages && this.owns(pageFile)) || !this.isRefreshable(filePath);
 	}
 
 	override appliesInPlaceOnForeignPages(filePath: string): boolean {

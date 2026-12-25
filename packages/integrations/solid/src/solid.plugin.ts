@@ -12,11 +12,14 @@ export type { SolidOptions } from './serve.ts';
 
 /** The build half of the Solid Integration. */
 export class SolidPlugin extends IntegrationPlugin {
+	private readonly hydratesPages: boolean;
+
 	constructor(options: SolidOptions = {}) {
 		super({
 			serve: { module: '@ecopages/solid/serve', options },
 			serveIntegration: createServeIntegration(options),
 		});
+		this.hydratesPages = options.hydratePages ?? true;
 	}
 
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
@@ -42,7 +45,7 @@ export class SolidPlugin extends IntegrationPlugin {
 		if (!manager) return;
 		const { integrations } = context.appConfig;
 		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
-		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns);
+		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns, this.hydratesPages);
 		manager.registerStrategy(strategy);
 		manager.registerDevTransformContributor(createSolidDevTransformContributor({ owns, strategy }));
 	}

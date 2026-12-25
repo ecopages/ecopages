@@ -3,7 +3,8 @@ import { hydrate } from '@solidjs/web';
 import { hydrateRoots, type HydratableRoot, type HydrateRootsOptions } from '../root/browser/hydrate-roots.ts';
 import { composeView, renderPart } from '../compose-view.ts';
 import { createServerChildren } from './foreign-boundary.ts';
-import { forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
+import { dropEventsIn, forgetHydrationData, reopenHydration } from '../solid-internals/hydration-state.ts';
+import { LATE_ROOT_MODULE_ATTRIBUTE } from '../root/root-element.ts';
 import { BOOTSTRAP_SCRIPT_ID } from '../solid.constants.ts';
 
 function createView({ root, component }: HydratableRoot): () => unknown {
@@ -22,14 +23,15 @@ function createView({ root, component }: HydratableRoot): () => unknown {
 	);
 }
 
-/** Hydrates every Solid root of the document, now and after each client navigation. */
-export function hydrateSolidRoots(importModule?: HydrateRootsOptions['importModule']): void {
-	hydrateRoots({
+/** Hydrates the Solid roots of the document; see {@link hydrateRoots}. */
+export function hydrateSolidRoots(importModule?: HydrateRootsOptions['importModule']): ReturnType<typeof hydrateRoots> {
+	return hydrateRoots({
 		scriptId: BOOTSTRAP_SCRIPT_ID,
 		framework: 'Solid',
 		importModule,
 		hydrate: (loaded) => {
 			reopenHydration();
+			dropEventsIn(`[${LATE_ROOT_MODULE_ATTRIBUTE}]`);
 			const dispose = hydrate(createView(loaded) as Parameters<typeof hydrate>[0], loaded.host, {
 				renderId: loaded.root.renderId,
 			});

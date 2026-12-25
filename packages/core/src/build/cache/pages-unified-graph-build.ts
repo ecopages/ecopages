@@ -8,7 +8,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { isProductionRuntime } from '../../utils/runtime.ts';
-import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import {
 	requireBrowserBuildGlobalScriptResolution,
 	setupAppRuntimeIntegrations,

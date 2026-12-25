@@ -5,7 +5,7 @@ import { BaseLayout } from '@/layouts/base-layout';
 export default eco.page<object, JSX.Element>({
 	layout: BaseLayout,
 
-	metadata: () => ({ title: 'About | Blog', description: 'About the Ecopages Solid blog template.' }),
+	metadata: () => ({ title: 'About | Blog', description: 'What this blog is built with.' }),
 
 	render: () => (
 		<>
@@ -13,10 +13,10 @@ export default eco.page<object, JSX.Element>({
 				← Back to Blog
 			</a>
 			<article class="post-content">
-				<h1>About This Project</h1>
+				<h1>About this blog</h1>
 				<p>
-					The server renders every page to HTML. Solid takes over the same elements in the browser, and links
-					swap the page without a full load.
+					The posts are MDX files in <code>src/content/posts</code>. The server renders every page to HTML,
+					Solid takes over the same elements in the browser, and links swap the page without a full load.
 				</p>
 			</article>
 		</>

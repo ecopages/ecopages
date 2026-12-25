@@ -39,7 +39,7 @@ import {
 	resolveRenderLayouts,
 } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
-import { hasSingleRootElement } from './html-boundary.ts';
+import { hasSingleRootElement, rendersDocumentElement } from './html-boundary.ts';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
 import { REACT_PLUGIN_NAME, REACT_SSR_RENDER_TIMEOUT_MS } from '../plugin/react.constants.ts';
 import type { ReactRendererConfig } from '../plugin/react.types.ts';
@@ -111,6 +111,7 @@ type ReactRendererHookTargets = Pick<
 	| 'documentContributions'
 	| 'documentAttributes'
 	| 'documentShellProps'
+	| 'transformDocumentHtml'
 >;
 
 const ReactIntegrationRenderer = createIntegrationRenderer<ReactNode>(REACT_PLUGIN_NAME);
@@ -157,6 +158,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			this.collectPageBrowserGraphContributionHook(context);
 		this.hookTargets.composePage = ({ page, layouts }) => this.composePageHook(page, layouts);
 		this.hookTargets.documentShellProps = (renderOptions) => this.buildDocumentShellProps(renderOptions);
+		this.hookTargets.transformDocumentHtml = (html) => this.assertDocumentHydrates(html);
 		this.hookTargets.documentContributions = (context) => this.getHtmlDocumentContributionsHook(context);
 		this.hookTargets.documentAttributes = (renderOptions) => this.getDocumentAttributesHook(renderOptions);
 	}
@@ -258,16 +260,20 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 * Renders a tree to finished HTML, within the time limit of core alone in a document that streams.
 	 *
 	 * @param tree - What the tree renders, named in the timeout warning.
+	 * @param identifierPrefix - Starts the ids of `useId`. Left out for a finished Page alone, which the browser
+	 * hydrates without one.
 	 */
 	private renderReactTree(
 		element: ReactNode,
 		tree: EcoComponent | 'queued children',
 		delivery: RenderDelivery | undefined,
+		identifierPrefix: string | undefined,
 	): Promise<string> {
 		return renderReactHtml(this.getReactRuntimeModules(), element, {
 			timeoutMs: this.getRuntimeState().renderTimeoutMs,
 			label: typeof tree === 'string' ? tree : (getComponentIdentity(tree)?.file ?? 'component'),
 			nonce: delivery?.nonce,
+			identifierPrefix,
 			signal: delivery?.streams ? delivery.signal : undefined,
 			clientSignal: delivery?.clientSignal,
 		});
@@ -320,35 +326,12 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			element: react.createElement(react.Fragment, null, content),
 			mark: (html: string) => html,
 		};
-		const html = await this.renderReactTree(element, 'queued children', runtimeContext.delivery);
+		runtimeContext.renderedChildrenCount = (runtimeContext.renderedChildrenCount ?? 0) + 1;
+		const { delivery, renderedChildrenCount } = runtimeContext;
+		const identifierPrefix = delivery && `${delivery.renderId}_c_${renderedChildrenCount}`;
+		const html = await this.renderReactTree(element, 'queued children', delivery, identifierPrefix);
 
 		return await resolveTokens(mark(restoreRuntimeChildHtml(html, runtimeContext)));
-	}
-
-	private buildPagePayload<C>(renderOptions: IntegrationRendererRenderOptions<C>): {
-		pageModuleUrl: string | undefined;
-		pageProps: Record<string, unknown>;
-	} {
-		const layoutTiers = renderOptions.layoutEntries?.length
-			? resolveRenderLayouts(renderOptions, {
-					layout: renderOptions.Layout,
-					layoutEntries: renderOptions.layoutEntries,
-					params: renderOptions.params,
-					query: renderOptions.query,
-					locals: renderOptions.locals,
-				}).map((layout) => layout.props ?? {})
-			: undefined;
-
-		return {
-			pageModuleUrl: this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage),
-			pageProps: this.pagePayloadService.buildSerializedPageProps({
-				pageProps: renderOptions.pageProps,
-				params: renderOptions.params,
-				query: renderOptions.query,
-				layoutTiers,
-				routerOptions: this.routerAdapter?.options,
-			}),
-		};
 	}
 
 	/**
@@ -422,6 +405,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 			onError: (error) => delivery.onError(error, { retriesInBrowser: isHydratingPage }),
 			isDocument: input.documentPart === 'html',
 		});
+		this.assertLeavesDocumentToHtml(shell, input);
 		async function* completeFrames(): AsyncGenerator<LateFrame> {
 			if (isHydratingPage) yield { before: serializePageRootId(delivery.renderId), html: '', after: '' };
 			for await (const frame of frames) yield { ...frame, html: complete(frame.html) };
@@ -474,7 +458,11 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const hasResolvedChildHtml = input.children !== undefined;
 		const { react } = this.getReactRuntimeModules();
 		const { element, restoreChildren } = createComponentTree({ input, runtimeContext, react });
-		let html = restoreChildren(await this.renderReactTree(element, input.component, input.delivery));
+		const identifierPrefix =
+			componentInstanceId ?? (input.documentPart === 'page' ? undefined : input.delivery?.renderId);
+		const rendered = await this.renderReactTree(element, input.component, input.delivery, identifierPrefix);
+		this.assertLeavesDocumentToHtml(rendered, input);
+		let html = restoreChildren(rendered);
 		const componentFile = getComponentIdentity(componentConfig)?.file;
 		const isIslandRoot =
 			Boolean(componentFile && componentInstanceId && !hasResolvedChildHtml) &&
@@ -619,6 +607,39 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	}
 
 	/**
+	 * Fails a hydrating Page whose own React tree renders `<body>` or `<html>`, at any depth.
+	 *
+	 * @remarks
+	 * The browser hydrates the Page into `document.body`. React takes a `<body>` or `<html>` in the tree for the element
+	 * of the document, which makes that container its own ancestor: buttons work, and the first `selectionchange` of a
+	 * text field, which React hears on the document, never ends its search for the root and freezes the tab. React 19.0
+	 * and 19.2 both do. A `<head>` alone is left: React hydrates it from 19.1 on, and 19.0 logs a mismatch.
+	 *
+	 * The tree is checked before its children from another render are in it, so the markup of an Html template or
+	 * another Integration does not count. A React Layout around the Page of another Integration is not hydrated, so it
+	 * may render `<body>`. Late content of a streamed Page is not checked; development does not stream, so it checks
+	 * the whole tree.
+	 */
+	private assertLeavesDocumentToHtml(html: string, input: ComponentRenderInput): void {
+		if (input.documentPart !== 'page' && input.documentPart !== 'layout') return;
+		if (!pageTreeHydration.getStore() || !rendersDocumentElement(html)) return;
+		const files = [input.component, ...(input.component.config?.layouts ?? [])].flatMap(
+			(component) => getComponentIdentity(component)?.file ?? [],
+		);
+		const htmlTemplate = requireAppRuntime(this.appConfig).sourceKeys.toKey(
+			this.appConfig.absolutePaths.htmlTemplatePath,
+		);
+		throw new ReactRenderError(
+			[
+				'A React Page that hydrates cannot render <body> or <html>, and neither can its Layouts. React hydrates the Page inside <body>, so a second one freezes the browser when a visitor types.',
+				`1. In the Html template, ${htmlTemplate}, render <body>{children}</body> if it does not yet.`,
+				`2. Find <body> or <html> in the Page, its Layouts or a component they render, and return a fragment in its place: <>...</>. Move its attributes to the Html template.${files.map((file) => `\n   - ${file}`).join('')}`,
+				'HTML inserted with dangerouslySetInnerHTML counts too: remove the two tags from it and keep what is inside <body>.',
+			].join('\n'),
+		);
+	}
+
+	/**
 	 * @remarks
 	 * React reveals late content before the browser hydrates the Page, and hydration then has to find the tree the
 	 * server rendered. Around a Layout of another Integration it finds that Layout's markup instead.
@@ -677,54 +698,64 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	private buildDocumentShellProps<C>(options: IntegrationRendererRenderOptions<C>): {
 		pageProps: Record<string, unknown>;
-		documentProps?: Record<string, unknown>;
 	} {
-		const pagePayload = this.buildPagePayload(options);
-
-		return {
-			pageProps: pagePayload.pageProps,
-			documentProps: pagePayload.pageModuleUrl ? { pageModuleUrl: pagePayload.pageModuleUrl } : undefined,
-		};
-	}
-
-	private getHtmlDocumentContributionsHook<C>(
-		options: HtmlDocumentContributionContext<C>,
-	): HtmlDocumentContribution[] | undefined {
-		const renderOptions = options.renderOptions;
-		if (options.partial || !renderOptions) return undefined;
-		if (!this.routerAdapter) return this.buildRouterlessPageDataContributions(renderOptions);
-		if (isReactManagedComponent(renderOptions.HtmlTemplate, this.name)) return undefined;
-
-		const pagePayload = this.buildPagePayload(renderOptions);
-
-		return this.pagePayloadService.buildNonReactDocumentContributions({
-			htmlTemplate: renderOptions.HtmlTemplate,
-			pageProps: pagePayload.pageProps,
-			pageModuleUrl: pagePayload.pageModuleUrl,
-			reactIntegrationName: this.name,
-			routerEnabled: true,
-		});
+		return { pageProps: this.pagePayloadService.buildPageProps(options) };
 	}
 
 	/**
-	 * Publishes the props of a hydrating Page that has no router.
+	 * Writes the page data into the document of a hydrating Page.
 	 *
 	 * @remarks
-	 * A router's Html shell emits `__ECO_PAGE_DATA__` itself (`EcoPropsScript`). Without a router nothing does, so the
-	 * hydration entry and a direct HMR update would read empty props. The script is a head contribution, whatever
-	 * Integration owns the Html template, and only a Page the browser hydrates gets it.
+	 * The bootstrap cannot hydrate a Page without it, so the renderer writes it, whatever Integration owns the Html
+	 * template and whether or not a router is configured.
 	 */
-	private buildRouterlessPageDataContributions<C>(
-		renderOptions: IntegrationRendererRenderOptions<C>,
-	): HtmlDocumentContribution[] | undefined {
-		if (!this.hydratesPageTree()) return undefined;
-		const pagePayload = this.buildPagePayload(renderOptions);
+	private getHtmlDocumentContributionsHook<C>({
+		partial,
+		renderOptions,
+	}: HtmlDocumentContributionContext<C>): HtmlDocumentContribution[] | undefined {
+		if (partial || !renderOptions || !this.hydratesPageTree()) return undefined;
+		const moduleUrl = this.pagePayloadService.resolvePageModuleUrl(renderOptions.pagePackage);
+		if (!moduleUrl) {
+			throw new ReactRenderError(
+				`${renderOptions.file} hydrates in the browser, but its Page Package has no Page module, so nothing on it would respond. The likely cause is an earlier build or asset error in the log: fix that one first.`,
+			);
+		}
+		const { params, query, pageProps } = renderOptions;
+		const layoutTiers = renderOptions.layoutEntries?.length
+			? resolveRenderLayouts(renderOptions, {
+					layout: renderOptions.Layout,
+					layoutEntries: renderOptions.layoutEntries,
+					params,
+					query,
+					locals: renderOptions.locals,
+				}).map((layout) => layout.props ?? {})
+			: undefined;
 		return [
 			{
 				placement: 'head-append',
-				html: this.pagePayloadService.buildPageDataScript(pagePayload.pageProps, pagePayload.pageModuleUrl),
+				html: this.pagePayloadService.buildPageDataScript({
+					moduleUrl,
+					pageProps,
+					params,
+					query,
+					layoutTiers,
+					routerOptions: this.routerAdapter?.options,
+				}),
 			},
 		];
+	}
+
+	/**
+	 * @remarks
+	 * The bootstrap and the page data go into `<head>`, so a document without one would never hydrate.
+	 */
+	private assertDocumentHydrates(html: string): string {
+		if (this.hydratesRenderedTree() && !/<head[\s>]/i.test(html)) {
+			throw new ReactRenderError(
+				'The Html template renders no <head>, so the React Page inside it cannot hydrate: Ecopages writes its scripts and data there. Render <head> in the Html template (src/includes/html.*).',
+			);
+		}
+		return html;
 	}
 
 	private getDocumentAttributesHook<C>(
@@ -803,6 +834,7 @@ function createReactRendererHookFactory(
 				requireReactRendererHookTarget(hookTargets, 'documentShellProps')(options),
 			documentContributions: <C>(context: HtmlDocumentContributionContext<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentContributions')(context),
+			transformDocumentHtml: (html) => requireReactRendererHookTarget(hookTargets, 'transformDocumentHtml')(html),
 			documentAttributes: <C>(options: IntegrationRendererRenderOptions<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentAttributes')(options),
 			renderRoute: (options, render) =>

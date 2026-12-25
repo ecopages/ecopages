@@ -77,14 +77,14 @@ New apps do not get this automatically. [`@ecopages/docs-kit`](packages/docs-kit
 Explore Ecopages' capabilities by running any of the available playgrounds:
 
 ```bash
-# Run a specific playground (e.g. global, react, tailwind-v4)
-pnpm --filter @ecopages/playground-global run dev
+# Run a specific playground (e.g. kitchen-sink, tailwind-v4)
+pnpm --filter @ecopages/kitchen-sink run dev
 
 # Production start command
 pnpm --filter @ecopages/playground-explicit-routes run start
 ```
 
-Use workspace package names in the format `@ecopages/playground-<name>`.
+The package name of each playground is in its `package.json`.
 
 ### Templates
 

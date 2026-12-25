@@ -119,7 +119,7 @@ type MyComponentProps = { label: string };
 
 export const MyComponent = eco.component({
 	dependencies: {
-		scripts: [{ src: './my-component.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } }],
+		scripts: [{ src: './my-component.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: (props: MyComponentProps) => <my-component {...props} />,
 });

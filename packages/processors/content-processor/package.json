@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/content-processor",
-	"version": "0.16.2",
+	"version": "0.17.0",
 	"description": "Scan MDX collections at build time and expose typed ecopages:content/* virtual modules for pages and scripts",
 	"keywords": [
 		"content",
@@ -38,12 +38,12 @@
 		"@ecopages/logger": "^0.3.0",
 		"remark-frontmatter": "^5.0.0",
 		"unified": "^11.0.5",
-		"yaml": "^2.9.0"
+		"yaml": "^2.9.1"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
-		"vitest": "^4.1.6",
-		"zod": "^4.4.3"
+		"vitest": "^5.1.2",
+		"zod": "^4.6.7"
 	},
 	"exports": {
 		".": {

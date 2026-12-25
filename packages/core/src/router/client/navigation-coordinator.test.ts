@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEcoNavigationRuntime, getEcoNavigationRuntime } from './navigation-coordinator.ts';
 
 describe('getEcoNavigationRuntime', () => {
+	it('returns a coordinator on a server whose DOM defines a window that takes no listeners', async () => {
+		vi.stubGlobal('window', {});
+		vi.resetModules();
+		const { getEcoNavigationRuntime: getServerRuntime } = await import('./navigation-coordinator.ts');
+
+		expect(getServerRuntime().getOwnerState().owner).toBe('none');
+	});
+
 	it('shares one coordinator across calls without adding a window property', () => {
 		const browserWindow = new EventTarget();
 		vi.stubGlobal('window', browserWindow);

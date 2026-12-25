@@ -1,3 +1,4 @@
+import { withBasePath } from '@ecopages/core';
 import { BaseLayout } from '../layouts/base-layout';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { logoOnGhDarkPng } from 'ecopages:images';
@@ -7,12 +8,17 @@ export const config = {
     layout: { component: BaseLayout, props: () => ({ prose: true }) },
 };
 
+export const getMetadata = () => ({
+	title: 'Image detail',
+	description: 'The target of the image view transition.',
+});
+
 # Image detail
 
-The same image now uses the shared `data-view-transition="kita-image"` name, so the browser morphs it between pages.
+The same image now uses the shared `data-view-transition="logo-image"` name, so the browser morphs it between pages.
 
-<div data-view-transition="kita-image" data-view-transition-animate="fade" data-view-transition-duration="600ms" class={styles.frame}>
+<div data-view-transition="logo-image" data-view-transition-animate="fade" data-view-transition-duration="600ms" class={styles.frame}>
     <EcoImage {...logoOnGhDarkPng} alt="Logo on GitHub dark" width={800} height={600} />
 </div>
 
-[← Back to the image page](/image) · [Home](/)
+<a href={withBasePath('/image/')}>← Back to the image page</a> · <a href={withBasePath('/')}>Home</a>

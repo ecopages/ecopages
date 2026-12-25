@@ -1,9 +1,10 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { approvePnpmBuilds } from '../packages/ecopages/bin/pnpm-build-approvals.js';
 import { findPublishablePackageDirs, readJsonFile, writeJsonFile } from './package-utils.ts';
 import { findTemplate, readTemplateManifest, templateBuildOutputs } from './template-manifest.ts';
 import { readServedOrigin } from '../packages/core/__fixtures__/served-origin.ts';
@@ -110,8 +111,9 @@ function packPackages(tarballsDir: string): Map<string, string> {
  * keeps the sibling files it reads, such as the llm-wiki app's `../wiki`.
  * pnpm 11 ignores `overrides` in `package.json`, so they live in the project's `pnpm-workspace.yaml`.
  * Without them, pnpm resolves the sibling packages that the tarballs depend on from the registry and
- * the smoke test would run published code. `allowBuilds` keeps pnpm from failing on the esbuild and
- * sharp install scripts, and `minimumReleaseAge: 0` lets a template depend on a just-published release.
+ * the smoke test would run published code. `minimumReleaseAge: 0` lets a template depend on a just-published release.
+ * Both are added to the file `ecopages init` writes, which alone approves install scripts: an install that needs an
+ * approval a new project would not have fails here too.
  */
 function createProject(templateId: string, projectRoot: string, tarballs: Map<string, string>): string {
 	const template = findTemplate(readTemplateManifest(), templateId);
@@ -147,17 +149,10 @@ function createProject(templateId: string, projectRoot: string, tarballs: Map<st
 	const overrides = [...tarballs].map(
 		([name, tarball]) => `  ${JSON.stringify(name)}: ${JSON.stringify(`file:${tarball}`)}`,
 	);
-	writeFileSync(
+	approvePnpmBuilds(projectDir, 'pnpm');
+	appendFileSync(
 		path.join(projectDir, 'pnpm-workspace.yaml'),
-		[
-			'overrides:',
-			...overrides,
-			'allowBuilds:',
-			'  esbuild: true',
-			'  sharp: true',
-			'minimumReleaseAge: 0',
-			'',
-		].join('\n'),
+		['overrides:', ...overrides, 'minimumReleaseAge: 0', ''].join('\n'),
 	);
 	return projectDir;
 }

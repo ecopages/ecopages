@@ -1,6 +1,5 @@
 /** @jsxImportSource @kitajs/html */
 import { eco } from '@ecopages/core';
-import type { EcoPagesElement } from '@ecopages/core';
 import { KitaCounter } from './kita-counter.kita';
 import { LitCounter } from './lit-counter.lit';
 import { RadiantCounterComponent } from './radiant-counter.eco';
@@ -11,8 +10,8 @@ type IntegrationCounterGroupProps = {
 	radiantId: string;
 };
 
-export const IntegrationCounterGroup = eco.component<IntegrationCounterGroupProps, EcoPagesElement>({
-	render: ({ testId, radiantId }) => (
+export const IntegrationCounterGroup = eco.component({
+	render: ({ testId, radiantId }: IntegrationCounterGroupProps) => (
 		<div class="flex flex-wrap gap-3" data-testid={testId}>
 			<RadiantCounterComponent id={radiantId} />
 			<KitaCounter />

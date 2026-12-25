@@ -1,4 +1,4 @@
-import { Suspense, use, useId, type ReactElement, type ReactNode } from 'react';
+import { Suspense, use, useId, ViewTransition, type ReactElement, type ReactNode } from 'react';
 import type { LateFrame } from '@ecopages/core/integration';
 import { describe, expect, it, vi } from 'vitest';
 import { ReactRenderError } from './errors.ts';
@@ -106,6 +106,17 @@ describe('streamReactHtml', () => {
 		const content = received.find(({ html }) => html !== '');
 		expect(content?.html).toBe('<div hidden id="eco-7S:0"><p>late</p></div>');
 		expect(content?.after).toMatch(/^<script>.*\$RC\("eco-7B:0","eco-7S:0"\)<\/script>$/s);
+	});
+
+	it('puts each tree in an element of the same name, because React DOM remembers every name it renders', async () => {
+		const createElement = vi.spyOn(runtime.react, 'createElement');
+		await stream(null);
+		await stream(null);
+
+		const [first, second] = createElement.mock.calls.map(([type]) => type);
+		createElement.mockRestore();
+		expect(first).toMatch(/^eco-stream-/);
+		expect(second).toBe(first);
 	});
 
 	it('sends the fallback of a boundary with no element around it', async () => {
@@ -305,7 +316,9 @@ describe('streamReactHtml', () => {
 			<main>
 				<form action={() => {}} />
 				<Suspense fallback="f">
-					<link rel="stylesheet" href="/a.css" precedence="default" />
+					<ViewTransition>
+						<img src="/a.png" alt="" />
+					</ViewTransition>
 					<p>ready</p>
 				</Suspense>
 				<Late Gated={Gated}>late</Late>

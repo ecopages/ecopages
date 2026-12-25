@@ -7,7 +7,7 @@ import path from 'node:path';
  * error overlay.
  */
 export const DEVELOPMENT_UPDATE_CODE =
-	/react-refresh|__ecoRefresh|performReactRefresh|x-ecopages-page-refetch|data-eco-hmr-href|__ecopages_build_error__|could not be refetched/u;
+	/react-refresh|__ecoRefresh|performReactRefresh|x-ecopages-page-refetch|data-eco-hmr-(?:href|inline)|__ecopages_build_error__|could not be refetched/u;
 
 /**
  * A marker of the head merge, which runs on a client navigation and after a hot update, so a production build of a

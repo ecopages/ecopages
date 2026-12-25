@@ -14,7 +14,7 @@ test.describe('Solid beside other Integrations', () => {
 		await page.goto('/');
 		await hydrated(page);
 
-		await expect(page.locator('eco-solid-root[data-eco-island][data-eco-island-integration=solid]')).toHaveCount(2);
+		await expect(page.locator('eco-solid-root[data-eco-island][data-eco-island-integration=solid]')).toHaveCount(3);
 		await expectCounter(page, 'one', 0);
 		await expectCounter(page, 'two', 5);
 		await expect(page.getByTestId('one')).toHaveText('one: 1');

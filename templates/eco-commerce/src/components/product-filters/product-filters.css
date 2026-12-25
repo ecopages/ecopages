@@ -102,7 +102,7 @@
 	}
 }
 
-/* With JavaScript every change applies itself, so the button that submits the form without it goes. */
+/* With JavaScript the filters apply without a button: a choice at once, a price on Enter or when focus leaves it. */
 product-filters:defined .product-filters__apply {
 	@apply hidden;
 }

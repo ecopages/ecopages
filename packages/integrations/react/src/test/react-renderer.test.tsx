@@ -23,12 +23,11 @@ import type { ProcessedAsset } from '@ecopages/core/integration';
 import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/client';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
 import { describeRendererContract } from '@ecopages/testing/renderer-contract';
-import React, { type JSX, type ReactNode } from 'react';
+import React, { useId, type JSX, type ReactNode } from 'react';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
 import type { ReactRuntimeModules } from '../render/react-runtime.ts';
 import { toRootRelativePath } from '@ecopages/core/build';
 import { getIslandComponentKey } from '../hydration/hydration-asset.ts';
-import { ECO_PAGE_DATA_TIERS_KEY } from '../hydration/page-data-manifest.ts';
 import { getForeignSubtreeKey, renderForeignSubtreeBoundary } from '../hydration/foreign-subtree.ts';
 import { Page } from './fixture/test-page';
 
@@ -72,6 +71,7 @@ const createAssetProcessingServiceMock = () => ({
 				attributes?: Record<string, string>;
 				name?: string;
 				kind?: string;
+				packageRole?: string;
 			}>,
 		) =>
 			deps.map((dep) => ({
@@ -79,6 +79,7 @@ const createAssetProcessingServiceMock = () => ({
 				srcUrl: dep.groupedBundle ? `/assets/${dep.groupedBundle.entryName}.js` : '/assets/mock.js',
 				groupedBundle: dep.groupedBundle,
 				attributes: dep.attributes,
+				packageRole: dep.packageRole,
 				filepath: `/dist/${dep.name ?? 'asset'}.js`,
 			})),
 	),
@@ -340,6 +341,23 @@ describe('ReactRenderer', () => {
 			]);
 		});
 
+		it('starts the ids of an island with its component id, so two islands share none', async () => {
+			const { testRenderer } = createRendererWithAssets();
+			const Component = (() => <i id={useId()} />) as unknown as EcoComponent;
+			Component.config = { identity: { id: 'component-id', file: pageFilePath, integration: 'react' } };
+			const renderIsland = async (componentInstanceId: string) =>
+				(
+					await testRenderer.renderComponent({
+						component: Component,
+						props: {},
+						integrationContext: { componentInstanceId },
+					})
+				).html;
+
+			expect(await renderIsland('island-1')).toContain('id="_island-1R_0_"');
+			expect(await renderIsland('island-2')).toContain('id="_island-2R_0_"');
+		});
+
 		it('stamps an attachable component root as an island host', async () => {
 			const { testRenderer } = createRendererWithAssets();
 			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
@@ -370,25 +388,6 @@ describe('ReactRenderer', () => {
 				getIslandComponentKey(toRootRelativePath(Config.rootDir, pageFilePath), Component.config),
 			);
 			expect(result.rootAttributes?.['data-eco-props']).toBe(btoa(JSON.stringify({ title: 'Island' })));
-		});
-
-		it('does not emit island hydration for the page owner React tree', async () => {
-			const { testRenderer, assetResolver } = createRendererWithAssets();
-			const Component = ((props: { title: string }) => <h3>{props.title}</h3>) as unknown as EcoComponent<{
-				title: string;
-			}>;
-			Component.config = {
-				identity: {
-					id: 'page',
-					file: pageFilePath,
-					integration: 'react',
-					defaultPage: true,
-				},
-			};
-
-			await testRenderer.buildPageClientBrowserAssets(createPageClientPlan('react', Component));
-
-			expect(assetResolver.processDependencies).not.toHaveBeenCalled();
 		});
 
 		it('resolves pending lazy scripts to the grouped browser output URL', async () => {
@@ -1042,6 +1041,8 @@ describe('ReactRenderer', () => {
 			{
 				kind: 'script',
 				filepath: '/virtual/react-hydration.js',
+				srcUrl: '/assets/page.js',
+				packageRole: 'page-module',
 			},
 		] as any;
 
@@ -1074,9 +1075,7 @@ describe('ReactRenderer', () => {
 		};
 
 		const withoutForceSpy = vi.spyOn(withoutForce.hydrationAssetService, 'createPageBrowserGraphDependencies');
-		const withForceSpy = vi
-			.spyOn(withForce.hydrationAssetService, 'createPageBrowserGraphDependencies')
-			.mockResolvedValue([]);
+		const withForceSpy = vi.spyOn(withForce.hydrationAssetService, 'createPageBrowserGraphDependencies');
 		withoutForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/without-force.tsx`);
 		withForce.importedPageFileOverride = createPageModule(`${Config.rootDir}/src/pages/with-force.tsx`);
 
@@ -1087,42 +1086,134 @@ describe('ReactRenderer', () => {
 		expect(withForceSpy).toHaveBeenCalledWith(`${Config.rootDir}/src/pages/with-force.tsx`);
 	});
 
-	it('should emit page data for a hydrating page without a router, and not for a page that never hydrates', async () => {
-		const hydrating = createRenderer({ forceBrowserGraph: true });
-		const plain = createRenderer();
-		vi.spyOn(hydrating.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
-		for (const testRenderer of [hydrating, plain]) {
-			testRenderer.importedPageFileOverride = { default: Page, config: {} } as EcoPageFile;
-		}
+	it.each([
+		{ router: 'a router', reactConfig: { routerAdapter: mockRouterAdapter }, shell: 'React', Html: HtmlTemplate },
+		{
+			router: 'a router',
+			reactConfig: { routerAdapter: mockRouterAdapter },
+			shell: 'other',
+			Html: NonReactHtmlTemplate,
+		},
+		{ router: 'no router', reactConfig: { forceBrowserGraph: true }, shell: 'React', Html: HtmlTemplate },
+		{ router: 'no router', reactConfig: { forceBrowserGraph: true }, shell: 'other', Html: NonReactHtmlTemplate },
+	])('writes the page data of a hydrating Page once, with $router in a $shell Html template', async (scenario) => {
+		const testRenderer = createRenderer(scenario.reactConfig);
+		testRenderer.htmlTemplate = scenario.Html as unknown as EcoComponent<HtmlTemplateProps>;
+		testRenderer.importedPageFileOverride = { default: Page, config: {} } as EcoPageFile;
 
-		const withData = await new Response(
-			(await hydrating.execute({ file: pageFilePath, params: {}, query: {} })).body as BodyInit,
-		).text();
-		const without = await new Response(
-			(await plain.execute({ file: pageFilePath, params: {}, query: {} })).body as BodyInit,
-		).text();
+		const { body } = await testRenderer.execute({ file: pageFilePath, params: {}, query: {} });
+		const html = await new Response(body as BodyInit).text();
 
-		expect(withData).toContain('<script id="__ECO_PAGE_DATA__" type="application/json">');
-		expect(without).not.toContain('__ECO_PAGE_DATA__');
+		expect(html.match(/<script id="__ECO_PAGE_DATA__" type="application\/json">/g)).toHaveLength(1);
+		expect(html).toMatch(/"moduleUrl":"\/assets\/[^"]+"/);
 	});
 
-	it('should emit canonical page data for router-backed pages inside non-react html templates', async () => {
-		const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
-		testRenderer.htmlTemplate = NonReactHtmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
-		testRenderer.importedPageFileOverride = {
-			default: Page,
-			config: {},
-		} as EcoPageFile;
+	it('writes no page data for a Page that never hydrates', async () => {
+		const testRenderer = createRenderer();
+		testRenderer.importedPageFileOverride = { default: Page, config: {} } as EcoPageFile;
 
-		const result = await testRenderer.execute({
-			file: pageFilePath,
-			params: {},
-			query: {},
+		const { body } = await testRenderer.execute({ file: pageFilePath, params: {}, query: {} });
+
+		expect(await new Response(body as BodyInit).text()).not.toContain('__ECO_PAGE_DATA__');
+	});
+
+	describe('a document the browser cannot hydrate', () => {
+		const layoutFile = `${Config.rootDir}/src/layouts/body-layout.tsx`;
+		const BodyLayout = eco.layout<JSX.Element>({
+			integration: 'react',
+			identity: { id: 'body-layout', file: layoutFile, integration: 'react' },
+			render: ({ children }) => <body className="site">{children}</body>,
+		});
+		const PageInBodyLayout = eco.page({
+			integration: 'react',
+			identity: { id: 'in-body-layout', file: pageFilePath, integration: 'react', defaultPage: true },
+			layout: BodyLayout,
+			render: () => <h1>Hello</h1>,
+		});
+		const BodylessHtml: EcoComponent<HtmlTemplateProps, JSX.Element> = ({ children }) => (
+			<html lang="en">
+				<head />
+				{children}
+			</html>
+		);
+		const renderPage = async (testRenderer: TestReactRenderer, page: unknown, html: unknown) => {
+			testRenderer.htmlTemplate = html as EcoComponent<HtmlTemplateProps>;
+			testRenderer.importedPageFileOverride = { default: page } as EcoPageFile;
+			const { body } = await testRenderer.execute({ file: pageFilePath, params: {}, query: {} });
+			return await new Response(body as BodyInit).text();
+		};
+
+		it.each<[string, (children: ReactNode) => JSX.Element]>([
+			['<body>', (children) => <body>{children}</body>],
+			[
+				'<head> and <body>',
+				(children) => (
+					<>
+						<head>
+							<meta name="author" content="Ada" />
+						</head>
+						<body>{children}</body>
+					</>
+				),
+			],
+			['<html>', (children) => <html lang="en">{children}</html>],
+			[
+				'<body> in another element',
+				(children) => (
+					<div className="root">
+						<body>{children}</body>
+					</div>
+				),
+			],
+		])('fails and names the Layout when a Layout of a hydrating Page renders %s', async (_name, render) => {
+			const Layout = eco.layout<JSX.Element>({
+				integration: 'react',
+				identity: { id: 'body-layout', file: layoutFile, integration: 'react' },
+				render: ({ children }) => render(children),
+			});
+			const page = eco.page({
+				integration: 'react',
+				identity: { id: 'in-body-layout', file: pageFilePath, integration: 'react', defaultPage: true },
+				layout: Layout,
+				render: () => <h1>Hello</h1>,
+			});
+			const rendering = renderPage(createRenderer({ routerAdapter: mockRouterAdapter }), page, BodylessHtml);
+
+			await expect(rendering).rejects.toThrow(
+				/In the Html template, src\/includes\/html\.\S+, render <body>{children}<\/body>/,
+			);
+			await expect(rendering).rejects.toThrow(`return a fragment in its place: <>...</>`);
+			await expect(rendering).rejects.toThrow(`\n   - ${pageFilePath}\n   - ${layoutFile}\n`);
 		});
 
-		const text = await new Response(result.body as BodyInit).text();
-		expect(text).toContain('<script id="__ECO_PAGE_DATA__" type="application/json">');
-		expect(text).not.toContain('__ECO_PAGE_DATA_FALLBACK__');
+		it('fails and names the Page when its Page Package has no Page module', async () => {
+			const testRenderer = createRenderer({ routerAdapter: mockRouterAdapter });
+			vi.spyOn(testRenderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([]);
+
+			const rendering = renderPage(testRenderer, Page, HtmlTemplate);
+
+			await expect(rendering).rejects.toThrow(
+				`${pageFilePath} hydrates in the browser, but its Page Package has no Page module`,
+			);
+			await expect(rendering).rejects.toThrow('an earlier build or asset error in the log');
+		});
+
+		it('keeps a <body> in the Layout of a Page that never hydrates', async () => {
+			const html = await renderPage(createRenderer(), PageInBodyLayout, BodylessHtml);
+
+			expect(html).toContain('<body class="site"><h1>Hello</h1></body>');
+		});
+
+		it('fails when the Html template has no <head> to write the scripts and data to', async () => {
+			const HeadlessHtml = Object.assign(
+				({ children }: HtmlTemplateProps) => `<html lang="en"><body>${children}</body></html>`,
+				{ config: NonReactHtmlTemplate.config },
+			);
+
+			await expect(
+				renderPage(createRenderer({ routerAdapter: mockRouterAdapter }), Page, HeadlessHtml),
+			).rejects.toThrow('The Html template renders no <head>');
+		});
 	});
 
 	describe('page data from a Dynamic Page whose middleware provides a secret', () => {
@@ -1194,37 +1285,7 @@ describe('ReactRenderer', () => {
 				props: { user: { id: 'u1', name: 'Ada' }, params: {}, query: {} },
 				tiers: [{ name: 'Ada' }],
 			});
-			expect(JSON.stringify(payload)).not.toContain(ECO_PAGE_DATA_TIERS_KEY);
 		});
-	});
-
-	it.each([
-		{
-			name: 'a router with a React html template',
-			reactConfig: { routerAdapter: mockRouterAdapter },
-			htmlTemplate: HtmlTemplate,
-		},
-		{
-			name: 'a non-react html template without a router',
-			reactConfig: undefined,
-			htmlTemplate: NonReactHtmlTemplate,
-		},
-	])('builds the route payload once for $name', async ({ reactConfig, htmlTemplate }) => {
-		const testRenderer = createRenderer(reactConfig);
-		testRenderer.htmlTemplate = htmlTemplate as unknown as EcoComponent<HtmlTemplateProps>;
-		testRenderer.importedPageFileOverride = {
-			default: Page,
-			config: {},
-		} as EcoPageFile;
-		const buildSerializedPageProps = vi.spyOn(testRenderer.pagePayloadService, 'buildSerializedPageProps');
-
-		await testRenderer.execute({
-			file: pageFilePath,
-			params: {},
-			query: {},
-		});
-
-		expect(buildSerializedPageProps).toHaveBeenCalledTimes(1);
 	});
 
 	it('should resolve deferred cross-integration layout components in render', async () => {
@@ -1344,6 +1405,7 @@ describe('ReactRenderer', () => {
 						position: 'body',
 						attributes: { type: 'module' },
 					},
+					{ kind: 'script', srcUrl: '/assets/page.js', packageRole: 'page-module' },
 				] as ProcessedAsset[],
 				chunkAssets: [
 					{
@@ -1484,9 +1546,11 @@ describe('ReactRenderer', () => {
 		});
 
 		it.each([
-			['as an export', { middleware: [() => undefined] }],
-			['on its config', { config: { middleware: [() => undefined] } }],
-		])('fails for an MDX Page that declares middleware %s', async (_label, declared) => {
+			['middleware', 'as an export', { middleware: [() => undefined] }],
+			['middleware', 'on its config', { config: { middleware: [() => undefined] } }],
+			['stream', 'as an export', { stream: true }],
+			['cache, stream', 'on its config', { config: { cache: 'dynamic', stream: true } }],
+		])('fails for an MDX Page that declares %s %s', async (option, _where, declared) => {
 			const testRenderer = createRenderer({ mdxExtensions: ['.mdx'] });
 			vi.spyOn(testRenderer['pageModuleLoaderService'], 'importPageFile').mockResolvedValue({
 				default: () => 'secret',
@@ -1494,7 +1558,7 @@ describe('ReactRenderer', () => {
 			} as unknown as EcoPageFile);
 
 			await expect(testRenderer.loadPageModule('/tmp/page.mdx')).rejects.toThrow(
-				'/tmp/page.mdx declares middleware outside eco.page()',
+				`/tmp/page.mdx declares ${option} outside eco.page()`,
 			);
 		});
 	});

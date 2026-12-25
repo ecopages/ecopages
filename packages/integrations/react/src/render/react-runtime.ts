@@ -28,6 +28,11 @@ export type RenderReactHtmlOptions = {
 	label: string;
 	/** The CSP nonce for the form replay script. */
 	nonce?: string;
+	/**
+	 * Starts every id `useId` makes, so several React trees can share a document. The browser has to hydrate with the
+	 * same prefix.
+	 */
+	identifierPrefix?: string;
 };
 
 /**
@@ -111,11 +116,12 @@ const DOCTYPE = '<!DOCTYPE html>';
  * @remarks
  * It only feeds React's client reveal timing for streamed boundaries, which a complete document
  * never uses. Left in, it makes the output two root nodes, so an Island Host loses its host
- * attributes and never hydrates, and it is an inline script a strict CSP blocks. The pattern is
- * React's exact output, so user markup is never matched.
+ * attributes and never hydrates, and it is an inline script a strict CSP blocks. React gives it an id on an `<html>`
+ * root, which starts with the `identifierPrefix` of the render. The rest of the pattern is React's exact output, so
+ * user markup is never matched.
  */
 const REVEAL_TIMING_SCRIPT =
-	/<script(?: id="_R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
+	/<script(?: id="_[^"]*R_")?>requestAnimationFrame\(function\(\)\{\$RT=performance\.now\(\)\}\);<\/script>/;
 
 /**
  * Puts `nonce` on the script React adds to HTML with a form whose action is a function.
@@ -146,8 +152,8 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  *   below, not a logged error.
  * - An unbounded `progressiveChunkSize` keeps resolved boundaries inline. With the default,
  *   React moves a large boundary after its fallback and reveals it with an inline script.
- *   A boundary that renders a `precedence` stylesheet is still moved; that HTML fails the
- *   render so the stylesheet is declared as a Dependency instead.
+ *   React still moves a boundary with an eager image inside a `ViewTransition` and, in 19.2 only, one with a
+ *   `precedence` stylesheet; that HTML fails the render.
  * - React prefixes an `<html>` root with a doctype; the document shell writes its own, so
  *   the prefix is dropped.
  * - Waiting is bounded by `signal` when it is given, else by the active {@link runWithRenderBudget}
@@ -186,6 +192,7 @@ export async function renderReactHtml(
 
 	try {
 		const { prelude } = await runtime.reactDomStatic.prerenderToNodeStream(element, {
+			identifierPrefix: options.identifierPrefix,
 			progressiveChunkSize: Number.POSITIVE_INFINITY,
 			signal,
 			onError(error) {
@@ -207,6 +214,7 @@ export async function renderReactHtml(
 						element,
 						options.label,
 						options.signal ? 'time limit of the streamed Page' : `${budget.timeoutMs}ms render time limit`,
+						options.identifierPrefix,
 					)
 				: prerendered;
 		if (timedOut && !options.signal && !budget.warned) {
@@ -240,9 +248,15 @@ function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: A
 	};
 }
 
-function renderFallbackHtml(runtime: ReactRuntimeModules, element: ReactNode, label: string, limit: string): string {
+function renderFallbackHtml(
+	runtime: ReactRuntimeModules,
+	element: ReactNode,
+	label: string,
+	limit: string,
+	identifierPrefix: string | undefined,
+): string {
 	try {
-		return runtime.reactDomServer.renderToString(element);
+		return runtime.reactDomServer.renderToString(element, { identifierPrefix });
 	} catch (error) {
 		throw new ReactRenderError(
 			`React server rendering of ${label} produced no HTML: its shell did not finish within the ${limit}.`,
@@ -263,8 +277,8 @@ const OUTLINED_BOUNDARY_REVEAL = /\$RC\("B:[0-9a-f]+","S:[0-9a-f]+"\)<\/script>/
 
 /**
  * @remarks
- * React still outlines a boundary that renders a `precedence` stylesheet, even
- * with an unbounded `progressiveChunkSize`. `<template id="B:` also marks
+ * Even with an unbounded `progressiveChunkSize`, React outlines a boundary that holds an eager image inside a
+ * `ViewTransition`, and in 19.2 one that renders a `precedence` stylesheet. `<template id="B:` also marks
  * pending, errored and aborted boundaries that must keep serving their fallback,
  * so this looks for the reveal of a completed segment. Matching React's exact
  * call keeps user markup that mentions `id="S:` or `$RC(` from failing the render.
@@ -272,7 +286,7 @@ const OUTLINED_BOUNDARY_REVEAL = /\$RC\("B:[0-9a-f]+","S:[0-9a-f]+"\)<\/script>/
 function assertNoOutlinedSuspenseBoundary(html: string, label: string): void {
 	if (OUTLINED_BOUNDARY_REVEAL.test(html)) {
 		throw new ReactRenderError(
-			`React server rendering of ${label} moved a Suspense boundary out of line. Declare the stylesheet as a Dependency instead of rendering a link with rel="stylesheet" and a precedence inside the boundary.`,
+			`React server rendering of ${label} moved a Suspense boundary out of line. If the boundary renders an image inside a ViewTransition, give the image loading="lazy". If it renders a link with rel="stylesheet" and a precedence, declare the stylesheet as a Dependency instead, or update React from 19.2 to 19.3.`,
 		);
 	}
 }

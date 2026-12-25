@@ -2,7 +2,8 @@ import { createElement, Suspense, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EcoComponent } from '@ecopages/core';
 import { renderReactHtml, resolveReactRuntimeModules } from '../render/react-runtime.ts';
-import { createLazyCollectionComponents } from './lazy-collection-components.ts';
+import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
+import { createLazyCollectionComponents as createBrowserLazyCollectionComponents } from './lazy-collection-components.ts';
 
 function entry(text: string): EcoComponent<Record<string, unknown>> {
 	return (() => createElement('p', null, text)) as unknown as EcoComponent<Record<string, unknown>>;
@@ -32,6 +33,7 @@ function render(node: ReactNode): Promise<string> {
 describe('createLazyCollectionComponents', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 	});
 
 	it('returns the same component for a slug and a different one per slug', () => {
@@ -83,7 +85,24 @@ describe('createLazyCollectionComponents', () => {
 		expect(await render(createElement(retried))).toBe('<p>recovered</p>');
 	});
 
+	it.each([
+		['an event target, as Radiant installs', () => new EventTarget()],
+		['no addEventListener, as Lit installs', () => ({})],
+	])('retries a failed load on the server while the global document is %s', async (_name, createDocument) => {
+		vi.stubGlobal('document', createDocument());
+		vi.stubGlobal('window', globalThis);
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const load = vi.fn<Load>().mockRejectedValueOnce(new Error('network')).mockResolvedValue(entry('recovered'));
+		const posts = createLazyCollectionComponents(loader(load));
+
+		await expect(render(createElement(posts.get('first')))).rejects.toThrow('network');
+
+		expect(await render(createElement(posts.get('first')))).toBe('<p>recovered</p>');
+		expect(load).toHaveBeenCalledTimes(2);
+	});
+
 	it('starts a new lookup on the server when the collection loader is a new function', async () => {
+		vi.stubGlobal('window', globalThis);
 		const collection = uniqueCollection();
 		const first = createLazyCollectionComponents(loader(async () => entry('old graph'), collection));
 		await render(createElement(first.get('first')));
@@ -94,40 +113,31 @@ describe('createLazyCollectionComponents', () => {
 		expect(await render(createElement(reloaded.get('first')))).toBe('<p>new graph</p>');
 	});
 
-	function withBrowserWindow(run: () => Promise<void>): Promise<void> {
-		vi.stubGlobal('window', globalThis);
-		return run().finally(() => vi.unstubAllGlobals());
-	}
-
 	it('keeps loaded entries in the browser when a re-evaluated Page passes a new loader for the collection', async () => {
-		await withBrowserWindow(async () => {
-			const collection = uniqueCollection();
-			const firstLoad = vi.fn(async (slug: string) => entry(`first loader ${slug}`));
-			const first = createLazyCollectionComponents(loader(firstLoad, collection));
-			const loaded = first.get('first-post');
-			await render(createElement(loaded));
+		const collection = uniqueCollection();
+		const firstLoad = vi.fn(async (slug: string) => entry(`first loader ${slug}`));
+		const first = createBrowserLazyCollectionComponents(loader(firstLoad, collection));
+		const loaded = first.get('first-post');
+		await render(createElement(loaded));
 
-			const nextLoad = vi.fn(async (slug: string) => entry(`next loader ${slug}`));
-			const next = createLazyCollectionComponents(loader(nextLoad, collection));
+		const nextLoad = vi.fn(async (slug: string) => entry(`next loader ${slug}`));
+		const next = createBrowserLazyCollectionComponents(loader(nextLoad, collection));
 
-			expect(next.get('first-post')).toBe(loaded);
-			expect(await render(createElement(next.get('added-post')))).toBe('<p>next loader added-post</p>');
-			expect(firstLoad).toHaveBeenCalledOnce();
-		});
+		expect(next.get('first-post')).toBe(loaded);
+		expect(await render(createElement(next.get('added-post')))).toBe('<p>next loader added-post</p>');
+		expect(firstLoad).toHaveBeenCalledOnce();
 	});
 
 	it('renders the edited entry under the same lazy type once the new loader returns a new module', async () => {
-		await withBrowserWindow(async () => {
-			const collection = uniqueCollection();
-			const original = entry('original');
-			const posts = createLazyCollectionComponents(loader(async () => original, collection));
-			const loaded = posts.get('first-post');
-			expect(await render(createElement(loaded))).toBe('<p>original</p>');
+		const collection = uniqueCollection();
+		const original = entry('original');
+		const posts = createBrowserLazyCollectionComponents(loader(async () => original, collection));
+		const loaded = posts.get('first-post');
+		expect(await render(createElement(loaded))).toBe('<p>original</p>');
 
-			const edited = createLazyCollectionComponents(loader(async () => entry('edited'), collection));
-			await new Promise((resolve) => setTimeout(resolve));
-			expect(edited.get('first-post')).toBe(loaded);
-			expect(await render(createElement(edited.get('first-post')))).toBe('<p>edited</p>');
-		});
+		const edited = createBrowserLazyCollectionComponents(loader(async () => entry('edited'), collection));
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(edited.get('first-post')).toBe(loaded);
+		expect(await render(createElement(edited.get('first-post')))).toBe('<p>edited</p>');
 	});
 });

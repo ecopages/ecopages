@@ -1,7 +1,12 @@
 import type { DevTransformBundleContributor } from '@ecopages/core/integration/build';
 import { foreignBoundaryVariant } from '@ecopages/core/integration/browser-graph';
 import { path } from '@ecopages/file-system/path';
-import { BOOTSTRAP_PACKAGE, FOREIGN_BOUNDARY_PACKAGE, REFRESH_PACKAGE, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
+import {
+	DEVELOPMENT_BOOTSTRAP_PACKAGE,
+	FOREIGN_BOUNDARY_PACKAGE,
+	REFRESH_PACKAGE,
+	SOLID_PLUGIN_NAME,
+} from '../solid.constants.ts';
 import { createDevelopmentBuildPlugin } from './development-build-plugin.ts';
 import { createRefreshPlugin } from './refresh-plugin.ts';
 import type { SolidHmrStrategy } from './solid-hmr-strategy.ts';
@@ -32,7 +37,7 @@ export function createSolidDevTransformContributor(options: {
 				'solid-js',
 				'solid-js/refresh',
 				'@solidjs/web',
-				BOOTSTRAP_PACKAGE,
+				DEVELOPMENT_BOOTSTRAP_PACKAGE,
 				FOREIGN_BOUNDARY_PACKAGE,
 				REFRESH_PACKAGE,
 			],

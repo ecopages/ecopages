@@ -95,7 +95,7 @@ Write `context()` before the other hooks. TypeScript infers in the order the hoo
 | `context()` | Once per upgrade | Build per-connection state. Return value becomes `socket.context`. Rejecting the promise refuses the upgrade with HTTP 403, or with the status of a thrown `HttpError`, so the client never receives `open`. The `signal` of its `request` never aborts; clean up in `onClose`. |
 | `onConnect(socket)` | After upgrade | Register the client, send initial data. |
 | `onMessage(socket, message)` | Each frame | Handle incoming text or binary frames. |
-| `onClose(socket, event)` | After disconnect | Clean up resources. |
+| `onClose(socket, event)` | After disconnect | Clean up resources. When the server stops, it is called before the `app.onStop()` callbacks, but async work in it is not awaited. |
 | `onError(socket, error)` | On error | Log or recover from errors. |
 
 ```typescript

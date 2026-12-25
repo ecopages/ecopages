@@ -12,7 +12,12 @@ import {
 type AppConfig = IntegrationRuntimeContext['appConfig'];
 
 /** The browser script that hydrates the roots of one framework. */
-export type RootBootstrap = { importPath: string; scriptId: string };
+export type RootBootstrap = {
+	importPath: string;
+	/** The one that hot updates need, in development. */
+	developmentImportPath: string;
+	scriptId: string;
+};
 
 function getHmrManager(app: AppConfig) {
 	const manager = app.appRuntime?.build?.hmr;
@@ -23,7 +28,7 @@ function getHmrManager(app: AppConfig) {
 export async function createRootAssets(
 	app: AppConfig,
 	files: readonly string[],
-	{ importPath, scriptId }: RootBootstrap,
+	{ importPath, developmentImportPath, scriptId }: RootBootstrap,
 ): Promise<AssetDefinition[]> {
 	if (files.length === 0) return [];
 	const { sourceKeys } = requireAppRuntime(app);
@@ -35,7 +40,7 @@ export async function createRootAssets(
 	return [
 		AssetFactory.createNodeModuleScript({
 			position: 'head',
-			importPath,
+			importPath: hmr ? developmentImportPath : importPath,
 			name: scriptId,
 			bundle: true,
 			packageRole: 'keep-separate',

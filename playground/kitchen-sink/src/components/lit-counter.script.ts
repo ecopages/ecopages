@@ -1,12 +1,12 @@
-import { html, LitElement, unsafeCSS } from 'lit';
+import { StyledMixin } from '@ecopages/lit/styled-mixin';
+import { html, LitElement } from 'lit';
 import styles from './lit-counter.css';
 
 export type LitCounterProps = {
 	count?: number;
 };
 
-export class LitCounterElement extends LitElement {
-	static override styles = [unsafeCSS(styles)];
+export class LitCounterElement extends StyledMixin(LitElement, [styles]) {
 	static override properties = {
 		count: { type: Number },
 	};

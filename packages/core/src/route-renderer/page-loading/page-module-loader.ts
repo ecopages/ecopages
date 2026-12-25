@@ -19,8 +19,12 @@ import { DATA_HOOKS_MIGRATION_URL } from '../../eco/migration-docs.ts';
 import { assertNoRouteProps } from '../../eco/page-data-hooks.ts';
 import { HttpError } from '../../errors/http-error.ts';
 
-const MDX_MIDDLEWARE_URL = 'https://ecopages.app/docs/integrations/mdx#middleware';
+const MDX_DOCS_URL = 'https://ecopages.app/docs/integrations/mdx';
 const LEGACY_PAGE_EXPORT_NAMES = ['getStaticPaths', 'getStaticProps', 'getMetadata', 'cache'] as const;
+
+/** The options core reads from an `eco.page()` Page only. */
+const PAGE_ONLY_OPTIONS = ['middleware', 'cache', 'stream'] as const;
+type PageOnlyOption = (typeof PAGE_ONLY_OPTIONS)[number];
 
 /**
  * A Page's `props` hook with the context its Cache Strategy gives it: the request context for a Dynamic Page, the
@@ -191,20 +195,28 @@ export class PageModuleLoaderService {
 	}
 
 	/**
-	 * Fails when a page module declares middleware where core does not read it: as a module export or on the `config`.
+	 * Fails when a page module declares middleware, its Cache Strategy or streaming where core does not read it: as a
+	 * module export or on the `config`.
 	 *
 	 * @remarks
-	 * An MDX Page has no `eco.page()` options, so its author can only write it there. A guard declared that way would
-	 * leave the Page open without a sign. A module may export the list its Page also declares.
+	 * An MDX Page has no `eco.page()` options, so its author can only write them there. A guard declared that way would
+	 * leave the Page open without a sign. A module may export a value its Page also declares, and `stream` counts as an
+	 * export only when it is a boolean, since a module can use that name for something else. A `cache` export fails in
+	 * {@link PageModuleLoaderService.assertNoLegacyPageExports}.
 	 */
-	assertNoIgnoredMiddleware(file: string, module: EcoPageFile): void {
+	assertNoIgnoredPageOptions(file: string, module: EcoPageFile): void {
 		const page = module.default as Partial<EcoPageComponent<any>> | undefined;
-		if (page?.middleware) return;
-		const declares = (holder: object | undefined) =>
-			holder !== undefined && 'middleware' in holder && holder.middleware !== undefined;
-		if (!declares(module) && !declares(page?.config)) return;
+		const exported = module as Partial<Record<PageOnlyOption, unknown>>;
+		const config = page?.config as Partial<Record<PageOnlyOption, unknown>> | undefined;
+		const ignored = PAGE_ONLY_OPTIONS.filter((option) => {
+			if (page?.[option] !== undefined) return false;
+			if (config?.[option] !== undefined) return true;
+			return option === 'stream' ? typeof exported.stream === 'boolean' : exported[option] !== undefined;
+		});
+		if (ignored.length === 0) return;
+		const section = ignored.includes('middleware') ? 'middleware' : 'streaming';
 		throw new Error(
-			`[ecopages] ${file} declares middleware outside eco.page(), so it would never run. Declare it in the middleware option of eco.page({ cache: 'dynamic', ... }). An MDX Page cannot declare middleware: move the file out of the pages directory and import it into an eco.page() Page that does. See ${MDX_MIDDLEWARE_URL}`,
+			`[ecopages] ${file} declares ${ignored.join(', ')} outside eco.page(), where it has no effect. Declare it in the options of eco.page({ ... }). An MDX Page has no such options: move the file out of the pages directory and import it into an eco.page() Page that declares them. See ${MDX_DOCS_URL}#${section}`,
 		);
 	}
 

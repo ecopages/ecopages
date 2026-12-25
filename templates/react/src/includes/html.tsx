@@ -13,7 +13,7 @@ const HtmlTemplate = eco.html<ReactNode>({
 		return (
 			<html lang={language}>
 				<Head metadata={metadata}>{headContent}</Head>
-				{children}
+				<body>{children}</body>
 			</html>
 		);
 	},

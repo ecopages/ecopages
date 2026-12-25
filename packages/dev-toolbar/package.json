@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/dev-toolbar",
-	"version": "0.16.2",
+	"version": "0.17.0",
 	"description": "Development toolbar for Ecopages",
 	"keywords": [
 		"ecopages",
@@ -34,7 +34,7 @@
 	"dependencies": {
 		"@ecopages/jsx": "^0.16.0",
 		"@ecopages/radiant": "^0.16.0",
-		"axe-core": "^4.10.3"
+		"axe-core": "^4.14.1"
 	},
 	"peerDependencies": {
 		"@ecopages/core": "workspace:*"

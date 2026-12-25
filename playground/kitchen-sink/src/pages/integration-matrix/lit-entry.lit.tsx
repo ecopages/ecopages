@@ -14,7 +14,7 @@ import { KitaShell } from '@ecopages/testing/kitchen-sink/kita-shell';
 import { LitShell } from '@ecopages/testing/kitchen-sink/lit-shell';
 import { ReactShell } from '@ecopages/testing/kitchen-sink/react-shell';
 
-export default eco.page<{}, EcoPagesElement>({
+export default eco.page({
 	dependencies: {
 		components: [KitaShell, LitShell, EcopagesJsxShell, ReactShell],
 		stylesheets: ['./integration-matrix.css'],

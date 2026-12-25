@@ -822,9 +822,9 @@ export const PATCH = definePatch({
 
 export const DELETE = defineDelete({
 	schema: { params },
-	handler: async ({ params }) => {
+	handler: async ({ params, response }) => {
 		await db.posts.delete({ where: { slug: params.slug } });
-		return new Response(null, { status: 204 });
+		return response.empty();
 	},
 });
 ```

@@ -1,4 +1,5 @@
 import { getStylesheetKinds, type StylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
+import { importsFile } from './imports-file.ts';
 import { path } from '@ecopages/file-system/path';
 import { isDevEnvFilePath } from '../development-restart-watch-paths.ts';
 import { matchesAdditionalWatchPath, resolveAdditionalWatchPath } from '../../utils/additional-watch-paths.ts';
@@ -285,11 +286,11 @@ export class DevelopmentInvalidationService {
 	 * A file in the recorded closure of a server route module invalidates server modules whatever its
 	 * category. A public file or a processor-owned asset that a route module read (a stylesheet or data
 	 * file it imports) would otherwise leave the cached import serving the old content, because cached
-	 * imports no longer re-hash their dependencies. A source file reloads the
-	 * browser when its update would leave a page that reads it with old markup ({@link leavesPageStale}).
-	 * A processor-owned stylesheet a browser module imports also goes to HMR, which hot-updates that module
-	 * with the new CSS, while the Processor still refreshes the links that deliver it. Other categories keep their own
-	 * reload and processing behavior.
+	 * imports no longer re-hash their dependencies. A source file reloads the browser when its update would leave a
+	 * page that reads it with old markup ({@link leavesPageStale}, {@link showsInForeignSubtree}). A processor-owned
+	 * stylesheet a browser module imports also goes to HMR, which hot-updates that module with the new CSS, while the
+	 * Processor still refreshes the links that deliver it. Other categories keep their own reload and processing
+	 * behavior.
 	 */
 	planFileChange(
 		filePath: string,
@@ -312,7 +313,10 @@ export class DevelopmentInvalidationService {
 			invalidateServerModules: plan.invalidateServerModules || readByServerRouteModule,
 			reloadBrowser:
 				plan.reloadBrowser ||
-				(category === 'source' && this.leavesPageStale(filePath, serverRouteModules, context)),
+				(category === 'source' &&
+					(this.leavesPageStale(filePath, serverRouteModules, context) ||
+						(readByBrowserEntrypoint &&
+							this.showsInForeignSubtree(filePath, serverRouteModules, context)))),
 		};
 	}
 
@@ -403,8 +407,58 @@ export class DevelopmentInvalidationService {
 			if (path.resolve(reader) === htmlTemplate) return true;
 			if (!staticComponentRenders.rendered(reader)) return false;
 			if (findIntegrationForFile(integrations, reader)?.name === owner) return true;
-			return staticComponentRenders.rendersStatically(reader, owner, reads);
+			return staticComponentRenders.rendersStatically(
+				reader,
+				(render) => render.integrationName === owner && reads(render.componentFile),
+			);
 		});
+	}
+
+	/**
+	 * Whether one of `readers` that is a hydrated Page showed `filePath` inside a Foreign Subtree, whose server HTML the
+	 * browser keeps when it renders the Page again.
+	 *
+	 * @remarks
+	 * The static Components of such a Page, other than the Page itself, are those subtrees, the Layouts of another
+	 * Integration and the Html template. One counts when its module reaches the file through imports. When the owning
+	 * Integration applies the edit in place, a Component of another Integration shows the file through its Island Hosts
+	 * only, so just the static Components of the owning one count. A Component without a file belongs to a package no
+	 * edit reaches.
+	 */
+	private showsInForeignSubtree(
+		filePath: string,
+		readers: readonly string[],
+		context: DevelopmentInvalidationPlanningContext,
+	): boolean {
+		const { integrations, rootDir } = this.appConfig;
+		const { buildInputIndex, staticComponentRenders } = requireBuildRuntime(this.appConfig);
+		const hydratedReaders = readers.filter(
+			(reader) => buildInputIndex.sourcePaths({ consumer: 'entrypoint', key: reader }).length > 0,
+		);
+		const inPlaceOwner = context.appliesInPlaceOnForeignPages?.(filePath)
+			? findIntegrationForFile(integrations, filePath)?.name
+			: undefined;
+		const answers = new Map<string, boolean>();
+		const reachesFile = (componentFile: string): boolean => {
+			const known = answers.get(componentFile);
+			if (known !== undefined) return known;
+			const answer = importsFile(componentFile, filePath, {
+				projectRoot: rootDir,
+				isTemplate: (file) => findIntegrationForFile(integrations, file) !== undefined,
+			});
+			answers.set(componentFile, answer);
+			return answer;
+		};
+		return hydratedReaders.some((reader) =>
+			staticComponentRenders.rendersStatically(
+				reader,
+				({ integrationName, componentFile }) =>
+					componentFile !== undefined &&
+					path.resolve(componentFile) !== path.resolve(reader) &&
+					(inPlaceOwner === undefined || integrationName === inPlaceOwner) &&
+					reachesFile(componentFile),
+			),
+		);
 	}
 
 	/**

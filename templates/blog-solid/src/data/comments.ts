@@ -1,14 +1,14 @@
 export type Comment = { author: string; text: string };
 
 const COMMENTS: Record<string, Comment[]> = {
-	'hello-world': [
+	'how-this-blog-works': [
 		{
 			author: 'Mina',
 			text: 'The post was there before the comments. That is the whole trick, and it is a good one.',
 		},
 		{ author: 'Tomek', text: 'I changed a post, saved it, and the page followed.' },
 	],
-	'browser-router': [{ author: 'Ines', text: 'A typo in my frontmatter failed the build. Thank you, schema.' }],
+	'content-collections': [{ author: 'Ines', text: 'A typo in my frontmatter failed the build. Thank you, schema.' }],
 };
 
 /**

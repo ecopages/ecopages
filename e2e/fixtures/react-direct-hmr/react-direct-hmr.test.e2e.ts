@@ -194,6 +194,35 @@ test.describe('React Fast Refresh in a React Page without a router @hmr', () => 
 		await expectNoReload();
 	});
 
+	/** @remarks The server refuses a version the module no longer has, which a slow browser asks for after the second save. */
+	test('keeps the state when a second save comes before the browser asked for the first', async ({ page, app }) => {
+		const save = trackHmrBatches(page);
+		const file = path.join(app.dir, CLICKER_FILE);
+		const source = sources.get(CLICKER_FILE)!;
+		const { button, expectNoReload } = await openWithClicks(page, 'clicker', 'Clicks');
+		const saved = Promise.withResolvers<void>();
+		await page.route(
+			'**/clicker.tsx*',
+			async (route) => {
+				await saved.promise;
+				await route.continue();
+			},
+			{ times: 1 },
+		);
+
+		const asked = page.waitForRequest('**/clicker.tsx*');
+		await save([[file, source.replace("'Clicks'", "'Taps'")]]);
+		await asked;
+		await save([[file, source.replace("'Clicks'", "'Knocks'")]]);
+		const refused = page.waitForResponse((response) => response.status() === 409);
+		saved.resolve();
+		await refused;
+		await page.waitForTimeout(1_000);
+
+		await expect(button).toHaveText('Knocks 2', { timeout: HMR_TIMEOUT_MS });
+		await expectNoReload();
+	});
+
 	async function expectRecoveryFromRenderError(app: { dir: string }, button: Locator): Promise<void> {
 		edit(app, CLICKER_FILE, (source) =>
 			source.replace(

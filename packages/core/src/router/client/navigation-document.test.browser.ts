@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { stubBasePath } from '../../utils/base-path.test-utils.ts';
 import {
 	cacheNavigationHtml,
@@ -8,6 +8,9 @@ import {
 	invalidateNavigationHtml,
 	parseNavigationDocument,
 } from './navigation-document.ts';
+import { REVALIDATE_HEADER } from '../../page-cache/revalidate-header.ts';
+
+const ORIGIN = location.origin;
 
 afterEach(() => {
 	clearNavigationHtmlCache();
@@ -19,18 +22,18 @@ describe('shared navigation document loading', () => {
 		const response = new Response('<html><head><base href="../assets/"></head><body></body></html>', {
 			headers: { 'Content-Type': 'text/html; charset=utf-8' },
 		});
-		Object.defineProperty(response, 'url', { value: 'https://example.test/docs/current/' });
+		Object.defineProperty(response, 'url', { value: `${ORIGIN}/docs/current/` });
 		const fetchMock = vi.fn(async () => response);
 		vi.stubGlobal('fetch', fetchMock);
 
-		const page = await fetchNavigationPage('https://example.test/old/page#install');
+		const page = await fetchNavigationPage(`${ORIGIN}/old/page#install`);
 
 		expect(fetchMock).toHaveBeenCalledWith(
-			'https://example.test/old/page',
+			`${ORIGIN}/old/page`,
 			expect.objectContaining({ headers: expect.objectContaining({ Accept: 'text/html' }) }),
 		);
-		expect(page?.finalUrl.href).toBe('https://example.test/docs/current/#install');
-		expect(page?.document.querySelector('base')?.href).toBe('https://example.test/docs/assets/');
+		expect(page?.finalUrl.href).toBe(`${ORIGIN}/docs/current/#install`);
+		expect(page?.document.querySelector('base')?.href).toBe(`${ORIGIN}/docs/assets/`);
 	});
 
 	it('asks for finished HTML, on a prefetch as on a navigation', async () => {
@@ -39,10 +42,10 @@ describe('shared navigation document loading', () => {
 		);
 		vi.stubGlobal('fetch', fetchMock);
 
-		await fetchNavigationPage('https://example.test/prefetched', { prefetch: true, priority: 'low' });
-		await fetchNavigationPage('https://example.test/visited');
+		await fetchNavigationPage(`${ORIGIN}/prefetched`, { prefetch: true, priority: 'low' });
+		await fetchNavigationPage(`${ORIGIN}/visited`);
 
-		for (const url of ['https://example.test/prefetched', 'https://example.test/visited']) {
+		for (const url of [`${ORIGIN}/prefetched`, `${ORIGIN}/visited`]) {
 			expect(fetchMock).toHaveBeenCalledWith(
 				url,
 				expect.objectContaining({ headers: { Accept: 'text/html', 'x-ecopages-finished-html': '1' } }),
@@ -50,35 +53,92 @@ describe('shared navigation document loading', () => {
 		}
 	});
 
+	describe('with a CSP nonce', () => {
+		const servePage = (nonce: string | undefined) =>
+			vi.stubGlobal('fetch', async () => {
+				const tag = nonce ? ` nonce="${nonce}"` : '';
+				return new Response(
+					`<html><head><script${tag}></script><script></script></head><body>it</body></html>`,
+					{
+						headers: {
+							'Content-Type': 'text/html',
+							...(nonce && { 'Content-Security-Policy': `script-src 'nonce-${nonce}' 'strict-dynamic'` }),
+						},
+					},
+				);
+			});
+		const renderLiveDocument = (nonce: string) => {
+			const script = document.createElement('script');
+			script.nonce = nonce;
+			script.setAttribute('nonce', nonce);
+			document.head.append(script);
+			onTestFinished(() => script.remove());
+		};
+
+		it('gives the tags that carry the nonce of the page the one of the live document', async () => {
+			renderLiveDocument('bGl2ZQ==');
+			servePage('bmV4dA==');
+
+			const page = await fetchNavigationPage(`${ORIGIN}/next`);
+
+			const nonces = Array.from(page!.document.querySelectorAll('script'), (script) => script.nonce);
+			expect(nonces).toEqual(['bGl2ZQ==', '']);
+			expect(page!.html).not.toContain('bmV4dA==');
+		});
+
+		it('asks for a full navigation to a page with a policy from a document without one', async () => {
+			servePage('bmV4dA==');
+			expect(await fetchNavigationPage(`${ORIGIN}/next`)).toBeNull();
+			expect(getCachedNavigationHtml(`${ORIGIN}/next`)).toBeNull();
+		});
+
+		it('asks for a full navigation to a page without a policy from a document with one', async () => {
+			renderLiveDocument('bGl2ZQ==');
+			servePage(undefined);
+			expect(await fetchNavigationPage(`${ORIGIN}/next`)).toBeNull();
+		});
+	});
+
+	it('returns null, without caching, for a page that redirects to another site', async () => {
+		const response = new Response('<html><body><script>other()</script></body></html>', {
+			headers: { 'Content-Type': 'text/html' },
+		});
+		Object.defineProperty(response, 'url', { value: 'https://other.test/page' });
+		vi.stubGlobal('fetch', async () => response);
+
+		expect(await fetchNavigationPage(`${ORIGIN}/leave`)).toBeNull();
+		expect(getCachedNavigationHtml(`${ORIGIN}/leave`)).toBeNull();
+	});
+
 	it('returns null, without caching, for a page that redirects outside the Base Path', async () => {
 		stubBasePath('/sub');
 		const response = new Response('<html><body>other app</body></html>', {
 			headers: { 'Content-Type': 'text/html; charset=utf-8' },
 		});
-		Object.defineProperty(response, 'url', { value: 'https://example.test/login' });
+		Object.defineProperty(response, 'url', { value: `${ORIGIN}/login` });
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () => response),
 		);
 
-		expect(await fetchNavigationPage('https://example.test/sub/account')).toBeNull();
-		expect(getCachedNavigationHtml('https://example.test/sub/account')).toBeNull();
+		expect(await fetchNavigationPage(`${ORIGIN}/sub/account`)).toBeNull();
+		expect(getCachedNavigationHtml(`${ORIGIN}/sub/account`)).toBeNull();
 	});
 
 	it('shares cached HTML and the redirect target across router loads', async () => {
 		const response = new Response('<html><head></head><body></body></html>', {
 			headers: { 'Content-Type': 'text/html' },
 		});
-		Object.defineProperty(response, 'url', { value: 'https://example.test/docs/' });
+		Object.defineProperty(response, 'url', { value: `${ORIGIN}/docs/` });
 		const fetchMock = vi.fn(async () => response);
 		vi.stubGlobal('fetch', fetchMock);
 
-		const firstPage = await fetchNavigationPage('https://example.test/old/#one');
-		const cachedPage = await fetchNavigationPage('https://example.test/old/#two');
+		const firstPage = await fetchNavigationPage(`${ORIGIN}/old/#one`);
+		const cachedPage = await fetchNavigationPage(`${ORIGIN}/old/#two`);
 
 		expect(fetchMock).toHaveBeenCalledOnce();
-		expect(firstPage?.finalUrl.href).toBe('https://example.test/docs/#one');
-		expect(cachedPage?.finalUrl.href).toBe('https://example.test/docs/#two');
+		expect(firstPage?.finalUrl.href).toBe(`${ORIGIN}/docs/#one`);
+		expect(cachedPage?.finalUrl.href).toBe(`${ORIGIN}/docs/#two`);
 	});
 
 	it('invalidates every requested URL that redirected to the same page', async () => {
@@ -86,14 +146,14 @@ describe('shared navigation document loading', () => {
 			const response = new Response('<html><head></head><body></body></html>', {
 				headers: { 'Content-Type': 'text/html' },
 			});
-			Object.defineProperty(response, 'url', { value: 'https://example.test/b' });
+			Object.defineProperty(response, 'url', { value: `${ORIGIN}/b` });
 			return response;
 		});
 		vi.stubGlobal('fetch', fetchMock);
 
-		await fetchNavigationPage('https://example.test/a');
-		invalidateNavigationHtml('https://example.test/b');
-		await fetchNavigationPage('https://example.test/a');
+		await fetchNavigationPage(`${ORIGIN}/a`);
+		invalidateNavigationHtml(`${ORIGIN}/b`);
+		await fetchNavigationPage(`${ORIGIN}/a`);
 
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
@@ -104,8 +164,8 @@ describe('shared navigation document loading', () => {
 		);
 		vi.stubGlobal('fetch', fetchMock);
 
-		await fetchNavigationPage('https://example.test/page');
-		await fetchNavigationPage('https://example.test/page', { bypassCache: true });
+		await fetchNavigationPage(`${ORIGIN}/page`);
+		await fetchNavigationPage(`${ORIGIN}/page`, { bypassCache: true });
 
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
@@ -117,12 +177,9 @@ describe('shared navigation document loading', () => {
 		const fetchMock = vi.fn(async () => response);
 		vi.stubGlobal('fetch', fetchMock);
 
-		await fetchNavigationPage('https://example.test/prefetched', { priority: 'low' });
+		await fetchNavigationPage(`${ORIGIN}/prefetched`, { priority: 'low' });
 
-		expect(fetchMock).toHaveBeenCalledWith(
-			'https://example.test/prefetched',
-			expect.objectContaining({ priority: 'low' }),
-		);
+		expect(fetchMock).toHaveBeenCalledWith(`${ORIGIN}/prefetched`, expect.objectContaining({ priority: 'low' }));
 	});
 
 	it('rejects non-HTML and non-success responses', async () => {
@@ -132,8 +189,8 @@ describe('shared navigation document loading', () => {
 			.mockResolvedValueOnce(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		expect(await fetchNavigationPage('https://example.test/missing')).toBeNull();
-		expect(await fetchNavigationPage('https://example.test/data')).toBeNull();
+		expect(await fetchNavigationPage(`${ORIGIN}/missing`)).toBeNull();
+		expect(await fetchNavigationPage(`${ORIGIN}/data`)).toBeNull();
 	});
 
 	describe('Cache-Control', () => {
@@ -154,9 +211,9 @@ describe('shared navigation document loading', () => {
 			const fetchMock = vi.fn(async () => htmlResponse(cacheControl));
 			vi.stubGlobal('fetch', fetchMock);
 
-			await fetchNavigationPage('https://example.test/order');
-			expect(getCachedNavigationHtml('https://example.test/order')).toBeNull();
-			await fetchNavigationPage('https://example.test/order');
+			await fetchNavigationPage(`${ORIGIN}/order`);
+			expect(getCachedNavigationHtml(`${ORIGIN}/order`)).toBeNull();
+			await fetchNavigationPage(`${ORIGIN}/order`);
 
 			expect(fetchMock).toHaveBeenCalledTimes(2);
 		});
@@ -164,7 +221,7 @@ describe('shared navigation document loading', () => {
 		it.each([
 			null,
 			'public, max-age=0, must-revalidate',
-			'public, max-age=60, stale-while-revalidate=120',
+			'public, max-age=0, s-maxage=60, must-revalidate',
 			'private',
 			'no-cache="set-cookie"',
 			'public, no-cache="set-cookie, authorization", max-age=60',
@@ -172,8 +229,8 @@ describe('shared navigation document loading', () => {
 			const fetchMock = vi.fn(async () => htmlResponse(cacheControl));
 			vi.stubGlobal('fetch', fetchMock);
 
-			await fetchNavigationPage('https://example.test/about');
-			await fetchNavigationPage('https://example.test/about');
+			await fetchNavigationPage(`${ORIGIN}/about`);
+			await fetchNavigationPage(`${ORIGIN}/about`);
 
 			expect(fetchMock).toHaveBeenCalledOnce();
 		});
@@ -185,33 +242,33 @@ describe('shared navigation document loading', () => {
 				.mockImplementation(async () => htmlResponse('no-store'));
 			vi.stubGlobal('fetch', fetchMock);
 
-			await fetchNavigationPage('https://example.test/order');
-			await fetchNavigationPage('https://example.test/order', { bypassCache: true });
+			await fetchNavigationPage(`${ORIGIN}/order`);
+			await fetchNavigationPage(`${ORIGIN}/order`, { bypassCache: true });
 
-			expect(getCachedNavigationHtml('https://example.test/order')).toBeNull();
+			expect(getCachedNavigationHtml(`${ORIGIN}/order`)).toBeNull();
 		});
 
 		it('drops the copy held under the URL a page redirected from when it turns to no-store', async () => {
 			const fetchMock = vi.fn(async () => {
 				const response = htmlResponse(fetchMock.mock.calls.length === 1 ? null : 'no-store');
-				Object.defineProperty(response, 'url', { value: 'https://example.test/orders/current' });
+				Object.defineProperty(response, 'url', { value: `${ORIGIN}/orders/current` });
 				return response;
 			});
 			vi.stubGlobal('fetch', fetchMock);
 
-			await fetchNavigationPage('https://example.test/order');
-			await fetchNavigationPage('https://example.test/orders/current', { bypassCache: true });
+			await fetchNavigationPage(`${ORIGIN}/order`);
+			await fetchNavigationPage(`${ORIGIN}/orders/current`, { bypassCache: true });
 
-			expect(getCachedNavigationHtml('https://example.test/order')).toBeNull();
-			expect(getCachedNavigationHtml('https://example.test/orders/current')).toBeNull();
+			expect(getCachedNavigationHtml(`${ORIGIN}/order`)).toBeNull();
+			expect(getCachedNavigationHtml(`${ORIGIN}/orders/current`)).toBeNull();
 		});
 
 		it('fetches a no-store page again whatever fragment the visitor asks for', async () => {
 			const fetchMock = vi.fn(async () => htmlResponse('no-store'));
 			vi.stubGlobal('fetch', fetchMock);
 
-			await fetchNavigationPage('https://example.test/order#a');
-			await fetchNavigationPage('https://example.test/order#b');
+			await fetchNavigationPage(`${ORIGIN}/order#a`);
+			await fetchNavigationPage(`${ORIGIN}/order#b`);
 
 			expect(fetchMock).toHaveBeenCalledTimes(2);
 		});
@@ -229,25 +286,70 @@ describe('shared navigation document loading', () => {
 			});
 
 			it('fetches a page again once it is older than its max-age', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60, stale-while-revalidate=120'));
+				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60'));
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(61);
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
 
 			it('reuses a page that is younger than its max-age', async () => {
-				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60, stale-while-revalidate=120'));
+				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=60'));
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(10);
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 
 				expect(fetchMock).toHaveBeenCalledOnce();
+			});
+
+			describe('of a page with a revalidate time, whose s-maxage a CDN removed', () => {
+				function stubTimedPage(revalidate: number, age?: number) {
+					const fetchMock = vi.fn(async () => {
+						const response = htmlResponse('public, max-age=0, must-revalidate');
+						response.headers.set(REVALIDATE_HEADER, String(revalidate));
+						if (age !== undefined) response.headers.set('Age', String(age));
+						return response;
+					});
+					vi.stubGlobal('fetch', fetchMock);
+					return fetchMock;
+				}
+
+				it('reuses the page until that time has passed', async () => {
+					const fetchMock = stubTimedPage(60);
+
+					await fetchNavigationPage(`${ORIGIN}/news`);
+					at(59);
+					await fetchNavigationPage(`${ORIGIN}/news`);
+					expect(fetchMock).toHaveBeenCalledOnce();
+
+					at(61);
+					await fetchNavigationPage(`${ORIGIN}/news`);
+					expect(fetchMock).toHaveBeenCalledTimes(2);
+				});
+
+				it('counts the Age of a shared cache against that time', async () => {
+					const fetchMock = stubTimedPage(60, 50);
+
+					await fetchNavigationPage(`${ORIGIN}/news`);
+					at(11);
+					await fetchNavigationPage(`${ORIGIN}/news`);
+
+					expect(fetchMock).toHaveBeenCalledTimes(2);
+				});
+
+				it('does not keep a page whose time is zero', async () => {
+					const fetchMock = stubTimedPage(0);
+
+					await fetchNavigationPage(`${ORIGIN}/news`);
+					await fetchNavigationPage(`${ORIGIN}/news`);
+
+					expect(fetchMock).toHaveBeenCalledTimes(2);
+				});
 			});
 
 			it('reports an expired copy as missing', async () => {
@@ -256,21 +358,21 @@ describe('shared navigation document loading', () => {
 					vi.fn(async () => htmlResponse('max-age=60')),
 				);
 
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(61);
 
-				expect(getCachedNavigationHtml('https://example.test/news')).toBeNull();
+				expect(getCachedNavigationHtml(`${ORIGIN}/news`)).toBeNull();
 			});
 
 			it('measures the age from the latest fetch', async () => {
 				const fetchMock = vi.fn(async () => htmlResponse('max-age=60'));
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(61);
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(100);
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
@@ -278,14 +380,14 @@ describe('shared navigation document loading', () => {
 			it('expires the redirect target together with the requested URL', async () => {
 				const fetchMock = vi.fn(async () => {
 					const response = htmlResponse('max-age=60');
-					Object.defineProperty(response, 'url', { value: 'https://example.test/news/today' });
+					Object.defineProperty(response, 'url', { value: `${ORIGIN}/news/today` });
 					return response;
 				});
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(61);
-				await fetchNavigationPage('https://example.test/news/today');
+				await fetchNavigationPage(`${ORIGIN}/news/today`);
 
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
@@ -294,9 +396,9 @@ describe('shared navigation document loading', () => {
 				const fetchMock = vi.fn(async () => htmlResponse('public, max-age=0, must-revalidate'));
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/about');
+				await fetchNavigationPage(`${ORIGIN}/about`);
 				at(86_400);
-				await fetchNavigationPage('https://example.test/about');
+				await fetchNavigationPage(`${ORIGIN}/about`);
 
 				expect(fetchMock).toHaveBeenCalledOnce();
 			});
@@ -305,9 +407,9 @@ describe('shared navigation document loading', () => {
 				const fetchMock = vi.fn(async () => htmlResponse('public, s-maxage=10'));
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/about');
+				await fetchNavigationPage(`${ORIGIN}/about`);
 				at(61);
-				await fetchNavigationPage('https://example.test/about');
+				await fetchNavigationPage(`${ORIGIN}/about`);
 
 				expect(fetchMock).toHaveBeenCalledOnce();
 			});
@@ -320,13 +422,13 @@ describe('shared navigation document loading', () => {
 				});
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				at(9);
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				expect(fetchMock).toHaveBeenCalledOnce();
 
 				at(11);
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
 
@@ -338,8 +440,8 @@ describe('shared navigation document loading', () => {
 				});
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/news');
-				await fetchNavigationPage('https://example.test/news');
+				await fetchNavigationPage(`${ORIGIN}/news`);
+				await fetchNavigationPage(`${ORIGIN}/news`);
 
 				expect(fetchMock).toHaveBeenCalledTimes(2);
 			});
@@ -348,16 +450,16 @@ describe('shared navigation document loading', () => {
 				const fetchMock = vi.fn(async () => htmlResponse('private'));
 				vi.stubGlobal('fetch', fetchMock);
 
-				await fetchNavigationPage('https://example.test/about');
+				await fetchNavigationPage(`${ORIGIN}/about`);
 				at(86_400);
-				await fetchNavigationPage('https://example.test/about');
+				await fetchNavigationPage(`${ORIGIN}/about`);
 
 				expect(fetchMock).toHaveBeenCalledOnce();
 			});
 		});
 
 		describe('a prefetch', () => {
-			const href = 'https://example.test/cart';
+			const href = `${ORIGIN}/cart`;
 
 			it.each(['no-store', 'no-cache', 'no-cache, max-age=60'])(
 				'is never served for a page answered with "%s"',
@@ -524,16 +626,16 @@ describe('shared navigation document loading', () => {
 					const response = new Response(`<html><body>visit ${current}</body></html>`, {
 						headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=60' },
 					});
-					Object.defineProperty(response, 'url', { value: 'https://example.test/new' });
+					Object.defineProperty(response, 'url', { value: `${ORIGIN}/new` });
 					return response;
 				});
 				vi.stubGlobal('fetch', fetchMock);
 
-				const prefetch = fetchNavigationPage('https://example.test/old', { prefetch: true });
-				await fetchNavigationPage('https://example.test/new', { bypassCache: true });
+				const prefetch = fetchNavigationPage(`${ORIGIN}/old`, { prefetch: true });
+				await fetchNavigationPage(`${ORIGIN}/new`, { bypassCache: true });
 				release();
 				await prefetch;
-				const next = await fetchNavigationPage('https://example.test/new');
+				const next = await fetchNavigationPage(`${ORIGIN}/new`);
 
 				expect(next?.html).toContain('visit 2');
 			});
@@ -578,16 +680,16 @@ describe('shared navigation document loading', () => {
 					const response = new Response(`<html><body>visit ${current}</body></html>`, {
 						headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=60' },
 					});
-					Object.defineProperty(response, 'url', { value: 'https://example.test/products' });
+					Object.defineProperty(response, 'url', { value: `${ORIGIN}/products` });
 					return response;
 				});
 				vi.stubGlobal('fetch', fetchMock);
 
-				const prefetch = fetchNavigationPage('https://example.test/promo', { prefetch: true });
-				await fetchNavigationPage('https://example.test/featured');
+				const prefetch = fetchNavigationPage(`${ORIGIN}/promo`, { prefetch: true });
+				await fetchNavigationPage(`${ORIGIN}/featured`);
 				release();
 				await prefetch;
-				const next = await fetchNavigationPage('https://example.test/products');
+				const next = await fetchNavigationPage(`${ORIGIN}/products`);
 
 				expect(next?.html).toContain('visit 2');
 			});
@@ -605,18 +707,18 @@ describe('shared navigation document loading', () => {
 					const response = new Response(`<html><body>visit ${current}</body></html>`, {
 						headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' },
 					});
-					Object.defineProperty(response, 'url', { value: 'https://example.test/landing' });
+					Object.defineProperty(response, 'url', { value: `${ORIGIN}/landing` });
 					return response;
 				});
 				vi.stubGlobal('fetch', fetchMock);
-				cacheNavigationHtml('https://example.test/offer', '<html></html>', 'https://example.test/landing');
+				cacheNavigationHtml(`${ORIGIN}/offer`, '<html></html>', `${ORIGIN}/landing`);
 
-				const prefetch = fetchNavigationPage('https://example.test/offer', {
+				const prefetch = fetchNavigationPage(`${ORIGIN}/offer`, {
 					prefetch: true,
 					bypassCache: true,
 				});
-				invalidateNavigationHtml('https://example.test/landing');
-				const next = await fetchNavigationPage('https://example.test/offer');
+				invalidateNavigationHtml(`${ORIGIN}/landing`);
+				const next = await fetchNavigationPage(`${ORIGIN}/offer`);
 				release();
 				await prefetch;
 
@@ -691,9 +793,9 @@ describe('shared navigation document loading', () => {
 				.mockImplementation(async () => htmlResponse('public, max-age=60'));
 			vi.stubGlobal('fetch', fetchMock);
 
-			await fetchNavigationPage('https://example.test/page');
-			await fetchNavigationPage('https://example.test/page');
-			await fetchNavigationPage('https://example.test/page');
+			await fetchNavigationPage(`${ORIGIN}/page`);
+			await fetchNavigationPage(`${ORIGIN}/page`);
+			await fetchNavigationPage(`${ORIGIN}/page`);
 
 			expect(fetchMock).toHaveBeenCalledTimes(2);
 		});
@@ -702,12 +804,10 @@ describe('shared navigation document loading', () => {
 	it('adds a temporary base only when the page has none', () => {
 		const document = parseNavigationDocument(
 			'<html><head></head><body><a href="child">Child</a></body></html>',
-			new URL('https://example.test/docs/'),
+			new URL(`${ORIGIN}/docs/`),
 		);
 
-		expect(document.querySelector<HTMLBaseElement>('base[data-eco-injected]')?.href).toBe(
-			'https://example.test/docs/',
-		);
+		expect(document.querySelector<HTMLBaseElement>('base[data-eco-injected]')?.href).toBe(`${ORIGIN}/docs/`);
 		expect(document.querySelector('a')?.getAttribute('href')).toBe('child');
 	});
 });

@@ -28,7 +28,7 @@ describe('EcoRouter layouts', () => {
 			}),
 		);
 
-		await expect.element(ctx.container).toHaveTextContent('Andee');
+		await expect.element(ctx.container).toMatchTextContent('Andee');
 	});
 
 	it('renders a layout with the props the server resolved for its tier when persistLayouts is enabled', async () => {
@@ -46,7 +46,7 @@ describe('EcoRouter layouts', () => {
 			}),
 		);
 
-		await expect.element(ctx.container).toHaveTextContent('Andee');
+		await expect.element(ctx.container).toMatchTextContent('Andee');
 	});
 
 	it('applies layout entry prop factories when persistLayouts is enabled', async () => {
@@ -84,7 +84,7 @@ describe('EcoRouter layouts', () => {
 			}),
 		);
 
-		await expect.element(ctx.container).toHaveTextContent('preview:1');
+		await expect.element(ctx.container).toMatchTextContent('preview:1');
 	});
 
 	it('does not reuse a persisted layout when plain layouts share the same display name', async () => {
@@ -102,7 +102,7 @@ describe('EcoRouter layouts', () => {
 			}),
 		);
 
-		await expect.element(page.getByTestId('docs-layout')).toHaveTextContent('Docs Layout');
+		await expect.element(page.getByTestId('docs-layout')).toMatchTextContent('Docs Layout');
 
 		ctx.root.render(
 			createElement(EcoRouter, {
@@ -114,7 +114,7 @@ describe('EcoRouter layouts', () => {
 			}),
 		);
 
-		await expect.element(page.getByTestId('base-layout')).toHaveTextContent('Base Layout');
+		await expect.element(page.getByTestId('base-layout')).toMatchTextContent('Base Layout');
 		await expect.element(page.getByTestId('docs-layout')).not.toBeInTheDocument();
 	});
 });

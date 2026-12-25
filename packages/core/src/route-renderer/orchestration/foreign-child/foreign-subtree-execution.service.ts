@@ -104,6 +104,11 @@ export interface ForeignSubtreeQueuedRuntimeOptions<TContext extends QueuedForei
 	rendererCache: Map<string, ForeignSubtreeExecutionOwningRenderer>;
 	/** The Integration whose render queues the tokens; it names the token prefix and the runtime context key. */
 	integrationName: string;
+	/**
+	 * Starts the instance ids of the Foreign Subtrees the render queues when the render is not itself one, whose id
+	 * they then start with.
+	 */
+	renderId?: string;
 	createRuntimeContext?: (
 		integrationContext: BaseIntegrationContext & Record<string, unknown>,
 		rendererCache: Map<string, unknown>,
@@ -181,6 +186,7 @@ export function createQueuedRuntime<TContext extends QueuedForeignSubtreeResolut
 		renderInput: options.renderInput,
 		rendererCache: options.rendererCache as Map<string, unknown>,
 		integrationName: options.integrationName,
+		renderId: options.renderId,
 		shouldQueueForeignChild: (input) => shouldDelegateForeignChild(input),
 		createRuntimeContext: options.createRuntimeContext,
 	});
@@ -190,6 +196,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 	renderInput: ComponentRenderInput;
 	rendererCache: Map<string, unknown>;
 	integrationName: string;
+	renderId?: string;
 	shouldQueueForeignChild: (input: QueuedForeignChildDecisionInput) => boolean;
 	createRuntimeContext?: (
 		integrationContext: QueuedForeignSubtreeIntegrationContext,
@@ -201,8 +208,9 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 		runtimeContextKey: getForeignSubtreeResolutionContextKey(options.integrationName),
 	});
 	const tokenPrefix = getForeignSubtreeTokenPrefix(options.integrationName);
+	const instanceScope = runtimeContext.componentInstanceScope ?? options.renderId;
 
-	const interceptForeignChild = (input: QueuedForeignChildDecisionInput) => {
+	const interceptForeignChild: ForeignChildRuntime['interceptForeignChild'] = (input) => {
 		if (!options.shouldQueueForeignChild(input)) {
 			return {
 				kind: 'inline' as const,
@@ -221,9 +229,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 			token,
 			component: input.component,
 			props: { ...input.props },
-			componentInstanceId: runtimeContext.componentInstanceScope
-				? `${runtimeContext.componentInstanceScope}_n_${foreignSubtreeId}`
-				: `n_${foreignSubtreeId}`,
+			componentInstanceId: instanceScope ? `${instanceScope}_n_${foreignSubtreeId}` : `n_${foreignSubtreeId}`,
 		});
 
 		return {
@@ -232,10 +238,7 @@ export function createQueueRuntime<TContext extends QueuedForeignSubtreeResoluti
 		};
 	};
 
-	return {
-		interceptForeignChild,
-		interceptForeignChildSync: interceptForeignChild,
-	};
+	return { interceptForeignChild };
 }
 
 export function getRuntimeContext<TContext extends QueuedForeignSubtreeResolutionContext>(
@@ -253,10 +256,29 @@ export function getRuntimeContext<TContext extends QueuedForeignSubtreeResolutio
 }
 
 /**
+ * The markup of children that are a string, a markup node or a list of these, or `undefined` for any other children.
+ *
+ * @remarks
+ * A string JSX runtime passes several children as a list of markup, which the owning renderer would print as text. In
+ * a list, a number is text, and `null`, `undefined` and a boolean show nothing, as in JSX.
+ */
+function serializeMarkupChildren(children: unknown): string | undefined {
+	if (typeof children === 'string') return children;
+	if (isMarkupNodeLike(children)) return children.outerHTML ?? '';
+	if (!Array.isArray(children)) return undefined;
+
+	const items = children.map((item: unknown) => {
+		if (item === null || item === undefined || typeof item === 'boolean') return '';
+		return typeof item === 'number' || typeof item === 'bigint' ? `${item}` : serializeMarkupChildren(item);
+	});
+	return items.includes(undefined) ? undefined : items.join('');
+}
+
+/**
  * Resolves queued foreign subtrees for a renderer whose children are markup.
  *
  * @remarks
- * String children and markup nodes are serialized and their nested tokens
+ * String children, markup nodes and lists of them are serialized and their nested tokens
  * resolved. Structured children pass to the owning renderer unchanged; opaque
  * objects are rejected.
  */
@@ -268,12 +290,13 @@ export async function resolveStringQueuedHtml(options: ForeignSubtreeStringQueue
 				return {};
 			}
 
-			if (typeof children !== 'string' && !isMarkupNodeLike(children)) {
+			const markup = serializeMarkupChildren(children);
+			if (markup === undefined) {
 				assertForeignChildrenNotOpaque(children, options.currentIntegrationName);
 				return { children };
 			}
 
-			return { html: await resolveTokens(typeof children === 'string' ? children : (children.outerHTML ?? '')) };
+			return { html: await resolveTokens(markup) };
 		},
 	});
 }

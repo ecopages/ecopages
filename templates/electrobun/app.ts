@@ -14,7 +14,7 @@ app.post('/auth/credentials', submitCredentials)
 	.post('/auth/github/claim', claimGithub);
 
 const readinessPath = process.env.WORKSPACE_DEV_READY_PATH;
-if (readinessPath) app.get(readinessPath, () => new Response(null, { status: 204 }));
+if (readinessPath) app.get(readinessPath, ({ response }) => response.empty());
 try {
 	if (process.env.WORKSPACE_DESKTOP === '1') await authRuntime.runPromise(authClient);
 	await app.start();

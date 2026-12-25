@@ -56,6 +56,7 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			{ href: '/react-script-app/', label: 'React script' },
 			{ href: '/solid-lab/', label: 'Solid page' },
 			{ href: '/solid-island/', label: 'Solid islands' },
+			{ href: '/alpine/', label: 'Alpine' },
 		],
 	},
 	{
@@ -76,6 +77,7 @@ export const primaryLinkGroups: PrimaryLinkGroup[] = [
 			{ href: '/explicit/team', label: 'Explicit' },
 			{ href: '/latest', label: 'ctx.render()' },
 			{ href: '/nested-layouts/reading/', label: 'Nested Layouts' },
+			{ href: '/persisted-video/', label: 'Persisted video' },
 		],
 	},
 	{

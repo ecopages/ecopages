@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import '../css/docs-layout.css';
 import './index.ts';
 
 /**
@@ -45,5 +46,17 @@ describe('the section landing link', () => {
 		navigate('/docs/guides');
 		await current(landing).toBe('page');
 		await current(page).toBeNull();
+	});
+
+	it("has no marker of the sidebar's active menu button, which is not placed for a title", async () => {
+		navigate('/docs/guides');
+		const { landing } = renderSidebar();
+		await expect.poll(() => landing.getAttribute('aria-current')).toBe('page');
+		expect(getComputedStyle(landing, '::before').content).toBe('none');
+
+		navigate('/docs/guides/intro');
+		const { page } = renderSidebar();
+		await expect.poll(() => page.getAttribute('aria-current')).toBe('page');
+		expect(getComputedStyle(page, '::before').content).toBe('""');
 	});
 });

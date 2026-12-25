@@ -5,6 +5,8 @@ export { getBasePath, getBaseUrl, isWithinBasePath, toAbsoluteUrl, withBasePath 
 export { toPagePath } from './utils/page-format.ts';
 export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { FINISHED_HTML_HEADER } from './route-renderer/orchestration/streaming/finished-html-header.ts';
+/** @internal Lets Integration packages and the Dev Toolbar put the CSP nonce of the document on tags they add. */
+export { adoptDocumentNonce, applyDocumentNonce } from './client/document-nonce.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';
 export {
 	applyViewTransitionNames,

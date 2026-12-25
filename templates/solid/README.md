@@ -19,15 +19,15 @@ Open [http://localhost:3000](http://localhost:3000).
 ## Structure
 
 - `src/pages` — Filesystem Routes
-- `src/components` — Solid components
+- `src/components` — Solid components, among them the theme toggle
 - `src/data` — the stand-in for a slow service
 - `src/layouts` — Layout shell
-- `src/lib` — shared utilities such as the theme hotkey
+- `src/lib` — shared utilities
 - `.agents/skills` — agent skill packs for this app
 
 No external services are required. Start customization in `src/pages/index.tsx` and `eco.config.ts`.
 
-`d` toggles light and dark (`src/lib/theme.ts`). Until then the preference is `system`, stored in `localStorage` under `theme`. The shortcut is ignored while typing in a field.
+The header has a theme toggle (`src/components/theme-toggle.tsx`) that cycles `system`, `light` and `dark` and keeps the choice in `localStorage` under `theme`.
 
 ## Streaming
 

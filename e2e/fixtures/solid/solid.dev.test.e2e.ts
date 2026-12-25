@@ -58,6 +58,19 @@ devTest.describe('Edits of Solid modules', () => {
 		expect(await isSameDocument(page)).toBe(true);
 	});
 
+	devTest('refreshes a module that one island has its Component in and another imports', async ({ page, edit }) => {
+		await page.goto('/');
+		await hydrated(page);
+		await markDocument(page);
+
+		await edit('components/counter.solid.tsx', '<button type="button"', '<button data-edited type="button"');
+
+		await expect(page.locator('button[data-edited]')).toHaveCount(3);
+		await expectCounter(page, 'one', 0);
+		await expectCounter(page, 'panel', 0);
+		expect(await isSameDocument(page)).toBe(true);
+	});
+
 	for (const [name, file, from, to, selector] of [
 		[
 			'a Page',

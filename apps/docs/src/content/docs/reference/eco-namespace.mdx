@@ -106,7 +106,7 @@ type CounterProps = { count: number };
 
 export const Counter = eco.component({
 	dependencies: {
-		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } }],
+		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: ({ count }: CounterProps) => <my-counter count={count}></my-counter>,
 });
@@ -404,7 +404,7 @@ export const Counter = eco.component({
 	dependencies: {
 		stylesheets: ['./counter.css'], // loaded immediately
 		scripts: [
-			{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } },
+			{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } },
 		],
 	},
 	render: ({ count }: { count: number }) => <my-counter count={count}></my-counter>,
@@ -417,7 +417,7 @@ Lazy loading is configured per dependency entry in `dependencies.scripts`:
 
 ```tsx
 // Custom element (Lit or Radiant): server registration + lazy browser load
-scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } }]
+scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }]
 
 // Browser-only: no server import (string form or object without ssr: true)
 scripts: ['./analytics.ts']
@@ -618,7 +618,7 @@ import { eco } from '@ecopages/core';
 export const Counter = eco.component({
 	dependencies: {
 		stylesheets: ['./counter.css'],
-		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin' } }],
+		scripts: [{ src: './counter.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: ({ count }: { count: number }) => <my-counter count={count}></my-counter>,
 });

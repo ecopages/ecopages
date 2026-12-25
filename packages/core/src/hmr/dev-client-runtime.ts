@@ -1,9 +1,10 @@
-import { BROWSER_BUILD_META } from '../client/navigation-attributes.ts';
+import { BROWSER_BUILD_META, DEV_CHANGE_META } from '../client/navigation-attributes.ts';
 import { DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
 import type { VendorSnapshot } from '../types/dev-transform-types.ts';
 import { stripModuleUrlQuery } from './hmr-asset-paths.ts';
+import { readPolicyNonces } from '../utils/csp-nonce.ts';
 
 /** The Browser Runtimes a document loads and the state of the vendor graph they were resolved at, taken together. */
 export type DevRuntimes = {
@@ -75,6 +76,12 @@ function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined 
  * runtimes run before the page's scripts: the HMR client asks the navigation runtime to preserve reload state before
  * a page script changes the markup the router records. In a document without one they come last, after the page's
  * scripts.
+ *
+ * The module scripts block rendering, so they do not cost an app its cross-document view transitions. Chrome drops the
+ * transition of a navigation, as if the page had not opted in, when it fetches a stylesheet again while a module script
+ * in `<head>` still loads, unless that script blocks rendering. In development it fetches them again on every
+ * navigation, since the browser revalidates every stylesheet. A module script of the app that is still loading once
+ * these are done drops the transition the same way: its attributes are the app's.
  */
 export async function injectDevClientRuntimes(
 	response: Response,
@@ -82,6 +89,11 @@ export async function injectDevClientRuntimes(
 		resolveRuntimes: () => Promise<DevRuntimes | undefined>;
 		/** Whether the vendor graph is still in the state of `snapshot`; read synchronously. */
 		isCurrentSnapshot: (snapshot: VendorSnapshot) => boolean;
+		/**
+		 * The newest change of the source when the response was asked for. Taken later, it would hide a change that
+		 * came during the render.
+		 */
+		change: number;
 	} & StampOptions,
 ): Promise<Response> {
 	if (response.body === null) return response;
@@ -98,12 +110,15 @@ export async function injectDevClientRuntimes(
 
 	const { version } = runtimes.snapshot;
 	const at = findDevScriptInsertion(nodes);
+	const [nonce] = readPolicyNonces(headers);
+	const scriptAttributes = nonce ? `${DEV_INJECTED_ATTRIBUTE} nonce="${nonce}"` : DEV_INJECTED_ATTRIBUTE;
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
-		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
+		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,
+		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${scriptAttributes}></script>`,
 		...runtimes.urls.map(
 			(url) =>
-				`<script type="module" src="${withCurrentGraphVersion(url, version)}" ${DEV_INJECTED_ATTRIBUTE}></script>`,
+				`<script type="module" src="${withCurrentGraphVersion(url, version)}" blocking="render" ${scriptAttributes}></script>`,
 		),
 	].join('');
 	const { html, retiredVendorUrls } = stampGraphVersionUrls(body, version, options, {

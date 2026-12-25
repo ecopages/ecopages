@@ -10,13 +10,13 @@ const windowControls = [
 	{ action: 'close', label: 'Close window' },
 ] as const;
 
-export const WindowHeader = eco.component<{ children?: JsxRenderable }, JsxRenderable>({
+export const WindowHeader = eco.component({
 	dependencies: {
 		scripts: [
 			{ src: './window-header.script.ts', attributes: { 'data-eco-script-id': 'workspace-window-header' } },
 		],
 	},
-	render: ({ children }) => (
+	render: ({ children }: { children?: JsxRenderable }) => (
 		<header class="window-header electrobun-webkit-app-region-drag">
 			<div class="window-header-controls electrobun-webkit-app-region-no-drag">
 				{children}

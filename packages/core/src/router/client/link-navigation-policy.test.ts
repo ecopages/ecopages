@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isHtmlPageResponse, isSamePageHref } from './link-navigation-policy.ts';
 
 describe('isHtmlPageResponse', () => {
@@ -36,5 +36,11 @@ describe('isSamePageHref', () => {
 
 	it('takes the directory spelling of the current Page for the same Page', () => {
 		expect(isSamePageHref('/docs/page', 'http://localhost:3000/docs/page/')).toBe(true);
+	});
+
+	it('compares paths on a server whose DOM defines a window without a location', () => {
+		vi.stubGlobal('window', {});
+
+		expect(isSamePageHref('/docs/page#section', '/docs/page')).toBe(true);
 	});
 });

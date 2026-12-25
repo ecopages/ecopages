@@ -25,6 +25,7 @@ describe('store API', () => {
 
 		const [url, init] = fetch.mock.calls[0]!;
 		expect(url).toBe('/cart/update');
+		expect(init?.keepalive).toBe(true);
 		expect(init?.body).toBeInstanceOf(FormData);
 		expect(Object.fromEntries((init!.body as FormData).entries())).toEqual({ variantId: '7:sand', quantity: '2' });
 	});
@@ -36,6 +37,38 @@ describe('store API', () => {
 		await getJson('/api/cart', { signal });
 
 		expect(fetch.mock.calls[0]![1]?.signal).toBe(signal);
+	});
+
+	test('a cart change cancelled before it is sent never reaches the store', async () => {
+		const fetch = fakeFetch({ itemCount: 1, lines: [], subtotal: '$0.00' });
+
+		const result = await postCartChange(
+			'/cart/add',
+			{ variantId: '7:sand', quantity: 1 },
+			{ signal: AbortSignal.abort() },
+		);
+
+		expect(fetch).not.toHaveBeenCalled();
+		expect(result).toEqual({ error: 'The change was cancelled before it was sent.' });
+	});
+
+	test('a cart change cancelled on its way still returns the cart the store answers with', async () => {
+		const cart = { itemCount: 1, lines: [], subtotal: '$0.00' };
+		const answer = Promise.withResolvers<Response>();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn((_url: string, init?: RequestInit) => {
+				init?.signal?.addEventListener('abort', () => answer.reject(init.signal?.reason));
+				return answer.promise;
+			}),
+		);
+		const caller = new AbortController();
+
+		const result = postCartChange('/cart/add', { variantId: '7:sand', quantity: 1 }, { signal: caller.signal });
+		caller.abort();
+		answer.resolve(Response.json(cart));
+
+		expect(await result).toEqual(cart);
 	});
 
 	test('an unreachable store and an unreadable answer come back as errors', async () => {

@@ -108,6 +108,28 @@ describe('ImageProcessor', () => {
 		});
 	});
 
+	test.each([
+		{ sizes: [], width: 200, height: 400 },
+		{ sizes: [{ width: 100, label: 'sm' }], width: 100, height: 200 },
+	])('turns a photo as its EXIF orientation says, at $width x $height', async ({ sizes, width, height }) => {
+		const leftHalfRed = { create: { width: 200, height: 200, channels: 3 as const, background: '#ff0000' } };
+		await sharp({ create: { width: 400, height: 200, channels: 3, background: '#0000ff' } })
+			.composite([{ input: leftHalfRed, left: 0, top: 0 }])
+			.withMetadata({ orientation: 6 })
+			.jpeg()
+			.toFile(testImage);
+
+		const result = await createProcessor({ sizes }).processImage(testImage);
+
+		expect(result?.attributes).toMatchObject({ width, height });
+		const output = fs.readFileSync(path.join(testDir, 'optimized', path.basename(result!.attributes.src)));
+		const { data, info } = await sharp(output).raw().toBuffer({ resolveWithObject: true });
+		expect(info).toMatchObject({ width, height });
+		const [red, , blue] = data;
+		expect(red).toBeGreaterThan(200);
+		expect(blue).toBeLessThan(50);
+	});
+
 	test('maintains aspect ratio across variants', async () => {
 		const processor = createProcessor({
 			sizes: [

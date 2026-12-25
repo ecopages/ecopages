@@ -1,0 +1,48 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { createPath, path } from '@ecopages/file-system/path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { pathsOnTheWay, reachesDeniedFile } from './denied-files.ts';
+
+describe('pathsOnTheWay', () => {
+	it.each([
+		['//server/share/app/a.ts', ['//server/share/app', '//server/share/app/a.ts']],
+		['//wsl.localhost/Ubuntu/app/a.ts', ['//wsl.localhost/Ubuntu/app', '//wsl.localhost/Ubuntu/app/a.ts']],
+		['D:/app/a.ts', ['D:/app', 'D:/app/a.ts']],
+	])('starts below the root of the Windows path %s, which holds no link', (file, expected) => {
+		expect(pathsOnTheWay(file, createPath('win32'))).toEqual(expected);
+	});
+
+	it('starts below the root of a POSIX path', () => {
+		expect(pathsOnTheWay('/app/a.ts', createPath('posix'))).toEqual(['/app', '/app/a.ts']);
+	});
+});
+
+describe('reachesDeniedFile', () => {
+	const roots: string[] = [];
+	afterEach(() => {
+		for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	});
+
+	it.each([
+		{ name: 'plain.txt', denied: false },
+		{ name: 'linked/plain.txt', denied: false },
+		{ name: '.env', denied: true },
+		{ name: 'linked/.env', denied: true },
+		{ name: 'chain.txt', denied: true },
+	])('answers $denied for $name', ({ name, denied }) => {
+		const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'denied-files-'))));
+		roots.push(root);
+		mkdirSync(path.join(root, 'folder'));
+		writeFileSync(path.join(root, 'folder/production'), 'TOKEN=1');
+		writeFileSync(path.join(root, 'folder/plain.txt'), 'plain');
+		writeFileSync(path.join(root, 'plain.txt'), 'plain');
+		symlinkSync(path.join(root, 'folder'), path.join(root, 'linked'), 'junction');
+		symlinkSync('production', path.join(root, 'folder/.env'));
+		symlinkSync('folder/production', path.join(root, '.env'));
+		symlinkSync('.env', path.join(root, 'chain.txt'));
+		const file = path.join(root, name);
+
+		expect(reachesDeniedFile(file, path.fromNative(realpathSync(file)))).toBe(denied);
+	});
+});

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { decideQueuedNavigationReplay } from './navigation-replay.ts';
 
 const committedHref = 'https://example.test/a?x=1#old';
@@ -42,5 +42,13 @@ describe('decideQueuedNavigationReplay', () => {
 			kind: 'coordinator-navigate',
 			href: '/b',
 		});
+	});
+
+	it('decides on a server whose DOM defines a window without a location', () => {
+		vi.stubGlobal('window', {});
+
+		expect(
+			decideQueuedNavigationReplay({ queuedHref: '/a#old', committedHref: '/a#old', routeToCoordinator: false }),
+		).toEqual({ kind: 'none' });
 	});
 });

@@ -1,9 +1,7 @@
 import { eco } from '@ecopages/core';
-import type { ErrorPageTemplateProps } from '@ecopages/core';
-import type { ReactNode } from 'react';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<ErrorPageTemplateProps, ReactNode>({
+export default eco.page({
 	dependencies: {
 		stylesheets: ['./404.css'],
 	},

@@ -199,6 +199,16 @@ describe('ImageRenderer', () => {
 		});
 	});
 
+	it.each(['generateAttributes', 'generateAttributesJsx'] as const)(
+		'%s lets the caller set what it would generate',
+		(generate) => {
+			const generated = renderer[generate](ImageProps);
+			const result = renderer[generate]({ ...ImageProps, sizes: '200px', loading: 'eager', decoding: undefined });
+
+			expect(result).toMatchObject({ sizes: '200px', loading: 'eager', decoding: generated?.decoding });
+		},
+	);
+
 	describe('generateAttributesJsx', () => {
 		it('should generate correct JSX attributes', () => {
 			const attributes = renderer.generateAttributesJsx(ImageProps);
@@ -336,7 +346,31 @@ describe('ImageRenderer', () => {
 			expect(html).toContain('crossOrigin');
 		});
 
-		it('should handle empty strings and undefined values', () => {
+		it('escapes what an attribute holds', () => {
+			const html = renderer.renderToString({
+				...ImageProps,
+				alt: '"><script>alert(1)</script>',
+				title: 'Salt & "pepper"',
+			});
+
+			expect(html).toContain('alt="&quot;>&lt;script>alert(1)&lt;/script>"');
+			expect(html).toContain('title="Salt &amp; &quot;pepper&quot;"');
+		});
+
+		it('writes each attribute once, as the caller passes it', () => {
+			const html = renderer.renderToString({ ...ImageProps, fetchPriority: 'high', srcSet: '/own.webp 1x' });
+
+			expect(html.match(/fetchpriority=/gi)).toHaveLength(1);
+			expect(html).toContain('fetchPriority="high"');
+			expect(html.match(/srcset=/gi)).toHaveLength(1);
+			expect(html).toContain('srcSet="/own.webp 1x"');
+		});
+
+		it('leaves out a name that would start another attribute', () => {
+			expect(renderer.renderToString({ ...ImageProps, 'x onload="alert(1)" y': 'z' })).not.toContain('onload');
+		});
+
+		it('leaves out empty attributes, but keeps the empty alt of a decorative image', () => {
 			const html = renderer.renderToString({
 				...ImageProps,
 				className: '',
@@ -345,7 +379,7 @@ describe('ImageRenderer', () => {
 			});
 
 			expect(html).not.toContain('class=""');
-			expect(html).not.toContain('alt=');
+			expect(html).toContain('alt=""');
 		});
 	});
 });

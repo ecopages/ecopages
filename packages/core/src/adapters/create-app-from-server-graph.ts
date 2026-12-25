@@ -54,6 +54,15 @@ export type EcopagesAppOptions = EcopagesAppConfigSource & {
 	 * creates when it starts, so it is passed here, in `app.ts`, and not in the config, which the build reads.
 	 */
 	cache?: { store?: CacheStore };
+	/**
+	 * Whether the server stops in order on SIGTERM and SIGINT, then ends the process. `true` by default.
+	 *
+	 * @remarks
+	 * It holds for the server of a build, under `ecopages start` or on its own, also when another program imports it.
+	 * Other listeners of these signals still run, but the process does not wait for them, so put the app's own work into
+	 * `app.onStop()`. With `false` the app handles the signals itself and calls `app.stop(false)`.
+	 */
+	stopSignals?: boolean;
 };
 
 /**
@@ -120,6 +129,7 @@ export async function createAppFromServerGraph(
 		serverBundleDir: ownGraph.dir,
 		host: prepared?.host,
 		cacheStore: options.cache?.store,
+		stopSignals: options.stopSignals,
 	});
 	if (prepared) takePreparedServerGraphApp(ownGraph.dir);
 	return app;

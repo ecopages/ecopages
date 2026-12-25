@@ -59,7 +59,7 @@ describe('EcoRouter layouts rendered from server-resolved tier props', () => {
 
 		render(PageA, [{ user: 'Ada' }]);
 
-		await expect.element(page.getByTestId('user')).toHaveTextContent('Ada');
+		await expect.element(page.getByTestId('user')).toMatchTextContent('Ada');
 		expect(factory).not.toHaveBeenCalled();
 	});
 
@@ -67,15 +67,15 @@ describe('EcoRouter layouts rendered from server-resolved tier props', () => {
 		const { PageA, PageB, factory } = setup();
 		ctx.root = createRoot(ctx.container);
 		render(PageA, [{ user: 'Ada' }]);
-		await expect.element(page.getByTestId('user')).toHaveTextContent('Ada');
+		await expect.element(page.getByTestId('user')).toMatchTextContent('Ada');
 		await userEvent.click(page.getByTestId('inc'));
-		await expect.element(page.getByTestId('inc')).toHaveTextContent('count:1');
+		await expect.element(page.getByTestId('inc')).toMatchTextContent('count:1');
 
 		render(PageB, [{ user: 'Bob' }]);
 
-		await expect.element(page.getByTestId('page')).toHaveTextContent('page-b');
-		await expect.element(page.getByTestId('user')).toHaveTextContent('Bob');
-		await expect.element(page.getByTestId('inc')).toHaveTextContent('count:1');
+		await expect.element(page.getByTestId('page')).toMatchTextContent('page-b');
+		await expect.element(page.getByTestId('user')).toMatchTextContent('Bob');
+		await expect.element(page.getByTestId('inc')).toMatchTextContent('count:1');
 		expect(factory).not.toHaveBeenCalled();
 	});
 });

@@ -60,3 +60,15 @@
 	max-block-size: 12lh;
 	resize: none;
 }
+
+.post-editor__error {
+	margin: 0;
+	padding: var(--space-xs) var(--space-s);
+	border-radius: var(--radius-control);
+	background: var(--color-error-container);
+	color: var(--color-on-error-container);
+}
+
+.post-editor__error[hidden] {
+	display: none;
+}

@@ -1,5 +1,6 @@
 import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
+import { RuiButton } from '@ecopages/radiant-ui/button';
 import './admin-shell.css';
 
 export type AdminSection = 'posts' | 'new';
@@ -16,8 +17,8 @@ const links: { section: AdminSection; href: string; label: string }[] = [
 ];
 
 /** The author area's page frame; each admin Page renders it with the section it shows. */
-export const AdminShell = eco.component<AdminShellProps, JsxRenderable>({
-	render: ({ current, userName, children }) => (
+export const AdminShell = eco.component({
+	render: ({ current, userName, children }: AdminShellProps) => (
 		<body class="admin">
 			<a class="skip-link" href="#main">
 				Skip to content
@@ -29,6 +30,11 @@ export const AdminShell = eco.component<AdminShellProps, JsxRenderable>({
 				<div class="admin-header__meta">
 					<span class="admin-user">{userName}</span>
 					<a href="/">View site</a>
+					<form action="/api/sign-out" method="post">
+						<RuiButton type="submit" variant="ghost" size="sm">
+							Sign out
+						</RuiButton>
+					</form>
 				</div>
 			</header>
 			<div class="admin-body">

@@ -6,6 +6,7 @@ order: 4
 sources:
   - packages/core/src/adapters/node/server-adapter.ts
   - packages/core/src/adapters/shared/runtime/runtime-base-url-files.ts
+  - packages/core/src/adapters/shared/runtime/app-process.ts
   - packages/core/src/adapters/shared/http/dist-file-handler.ts
   - packages/core/src/adapters/shared/runtime/restore-production-browser-build.ts
   - packages/core/src/assets/asset-processing-service/asset-resolver.ts
@@ -170,6 +171,10 @@ Once sealed, each Integration's `setup()` takes a `LedgerAssetResolver` as its a
 | The graph's `eco.serve.mjs` | Startup fails: ``The production serve config dist/server/eco.serve.mjs is missing. Run `ecopages build` again.`` A start never falls back to `eco.config.ts` |
 | A manifest that names no serve config | Startup fails: ``dist/server/manifest.json names no serve config, so an older @ecopages/core built it. Run `ecopages build` again.`` |
 | A listed file outside `dist/`, or a file of `dist/` that links out of it | Startup fails: ``<manifest> lists <file>, which is outside dist. ...`` or ``The production <kind> <file> links outside dist. ...`` |
+
+## A build that stays open
+
+`warnWhenBuildStaysOpen()` lives in `adapters/shared/runtime/app-process.ts`: `ecopages build` runs `app.ts`, so a timer or connection a module opens keeps the finished build alive. An unreferenced timer then logs the kinds of open resources; the build never calls `process.exit()`, which would hide the cause and could cut off a write.
 
 ## A moved build
 

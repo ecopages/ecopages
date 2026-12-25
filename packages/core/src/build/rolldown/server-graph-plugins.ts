@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import MagicString from 'magic-string';
-import type { ModuleType, PluginContext, RolldownPlugin } from 'rolldown';
+import type { PluginContext, RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
@@ -13,9 +13,11 @@ import {
 import { isViewModule } from '../server/view-module.ts';
 import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
 import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from '../worker-urls.ts';
+import { parserLanguage } from './parser-language.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
 import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
+import { createModuleFilesPlugin, type ModuleFilesOptions } from './module-files-plugin.ts';
 import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
 import { SERVE_CONFIG_FILENAME } from '../../deployment/serve-config.ts';
 
@@ -66,6 +68,8 @@ export type ServerGraphBuildOptions = {
 	 * or an Ecopages build entry ({@link createBuildOnlyImportGuardPlugin}).
 	 */
 	serveConfigSource?: string;
+	/** Copies the files the modules name beside themselves ({@link createModuleFilesPlugin}); not for a dev graph. */
+	moduleFiles?: ModuleFilesOptions;
 	/** The source config, an absolute path, which app code must not reach build-only packages through. */
 	configModule?: string;
 	integrations: readonly { name: string; extensions: readonly string[]; compilesPageModules: boolean }[];
@@ -230,16 +234,10 @@ function coreManifestPath(appRoot: string): string | undefined {
 /** Placeholder a graph-local module carries until its chunk renders, so no transform rewrites the URL. */
 const GRAPH_ROOT_URL_PLACEHOLDER = '__ECOPAGES_SERVER_GRAPH_ROOT_URL__';
 
-const PARSER_LANGUAGES = ['js', 'jsx', 'ts', 'tsx'] as const;
-
 /** Rolldown names modules by their real path, so the entry is compared the same way. */
 function realpathOf(file: string): string {
 	const resolved = path.resolve(file);
 	return fileSystem.exists(resolved) ? fileSystem.realpath(resolved) : resolved;
-}
-
-function parserLanguage(moduleType: ModuleType): (typeof PARSER_LANGUAGES)[number] {
-	return PARSER_LANGUAGES.find((language) => language === moduleType) ?? 'js';
 }
 
 /**
@@ -726,6 +724,7 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 		createViewReferencePlugin(options, emittedViews),
 		createServerGraphBindingPlugin(options),
 		createServerWorkerEntriesPlugin(),
+		...(options.moduleFiles ? [createModuleFilesPlugin(options.appRoot, options.moduleFiles)] : []),
 		createModuleSignaturePlugin(),
 	];
 }

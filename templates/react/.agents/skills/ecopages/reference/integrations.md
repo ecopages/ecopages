@@ -61,6 +61,8 @@ import { reactPlugin } from '@ecopages/react';
 reactPlugin({ mdx: {} });
 ```
 
+A React Page hydrates only with `router: ecoRouter()` (`@ecopages/react-router`) or `explicitGraph: true`; otherwise its state and handlers do nothing. Ecopages writes the hydration scripts and data. Render `<head>` and `<body>{children}</body>` in `src/includes/html.tsx`, never `<body>` in a layout of a hydrating Page: that is an error.
+
 Use React only when the user requests it or a dependency requires the React ecosystem.
 
 ## Mixing integrations

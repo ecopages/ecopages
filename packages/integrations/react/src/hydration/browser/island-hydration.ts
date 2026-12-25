@@ -8,14 +8,13 @@
  */
 
 import { registerRerunScript } from '@ecopages/core/client';
-import { registerHmrHandler } from '@ecopages/core/dev-client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
 	ISLAND_MODULE_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
-import { getIslandHydrationRuntime, releaseIslandRoot, type IslandHydrationRuntime } from './island-runtime.ts';
+import { getIslandHydrationRuntime, type IslandHydrationRuntime } from './island-runtime.ts';
 
 export type { IslandHydrationRuntime } from './island-runtime.ts';
 
@@ -25,7 +24,7 @@ export type IslandReactRuntime = {
 	hydrateRoot: (
 		target: HTMLElement,
 		tree: unknown,
-		options?: { onRecoverableError?: (error: unknown) => void },
+		options?: { identifierPrefix?: string; onRecoverableError?: (error: unknown) => void },
 	) => IslandRoot;
 	createElement: (type: unknown, props: Record<string, unknown>) => unknown;
 	useEffect: (effect: () => void, dependencies: unknown[]) => void;
@@ -44,7 +43,8 @@ export type IslandBootstrapOptions = {
 
 export type IslandHydrationOptions = Required<IslandBootstrapOptions> & { runtimeState: IslandHydrationRuntime };
 
-function findComponentById(module: Record<string, unknown>, componentRef: string): IslandComponent | undefined {
+/** @internal */
+export function findComponentById(module: Record<string, unknown>, componentRef: string): IslandComponent | undefined {
 	return Object.values(module).find(
 		(entry): entry is IslandComponent =>
 			typeof entry === 'function' &&
@@ -60,8 +60,10 @@ function findComponentById(module: Record<string, unknown>, componentRef: string
  * declaration has its own id, so the file alone cannot tell them apart. The
  * default export and then the first function remain fallbacks for
  * modules without framework identity metadata.
+ *
+ * @internal
  */
-function resolveComponent(module: Record<string, unknown>, componentRef: string): IslandComponent | null {
+export function resolveComponent(module: Record<string, unknown>, componentRef: string): IslandComponent | null {
 	const matchById = componentRef ? findComponentById(module, componentRef) : undefined;
 	if (matchById) return matchById;
 	if (typeof module.default === 'function') return module.default as IslandComponent;
@@ -76,15 +78,18 @@ function getIslandIdentity(target: HTMLElement): string {
 	return getComponentId(target) ?? target.getAttribute('data-eco-component-key') ?? 'unknown';
 }
 
-function getModuleUrl(target: HTMLElement): string {
+/** @internal */
+export function getModuleUrl(target: HTMLElement): string {
 	return target.getAttribute(ISLAND_MODULE_ATTRIBUTE) ?? '';
 }
 
-function getComponentRef(target: HTMLElement): string {
+/** @internal */
+export function getComponentRef(target: HTMLElement): string {
 	return target.getAttribute(ISLAND_COMPONENT_REF_ATTRIBUTE) ?? '';
 }
 
-function getComponentKey(target: HTMLElement): string {
+/** @internal */
+export function getComponentKey(target: HTMLElement): string {
 	return `${getModuleUrl(target)}#${getComponentRef(target)}`;
 }
 
@@ -107,19 +112,8 @@ function IslandLifecycle({ target, runtimeState, runtime, Component, props }: Is
 		if (!record) return;
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
-		if (record.pendingComponent) {
-			const pendingComponent = record.pendingComponent;
-			record.pendingComponent = undefined;
-			record.root.render(
-				runtime.createElement(IslandLifecycle, {
-					target,
-					runtimeState,
-					runtime,
-					Component: pendingComponent,
-					props: readProps(target),
-				}),
-			);
-		}
+		record.onHydrated?.();
+		record.onHydrated = undefined;
 	}, [target, runtimeState, runtime]);
 	return runtime.createElement(Component, props);
 }
@@ -160,7 +154,7 @@ function releaseIsland(target: HTMLElement, runtimeState: IslandHydrationRuntime
 	if (!record) return;
 	runtimeState.hosts.delete(target);
 	target.removeAttribute(ECO_HYDRATED_ATTRIBUTE);
-	releaseIslandRoot(runtimeState, getComponentId(target), record.root);
+	record.root.unmount();
 }
 
 /**
@@ -183,38 +177,48 @@ function ensureObserver(runtimeState: IslandHydrationRuntime): void {
 }
 
 /**
+ * The tree of the root of `target`, which shows `component` with the props the server stamped on the host.
+ *
+ * @internal
+ */
+export function createIslandTree(
+	target: HTMLElement,
+	component: IslandComponent,
+	{ runtime, runtimeState }: Pick<IslandHydrationOptions, 'runtime' | 'runtimeState'>,
+): unknown {
+	return runtime.createElement(IslandLifecycle, {
+		target,
+		runtimeState,
+		runtime,
+		Component: component,
+		props: readProps(target),
+	});
+}
+
+/**
  * Hydrates one server-emitted Island Host in place and records its lifecycle.
  *
  * @remarks
  * The record is attached immediately after `hydrateRoot` returns so
  * duplicate startup and HMR can see the host before React's initial effect runs. React reports an error for a root
  * unmounted before it hydrated, which is what leaving the page does, so a host already released reports none.
+ * The component id prefixes the ids of `useId`, as it did on the server.
+ *
+ * @internal
  */
-function hydrateTarget(
+export function hydrateTarget(
 	target: HTMLElement,
 	component: IslandComponent,
-	runtime: IslandReactRuntime,
-	runtimeState: IslandHydrationRuntime,
+	{ runtime, runtimeState }: IslandHydrationOptions,
 ): void {
-	const root = runtime.hydrateRoot(
-		target,
-		runtime.createElement(IslandLifecycle, {
-			target,
-			runtimeState,
-			runtime,
-			Component: component,
-			props: readProps(target),
-		}),
-		{
-			onRecoverableError: (error) => {
-				if (runtimeState.hosts.has(target))
-					console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
-			},
+	const root = runtime.hydrateRoot(target, createIslandTree(target, component, { runtime, runtimeState }), {
+		identifierPrefix: getComponentId(target) ?? undefined,
+		onRecoverableError: (error) => {
+			if (runtimeState.hosts.has(target))
+				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
-	);
+	});
 	runtimeState.hosts.set(target, { root, hydrated: false });
-	const componentId = getComponentId(target);
-	if (componentId) runtimeState.islandRoots[componentId] = root;
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */
@@ -229,35 +233,23 @@ function collectPendingHosts(runtimeState: IslandHydrationRuntime): Map<string, 
 }
 
 /**
- * Registers the development HMR callback for one component module.
- *
- * @remarks
- * The callback imports the replacement module once and applies it to every host of that module, since every
- * island of one file shares its URL.
- */
-function registerIslandHmr(options: IslandHydrationOptions, moduleUrl: string): void {
-	options.runtimeState.hmrModules ??= new Set();
-	if (options.runtimeState.hmrModules.has(moduleUrl)) return;
-	options.runtimeState.hmrModules.add(moduleUrl);
-	registerHmrHandler(moduleUrl, async (url) => {
-		updateIslandHosts(options, moduleUrl, await options.importModule(url));
-	});
-}
-
-/**
  * Hydrates every pending host in the document, importing each module they name once.
  *
  * @remarks
  * A host that already has a record is skipped, so a rerun after navigation hydrates only the hosts that
  * arrived, and a duplicate start never calls `hydrateRoot` twice for one host. Hosts of one module hydrate
- * together, after one import.
+ * together, after one import. When a navigation removed them all while the module loaded, nothing is left to do.
  */
 export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
 	ensureObserver(options.runtimeState);
 	await Promise.all(
 		[...collectPendingHosts(options.runtimeState)].map(async ([moduleUrl, hosts]) => {
-			const module = await options.importModule(moduleUrl);
-			registerIslandHmr(options, moduleUrl);
+			const { hmr } = options.runtimeState;
+			const isShown = () => hosts.some((host) => host.isConnected);
+			const module = await (hmr
+				? hmr.importModule(options, moduleUrl, isShown)
+				: options.importModule(moduleUrl));
+			if (!isShown()) return;
 			for (const host of hosts) {
 				if (!host.isConnected || options.runtimeState.hosts.has(host)) continue;
 				const key = getComponentKey(host);
@@ -265,57 +257,10 @@ export async function hydrateIslandHosts(options: IslandHydrationOptions): Promi
 					options.runtimeState.islandComponents[key] ?? resolveComponent(module, getComponentRef(host));
 				if (!component) continue;
 				options.runtimeState.islandComponents[key] = component;
-				hydrateTarget(host, component, options.runtime, options.runtimeState);
+				hydrateTarget(host, component, options);
 			}
 		}),
 	);
-}
-
-/**
- * Applies a hot-reloaded component module to every live host that names it.
- *
- * @remarks
- * Updates arriving before the initial commit are stored on each host and
- * rendered by {@link IslandLifecycle} after it marks that host hydrated.
- *
- * A host with a component id throws when the new module exports nothing with
- * that id, for example after the declaration was renamed. Falling back to another
- * export could render a sibling or a helper; the thrown error makes the HMR
- * client reload the page instead.
- */
-export function updateIslandHosts(
-	options: IslandHydrationOptions,
-	moduleUrl: string,
-	newModule: Record<string, unknown>,
-): void {
-	for (const target of document.querySelectorAll<HTMLElement>(`[data-eco-island][${ISLAND_MODULE_ATTRIBUTE}]`)) {
-		if (getModuleUrl(target) !== moduleUrl) continue;
-		const componentRef = getComponentRef(target);
-		const component = componentRef ? findComponentById(newModule, componentRef) : resolveComponent(newModule, '');
-		if (!component) {
-			if (!componentRef) continue;
-			throw new Error(`[ecopages] The updated module no longer exports island component "${componentRef}".`);
-		}
-		options.runtimeState.islandComponents[getComponentKey(target)] = component;
-		const record = options.runtimeState.hosts.get(target);
-		if (!record) {
-			hydrateTarget(target, component, options.runtime, options.runtimeState);
-			continue;
-		}
-		if (!record.hydrated) {
-			record.pendingComponent = component;
-			continue;
-		}
-		record.root.render(
-			options.runtime.createElement(IslandLifecycle, {
-				target,
-				runtimeState: options.runtimeState,
-				runtime: options.runtime,
-				Component: component,
-				props: readProps(target),
-			}),
-		);
-	}
 }
 
 /**

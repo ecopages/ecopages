@@ -19,24 +19,39 @@ const chrome = devices['Desktop Chrome'];
 type AppProject = Project<PlaywrightTestOptions, PlaywrightWorkerOptions & { appOptions: AppOptions | undefined }>;
 
 /**
- * Opens every template that lists the Solid Integration, once in development and once from its production build.
+ * Opens every template: from its production build, and also in development when it uses React or Solid, whose hydration
+ * differs between the two. The production build also has every page checked for its width and its contrast.
  *
  * @remarks
- * The projects come from the template manifest, so a new Solid template is tested without a change here.
+ * The projects come from the template manifest, so a new template is tested without a change here.
  */
-const solidTemplateProjects = readTemplateManifest()
-	.templates.filter((template) => template.integrations.includes('solid'))
-	.flatMap((template) =>
-		(['dev', 'moved-start'] as const).map((serve): AppProject => ({
-			name: `template-${template.id}-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
-			testMatch: 'e2e/fixtures/templates/solid-control.test.e2e.ts',
-			timeout: 60_000,
-			use: { ...chrome, appOptions: { source: `templates/${template.source}`, serve } },
-		})),
-	);
+const templateProjects = readTemplateManifest().templates.flatMap((template) => {
+	const serves = template.integrations.some((integration) => ['react', 'solid'].includes(integration))
+		? (['dev', 'moved-start'] as const)
+		: (['moved-start'] as const);
+	return serves.map((serve): AppProject => ({
+		name: `template-${template.id}-control-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+		testMatch: [
+			'e2e/fixtures/templates/controls.test.e2e.ts',
+			`e2e/fixtures/templates/${template.id}.test.e2e.ts`,
+			...(serve === 'moved-start' ? ['e2e/fixtures/templates/pages.test.e2e.ts'] : []),
+		],
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: `templates/${template.source}`,
+				appPath: template.packageDirectory,
+				serve,
+				...(template.id === 'electrobun' ? { runtime: 'bun', host: '127.0.0.1' } : {}),
+				env: { BETTER_AUTH_SECRET: 'a-secret-for-the-template-browser-tests', CATALOG_SIZE: 'small' },
+			},
+		},
+	}));
+});
 
 const projects: AppProject[] = [
-	...solidTemplateProjects,
+	...templateProjects,
 	{
 		name: 'browser-router-e2e',
 		testMatch: 'e2e/fixtures/browser-router/**/*.test.e2e.ts',
@@ -293,6 +308,31 @@ const projects: AppProject[] = [
 		testMatch: 'e2e/fixtures/streaming/streaming.dev.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/streaming' } },
+	},
+	{
+		name: 'react-islands-dev-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.dev.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-islands' } },
+	},
+	{
+		name: 'react-islands-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.start.test.e2e.ts',
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'e2e/fixtures/react-islands', serve: 'moved-start' } },
+	},
+	{
+		name: 'react-islands-router-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.router.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/react-islands',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_REACT_ROUTER: 'true' },
+			},
+		},
 	},
 	{
 		name: 'react-streaming-dev-e2e',
@@ -670,6 +710,7 @@ const projectWebServers: ProjectWebServer[] = [
 			ECOPAGES_PORT: '4622',
 			ECOPAGES_BASE_URL: 'http://localhost:4622',
 			BETTER_AUTH_URL: 'http://localhost:4622',
+			BETTER_AUTH_SECRET: 'a-secret-for-the-eco-blog-browser-tests',
 			DATABASE_URL: 'file:e2e.db',
 		},
 	},

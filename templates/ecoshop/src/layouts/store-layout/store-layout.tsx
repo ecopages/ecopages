@@ -8,15 +8,8 @@ import { Logo } from '@/components/logo/logo';
 import { SearchForm } from '@/components/search-form';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { getCommerce, usesDemoCatalog } from '@/lib/commerce/provider.server';
-import { POLICY_HANDLES, storePaths } from '@/lib/store-urls';
+import { storePaths } from '@/lib/store-urls';
 import './store-layout.css';
-
-const FOOTER_POLICIES: Array<[string, string]> = [
-	[POLICY_HANDLES.shipping, 'Shipping'],
-	[POLICY_HANDLES.refund, 'Returns'],
-	[POLICY_HANDLES.privacy, 'Privacy'],
-	[POLICY_HANDLES.terms, 'Terms'],
-];
 
 export const StoreLayout = eco.layout<JsxRenderable, LayoutProps<JsxRenderable>>({
 	dependencies: {
@@ -54,9 +47,7 @@ export const StoreLayout = eco.layout<JsxRenderable, LayoutProps<JsxRenderable>>
 			<footer class="store-footer">
 				<div class="store-footer__inner">
 					<nav aria-label="Store policies" class="store-footer__policies">
-						{FOOTER_POLICIES.map(([handle, title]) => (
-							<a href={storePaths.policy(handle)}>{title}</a>
-						))}
+						<a href={storePaths.policies()}>Shipping, returns and other policies</a>
 					</nav>
 					<p>
 						Built with{' '}

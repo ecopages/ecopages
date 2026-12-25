@@ -1,8 +1,7 @@
 import { eco, type LayoutProps, withBasePath } from '@ecopages/core';
 import type { JSX } from '@solidjs/web';
-import { onSettled } from 'solid-js';
 import { Logo } from '@/components/logo';
-import { startThemeHotkey } from '@/lib/theme';
+import { ThemeToggle } from '@/components/theme-toggle';
 import './base-layout.css';
 
 export interface BaseLayoutProps extends LayoutProps<JSX.Element> {
@@ -14,15 +13,13 @@ export const BaseLayout = eco.layout<JSX.Element, BaseLayoutProps>({
 	dependencies: {
 		scripts: ['./router.script.ts'],
 	},
-	render: (props) => {
-		onSettled(startThemeHotkey);
-		return (
-			<>
-				<header class="site-header">
-					<Logo href={withBasePath('/')} title="Ecopages" />
-				</header>
-				<main class={['layout-main', { prose: props.prose }, props.class]}>{props.children}</main>
-			</>
-		);
-	},
+	render: (props) => (
+		<>
+			<header class="site-header">
+				<Logo href={withBasePath('/')} title="Ecopages" />
+				<ThemeToggle />
+			</header>
+			<main class={['layout-main', { prose: props.prose }, props.class]}>{props.children}</main>
+		</>
+	),
 });

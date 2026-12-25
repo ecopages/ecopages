@@ -101,9 +101,10 @@ const module = await import(path.toFileUrl(page).href);
 | `mkdtemp(prefix)`                  | Create a uniquely named directory             |
 | `tempDir()`                        | The OS directory for temporary files          |
 | `rename(src, dest)`                | Move a file or directory                      |
+| `moveDirectory(src, dest)`         | Move a directory, failing if `dest` exists    |
 | `verifyFileExists(path)`           | Throw if file doesn't exist                   |
 | `watch(paths, options)`            | Watch paths; the returned handle can add more |
 | `installFileSystem(next)`          | Replace the process-wide `fileSystem` (tests) |
 | `createRecordingFileSystem(inner)` | Wrap `inner` and record every path argument   |
 
-`stat`, `lstat` and `readdir` return plain objects (`isFile`, `isDirectory`, `isSymbolicLink`, plus `size` and `mtimeMs` for stats). `readdir(path, { recursive: true })` also lists subdirectories, naming each entry by its path relative to `path`. `stat`, `lstat`, `readdir`, `readlink`, `mkdtemp` and `rename` throw Node's error unchanged, so a missing path can be detected by `error.code === 'ENOENT'`.
+`stat`, `lstat` and `readdir` return plain objects (`isFile`, `isDirectory`, `isSymbolicLink`, plus `size` and `mtimeMs` for stats). `readdir(path, { recursive: true })` also lists subdirectories, naming each entry by its path relative to `path`. `stat`, `lstat`, `readdir`, `readlink`, `mkdtemp`, `rename` and `moveDirectory` throw Node's error unchanged, so a missing path can be detected by `error.code === 'ENOENT'`.

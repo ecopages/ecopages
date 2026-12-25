@@ -6,9 +6,6 @@
 export { EcoRouter, PageContent } from './router.ts';
 export type { EcoRouterProps } from './router.ts';
 
-export { EcoPropsScript } from './props-script.ts';
-export type { EcoPropsScriptProps } from './props-script.ts';
-
 export { useRouter } from './context.ts';
 export type { RouterContextValue, RouterNavigateRequestOptions } from './context.ts';
 

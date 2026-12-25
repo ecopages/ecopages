@@ -1,5 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
+import { reachesDeniedFile } from '../../utils/denied-files.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 
 export type DevModuleAccessOptions = {
@@ -62,38 +63,17 @@ function unlessDeleted<T>(read: () => T): T | undefined {
 	}
 }
 
-const DENIED_FILE_NAMES = new Set(['.env', '.npmrc', '.yarnrc.yml']);
-const DENIED_EXTENSIONS = new Set(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der']);
-
-/**
- * Whether `realFile` is a file the dev server never serves, whatever folder holds it.
- *
- * @remarks
- * Vite 8's default `server.fs.deny`, matched as Vite matches it, without case and at any depth: `.env`, `.env.*`,
- * `*.{crt,pem,key,p12,pfx,cer,der}`, `.npmrc`, `.yarnrc.yml`, and any file inside a `.git` folder. A file named `.git`,
- * such as a worktree's pointer, is not inside one.
- */
-function isDeniedFile(realFile: string): boolean {
-	const segments = realFile.toLowerCase().split('/');
-	const name = segments.at(-1) ?? '';
-	return (
-		DENIED_FILE_NAMES.has(name) ||
-		name.startsWith('.env.') ||
-		DENIED_EXTENSIONS.has(path.extname(name)) ||
-		segments.slice(0, -1).includes('.git')
-	);
-}
-
 /**
  * Which files the dev transform server may read, map to a URL, and compile.
  *
  * @remarks
  * A file is judged by its real path, read again on every check, so a link retargeted after a request is judged by its
- * new target. A file whose real path cannot be read is denied, and so is one whose real path Vite's default
- * `server.fs.deny` names ({@link isDeniedFile}), before any other rule: a key, a `.env` file or a file of a `.git` folder
- * is never served, whatever its extension, wherever it lies and however it was reached. JSON and the other files of the
- * allowed roots are served, as Vite serves them. Past the deny list, access is decided by how the file was reached, as
- * Vite serves the modules of its graph beside the folders of `server.fs.allow`:
+ * new target. A file whose real path cannot be read is denied. Before any other rule, so is one that Vite's default
+ * `server.fs.deny` names by the path asked for, a link on the way or the real path ({@link reachesDeniedFile}): a key,
+ * a `.env` file or a file of a `.git` folder is never served by such a path, whatever its extension, wherever it lies
+ * and however it was reached. JSON and the other files of the allowed roots are served, as Vite serves them. Past the
+ * deny list, access is decided by how the file was reached, as Vite serves the modules of its graph beside the folders
+ * of `server.fs.allow`:
  *
  * - **Server-driven.** A module the server registered itself, such as a Page, a template or an Integration's runtime
  *   entry, and every module the browser graph of a served module reaches, is served at its real path wherever it lies
@@ -141,16 +121,17 @@ export class DevModuleAccess {
 
 	/**
 	 * Allows the module at `filePath`, one the server registered or a served module's browser graph reached, by its real
-	 * path at this moment.
+	 * path at this moment. A path that reaches a denied file allows nothing, so the file it ends at stays as it was.
 	 */
 	allowServedModule(filePath: string): void {
 		const realFile = realpathOrUndefined(filePath);
-		if (realFile !== undefined) this.allowedModules.add(realFile);
+		if (realFile === undefined || reachesDeniedFile(path.resolve(filePath), realFile)) return;
+		this.allowedModules.add(realFile);
 	}
 
 	private authorizedRealPath(normalized: string): string | undefined {
 		const realFile = realpathOrUndefined(normalized);
-		if (realFile === undefined || isDeniedFile(realFile)) return undefined;
+		if (realFile === undefined || reachesDeniedFile(normalized, realFile)) return undefined;
 		if (this.allowedModules.has(realFile)) return realFile;
 		const workspaceRoot = this.workspaceRootPath();
 		if (workspaceRoot === undefined || !isPathInside(realFile, workspaceRoot)) return undefined;

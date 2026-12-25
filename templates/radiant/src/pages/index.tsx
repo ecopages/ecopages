@@ -1,5 +1,4 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { EcoImage } from '@ecopages/image-processor/component/jsx';
 import { logoOnGhDarkPng } from 'ecopages:images';
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
@@ -36,26 +35,21 @@ const CARDS = [
 	},
 ] as const;
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: { component: BaseLayout, props: () => ({ prose: false }) },
 	metadata: () => ({ title: 'Radiant UI', description: 'Build an Ecopages application with Radiant UI.' }),
 	render: () => (
 		<div class="showcase">
+			<h1 class="sr-only">Ecopages with Radiant UI</h1>
 			<RuiAlert variant="info" layout="banner" class="welcome-alert">
 				<RuiAlertTitle>Welcome to Ecopages</RuiAlertTitle>
 				<RuiAlertDescription>
 					A static-first foundation for expressive pages and islands of interactivity.
 				</RuiAlertDescription>
 			</RuiAlert>
-			<div class="showcase-grid" role="feed" aria-label="Ecopages features">
-				{CARDS.map((card, index) => (
-					<article
-						class="showcase-card"
-						role="article"
-						aria-posinset={index + 1}
-						aria-setsize={CARDS.length}
-						tabindex="0"
-					>
+			<div class="showcase-grid">
+				{CARDS.map((card) => (
+					<article class="showcase-card">
 						<div class="card-body">
 							<h2 class="section-title">{card.title}</h2>
 							<p class="section-desc">{card.description}</p>

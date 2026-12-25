@@ -5,6 +5,8 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
+import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -241,6 +243,28 @@ describe('DevTransformServer', () => {
 			expect((await get(panelUrl))?.status).toBe(409);
 			expect(await ask(panelUrl)).toBe(409);
 			expect(await ask('/assets/vendors/lib.js?g=earlier.0')).toBe(409);
+		});
+
+		it('names the URL an outdated module has now, unless the page is of an earlier graph', async () => {
+			const { rootDir, server, get } = await createServer();
+			const panel = path.join(rootDir, 'panel.ts');
+			fileSystem.write(panel, 'export const label = 1;');
+			const moduleUrl = server.registerModule(panel);
+			await get(moduleUrl);
+			const graph = server.getVendorGraphVersion();
+			const outdated = withGraphVersion(server.getModuleUrl(moduleUrl)!, graph);
+			fileSystem.write(panel, 'export const label = 2;');
+			server.invalidateSource(panel);
+			const ask = async (url: string) =>
+				(await get(`${DEV_TRANSFORM_URL_PREFIX}/@build?url=${encodeURIComponent(url)}`))!.headers.get(
+					DEV_CURRENT_MODULE_HEADER,
+				);
+
+			const current = await ask(outdated);
+
+			expect(current).not.toBe(outdated);
+			expect(await (await get(current!))!.text()).toContain('label = 2');
+			expect(await ask(outdated.replace(graph, 'earlier.0'))).toBeNull();
 		});
 
 		it('serves the recovery script to a document of any version, as a classic script, uncached', async () => {
@@ -1937,6 +1961,45 @@ describe('DevTransformServer', () => {
 				expect(response, file).toBeNull();
 			}
 		});
+
+		it.each([
+			{ name: 'a relative import', tsconfig: false, code: "import env from '../.env.json';" },
+			{ name: 'a relative import, with a tsconfig', tsconfig: true, code: "import env from '../.env.json';" },
+			{ name: 'a tsconfig alias', tsconfig: true, code: "import env from '@/.env.json';" },
+			{ name: 'a package import', tsconfig: false, code: "import env from '#env';" },
+			{
+				name: 'a Worker URL, with a tsconfig',
+				tsconfig: true,
+				code: "const env = new Worker(new URL('../.env.ts', import.meta.url), { type: 'module' });",
+			},
+		])(
+			'serves no file a denied link leads to, before or after $name of it is served',
+			async ({ tsconfig, code }) => {
+				const { get, config } = await rootSourceApp();
+				const { rootDir } = config;
+				const write = (file: string, content: string) => fileSystem.write(path.join(rootDir, file), content);
+				const urlOf = (file: string) =>
+					`${DEV_TRANSFORM_URL_PREFIX}/@fs/${path.join(rootDir, file).replace(/^\//u, '')}`;
+				write('package.json', '{"name":"app","private":true,"imports":{"#env":"./.env.json"}}');
+				if (tsconfig) write('tsconfig.json', '{"compilerOptions":{"paths":{"@/*":["./*"]}}}');
+				write('node_modules/env/production.json', '{"token":"linked-secret"}');
+				write('node_modules/env/production.ts', "export const token = 'linked-secret';\n");
+				write('node_modules/env/public.json', '{"title":"public"}');
+				fs.symlinkSync('node_modules/env/production.json', path.join(rootDir, '.env.json'));
+				fs.symlinkSync('node_modules/env/production.ts', path.join(rootDir, '.env.ts'));
+				fs.symlinkSync('node_modules/env/public.json', path.join(rootDir, 'public.json'));
+				write('pages/leak.ts', `import open from '../public.json';\n${code}\nexport { env, open };\n`);
+				const denied = [urlOf('node_modules/env/production.json'), urlOf('node_modules/env/production.ts')];
+
+				for (const url of denied) expect(await get(url)).toBeNull();
+				const page = await get(`${DEV_TRANSFORM_URL_PREFIX}/pages/leak.ts`);
+
+				expect(page?.status).toBe(200);
+				expect(await page!.text()).not.toContain('linked-secret');
+				for (const url of denied) expect(await get(url)).toBeNull();
+				expect((await get(urlOf('node_modules/env/public.json')))?.status).toBe(200);
+			},
+		);
 	});
 
 	describe('a linked package outside the app, keyed by a server compile', () => {
@@ -3545,6 +3608,115 @@ describe('DevTransformServer', () => {
 				expect(await serve()).toContain(`${DEV_TRANSFORM_URL_PREFIX}/child.ts`);
 			},
 		);
+
+		describe('a package that leads to a denied file', () => {
+			const SECRET = 'package-secret';
+
+			/** Serves a script that runs `code` and returns the text of it and of each package file it links. */
+			async function serveScript(code: string) {
+				const rootDir = path.fromNative(fs.realpathSync(createApp('dev-transform-vendor-denied', ['other'])));
+				const inPackage = (file: string) => path.join(rootDir, 'node_modules/acme', file);
+				const json = JSON.stringify({ token: SECRET });
+				const exported = {
+					'./env': './.env.json',
+					'./link': './link.json',
+					'./inner': './inner.js',
+					'./inner-link': './inner-link.js',
+					'./inner-package': './inner-package.js',
+					'./extensionless': './extensionless.js',
+					'./file-url': './file-url.js',
+					'./require': './require.cjs',
+					'./condition': { require: './.env.json', import: './public.json' },
+					'./browser-map': './browser-map.js',
+					'./public': './public.json',
+				};
+				fileSystem.write(
+					inPackage('package.json'),
+					JSON.stringify({
+						name: 'acme',
+						type: 'module',
+						exports: exported,
+						browser: { './settings.json': './.env.json' },
+					}),
+				);
+				fileSystem.write(inPackage('.env.json'), json);
+				fileSystem.write(inPackage('env/production.json'), json);
+				fs.symlinkSync('env/production.json', inPackage('.env.linked.json'));
+				fs.symlinkSync('.env.linked.json', inPackage('link.json'));
+				fileSystem.write(inPackage('public.json'), '{"title":"public-title"}');
+				for (const [file, source] of [
+					['inner.js', './.env.json'],
+					['inner-link.js', './link.json'],
+					['inner-package.js', 'other/.env.json'],
+					['extensionless.js', './.env'],
+					['file-url.js', `file://${inPackage('.env.json')}`],
+					['browser-map.js', './settings.json'],
+				] as const) {
+					fileSystem.write(inPackage(file), `import value from '${source}';\nexport default value;\n`);
+				}
+				fileSystem.write(inPackage('settings.json'), '{}');
+				fileSystem.write(inPackage('require.cjs'), "module.exports = require('acme/condition');\n");
+				const other = path.join(rootDir, 'node_modules/other');
+				fileSystem.write(path.join(other, 'package.json'), '{"name":"other","type":"module"}');
+				fileSystem.write(path.join(other, '.env.json'), json);
+				const script = writeSource(rootDir, 'src/app.script.ts', code);
+				const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+				const server = new DevTransformServer({ appConfig: config });
+				vi.spyOn(console, 'error').mockImplementation(() => {});
+				const get = async (url: string) =>
+					(await server.tryHandleRequest(new Request(new URL(url, 'http://localhost'))))!;
+				const page = await get(server.registerModule(script));
+				const text = await page.text();
+				const files = new Map<string, string>();
+				const collect = async (code: string, base: string): Promise<void> => {
+					for (const [, link] of code.matchAll(/["']([^"'\s]*\.js(?:\?[^"'\s]*)?)["']/gu)) {
+						const { href, pathname } = new URL(link!, base);
+						if (!pathname.startsWith('/assets/vendors/') || files.has(href)) continue;
+						files.set(href, await (await get(href)).text());
+						await collect(files.get(href)!, href);
+					}
+				};
+				await collect(text, 'http://localhost');
+				return { rootDir, status: page.status, text, files: [...files.values()] };
+			}
+
+			it.each([
+				['env', 'a page loads acme/.env.json'],
+				['link', 'a page loads acme/link.json, which leads to acme/.env.linked.json'],
+				['inner', 'acme/inner.js imports acme/.env.json'],
+				['inner-link', 'acme/inner-link.js imports acme/link.json, which leads to acme/.env.linked.json'],
+				['inner-package', 'acme/inner-package.js imports other/.env.json'],
+				['extensionless', 'acme/extensionless.js imports acme/.env.json'],
+				['file-url', 'acme/file-url.js imports acme/.env.json'],
+				['require', 'acme/require.cjs imports acme/.env.json'],
+				['browser-map', 'acme/browser-map.js imports acme/.env.json'],
+			])('refuses acme/%s and names the import by its path in the app', async (entry, use) => {
+				const { rootDir, status, text, files } = await serveScript(
+					`import value from 'acme/${entry}';\nexport { value };\n`,
+				);
+
+				expect([text, ...files].join('\n')).not.toContain(SECRET);
+				expect(status).toBe(500);
+				expect(text).toContain(`\n  ${use.replaceAll(/(?:acme|other)\//gu, 'node_modules/$&')}\n`);
+				expect(text).not.toContain(rootDir);
+				expect(text).not.toContain('file://');
+			});
+
+			it('names no path of the machine when a package cannot be resolved', async () => {
+				const { rootDir, status, text } = await serveScript("import 'missing-package';\n");
+
+				expect(status).toBe(500);
+				expect(text).toContain('Unable to resolve bare import "missing-package" from src ');
+				expect(text).not.toContain(rootDir);
+			});
+
+			it('serves another JSON file of the package', async () => {
+				const { status, files } = await serveScript("import value from 'acme/public';\nexport { value };\n");
+
+				expect(status).toBe(200);
+				expect(files.join('\n')).toContain('public-title');
+			});
+		});
 
 		it('keeps the build error of a vendor entry through the refusal of a request of an earlier graph', async () => {
 			const rootDir = createApp('dev-transform-vendor-error-kept', ['good-lib', 'bad-lib']);

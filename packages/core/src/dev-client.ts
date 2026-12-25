@@ -5,7 +5,13 @@
  * Kept apart from `@ecopages/core/client`, which server-rendered packages such as `@ecopages/react-router` import,
  * so a production start never loads HMR or dev toolbar code.
  */
-export { type HmrHandler, registerHmrHandler } from './hmr/client/hmr-handler-registry.ts';
+export {
+	type HmrHandler,
+	registerHmrHandler,
+	readModuleVersion,
+	reloadIfModuleIsOutdated,
+	watchModuleImport,
+} from './hmr/client/hmr-handler-registry.ts';
 export { isHmrConnected, readHydrationDuration, reportHydrationDuration } from './hmr/client/hmr-session.ts';
 export { reportBuildError } from './hmr/client/build-error-presentation.ts';
 export {
@@ -15,6 +21,7 @@ export {
 } from './hmr/client/build-error-registry.ts';
 /** Lets Integration packages recover from a dev module the server refused; see its TSDoc. */
 export { recoverRefusedImport } from './hmr/client/refused-import.ts';
+export { findVersionedUrl } from './hmr/client/versioned-module-url.ts';
 export { getHmrUpdateBatch } from './hmr/client/hmr-update-batch.ts';
 export { type DefineDevToolOptions, defineDevTool } from './dev-toolbar/define-dev-tool.ts';
 export {

@@ -178,6 +178,7 @@ export function createEnabledHmrManager(): IHmrManager {
 		tryHandleDevClientRequest: async () => null,
 		injectDevClientRuntimes: async (response: Response) => response,
 		serveDevDocument: async (_request: Request, response: Response) => response,
+		getLatestChange: () => 0,
 		getDevToolbarContribution: () => undefined,
 		getDefaultContext: vi.fn(),
 		handleFileChanges: vi.fn(),

@@ -9,7 +9,7 @@
  */
 
 import RefreshRuntime from 'react-refresh/runtime';
-import { registerHmrHandler } from '@ecopages/core/dev-client';
+import { registerHmrHandler, reloadIfModuleIsOutdated } from '@ecopages/core/dev-client';
 import { hasFailedPageRoot } from '../../hydration/browser/page-root-failure.ts';
 import { refetchServerRender } from '../../hydration/browser/server-document.ts';
 
@@ -86,9 +86,8 @@ export function acceptModule(moduleUrl: string): void {
 	const modulePath = toModulePath(moduleUrl);
 	const registered = latestModuleUrls.has(modulePath);
 	latestModuleUrls.set(modulePath, moduleUrl);
-	if (!registered) {
-		registerHmrHandler(moduleUrl, (url) => refreshModule(modulePath, url));
-	}
+	if (registered) reloadIfModuleIsOutdated(moduleUrl);
+	else registerHmrHandler(moduleUrl, (url) => refreshModule(modulePath, url));
 }
 
 /**

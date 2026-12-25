@@ -8,11 +8,12 @@ import {
 	type EcoPageFile,
 	type HtmlTemplateProps,
 } from '@ecopages/core';
+import { createIntegrationRenderer } from '@ecopages/core/integration';
 import { Loading, type JsxRenderable } from '@ecopages/jsx';
 import * as jsxRuntime from '@ecopages/jsx/jsx-runtime';
 import { evaluate } from '@mdx-js/mdx';
 import { RadiantElement } from '@ecopages/radiant/core/radiant-element';
-import { createStringMarkupIntegration, createTestAppConfig } from '@ecopages/testing';
+import { createStringMarkupIntegration, createTestAppConfig, createTestIntegration } from '@ecopages/testing';
 import { createRenderContext } from '../../../../core/src/adapters/shared/runtime/render-context.ts';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
 import { appLogger } from '../../../../core/src/global/app-logger.ts';
@@ -66,9 +67,26 @@ declare module '@ecopages/jsx' {
 	}
 }
 
+/** Another Integration, whose renders go on after the time limit, as a finished Kita render does. */
+const UnlimitedRenderer = createIntegrationRenderer('unlimited', {
+	renderComponent: async ({ component, props }) => ({
+		html: await (component as unknown as (props: object) => Promise<string>)(props),
+		canAttachAttributes: true,
+		integrationName: 'unlimited',
+	}),
+});
+
 async function createRenderer() {
 	const appConfig = await createTestAppConfig({
-		integrations: [new EcopagesJsxPlugin(), createStringMarkupIntegration()],
+		integrations: [
+			new EcopagesJsxPlugin(),
+			createStringMarkupIntegration(),
+			createTestIntegration({
+				name: 'unlimited',
+				extensions: ['.unlimited.tsx'],
+				renderer: UnlimitedRenderer,
+			}),
+		],
 	});
 	return new StreamingTestRenderer({
 		appConfig,
@@ -189,11 +207,11 @@ describe('a streamed Ecopages JSX Page', () => {
 
 		const shell = await response.next();
 
-		expect(shell).toMatch(/<main><template id="eco-\d+b0"><\/template>Loading<template id="\/eco-\d+b0">/);
+		expect(shell).toMatch(/<main><template id="eco-[\w-]+b0"><\/template>Loading<template id="\/eco-[\w-]+b0">/);
 		expect(shell).not.toContain('</body>');
 		content.resolve('Ready');
 		expect(await response.rest()).toMatch(
-			/^<template data-for="(eco-\d+b0)"><p>Ready<\/p><\/template><script>\(self\.\$jsxReveal[\s\S]*\("\1"\)<\/script><\/body><\/html>$/,
+			/^<template data-for="(eco-[\w-]+b0)"><p>Ready<\/p><\/template><script>\(self\.\$jsxReveal[\s\S]*\("\1"\)<\/script><\/body><\/html>$/,
 		);
 	});
 
@@ -562,8 +580,8 @@ describe('a Page whose render already used up the time limit', () => {
 		const release = Promise.withResolvers<void>();
 		const started = vi.fn();
 		const component = eco.component({
-			integration: 'string',
-			identity: identity('slow', 'string'),
+			integration: 'unlimited',
+			identity: identity('slow', 'unlimited'),
 			render: (async () => {
 				started();
 				await release.promise;

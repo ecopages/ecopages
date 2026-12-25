@@ -208,11 +208,11 @@ Every hook is optional. Leave out the ones whose behavior core already supplies:
 | `collectAppBrowserClientBuildEntries` | Name the same modules for the app-wide production build. |
 | `renderRemote` | Answer a route from elsewhere. |
 
-An inline script that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.
+A script or style tag that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.
 
 Core collects a page's stylesheets and scripts once, before rendering, from the Dependencies of every component the route declares. A component rendered without being declared contributes no assets.
 
-The shared string renderer serializes string and markup children itself. A framework with structured child values can provide `renderQueuedChildren`; a framework with its own component result can provide `renderComponent` while keeping core's route pipeline.
+The shared string renderer serializes children that are a string, markup or a list of these itself. A framework with structured child values can provide `renderQueuedChildren`; a framework with its own component result can provide `renderComponent` while keeping core's route pipeline. If your framework renders async components to a promise, call `awaitForeignChildren`, from `@ecopages/core/integration`, in `normalizeForeignChildProps`, so that a promise in the children is awaited and not printed as text.
 
 ## Compose a Page with its Layouts
 
@@ -274,7 +274,7 @@ export const CustomRenderer = createIntegrationRenderer('custom-integration', {
 - **Ids.** Start each id with `delivery.renderId`, which is unique in the document.
 - **Frames.** Put the content in `html` and your own markup in `before` and `after`. Core completes only `html`: it resolves Foreign Children and renders custom elements there. Send a frame only after the shell or frame that holds its fallback.
 - **Failures.** Report a failed part with `delivery.onError(error, { retriesInBrowser })`. An error thrown from `frames` loses every frame after it.
-- **Time limit and disconnects.** Stop waiting when `delivery.signal` aborts: the render passed its time limit, or the visitor left. `renderFinished` must do the same with `input.delivery?.signal`. Fail the parts still waiting with `signal.reason`, or an error that has it as its `cause`, so core does not log them. A finished render with a time limit of its own, or none, reads `clientSignal` instead: it aborts only when the visitor leaves, and is missing when the result is cached.
+- **Time limit and disconnects.** Stop waiting when `delivery.signal` aborts: the render passed its time limit, or the visitor left. `renderFinished` must do the same with `input.delivery?.signal`. If your framework has no fallback to leave in place, return `waitForContent(renderFinished(input), input.delivery)`, from `@ecopages/core/integration`: it fails the render then. An Integration without a `renderComponent` hook gets that from core. Fail the parts still waiting with `signal.reason`, or an error that has it as its `cause`, so core does not log them. A finished render with a time limit of its own, or none, reads `clientSignal` instead: it aborts only when the visitor leaves, and is missing when the result is cached.
 - **Finished HTML.** Core calls `renderComponent` when the response does not stream, as in `ecopages dev`. It must wait for the slow content and return it in place.
 
 The types are `RenderDelivery`, `StreamedRender` and `LateFrame` from `@ecopages/core/integration`.

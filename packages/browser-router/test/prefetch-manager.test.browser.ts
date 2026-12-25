@@ -26,6 +26,7 @@ const destination = (test: string) => `/prefetch/destination?test=${test}&run=${
 let container: HTMLDivElement;
 let manager: PrefetchManager | undefined;
 let fetchSpy: MockInstance<typeof fetch>;
+let onRequest: () => void = () => {};
 
 /**
  * Starts a manager over the given markup with the request tracker already attached.
@@ -46,17 +47,44 @@ function link(id: string): HTMLAnchorElement {
 	return container.querySelector<HTMLAnchorElement>(`#${id}`)!;
 }
 
+/**
+ * Moves the pointer onto or off `target` at once.
+ *
+ * @remarks
+ * For tests with fake timers: Vitest moves the fake clock on while `userEvent.hover()` is pending, so the delay under
+ * test would run out sooner the slower the machine is.
+ */
+function pointer(type: 'mouseover' | 'mouseout', target: HTMLElement): void {
+	target.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+}
+
 function requestedTests(): string[] {
 	return fetchSpy.mock.calls.map(
 		([url]) => new URL(String(url), window.location.href).searchParams.get('test') ?? '',
 	);
 }
 
+/**
+ * Resolves once `count` pages were requested.
+ *
+ * @remarks
+ * A viewport prefetch waits for the browser to be idle, for up to 2 seconds, which is longer than `vi.waitFor()`
+ * retries. This waits for the request itself.
+ */
+async function requests(count: number): Promise<void> {
+	while (fetchSpy.mock.calls.length < count) {
+		await new Promise<void>((resolve) => {
+			onRequest = resolve;
+		});
+	}
+}
+
 beforeEach(() => {
 	run += 1;
-	fetchSpy = vi
-		.spyOn(globalThis, 'fetch')
-		.mockImplementation(async () => new Response(HTML, { headers: { 'Content-Type': 'text/html' } }));
+	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+		onRequest();
+		return new Response(HTML, { headers: { 'Content-Type': 'text/html' } });
+	});
 	container = document.createElement('div');
 	document.body.append(container);
 });
@@ -325,24 +353,38 @@ describe('PrefetchManager', () => {
 			);
 		}
 
+		/** Settles, one per image the manager created, once it loaded or failed. */
+		const warmed: Promise<void>[] = [];
+
 		/**
-		 * Waits until the requests of an earlier prefetch have started and settled.
+		 * The images requested by the prefetches so far.
 		 *
 		 * @remarks
-		 * A request that must not happen cannot be waited for. A page whose only image is the marker is
-		 * prefetched after it, and once the marker shows up, every earlier request has started.
+		 * The browser lists a request when it ends, and parallel requests end in any order, so this waits for every image
+		 * the manager created. A prefetch has created all of its images when it resolves. An image created another way than
+		 * with `new Image()`, or after the prefetch resolved, is not waited for.
 		 */
 		async function afterWarming(): Promise<string[]> {
-			pages.set('marker', `<img fetchpriority="high" src="${image('marker')}">`);
-			await prefetchPage('marker');
-			await vi.waitFor(() => expect(requestedImages()).toContain('marker'));
-			return requestedImages().filter((name) => name !== 'marker');
+			await Promise.all(warmed);
+			return requestedImages();
 		}
 
 		beforeEach(() => {
 			pages.clear();
 			heads.clear();
+			warmed.length = 0;
 			performance.clearResourceTimings();
+			const BrowserImage = globalThis.Image;
+			vi.spyOn(globalThis, 'Image').mockImplementation(function () {
+				const element = new BrowserImage();
+				warmed.push(
+					new Promise((resolve) => {
+						element.addEventListener('load', () => resolve());
+						element.addEventListener('error', () => resolve());
+					}),
+				);
+				return element;
+			});
 			fetchSpy.mockImplementation(async (input) => {
 				const test = new URL(String(input), window.location.href).searchParams.get('test') ?? '';
 				return new Response(
@@ -419,7 +461,7 @@ describe('PrefetchManager', () => {
 			const prefetchManager = new PrefetchManager({ strategy: 'hover' });
 
 			await prefetchManager.prefetch(new URL(destination('failed-a'), window.location.href).href);
-			await vi.waitFor(() => expect(requestedImages()).toEqual(['failed']));
+			expect(await afterWarming()).toEqual(['failed']);
 			await prefetchManager.prefetch(new URL(destination('failed-b'), window.location.href).href);
 
 			await vi.waitFor(() => expect(requestedImages()).toEqual(['failed', 'failed']));
@@ -473,7 +515,7 @@ describe('PrefetchManager', () => {
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(64);
 			expect(requestedTests()).toEqual([]);
 			vi.advanceTimersByTime(1);
@@ -486,7 +528,7 @@ describe('PrefetchManager', () => {
 				`<a id="slow" href="${destination('delay')}" data-eco-prefetch="hover" data-eco-prefetch-delay="500">Slow</a>`,
 			);
 
-			await userEvent.hover(link('slow'));
+			pointer('mouseover', link('slow'));
 			vi.advanceTimersByTime(499);
 			expect(requestedTests()).toEqual([]);
 			vi.advanceTimersByTime(1);
@@ -499,7 +541,7 @@ describe('PrefetchManager', () => {
 				delay: 200,
 			});
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(199);
 			expect(requestedTests()).toEqual([]);
 			vi.advanceTimersByTime(1);
@@ -510,9 +552,9 @@ describe('PrefetchManager', () => {
 		it('cancels the prefetch when the pointer leaves before the delay', async () => {
 			startManager(`<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(30);
-			await userEvent.unhover(link('hover'));
+			pointer('mouseout', link('hover'));
 			vi.advanceTimersByTime(5_000);
 
 			expect(requestedTests()).toEqual([]);
@@ -521,7 +563,7 @@ describe('PrefetchManager', () => {
 		it('prefetches an intent link when it is hovered', async () => {
 			startManager(`<a id="intent" href="${destination('intent')}" data-eco-prefetch="intent">Intent</a>`);
 
-			await userEvent.hover(link('intent'));
+			pointer('mouseover', link('intent'));
 			vi.advanceTimersByTime(65);
 
 			expect(requestedTests()).toEqual(['intent']);
@@ -555,7 +597,7 @@ describe('PrefetchManager', () => {
 		it('prefetches a link that follows the strategy of the manager when it is hovered', async () => {
 			startManager(`<a id="plain" href="${destination('plain')}">Plain</a>`, { strategy: 'intent' });
 
-			await userEvent.hover(link('plain'));
+			pointer('mouseover', link('plain'));
 			vi.advanceTimersByTime(65);
 
 			expect(requestedTests()).toEqual(['plain']);
@@ -571,11 +613,11 @@ describe('PrefetchManager', () => {
 			startManager(`<a id="none" href="${destination('none')}" data-eco-no-prefetch>None</a>
 				<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('none'));
+			pointer('mouseover', link('none'));
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(65);
 			expect(requestedTests()).toEqual(['hover']);
 		});
@@ -584,11 +626,11 @@ describe('PrefetchManager', () => {
 			startManager(`<a id="reload" href="${destination('reload')}" data-eco-reload data-eco-prefetch="hover">Reload</a>
 				<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('reload'));
+			pointer('mouseover', link('reload'));
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(65);
 			expect(requestedTests()).toEqual(['hover']);
 		});
@@ -598,11 +640,11 @@ describe('PrefetchManager', () => {
 			startManager(`<a id="self" href="${here}" data-eco-prefetch="hover">Self</a>
 				<a id="hover" href="${destination('hover')}" data-eco-prefetch="hover">Hover</a>`);
 
-			await userEvent.hover(link('self'));
+			pointer('mouseover', link('self'));
 			vi.advanceTimersByTime(5_000);
 			expect(requestedTests()).toEqual([]);
 
-			await userEvent.hover(link('hover'));
+			pointer('mouseover', link('hover'));
 			vi.advanceTimersByTime(65);
 			expect(requestedTests()).toEqual(['hover']);
 		});
@@ -616,11 +658,13 @@ describe('PrefetchManager', () => {
 				${spacer}
 				<a id="below" href="${destination('below')}" data-eco-prefetch="viewport">Below</a>`);
 
-			await vi.waitFor(() => expect(requestedTests()).toEqual(['above']));
+			await requests(1);
+			expect(requestedTests()).toEqual(['above']);
 
 			link('below').scrollIntoView();
 
-			await vi.waitFor(() => expect(requestedTests()).toEqual(['above', 'below']));
+			await requests(2);
+			expect(requestedTests()).toEqual(['above', 'below']);
 		});
 
 		it('skips static asset and download links that scroll into view', async () => {
@@ -631,7 +675,8 @@ describe('PrefetchManager', () => {
 
 			link('asset').scrollIntoView();
 
-			await vi.waitFor(() => expect(requestedTests()).toEqual(['below']));
+			await requests(1);
+			expect(requestedTests()).toEqual(['below']);
 		});
 	});
 });

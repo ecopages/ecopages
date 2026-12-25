@@ -23,7 +23,6 @@ export function Seo(props: PageMetadataProps) {
 			<link rel="apple-touch-icon" sizes="180x180" href={withBasePath('/favicon/apple-touch-icon.png')} />
 			<link rel="manifest" href={withBasePath('/favicon/site.webmanifest')} />
 			<link rel="alternate" type="application/rss+xml" title="EcoBlog" href={withBasePath('/rss.xml')} />
-			<link rel="robots" href={withBasePath('/robots.txt')} />
 			<meta name="description" content={props.description} />
 			<Show when={props.keywords?.length}>
 				<meta name="keywords" content={props.keywords?.join(',')} />

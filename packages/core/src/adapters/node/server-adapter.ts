@@ -26,6 +26,7 @@ import { compileApiRoutes, type ApiRoutes } from '../shared/http/api-request-pip
 import { createMountResponse, resolveMount, sitePathnameOf } from '../shared/http/base-path-mount.ts';
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
+import { announceReportOnlyPolicy } from '../shared/http/report-only-policy.ts';
 import type { AppRuntime } from '../../config/assembly/app-runtime.ts';
 import type { DevSession } from './dev-session.ts';
 import type { AppHost } from '../app-host.ts';
@@ -510,23 +511,17 @@ export class NodeServerAdapter {
 		};
 
 		const sitePathname = sitePathnameOf(new URL(request.url), this.appConfig.basePath);
+		const finish = (response: Response) =>
+			announceReportOnlyPolicy(applyResponseHeaders(response, sitePathname, this.appConfig.headers));
 		try {
 			if (waitForReadiness) {
 				await this.requestReadiness;
 			}
 			const restarting = this.runtime.devServerGraph?.restartResponse();
-			if (restarting) return applyResponseHeaders(restarting, sitePathname, this.appConfig.headers);
-			return applyResponseHeaders(
-				await this.requestPipeline.handleSharedRequest(request, context),
-				sitePathname,
-				this.appConfig.headers,
-			);
+			if (restarting) return finish(restarting);
+			return finish(await this.requestPipeline.handleSharedRequest(request, context));
 		} catch (error) {
-			return applyResponseHeaders(
-				await this.requestPipeline.handleUnexpectedRequestError(error, request, context),
-				sitePathname,
-				this.appConfig.headers,
-			);
+			return finish(await this.requestPipeline.handleUnexpectedRequestError(error, request, context));
 		}
 	}
 

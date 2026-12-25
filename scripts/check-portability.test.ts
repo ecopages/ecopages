@@ -331,6 +331,28 @@ describe('serve closure check', () => {
 		expect(await checkServeClosure(repositoryRoot)).toEqual([]);
 	});
 
+	test('walks the file the node condition selects, which a production start loads', async () => {
+		await writeRepoFile(
+			'packages/helper/package.json',
+			JSON.stringify({
+				name: '@ecopages/helper',
+				exports: {
+					'./value': {
+						types: './src/value.ts',
+						node: './src/value-server.ts',
+						default: './src/value.ts',
+					},
+				},
+			}),
+		);
+		await writeRepoFile('packages/helper/src/value-server.ts', "import 'rolldown';\nexport const value = 1;\n");
+		await writeRepoFile('packages/core/src/index.ts', "import '@ecopages/helper/value';\n");
+
+		const violations = await checkServeClosure(repositoryRoot);
+
+		expect(violations.map(({ relativePath }) => relativePath)).toEqual(['packages/helper/src/value-server.ts']);
+	});
+
 	test('reports a build or dev file and does not walk into it', async () => {
 		await writeRepoFile(
 			'packages/core/src/index.ts',

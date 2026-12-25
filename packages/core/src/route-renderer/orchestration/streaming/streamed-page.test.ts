@@ -208,8 +208,8 @@ describe('a streamed Page', () => {
 
 		expect(await response.next()).toMatch(/<other-owner><b>shell<\/b><\/other-owner><main>.*Loading/);
 		const late = await response.rest();
-		expect(late).toContain('-eco-1-0">late</template>');
-		expect(late).toContain('-eco-1-1"><other-owner><b>late</b></other-owner></template>');
+		expect(late).toMatch(/data-for="b-eco-[\w-]+-0">late<\/template>/);
+		expect(late).toMatch(/data-for="b-eco-[\w-]+-1"><other-owner><b>late<\/b><\/other-owner><\/template>/);
 	});
 
 	it('gives every render its own id, safe in an attribute or a script', async () => {
@@ -478,7 +478,8 @@ describe('finished HTML', () => {
 
 		const result = await execute(page(failing), { request: request({ [FINISHED_HTML_HEADER]: '1' }) });
 
-		expect(result.body).toBe(document('<main><!--b-eco-1-0-->Unavailable<!--/b-eco-1-0--></main>'));
+		const [, id] = /<!--(b-eco-[\w-]+)-->/.exec(result.body as string)!;
+		expect(result.body).toBe(document(`<main><!--${id}-->Unavailable<!--/${id}--></main>`));
 		expect(error).toHaveBeenCalledExactlyOnceWith(
 			expect.stringContaining('report.tsx'),
 			expect.stringContaining('database down'),
@@ -560,7 +561,12 @@ describe('finished HTML', () => {
 	it('starts no time limit for a signal read after the render finished', async () => {
 		vi.useFakeTimers();
 		const { warn } = spyOnLogger();
-		const delivery = new RouteDelivery({ pageName: 'page', streams: false, rejectsFailedBoundaries: false });
+		const delivery = new RouteDelivery({
+			pageName: 'page',
+			documentId: 'test',
+			streams: false,
+			rejectsFailedBoundaries: false,
+		});
 		const { signal } = (delivery.finish(), delivery.createRenderDelivery());
 
 		await vi.advanceTimersByTimeAsync(RENDER_TIME_LIMIT_MS);

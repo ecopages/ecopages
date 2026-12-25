@@ -121,13 +121,27 @@ The server loads no `.env` file itself. `ecopages start` loads `.env`, `.env.loc
 
 To deploy `dist/` together with an install instead, set `build: { standalone: false }`. The server then loads packages from `node_modules` through bare imports or paths relative to `dist/server/`, so copy `dist/` and the `node_modules/` the build ran against, keeping their relative positions, installed on the same platform as the server. Some imports point into the package manager's own folders, such as `node_modules/.pnpm/<name>@<version>_<peers>/`, so a fresh install only works when it produces the same folder names: same lockfile, same package manager version and same layout settings (for pnpm `node-linker`, `virtual-store-dir` and `virtual-store-dir-max-length`; for Bun the linker). In a monorepo, those packages live in the workspace root `node_modules`, outside your app folder: build from a standalone copy of the app, for example the output of `pnpm deploy`. With `standalone: false`, `ecopages build` warns with one line when the server bundle imports packages from outside the app folder, naming the first five and counting the rest. A standalone bundle copies those packages and a static-only build has no server, so neither warns.
 
-In production, app code's `import.meta.url`, `import.meta.dirname` and `import.meta.filename` name its emitted file in `dist/server/`, not its source. `ecopages build` and `ecopages preview` run `app.ts` and the modules it imports from that same emitted code, so this holds during the build too. App code that reads a file next to its module, at build time or at runtime, must declare it in `serverFiles` so the build copies it into `dist/server/` by basename before the build runs, or move the file to `public/` for the browser to fetch. Development still rewrites `import.meta` to source locations. The config is not app code: it runs at build only, from its own build, where every module, `.mjs`, `.cjs`, `.mts` and `.cts` files included, keeps its source `import.meta.url`, `import.meta.dirname` and `import.meta.filename`, so a Markdown plugin or other build tool the config imports finds the files next to its source. `import.meta.resolve()` is not rewritten there: it resolves from the config's build folder, so resolve a relative file from `import.meta.url` with `new URL()` instead.
+In production, app code's `import.meta.url`, `import.meta.dirname` and `import.meta.filename` name its emitted file in `dist/server/`, not its source. `ecopages build` and `ecopages preview` run `app.ts` and the modules it imports from that same emitted code, so this holds during the build too. To read a file that lies next to a module, name it with a literal URL: the build copies the file into `dist/server/` under a hashed name and points the URL at the copy, so the same line works in development and in production.
+
+```ts
+const font = await readFile(new URL('./assets/inter.woff2', import.meta.url));
+```
+
+The build copies one file for each such URL, from anywhere in the workspace, and never into the public `dist/client/`. The leading `./` is optional, and the URL keeps its query and hash. Each build replaces the copy, so use it for reading only: a file the server writes to, such as a SQLite database, belongs outside `dist/`, at an absolute path from an environment variable. Named by such a URL, a local database would be copied with the data in it.
+
+The build does not copy, and warns with the module and line instead:
+
+- a folder, a file outside the workspace, a socket or a pipe, a file the build may not read, or a TypeScript or JSX file, which the copy would not compile;
+- a file the development server also refuses to serve: `.env`, `.env.*`, `.npmrc`, `.yarnrc.yml`, a file with the extension `.pem`, `.key`, `.crt`, `.cer`, `.der`, `.p12` or `.pfx`, anything inside `.git`, or a link to or from one of these. No other name is taken for a secret, so do not name a file that holds one in a URL;
+- a path to something next to the source that is not a literal URL: one built from `import.meta.dirname` or `import.meta.filename` with `join()`, `resolve()`, a template literal or `+`, or a URL with a computed part.
+
+A path your code keeps in a variable first, other than the module's own folder, is not followed, so it gives no warning. For all of these but a socket, a pipe and a file the build may not read, list the files in `serverFiles`, which copies them into `dist/server/` by basename before the build runs, or move them to `public/` for the browser to fetch. A literal URL of a file in `serverFiles` leads to that copy, whatever folder it names, so it needs no change; any other path must read the file by its basename from the module's folder. Development still rewrites `import.meta` to source locations. The config is not app code: it runs at build only, from its own build, where every module, `.mjs`, `.cjs`, `.mts` and `.cts` files included, keeps its source `import.meta.url`, `import.meta.dirname` and `import.meta.filename`, so a Markdown plugin or other build tool the config imports finds the files next to its source. `import.meta.resolve()` is not rewritten there: it resolves from the config's build folder, so resolve a relative file from `import.meta.url` with `new URL()` instead.
 
 Yarn Plug'n'Play installs are not supported for a server you move after building: their packages live in `.zip` archives, which a build cannot copy, so it fails, and with `build: { standalone: false }` it bundles them instead.
 
 ### 3. Docker Deployment
 
-You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#5-hosts-and-reverse-proxies)):
+You can containerize the app with the official Node image. To build in one stage and run in another, copy `dist/` alone. Both stages use the same base image, so native addons match. Add `node_modules` and `dist` to `.dockerignore`, or `COPY . .` overwrites the image's install with the one from your machine. Replace `https://example.com` with the URL the public reaches the container at, or set `baseUrl` in `eco.config.ts` instead: the server answers only that host, so without it every public request gets HTTP 400 (see [Hosts and reverse proxies](#7-hosts-and-reverse-proxies)):
 
 ```dockerfile
 FROM node:24-slim AS build
@@ -170,7 +184,45 @@ CMD ["bun", "--no-install", "dist/server/app.mjs"]
 
 Deploy `dist/` as listed above. Point the platform at `dist/server/app.mjs`, or run `ecopages start` from the folder that holds it. Do not use `app.ts` as the production entry.
 
-### 5. Hosts and reverse proxies
+### 5. Stopping the server
+
+A platform sends `SIGTERM` before it replaces a server, and Ctrl-C sends `SIGINT`. On either, the server of a build:
+
+1. takes no new connections and lets open requests finish for up to 6 seconds. It then closes what is left, WebSocket connections included, which aborts the `request.signal` of a response that still streams and calls the `onClose` hooks. It does not wait for async work in `onClose`;
+2. runs your `app.onStop()` callbacks, then tears the Integrations down;
+3. exits with code 0, or with 1 when a callback failed or the stop took longer than 9 seconds. The log says which.
+
+A second signal ends the process at once. Close what your app opened in a callback:
+
+```ts
+const app = await createApp();
+app.onStop(() => database.close());
+await app.start();
+```
+
+The server handles the signals also when another program imports `dist/server/app.mjs`. A listener of your own, added with `process.on('SIGTERM')`, still runs, but the process does not wait for it, so move its work into `app.onStop()`. A listener that calls `process.exit()`, which a dependency may add, ends the process before the steps above are done. Or turn the handling off, and end the process yourself:
+
+```ts
+const app = await createApp({ stopSignals: false });
+process.on('SIGTERM', async () => {
+	await app.stop(false);
+	process.exit(0);
+});
+```
+
+Give the server at least 10 seconds before it is killed:
+
+- **Docker** waits 10 seconds by default. Start the server with the array form of `CMD`, as above, so the signal reaches it and not a shell.
+- **Kubernetes** waits 30 seconds by default (`terminationGracePeriodSeconds`). It may still send requests to a pod for a moment after the signal, so add a `preStop` hook that sleeps a few seconds, and count them in.
+- **PM2** sends `SIGINT` and waits only 1.6 seconds by default. Set `kill_timeout: 10000` in `ecosystem.config.js`.
+
+Windows has no `SIGTERM`: ending the process there stops it without these steps, while Ctrl-C in its console runs them.
+
+### 6. Compression
+
+The server compresses the JavaScript and CSS files it built. HTML, JSON and every other response leave it uncompressed, so turn compression on for them in the reverse proxy, CDN or platform in front of it.
+
+### 7. Hosts and reverse proxies
 
 The production server answers only the host of `ECOPAGES_BASE_URL`, or of `baseUrl` when the variable is unset. A request for any other `Host` gets HTTP 400 before routing, and so does a WebSocket upgrade, which stops a DNS rebinding attacker who points their own domain at your server. Three things follow:
 
@@ -190,6 +242,14 @@ The production server answers only the host of `ECOPAGES_BASE_URL`, or of `baseU
 // eco.config.ts
 export default defineConfig({
 	baseUrl: process.env.SITE_URL, // read by `ecopages build`, not by the server
+});
+```
+
+`ecopages build` also runs `app.ts` and every module it imports, up to `app.start()`, to learn the routes. Work that keeps a process alive, such as a timer, a queue worker or a database connection, then runs during the build and keeps it from ending; the build says so a few seconds after it finishes. Start such work in the callback of `app.start()`, which runs only when the server listens:
+
+```ts
+await app.start(() => {
+	setInterval(refreshRates, 60_000);
 });
 ```
 

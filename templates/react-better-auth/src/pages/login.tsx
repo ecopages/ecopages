@@ -1,15 +1,10 @@
 import { eco, withBasePath } from '@ecopages/core';
-import type { ReactNode } from 'react';
 import { BaseLayout } from '@/layouts/base-layout';
 import { LoginForm } from '@/components/login-form';
 import { isGithubAuthEnabled } from '@/lib/auth.server';
 import { messageForOAuthError } from '@/lib/oauth-error';
 
-type LoginPageProps = {
-	githubEnabled: boolean;
-};
-
-export default eco.page<LoginPageProps, ReactNode>({
+export default eco.page({
 	layout: BaseLayout,
 	cache: 'dynamic',
 	props: async () => ({

@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/solid",
-	"version": "0.16.2",
+	"version": "0.17.0",
 	"description": "Solid integration for Ecopages",
 	"keywords": [
 		"ecopages",
@@ -34,6 +34,7 @@
 			"types": "./src/eco-embed.ts"
 		},
 		"./bootstrap": "./src/browser/bootstrap.ts",
+		"./development-bootstrap": "./src/browser/development-bootstrap.ts",
 		"./foreign-boundary": "./src/browser/foreign-boundary.ts",
 		"./refresh": "./src/browser/refresh.ts"
 	},
@@ -48,14 +49,14 @@
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
 		"@solidjs/compiler": "2.0.5",
-		"magic-string": "^1.4.3",
-		"oxc-resolver": "^11.24.2"
+		"magic-string": "^1.5.2",
+		"oxc-resolver": "^11.25.0"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
 		"@ecopages/testing": "workspace:*",
 		"@solidjs/web": "~2.0.6",
-		"oxc-parser": "^0.141.0",
+		"oxc-parser": "^0.163.0",
 		"solid-js": "~2.0.6"
 	},
 	"peerDependencies": {

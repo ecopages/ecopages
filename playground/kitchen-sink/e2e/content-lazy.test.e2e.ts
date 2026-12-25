@@ -201,6 +201,8 @@ test.describe('Collection Pages render MDX through React.lazy @content', () => {
 		await expect(page).toHaveURL(/\/posts\/second-post\/?$/);
 		await page.waitForLoadState('networkidle');
 		expect(documentRequests).toBe(1);
+		expect(chunkRequests).toBe(2);
+		await expect(page.getByTestId(secondPost)).toBeVisible();
 	});
 });
 

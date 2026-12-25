@@ -1,6 +1,6 @@
 {
 	"name": "@ecopages/react-router",
-	"version": "0.16.2",
+	"version": "0.17.0",
 	"description": "Client-side SPA router for EcoPages React applications",
 	"keywords": [
 		"ecopages",
@@ -44,7 +44,7 @@
 		"react-dom": "^19.2.6"
 	},
 	"devDependencies": {
-		"@types/react": "^19.2.14",
-		"@types/react-dom": "^19.2.3"
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0"
 	}
 }

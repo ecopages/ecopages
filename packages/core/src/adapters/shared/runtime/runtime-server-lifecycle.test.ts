@@ -255,7 +255,8 @@ test('startDevWarmup waits for every Integration setup attempt to settle', async
 	errorSpy.mockRestore();
 });
 
-test('A regeneration in progress when the app stops', async () => {
+/** An app that rebuilds its stale page in the background until `finishRender()` is called. */
+async function rebuildingApp() {
 	const shutdownEvents: string[] = [];
 	let tornDown = false;
 	let renderedAgainstTornDown = false;
@@ -351,12 +352,27 @@ test('A regeneration in progress when the app stops', async () => {
 		{ runtimeHost },
 	);
 
-	try {
-		const response = await app.fetch(new Request('http://localhost:3000/'));
-		assert.equal(response.headers.get('x-cache'), 'STALE');
-		assert.equal(await response.text(), '<html>stale</html>');
-		await renderStarted;
+	const response = await app.fetch(new Request('http://localhost:3000/'));
+	assert.equal(response.headers.get('x-cache'), 'STALE');
+	assert.equal(await response.text(), '<html>stale</html>');
+	await renderStarted;
 
+	return {
+		app,
+		shutdownEvents,
+		finishRender,
+		renderedAgainstTornDown: () => renderedAgainstTornDown,
+		async release() {
+			finishRender();
+			await app.stop();
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		},
+	};
+}
+
+test('A regeneration in progress when the app stops', async () => {
+	const { app, shutdownEvents, finishRender, renderedAgainstTornDown, release } = await rebuildingApp();
+	try {
 		let stopped = false;
 		const stopping = app.stop().then(() => {
 			stopped = true;
@@ -368,10 +384,27 @@ test('A regeneration in progress when the app stops', async () => {
 		finishRender();
 		await stopping;
 		assert.deepEqual(shutdownEvents, ['render finished', 'teardown']);
-		assert.equal(renderedAgainstTornDown, false);
+		assert.equal(renderedAgainstTornDown(), false);
 	} finally {
-		finishRender();
-		await app.stop();
-		fs.rmSync(rootDir, { recursive: true, force: true });
+		await release();
+	}
+});
+
+test('a regeneration that hangs holds the stop up for 6 seconds only, not again in the teardown', async () => {
+	const { app, shutdownEvents, release } = await rebuildingApp();
+	try {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+		const stopping = app.stop().then(
+			() => 'stopped',
+			(error: Error) => error.message,
+		);
+		await vi.advanceTimersByTimeAsync(5_999);
+		assert.deepEqual(shutdownEvents, []);
+		await vi.advanceTimersByTimeAsync(3_001);
+		assert.equal(await stopping, 'stopped');
+		assert.deepEqual(shutdownEvents, ['teardown']);
+	} finally {
+		vi.useRealTimers();
+		await release();
 	}
 });

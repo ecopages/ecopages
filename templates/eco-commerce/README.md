@@ -19,16 +19,20 @@ Open [http://localhost:3000](http://localhost:3000). The first request creates t
 
 ## Scripts
 
-| Script             | What it does                                                                                |
-| ------------------ | ------------------------------------------------------------------------------------------- |
-| `pnpm dev`         | Development server with hot reload.                                                         |
-| `pnpm build`       | Builds the static pages and the server bundle into `dist/`, seeding the database if needed. |
-| `pnpm start`       | Builds, then runs the production server.                                                    |
-| `pnpm test`        | Runs the Vitest unit tests in `src/`, including the `CommerceBackend` contract suite.       |
-| `pnpm typecheck`   | Generates Ecopages types and runs `tsc`.                                                    |
-| `pnpm db:generate` | Writes a Drizzle migration after you change `src/lib/commerce/drizzle/schema.ts`.           |
+| Script             | What it does                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`         | Development server with hot reload.                                                                                          |
+| `pnpm build`       | Builds the static pages and the server bundle into `dist/`, seeding the database if needed.                                  |
+| `pnpm start`       | Builds, then runs the production server.                                                                                     |
+| `pnpm test`        | Runs the Vitest unit tests in `src/`, including the `CommerceBackend` contract suite.                                        |
+| `pnpm typecheck`   | Generates Ecopages types and runs `tsc`.                                                                                     |
+| `pnpm db:generate` | Writes a Drizzle migration, and the module the app applies them from, after you change `src/lib/commerce/drizzle/schema.ts`. |
 
 `ecopages preview` serves `dist/client` alone, without Endpoints or request-time Pages, so search, filters and the cart need `pnpm start`.
+
+## Deployment
+
+`pnpm build` writes a server that runs without `node_modules` or the source: deploy `dist/` alone and run `node dist/server/app.mjs` from the folder that holds it. The first database access applies the migrations, which the build bundles, and seeds an empty database. A local database file is created in that folder; set `DATABASE_URL` to keep it elsewhere.
 
 ## Pages
 
@@ -61,7 +65,7 @@ Endpoints live in `src/pages/**/*.api.ts`: `/api/products`, `/api/products/<slug
 
 ### Filters and sort
 
-Subcategory and search pages share one GET form, `src/components/product-filters/`: a bar above the grid with the number of matching products, a dropdown each for price, material and finish, a sort, and the active filters as removable chips. The dropdowns are native `<details>` elements. Without JavaScript the form submits to `/search` with its Apply button, so every filtered view is a plain URL a visitor can bookmark or share. With JavaScript, a change applies the filters at once through a client navigation, the dropdown being used stays open, and Apply is hidden. A filtered subcategory keeps its title and breadcrumbs.
+Subcategory and search pages share one GET form, `src/components/product-filters/`: a bar above the grid with the number of matching products, a dropdown each for price, material and finish, a sort, and the active filters as removable chips. The dropdowns are native `<details>` elements. Without JavaScript the form submits to `/search` with its Apply button, so every filtered view is a plain URL a visitor can bookmark or share. With JavaScript, a checkbox or the sort applies the filters at once through a client navigation, a price applies on Enter or when the visitor leaves or closes its dropdown, the dropdown being used stays open, and Apply is hidden. A filtered subcategory keeps its title and breadcrumbs.
 
 Listings use `RuiPagination` with `getHref` (`src/components/listing-pagination/`), so each page is an `<a href>` that works without JavaScript, the browser router prefetches and crawlers follow.
 
@@ -89,7 +93,7 @@ The default `drizzle` adapter in `src/lib/commerce/drizzle/` owns everything abo
 A dialect change stays inside `src/lib/commerce/drizzle/`. The files that change:
 
 1. `schema.ts`: import `pgTable`, `integer`, `bigint`, `text`, `index` and `primaryKey` from `drizzle-orm/pg-core` instead of `drizzle-orm/sqlite-core`. `carts.updated_at` holds `Date.now()` milliseconds, which overflow a Postgres `integer`, so declare it `bigint('updated_at', { mode: 'number' })`.
-2. `database.server.ts`: create the client with `drizzle-orm/node-postgres` (or `postgres-js`) and its migrator, and drop the local-file branch, which exists only for SQLite files.
+2. `database.server.ts`: create the client with `drizzle-orm/node-postgres` (or `postgres-js`), and drop the local-file branch, which exists only for SQLite files. `migrate.server.ts` applies `migrations.generated.ts` through the libSQL client: run its statements in one Postgres transaction instead.
 3. `database.fixture.ts`: the tests open a temporary SQLite file through that branch; point them at a disposable Postgres database instead, for example a schema per test run.
 4. `listing.server.ts`: the search and finish filters use `LIKE`, which SQLite matches without case and Postgres with case; use `ilike`.
 5. `cart.server.ts`: the cart line upsert is raw SQL run with `db.run()` and reads `rowsAffected`. On node-postgres use `db.execute()` and `rowCount`, and spell the two-argument `min()` as `least()`.

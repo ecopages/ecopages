@@ -30,6 +30,7 @@ Add `drizzle.config.ts` (`dialect: 'sqlite'`, `schema: './src/lib/schema.ts'`, `
 `src/lib/auth.server.ts` — the `.server` suffix keeps the module, and its secret, out of browser bundles; a browser build that imports it fails:
 
 ```typescript
+import { isProductionRuntime } from '@ecopages/core';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db } from './db.server';
@@ -38,8 +39,15 @@ const githubClientId = process.env.GITHUB_CLIENT_ID;
 const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
 const isGithubAuthEnabled = Boolean(githubClientId && githubClientSecret);
 
+function resolveAuthSecret(): string {
+	const secret = process.env.BETTER_AUTH_SECRET;
+	if (secret && secret.length >= 32) return secret;
+	if (isProductionRuntime()) throw new Error('Set BETTER_AUTH_SECRET to a random value of at least 32 characters.');
+	return secret || 'development-only-secret-never-used-in-production';
+}
+
 export const auth = betterAuth({
-	secret: process.env.BETTER_AUTH_SECRET ?? 'dev-secret-min-32-chars-required!!',
+	secret: resolveAuthSecret(),
 	baseURL: process.env.BETTER_AUTH_URL ?? process.env.ECOPAGES_BASE_URL ?? 'http://localhost:3000',
 	database: drizzleAdapter(db, { provider: 'sqlite' }),
 	emailAndPassword: { enabled: true },
@@ -108,7 +116,7 @@ await app
 import { createAuthClient } from 'better-auth/react';
 
 export const authClient = createAuthClient({
-	baseURL: typeof window !== 'undefined' ? window.location.origin : '',
+	baseURL: globalThis.location?.origin ?? '',
 });
 ```
 
@@ -133,7 +141,8 @@ export default eco.page({
 ```bash
 ECOPAGES_BASE_URL=http://localhost:3000
 BETTER_AUTH_URL=http://localhost:3000
-BETTER_AUTH_SECRET=your-secret-at-least-32-characters-long
+# Required to build and start in production: openssl rand -base64 32
+BETTER_AUTH_SECRET=
 # Optional GitHub OAuth. Leave empty for email/password only.
 # Callback URL: http://localhost:3000/api/auth/callback/github
 GITHUB_CLIENT_ID=

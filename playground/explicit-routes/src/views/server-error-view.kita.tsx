@@ -6,12 +6,16 @@ function buildCopyPayload(message: string | undefined, stack: string | undefined
 	return [message ? `Message: ${message}` : '', stack ? `Stack:\n${stack}` : ''].filter(Boolean).join('\n\n');
 }
 
-export const ServerErrorView = eco.page<ErrorPageTemplateProps>({
+export const ServerErrorView = eco.page({
 	layout: MainLayout,
 	metadata: () => ({
 		title: 'Server Error | Explicit Routes',
+		description: 'The page for an error while rendering.',
 	}),
-	render: ({ message, stack }) => {
+	dependencies: {
+		scripts: ['./server-error-view.script.ts'],
+	},
+	render: ({ message, stack }: ErrorPageTemplateProps) => {
 		const copyPayload = buildCopyPayload(message, stack);
 		const showCopy = Boolean(copyPayload);
 
@@ -21,11 +25,14 @@ export const ServerErrorView = eco.page<ErrorPageTemplateProps>({
 					500
 				</p>
 				<h1 class="text-2xl font-bold mb-2">Something went wrong</h1>
-				<p class="text-text-muted mb-4 max-w-md mx-auto">
+				<p class="text-text-muted mb-4 max-w-md mx-auto" safe>
 					{message ?? 'An unexpected error occurred while rendering this page.'}
 				</p>
 				{stack ? (
-					<pre class="error500__stack text-left text-sm bg-surface-elevated border border-border rounded-lg p-4 max-w-2xl mx-auto mb-6 overflow-x-auto whitespace-pre-wrap">
+					<pre
+						class="error500__stack text-left text-sm bg-surface-elevated border border-border rounded-lg p-4 max-w-2xl mx-auto mb-6 overflow-x-auto whitespace-pre-wrap"
+						safe
+					>
 						{stack}
 					</pre>
 				) : null}
@@ -34,7 +41,8 @@ export const ServerErrorView = eco.page<ErrorPageTemplateProps>({
 						<button
 							type="button"
 							class="px-4 py-2 rounded-lg border border-border bg-surface-elevated hover:text-accent transition-colors"
-							onclick={`navigator.clipboard?.writeText(${JSON.stringify(copyPayload)})`}
+							data-copy-error={copyPayload}
+							aria-live="polite"
 						>
 							Copy error
 						</button>

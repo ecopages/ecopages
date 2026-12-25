@@ -12,13 +12,22 @@ import { composeView, type ViewPart } from '../compose-view.ts';
 import { createRootAssets, type RootBootstrap } from '../root/root-assets.ts';
 import { rejectHeadTags } from '../solid-internals/head-tags.ts';
 import { foreignSubtree, openForeignSubtree } from '../solid-internals/server-markup.ts';
-import { BOOTSTRAP_PACKAGE, BOOTSTRAP_SCRIPT_ID, SOLID_PLUGIN_NAME } from '../solid.constants.ts';
+import {
+	BOOTSTRAP_PACKAGE,
+	BOOTSTRAP_SCRIPT_ID,
+	DEVELOPMENT_BOOTSTRAP_PACKAGE,
+	SOLID_PLUGIN_NAME,
+} from '../solid.constants.ts';
 import { assertDocumentHead, assertLeavesDocumentToHtml } from './document-elements.ts';
 import { renderFinished } from './finished-render.ts';
 import { type ComposedPageRoot, prepareView } from './solid-root.ts';
 import { streamView } from './streamed-render.ts';
 
-const BOOTSTRAP: RootBootstrap = { importPath: BOOTSTRAP_PACKAGE, scriptId: BOOTSTRAP_SCRIPT_ID };
+const BOOTSTRAP: RootBootstrap = {
+	importPath: BOOTSTRAP_PACKAGE,
+	developmentImportPath: DEVELOPMENT_BOOTSTRAP_PACKAGE,
+	scriptId: BOOTSTRAP_SCRIPT_ID,
+};
 const RESULT = { canAttachAttributes: true, integrationName: SOLID_PLUGIN_NAME };
 
 function isSolid({ config }: EcoComponent): boolean {
@@ -134,7 +143,7 @@ export class SolidRenderer extends BaseRenderer {
 	) {
 		const queue = super.createForeignChildRuntime(options);
 		return {
-			interceptForeignChildSync: (input: ForeignChildInterceptionInput) => {
+			interceptForeignChild: (input: ForeignChildInterceptionInput) => {
 				if (!input.targetIntegration || input.targetIntegration === SOLID_PLUGIN_NAME) {
 					return { kind: 'inline' as const };
 				}
@@ -149,11 +158,11 @@ export class SolidRenderer extends BaseRenderer {
 						return subtree.readChildren();
 					},
 				};
-				const result = queue.interceptForeignChildSync!({
+				const result = queue.interceptForeignChild({
 					...input,
 					props: children ? { ...own, children } : own,
 				});
-				if (result?.kind !== 'resolved') return result;
+				if (!result || !('kind' in result) || result.kind !== 'resolved') return result;
 				const html = result.value as string;
 				return { kind: 'resolved' as const, value: subtree ? subtree.wrap(html) : foreignSubtree(html) };
 			},

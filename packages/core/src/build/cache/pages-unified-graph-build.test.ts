@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	mkdirSync,
+	symlinkSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, it, onTestFinished, vi } from 'vitest';
@@ -10,6 +19,7 @@ import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.
 import { MissingProductionServerModuleError, productionModuleKey } from '../server/server-modules-manifest.ts';
 import { SourceKeys } from '../../utils/source-key.ts';
 import {
+	emitMissingServerModules,
 	emitProductionServerModules,
 	scanServerEntryViews,
 	shouldBuildPagesUnifiedGraph,
@@ -255,6 +265,27 @@ describe('production server-module graph', () => {
 			outsideRoot: requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot,
 		};
 	}
+
+	it('copies the file a view names that the build adds to the graph after app.ts ran', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		vi.stubEnv('NODE_ENV', 'production');
+		const serverEntryPath = path.join(appDir, 'graph-app.ts');
+		writeFileSync(serverEntryPath, 'export const app = 1;\n');
+		const view = path.join(appDir, 'src/added-view.ts');
+		writeFileSync(view, "export const note = new URL('./added-note.txt', import.meta.url);\n");
+		writeFileSync(path.join(appDir, 'src/added-note.txt'), 'the note');
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [] },
+			serverEntry: { entryPath: serverEntryPath },
+		});
+
+		await emitMissingServerModules(appConfig, [view], serverEntryPath);
+
+		const emitted = path.join(manifest.outdir, manifest.modules['src/added-view.ts']!);
+		const { note } = (await import(path.toFileUrl(emitted).href)) as { note: URL };
+		assert.equal(readFileSync(note, 'utf8'), 'the note');
+	});
 
 	it('drops the outside-root warning an earlier graph build recorded, so a build logs only its own', async () => {
 		const { outsideRoot } = await buildCardGraph(false, 'an earlier build imported a package from outside the app');

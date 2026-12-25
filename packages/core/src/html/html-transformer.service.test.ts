@@ -125,6 +125,52 @@ describe('HtmlTransformerService', () => {
 		},
 	);
 
+	describe('the preload of a module that elements name by its URL', () => {
+		const island = (name: string, preloadImports: string[]) =>
+			({
+				kind: 'script',
+				srcUrl: `/${name}.js`,
+				excludeFromHtml: true,
+				preload: true,
+				preloadImports,
+				requiredElementAttribute: 'data-module',
+				requiredElementNamesUrl: true,
+			}) as ProcessedAsset;
+		const pagePackage = createPagePackage([
+			{ kind: 'script', srcUrl: '/page.js', excludeFromHtml: true, preload: true },
+			island('a', ['/react.js', '/only-a.js']),
+			island('b&c', ['/react.js', '/shared.js']),
+			island('d', ['/shared.js', '/react.js']),
+		]);
+		const readPreloads = async (body: string, options: { hasLateContent?: boolean; nonce?: string } = {}) => {
+			const html = await injectPageAssets(`<html><head></head><body>${body}</body></html>`, {
+				pagePackage,
+				...options,
+			});
+			return [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map(([, href]) => href);
+		};
+
+		it('is written in the declared order for the named modules, with the chunks they import', async () => {
+			expect(await readPreloads('<i data-module="/d.js"></i><i data-module="/b&amp;c.js"></i>')).toEqual([
+				'/page.js',
+				'/b&amp;c.js',
+				'/react.js',
+				'/shared.js',
+				'/d.js',
+			]);
+		});
+
+		it('is left out for a document that names none', async () => {
+			expect(await readPreloads('<i data-module="/other.js" title="/a.js"></i>')).toEqual(['/page.js']);
+		});
+
+		it('is written for every module when later content can name them', async () => {
+			expect(await readPreloads('', { hasLateContent: true })).toEqual(
+				expect.arrayContaining(['/a.js', '/b&amp;c.js', '/d.js']),
+			);
+		});
+	});
+
 	it('injects html contributions into explicit document slots in array order', async () => {
 		const html = await injectPageAssets(
 			'<html><head><title>Base</title></head><body><main>Page</main></body></html>',
@@ -304,6 +350,42 @@ describe('HtmlTransformerService', () => {
 		expect(html).not.toContain('/page-chunk.js');
 	});
 
+	it('keeps a script that a page shares with its islands ahead of the scripts of the islands', async () => {
+		const script = (srcUrl: string) =>
+			({ kind: 'script', inline: false, srcUrl, position: 'head' }) as ProcessedAsset;
+		const pagePackage = createPagePackage([script('/setup.js'), script('/islands.js')], {
+			pageBrowserGraph: { entryAssets: [script('/setup.js'), script('/page.js')], chunkAssets: [] },
+		});
+
+		const html = await injectPageAssets('<html><head></head><body></body></html>', { pagePackage });
+
+		expect([...html.matchAll(/src="([^"]+)"/g)].map(([, src]) => src)).toEqual([
+			'/setup.js',
+			'/islands.js',
+			'/page.js',
+		]);
+	});
+
+	it('writes the browser graph of a page in its own order, with a stylesheet it shares with the shell', async () => {
+		const stylesheet = (srcUrl: string) => ({ kind: 'stylesheet', inline: false, srcUrl }) as ProcessedAsset;
+		const pageScript = { kind: 'script', inline: false, srcUrl: '/page.js', position: 'head' } as ProcessedAsset;
+		const pagePackage = createPagePackage([stylesheet('/page.css'), stylesheet('/global.css')], {
+			pageBrowserGraph: {
+				entryAssets: [stylesheet('/page.css'), stylesheet('/layout.css'), pageScript],
+				chunkAssets: [],
+			},
+		});
+
+		const html = await injectPageAssets('<html><head></head><body></body></html>', { pagePackage });
+
+		expect([...html.matchAll(/(?:href|src)="([^"]+)"/g)].map(([, url]) => url)).toEqual([
+			'/global.css',
+			'/page.css',
+			'/layout.css',
+			'/page.js',
+		]);
+	});
+
 	it('writes an authored classic script into the head, ahead of the body it must run before', () => {
 		const themeScript = {
 			kind: 'script',
@@ -365,12 +447,14 @@ describe('HtmlTransformerService', () => {
 });
 
 describe('HtmlTransformerService with a CSP nonce', () => {
-	it('sets it, escaped, on inline scripts only', () => {
+	it('sets it, escaped, on every tag it writes', () => {
 		const assets: ProcessedAsset[] = [
 			{ kind: 'script', inline: true, content: 'head()', position: 'head', attributes: { id: 'boot' } },
 			{ kind: 'script', inline: true, content: 'body()' },
 			{ kind: 'script', inline: false, srcUrl: '/external.js' },
 			{ kind: 'stylesheet', inline: true, content: 'a{}' },
+			{ kind: 'stylesheet', inline: false, srcUrl: '/page.css' },
+			{ kind: 'script', inline: false, srcUrl: '/module.js', excludeFromHtml: true, preload: true },
 		];
 
 		const html = new HtmlTransformerService().transform('<html><head></head><body></body></html>', {
@@ -379,7 +463,7 @@ describe('HtmlTransformerService with a CSP nonce', () => {
 		});
 
 		expect(html).toBe(
-			'<html><head><script id="boot" nonce="a&quot;&lt;b">head()</script><style>a{}</style></head><body><script nonce="a&quot;&lt;b">body()</script><script src="/external.js"></script></body></html>',
+			'<html><head><link rel="modulepreload" href="/module.js" nonce="a&quot;&lt;b"><script id="boot" nonce="a&quot;&lt;b">head()</script><style nonce="a&quot;&lt;b">a{}</style><link rel="stylesheet" href="/page.css" nonce="a&quot;&lt;b"></head><body><script nonce="a&quot;&lt;b">body()</script><script src="/external.js" nonce="a&quot;&lt;b"></script></body></html>',
 		);
 	});
 });

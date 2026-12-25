@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { CartInputError } from '@/lib/commerce/errors';
 import { formatMoney } from '@/lib/commerce/money';
-import { type Cart, type CommerceProvider, MAX_LINE_QUANTITY } from '@/lib/commerce/types';
+import { type Cart, type CartMessage, type CommerceProvider, MAX_LINE_QUANTITY } from '@/lib/commerce/types';
 import { storePaths } from '@/lib/store-urls';
 import { cartCookieFor, readCartId } from './cart-cookie';
-import { noticeQuery, shortageQuery } from './cart-messages';
+import { LINES_REFUSED, noticeQuery, shortageQuery } from './cart-messages';
 import type { CartTotals } from './cart-events';
 
 /**
@@ -13,9 +13,11 @@ import type { CartTotals } from './cart-events';
  */
 const variantIdField = z.string().min(1);
 
+const lineQuantityField = z.coerce.number().int().min(0).max(MAX_LINE_QUANTITY);
+
 /**
- * A cart change posted by a plain form. `add` adds to the line; `set` replaces its quantity, and `0`
- * removes it.
+ * A cart change. A plain form posts `add`, which adds to the line, or `set`, which replaces its quantity, where `0`
+ * removes it. The cart page's script posts `set-lines`, every changed line at once.
  */
 export const cartActionSchema = z.discriminatedUnion('intent', [
 	z.object({
@@ -26,7 +28,11 @@ export const cartActionSchema = z.discriminatedUnion('intent', [
 	z.object({
 		intent: z.literal('set'),
 		variantId: variantIdField,
-		quantity: z.coerce.number().int().min(0).max(MAX_LINE_QUANTITY),
+		quantity: lineQuantityField,
+	}),
+	z.object({
+		intent: z.literal('set-lines'),
+		lines: z.array(z.object({ variantId: variantIdField, quantity: lineQuantityField })).min(1),
 	}),
 ]);
 
@@ -45,43 +51,60 @@ export function redirectInvalidPost(): Response {
 	return new Response(null, { status: 303, headers: { Location: `${storePaths.cart()}?${noticeQuery('invalid')}` } });
 }
 
+/** What `set-lines` answers: the cart's totals, and the address of the cart page with the change's notice, if any. */
+export type SavedLines = CartTotals & { cartUrl: string };
+
+/** What `set-lines` answers with status 409 when the provider refuses a line, and so the whole change. */
+export type RefusedLines = { error: string };
+
+/** The query of the notice about a change that went through only in part, if it did. */
+function changeNotice(messages: CartMessage[] = []): string | undefined {
+	if (messages.some(({ code }) => code === 'change_incomplete')) return noticeQuery('incomplete');
+	const shortages = messages.filter(({ code }) => code === 'quantity_reduced');
+	return shortages.length > 0 ? shortageQuery(shortages) : undefined;
+}
+
 /**
- * Applies a cart change the Endpoint already validated against {@link cartActionSchema}, and answers the form with a
- * 303 back to `/cart`.
+ * Applies a cart change the Endpoint already validated against {@link cartActionSchema}, and answers a form with a
+ * 303 back to `/cart` and `set-lines` with {@link SavedLines} or {@link RefusedLines}.
  *
  * @remarks
  * Ecopages parses the form body after the route's middleware, so the origin check has already refused a post
  * from another site, and answers a change that fails the schema with {@link redirectInvalidPost} before this runs. The product form and
- * the agent tools add through `/api/agent-tools`, so this Endpoint serves plain form posts only.
+ * the agent tools add through `/api/agent-tools`, so this Endpoint serves the plain forms and the cart page.
  */
 export async function handleCartPost(
 	request: Request,
 	provider: CommerceProvider,
-	{ intent, variantId, quantity }: CartAction,
+	action: CartAction,
 ): Promise<Response> {
 	const cartId = readCartId(request.headers);
-	let cart: Cart;
+	const headers = new Headers({ 'Cache-Control': 'no-store' });
+	let cart: Cart | null = null;
+	let query: string | undefined;
 	try {
 		cart =
-			intent === 'add'
-				? await provider.addToCart(cartId ? await provider.getCart(cartId) : null, [{ variantId, quantity }])
-				: await provider.setCartQuantities(cartId, [{ variantId, quantity }]);
+			action.intent === 'add'
+				? await provider.addToCart(cartId ? await provider.getCart(cartId) : null, [action])
+				: await provider.setCartQuantities(cartId, action.intent === 'set' ? [action] : action.lines);
+		headers.set('Set-Cookie', cartCookieFor(cart.id, request));
+		query = changeNotice(cart.messages);
 	} catch (error) {
 		if (!(error instanceof CartInputError)) throw error;
-		return new Response(null, {
-			status: 303,
-			headers: { Location: `${storePaths.cart()}?${noticeQuery('refused')}` },
-		});
+		if (action.intent === 'set-lines') {
+			return Response.json({ error: LINES_REFUSED } satisfies RefusedLines, {
+				status: 409,
+				headers,
+			});
+		}
+		query = noticeQuery('refused');
 	}
 
-	const headers = new Headers({ 'Set-Cookie': cartCookieFor(cart.id, request), 'Cache-Control': 'no-store' });
-	const shortage = cart.messages?.find((message) => message.code === 'quantity_reduced');
-	headers.set(
-		'Location',
-		shortage?.variantId && shortage.wanted
-			? `${storePaths.cart()}?${shortageQuery(shortage.variantId, shortage.wanted)}`
-			: storePaths.cart(),
-	);
+	const cartUrl = query ? `${storePaths.cart()}?${query}` : storePaths.cart();
+	if (action.intent === 'set-lines') {
+		return Response.json({ ...totals(cart), cartUrl } satisfies SavedLines, { headers });
+	}
+	headers.set('Location', cartUrl);
 	return new Response(null, { status: 303, headers });
 }
 

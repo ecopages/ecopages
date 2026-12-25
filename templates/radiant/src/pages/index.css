@@ -27,11 +27,6 @@
 	border-color: color-mix(in oklab, var(--color-border) 35%, var(--color-background));
 	box-shadow: var(--shadow-control, 0 1px 3px 0 rgb(0 0 0 / 0.1));
 }
-.showcase-card:focus-visible {
-	@apply outline-none;
-	outline: 2px solid var(--color-accent);
-	outline-offset: 2px;
-}
 .card-body {
 	@apply flex flex-col gap-2 p-4;
 }

@@ -67,7 +67,7 @@ describe('NodeRuntimeHost', () => {
 
 	it('force-closes an unfinished HTTP response when the restart drain expires', async () => {
 		let dispatch: ((req: unknown, res: EventEmitter) => void) | undefined;
-		const response = new EventEmitter();
+		const response = Object.assign(new EventEmitter(), { headersSent: true });
 		const closed = Promise.withResolvers<void>();
 		const closeAllConnections = vi.fn(() => {
 			response.emit('close');
@@ -96,8 +96,7 @@ describe('NodeRuntimeHost', () => {
 
 		vi.useFakeTimers();
 		try {
-			const options = { force: true, drainResponsesForMs: 1000 };
-			const stopping = host.stop(server, options);
+			const stopping = host.stop(server, { drainResponsesForMs: 1000 });
 			await vi.advanceTimersByTimeAsync(999);
 			expect(closeAllConnections).not.toHaveBeenCalled();
 
@@ -106,6 +105,58 @@ describe('NodeRuntimeHost', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('finishes a request that a kept-alive connection brings while the server stops, then closes the connection', async () => {
+		const answers = new Map<string, PromiseWithResolvers<Response>>();
+		const answerOf = (pathname: string) => {
+			const answer = answers.get(pathname) ?? Promise.withResolvers<Response>();
+			answers.set(pathname, answer);
+			return answer;
+		};
+		const host = new NodeRuntimeHost(new NodeHttpRequestBridge());
+		const server = await host.start({
+			hostPolicy: anyHostPolicy,
+			hostname: '127.0.0.1',
+			port: 0,
+			handleRequest: (request) => answerOf(new URL(request.url).pathname).promise,
+		});
+		const open = () => {
+			const socket = connect((server.address() as AddressInfo).port, '127.0.0.1');
+			const connection = { received: '', closed: once(socket, 'close') };
+			socket.on('data', (chunk) => (connection.received += String(chunk)));
+			return Object.assign(connection, {
+				async request(pathname: string) {
+					socket.write(`GET ${pathname} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`);
+					await vi.waitFor(() => expect(answers.has(pathname)).toBe(true));
+				},
+			});
+		};
+		const other = open();
+		const kept = open();
+		let endStream = () => {};
+		const stream = new ReadableStream({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode('stream'));
+				endStream = () => controller.close();
+			},
+		});
+		await other.request('/slow');
+		await kept.request('/stream');
+		answerOf('/stream').resolve(new Response(stream));
+		await vi.waitFor(() => expect(kept.received).toContain('stream'));
+
+		const stopping = host.stop(server, { drainResponsesForMs: 5_000 });
+		endStream();
+		await vi.waitFor(() => expect(kept.received).toMatch(/0\r\n\r\n$/u));
+		await kept.request('/late');
+		answerOf('/slow').resolve(new Response('slow done'));
+		await other.closed;
+		answerOf('/late').resolve(new Response('late done'));
+		await Promise.all([kept.closed, stopping]);
+
+		expect(other.received).toMatch(/connection: close[\s\S]*slow done/iu);
+		expect(kept.received).toMatch(/connection: close[\s\S]*late done/iu);
 	});
 
 	it('preserves the configured hostname in the reported runtime origin', () => {
@@ -425,7 +476,7 @@ describe('NodeRuntimeHost', () => {
 		}
 	});
 
-	it('stops while a WebSocket client is still connected', async () => {
+	it('stops while a WebSocket client is still connected, after its onClose hook was called', async () => {
 		const host = new NodeRuntimeHost(new NodeHttpRequestBridge());
 		const server = await host.start({
 			hostPolicy: anyHostPolicy,
@@ -446,10 +497,10 @@ describe('NodeRuntimeHost', () => {
 		const clientClosed = once(client, 'close');
 
 		await host.stop(server);
-		await clientClosed;
 
+		expect(onClose).toHaveBeenCalledOnce();
+		await clientClosed;
 		expect(server.listening).toBe(false);
-		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 	}, 2000);
 
 	it('refuses a WebSocket handshake from a page of another site with 403, and lets the own origin and a client without Origin connect', async () => {

@@ -62,7 +62,7 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 
 		await router().navigate('/with-tiers');
 
-		await expect.element(page.getByTestId('user')).toHaveTextContent('Ada');
+		await expect.element(page.getByTestId('user')).toMatchTextContent('Ada');
 		expect(getPageState()?.tiers).toEqual([{ user: 'Ada' }]);
 		expect(fixture.layoutFactoryCalls()).toBe(0);
 	});
@@ -73,11 +73,11 @@ describe('EcoRouter navigation with server-resolved tier props', () => {
 			'/without-tiers': createNavigablePageHtml(moduleUrl, {}),
 		});
 		await router().navigate('/with-tiers');
-		await expect.element(page.getByTestId('user')).toHaveTextContent('Ada');
+		await expect.element(page.getByTestId('user')).toMatchTextContent('Ada');
 
 		await router().navigate('/without-tiers');
 
-		await expect.element(page.getByTestId('user')).toHaveTextContent('factory');
+		await expect.element(page.getByTestId('user')).toMatchTextContent('factory');
 		expect(getPageState()?.tiers).toBeUndefined();
 		expect(fixture.layoutFactoryCalls()).toBeGreaterThan(0);
 	});

@@ -11,7 +11,7 @@ const QUOTED_MODULE_URL = new RegExp(
 /** Splits a query on its separators and keeps them: an attribute escapes `&` as `&amp;`, and a URL can mix both. */
 const QUERY_SEPARATOR = /(&amp;|&)/u;
 
-/** The id of the script that carries the Page data envelope; see `EcoPropsScript`. */
+/** The id of the script that carries the Page data envelope the React renderer writes. */
 const PAGE_DATA_SCRIPT_ID = '__ECO_PAGE_DATA__';
 
 /** The key of the envelope that names the Page module. */

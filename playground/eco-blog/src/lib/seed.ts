@@ -1,11 +1,19 @@
 import { faker } from '@faker-js/faker';
+import { eq } from 'drizzle-orm';
 import { auth } from './auth.server';
 import { db } from './db.server';
-import { posts } from './schema';
+import { posts, user } from './schema';
+
+const email = 'admin@test.com';
+
+if (await db.$count(user, eq(user.email, email))) {
+	console.log(`${email} is already there, so nothing was seeded. Run \`pnpm db:reset\` to start over.`);
+	process.exit();
+}
 
 const adminUser = await auth.api.signUpEmail({
 	body: {
-		email: 'admin@test.com',
+		email,
 		password: 'password',
 		name: 'Admin User',
 	},
@@ -22,4 +30,4 @@ await db.insert(posts).values(
 	})),
 );
 
-console.log('Seeded 10 posts. Sign in as admin@test.com / password');
+console.log(`Seeded 10 posts. Sign in as ${email} / password`);

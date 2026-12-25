@@ -197,4 +197,24 @@ test.describe('HMR E2E', () => {
 			await saveFromConnected([[panel, original]]);
 		}
 	});
+
+	/**
+	 * @remarks
+	 * Chrome loses a transition only when the Dev Client's imports end after the stylesheets, so one navigation can pass
+	 * by luck.
+	 */
+	test('runs the cross-document view transition of every navigation', async ({ page }) => {
+		await page.addInitScript(() => {
+			addEventListener('pagereveal', (event) => {
+				document.documentElement.dataset.transition = String(event.viewTransition !== null);
+			});
+		});
+		await page.goto('/view-transition');
+
+		for (const name of ['first', 'second', 'first', 'second', 'first', 'second']) {
+			await page.getByRole('link', { name }).click();
+			await page.waitForURL((url) => url.search === `?${name}`);
+			await expect(page.locator('html')).toHaveAttribute('data-transition', 'true');
+		}
+	});
 });

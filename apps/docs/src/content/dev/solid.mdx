@@ -80,6 +80,8 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 - `./refresh` gives Solid's refresh runtime the `import.meta.hot` object it expects, on top of core's HMR handlers. When Solid refuses an update, the handler declines it and the page reloads.
 - An edit that changes only another option of an `eco.component`, such as `dependencies`, updates in place too, so its effect shows on the next load.
 
+**One instance of a module.** `./development-bootstrap` stands for `./bootstrap` under `ecopages dev`. A root names its module without a version, so its markup stays the same after an edit, while other modules import that module with one. The development bootstrap imports the versioned URL, from the preload link (`findVersionedUrl` of `@ecopages/core/dev-client`). Two instances would share one hot module object, and an edit would reach only the last. When the server refuses the URL as outdated, the page reloads.
+
 **Solid's development build.** The refresh runtime needs it, but the dev server resolves packages without the `development` condition. `createDevelopmentBuildPlugin` resolves each entry of Solid with and without that condition and serves the development file for the other. It reads the `exports` of the packages, so it knows no file name.
 
 ## Finished renders

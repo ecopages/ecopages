@@ -14,7 +14,7 @@
 
 .docs-error__code {
 	margin-bottom: 1rem;
-	color: color-mix(in oklab, var(--color-on-background) 30%, transparent);
+	color: color-mix(in oklab, var(--color-on-background) 70%, transparent);
 	font-family: var(--font-heading);
 	font-size: 6rem;
 	font-weight: 700;
@@ -36,7 +36,7 @@
 .docs-error__message {
 	max-width: 24rem;
 	margin: 0 auto 2rem;
-	color: color-mix(in oklab, var(--color-on-background) 60%, transparent);
+	color: color-mix(in oklab, var(--color-on-background) 70%, transparent);
 	font-family: var(--font-sans);
 	font-size: 1rem;
 	line-height: 1.625;
@@ -71,7 +71,7 @@
 
 .docs-error__hint {
 	margin-top: 1.5rem;
-	color: color-mix(in oklab, var(--color-on-background) 60%, transparent);
+	color: color-mix(in oklab, var(--color-on-background) 70%, transparent);
 	font-family: var(--font-sans);
 	font-size: 0.875rem;
 	line-height: calc(1.25 / 0.875);

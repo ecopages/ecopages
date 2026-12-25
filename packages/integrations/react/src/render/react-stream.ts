@@ -12,6 +12,14 @@ export type ReactStreamOptions = Pick<RenderDelivery, 'renderId' | 'nonce' | 'si
 	onError: (error: unknown) => void;
 };
 
+/**
+ * Marks the end of a shell: the element around a tree, or the content of the script at the end of a document. It is
+ * random, so content cannot guess it.
+ *
+ * @remarks One for the whole process, because React DOM never forgets the name of an element it has rendered. In
+ * development, the component stacks React sends to the browser do show it.
+ */
+const SHELL_MARK = `eco-stream-${randomUUID()}`;
 const DOCTYPE = '<!DOCTYPE html>';
 const DOCUMENT_END = /(?:<\/body>)?<\/html>$/;
 
@@ -169,13 +177,10 @@ class ReactOutput extends Writable {
 	private failure?: { error: unknown };
 	private change = Promise.withResolvers<void>();
 
-	private readonly shellMark: string;
 	private readonly isDocument: boolean;
 
-	/** @param shellMark - The element around a tree, or the content of the script at the end of a document. */
-	constructor(renderId: string, reactVersion: string, shellMark: string, isDocument: boolean) {
+	constructor(renderId: string, reactVersion: string, isDocument: boolean) {
 		super({ highWaterMark: Number.MAX_SAFE_INTEGER });
-		this.shellMark = shellMark;
 		this.isDocument = isDocument;
 		this.patterns = createInstructionPatterns(renderId);
 		this.lost = new LostContent(renderId, this.patterns);
@@ -235,14 +240,14 @@ class ReactOutput extends Writable {
 	}
 
 	private unwrapTree(written: string): { shell: string; rest: string } {
-		const [before, inside] = this.cutAt(written, `<${this.shellMark}>`);
-		const [content, rest] = this.cutAt(inside, `</${this.shellMark}>`);
+		const [before, inside] = this.cutAt(written, `<${SHELL_MARK}>`);
+		const [content, rest] = this.cutAt(inside, `</${SHELL_MARK}>`);
 		return { shell: `${before}${content}`, rest };
 	}
 
 	/** React's own scripts before the mark stay where React wrote them, at the end of the body. */
 	private cutDocument(written: string): { shell: string; rest: string } {
-		const [marked, rest] = this.cutAt(written, `>${this.shellMark}</script>`);
+		const [marked, rest] = this.cutAt(written, `>${SHELL_MARK}</script>`);
 		const shell = marked.slice(DOCTYPE.length, marked.lastIndexOf('<script'));
 		return { shell: `${shell}</body></html>`, rest: rest.replace(DOCUMENT_END, '') };
 	}
@@ -319,7 +324,6 @@ class ReactOutput extends Writable {
  *   boundary with no element around it holds `<html>`, so without one it writes nothing until that boundary is ready.
  *   `useId` does not count elements, so the ids stay those of the tree alone. Nothing can go around a document, so
  *   an inline script React writes behind its body content marks the end of its shell, and the shell leaves it out.
- *   The mark is random, so no content can hold it.
  * - A render that starts after the time limit, such as the Html template around a Page that used it up, still sends
  *   what needs no waiting, so its abort comes after React's first pass.
  * - An unbounded `progressiveChunkSize` keeps large ready content in the shell, as in a finished render.
@@ -331,10 +335,9 @@ export function streamReactHtml(
 	element: ReactNode,
 	{ renderId, nonce, signal, onError, isDocument = false }: ReactStreamOptions,
 ): Promise<StreamedRender> {
-	const shellMark = `eco-stream-${randomUUID()}`;
-	const tree = isDocument ? element : runtime.react.createElement(shellMark, null, element);
+	const tree = isDocument ? element : runtime.react.createElement(SHELL_MARK, null, element);
 	return new Promise((resolve, reject) => {
-		const output = new ReactOutput(renderId, runtime.react.version, shellMark, isDocument);
+		const output = new ReactOutput(renderId, runtime.react.version, isDocument);
 		let heldErrors: unknown[] | undefined = [];
 		const releaseErrors = (except?: { error: unknown }) => {
 			for (const error of heldErrors ?? []) if (!except || error !== except.error) onError(error);
@@ -343,7 +346,7 @@ export function streamReactHtml(
 		const { pipe, abort } = runtime.reactDomServerNode.renderToPipeableStream(tree, {
 			identifierPrefix: renderId,
 			nonce,
-			bootstrapScriptContent: isDocument ? shellMark : undefined,
+			bootstrapScriptContent: isDocument ? SHELL_MARK : undefined,
 			progressiveChunkSize: Number.POSITIVE_INFINITY,
 			onShellReady() {
 				try {

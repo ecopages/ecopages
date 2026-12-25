@@ -4,6 +4,11 @@ export const config = {
 	layout: { component: BaseLayout, props: () => ({ prose: true }) },
 };
 
+export const getMetadata = () => ({
+	title: 'About',
+	description: 'A page written in MDX.',
+});
+
 # Content without ceremony
 
 This page is rendered from **MDX** and can live alongside the integration's page and component files.

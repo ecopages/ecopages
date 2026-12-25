@@ -9,6 +9,8 @@ export type HydrateRootsOptions = {
 	scriptId: string;
 	/** Names the framework in errors. */
 	framework: string;
+	/** Imports the module a root names. */
+	importModule?: (moduleUrl: string) => Promise<unknown>;
 	/** Hydrates one root and returns what disposes it. */
 	hydrate(root: HydratableRoot): () => void;
 };
@@ -20,7 +22,12 @@ export type HydrateRootsOptions = {
  * A root that fails leaves the others working. A root is disposed once its element left the document, so an element
  * that a navigation keeps stays hydrated.
  */
-export function hydrateRoots({ scriptId, framework, hydrate }: HydrateRootsOptions): void {
+export function hydrateRoots({
+	scriptId,
+	framework,
+	importModule = (moduleUrl) => import(/* @vite-ignore */ moduleUrl),
+	hydrate,
+}: HydrateRootsOptions): void {
 	const disposers = new Map<HTMLElement, () => void>();
 
 	const fail = (host: Element, error: unknown) =>
@@ -37,7 +44,7 @@ export function hydrateRoots({ scriptId, framework, hydrate }: HydrateRootsOptio
 	const load = async (host: HTMLElement): Promise<HydratableRoot | undefined> => {
 		try {
 			const root = readRootElement(host);
-			const module = (await import(/* @vite-ignore */ root.moduleUrl)) as Record<string, unknown>;
+			const module = (await importModule(root.moduleUrl)) as Record<string, unknown>;
 			const component = Object.values(module).find(
 				(value): value is EcoComponent =>
 					typeof value === 'function' && (value as EcoComponent).config?.identity?.id === root.componentId,

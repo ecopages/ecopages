@@ -1,10 +1,8 @@
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { OrderLines } from '@/components/order-lines/order-lines';
 import { BaseLayout } from '@/layouts/base-layout/base-layout';
 import { getCommerceBackend } from '@/lib/commerce/index.server';
 import { formatMoney } from '@/lib/commerce/money';
-import type { Cart } from '@/lib/commerce/types';
 import { pageTitle } from '@/lib/store';
 import { readCartToken } from '@/lib/storefront/cart-http.server';
 
@@ -14,7 +12,7 @@ import { readCartToken } from '@/lib/storefront/cart-http.server';
  * @remarks
  * A cart cookie that names no cart reads as an empty cart, not an error.
  */
-export default eco.page<{ cart: Cart }, JsxRenderable>({
+export default eco.page({
 	cache: 'dynamic',
 	layout: BaseLayout,
 	props: async ({ request }) => ({ cart: await getCommerceBackend().cart.getCart(readCartToken(request)) }),

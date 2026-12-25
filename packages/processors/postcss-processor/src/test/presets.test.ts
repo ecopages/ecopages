@@ -92,14 +92,12 @@ describe('Presets Verification', () => {
 		/**
 		 * cssnano will minify, so we check minified output
 		 * user-select: none -> -webkit-user-select:none;user-select:none
-		 * backdrop-filter: blur(10px) -> -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)
-		 * appearance: none -> -webkit-appearance:none;-moz-appearance:none;appearance:none
+		 * backdrop-filter and appearance need no prefix in the preset's default targets
 		 */
 
 		expect(result).toContain('-webkit-user-select:none');
 		expect(result).toContain('user-select:none');
 
-		expect(result).toContain('-webkit-backdrop-filter:blur(10px)');
 		expect(result).toContain('backdrop-filter:blur(10px)');
 
 		expect(result).toContain('appearance:none');
@@ -145,7 +143,6 @@ describe('Presets Verification', () => {
 		expect(result).toContain('-webkit-user-select:none');
 		expect(result).toContain('user-select:none');
 
-		expect(result).toContain('-webkit-backdrop-filter:blur(10px)');
 		expect(result).toContain('backdrop-filter:blur(10px)');
 
 		expect(result).toContain('appearance:none');

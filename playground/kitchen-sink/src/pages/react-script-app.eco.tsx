@@ -1,10 +1,9 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { BaseLayout } from '@/layouts/base-layout';
 import { ReactScriptApp } from '@/components/react-script-app/react-script-app.eco';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	metadata: () => ({
 		title: 'React App From A Script',

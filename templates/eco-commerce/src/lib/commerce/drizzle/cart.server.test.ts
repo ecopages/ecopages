@@ -1,14 +1,31 @@
+import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { LIMITS } from '../../limits.ts';
 import type { CartBackend } from '../backend.ts';
-import type { CartToken } from '../types.ts';
 import { createDatabaseCart } from './cart.server.ts';
 import { openTestCatalog } from './database.fixture.ts';
+import type { CatalogDb } from './database.server.ts';
 import { variantId } from './mappers.ts';
-import { carts, products } from './schema.ts';
+import { cartLines, carts, products } from './schema.ts';
 
 const { cartLines: MAX_LINES, quantity: MAX_QUANTITY } = LIMITS;
+
+/**
+ * A cart with one line of each variant, and its token.
+ *
+ * @remarks
+ * It writes the rows in two statements. Each `addItem()` commits twice and every commit waits for the disk, so filling a
+ * cart to its limit through it takes seconds on a busy machine.
+ */
+async function cartWith(db: CatalogDb, variantIds: string[]): Promise<string> {
+	const id = randomUUID();
+	await db.insert(carts).values({ id, updatedAt: Date.now() });
+	await db
+		.insert(cartLines)
+		.values(variantIds.map((variant, position) => ({ cartId: id, variantId: variant, quantity: 1, position })));
+	return id;
+}
 
 describe('database cart', () => {
 	let database: Awaited<ReturnType<typeof openTestCatalog>>;
@@ -22,18 +39,7 @@ describe('database cart', () => {
 		variants = rows.slice(0, MAX_LINES + 2).map((row) => variantId(row.id, row.finishes.split(',')[0]!));
 	});
 
-	afterAll(() => database.dispose());
-
-	async function cartWith(lineCount: number): Promise<string> {
-		let token: CartToken = null;
-		for (const id of variants.slice(0, lineCount)) {
-			const update = await cart.addItem(token, { variantId: id, quantity: 1 });
-			if (!update.ok) throw new Error(update.message);
-			token = update.token;
-		}
-		if (!token) throw new Error('No line was added.');
-		return token;
-	}
+	afterAll(() => database.close());
 
 	async function added(variant: string, quantity = 1): Promise<string> {
 		const update = await cart.addItem(null, { variantId: variant, quantity });
@@ -42,7 +48,7 @@ describe('database cart', () => {
 	}
 
 	test('setting a new line on a full cart is refused, and a set above the most of one variant stores the most', async () => {
-		const token = await cartWith(MAX_LINES);
+		const token = await cartWith(database.db, variants.slice(0, MAX_LINES));
 
 		const refused = await cart.updateItem(token, { variantId: variants[MAX_LINES]!, quantity: 2 });
 		const capped = await cart.updateItem(token, { variantId: variants[0]!, quantity: MAX_QUANTITY + 20 });
@@ -105,7 +111,7 @@ describe('database cart', () => {
 	});
 
 	test('refuses a new line once the cart holds the most lines, and still takes more of a line it has', async () => {
-		const token = await cartWith(MAX_LINES);
+		const token = await cartWith(database.db, variants.slice(0, MAX_LINES));
 
 		const refused = await cart.addItem(token, { variantId: variants[MAX_LINES]!, quantity: 1 });
 		const more = await cart.addItem(token, { variantId: variants[0]!, quantity: 1 });
@@ -116,7 +122,7 @@ describe('database cart', () => {
 	});
 
 	test('two lines added at once to a cart one short of full keep it at the limit', async () => {
-		const token = await cartWith(MAX_LINES - 1);
+		const token = await cartWith(database.db, variants.slice(0, MAX_LINES - 1));
 
 		const results = await Promise.all([
 			cart.addItem(token, { variantId: variants[MAX_LINES]!, quantity: 1 }),
@@ -156,19 +162,14 @@ describe('database cart after products leave the catalog', () => {
 			const cart = createDatabaseCart(async () => database.db);
 			const rows = await database.db.select({ id: products.id, finishes: products.finishes }).from(products);
 			const ids = rows.slice(0, MAX_LINES + 1).map((row) => variantId(row.id, row.finishes.split(',')[0]!));
-			let token: CartToken = null;
-			for (const id of ids.slice(0, MAX_LINES)) {
-				const update = await cart.addItem(token, { variantId: id, quantity: 1 });
-				if (!update.ok) throw new Error(update.message);
-				token = update.token;
-			}
+			const token = await cartWith(database.db, ids.slice(0, MAX_LINES));
 			await database.db.delete(products).where(inArray(products.id, [rows[0]!.id, rows[1]!.id]));
 
 			const update = await cart.addItem(token, { variantId: ids[MAX_LINES]!, quantity: 1 });
 
 			expect(update.ok && update.cart.lines).toHaveLength(MAX_LINES - 1);
 		} finally {
-			database.dispose();
+			database.close();
 		}
 	});
 });

@@ -1,8 +1,8 @@
 import { eco } from '@ecopages/core';
-import type { ReactNode } from 'react';
+import { DemoButtons } from '@/components/demo-buttons';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<{}, ReactNode>({
+export default eco.page({
 	dependencies: {
 		stylesheets: ['./index.css'],
 	},
@@ -17,7 +17,7 @@ export default eco.page<{}, ReactNode>({
 						<p className="text-lg text-surface-600 dark:text-surface-400 max-w-2xl mx-auto md:mx-0">
 							This page demonstrates the technical integration of Tailwind CSS v4, including custom
 							configuration via CSS variables, automatic{' '}
-							<code className="bg-surface-200 dark:bg-surface-800 px-1.5 py-0.5 rounded text-sm text-primary-600 dark:text-primary-400">
+							<code className="bg-surface-200 dark:bg-surface-800 px-1.5 py-0.5 rounded text-sm text-primary-900 dark:text-primary-400">
 								@reference
 							</code>{' '}
 							injection, and dark mode support.
@@ -33,7 +33,7 @@ export default eco.page<{}, ReactNode>({
 							<div className="space-y-4">
 								<div className="grid grid-cols-2 gap-4">
 									<div className="space-y-2">
-										<p className="text-xs font-medium text-surface-500 uppercase tracking-wide">
+										<p className="text-xs font-medium text-surface-600 dark:text-surface-400 uppercase tracking-wide">
 											Primary Palette
 										</p>
 										<div className="flex gap-1">
@@ -53,7 +53,7 @@ export default eco.page<{}, ReactNode>({
 										</div>
 									</div>
 									<div className="space-y-2">
-										<p className="text-xs font-medium text-surface-500 uppercase tracking-wide">
+										<p className="text-xs font-medium text-surface-600 dark:text-surface-400 uppercase tracking-wide">
 											Accent Palette
 										</p>
 										<div className="flex gap-1">
@@ -109,7 +109,7 @@ export default eco.page<{}, ReactNode>({
 							</h3>
 							<p className="text-sm text-surface-600 dark:text-surface-400 mb-6">
 								The{' '}
-								<code className="text-xs bg-surface-200 dark:bg-surface-800 px-1 rounded">
+								<code className="text-xs text-surface-900 dark:text-surface-100 bg-surface-200 dark:bg-surface-800 px-1 rounded">
 									@ecopages/lightningcss-processor
 								</code>{' '}
 								automatically injects{' '}
@@ -134,13 +134,17 @@ export default eco.page<{}, ReactNode>({
 							<h3 className="text-lg font-bold mb-4 text-surface-900 dark:text-white">Typography</h3>
 							<div className="space-y-4">
 								<div>
-									<span className="text-surface-400 text-xs uppercase block mb-1">Heading 1</span>
+									<span className="text-surface-600 dark:text-surface-400 text-xs uppercase block mb-1">
+										Heading 1
+									</span>
 									<span className="text-3xl font-bold text-surface-900 dark:text-surface-50 tracking-tight">
 										Inter Bold
 									</span>
 								</div>
 								<div>
-									<span className="text-surface-400 text-xs uppercase block mb-1">Body</span>
+									<span className="text-surface-600 dark:text-surface-400 text-xs uppercase block mb-1">
+										Body
+									</span>
 									<span className="text-base text-surface-700 dark:text-surface-300 leading-relaxed">
 										The quick brown fox jumps over the lazy dog.
 									</span>
@@ -153,14 +157,9 @@ export default eco.page<{}, ReactNode>({
 								Interactive States & Dark Mode
 							</h3>
 							<div className="flex flex-wrap gap-4 items-center">
-								<button className="px-4 py-2 bg-primary-500 hover:bg-primary-600 active:bg-primary-700 text-white rounded-md transition-colors shadow-sm font-medium">
-									Primary Button
-								</button>
-								<button className="px-4 py-2 border border-surface-300 dark:border-surface-700 hover:border-primary-500 dark:hover:border-primary-500 text-surface-700 dark:text-surface-300 hover:text-primary-600 dark:hover:text-primary-400 rounded-md transition-colors bg-white dark:bg-transparent font-medium">
-									Secondary Button
-								</button>
+								<DemoButtons />
 								<div className="h-8 w-px bg-surface-200 dark:bg-surface-800 mx-2 hidden md:block"></div>
-								<span className="text-sm text-surface-500 w-full md:w-auto">
+								<span className="text-sm text-surface-600 dark:text-surface-400 w-full md:w-auto">
 									Try toggling the theme in the header ↗
 								</span>
 							</div>

@@ -1,16 +1,12 @@
 /** @jsxImportSource react */
 import { eco } from '@ecopages/core';
-import { Suspense, type ReactNode } from 'react';
+import { Suspense } from 'react';
 import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
 import { entries, getEntry } from 'ecopages:content/posts';
 import { loadComponent } from 'ecopages:content/posts/component';
 import { getEntryDependencies } from 'ecopages:content/posts/server';
 import type { PostContentEntry } from '@/content/posts';
 import { ReactPlaygroundLayout } from '@/layouts/react-playground-layout.react';
-
-type PostPageProps = {
-	entry: PostContentEntry;
-};
 
 const posts = createLazyCollectionComponents(loadComponent);
 
@@ -21,7 +17,7 @@ function asPostContentEntry(entry: (typeof entries)[number]): PostContentEntry {
 	return entry as PostContentEntry;
 }
 
-export default eco.page<PostPageProps, ReactNode>({
+export default eco.page({
 	layout: ReactPlaygroundLayout,
 	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
 	props: async ({ params }) => {
@@ -38,7 +34,11 @@ export default eco.page<PostPageProps, ReactNode>({
 		return (
 			<div className="page" data-testid="page-post">
 				<div className="flex items-center justify-between">
-					<a href="/react-content/" className="text-sm text-sky-600 hover:underline" data-testid="back-link">
+					<a
+						href="/react-content/"
+						className="text-sm text-sky-700 hover:underline dark:text-sky-400"
+						data-testid="back-link"
+					>
 						← Back to React Content
 					</a>
 					<nav className="flex gap-3 text-sm" data-testid="posts-nav">
@@ -49,7 +49,7 @@ export default eco.page<PostPageProps, ReactNode>({
 								className={
 									item.slug === entry.slug
 										? 'font-bold underline text-on-background'
-										: 'text-sky-600 hover:underline'
+										: 'text-sky-700 hover:underline dark:text-sky-400'
 								}
 								data-testid={`post-link-${item.slug}`}
 							>

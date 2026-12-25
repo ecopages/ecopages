@@ -11,13 +11,13 @@ export function Seo({ title, description, url, keywords, image }: PageMetadataPr
 			<link
 				rel="icon"
 				type="image/svg+xml"
-				href="/favicon/favicon-dark.svg"
+				href="/favicon/favicon-light.svg"
 				media="(prefers-color-scheme: light)"
 			/>
 			<link
 				rel="icon"
 				type="image/svg+xml"
-				href="/favicon/favicon-light.svg"
+				href="/favicon/favicon-dark.svg"
 				media="(prefers-color-scheme: dark)"
 			/>
 			<link rel="apple-touch-icon" sizes="180x180" href="/favicon/apple-touch-icon.png" />

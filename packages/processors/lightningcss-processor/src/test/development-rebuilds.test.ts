@@ -43,7 +43,7 @@ describe('stylesheet rebuilds in development', () => {
 		fs.rmSync(rootDir, { recursive: true, force: true });
 	});
 
-	test('editing a nested partial rebuilds its entry, and not the partial between', async () => {
+	test('editing a nested partial rebuilds its entry and the partial between', async () => {
 		const mid = write('src/styles/mid.css', '@import "./deep.css";\n.mid { color: red; }');
 		const deep = write('src/styles/deep.css', '.deep { color: red; }');
 		const main = write('src/styles/main.css', '@import "./mid.css";');
@@ -54,8 +54,9 @@ describe('stylesheet rebuilds in development', () => {
 
 		expect(rebuilt).toContain(main);
 		expect(refreshed).toContain(main);
-		expect(refreshed).not.toContain(mid);
+		expect(refreshed).toContain(mid);
 		expect(outputOf(main)).toContain('#00f');
+		expect(outputOf(mid)).toContain('#00f');
 	});
 
 	test('creating the partial a stylesheet imports rebuilds the stylesheet', async () => {

@@ -55,6 +55,41 @@ describe('EcoRouter', () => {
 		});
 	});
 
+	describe('A page that redirects to another site', () => {
+		function redirectToOtherSite() {
+			fixtures.fetchSpy?.mockImplementation(async () => {
+				const response = htmlFetchResponse('<html><body>Other site</body></html>');
+				Object.defineProperty(response, 'url', { value: 'https://other.test/page' });
+				return response;
+			});
+		}
+
+		it('loads the document for a link', async () => {
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+			redirectToOtherSite();
+
+			await fixtures.router.navigate('/leave');
+
+			expect(reloadDocument).toHaveBeenCalledExactlyOnceWith(new URL('/leave', window.location.origin).href);
+			expect(document.body.innerHTML).not.toContain('Other site');
+		});
+
+		it('loads the document for back', async () => {
+			const reloadDocument = vi.fn();
+			fixtures.router = createRouter({ reloadDocument });
+			redirectToOtherSite();
+			window.history.pushState({}, '', '/leave');
+			window.history.pushState({}, '', '/later');
+
+			window.history.back();
+
+			await vi.waitFor(() => expect(reloadDocument).toHaveBeenCalledOnce(), { interval: 1 });
+			expect(reloadDocument).toHaveBeenCalledWith(new URL('/leave', window.location.origin).href);
+			expect(document.body.innerHTML).not.toContain('Other site');
+		});
+	});
+
 	describe('Error Handling', () => {
 		it('should silently handle aborted navigation', async () => {
 			fixtures.router = createRouter();

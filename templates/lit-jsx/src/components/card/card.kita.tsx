@@ -9,7 +9,7 @@ export type CardProps = {
 export function Card({ copy, title }: CardProps) {
 	return (
 		<article class="card prose">
-			<h1 safe>{title}</h1>
+			<h2 safe>{title}</h2>
 			<p>{copy as 'safe'}</p>
 			<LitCounter count={8} />
 		</article>

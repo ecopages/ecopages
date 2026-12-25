@@ -5,6 +5,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { path } from '@ecopages/file-system/path';
 import type { EcoPagesAppConfig, IHmrManager, InternalComponentRenderInput } from '../../config/internal-types.ts';
 import type {
@@ -27,7 +28,9 @@ import type {
 	RouteRenderResult,
 } from '../../types/contracts.ts';
 import type { EcoPageComponent } from '../../types/eco-api-types.ts';
+import { contentHash } from '../../utils/content-hash.ts';
 import { getRouteDelivery, RouteDelivery } from './streaming/route-delivery.ts';
+import { waitForContent } from './streaming/wait-for-content.ts';
 import type { LateStream } from './streaming/late-stream.ts';
 import type { RenderDelivery, StreamedRender } from '../../types/streamed-render.ts';
 import { FINISHED_HTML_HEADER } from './streaming/finished-html-header.ts';
@@ -101,7 +104,7 @@ import type {
 	PlannedPageClientBuildEntry,
 } from './page-browser-graph/grouped-graph-build-plan.ts';
 import type { ForeignChildInterceptionInput, ForeignChildRuntime } from '../../eco/component-render-context.ts';
-import { isMarkupNodeLike } from '../../eco/component-render-output.ts';
+import { isMarkupNodeLike, isThenable } from '../../eco/component-render-output.ts';
 import {
 	getForeignSubtreeResolutionContextKey,
 	resolveOwningIntegrationRenderer,
@@ -219,7 +222,16 @@ export type IntegrationRendererHooks = {
 		delivery: RenderDelivery,
 	) => Promise<StreamedRender & Omit<ComponentRenderResult, 'html'>>;
 	renderQueuedChildren?: RenderQueuedForeignSubtreeChildren<QueuedForeignSubtreeResolutionContext>;
-	normalizeForeignChildProps?: (input: ForeignChildInterceptionInput) => Record<string, unknown>;
+	/**
+	 * Prepares the props of each Component the render reaches, before a Foreign Child is queued.
+	 *
+	 * @remarks
+	 * With a promise, the Component call returns one too, so only an Integration whose render waits for async
+	 * components may return it.
+	 */
+	normalizeForeignChildProps?: (
+		input: ForeignChildInterceptionInput,
+	) => Record<string, unknown> | Promise<Record<string, unknown>>;
 	/**
 	 * Composes the Page and its Layouts into one component, so they render as one tree.
 	 *
@@ -246,10 +258,9 @@ export type IntegrationRendererHooks = {
 	) => Promise<PageBrowserGraphDeclaration | undefined>;
 	documentContributions?: <C>(context: HtmlDocumentContributionContext<C>) => HtmlDocumentContribution[] | undefined;
 	documentAttributes?: <C>(renderOptions: IntegrationRendererRenderOptions<C>) => Record<string, string> | undefined;
-	/** Supplies an Integration-specific browser page payload or top-level document props. */
+	/** Supplies the `pageProps` the Html template receives. */
 	documentShellProps?: <C>(renderOptions: IntegrationRendererRenderOptions<C>) => {
 		pageProps?: Record<string, unknown>;
-		documentProps?: Record<string, unknown>;
 	};
 	/**
 	 * Builds this Integration's island and lazy-entry assets for the grouped page browser plan.
@@ -629,7 +640,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * those callers reuse integration-specific import setup instead of bypassing it
 	 * with raw transpiler access. A module that still exports `getStaticProps`,
 	 * `getStaticPaths` or `getMetadata` fails here with an error that points to the codemod.
-	 * A module that declares middleware outside `eco.page()`, where it would never run, fails here too.
+	 * A module that declares `middleware`, `cache` or `stream` outside `eco.page()`, where core ignores it, fails here too.
 	 */
 	public async loadPageModule(file: string): Promise<EcoPageFile> {
 		return this.importRouteModule(file);
@@ -651,7 +662,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	private async importDeclaredPage(file: string): Promise<EcoPageFile> {
 		const pageModule = await this.importPageFile(file);
 		this.pageModuleLoaderService.assertNoLegacyPageExports(file, pageModule);
-		this.pageModuleLoaderService.assertNoIgnoredMiddleware(file, pageModule);
+		this.pageModuleLoaderService.assertNoIgnoredPageOptions(file, pageModule);
 		this.assertPageModule(file, pageModule);
 		return pageModule;
 	}
@@ -750,7 +761,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		htmlTemplate: EcoComponent;
 		metadata: PageMetadataProps;
 		pageProps: Record<string, unknown>;
-		documentProps?: Record<string, unknown>;
 		transformDocumentHtml?: (html: string) => string;
 		foreignChildRoots?: ReadonlyArray<EcoComponent | Partial<EcoComponent>>;
 	}): Promise<string> {
@@ -810,6 +820,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		);
 	}
 
+	/**
+	 * Renders a component that returns markup.
+	 *
+	 * @remarks
+	 * It has no boundary, so content that is late fails the render, through the `delivery` of the input. A subclass
+	 * that waits by its own rules leaves the `delivery` out.
+	 */
 	protected async renderStringComponentWithSerializedChildren(
 		input: ComponentRenderInput,
 		component: (props: Record<string, unknown>) => Promise<EcoPagesElement> | EcoPagesElement,
@@ -818,7 +835,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		this.assertStringRenderChildren(input, serializedChildren);
 
 		const props = serializedChildren === undefined ? input.props : { ...input.props, children: serializedChildren };
-		const content = await component(props);
+		const content = await waitForContent(component(props), input.delivery);
 		this.assertStringRenderContent(input, content);
 
 		return {
@@ -1360,6 +1377,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const isShared = staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic');
 		return new RouteDelivery({
 			pageName,
+			documentId: createDocumentId(pageName, options, isExplicitView),
 			nonce: options.nonce,
 			streams:
 				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
@@ -1417,6 +1435,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			const session = createRenderSession(this.recordsStaticRenders());
 			const delivery = new RouteDelivery({
 				pageName: toRootRelativePath(this.appConfig.rootDir, this.resolveExplicitViewFile(view, ctx)),
+				documentId: randomUUID().slice(0, 8),
 				streams: false,
 				rejectsFailedBoundaries: false,
 				nonce: ctx.nonce,
@@ -1610,7 +1629,6 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			htmlTemplate: options.HtmlTemplate,
 			metadata: options.metadata,
 			pageProps: documentShellProps?.pageProps ?? options.pageProps ?? options.props ?? {},
-			documentProps: documentShellProps?.documentProps,
 			foreignChildRoots: internalOptions.pageDependencyComponents,
 			transformDocumentHtml: (html) => this.transformDocumentHtml(html),
 		});
@@ -1979,28 +1997,39 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			renderInput: options.renderInput,
 			rendererCache: options.rendererCache,
 			integrationName: this.name,
+			renderId: getRouteDelivery()?.createRenderId(),
 		});
 		const normalizeForeignChildProps = this.integrationHooks.normalizeForeignChildProps;
 		if (!normalizeForeignChildProps) {
 			return runtime;
 		}
 
-		const wrapInput = (input: ForeignChildInterceptionInput): ForeignChildInterceptionInput => ({
-			...input,
-			props: normalizeForeignChildProps(input),
-		});
-		const interceptForeignChild = runtime.interceptForeignChild;
-		const interceptForeignChildSync = runtime.interceptForeignChildSync;
-
 		return {
-			interceptForeignChild: interceptForeignChild
-				? (input) => interceptForeignChild(wrapInput(input))
-				: undefined,
-			interceptForeignChildSync: interceptForeignChildSync
-				? (input) => interceptForeignChildSync(wrapInput(input))
-				: undefined,
+			interceptForeignChild: (input) => {
+				const props = normalizeForeignChildProps(input);
+				return isThenable<Record<string, unknown>>(props)
+					? Promise.resolve(props).then((settledProps) =>
+							runtime.interceptForeignChild({ ...input, props: settledProps }),
+						)
+					: runtime.interceptForeignChild({ ...input, props });
+			},
 		};
 	}
+}
+
+/**
+ * Names the document of a route from the file and params it renders, from the query of the request it answers, and for a
+ * view from the path too, since several handlers can render one view.
+ *
+ * @remarks
+ * A URL has the same id on every render. Only a render made for one request has a request, so the HTML of a Page that is
+ * stored takes no part of a query. A fragment has no route of its own: the
+ * browser can add the same one several times, so it gets a random id instead.
+ */
+function createDocumentId(pageName: string, options: RouteRendererOptions, isExplicitView: boolean): string {
+	const url = options.request && new URL(options.request.url);
+	const pathname = isExplicitView && url ? url.pathname : '';
+	return contentHash(JSON.stringify([pageName, options.params ?? {}, pathname, url?.search ?? '']), 8);
 }
 
 /** Passes `html` through each renderer, so the custom elements they registered are server-rendered in it. */

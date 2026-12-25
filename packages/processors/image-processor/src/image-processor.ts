@@ -4,7 +4,7 @@ import { mergeProcessorOptions } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { Logger } from '@ecopages/logger';
 import { isEcopagesEnvEnabled } from '@ecopages/core/processor';
-import sharp, { type Metadata } from 'sharp';
+import sharp from 'sharp';
 import { toPublicImageSrc } from './image-public-src.ts';
 import { ImageUtils } from './image-utils.ts';
 import type { ImageMap, ImageProcessorConfig } from './plugin.ts';
@@ -38,24 +38,26 @@ export class ImageProcessor {
 		fileSystem.ensureDir(this.config.outputDir);
 	}
 
-	private async calculateDimensions(metadata: Metadata, targetWidth: number) {
-		const originalWidth = metadata.width || 0;
-		const originalHeight = metadata.height || 0;
-		const aspectRatio = originalHeight / originalWidth;
-		const width = Math.min(targetWidth, originalWidth);
+	private calculateDimensions(original: { width: number; height: number }, targetWidth: number) {
+		const aspectRatio = original.height / original.width;
+		const width = Math.min(targetWidth, original.width);
 		const height = Math.round(width * aspectRatio);
 		return { width, height };
 	}
 
 	/**
+	 * What the variants of an image depend on. They are up to date while this is the `cacheKey` they were written with.
+	 *
 	 * @remarks
 	 * Includes encoding options so a quality or format change cannot reuse a previous
 	 * variant, and `publicPath`, since the cached entry holds the `src` and `srcset` built from it, so a Base Path
-	 * change cannot reuse URLs under the old prefix. File names come from a hash of the encoded bytes, not this key.
+	 * change cannot reuse URLs under the old prefix. `upright` leaves behind the variants written before photos were
+	 * turned as their EXIF orientation says. File names come from a hash of the encoded bytes, not this key.
 	 */
-	private encodingCacheKey(imagePath: string, fileHash: string): string {
+	encodingCacheKey(imagePath: string): string {
+		const fileHash = fileSystem.hash(imagePath);
 		const sizesKey = this.config.sizes.map((size) => `${size.width}:${size.label}`).join(',');
-		return `${path.basename(imagePath)}:${fileHash}:q${this.config.quality}:${this.config.format}:${sizesKey}:${this.config.publicPath}`;
+		return `${path.basename(imagePath)}:${fileHash}:q${this.config.quality}:${this.config.format}:${sizesKey}:${this.config.publicPath}:upright`;
 	}
 
 	private writeEncodedVariant(bytes: Buffer): string {
@@ -68,8 +70,7 @@ export class ImageProcessor {
 
 	async processImage(imagePath: string): Promise<ImageSpecifications | null> {
 		try {
-			const fileHash = fileSystem.hash(imagePath);
-			const cacheKey = this.encodingCacheKey(imagePath, fileHash);
+			const cacheKey = this.encodingCacheKey(imagePath);
 
 			if (this.config.cacheEnabled) {
 				const cached = await this.cacheManager.readCache<ImageSpecifications>(cacheKey);
@@ -91,12 +92,11 @@ export class ImageProcessor {
 
 			fileSystem.ensureDir(this.config.outputDir);
 
-			const metadata = await sharp(imagePath).metadata();
-			const originalWidth = metadata.width || 0;
-			const originalHeight = metadata.height || 0;
+			const { autoOrient: original } = await sharp(imagePath).metadata();
 
 			if (this.config.sizes.length === 0) {
 				const encoded = await sharp(imagePath)
+					.autoOrient()
 					.toFormat(this.config.format, { quality: this.config.quality })
 					.toBuffer();
 				const outputPath = this.writeEncodedVariant(encoded);
@@ -105,8 +105,8 @@ export class ImageProcessor {
 				const imageSpecifications: ImageSpecifications = {
 					attributes: {
 						src,
-						width: originalWidth,
-						height: originalHeight,
+						width: original.width,
+						height: original.height,
 						sizes: '',
 					},
 					variants: [],
@@ -121,17 +121,18 @@ export class ImageProcessor {
 			}
 
 			let applicableSizes = this.config.sizes
-				.filter((size) => size.width <= originalWidth)
+				.filter((size) => size.width <= original.width)
 				.sort((a, b) => b.width - a.width);
 
 			if (applicableSizes.length === 0) {
-				applicableSizes = this.config.sizes.sort((a, b) => b.width - a.width).slice(0, 1);
+				applicableSizes = [...this.config.sizes].sort((a, b) => b.width - a.width).slice(0, 1);
 			}
 
 			const variants: ImageVariant[] = await Promise.all(
 				applicableSizes.map(async ({ width: targetWidth, label }) => {
-					const { width, height } = await this.calculateDimensions(metadata, targetWidth);
+					const { width, height } = this.calculateDimensions(original, targetWidth);
 					const encoded = await sharp(imagePath)
+						.autoOrient()
 						.resize(width, height)
 						.toFormat(this.config.format, { quality: this.config.quality })
 						.toBuffer();

@@ -26,19 +26,19 @@ Use this workflow to add or revise maintained knowledge without breaking the vau
 
 ## Verify the result
 
-From the repository root, build the site:
+From `app/`, build the site:
 
 ```bash
-pnpm --filter @ecopages/template-llm-wiki build
+pnpm build
 ```
 
-Run machine lint from `app/`:
+Run machine lint in the same folder:
 
 ```bash
-pnpm --filter @ecopages/template-llm-wiki lint:wiki
+pnpm lint:wiki
 ```
 
-Then, while `pnpm --filter @ecopages/template-llm-wiki dev` is running, retrieve the changed page as Markdown:
+Then, while `pnpm dev` is running in `app/`, retrieve the changed page as Markdown:
 
 ```bash
 curl -s http://localhost:3333/wiki/<category>/<page>.md
@@ -48,6 +48,6 @@ Confirm that the page is present in the sidebar in the expected position, its so
 
 ## Reference implementation
 
-`app/src/lib/wiki/ingest.ts` validates page names and frontmatter, rejects ambiguous mixed vault layouts, copies sources, generates sort order, and rewrites `index.md`. `app/src/lib/wiki/links.ts` rewrites supported Markdown links. `app/src/lib/wiki/lint.ts` walks the vault link graph.
+`app/src/lib/wiki/ingest.ts` validates page names and frontmatter, rejects ambiguous mixed vault layouts, generates sort order, and rewrites `index.md`. `app/src/lib/wiki/links.ts` rewrites supported Markdown links. `app/src/lib/wiki/lint.ts` walks the vault link graph.
 
 See [wiki structure](../concept/wiki-structure.md) for the data model and [agent markdown access](../concept/agent-markdown-access.md) for the retrieval contract.

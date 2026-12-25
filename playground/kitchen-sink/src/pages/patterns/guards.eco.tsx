@@ -1,12 +1,11 @@
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
-import type { JsxRenderable } from '@ecopages/jsx';
 import { getGuardCaseHref, guardCases } from '@/data/guard-cases';
 import { getPageTestId, getRouteLinkTestId } from '@/data/primary-links';
 import { guardMiddleware } from '@/handlers/guard-middleware';
 import { BaseLayout } from '@/layouts/base-layout';
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	cache: 'dynamic',
 	middleware: [guardMiddleware],

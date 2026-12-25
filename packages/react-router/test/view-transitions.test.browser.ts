@@ -98,9 +98,9 @@ describe('react-router view transitions', () => {
 
 		await expect.element(page.getByRole('heading', { name: 'morphs' })).toBeVisible();
 
-		const css = document.getElementById(DYNAMIC_STYLES_ID)?.textContent ?? '';
-		expect(css).toContain('view-transition-old(morphs)');
-		expect(css).not.toContain('view-transition-old(fades)');
+		const dynamicCss = () => document.getElementById(DYNAMIC_STYLES_ID)?.textContent ?? '';
+		await vi.waitFor(() => expect(dynamicCss()).toContain('view-transition-old(morphs)'));
+		expect(dynamicCss()).not.toContain('view-transition-old(fades)');
 	});
 
 	it('runs the swap inside startViewTransition and names the incoming page elements', async () => {

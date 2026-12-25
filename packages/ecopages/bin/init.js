@@ -1,11 +1,13 @@
 import { downloadTemplate } from 'giget';
 import * as prompts from '@clack/prompts';
-import { spawn } from 'node:child_process';
 import { path } from '@ecopages/file-system/path';
 import { parseArgs } from 'node:util';
 import { fileSystem } from '@ecopages/file-system';
 import { printBrandBanner, withBrandBanner } from './brand.js';
 import { normalizeGitSource, officialTemplateRef } from './git-template-source.js';
+import { nearestExistingFolder } from './existing-folder.js';
+import { spawnPackageManager } from './package-manager.js';
+import { approvePnpmBuilds } from './pnpm-build-approvals.js';
 
 const pkg = JSON.parse(fileSystem.readFileSync(path.fromFileUrl(new URL('../package.json', import.meta.url))));
 const templateManifest = JSON.parse(
@@ -158,22 +160,27 @@ function getTemplateSource(templateId, source) {
 	return `github:ecopages/ecopages/templates/${officialTemplate.source}#${officialTemplateRef(pkg.version)}`;
 }
 
-function runChildCommand(command, args, cwd) {
+/**
+ * Runs a package manager command in the created project.
+ *
+ * @param continueCommand What the error of a failed command tells the user to run. The project is theirs by now, so a
+ * failure leaves it in place.
+ */
+function runProjectCommand(command, args, cwd, continueCommand) {
+	const commandLine = [command, ...args].join(' ');
 	return new Promise((resolve, reject) => {
-		const child = spawn(command, args, { cwd, stdio: 'inherit' });
-		child.on('error', reject);
+		const fail = (reason) =>
+			reject(
+				new Error(
+					`${commandLine} ${reason}. The project is kept in ${cwd}. Fix the problem above, then run '${continueCommand}'.`,
+				),
+			);
+		const child = spawnPackageManager(command, args, cwd);
+		child.on('error', (error) => fail(`could not run: ${error.message}`));
 		child.on('exit', (code, signal) => {
-			if (signal) {
-				reject(new Error(`${command} was terminated by ${signal}.`));
-				return;
-			}
-
-			if (code !== 0) {
-				reject(new Error(`${command} exited with code ${code ?? 1}.`));
-				return;
-			}
-
-			resolve();
+			if (signal) fail(`was terminated by ${signal}`);
+			else if (code !== 0) fail(`exited with code ${code ?? 1}`);
+			else resolve();
 		});
 	});
 }
@@ -205,7 +212,9 @@ function updateProjectManifest(targetDir, packageDirectory, isOfficial) {
 			if (
 				Object.values(block).some((version) => typeof version === 'string' && version.startsWith('workspace:'))
 			) {
-				throw new Error(`Template package still contains workspace dependencies in ${packagePath}.`);
+				throw new Error(
+					`Template package still contains workspace dependencies in ${path.join(packageDirectory, 'package.json')}.`,
+				);
 			}
 		}
 	}
@@ -348,6 +357,48 @@ async function collectInitAnswers(parsed) {
 	return { dir, templateId, source, packageManager, install, start };
 }
 
+/** Whether anything is at `entryPath`, a link that leads nowhere included. */
+function entryExists(entryPath) {
+	try {
+		fileSystem.lstat(entryPath);
+		return true;
+	} catch (error) {
+		if (error.code === 'ENOENT') return false;
+		throw error;
+	}
+}
+
+/**
+ * Creates the project folder `dir` from what `prepare` writes, or leaves nothing behind.
+ *
+ * @remarks
+ * `prepare` gets a new folder with the name of the target, inside a temporary one in the nearest folder that exists
+ * above it. That is on the target's volume, so the finished project moves into place in one step, and below the same
+ * workspace. Whatever appears at the target in the meantime is refused and kept, since a failure removes only the
+ * temporary folder.
+ */
+async function createProjectFolder(dir, prepare) {
+	const target = path.resolve(dir);
+	const taken = () => new Error(`Target directory already exists: ${dir}`);
+	if (entryExists(target)) throw taken();
+
+	const name = path.basename(target);
+	const stagingRoot = fileSystem.mkdtemp(path.join(nearestExistingFolder(path.dirname(target)), `.${name}-`));
+	try {
+		const stagedProject = path.join(stagingRoot, name);
+		fileSystem.ensureDir(stagedProject);
+		await prepare(stagedProject);
+		fileSystem.ensureDir(path.dirname(target));
+		try {
+			fileSystem.moveDirectory(stagedProject, target);
+		} catch (error) {
+			throw error.code === 'EEXIST' ? taken() : error;
+		}
+	} finally {
+		fileSystem.remove(stagingRoot);
+	}
+}
+
 export async function runInitCommand(rawArgs, logger) {
 	const parsed = parseInitCommandArgs(rawArgs);
 	if (parsed.help) return;
@@ -357,38 +408,35 @@ export async function runInitCommand(rawArgs, logger) {
 	if (!answers) return;
 
 	const { dir, templateId, source, packageManager, install, start } = answers;
-	if (fileSystem.exists(dir)) throw new Error(`Target directory already exists: ${dir}`);
-
 	const officialTemplate = source ? null : findOfficialTemplate(templateId);
 	const templateSource = getTemplateSource(templateId, source);
 	const packageDirectory = officialTemplate?.packageDirectory ?? '.';
-	let targetCreated = false;
+	const packageCwd = path.join(dir, packageDirectory);
 
-	try {
-		if (!parsed.interactive) prompts.log.step(`Resolved template source: ${templateSource}`);
+	if (!parsed.interactive) prompts.log.step(`Resolved template source: ${templateSource}`);
+	await createProjectFolder(dir, async (stagedProject) => {
 		prompts.log.step(`Downloading ${officialTemplate?.displayName ?? 'community template'}...`);
-		targetCreated = true;
-		await downloadTemplate(templateSource, { dir, force: true });
+		await downloadTemplate(templateSource, { dir: stagedProject, force: true });
 		prompts.log.step('Preparing project manifest...');
-		updateProjectManifest(dir, packageDirectory, Boolean(officialTemplate));
-		prompts.log.step(`Project created in ${dir}.`);
+		updateProjectManifest(stagedProject, packageDirectory, Boolean(officialTemplate));
+		approvePnpmBuilds(path.join(stagedProject, packageDirectory), packageManager);
+	});
+	prompts.log.step(`Project created in ${dir}.`);
 
-		const packageCwd = path.join(dir, packageDirectory);
-		if (install) {
-			prompts.log.step(`Installing dependencies with ${packageManager}...`);
-			await runChildCommand(packageManager, ['install'], packageCwd);
-		}
-		if (start) {
-			prompts.log.step('Starting the development server...');
-			await runChildCommand(packageManager, ['run', 'dev'], packageCwd);
-		}
+	const installCommand = `${packageManager} install`;
+	const devCommand = `${packageManager} run dev`;
+	const continueWith = (...commands) => [`cd "${packageCwd}"`, ...commands].join(' && ');
 
-		const relativeCwd = packageDirectory === '.' ? dir : path.join(dir, packageDirectory);
-		logger.info(
-			`Project initialized. Run 'cd "${relativeCwd}" && ${packageManager} install && ${packageManager} run dev'.`,
-		);
-	} catch (error) {
-		if (targetCreated) fileSystem.remove(dir);
-		throw error;
+	if (install) {
+		prompts.log.step(`Installing dependencies with ${packageManager}...`);
+		await runProjectCommand(packageManager, ['install'], packageCwd, continueWith(installCommand, devCommand));
 	}
+	if (start) {
+		prompts.log.step('Starting the development server...');
+		await runProjectCommand(packageManager, ['run', 'dev'], packageCwd, continueWith(devCommand));
+		return;
+	}
+
+	const nextSteps = install ? continueWith(devCommand) : continueWith(installCommand, devCommand);
+	logger.info(`Project initialized. Run '${nextSteps}'.`);
 }

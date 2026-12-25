@@ -6,6 +6,10 @@ import StarterKit from '@tiptap/starter-kit';
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown';
 import type { JsxCustomElementAttributes } from '@ecopages/jsx';
 import Image from '@tiptap/extension-image';
+import { isSignedOut } from '@/lib/signed-out';
+
+/** The most bytes the server reads of a request body, `maxRequestBodySize` in the config. */
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export type RadiantEditorProps = {
 	content?: string;
@@ -123,13 +127,22 @@ export class RadiantEditor extends RadiantElement {
 		sync();
 	}
 
+	/**
+	 * Asks for an image, uploads it and inserts it.
+	 *
+	 * @remarks
+	 * An image over the server's limit is refused here: the server closes the connection of a body it does not read, and
+	 * the browser then reports a network error with no reason.
+	 */
 	async addImage() {
 		const input = document.createElement('input');
 		input.type = 'file';
 		input.accept = 'image/*';
 		input.onchange = async (e) => {
 			const file = (e.target as HTMLInputElement).files?.[0];
-			if (file) {
+			if (file && file.size > MAX_IMAGE_BYTES) {
+				this.reportUploadError('The image is larger than 10 MB. Choose a smaller one.');
+			} else if (file) {
 				const formData = new FormData();
 				formData.append('file', file);
 				try {
@@ -137,7 +150,11 @@ export class RadiantEditor extends RadiantElement {
 						method: 'POST',
 						body: formData,
 					});
-					if (response.ok) {
+					if (isSignedOut(response)) {
+						this.reportUploadError(
+							'You are signed out. Sign in again in another tab, then insert the image.',
+						);
+					} else if (response.ok) {
 						const { url } = await response.json();
 						this.editor.chain().focus().setImage({ src: url }).run();
 					} else {
@@ -151,8 +168,8 @@ export class RadiantEditor extends RadiantElement {
 		input.click();
 	}
 
-	private reportUploadError() {
-		this.statusRegion.textContent = 'The image could not be uploaded. Try again.';
+	private reportUploadError(message = 'The image could not be uploaded. Try again.') {
+		this.statusRegion.textContent = message;
 	}
 
 	override disconnectedCallback() {

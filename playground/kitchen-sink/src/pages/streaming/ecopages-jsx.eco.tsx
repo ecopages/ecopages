@@ -23,7 +23,7 @@ const Prices = async ({ query }: PartProps): Promise<JsxRenderable> => {
 	throw new Error('The price service is down. This failure is part of the streaming demo.');
 };
 
-export default eco.page<{}, JsxRenderable>({
+export default eco.page({
 	layout: BaseLayout,
 	cache: 'dynamic',
 	stream: true,

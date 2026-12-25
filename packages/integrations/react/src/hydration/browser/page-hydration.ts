@@ -31,9 +31,10 @@ export type PageReactRuntime = {
 
 export type { PageData };
 
+import { copyFieldValues } from './field-values.ts';
 import { createElement, useEffect, type ReactNode } from 'react';
 import { getEcoNavigationRuntime, registerRerunScript, setActivePageModule } from '@ecopages/core/client';
-import { registerHmrHandler, recoverRefusedImport } from '@ecopages/core/dev-client';
+import type { recoverRefusedImport, registerHmrHandler } from '@ecopages/core/dev-client';
 import { ECO_HYDRATED_ATTRIBUTE, PAGE_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { recordHydrationTiming, startHydrationClock } from './hydration-clock.ts';
 import { readPageDataDocument, type PageData } from '../page-data-reader.ts';
@@ -169,6 +170,8 @@ export type PageHmrHandler = <TRouter>(
 /** What development hands page hydration to give its Pages hot updates; see `page-hmr-setup.ts`. */
 export type PageHmr = {
 	handleUpdate: PageHmrHandler;
+	registerHandler: typeof registerHmrHandler;
+	recoverRefusedImport: typeof recoverRefusedImport;
 	/** Records that the Page root failed and waits for a render, once an uncaught error put its server HTML back. */
 	markRootFailed: () => void;
 	/** Clears that record, once the Page root renders a tree or is released. */
@@ -207,10 +210,10 @@ export function enablePageHmr(hmr: PageHmr): () => void {
 function registerHmr<TRouter>(options: PageHydrationOptions<TRouter>): void {
 	const pageHmr = getPageHmr();
 	if (!pageHmr) return;
-	const { handleUpdate } = pageHmr;
+	const { handleUpdate, registerHandler } = pageHmr;
 	const generation = getMountGeneration();
 	setPageHmrUnregister(
-		registerHmrHandler(options.hmr.importPath, (newUrl) =>
+		registerHandler(options.hmr.importPath, (newUrl) =>
 			handleUpdate(options, newUrl, generation, publishPageState),
 		),
 	);
@@ -276,7 +279,8 @@ function PageCommit({ target, children }: { target: HTMLElement; children?: Reac
  * chunk that never loads with no Page-level error boundary, and would leave the
  * body empty. This snapshots the target before `hydrateRoot` and puts that
  * server HTML back on a microtask after `onUncaughtError`, so the Page stays
- * readable but not interactive. Without hot updates the root is released, and
+ * readable but not interactive. What the visitor filled in is taken from the
+ * nodes React removed ({@link copyFieldValues}). Without hot updates the root is released, and
  * `React.lazy` caches a rejection, so nothing is retried. With them, in
  * development, the root stays and is marked failed (`markRootFailed`), so the
  * next update renders into it: React Refresh cannot retry a root `hydrateRoot`
@@ -324,6 +328,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		} else {
 			cleanupPageRoot();
 		}
+		copyFieldValues(serverNodes, serverClones);
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
@@ -380,7 +385,7 @@ async function loadPage<TRouter>(
 	const data = readPageDataDocument<TRouter>();
 	if (!data.moduleUrl) {
 		throw new Error(
-			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. Render the document with the data script the React renderer provides.',
+			'[ecopages] __ECO_PAGE_DATA__ names no Page module (`moduleUrl`), so the Page cannot hydrate. The React renderer writes that script; check that nothing removes or replaces it.',
 		);
 	}
 
@@ -388,7 +393,7 @@ async function loadPage<TRouter>(
 	const wasLeft = () => readPageDataDocument().moduleUrl !== moduleUrl;
 	const module = (await import(/* @vite-ignore */ moduleUrl).catch(async (error: unknown) => {
 		if (wasLeft()) return undefined;
-		await recoverRefusedImport(moduleUrl);
+		await getPageHmr()?.recoverRefusedImport(moduleUrl);
 		throw error;
 	})) as Record<string, unknown> | undefined;
 	if (module === undefined || wasLeft()) return undefined;

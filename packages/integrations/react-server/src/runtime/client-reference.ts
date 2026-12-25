@@ -62,6 +62,9 @@ export function markClientReference<T>(value: T, id: string, name: string): T {
  * @remarks
  * Props are read here because this is the first place that has them by name after Flight wrote them. A module may
  * export functions that are no components, and those take any argument.
+ *
+ * Only the registry holds the proxy, one for each export, and only a server render reads it. What app code imports, and
+ * the component the browser hydrates, are the author's own, so their identity and static members stay as they are.
  */
 function checkProps(reference: object, name: string): object {
 	const isComponent = typeof reference === 'function' && (name === 'default' || /^[A-Z]/.test(name));
@@ -70,6 +73,10 @@ function checkProps(reference: object, name: string): object {
 		apply(component, self, values) {
 			assertTextProps(name, values[0]);
 			return Reflect.apply(component, self, values);
+		},
+		construct(component, values, target) {
+			assertTextProps(name, values[0]);
+			return Reflect.construct(component, values, target);
 		},
 	});
 }

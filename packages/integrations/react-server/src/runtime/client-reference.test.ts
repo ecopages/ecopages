@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { Component, createElement, memo, type ComponentType } from 'react';
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { installModuleRequire, markClientReference } from './client-reference.ts';
 
@@ -10,11 +11,38 @@ const requireModule = (id: string) =>
 describe('markClientReference', () => {
 	installModuleRequire();
 
-	it('keeps the function itself, so ordinary React renders it as before', () => {
+	it('gives app code the function itself, so ordinary React renders it as before', () => {
 		const Button = () => null;
 		expect(markClientReference(Button, 'm1', 'Button')).toBe(Button);
-		expect(requireModule('m1').Button).toBe(Button);
 		expect(markClientReference(Button, 'm1', 'Button')).toBe(Button);
+	});
+
+	it('registers the component with a check of its props, and its own name and static members', () => {
+		const Button = ({ label }: { label: unknown }) => createElement('b', null, String(label));
+		Button.displayName = 'Shown';
+		Button.size = 3;
+		class Panel extends Component<{ label: unknown }> {
+			override render() {
+				return createElement('i', null, String(this.props.label));
+			}
+		}
+		markClientReference(Button, 'm4', 'Button');
+		markClientReference(Panel, 'm4', 'Panel');
+		const registered = requireModule('m4') as { Button: typeof Button; Panel: typeof Panel };
+
+		expect(registered.Button).toBe(requireModule('m4').Button);
+		const { name, displayName, size } = registered.Button;
+		expect([name, displayName, size]).toEqual(['Button', 'Shown', 3]);
+		for (const [component, html] of [
+			[registered.Button, '<b>a</b>'],
+			[registered.Panel, '<i>a</i>'],
+		] as const) {
+			const view = component as ComponentType<{ label: unknown }>;
+			expect(renderToString(createElement(view, { label: 'a' }))).toBe(html);
+			expect(() => renderToString(createElement(view, { label: new Uint8Array([200]) }))).toThrow(
+				/got binary data as props\.label/,
+			);
+		}
 	});
 
 	it('wraps a memo component and one another module already marked', () => {

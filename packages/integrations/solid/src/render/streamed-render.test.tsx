@@ -29,7 +29,7 @@ const stream = (
 	view: () => unknown,
 	{ delivery }: Pick<ReturnType<typeof createDelivery>, 'delivery'>,
 	isDocument = false,
-) => streamView({ view, renderId: 'eco-1-', delivery, isDocument });
+) => streamView({ view, renderId: 'eco-1-', hydrates: true, delivery, isDocument });
 
 async function readAll(frames: AsyncIterable<LateFrame>): Promise<LateFrame[]> {
 	const read: LateFrame[] = [];

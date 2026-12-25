@@ -7,6 +7,8 @@ export type SolidRenderInput = {
 	view: () => unknown;
 	/** What the ids of this render start with, unique in the document. */
 	renderId: string;
+	/** Whether the browser hydrates the view, and so renders the content the server could not finish. */
+	hydrates: boolean;
 	/** Missing for a render outside a route, which has no time limit and nobody to report to. */
 	delivery?: RenderDelivery;
 };
@@ -15,20 +17,20 @@ export type SolidView = Parameters<typeof renderToStream>[0];
 export type SolidOnError = NonNullable<NonNullable<Parameters<typeof renderToStream>[1]>['onError']>;
 
 /** Whether the browser renders content the server failed to: Solid then sends no error content for it. */
-export function retriesInBrowser(handling: string): boolean {
-	return handling === 'client';
+export function retriesInBrowser({ hydrates }: SolidRenderInput, handling: string): boolean {
+	return hydrates && handling === 'client';
 }
 
 /**
  * Renders what is ready now, with the fallback of each `<Loading>` whose content is not. The browser renders that
- * content.
+ * content of a view it hydrates.
  *
  * @throws When content outside every `<Loading>` is not ready.
  */
-export function renderFallbacks({ view, renderId, delivery }: SolidRenderInput, reason: unknown): string {
+export function renderFallbacks({ view, renderId, hydrates, delivery }: SolidRenderInput, reason: unknown): string {
 	try {
 		const html = renderToString(view as SolidView, { renderId, nonce: delivery?.nonce, onError: () => undefined });
-		delivery?.onError(reason, { retriesInBrowser: true });
+		delivery?.onError(reason, { retriesInBrowser: hydrates });
 		return html;
 	} catch (error) {
 		throw new Error(
@@ -54,7 +56,7 @@ export async function renderFinished(input: SolidRenderInput): Promise<string> {
 	let failure: { error: unknown } | undefined;
 	const onError = ((error: unknown, { handling }: { handling: string }) => {
 		if (handling === 'failed' || !delivery) failure ??= { error };
-		else delivery.onError(error, { retriesInBrowser: retriesInBrowser(handling) });
+		else delivery.onError(error, { retriesInBrowser: retriesInBrowser(input, handling) });
 	}) as SolidOnError;
 	const guarded = guardView(view, (error) => {
 		failure ??= { error };

@@ -21,10 +21,10 @@ export type SolidOptions = {
 	extensions?: string[];
 	integrationDependencies?: AssetDefinition[];
 	/**
-	 * Whether the browser hydrates the Pages. With `false` they are HTML, and only Islands hydrate.
+	 * Whether the browser hydrates each Page as a whole. With `false` a Page is HTML, and only Components with `island`
+	 * hydrate.
 	 *
 	 * @default true
-	 * @internal
 	 */
 	hydratePages?: boolean;
 };
@@ -34,7 +34,7 @@ export function createServeIntegration(options: SolidOptions = {}): ServeIntegra
 	return defineServeIntegration({
 		name: SOLID_PLUGIN_NAME,
 		extensions: options.extensions ?? ['.tsx'],
-		renderer: (base) => new SolidRenderer(base, { hydratesPages: options.hydratePages ?? true }),
+		renderer: (base) => new SolidRenderer(base, { hydratesPage: () => options.hydratePages ?? true }),
 		bundlesPageDependencies: true,
 		acceptsParams: true,
 		integrationDependencies: [

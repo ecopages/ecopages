@@ -20,6 +20,7 @@ describe('renderFinished', () => {
 		const html = await renderFinished({
 			view: () => <Boundary load={async () => 'late & <b>'} />,
 			renderId: 'eco-1-',
+			hydrates: true,
 		});
 
 		expect(html).toContain('late &amp; &lt;b>');
@@ -30,7 +31,7 @@ describe('renderFinished', () => {
 	it('starts no time limit for a render that waits for nothing', async () => {
 		const { delivery, readSignal } = createDelivery();
 
-		await renderFinished({ view: () => <h1>Now</h1>, renderId: 'eco-1-', delivery });
+		await renderFinished({ view: () => <h1>Now</h1>, renderId: 'eco-1-', hydrates: true, delivery });
 		await new Promise((resolve) => setTimeout(resolve));
 
 		expect(readSignal).not.toHaveBeenCalled();
@@ -40,7 +41,12 @@ describe('renderFinished', () => {
 		const { delivery, limit, readSignal, onError } = createDelivery();
 		const reason = new Error('time limit');
 
-		const rendered = renderFinished({ view: () => <Boundary load={never} />, renderId: 'eco-1-', delivery });
+		const rendered = renderFinished({
+			view: () => <Boundary load={never} />,
+			renderId: 'eco-1-',
+			hydrates: true,
+			delivery,
+		});
 		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
 		limit.abort(reason);
 
@@ -51,7 +57,12 @@ describe('renderFinished', () => {
 	it('fails at the time limit when content outside every <Loading> is pending', async () => {
 		const { delivery, limit, readSignal } = createDelivery();
 
-		const rendered = renderFinished({ view: () => <Text load={never} />, renderId: 'eco-1-', delivery });
+		const rendered = renderFinished({
+			view: () => <Text load={never} />,
+			renderId: 'eco-1-',
+			hydrates: true,
+			delivery,
+		});
 		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
 		limit.abort(new Error('time limit'));
 
@@ -63,7 +74,9 @@ describe('renderFinished', () => {
 		async (_, view) => {
 			const { delivery, onError } = createDelivery();
 
-			await expect(renderFinished({ view, renderId: 'eco-1-', delivery })).rejects.toThrow('no such report');
+			await expect(renderFinished({ view, renderId: 'eco-1-', hydrates: true, delivery })).rejects.toThrow(
+				'no such report',
+			);
 			await contentSettles();
 
 			expect(onError).not.toHaveBeenCalled();
@@ -77,7 +90,7 @@ describe('renderFinished', () => {
 			return <p>{value}</p>;
 		};
 
-		await expect(renderFinished({ view: () => <Body />, renderId: 'eco-1-' })).rejects.toThrow(
+		await expect(renderFinished({ view: () => <Body />, renderId: 'eco-1-', hydrates: true })).rejects.toThrow(
 			'read it in the JSX the component returns',
 		);
 	});
@@ -87,7 +100,12 @@ describe('renderFinished', () => {
 		const reason = new Error('client left');
 		const load = vi.fn(never);
 
-		const rendered = renderFinished({ view: () => <Boundary load={load} />, renderId: 'eco-1-', delivery });
+		const rendered = renderFinished({
+			view: () => <Boundary load={load} />,
+			renderId: 'eco-1-',
+			hydrates: true,
+			delivery,
+		});
 		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
 		client.abort(reason);
 
@@ -102,7 +120,7 @@ describe('renderFinished', () => {
 		const view = vi.fn(() => <p>never</p>);
 		client.abort(reason);
 
-		await expect(renderFinished({ view, renderId: 'eco-1-', delivery })).rejects.toBe(reason);
+		await expect(renderFinished({ view, renderId: 'eco-1-', hydrates: true, delivery })).rejects.toBe(reason);
 
 		expect(view).not.toHaveBeenCalled();
 		expect(onError).not.toHaveBeenCalled();
@@ -117,6 +135,7 @@ describe('renderFinished', () => {
 				throw error;
 			},
 			renderId: 'eco-1-',
+			hydrates: true,
 			delivery,
 		});
 
@@ -135,6 +154,7 @@ describe('renderFinished', () => {
 				</main>
 			),
 			renderId: 'eco-1-',
+			hydrates: true,
 			delivery,
 		});
 
@@ -152,6 +172,7 @@ describe('renderFinished', () => {
 				</Errored>
 			),
 			renderId: 'eco-1-',
+			hydrates: true,
 			delivery,
 		});
 

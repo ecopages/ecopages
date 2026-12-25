@@ -5,7 +5,6 @@ import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/
 import type { JSX } from '@solidjs/web';
 import { createMemo, Loading } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { EcoEmbed } from '../eco-embed.ts';
 import { SolidRenderer } from './solid-renderer.ts';
 
@@ -45,7 +44,7 @@ async function createRenderer({ hydratesPages = true } = {}) {
 			assetResolver: { processDependencies: async () => [] } as never,
 			resolvedIntegrationDependencies: [],
 		},
-		{ hydratesPages },
+		{ hydratesPage: () => hydratesPages },
 	);
 }
 
@@ -166,54 +165,56 @@ describe('eco.component({ island }) in Solid', () => {
 		expect(html).toContain('child');
 	});
 
-	it('says in development, once, that a trigger does nothing where the tree hydrates', async () => {
+	it.each<[string, ComponentIsland, string]>([
+		['the option', true, 'load'],
+		['a trigger', { 'on:idle': true }, 'idle'],
+	])('says in development, once, that %s does nothing on a Page that hydrates', async (_name, island, file) => {
 		vi.stubEnv('NODE_ENV', 'development');
-		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
-		const Like = createIsland({ 'on:idle': true }, 'warned');
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const Like = createIsland(island, file);
 
 		await renderAround(() => [<Like />, <Like />], [Like], { part: 'page' });
 
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(warn).toHaveBeenCalledWith(
-			expect.stringMatching(/\/app\/src\/warned\.tsx has island: .*on a page that hydrates/),
-		);
+		const message = warn.mock.calls[0]!.join(' ');
+		expect(message).toContain(`/app/src/${file}.tsx has island: ${JSON.stringify(island)}, which does nothing`);
+		expect(message).toMatch(/Set `solidPlugin\(\{ hydratePages: false \}\)` to hydrate only islands\.$/);
+	});
+
+	it('says that a trigger does nothing inside another island, and nothing about an island without one', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const Direct = createIsland(true, 'direct');
+		const Waits = createIsland({ 'on:idle': true }, 'waits');
+		const Outer = createIsland(true, 'outer', () => (
+			<p>
+				<Direct />
+				<Waits />
+			</p>
+		));
+
+		await renderAround(() => <Outer />, [Outer, Direct, Waits]);
+
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0]!.join(' ')).toMatch(/waits\.tsx has island: .*inside another island/);
 	});
 });
 
 describe('the assets of declared islands', () => {
-	const planOf = (component: unknown, options: { declared?: true; others?: string[] } = {}) =>
-		({
-			islandEntries: [
-				{ component, file: '/app/src/like.tsx', integrationName: 'solid', declared: options.declared },
-				...(options.others ?? []).map((integrationName) => ({
-					component: Box,
-					file: '/app/src/box.tsx',
-					integrationName,
-				})),
-			],
-			lazyClientEntries: [],
-		}) as unknown as PageClientPlan;
-
-	async function collect(plan: PageClientPlan, hydratesPages = true): Promise<unknown[]> {
-		const renderer = await createRenderer({ hydratesPages });
-		const entries = await renderer['integrationHooks'].collectAppBrowserClientBuildEntries!(plan);
+	async function collect(island: ComponentIsland): Promise<unknown[]> {
+		const component = createIsland(island);
+		const plan = {
+			islandEntries: [{ component, file: '/app/src/like.tsx', integrationName: 'solid', declared: true }],
+		};
+		const renderer = await createRenderer();
+		const entries = await renderer['integrationHooks'].collectAppBrowserClientBuildEntries!(
+			plan as unknown as PageClientPlan,
+		);
 		return entries.map(({ dependency }) => ('importPath' in dependency ? dependency.importPath : 'module'));
 	}
 
-	it.each([
-		[{}, []],
-		[{ others: ['kitajs'] }, ['@ecopages/solid/bootstrap', 'module']],
-		[{ hydratesPages: false }, ['@ecopages/solid/bootstrap', 'module']],
-	])('has none on a Page that hydrates it, unless its HTML may hold it: %o', async (options, expected) => {
-		const plan = planOf(createIsland(true), { declared: true, ...options });
-
-		expect(await collect(plan, (options as { hydratesPages?: boolean }).hydratesPages)).toEqual(expected);
-	});
-
-	it('links the bootstrap that loads no Solid for a trigger', async () => {
-		expect(await collect(planOf(createIsland({ 'on:visible': true })))).toEqual([
-			'@ecopages/solid/late-bootstrap',
-			'module',
-		]);
+	it('are the bootstrap that needs Solid, or the one that waits without it', async () => {
+		expect(await collect(true)).toEqual(['@ecopages/solid/bootstrap', 'module']);
+		expect(await collect({ 'on:visible': true })).toEqual(['@ecopages/solid/late-bootstrap', 'module']);
 	});
 });

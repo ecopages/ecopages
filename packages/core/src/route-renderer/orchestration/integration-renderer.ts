@@ -138,7 +138,6 @@ import {
 	resolveRenderLayouts,
 } from './document-shell/layout-shell-props.service.ts';
 import { ECO_ISLAND_HOST_ATTRIBUTE, stampIslandHost } from '../../islands/island-host.ts';
-import { warnUnusedTrigger } from '../../islands/unused-trigger.ts';
 import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import { prepareAssetDependencies } from '../../assets/asset-processing-service/asset-resolver.ts';
 import { isBundleableScript } from '../../assets/asset-processing-service/bundleable-script.ts';
@@ -1994,12 +1993,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const { component } = input;
 		if (!component.config?.island || component === render.component) return false;
 		this.assertIslandSupport(component);
-		const isolates = this.integrationHooks.isolatesIsland?.(input, render) ?? false;
-		if (!isolates) {
-			const isInIsland = render.integrationContext?.componentInstanceId !== undefined;
-			warnUnusedTrigger(component, isInIsland ? 'inside another island' : 'on a page that hydrates');
-		}
-		return isolates;
+		return this.integrationHooks.isolatesIsland?.(input, render) ?? false;
 	}
 
 	/** @throws When a Component of this Integration declares itself an Island and the Integration has none. */

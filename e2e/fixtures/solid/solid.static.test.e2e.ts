@@ -3,7 +3,7 @@ import { collectReports } from '../../utils/client-reports.ts';
 import { collectSolidScripts, expectCounter, expectStaticCounter, rootOf } from './solid-page.ts';
 
 test.describe('Solid Pages that do not hydrate', () => {
-	test('hydrates the islands of one, and nothing around them', async ({ page }) => {
+	test('hydrates the islands of one and of its Layout, and nothing around them', async ({ page }) => {
 		const reports = collectReports(page);
 
 		await page.goto('/declared-in-solid/');
@@ -11,10 +11,12 @@ test.describe('Solid Pages that do not hydrate', () => {
 
 		await expectCounter(page, 'load', 0);
 		await expectCounter(page, 'load-in-kita', 0);
+		await expectCounter(page, 'load-in-layout', 0);
 		await expect(rootOf(page, 'interaction')).not.toHaveAttribute('data-eco-hydrated');
 		await page.getByTestId('interaction').click();
 		await expect(page.getByTestId('interaction')).toHaveText('interaction: 1');
 		await expectStaticCounter(page, 'in-page');
+		await expectStaticCounter(page, 'static-in-layout');
 		expect(reports).toEqual([]);
 	});
 

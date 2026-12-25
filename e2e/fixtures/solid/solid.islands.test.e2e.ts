@@ -34,7 +34,8 @@ test.describe('Declared islands', () => {
 		await page.goto('/declared-in-solid/');
 		await expect(rootOf(page, 'load-in-kita')).toHaveAttribute('data-eco-hydrated');
 
-		for (const name of ['in-page', 'load', 'interaction', 'load-in-kita']) await expectCounter(page, name, 0);
+		for (const name of ['static-in-layout', 'load-in-layout', 'in-page', 'load', 'interaction', 'load-in-kita'])
+			await expectCounter(page, name, 0);
 		await expect(page.locator('eco-solid-root')).toHaveCount(2);
 		expect(reports).toEqual([]);
 	});

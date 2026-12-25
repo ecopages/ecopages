@@ -5,6 +5,7 @@ import { findIntegrationForFile } from '@ecopages/core/serve';
 import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/compiler-plugins.ts';
 import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
 import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
+import { isRootOfDocument } from './root/root-assets.ts';
 import { createServeIntegration, type SolidOptions } from './serve.ts';
 import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
 
@@ -12,14 +13,11 @@ export type { SolidOptions } from './serve.ts';
 
 /** The build half of the Solid Integration. */
 export class SolidPlugin extends IntegrationPlugin {
-	private readonly hydratesPages: boolean;
-
 	constructor(options: SolidOptions = {}) {
 		super({
 			serve: { module: '@ecopages/solid/serve', options },
 			serveIntegration: createServeIntegration(options),
 		});
-		this.hydratesPages = options.hydratePages ?? true;
 	}
 
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
@@ -45,7 +43,10 @@ export class SolidPlugin extends IntegrationPlugin {
 		if (!manager) return;
 		const { integrations } = context.appConfig;
 		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
-		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns, this.hydratesPages);
+		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), {
+			owns,
+			isHydrated: (file) => isRootOfDocument(context.appConfig, file),
+		});
 		manager.registerStrategy(strategy);
 		const browserPlugins = this.plugins(context.appConfig).filter(
 			({ environments }) => !environments || environments.includes('browser'),

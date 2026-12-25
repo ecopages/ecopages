@@ -21,7 +21,7 @@ sources:
 | Renderer                  | `SolidRenderer` on `createIntegrationRenderer`, created by the `./serve` entry                 |
 | `bundlesPageDependencies` | `true`                                                                                         |
 | Build plugins             | server-only removal and Foreign Boundaries for the browser, then `@solidjs/compiler`, once per environment            |
-| Global dependencies       | Solid's hydration script, which records events until the roots hydrate                         |
+| Global dependencies       | Solid's hydration script, which records events until the roots hydrate, where the HTML has a root |
 
 An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
 
@@ -46,7 +46,9 @@ Solid documents little of the markup and state in `solid-internals/`. Each reade
 
 ## Roots
 
-A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with no box of its own. Its attributes name the browser module, the component, the render id and the payload, so one static script (`./bootstrap`) hydrates every root and no Page needs an inline script of its own.
+A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with no box of its own. Its attributes name the browser module, the component, the render id and the payload, so one static script (`./bootstrap`) hydrates every root and no Page needs an inline script of its own. Core links the script, and preloads the module of a root, only where the HTML names one (`requiredElementAttribute`).
+
+- **Which Pages.** `HydratesPage` decides for one Page whether it is a root, from the `hydratePages` option. Otherwise the Page renders like a static Layout.
 
 - **Payload.** The Page's props and the props of each Layout. A Page's `render` gets no `locals`, so none can reach it. An Island carries its own props without `children`, and whether it had any. The payload is JSON, so in development `assertPropsReachBrowser` fails for a prop that JSON drops or changes (`findLostInJson` of core), and names it. It checks Pages, and Components a document of this process has as a root (`isRootOfDocument`): one that only `ctx.renderPartial` renders is static in production and takes any prop.
 - **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree.
@@ -60,6 +62,16 @@ A root is a Page with its Layouts, or an Island, in an `<eco-solid-root>` with n
 **An Island** is a Solid Component that another Integration renders. It becomes a root of kind `component`, and its element is the Island Host, when the app's browser build has its module. Without one it is plain HTML with no root. In production that is a Component only `ctx.renderPartial` renders. The dev server serves every module, so there each partial has a root. A partial's root hydrates only at the next client navigation.
 
 **Children of an Island** come as HTML, so they are not in the payload. The server puts them in an `<eco-foreign-subtree>` with a hydration key, and the browser claims that element as it is.
+
+### Declared islands
+
+`eco.component({ island })` makes a Component a root of its own where the tree around it does not hydrate ([Islands and hydration](/dev/islands-hydration#declared-islands)). The renderer asks Solid itself, with `isHydratable` at the place of the Component. So it is one in a static Page, Layout or Html template, and also in the children a hydrating Page gives to a Foreign Child. Elsewhere it renders in place, and `warnIslandInPlace` says so in development.
+
+The plan cannot tell whether a declared Island is in such children, so its module is always an entry of the browser build. An Island with children, or with a prop that JSON changes, fails in production too.
+
+A root with a trigger has `data-eco-late-root-module` and `data-eco-late-root-trigger` in place of `data-eco-root-module`. `./late-bootstrap` imports no Solid: it binds the triggers with `startLateIslands` of core, and imports `./bootstrap` when one fires. Solid replays recorded events in order and stops at one whose element is not hydrated, so `dropEventsIn` takes out those inside roots that still wait.
+
+### Foreign Children
 
 **A Foreign Child** is a Component of another Integration in a Solid tree.
 

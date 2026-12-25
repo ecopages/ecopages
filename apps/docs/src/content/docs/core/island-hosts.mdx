@@ -30,7 +30,7 @@ Core applies island host metadata through `finalizeIslandComponentRender()` when
 
 Scripts of Foreign Children, components of another integration nested inside it, do not count. A Lit component without scripts that wraps a React island is not stamped as an island host.
 
-Island client modules come from the page client plan: every component whose integration differs from its parent's, except the Html shell. A component is an island if any of its parents belongs to another integration, and it is listed once. A React component is also one when it sets [`island`](/docs/integrations/react#islands) and the React tree around it does not hydrate.
+Island client modules come from the page client plan: every component whose integration differs from its parent's, except the Html shell. A component is an island if any of its parents belongs to another integration, and it is listed once. A [React](/docs/integrations/react#islands) or [Solid](/docs/integrations/solid#islands) component is also one when it sets `island` and the tree around it does not hydrate.
 
 Integrations that extend the contract (for example React's component key and props snapshot) should build on `buildIslandHostAttributes()` from `@ecopages/core` rather than inventing per-demo selectors.
 

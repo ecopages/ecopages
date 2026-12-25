@@ -222,7 +222,7 @@ describe('SolidRenderer', () => {
 		);
 		const prepare = () =>
 			prepareView(appConfig, { component: Comments as EcoComponent, props: { date: new Date(0) } }, 'eco-1-', {
-				hydratesPages: true,
+				hydratesPage: () => true,
 			});
 
 		expect((await prepare()).open === '').toBe(moduleUrl === undefined);

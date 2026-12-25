@@ -50,6 +50,7 @@
 	},
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
+		"@ecopages/logger": "^0.3.0",
 		"@solidjs/compiler": "2.0.5",
 		"magic-string": "^1.5.2",
 		"oxc-resolver": "^11.25.0"

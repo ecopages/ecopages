@@ -16,11 +16,15 @@ type AppConfig = IntegrationRuntimeContext['appConfig'];
 /** A Page the renderer composed with its Layouts: the root names the Page, not the composition around it. */
 export type ComposedPageRoot = { page: EcoComponent; payload: RootPayload };
 
+/** Whether the browser hydrates the whole of `page`. Without that the Page is HTML, and only its Islands hydrate. */
+export type HydratesPage = (page: EcoComponent) => boolean;
+
 /** A view to render, and the markup around it: the root element of a view the browser hydrates. */
 export type PreparedView = {
 	view: () => unknown;
 	open: string;
 	close: string;
+	hydrates: boolean;
 	/** Whether the root element is an Island Host. */
 	isIsland?: true;
 };
@@ -67,7 +71,7 @@ function prepareStatic(input: ComponentRenderInput): PreparedView {
 				return renderPart(part, children === undefined ? undefined : () => markup(children)) as never;
 			},
 		});
-	return { view, open: '', close: '' };
+	return { view, open: '', close: '', hydrates: false };
 }
 
 /** A Component another Integration rendered around: its children come as HTML, and the browser keeps them. */
@@ -80,6 +84,7 @@ function prepareIsland(input: ComponentRenderInput, root: Omit<Root, 'kind' | 'p
 	const { island } = input.component.config ?? {};
 	return {
 		isIsland: true,
+		hydrates: true,
 		view: () => renderPart({ component: input.component, props }, readChildren),
 		...renderRootElement({ ...root, kind: 'component', payload }, typeof island === 'object' ? island : undefined),
 	};
@@ -112,7 +117,7 @@ async function prepareComponent(
  * @remarks
  * A Layout or Html template that is not in one render with the Page is static.
  *
- * @param options.hydratesPages - Whether a Page is a root. Without it, a Page is static and only Components are roots.
+ * @param options.hydratesPage - Whether a Page is a root. Otherwise it is static and only its Islands are roots.
  * @throws When a Page has no browser module, so it could never hydrate, and when JSON does not keep the props of a root:
  * see {@link assertPropsReachBrowser}.
  */
@@ -120,19 +125,20 @@ export async function prepareView(
 	app: AppConfig,
 	input: ComponentRenderInput,
 	renderId: string,
-	{ composed, hydratesPages }: { composed?: ComposedPageRoot; hydratesPages: boolean },
+	{ composed, hydratesPage }: { composed?: ComposedPageRoot; hydratesPage: HydratesPage },
 ): Promise<PreparedView> {
 	const component = composed?.page ?? input.component;
 	const identity = component.config?.identity;
 	if (!identity) return prepareStatic(input);
 	if (!input.documentPart) return prepareComponent(app, input, identity, renderId);
-	if (input.documentPart !== 'page' || !hydratesPages) return prepareStatic(input);
+	if (input.documentPart !== 'page' || !hydratesPage(component)) return prepareStatic(input);
 	const { file, id: componentId } = identity;
 	const moduleUrl = await resolveRootModuleUrl(app, file);
 	if (!moduleUrl) throw new Error(`[ecopages] The Solid Page ${file} has no browser module to hydrate it.`);
 	const payload = composed?.payload ?? { props: input.props };
 	assertPropsReachBrowser(component, payload);
 	return {
+		hydrates: true,
 		view: () => renderPart({ component: input.component, props: input.props }),
 		...renderRootElement({ kind: 'page', moduleUrl, componentId, renderId, payload }),
 	};

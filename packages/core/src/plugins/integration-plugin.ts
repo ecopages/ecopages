@@ -121,9 +121,10 @@ export interface ServeIntegration<C = EcoPagesElement> {
 	 * route itself runs. All of them come before Pages, `app.static()` views and endpoint files. A `path` has no Base
 	 * Path, so browser code that requests it adds it.
 	 *
-	 * Start the path with a literal segment and name the rest as params, such as `/_orders/:id`. An app route with the
-	 * same method and pattern answers in its place, with a warning, and two Integrations with one are an error. Avoid
-	 * a wildcard: the order adds up a score per segment, so the app's `/:org/:project/:issue` comes before `/_orders/*`.
+	 * Start the path with a literal segment of your own, such as `/_orders/:id` or `/_orders/*`. Routes are compared
+	 * from left to right and a literal comes before a param, so the app's `/:org/:project/:issue` does not answer in
+	 * their place. An app route with the same method and pattern does, with a warning, and two Integrations with one
+	 * are an error.
 	 *
 	 * Core limits the size of a body only where `schema.body` reads it. A handler that reads `request` itself sets its
 	 * own limit.

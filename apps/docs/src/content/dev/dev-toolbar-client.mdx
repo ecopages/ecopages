@@ -16,101 +16,101 @@ sources:
 
 # Dev toolbar client
 
-`@ecopages/dev-toolbar` is the reference client of the toolbar that core delivers during `ecopages dev`. What core owns (enablement, the per-page manifest, loading the toolbar from the vendor graph) is in [Dev toolbar](/dev/dev-toolbar); this page covers what runs in the browser once that script loads. Configuration and the built-in apps from a user's side are in the public [Dev toolbar](/docs/core/dev-toolbar) docs.
+`@ecopages/dev-toolbar` is the toolbar a developer sees at the edge of the page during `ecopages dev`. It is a client of core like any other: a project can replace it with its own package.
 
-## Client and core
+Core decides whether the toolbar runs, writes the per-page manifest and delivers the script ([Dev toolbar](/dev/dev-toolbar)). This page covers what happens in the browser after that script loads. The public [Dev toolbar](/docs/core/dev-toolbar) docs cover the configuration and what each app shows.
 
-The toolbar reads the Page's manifest, subscribes to build errors with a function from core and listens for navigation messages.
+## What core sends
 
 ```mermaid
 flowchart LR
-  subgraph Core["Core (server and HMR client)"]
+  subgraph Core["Core"]
     HTML["Route HTML finalization"]
-    BUNDLE["Module-first vendor graph"]
-    HMRC["HMR client: reportBuildError, resetBuildErrors"]
-    ROUTER["Browser router: navigation lifecycle events"]
+    BUNDLE["Vendor graph"]
+    HMRC["Build error registry"]
+    ROUTER["Navigation lifecycle"]
   end
   subgraph Pkg["@ecopages/dev-toolbar"]
     BOOT["bootstrap.ts"]
     TB["eco-dev-toolbar: dock and panels"]
-    APPS["Apps: build errors, navigation, deps, islands, a11y, settings"]
+    APPS["Navigation, Deps, Islands, A11y, Settings"]
   end
-  HTML -- "script#__ECO_DEV_MANIFEST__ in body" --> APPS
-  BUNDLE -- "module script from /assets/vendors/" --> BOOT
+  BUNDLE -- "module script" --> BOOT
   BOOT --> TB
   TB --> APPS
   HMRC -- "subscribeToBuildErrors(listener)" --> TB
-  ROUTER -- "document: eco:before-swap, eco:after-swap, eco:page-load" --> TB
-  ROUTER -- "document: eco:before-swap, eco:after-swap, eco:page-load" --> APPS
+  HTML -- "#__ECO_DEV_MANIFEST__" --> APPS
+  ROUTER -- "document events" --> TB
+  ROUTER -- "document events" --> APPS
 ```
 
-| Message | Direction | Carries |
-| --- | --- | --- |
-| `#__ECO_DEV_MANIFEST__` | core to client | The route, Integration name, Page Browser Graph assets, vendor and dev-transform URLs of the rendered page. Read from the document when a panel needs it (`readDevManifestFromDocument`); a missing element or invalid JSON reads as `undefined`. |
-| `subscribeToBuildErrors(listener)` | core to client | A function of `@ecopages/core/dev-client`. The listener receives a `BuildErrorSnapshot` (`messages`, `claim()`) on every report and every clear, and at once when it subscribes while errors are active. The toolbar calls `claim()` so core does not show its in-page fallback. A clear arrives as an empty `messages` list: the toolbar drops its messages and badge. |
-| Navigation lifecycle events | router to client | `ECO_NAVIGATION_LIFECYCLE_EVENTS` from `@ecopages/core/client`: `eco:before-swap`, `eco:after-swap` and `eco:page-load`, listened for on `document`. |
-
-The build error registry is a Browser Runtime module in core (`hmr/client/build-error-registry.ts`), so the HMR client that reports errors and the toolbar that subscribes share one copy. The Dev Toolbar declares `@ecopages/core` as a peer dependency. The vendor graph resolves its `@ecopages/core/client` imports to the same entry URL as other scripts, so they share the Browser Runtimes in core. `manifest-contract.test.ts` checks the manifest mirror in `src/api/manifest-contract.ts` against core's contract.
-
-## Package layout
-
-| Folder | Holds |
+| Message | Carries |
 | --- | --- |
-| `src/bootstrap.ts` | The entry core bundles: it injects styles, starts navigation telemetry and mounts the toolbar element. |
-| `src/config.ts` | `devToolbar()`, the `devToolbar` block for `defineConfig` (exported as `@ecopages/dev-toolbar/config`). It sets `package` to the package name and `enabled` only when given. |
-| `src/shell/` | The dock: the `eco-dev-toolbar` custom element, its styles, icons, the stealth controller, and the navigation spinner. |
-| `src/apps/` | One custom element per built-in app, plus the helpers the Deps and A11y apps use (`deps/`, `a11y/`). |
-| `src/runtime/` | Preferences, constants, the shared navigation event dispatcher, navigation telemetry and element highlighting. |
-| `src/api/` | Types and contracts: `DevToolbarBadge`, the manifest mirror and the manifest reader and writer. Exported as `@ecopages/dev-toolbar/api`. |
-| `src/islands/` | Island discovery and record building for the Islands app. |
+| `#__ECO_DEV_MANIFEST__`, a JSON script in `<body>` | The route, the Integration's name, the Page Browser Graph's assets, and the vendor and dev-transform URLs of the page. A panel reads it when it needs it; a missing or invalid element reads as `undefined`. |
+| `subscribeToBuildErrors(listener)`, from `@ecopages/core/dev-client` | The active messages on every report and every clear, and at once when errors are already active. The toolbar calls `claim()`, so core does not show its own overlay. An empty list means the errors cleared. |
+| `eco:before-swap`, `eco:after-swap` and `eco:page-load`, on `document` | A client navigation's progress, from whichever router owns the page |
+
+The error registry is a Browser Runtime module of core, and `@ecopages/core` is a peer dependency of the toolbar. The vendor graph resolves both to the same URLs as the app's own scripts. The HMR client that reports an error and the toolbar that shows it therefore share one copy of the state.
+
+`src/api/manifest-contract.ts` copies core's manifest types. `manifest-contract.test.ts` checks only that the element id matches core's, so change the types on both sides by hand.
 
 ## Startup and the shell
 
-`bootstrap.ts` runs three steps: `ensureDevToolbarStyles()` adds the stylesheet once, `initNavigationTelemetry()` starts timing routes, and `EcoDevToolbar.mount()` appends an `<eco-dev-toolbar>` to `document.documentElement` unless one exists. The host carries `data-eco-persist="eco-dev-toolbar"`, the persist attribute of the [Browser router](/dev/browser-router), so a client navigation keeps the same element instead of recreating it.
+`bootstrap.ts` adds the stylesheet once, starts navigation telemetry and appends one `<eco-dev-toolbar>` to `<html>`. The element carries `data-eco-persist`, so a client navigation keeps it, with its open panels, instead of creating a new one.
 
-`EcoDevToolbar` is a Radiant element rendered in the light DOM, without a shadow root. Its state is the dock placement, the stealth phase, the open panel, per-app badges and loading flags, and the build error messages. Three behaviors live in the shell:
+`EcoDevToolbar` is a Radiant element in the light DOM. It owns the dock, the open panel, the badges and the build error messages.
 
-- **Stealth.** With stealth on (the default), `DevToolbarStealthController` hides the dock off-screen and reveals it on hover or when a panel opens. After the pointer leaves it holds full opacity for 4 seconds, fades for 4 more, then hides again. The slide-in is a Web Animation (`shell/motion.ts`); panels open and close with CSS alone. Placement (`top`, `bottom`, `left`, `right`) and the stealth flag persist in `localStorage` through `runtime/preferences.ts`.
-- **Navigation loading.** `DevToolbarNavigationLoading` shows a spinner on the Navigation button when a swap takes longer than 100 ms, and clears it on `AFTER_SWAP` or `PAGE_LOAD`, or after 8 seconds if neither arrives.
-- **Panels stay mounted.** The first time an app opens, its panel element is created and kept in a hidden slot, so closing a panel does not lose its state. Apps that refresh on navigation check `isPanelSlotVisible` and refresh when the slot becomes visible again (`observePanelSlotVisibility`). A route change closes the open panel, except the Build errors panel while there are errors: the page reload of an edit can end after the error of the same edit arrived.
+- **Stealth.** On by default. The dock hides at its edge and slides in on hover or when a panel opens. After the pointer leaves, it stays 4 seconds, fades for 4 more and hides. Placement and stealth persist in `localStorage`.
+- **Navigation spinner.** It appears when a swap takes longer than 100 ms. It clears when the swap ends, or after 8 seconds, so a missing event cannot leave it running.
+- **Panels stay mounted.** An app's element is created when its panel first opens and is only hidden afterwards, so closing a panel does not lose its state. A client navigation closes the open panel, except Build errors while there are errors: the page reload of an edit can end after the error of the same edit arrived.
 
-`subscribeToNavigationEvents` (`runtime/navigation-events.ts`) is the only way the shell and the apps listen to the router. It shares one DOM listener per event on the document and fans out to any number of subscribers, so several panels do not exhaust the event target's listener limit, and each unsubscribes independently.
+A mounted app keeps working while hidden: A11y audits again after each navigation, and Islands watches the DOM. Only Deps checks `isPanelSlotVisible` and waits until its panel is visible, because each refresh sends requests.
+
+Listen to the router through `subscribeToNavigationEvents`, never on `document` directly. It attaches one DOM listener per event and passes the event on, so many panels do not reach the event target's listener limit.
 
 ## Built-in apps
 
-| App id | Element | What it does |
-| --- | --- | --- |
-| `build-errors` | rendered by the shell | Lists the distinct messages the `subscribeToBuildErrors` listener receives, sets an error badge with the count and opens itself. An empty list empties the panel and closes it. |
-| `navigation` | `eco-dev-toolbar-navigation` | Shows the route, the Integration from the manifest, HMR status and the telemetry history, with a button to clear it. |
-| `deps` | `eco-dev-toolbar-deps` | Lists entry, chunk, vendor and dev-transform URLs from the manifest. It sends a `HEAD` request per URL for the size, flags large vendor files, and refreshes (debounced by 250 ms) after navigations. |
-| `islands` | `eco-dev-toolbar-islands` | Lists the island hosts on the page and highlights the one you pick. |
-| `a11y` | `eco-dev-toolbar-a11y` | Runs axe-core (with built-in fallback checks) over the page, excluding the toolbar, groups the issues and sets a badge. |
-| `settings` | `eco-dev-toolbar-settings` | Writes placement and stealth through `applyPreferences`. |
+| App id | Where it gets its data |
+| --- | --- |
+| `build-errors` | The shell renders it from the registry's messages. A report opens the panel by itself and sets the badge; a clear closes it. |
+| `navigation` | The telemetry below, the manifest's Integration name and `isHmrConnected()` |
+| `deps` | The manifest's URLs, and one `HEAD` request for each to read its size. Vendor files of 100 kB or more get a warning. It refreshes 250 ms after a navigation. |
+| `islands` | `readIslandRecords()`, below |
+| `a11y` | Its own checks for alt text, labels and similar, shown at once, then axe-core, whose results replace the duplicates. If axe-core fails or takes longer than 15 seconds, the first results stay. The toolbar itself is excluded. |
+| `settings` | The stored preferences, written through `applyPreferences` |
 
 ### Navigation telemetry
 
-The Dev Toolbar reads the current owner with `getEcoNavigationRuntime()` from `@ecopages/core/client` and the connection status with `isHmrConnected()` from `@ecopages/core/dev-client`. Navigation telemetry reports `full-document` when the coordinator's owner is `none`. It reads the latest React hydration duration with the internal `readHydrationDuration()` function. The toolbar's vendor entry shares these Browser Runtime modules with their writers.
+`initNavigationTelemetry()` records one entry for the initial load and one for each client navigation: the route it left and reached, the duration, the React hydration time and the owner that core's navigation coordinator reports (`full-document` when no router owns the page).
 
-`initNavigationTelemetry()` subscribes to the lifecycle events and records one entry per initial load or client navigation: route, previous route, duration, swap and hydration time, the navigation owner and the browser's navigation timing. The history keeps 50 entries and is stored in `localStorage` (`ecopages:dev-toolbar:nav-telemetry`). The current snapshot is also written as JSON to `<script id="__ECO_DEV_NAV_TELEMETRY__">` in `document.head`, with the persist attribute, so a script or an agent can read timings without the UI. The runtime that owns the listeners is module state of `navigation-telemetry.ts`, which the toolbar's vendor entry evaluates once per document; nothing is written to `window`.
+The duration of a client navigation starts at `eco:before-swap`. The router has the new document by then, so the time spent fetching it is not included.
+
+The last 50 entries are kept in `localStorage`. The current snapshot is also written as JSON to `<script id="__ECO_DEV_NAV_TELEMETRY__">` in `<head>`, so a script or a coding agent can read the timings without the UI. Nothing is written to `window`.
 
 ### Island discovery
 
-`readIslandRecords()` discovers Island Hosts from `<eco-island>` elements, `data-eco-island`, `data-eco-component-key` and elements with both an SSR instance ID (`data-eco-component-id`) and `data-eco-hydrated`. The Dev Toolbar excludes the Page root (`body`). It deduplicates hosts by instance ID and orders records by document position. The hydration marker means `hydrated`, and an unmarked React host is `ssr-only`. A defined custom element is `hydrated` when `defer-hydration` clears and it reports `hasUpdated`, and `registered` while it waits. Other hosts are `ssr-only`. `resolveIslandElement()` looks up a host by instance ID, component key or the stored selector. [Islands and hydration](/dev/islands-hydration)
+`readIslandRecords()` finds hosts by their markers: `<eco-island>`, `data-eco-island`, `data-eco-component-key`, or a hydrated element with an instance id. The Page root is left out, since it is hydrated but is not an island. Hosts with one instance id count once.
 
-## Registering an app
+| Status | Meaning |
+| --- | --- |
+| `hydrated` | The host has the `data-eco-hydrated` marker, or it is a custom element that finished its first update and is not deferred |
+| `registered` | The custom element is defined, but it is still deferred or reports no finished update |
+| `ssr-only` | Anything else, such as a React host without the marker |
 
-Built-in apps are compiled into the shell, so adding one touches four places in `src/shell/eco-dev-toolbar.tsx` and one new file:
+`resolveIslandElement()` finds a host again after a swap, by its instance id. When that id is gone it stops, rather than pick a sibling that shares the component key. See [Islands and hydration](/dev/islands-hydration) for the markers.
 
-1. Write the panel as a Radiant custom element named `eco-dev-toolbar-<id>` in `src/apps/`. Reach the dock through `this.closest('eco-dev-toolbar')` to call `setAppBadge(appId, badge)`.
-2. Import the file in the shell so the element is defined.
-3. Add `{ id, label }` to `BUILT_IN_APPS`; this also puts the id in the set of shell-rendered apps.
-4. Add a `case` for the id in `renderRadiantPanelSlot` that renders the element.
-5. Add a `case` in `renderAppIcon` and the icon in `shell/icons.tsx`; an id with no icon falls back to its first letter.
+## Adding an app
 
-An app that needs the current page reads the manifest with `readDevManifestFromDocument()` and subscribes to navigation with `subscribeToNavigationEvents`.
+The apps are compiled into the shell, so a new one is one new file and four edits in `src/shell/eco-dev-toolbar.tsx`:
 
-The shell has no registry for apps from outside the package. A project that wants its own toolbar replaces `devToolbar.package` with its own client, as [Dev toolbar](/dev/dev-toolbar) describes, and uses the same `subscribeToBuildErrors` contract above.
+1. Write the panel in `src/apps/`, as a Radiant element named `eco-dev-toolbar-<id>`. It reaches the dock with `this.closest('eco-dev-toolbar')`, for example to call `setAppBadge(id, badge)`.
+2. Import the file in the shell, which defines the element.
+3. Add `{ id, label }` to `BUILT_IN_APPS`, which makes the dock button.
+4. Add a case to `renderRadiantPanelSlot`. Without it the button opens an empty panel.
+5. Add a case to `renderAppIcon` and the icon to `shell/icons.tsx`. Without them the button shows the id's first letter.
+
+There is no registry for apps from outside the package. A project that wants its own toolbar sets `devToolbar.package` to its own client, which receives the same messages.
 
 ## Tests
 
-Pure logic (preferences, badges, navigation events and telemetry, the a11y checks, manifest and build error contracts) is covered by `*.test.ts` files in the `shared-core` Vitest project. Tests that need a DOM (`build-errors.test.browser.ts`, `read-island-records.test.browser.ts`, the browser a11y test) run in the `browser` project. See [Testing](/dev/testing).
+Pure logic is tested in the `shared-core` Vitest project (`*.test.ts`). What needs a DOM, such as the build error panel and island discovery, runs in the `browser` project (`*.test.browser.ts`). See [Testing](/dev/testing).

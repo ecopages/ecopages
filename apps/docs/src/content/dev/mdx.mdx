@@ -2,7 +2,7 @@
 title: "MDX"
 description: "How @ecopages/mdx compiles MDX through a shared loader, attributes Component identity on every load, and scopes files to the owning Integration by extension."
 section: packages
-order: 31
+order: 25.5
 sources:
   - packages/integrations/mdx/src/mdx.plugin.ts
   - packages/integrations/mdx/src/serve.ts
@@ -10,6 +10,7 @@ sources:
   - packages/integrations/mdx/src/mdx-renderer.ts
   - packages/integrations/mdx/src/mdx.types.ts
   - packages/integrations/mdx/src/core/
+  - packages/core/src/eco/mdx-page-metadata.ts
   - packages/integrations/react/src/mdx/mdx-loader-plugin.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-mdx-loader.ts
@@ -18,50 +19,22 @@ sources:
 
 # MDX
 
-`@ecopages/mdx` has two parts. The standalone `MDXPlugin` is an IntegrationPlugin for third-party JSX runtimes such as `@kitajs/html`. Two `core` exports hold what the React and Ecopages JSX Integrations reuse for their own MDX: `@ecopages/mdx/core/loader` (`createMdxLoaderPlugin`), which loads the MDX compiler, and `@ecopages/mdx/core/utils`, the option and extension helpers, which load no compiler. Why: an Integration's plugin module reads the helpers and loads at start through the config, and a production start must not load the compiler ([Overview](/dev#core-source-layers)). For where Integrations sit, see [/dev/plugin-pipeline](/dev/plugin-pipeline).
+`@ecopages/mdx` compiles MDX for every Integration. One shared loader turns an `.mdx` file into a Component, whichever JSX runtime renders it: the React and Ecopages JSX Integrations use the loader for their own MDX, and the package's `mdxPlugin` is an Integration for other runtimes, such as `@kitajs/html`. Where Integrations and their plugins sit is in [Plugin pipeline](/dev/plugin-pipeline).
 
-A third export, `@ecopages/mdx/core/ast`, parses MDX without compiling it, for tools that read a page's structure: `parseMdxAst()` runs `remark-parse`, `remark-mdx`, the compiler's unravelling of JSX-only paragraphs and the given remark plugins, so it returns the tree the compiler's remark plugins see, and `mdxAstToHast()` converts that tree to HTML nodes, passing the MDX nodes through with their positions. The Docs kit's Extraction uses both.
-
-A fourth, `@ecopages/mdx/core/base-path-links`, holds `remarkBasePathLinks` and its URL helpers, described under [Content links](#content-links).
-
-## The standalone plugin
-
-`mdxPlugin({ compilerOptions })` extends `IntegrationPlugin` around the serve half of `@ecopages/mdx/serve`, which has the name `MDX`, the `MDXRenderer`, and `extensions` defaulting to `['.mdx']`. Only `extensions` and `integrationDependencies` are serve options; `compilerOptions` stays on the build half, so a production start loads no compiler.
-
-- `compilerOptions.jsxImportSource` is required. The constructor throws for `react` (and `react/*`) and for `@ecopages/jsx` (and `@ecopages/jsx/*`), pointing at `reactPlugin({ mdx })` and `ecopagesJsxPlugin({ mdx })`.
-- Defaults are `format: 'detect'`, `outputFormat: 'program'`, `jsxRuntime: 'automatic'`, and `development` from the runtime.
-- `plugins(app)` returns one `mdx-loader` build plugin, with `projectRoot` set to `app.rootDir`.
-
-The renderer uses core's shared route renderer with three hooks: `awaitForeignChildren`, which waits for async children of a Foreign Child, `normalizePageModule` (requires a default function export, normalizes `config.layout` onto `config.layouts` and `config.layoutEntries` with `ensurePageConfigLayouts`, and returns no `layout` of its own, since core renders the whole `config.layouts` stack outer to inner) and a Page Browser Graph contribution that adds the layouts' and the Page's `config` as components. See [/dev/pages-layouts-components](/dev/pages-layouts-components).
-
-A standalone MDX render has no boundary, so core's string renderer fails it when it passes the [time limit](/dev/route-rendering#content-without-a-boundary).
-
-An MDX Page is never Dynamic, whichever Integration owns it, so it never streams. Core moves only the module's `getMetadata` onto the Page (`moveMdxMetadataOntoPage`) and refuses `cache`, `stream` and `middleware`, as exports and on `config`. An MDX module imported into an `eco.page()` Page is an ordinary function component of that render, so a boundary around it or inside it streams.
-
-## Where the options live
-
-| Plugin | MDX options | Plugin lists (`remarkPlugins`, `rehypePlugins`, `recmaPlugins`) |
+| Entry | Holds | Loads the compiler |
 | --- | --- | --- |
-| `mdxPlugin` | `compilerOptions` (required `jsxImportSource`) | Inside `compilerOptions` |
-| `reactPlugin({ mdx })` | `mdx` object enables MDX, omit it to disable | Top level of `mdx`, not accepted in `compilerOptions` |
-| `ecopagesJsxPlugin({ mdx })` | Same shape as React | Top level of `mdx` |
+| `@ecopages/mdx` | `mdxPlugin`, the build half of the standalone Integration | yes |
+| `@ecopages/mdx/serve` | Its serve half: name `MDX`, extensions, `MDXRenderer` | no |
+| `@ecopages/mdx/core/loader` | `createMdxLoaderPlugin`, the shared loader | yes |
+| `@ecopages/mdx/core/utils` | Option and extension helpers | no |
+| `@ecopages/mdx/core/ast` | `parseMdxAst()` and `mdxAstToHast()`, for tools that read a page's structure | no |
+| `@ecopages/mdx/core/base-path-links` | `remarkBasePathLinks` and its URL helpers ([Content links](#content-links)) | no |
 
-React and Ecopages JSX both go through `resolveMdxCompilerOptions`, which forces their `jsxImportSource` and writes `mdx.extensions` over `mdxExtensions` instead of merging. Why: `['.react.mdx']` must not also claim plain `.mdx` through a leftover `mdxExtensions`.
+The loader and the helpers are separate entries because an Integration's plugin module reads the helpers and can load at start through the config, and a production start must not load the compiler ([Overview](/dev#core-source-layers)).
 
-## Extension handling and `.md`
+## From file to Component
 
-The loader's filter is built from `[...mdxExtensions, ...mdExtensions]` of the compiler options, matched as a suffix that allows a trailing query string.
-
-- `.md` is never claimed implicitly. The standalone plugin sorts its `extensions` into `mdxExtensions` and `mdExtensions`; only a declared `.md` lands in the latter. The React loader passes `defaultMdExtensions: []`.
-- A `.md` file is compiled with `format: 'mdx'` unless a non-`detect` format is configured. Why: in `detect` mode `.md` is plain markdown, and top-level `import` and `export` would render as text.
-
-## Scoping by extension
-
-Each Integration registers its own loader, and a loader only matches its own extensions: `mdx-loader` for the standalone plugin, `react-mdx-loader`, and `ecopages-jsx-mdx-loader`. The extensions are also added to the Integration's `extensions`, so route matching and the loader agree on which files the Integration owns. Two Integrations can therefore compile MDX side by side as long as their extensions are disjoint, and an entry compiled by one is a Component owned by that Integration. See [/dev/integrations-foreign-children](/dev/integrations-foreign-children) and [/dev/content-processor](/dev/content-processor) for how an entry rendered under another lane is handed off or rejected.
-
-## The loader and its compile cache
-
-`createMdxLoaderPlugin` is one `onLoad` per file. `projectRoot` is required and the factory throws without it.
+`createMdxLoaderPlugin` registers one `onLoad` for the extensions of the Integration that created it.
 
 ```mermaid
 flowchart TD
@@ -73,13 +46,84 @@ flowchart TD
   A --> O["code, map, loader js or jsx"]
 ```
 
-- The cache is a per-loader `Map` keyed by file path, reused while the source text is unchanged. One loader instance serves server builds, browser bundles and HMR rebuilds, so they share compiles. A new loader, for example after a config reload, starts empty.
-- Only the compile is cached. Identity attribution runs on every load, so a change to an imported Component applies without recompiling the MDX.
-- `attributeMdxComponentIdentity` binds Component identity (integration name and project root), discovers top-level Component and stylesheet imports, and attaches them to `config`. Stylesheet imports are stripped from the output. The loader receives the app's stylesheet kinds (`getStylesheetKinds(app)`, from the registered stylesheet Processor) from the Integration that creates it and passes them on, so an `.mdx` document discovers `import './card.scss'` exactly as a `.tsx` Page does; without a declaring Processor only `.css` is discovered. Imports inside code blocks and functions are left alone. See [/dev/plugin-pipeline](/dev/plugin-pipeline) for identity attribution.
-- Source maps: the compiler map is composed with the identity edits and returned unless `includeSourceMap` is false. The Ecopages JSX loader sets it to false.
-- The plugin's `cacheKey` fingerprints `basePath`, compiler options, extensions, `includeSourceMap` and `loader`, never `projectRoot`, as no plugin key holds an absolute path. Functions such as remark plugins enter by name, so two loaders differing only in an anonymous plugin's closure share a key.
-- `loader` is `jsx` when `compilerOptions.jsx` is set, otherwise `js`.
+**The compile is cached.** The cache is a `Map` of the loader, keyed by file path and reused while the source text is the same. One loader instance serves server builds, browser bundles and HMR rebuilds, so they share compiles. A new loader, for example after a config reload, starts empty.
+
+**Identity is not cached.** `attributeMdxComponentIdentity` (`eco-component-meta-plugin.ts`) runs on every load, so a change to an imported Component applies without a recompile. It does three things:
+
+- binds the Component identity: source key and Integration name,
+- finds the top-level Component and stylesheet imports and attaches them to `config`. Imports inside code blocks and functions are left alone,
+- removes the stylesheet imports from the output.
+
+The Integration passes the app's stylesheet kinds (`getStylesheetKinds(app)`) to the loader, so an `.mdx` file discovers `import './card.scss'` exactly as a `.tsx` Page does. Without them only `.css` is discovered. See [Stylesheet kinds](/dev/plugin-pipeline#stylesheet-kinds).
+
+Other rules of the loader:
+
+- **`projectRoot` is required.** The factory throws without it.
+- **Source maps.** The compiler's map is composed with the identity edits. The Ecopages JSX loader sets `includeSourceMap: false`.
+- **Output.** `loader` is `jsx` when `compilerOptions.jsx` is set, otherwise `js`.
+- **`cacheKey`.** It covers `basePath`, the compiler options, extensions, `includeSourceMap` and `loader`, and never `projectRoot`, since no plugin key holds an absolute path. Functions such as remark plugins enter by name, so two loaders that differ only in the closure of an anonymous plugin share a key.
+
+## Which loader takes a file
+
+Each Integration registers its own loader for its own extensions: `mdx-loader` (standalone), `react-mdx-loader` and `ecopages-jsx-mdx-loader`. The same extensions join the Integration's `extensions`, so route matching and the loader agree on who owns a file.
+
+Two Integrations can compile MDX side by side as long as their extensions do not overlap. A file compiled by one is a Component of that Integration; how it renders inside another is in [Integrations and foreign children](/dev/integrations-foreign-children) and [Content processor](/dev/content-processor#ownership-at-render-time).
+
+The filter matches the end of the path, an optional query aside.
+
+### `.md` files
+
+- **`.md` is never claimed implicitly.** The standalone plugin treats it as MDX only when `extensions` lists it. The React loader passes `defaultMdExtensions: []`.
+- **A claimed `.md` file compiles with `format: 'mdx'`**, unless a format other than `detect` is configured. In `detect` mode `.md` is plain Markdown, and a top-level `import` or `export` would render as text.
+
+## Where the options live
+
+| Plugin | MDX options | `remarkPlugins`, `rehypePlugins`, `recmaPlugins` |
+| --- | --- | --- |
+| `mdxPlugin` | `compilerOptions`, with a required `jsxImportSource` | Inside `compilerOptions` |
+| `reactPlugin({ mdx })` | The `mdx` object enables MDX; omit it to disable | Top level of `mdx`, not accepted in `compilerOptions` |
+| `ecopagesJsxPlugin({ mdx })` | Same shape as React | Top level of `mdx` |
+
+React and Ecopages JSX go through `resolveMdxCompilerOptions`. It sets their `jsxImportSource`, and `mdx.extensions` replaces `mdxExtensions` instead of merging: `['.react.mdx']` must not also claim plain `.mdx` through a leftover `mdxExtensions`.
+
+## The standalone plugin
+
+`mdxPlugin({ compilerOptions })` wraps the serve half. `extensions` (default `['.mdx']`) and `integrationDependencies` are serve options; `compilerOptions` stays on the build half.
+
+- **Runtime.** `jsxImportSource` is required. The constructor refuses `react` and `@ecopages/jsx` and names the plugin to use instead.
+- **Compiler defaults.** `format: 'detect'`, `outputFormat: 'program'`, `jsxRuntime: 'automatic'`, and `development` from the runtime.
+- **Development.** A compiled document imports the JSX runtime even when its source imports nothing. `hmr()` therefore declares `<jsxImportSource>/jsx-runtime` and `/jsx-dev-runtime` as vendor entries, resolved from the app, so they are in the [vendor graph](/dev/dev-server#the-vendor-graph) before the first response.
+
+`MDXRenderer` uses core's shared route renderer with three hooks:
+
+- `normalizePageModule` requires a default function export and turns `config.layout` into `config.layouts` (`ensurePageConfigLayouts`). Core renders the whole layout stack.
+- `normalizeForeignChildProps` is `awaitForeignChildren`, which waits for the async children of a Foreign Child.
+- `collectPageBrowserGraphContribution` adds the `config` of the layouts and of the Page as components.
+
+## MDX Pages
+
+An MDX Page is never a Dynamic Page, whichever Integration owns it, so it never streams. Core moves only the module's `getMetadata` onto the Page (`moveMdxMetadataOntoPage`) and refuses `cache`, `stream` and `middleware`, as exports and on `config`.
+
+- An MDX module imported into an `eco.page()` Page is an ordinary Component of that render, so a boundary around it or inside it streams.
+- A standalone MDX render has no boundary, so core's string renderer fails it when it passes the [time limit](/dev/route-rendering#content-without-a-boundary).
 
 ## Content links
 
-Each Integration passes `app.basePath` to its loader (`basePath` of `createMdxLoaderPlugin`, `''` when omitted), and the loader appends `remarkBasePathLinks` after the app's remark plugins, so links those plugins add are covered. It walks the tree once and passes the URL of each Markdown `link`, `image` and `definition`, and the literal `href` of a JSX `<a>` and `src` of a JSX `<img>`, through `contentLinkUrl()`. A root-relative URL gets the prefix (`contentUrlUnderBasePath()`) unless its path already lies under `basePath` by whole segments, the rule of `isPathWithinBasePath()`, so `/handbook/x` is not prefixed again under `/handbook`. A link, a definition or an `<a>` whose last path segment has no file extension is read as a Page and spelled with core's `toPagePath()`, so `/docs/intro#usage` becomes `/docs/intro/#usage`, with the query and hash kept; an image, or a link to a file such as `/llms.txt`, keeps its path. A dotted last segment, such as `/v1.2`, reads as a file. An absolute or protocol-relative URL, a relative path and a fragment stay as written, and so does a URL a JSX expression computes or a Component's prop such as `<Card href="/x">`, which the code builds itself with `withBasePath(toPagePath())`. Why at the remark stage, on the loader: every Integration that compiles MDX goes through this loader, and the Docs kit's Extraction runs the same plugin over the same tree, so a Markdown twin links where its page does ([Docs kit](/dev/docs-kit#urls)). Content is written in Site Paths, as routes are, and the rule makes them link the URL the build writes wherever the site is served, with no redirect.
+Content is written in Site Paths, as routes are. The loader rewrites its links to the URL the build writes, so they work under any `basePath` and need no redirect. It appends `remarkBasePathLinks` after the app's remark plugins, so links those plugins add are covered too.
+
+| In the source | Result under `/handbook` |
+| --- | --- |
+| Page link `/docs/intro#usage` | `/handbook/docs/intro/#usage`: the prefix, and the Page's spelling (`toPagePath()`), with query and hash kept |
+| Link to a file, `/llms.txt`, or an image | `/handbook/llms.txt`: the prefix only |
+| `/handbook/x`, already under `basePath` by whole segments | No second prefix |
+| Absolute or protocol-relative URL, relative path, fragment | As written |
+
+- **What is rewritten.** Markdown links, images and link definitions, the literal `href` of a JSX `<a>` and the literal `src` of a JSX `<img>`.
+- **What is not.** A URL computed by a JSX expression, or a Component prop such as `<Card href="/x">`. That code builds its URL with `withBasePath(toPagePath())`.
+- **Page or file.** A last segment with an extension reads as a file, so `/v1.2` does too. A definition that an image reference uses is a file.
+
+The rule sits at the remark stage of the shared loader for two reasons: every Integration that compiles MDX goes through it, and the Docs kit's Extraction runs the same plugin over the same tree, so a Markdown twin links where its page does ([Docs kit](/dev/docs-kit#urls)).
+
+## Reading MDX without compiling
+
+`parseMdxAst()` returns the tree the compiler's remark plugins see: `remark-parse`, `remark-mdx`, the compiler's unravelling of paragraphs that hold only JSX, then the given remark plugins. `mdxAstToHast()` converts that tree to HTML nodes and passes the MDX nodes through with their positions. The Docs kit's Extraction uses both.

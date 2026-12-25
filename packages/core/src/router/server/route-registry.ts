@@ -29,11 +29,11 @@ import { findIntegrationForFile, findLongestExtension } from '../../plugins/find
 import {
 	areFileSegments,
 	buildSegmentPath,
+	compareSegmentPatterns,
 	compileSegmentPattern,
 	hasLiteralRouteExtension,
 	matchParsedSegmentPath,
 	readLiteralRouteExtension,
-	segmentPathLooseness,
 	segmentPathPatternKey,
 	type ParsedSegmentPath,
 	type SegmentPattern,
@@ -391,29 +391,16 @@ export class RouteRegistry {
 	}
 
 	/**
-	 * Orders two dynamic or two catch-all routes by the specificity of their
-	 * pattern segments, including a literal suffix on a catch-all.
-	 *
-	 * @remarks
-	 * Segments are compared from left to right because an earlier literal
-	 * segment constrains a request more strongly than a later one, and a param
-	 * with a literal suffix more strongly than a bare param. A longer
-	 * pattern wins only after the shared segments tie. The pathname tie breaker
-	 * keeps equal patterns deterministic without depending on discovery order.
+	 * Orders two dynamic or two catch-all routes by {@link compareSegmentPatterns}, the order `app.ts` routes follow
+	 * too. The pathname breaks a tie, so equal patterns do not depend on discovery order.
 	 */
 	private compareSpecificity(left: TemplateRoute, right: TemplateRoute): number {
-		const leftRanks = segmentPathLooseness(left.pathname, 'filesystem');
-		const rightRanks = segmentPathLooseness(right.pathname, 'filesystem');
-		const sharedLength = Math.min(leftRanks.length, rightRanks.length);
-
-		for (let index = 0; index < sharedLength; index += 1) {
-			if (leftRanks[index] !== rightRanks[index]) {
-				return leftRanks[index]! - rightRanks[index]!;
-			}
-		}
-
-		const lengthDifference = rightRanks.length - leftRanks.length;
-		return lengthDifference !== 0 ? lengthDifference : left.pathname.localeCompare(right.pathname);
+		return (
+			compareSegmentPatterns(
+				compileSegmentPattern(left.pathname, 'filesystem'),
+				compileSegmentPattern(right.pathname, 'filesystem'),
+			) || left.pathname.localeCompare(right.pathname)
+		);
 	}
 
 	/**

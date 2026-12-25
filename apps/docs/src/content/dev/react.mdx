@@ -101,6 +101,8 @@ flowchart TD
 
 `@ecopages/react/utils/dynamic` and `@ecopages/react/lazy-collection-components` behave differently on the server and in the browser. The `node` export condition, which Node, Bun and server builds set, selects the `-server.ts` file; every browser build gets the `default` file. Code must not decide this with `typeof window` or `typeof document`: on the server, Radiant's server DOM defines both, and Lit's shim can define `document`. It cannot be a `browser` condition, because the dev vendor graph resolves every package except `@ecopages/core` without it (see [The vendor graph](/dev/dev-server#the-vendor-graph)).
 
+Without `ssr: true` both versions of `dynamic` render nothing at first: the server's never loads the component, and the browser's renders it once `useIsClient()` is true, so hydration matches.
+
 ### Client-graph boundary
 
 `client-graph/boundary-plugin.ts` runs on every module in a browser build (page, island, lazy entry and shared helpers). It applies core's `removeServerOnlyCode` ([Integrations and foreign children](/dev/integrations-foreign-children#server-only-code-in-browser-modules)), which:

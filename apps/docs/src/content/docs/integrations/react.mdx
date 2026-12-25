@@ -262,20 +262,22 @@ const HeavyComponent = dynamic(() => import('@/components/heavy-chart'), {
 
 With `ssr: true`, the component is a `React.lazy()` component, and the server renders its content into the HTML. `React.lazy()` itself always loads and renders its module on the server, so it does not suit a module that needs the browser.
 
-Without it, render the component inside [`ClientOnly`](#clientonly), so the browser's first render matches the server's empty one:
+Without it, the browser loads the component once React has hydrated. Put a `<Suspense>` of its own close around it. While the component loads, React shows the fallback of the nearest `<Suspense>` in place of everything inside it, so one high in the page hides content the server already rendered:
 
 ```tsx
-import { ClientOnly } from '@ecopages/react/utils/client-only';
+import { Suspense } from 'react';
 import { dynamic } from '@ecopages/react/utils/dynamic';
 
 const Editor = dynamic(() => import('@/components/editor'));
 
 export const EditorPanel = () => (
-	<ClientOnly fallback={<p>Loading the editor</p>}>
+	<Suspense fallback={<p>Loading the editor</p>}>
 		<Editor />
-	</ClientOnly>
+	</Suspense>
 );
 ```
+
+The server leaves the place empty, so the content below moves when the fallback appears. To keep the room from the start, put the `<Suspense>` in [`ClientOnly`](#clientonly), and give both a `fallback` of the size of the component.
 
 ### Suspense on the server
 

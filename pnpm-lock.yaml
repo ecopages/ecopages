@@ -93,8 +93,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
@@ -102,14 +102,14 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/signals':
-        specifier: ^0.16.3
-        version: 0.16.3
+        specifier: ^0.17.0
+        version: 0.17.0
       '@fontsource/ibm-plex-mono':
         specifier: ^5.3.2
         version: 5.3.2
@@ -279,8 +279,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../../packages/processors/lightningcss-processor
@@ -342,11 +342,11 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
 
   e2e/fixtures/lightningcss:
     devDependencies:
@@ -374,11 +374,11 @@ importers:
   e2e/fixtures/package-scripts:
     devDependencies:
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
 
   e2e/fixtures/page-script-splitting:
     devDependencies:
@@ -389,8 +389,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
 
   e2e/fixtures/plain-css:
     devDependencies:
@@ -410,8 +410,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../../packages/integrations/kitajs
@@ -422,8 +422,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../../packages/integrations/react
@@ -678,14 +678,14 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/file-system
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lit':
         specifier: workspace:*
         version: link:../../../packages/integrations/lit
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../../packages/integrations/react
@@ -714,11 +714,11 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
 
   examples/recipes/auth-gate:
     devDependencies:
@@ -729,11 +729,11 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       ecopages:
         specifier: workspace:*
         version: link:../../../packages/ecopages
@@ -747,8 +747,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       ecopages:
         specifier: workspace:*
         version: link:../../../packages/ecopages
@@ -762,8 +762,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
@@ -783,8 +783,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
@@ -810,8 +810,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       ecopages:
         specifier: workspace:*
         version: link:../../../packages/ecopages
@@ -838,8 +838,8 @@ importers:
         specifier: workspace:*
         version: link:../../file-system
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
@@ -968,11 +968,11 @@ importers:
         specifier: workspace:*
         version: link:../core
       '@ecopages/jsx':
-        specifier: ^0.16.0
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/radiant':
-        specifier: ^0.16.0
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       axe-core:
         specifier: ^4.14.1
         version: 4.14.1
@@ -1038,17 +1038,17 @@ importers:
         specifier: workspace:*
         version: link:../integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -1120,11 +1120,11 @@ importers:
         specifier: workspace:*
         version: link:../../core
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../__internals/testing
@@ -1309,8 +1309,8 @@ importers:
         specifier: workspace:*
         version: link:../../core
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@types/react':
         specifier: ^19.3.4
         version: 19.3.4
@@ -1469,20 +1469,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/signals':
-        specifier: ^0.16.3
-        version: 0.16.3
+        specifier: ^0.17.0
+        version: 0.17.0
       '@faker-js/faker':
         specifier: ^10.4.0
         version: 10.6.0
@@ -1576,8 +1576,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/kitajs':
         specifier: workspace:*
         version: link:../../packages/integrations/kitajs
@@ -1591,8 +1591,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/react':
         specifier: workspace:*
         version: link:../../packages/integrations/react
@@ -1756,8 +1756,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
@@ -1765,11 +1765,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -1877,8 +1877,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
@@ -1886,11 +1886,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@fontsource/ibm-plex-mono':
         specifier: ^5.3.2
         version: 5.3.2
@@ -1956,20 +1956,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/signals':
-        specifier: ^0.16.3
-        version: 0.16.3
+        specifier: ^0.17.0
+        version: 0.17.0
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
@@ -2017,20 +2017,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/signals':
-        specifier: ^0.16.3
-        version: 0.16.3
+        specifier: ^0.17.0
+        version: 0.17.0
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
@@ -2068,20 +2068,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/file-system
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-themes':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/radiant-ui@0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/radiant-ui@0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       better-auth:
         specifier: 1.7.31
         version: 1.7.31(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-rc.5-ab785fc)(drizzle-orm@1.0.0-rc.6(@libsql/client@0.18.0)(@opentelemetry/api@1.9.1)(arktype@3.0.11)(bun-types@1.5.0)(effect@4.2.1)(valibot@1.6.0(typescript@7.1.2))(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
@@ -2168,8 +2168,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
@@ -2177,8 +2177,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
@@ -2213,8 +2213,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
@@ -2222,8 +2222,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
@@ -2249,8 +2249,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
@@ -2258,8 +2258,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/postcss-processor
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@tailwindcss/postcss':
         specifier: ^4.3.5
         version: 4.3.5
@@ -2348,8 +2348,8 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/ecopages-jsx
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../../packages/processors/lightningcss-processor
@@ -2360,11 +2360,11 @@ importers:
         specifier: workspace:*
         version: link:../../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -2429,8 +2429,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/processors/image-processor
       '@ecopages/jsx':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/lightningcss-processor':
         specifier: workspace:*
         version: link:../../packages/processors/lightningcss-processor
@@ -2438,14 +2438,14 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/radiant':
-        specifier: ^0.16.3
-        version: 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.17.0
+        version: 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/radiant-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
       '@ecopages/signals':
-        specifier: ^0.16.3
-        version: 0.16.3
+        specifier: ^0.17.0
+        version: 0.17.0
       '@tailwindcss/node':
         specifier: ^4.3.5
         version: 4.3.5
@@ -3064,37 +3064,37 @@ packages:
   '@drizzle-team/brocli@0.12.1':
     resolution: {integrity: sha512-yHwomvolVafvUXhy5TdiJVkuNCxXn+bKOs2aWiWEQh/5YaV97Oa/abJz3dmx7lxgIUsUlS1Jl4mEfvJPo3YsVw==}
 
-  '@ecopages/jsx@0.16.3':
-    resolution: {integrity: sha512-Zbc8xAXFWxOFunvsMrGASK8WAPJlvdavpZijE/12wYHsQCK9NBwgiUaXF/WETTYQcXN6QvLlkop4tw+M8mh89w==}
+  '@ecopages/jsx@0.17.0':
+    resolution: {integrity: sha512-A+TmxOH1Mc8l+2w0HjSJac5/y4w38vO9YU9ye8s00HkD4DGnAkbTIhz/FCPRzJFOTD8cRn41UPQCMSrEuszgng==}
     peerDependencies:
-      '@ecopages/signals': '>=0.16.3'
+      '@ecopages/signals': '>=0.17.0'
 
   '@ecopages/logger@0.3.0':
     resolution: {integrity: sha512-/4W7DjP7YD9DebtdH1DmVfk4tuQ5jn4pMbM6gtOnHnVoAndpcPGgAWGOgy6FEnNFHbAplSE2oKs76UmfI6TCWQ==}
 
-  '@ecopages/radiant-themes@0.10.0':
-    resolution: {integrity: sha512-YiYMyRg+dUIrOzD1Hv2U7zFzpQ9ZBcCAsZXe85VrDOvNi8zdIs6yceiMLFyFtSOv6CWl+TbuKnCx+HQ2phXtOA==}
+  '@ecopages/radiant-themes@0.11.0':
+    resolution: {integrity: sha512-vfX91q5W8EVHJVHkMC99T5JJRTjWwt1Mq6NFnSNekMoUtkAi6bSlFXq1Mh1CiLglGGavjQe2v2JLyhCSxGMROQ==}
     peerDependencies:
-      '@ecopages/radiant-ui': '>=0.10.0'
+      '@ecopages/radiant-ui': '>=0.11.0'
 
-  '@ecopages/radiant-ui@0.10.0':
-    resolution: {integrity: sha512-vQR59sKk0zdeTTssIUU58NS5ZQdjHKSAJ2XN4j+BIwSKNqceQU3dRkMs/gGIA+X+s53BCOFfIq9JNtlueOF4pA==}
+  '@ecopages/radiant-ui@0.11.0':
+    resolution: {integrity: sha512-74IL/vqrFJLJDdDFit2BT67YzxCqZfWQ+DPLweDrnJOyRv/oEED4heupd07KnHfP/ukEYrjzyUC+1PTQggUz7A==}
     peerDependencies:
-      '@ecopages/jsx': '>=0.16.3'
-      '@ecopages/radiant': '>=0.16.3'
-      '@ecopages/signals': '>=0.16.3'
+      '@ecopages/jsx': '>=0.17.0'
+      '@ecopages/radiant': '>=0.17.0'
+      '@ecopages/signals': '>=0.17.0'
 
-  '@ecopages/radiant@0.16.3':
-    resolution: {integrity: sha512-bCPZ0R8NTb+MEl3MkxlAfm31C1BnZ40O2laddRCQ+zj1GWja8uwDJKCcSIDUADN5EKkr1nLB94S2nHEZBBroag==}
+  '@ecopages/radiant@0.17.0':
+    resolution: {integrity: sha512-aSs/r0YHfM2eACdTp1T5TkNBE1bLDW3NhzVTeo6B91kUeh3ypA/JAXoDhhe15FZYVt/fHfJdgtPbo9cJxMZtyw==}
     peerDependencies:
-      '@ecopages/jsx': '>=0.16.3'
-      '@ecopages/signals': '>=0.16.3'
+      '@ecopages/jsx': '>=0.17.0'
+      '@ecopages/signals': '>=0.17.0'
 
   '@ecopages/scripts-injector@0.1.6':
     resolution: {integrity: sha512-+zILb7zKxGJWxFhb8fzAbNQYRzEKJ9VFJNS0Uh5ZsKJMj+3zS7U/lAoqUHLtQ7n0AdrU95itqWIVK/gEWdz4aw==}
 
-  '@ecopages/signals@0.16.3':
-    resolution: {integrity: sha512-B2GnUhYTgtYple7dPbKXQ7t/9eXrNuZgRogAbkhq0sZOsaMRFo5t7Zi5+1uGAJZYTMTzSxBNVszWuLcwxDezaw==}
+  '@ecopages/signals@0.17.0':
+    resolution: {integrity: sha512-GjHqvaU4KbRr+4blHDLixZ0rMOR+UGfjru75eVYnh8VhpTmaRzWaVyJ5yEQowxkicWtJNMcxfzRAYKW9y9xtVw==}
 
   '@effect/vitest@4.2.1':
     resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
@@ -8332,30 +8332,30 @@ snapshots:
   '@drizzle-team/brocli@0.12.1':
     optional: true
 
-  '@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3)':
+  '@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0)':
     dependencies:
-      '@ecopages/signals': 0.16.3
+      '@ecopages/signals': 0.17.0
 
   '@ecopages/logger@0.3.0': {}
 
-  '@ecopages/radiant-themes@0.10.0(@ecopages/radiant-ui@0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))':
+  '@ecopages/radiant-themes@0.11.0(@ecopages/radiant-ui@0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))':
     dependencies:
-      '@ecopages/radiant-ui': 0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
+      '@ecopages/radiant-ui': 0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
 
-  '@ecopages/radiant-ui@0.10.0(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)':
+  '@ecopages/radiant-ui@0.11.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)':
     dependencies:
-      '@ecopages/jsx': 0.16.3(@ecopages/signals@0.16.3)
-      '@ecopages/radiant': 0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)
-      '@ecopages/signals': 0.16.3
+      '@ecopages/jsx': 0.17.0(@ecopages/signals@0.17.0)
+      '@ecopages/radiant': 0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)
+      '@ecopages/signals': 0.17.0
 
-  '@ecopages/radiant@0.16.3(@ecopages/jsx@0.16.3(@ecopages/signals@0.16.3))(@ecopages/signals@0.16.3)':
+  '@ecopages/radiant@0.17.0(@ecopages/jsx@0.17.0(@ecopages/signals@0.17.0))(@ecopages/signals@0.17.0)':
     dependencies:
-      '@ecopages/jsx': 0.16.3(@ecopages/signals@0.16.3)
-      '@ecopages/signals': 0.16.3
+      '@ecopages/jsx': 0.17.0(@ecopages/signals@0.17.0)
+      '@ecopages/signals': 0.17.0
 
   '@ecopages/scripts-injector@0.1.6': {}
 
-  '@ecopages/signals@0.16.3': {}
+  '@ecopages/signals@0.17.0': {}
 
   '@effect/vitest@4.2.1(effect@4.2.1)(vitest@5.1.2)':
     dependencies:

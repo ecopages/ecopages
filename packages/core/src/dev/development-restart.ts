@@ -1,5 +1,5 @@
 import { path } from '@ecopages/file-system/path';
-import { getNodeEnvironment, isEcopagesEnvEnabled } from '../env.ts';
+import { getNodeEnvironment, isEcopagesEnvEnabled } from '../environment.ts';
 import { DEFAULT_ECOPAGES_DIST_DIR, DEFAULT_ECOPAGES_WORK_DIR } from '../constants.ts';
 import { createProjectWatcherIgnorePredicate } from '../watchers/project-watcher-ignore.ts';
 import { resolveWorkspacePackageWatchRoots } from '../watchers/workspace-package-watch-roots.ts';

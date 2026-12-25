@@ -658,6 +658,23 @@ export function findTestRunnerImports(file: string, source: string): string[] {
 }
 
 /**
+ * Lists the handwritten `.d.ts` files whose published name a TypeScript source needs for its own declarations.
+ *
+ * @remarks
+ * `env.ts` emits `env.d.ts`, so a handwritten `env.d.ts` beside it replaces those declarations. TypeScript shows no
+ * error in an app with `skipLibCheck`: every type that comes from the source is `any`. A handwritten file beside a
+ * JavaScript source is no clash, since that source emits none.
+ */
+export function findDeclarationClashes(codeFiles: readonly string[], declarationFiles: readonly string[]): string[] {
+	const emitted = new Set(
+		codeFiles
+			.filter((file) => tsSourceExtensions.has(path.extname(file)))
+			.map((file) => file.replace(/\.tsx?$/u, '.d.ts')),
+	);
+	return declarationFiles.filter((file) => emitted.has(file));
+}
+
+/**
  * Fails the build when a packed runtime file imports `vitest`.
  *
  * @remarks
@@ -981,6 +998,12 @@ async function buildPackage(packageDir: string): Promise<void> {
 
 	const roots = collectPackageRoots(packageDir, manifest);
 	const { codeFiles, declarationFiles, assetFiles } = scanPackageFiles(packageDir, roots);
+	const clashes = findDeclarationClashes(codeFiles, declarationFiles).map((file) => path.relative(packageDir, file));
+	if (clashes.length > 0) {
+		throw new Error(
+			`${manifest.name} would publish ${clashes.join(', ')} in place of the declarations of the source beside it. Rename one of the two.`,
+		);
+	}
 	const distDir = path.join(packageDir, 'dist');
 
 	console.log(`Building ${manifest.name} (${codeFiles.length} files)...`);

@@ -119,4 +119,4 @@ export {
 	isProductionRuntime,
 	type EcopagesBooleanEnvironmentVariable,
 	type EcopagesEnvironmentVariable,
-} from './env.ts';
+} from './environment.ts';

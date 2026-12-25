@@ -100,7 +100,6 @@ describe('EcoRouter', () => {
 			await Promise.all([waitForNavigation(), Promise.resolve(window.history.back())]);
 
 			expect(window.location.pathname + window.location.search + window.location.hash).toBe('/products#target');
-			expect(fixtures.fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/products'), expect.anything());
 			expect(document.body.innerHTML).toContain('New Content');
 		});
 

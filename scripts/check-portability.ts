@@ -149,7 +149,7 @@ const coreRootFileLayers = new Map<string, string>([
 	['declarations.d.ts', 'foundation'],
 	['css-imports.d.ts', 'foundation'],
 	['env.d.ts', 'foundation'],
-	['env.ts', 'foundation'],
+	['environment.ts', 'foundation'],
 	['browser-env.ts', 'foundation'],
 	['integration.ts', 'assembly'],
 	['processor.ts', 'assembly'],

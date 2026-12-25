@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { createDistManifest, findTestRunnerImports, findUnresolvedRelativeImports } from './build-npm-packages.ts';
+import {
+	createDistManifest,
+	findDeclarationClashes,
+	findTestRunnerImports,
+	findUnresolvedRelativeImports,
+} from './build-npm-packages.ts';
 
 test('findUnresolvedRelativeImports reports relative targets missing from the tarball', () => {
 	const packed = new Set(['src/a.js', 'src/lib/b.js', 'src/lib/c.js', 'src/data.json']);
@@ -33,6 +38,16 @@ test('findTestRunnerImports ignores generated source strings', () => {
 	].join('\n');
 
 	assert.deepEqual(findTestRunnerImports('src/a.js', source), ['vitest', 'vitest/browser', 'vitest/utils']);
+});
+
+test('findDeclarationClashes reports a handwritten declaration a TypeScript source would emit', () => {
+	assert.deepEqual(
+		findDeclarationClashes(
+			['src/env.ts', 'src/view.tsx', 'src/plain.js', 'src/environment.ts'],
+			['src/env.d.ts', 'src/view.d.ts', 'src/plain.d.ts', 'src/globals.d.ts'],
+		),
+		['src/env.d.ts', 'src/view.d.ts'],
+	);
 });
 
 test('createDistManifest strips development-only manifest fields', () => {

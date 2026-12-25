@@ -12,7 +12,7 @@ import {
 } from '../../plugins/eco-component-meta-plugin.ts';
 import { getStylesheetKinds } from '../../plugins/stylesheet-kinds.ts';
 import { resolveAppAssets } from '../../plugins/app-assets.ts';
-import { isProductionRuntime } from '../../env.ts';
+import { isProductionRuntime } from '../../environment.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { createPreserveImportMetaPlugin } from '../preserve-import-meta-transform.ts';
 import { keepsLastGoodOutput, reportAssetFailure } from '../../assets/asset-processing-service/last-good-output.ts';

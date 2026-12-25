@@ -402,7 +402,25 @@ function reportGoneField(image: string, field: string | undefined, report: Repor
 	report(`${image}.${field} is gone: an image has src, width, height and srcset.`, line);
 }
 
-/** Says which CSS stands for the props an `EcoImage` had. */
+/** The CSS that stands for the props an `EcoImage` had, and which its old styles wrote. */
+function stylesOf(values: ReadonlyMap<string, unknown>): Set<string> {
+	const styles = new Set<string>();
+	const layout = stringValue(values.get('layout'));
+	const height = numberValue(values.get('height'));
+	const ratio = stringValue(values.get('aspectRatio'));
+	if (layout === 'full-width') styles.add('width: 100%');
+	if (layout === 'fixed') styles.add('max-width: none');
+	if (layout === 'full-width' && height !== undefined) styles.add(`height: ${height}px`).add('object-fit: cover');
+	if (ratio) styles.add(`aspect-ratio: ${ratio}`).add('object-fit: cover');
+	if (values.has('width') && values.has('height')) styles.add('object-fit: cover');
+	return styles;
+}
+
+/**
+ * Says which CSS stands for the props an `EcoImage` had.
+ *
+ * @param isMigrated - Whether it already takes its image as `src`, so a width with a height is meant as in plain HTML.
+ */
 function reportStyles(
 	values: ReadonlyMap<string, unknown>,
 	isMigrated: boolean,
@@ -416,21 +434,14 @@ function reportStyles(
 			line,
 		);
 	}
-	if (values.has('unstyled')) return;
-	const rules = new Set<string>();
-	const layout = stringValue(values.get('layout'));
-	if (layout === 'full-width') rules.add('width: 100%');
-	if (layout === 'fixed') rules.add('max-width: none');
-	const height = numberValue(values.get('height'));
-	if (layout === 'full-width' && height !== undefined) rules.add(`height: ${height}px`).add('object-fit: cover');
-	const ratio = stringValue(values.get('aspectRatio'));
-	if (ratio) rules.add(`aspect-ratio: ${ratio}`).add('object-fit: cover');
-	const hasBothSides = !isMigrated && values.has('width') && values.has('height');
-	if (hasBothSides) rules.add('object-fit: cover');
-	if (rules.size > 0) {
-		const hint = hasBothSides && rules.size === 1 ? ', or drop width or height to show it whole' : '';
-		report(`EcoImage writes no styles: give this image the CSS { ${[...rules].join('; ')} }${hint}.`, line);
-	} else if (values.has('layout') && layout === undefined) {
+	const isPlain = isMigrated && !REMOVED_PROPS.some((name) => values.has(name));
+	if (values.has('unstyled') || isPlain) return;
+	const styles = [...stylesOf(values)];
+	if (styles.length > 0) {
+		const isOnlyCropped = styles.length === 1 && styles[0] === 'object-fit: cover';
+		const hint = isOnlyCropped ? ', or drop width or height to show it whole' : '';
+		report(`EcoImage writes no styles: give this image the CSS { ${styles.join('; ')} }${hint}.`, line);
+	} else if (values.has('layout') && stringValue(values.get('layout')) === undefined) {
 		report('EcoImage writes no styles: write CSS for the layouts this image had.', line);
 	}
 }

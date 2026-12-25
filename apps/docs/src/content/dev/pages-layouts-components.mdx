@@ -23,10 +23,16 @@ sources:
   - packages/core/src/route-renderer/page-loading/component-declarations.ts
   - packages/core/src/route-renderer/page-loading/declared-asset-collection.ts
   - packages/core/src/route-renderer/page-loading/inline-script-check.ts
-  - packages/core/src/route-renderer/page-loading/module-declaration-aggregation.ts
-  - packages/core/src/plugins/ecopages-virtual-imports.ts
+  - packages/core/src/route-renderer/page-loading/file-scoped-dependency-components.ts
+  - packages/core/src/eco/component-internal-state.ts
+  - packages/core/src/eco/page-dependency-contributions.ts
+  - packages/core/src/types/component-identity.ts
+  - packages/core/src/plugins/package-specifier.ts
+  - packages/core/src/plugins/alias-resolver-cache.ts
+  - packages/core/src/plugins/jsx-import-source.utils.ts
   - packages/core/src/route-renderer/orchestration/document-shell/document-shell-render.service.ts
   - packages/core/src/route-renderer/orchestration/document-shell/layout-children-not-rendered-error.ts
+  - packages/core/src/route-renderer/orchestration/document-shell/layout-shell-props.service.ts
   - packages/react-router/src/router.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/package-stylesheet.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/css-scanner.ts
@@ -35,142 +41,171 @@ sources:
 
 # Pages, layouts and components
 
-A Page is a module that calls `eco.page()`; Layouts and Components are declared the same way with `eco.layout()` and `eco.component()`. Rendering needs the assets of every one of them before the first Component renders, so the build attaches an identity to each declaration and discovers the Components, stylesheets and plain modules it imports. This page covers that discovery, Layouts and the children check. [From graph to HTML](/dev/graph-to-html) covers how route preparation turns the result into a Page Package.
+An author writes `import './card.css'` in a component and the CSS arrives with every Page that uses it. Core must know this before the first Component renders, since the head comes first. So the build reads the imports of each `eco.*()` declaration and attaches the result to it. Rendering then collects assets by walking the declarations, and never runs a component to find them.
 
-## Identity and discovery
-
-The `eco-component-identity-attribution` plugin runs on every build request. For a module that calls `eco.page()`, `eco.layout()`, `eco.html()` or `eco.component()`, it wraps the factory options with `bindComponentIdentity()` and runs `discoverComponentImports`:
-
-- Static named or default imports of local Eco Components become deferred Component references; named `export { X } from` barrels are followed for the imported binding.
-- Relative and aliased side-effect stylesheet imports (`.css`, plus an extension the stylesheet Processor declares; see [/dev/plugin-pipeline](/dev/plugin-pipeline#stylesheet-kinds)) become inferred stylesheets and are removed from the output, so the asset pipeline owns CSS delivery. A side-effect import of a package stylesheet is handled the same way (see [Package stylesheets](#package-stylesheets)).
-- Plain local modules (no `eco.*()` call) are walked through their static imports, stopping at Eco modules, packages and `.server` modules. Their side-effect CSS and the Eco Components they import are attributed to the declaration that imports them.
-- Every imported Eco module, barrel hop and walked plain module is a watch file.
-
-Each call's id hashes the module's source key, the name of the declaration that holds the call, and how many earlier calls in the file share that name, so it comes from the source alone and server and browser builds agree on it. `readExportedComponentIdentities` reads the same ids without transforming the module, for each export whose value is the call itself; React uses it to name a foreign Component in its browser graph without importing the module ([Islands and hydration](/dev/islands-hydration)). A browser build gets no plain-module Component imports: only server-side collection reads the discovered Components, so in the browser such an import would load the module for nothing.
-
-`export *`, namespace imports, dynamic imports and the modules of packages that ship no CSS Module are not followed (see below for those that do). A plain module's side-effect CSS import that no declaration reaches fails the build in `onEnd`. A CSS Module import is a third result of `classifyStylesheetImport`, for any import form: the meta plugin keeps a binding import, since the module uses the class map, and discovery records the module as a stylesheet of the declaration it attributes the import to, exactly like side-effect CSS. A side-effect import of a CSS Module is stripped like plain CSS. Without a Processor that declares `cssModules`, the classification throws with the importer, the specifier and `@ecopages/lightningcss-processor`, and a CSS Module from a package is classified the same way, as a package stylesheet: any import of it delivers it, and it throws with the same error when no Processor scopes CSS Modules. The reach rule is the same as for a package CSS Module (below): when the stylesheet module plugin compiles a CSS Module that an app module binds, either a declaration must have reached that module (it is a declaration, or a walk of plain modules entered it) or some declaration must import the CSS Module itself, as a browser script that binds the class map of a stylesheet its component also imports. Otherwise, as when a module is reached only through `import()` or `export *`, `ecopages build` fails with `createUndeliverableCssModuleError`, naming both files; outside production it warns once through `reportUndeliverable`. The check runs at the end of the build, once discovery has seen every declaration.
+This page covers that discovery, what a Page's data options do, and Layouts. [From graph to HTML](/dev/graph-to-html) covers how the collected Dependencies become tags.
 
 ```mermaid
-flowchart LR
-  P["page.tsx eco.page"] --> C["card.tsx plain"]
-  C --> S["card.css"]
-  C --> B["badge.tsx eco.component"]
-  P --> L["layout.tsx plain"]
-  L --> N["nav.css"]
-  S -. attributed to .-> P
-  B -. Component of .-> P
-  N -. attributed to .-> P
+flowchart TD
+  subgraph Build["Build: transform of a module that calls eco.*()"]
+    W["Discovery walks its imports"] --> F["Components, stylesheets, watch files"]
+    ID["Identity: id, file, Integration"]
+    F --> B["bindComponentIdentity()"]
+    ID --> B
+  end
+  subgraph Run["Route preparation"]
+    B --> C["Component graph: declared and discovered Components"]
+    C --> D["ComponentDeclarationStore: the assets of each config"]
+    D --> P["Dependencies of the Page Package"]
+  end
 ```
 
-A plain component attaches to the nearest declared owner: a plain function has no config to carry Dependencies. Discovery is module-scoped, so every declaration in one file shares its discovered imports even when a render branch omits one.
+## Identity
 
-`export *` and namespace imports are left out on purpose: following them would pull a whole component kit into the Page's asset graph. A route that needs such a Component lists it in `dependencies.components`; a development render of a Component the route never declared fails ([From graph to HTML](/dev/graph-to-html)).
+The `eco-component-identity-attribution` plugin runs on every build request. It wraps the options of each `eco.page()`, `eco.layout()`, `eco.html()` and `eco.component()` call with `bindComponentIdentity()`.
 
-### The identity
+| Field | Value | Use it to key |
+| --- | --- | --- |
+| `file` | The module's source key ([Build pipeline](/dev/build-pipeline#portable-paths)) | Work per module: bundles, watch paths |
+| `id` | A hash of the source key, the name of the declaration, and how many earlier calls share that name | State per component |
+| `integration` | The Integration that owns the file | Ownership, unless the options set `integration` |
+| `defaultPage` | Set on the `eco.page()` call the module default-exports | Whether the file holds its own Page |
 
-`identity.file` is the module's source key ([Build pipeline](/dev/build-pipeline#portable-paths)): its path relative to the app root with forward slashes, or `package:<name>@<version>/<path>` for a linked workspace package outside the root. Discovered stylesheets and watch files are written the same way, and core carries them as keys: `resolveDiscoveredStylesheets` names each stylesheet as an asset by its key, and `resolveDiscoveredWatchFiles` locates the watch files this process compiled (`SourceKeys`, [Build pipeline](/dev/build-pipeline#portable-paths)). An emitted module holds no path of the machine that built it and still finds its files after the app moves to another depth.
+The `id` comes from the source alone, so server and browser builds agree on it. A named declaration keeps its id while other code changes. Calls bound to no name are numbered in source order, so adding an earlier one changes the others.
 
-`identity.id` hashes the source key, the name of the declaration the call belongs to (the nearest variable or function binding, or `default` inside `export default`) and how many earlier calls in the file share that name. Two declarations in one file never share an id, and a named declaration keeps its id while unrelated code changes; calls bound to no name are numbered in source order, so adding an earlier one renumbers them. Key per-component state on `id` and per-module work (bundles, watch paths) on `file`. An MDX module has one identity for the file ([MDX](/dev/mdx)).
+`readExportedComponentIdentities()` reads the same ids without transforming the module. React uses it to name a foreign Component in its browser graph without importing it ([Islands and hydration](/dev/islands-hydration)). An MDX module has one identity for the whole file ([MDX](/dev/mdx)).
 
-### Plain modules and the reach check
+## Discovery
 
-Because a build may transform a plain module before the declaration that imports it, the meta plugin strips side-effect stylesheet imports from every plain module, local or from a package, and checks in `onEnd` that some declaration reached each one. Reach is recorded per declaration: each discovery replaces what that declaration reached before, the development watcher forgets a deleted file (`forgetDiscoveryOwner`), and a module counts as reached while some declaration's latest discovery walked it. A module outside the app root, such as a linked workspace package, is treated as a package and never reach-checked.
+`discoverComponentImports()` sorts the static imports of the declaring module:
 
-The transforms of one build share module indexes and plain-module walks through a per-build `DiscoveryCache`; across builds, the only cache is the process-wide module index keyed by a hash of each file's contents.
+| Import | Result |
+| --- | --- |
+| A local Eco Component, by name or default, also through `export { X } from` | A Component of the declaration |
+| A stylesheet, for its side effects | A stylesheet of the declaration; the import is removed from the output |
+| A CSS Module, in any form | A stylesheet too; a binding import stays, since the module uses the class map |
+| A plain local module, with no `eco.*()` call | Walked in the same way; what it finds belongs to the declaration |
+| `export *`, a namespace import, `import()`, a `.server` module | Not followed |
+| A package module | Followed only when the package ships a CSS Module |
 
-Collection places a plain module's stylesheet after the CSS of every declaration that imports it: a declaration's own CSS comes first, and a stylesheet several declarations on the Page reach takes the position of its last occurrence. CSS under a persisted Layout therefore stays with that Layout.
+A plain function has no config to carry Dependencies, so its imports go to the nearest declaration that imports it. Discovery works per module: all declarations in a file share what it finds, even if one of them never renders it.
+
+`export *` and namespace imports are left out on purpose, because following them would pull a whole component kit into the Page. A route that needs such a Component lists it in `dependencies.components`. In development, rendering a Component the route never declared is an error ([From graph to HTML](/dev/graph-to-html)).
+
+Discovery also throws when a module renders a plain component of another Integration that compiles JSX with another runtime. Only an Eco Component can be handed over ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
+
+Every module on the way becomes a watch file. A browser build does not import the Components it finds through plain modules, since only the server reads them.
+
+### Every stylesheet must reach a Page
+
+The build removes a stylesheet import before it knows who will deliver the CSS. It therefore checks at the end that something does. If nothing does, the CSS would be lost without a sign.
+
+| Import that no Page receives | Production build | Development |
+| --- | --- | --- |
+| Side-effect CSS of an app module | Fails | Fails |
+| Side-effect CSS of a package module, in a browser build | Fails | Warns once |
+| A CSS Module whose importer no declaration reaches | Fails | Warns once |
+
+Reach is recorded per declaration, and a new discovery replaces the old record. A module outside the app root, such as a linked workspace package, counts as a package and skips the first check.
+
+The app-wide browser build needs another answer, because it transforms scripts and not the declarations that deliver CSS. It checks each entry against the stylesheets that planning collected for its Pages. Every planned Page that loads the script must deliver the CSS Module, so one Page's stylesheet never stands in for another's.
 
 ### CSS Module flow
 
-A CSS Module is classified at discovery, scoped once by the stylesheet Processor and then reaches the build as a class map and the Page as CSS:
-
 ```mermaid
 flowchart TD
-  I["import styles from ./card.module.css"] --> K{"classifyStylesheetImport: CSS Module. Does the Processor declare cssModules for this extension?"}
-  K -- "no" --> X["Build fails, naming importer, specifier and lightningcss-processor"]
-  K -- "yes" --> D["Discovery records a stylesheet of the declaration, binding import kept"]
-  D --> A["applyStylesheetProcessors: one Processor call, cached result with css and exports"]
-  A --> N["App file hashes rootDir-relative, package file hashes package-relative"]
-  A --> M["compileStylesheetModule: class map module, default and named exports"]
-  M --> M1["Server build"]
-  M --> M2["Browser bundle"]
-  M --> M3["Dev transform server"]
-  A --> P["File stylesheet processor: scoped CSS as a Page Dependency"]
-  A --> T["Content mapper: types in tsc and the editor"]
-  P --> R{"Production browser build: a planned Page delivers it? Otherwise: some declaration reached it?"}
-  R -- "yes" --> OK["CSS delivered with the Page"]
-  R -- "no" --> U["Production build fails, dev warns once"]
+  I["import styles from './card.module.css'"] --> K{"Does a Processor scope CSS Modules?"}
+  K -- "no" --> X["Error naming the Processor to install"]
+  K -- "yes" --> A["One Processor call, cached: CSS and class names"]
+  A --> M["Class map module: server build, browser bundle, dev transform"]
+  A --> P["Scoped CSS: a Dependency of the Page"]
 ```
 
-The production app-wide browser build transforms scripts, not the declarations that deliver CSS, so its transforms leave no discovery record that names them. It checks a CSS Module against what planning collected instead: the stylesheet files the Components of each planned Page deliver, declared or discovered (`collectDeliveredStylesheets`). A CSS Module must be delivered by every planned Page that loads a script reaching its importer (`BuildOptions.deliveredStylesheetsByEntry`, built from `GroupedGraphBuildPlan.deliveredStylesheetsByScript` and checked at the end of the build for each such entry), so one Page's stylesheet never stands in for another's. An entry no Page plans, such as an HTML Page module script, takes the union of what the planned Pages deliver (`BuildOptions.deliveredStylesheets`). A build without that list, a server build or a development browser build, transforms the declarations in its own process and reads the discovery records instead (`hasDiscoveryRecord`).
+Both results come from one cached Processor call, so the class names in the markup match the CSS. The names are hashed from a path relative to the app root, or to the package for a package file. They are the same on every machine and for every install layout.
+
+### Order
+
+A declaration's own CSS comes first, in import order. A stylesheet that only plain modules import takes the position of its last occurrence, so it follows the CSS of every declaration that imports it. A stylesheet the author lists explicitly wins over the same file found by discovery.
 
 ## Package stylesheets
 
-A side-effect import whose specifier is a package, in a declaration or in a plain module it reaches, is a package stylesheet when `resolvePackageStylesheetPath` resolves it to a `.css` file:
+`import 'swiper/css'` in a declaration, or in a plain module it reaches, is a package stylesheet when the specifier resolves to a `.css` file:
 
-- A specifier ending in `.css` (`some-lib/style.css`, `some-lib/dist/x.css`) resolves through the package's `exports` with the `style` condition first, then `browser`, `import` and `default`. A package that does not provide it fails the build.
-- Any other specifier (`swiper/css`, `@fontsource/inter`) resolves as a browser script import would, without `style`, and is a stylesheet only when that resolves to a `.css` file. A bare `import 'some-lib'` whose entry is a script stays a script import, even when the package also publishes a `style` condition.
+- **A specifier that ends in `.css`** resolves with the package's `style` condition first. It must resolve, or the build fails.
+- **Any other specifier** resolves as a script import would, without `style`. `import 'some-lib'` stays a script import even when the package also publishes a `style` condition.
 
-Discovery lists it by the source key of the file the import resolves to from the module that names it (`package:some-lib@1.2.0/css/style.css`), beside local CSS, in source order, attached to the nearest declared owner, and marks it in `packageStylesheets`. A linked workspace package's own dependency and an npm alias resolve as Node resolves them, and the key names the package and version the build compiled. Collection orders it like any discovered stylesheet, links it once per Page, and creates its asset by that key, with `fromPackage` set to its package path, which only changes how it is processed. The asset pipeline then handles it apart from app CSS:
+The stylesheet is named by the key of the resolved file, with its package version. It is an ordinary Dependency from then on, with these differences:
 
-- No Processor transforms it, so an app's PostCSS or Tailwind setup never runs on third-party CSS, and the production Page stylesheet bundle does not merge it.
-- `preparePackageStylesheet` scans the CSS with core's CSS scanner (strings, comments and escapes are honoured, so `content: "url(x)"` is left alone; the same scanner serves app stylesheets, see [/dev/postcss-processor](/dev/postcss-processor)) and emits each file a relative `url()` or `image-set()` string names (fonts, images) to `dist/client/assets` under a content hash, rewriting the reference to that name, or to its root-relative URL when the stylesheet is inlined. Root-relative, `data:` and remote URLs stay as written. Relative and package `@import`s are inlined, inside `@layer`, `@supports` and `@media` blocks for their conditions; root-relative, `data:` and remote `@import`s and the first `@charset` are hoisted to the top. A reference that names a missing file fails the build. Only a font (`woff2`, `woff`, `ttf`, `otf`, `eot`), image (`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `svg`, `ico`, `bmp`, `apng`, `jxl`, `tif`, `cur`) or media file (`mp4`, `webm`, `mov`, `ogg`, `mp3`, `m4a`, `wav`) is copied, never a dotfile; a reference to any other file is left as written with a warning, so a reference such as `url(../../.env)` cannot publish a secret. The rule goes by file type, not location, because in a monorepo the app's packages sit outside its folder and a package may name a sibling dependency's files. A relative `@import` must name a `.css` file.
-- The stylesheet is written under its own content hash in development and production. `ecopages build` records it in the asset ledger like any stylesheet, so a sealed `ecopages start` serves it without reading the package.
+- **No Processor runs on it.** A package ships built CSS, and an app's Tailwind or PostCSS setup is not written for it. The one exception is a package CSS Module, which must be scoped. A side-effect import of a package's `.scss` file fails.
+- **It is not merged into the Page stylesheet,** and it is written under its own content hash.
+- **Files it names are copied.** `preparePackageStylesheet()` emits each file of a relative `url()` or `image-set()` and inlines each relative or package `@import` with its conditions. A missing file fails the build.
 
-A package must ship built CSS: core never runs a Processor on a package stylesheet, so a package file only counts when it resolves to `.css`. The one exception is a package CSS Module (`.module.css`), which the Processor that declares `cssModules` scopes, with no other app processing: `FileStylesheetProcessor` calls `applyStylesheetProcessors` for it, the Lightning CSS Processor skips its `preprocessor`, and the files its `url()` references name are still emitted by `emitPackageStylesheetReferences`, so a missing file fails the build as it does for any package stylesheet. Its class names hash on `toPackageScopeFile(file, rootDir)`: `<rootDir>/node_modules/<package name>/<path inside the package>`, found from the nearest named `package.json`, so they are identical across machines, folders, store layouts (pnpm, hoisted) and versions. The class map reaches the importer through `compileStylesheetModule` as for an app CSS Module.
+Only fonts, images and media files are copied, never a dotfile, and an `@import` may only name a `.css` file. Any other reference stays as written, with a warning. A reference such as `url(../../.env)` therefore cannot publish a secret. The rule checks the type and not the folder, because in a monorepo a package may name a file of a sibling dependency.
 
-A package module can import its own CSS Module (`import styles from './button.module.css'` in `ui-kit/dist/button.js`). Discovery follows a bare import into a package that ships a CSS Module (`packageShipsCssModules`, answered once per package root), resolving it as a browser script import would (`resolvePackageModulePath`), and walks the module and the modules of its own package like a plain local module. Of a module under `node_modules` it delivers only the CSS Modules, as package stylesheets of the declaration that reached it (by key, as above); a linked workspace package outside `node_modules` is walked like any plain module. Each module walked counts as reached. When the stylesheet module plugin compiles a CSS Module that a package module imports and no declaration reached that module (a dynamic import, an `export *`, or a browser script that imports it directly), the build fails with `createUndeliverablePackageCssModuleError`, naming both files; outside production it warns once through `reportUndeliverable`, as for a package's side-effect CSS. A side-effect import of a package file with an extension the stylesheet Processor declares (`import 'some-lib/theme.scss'`) fails the build, naming the importer and the specifier, instead of reaching the browser unprocessed.
-
-A stylesheet in a linked workspace package is a watch path, and an edit to it, or to a file it `@import`s or references, restarts the development server, since the build records those files as inputs of the stylesheet; one under `node_modules` is not, since the watcher ignores that directory. An HTML Page module script that imports a package stylesheet still fails: only declarations deliver CSS.
+A stylesheet of a linked workspace package is watched, and an edit restarts the dev server. One under `node_modules` is not. An HTML Page module script cannot import a package stylesheet, since only a declaration delivers CSS.
 
 ## Runtime
 
-At runtime, `attachDiscoveredDependencies` turns `config.dependencies.components` into a getter that merges explicit Components, first, with discovered ones in import order, removing duplicates and keeping only declared Components. The getter reads the import bindings when the graph is traversed, after every module has initialized. Inferred stylesheets stay on the identity, not in the public bag, so copying or merging `dependencies` cannot turn one into an explicit stylesheet; collection prefers explicit declarations by resolved path.
+`attachDiscoveredDependencies()` makes `config.dependencies.components` a getter: the explicit Components first, then the discovered ones, without duplicates. It must be a getter, because import bindings are only ready after all modules have run. Discovered stylesheets stay on the identity, so copying a `dependencies` object cannot turn them into explicit ones.
 
-```mermaid
-flowchart TD
-  subgraph Build["Build: transform of the declaring module"]
-    D["Discovery walks the module and the plain modules it imports"] --> I["Identity: file, id, owner"]
-    D --> DS["Side-effect stylesheets, package stylesheets, watch files, ecopages: virtual imports"]
-    D --> DC["Imported declared Components"]
-    I --> REG["registerDiscoveredDependencies on the identity"]
-    DS --> REG
-    DC --> ATT["attachDiscoveredDependencies: components getter"]
-  end
-  subgraph Runtime["Runtime: per config"]
-    CFG["eco.page, eco.layout, eco.component or eco.html config"] --> ST["ComponentDeclarationStore.get(config)"]
-    REG --> ST
-    ATT --> WALK
-    ST --> CD["ComponentDeclarations: assets, lazy scripts, stylesheets, declaresScript"]
-    CD --> WALK["Collection walks the graph and merges declarations in order"]
-  end
-  PLAIN["Plain component: no config"] -. "its imports are found by discovery, attributed to the nearest declared owner" .-> D
-  WALK --> OUT["Dependencies of the Page Package"]
-```
+`ComponentDeclarationStore` resolves the assets of each config once and holds them weakly by config. A config never changes while its module exists, and an edit in development creates a new one. Collection only walks the graph and merges.
 
-Collection reads each config through its `ComponentDeclarations` (`page-loading/component-declarations.ts`): the config's stylesheets and eager scripts as asset definitions with their dedupe keys (a script entry with `content` becomes a verbatim classic script: a `type` attribute fails here, and in the build and dev the build runtime's parser (`BuildRuntime.checkInlineScript`, `page-loading/inline-script-check.ts`) checks it once, failing an `import`, `export`, `import()`, `import.meta` or a top-level `await` with the declaring file named, so the build's route preparation rejects it before any request; a sealed start has no build runtime and parses nothing; asset processing writes it into the head as authored, with `</script` and `<!--` escaped, and neither caches it nor records it in the ledger), its lazy scripts, its explicit and inferred stylesheet paths, and whether it ships a browser script of its own, eager or lazy. A script `src` is a path relative to the declaring file or a package specifier (`@acme/ui/elements`, anything that does not start with `./`, `../` or `/`): `SourceKeys.declaredScript` keys either, resolving a specifier from the declaring file's folder ([Build pipeline](/dev/build-pipeline#portable-paths)), so an eager, a lazy and an `ssr: true` script all reach a package entry without a file of the app that only imports it. A package reaches the browser only through a Browser Script or a module that imports it; a config that still sets `dependencies.modules` fails here with a message naming the replacement, since dropping it silently would lose a package load or a React Page hydration. An `ecopages:` virtual module a module imports is resolved in the graph of the module that imports it, so it declares no script and does not make its Component an Island Host. A config is a value of the module that declares it, so these never change while it exists; each renderer's `DependencyResolverService` resolves them the first time it reaches the config and keeps them, weakly, for that config. A development edit re-imports the module, and the new config is resolved afresh. Collection then only walks the graph and merges the declarations it reaches, in order, deduped by key; the one thing it adds per render is a lazy script's entry name, which names the Integration that owns the component.
+Rules for script entries that the types do not show:
 
-Component factories render through a context in `eco/component-render-context.ts`. The route renderer opens one per render with `runWithComponentRenderContext`, supplying the foreign-child runtime that hands off Components another Integration owns ([Integrations and foreign children](/dev/integrations-foreign-children)). The context lives in `AsyncLocalStorage`, so nested and concurrent renders keep their own across async work. The storage is module state: the renderer and the Components it renders import one core, in development as under `ecopages start`, where the server graph keeps core external.
+- A `src` that does not start with `./`, `../` or `/` is a package specifier, for eager, lazy and `ssr: true` scripts alike.
+- A `content` script is a classic script, written as authored. The build parses it and rejects a `type` attribute, an import, an export or a top-level `await`. A sealed start has no parser and trusts the build.
+- `dependencies.modules` was removed and throws, since ignoring it would lose a package load without a sign.
 
-A Page declares its data only through the `paths`, `props` and `metadata` options of `eco.page()`, one options object that keeps the Page's concerns together and lets its props type flow to every hook. `PageModuleLoaderService.assertNoLegacyPageExports` fails a module that still exports `getStaticPaths`, `getStaticProps` or `getMetadata`, naming the `migrate-to-eco-page` codemod. `assertNoIgnoredPageOptions` fails a module that exports `middleware` or a boolean `stream`, or has `middleware`, `cache` or `stream` on its `config`, while its Page declares none: core reads them only from the `eco.page()` options, and an MDX Page has none, so an export or `config` is where its author would write a guard that never runs. `getMetadataPropsForPage` lays the Page's `metadata` over `defaultMetadata` field by field, and `robots` directive by directive, so a Page that sets `follow: false` keeps a default `index: false`. `eco.page()` fails a page that still passes `staticProps` or `staticPaths`, since it would otherwise drop them silently, and names the `migrate-data-hooks` codemod. The hooks return their value directly: `paths` a list of `{ params }` (`PagePath`), `props` the props object. What `props` receives follows the Cache Strategy. A Static or revalidating Page's `props` receives the build context, `{ params, appConfig, runtimeOrigin }` (`PageBuildContext`), with `params` from `paths` at build and again when a revalidating Page regenerates; a cache hit does not run it. A Dynamic Page's `props` is its request handler: it runs on every request, never at build, and receives `PageRequestContext`, the build context plus `request`, `query` and read-only `locals`, typed from the Page's `middleware` list. `render` receives what the hook returned with `params` and `query` (`PagePropsFor<T>`) and never `locals`: the hook is the only place a Page reads them, and there is no `requires`. Either hook may return its props directly or as a Promise, and neither hook may return a `params` or `query` key, which `render` receives from the route: `GetProps` and `GetRequestProps` bar them by type, and `getPropsForPage` fails a hook that returns one anyway, naming the Page file. `EcoPageComponent` is a union on `cache` (`StaticEcoPageComponent | DynamicEcoPageComponent`), so a caller branches on `cache` before calling `props` or `resolveDependencies`: `PageModuleLoaderService.resolvePageModule` reads the hook as a `PagePropsHook` with its context, and `getPropsForPage` builds the request context from the `request`, `query` and `locals` of the render, failing a Dynamic Page's hook when the render has no `request`. A Dynamic Page's function-form `dependencies` receives `{ params, query }` without `props`; a Static Page's receives its props too. A Static Page's `cache` may also be a function (`GetCacheStrategy`) of `{ props, params, query }`, resolved per render as [Route rendering](/dev/route-rendering#page-cache) describes. MDX cannot call `eco.page()`, so the MDX-capable Integrations move its `getMetadata` export onto the Page with `moveMdxMetadataOntoPage` before core sees the module. The authoring API is in the [eco namespace reference](/docs/reference/eco-namespace).
+Component functions find the current render through `AsyncLocalStorage` (`component-render-context.ts`), so nested and concurrent renders stay apart. This needs one copy of core for the renderer and the Components, which the server graph guarantees by keeping core external.
 
-## Render-based type inference
+## A Page's data options
 
-`eco.component`, `eco.layout`, `eco.html` and `eco.page` are generic over the props and the element type (`E`). With no type arguments TypeScript infers `P` and `E` from `render`, and `eco.page` infers its props `T` from `props` or the annotated `render`. The behavior is pinned per Integration by `render-type-inference.test.ts(x)` in each Integration package (typechecked, since `@ts-expect-error` and `expectTypeOf` only run under `tsc`) and by `eco.render-inference.test.ts` in core. A union of props stays one component: `eco.component<A | B>` accepts the props of `A` and of `B` and rejects an object that matches neither, because `EcoComponent` (`types/contracts.ts`) tests `P` without distributing over it.
+`eco.page()` takes `paths`, `props` and `metadata` in one object, so one inferred props type reaches all of them. The Cache Strategy decides what `props` receives:
 
-Two limits come from TypeScript, not from the typing:
+| Page | `props` runs | It receives |
+| --- | --- | --- |
+| Static | At build | `PageBuildContext`: `params`, `appConfig`, `runtimeOrigin` |
+| Revalidating | At build and at each regeneration, never on a cache hit | The same |
+| Dynamic | On every request, never at build | `PageRequestContext`: also `request`, `query`, `locals` |
 
-- A call with some explicit type arguments infers none, so `eco.component<Props>` leaves `E` at the `EcoPagesElement` default. KitaJS elements are strings, so it still works there.
-- `eco.layout` puts `E` in the type of `children`, which TypeScript fixes before it reads the return type, so an unannotated layout takes the default element.
+- **`render` never receives `locals`.** The `props` hook is the one place where a Page reads them, so what reaches the markup is always explicit.
+- **`props` may not return `params` or `query`,** which `render` gets from the route. Types forbid it, and `assertNoRouteProps()` catches untyped code.
+- **`metadata` overrides `defaultMetadata` field by field,** and `robots` directive by directive. A Page that sets `follow: false` keeps a default `index: false`.
+- **`EcoPageComponent` is a union on `cache`.** Check `cache` before calling `props` or `resolveDependencies`.
 
-A Layout may take `children` wider than its own element type, since `P` only has to extend `LayoutProps<unknown>`. That is how one Layout wraps Pages of several Integrations: `eco.layout<string, LayoutProps<unknown>>`. A Page rejects a Layout whose `children` are narrower than the Page's element.
+`PageModuleLoaderService` rejects declarations that core would not read: the old module exports (`getStaticPaths`, `getStaticProps`, `getMetadata`, `cache`), and `middleware`, `cache` or `stream` outside the `eco.page()` options. This matters most for an MDX Page, which has no such options. A guard written there would never run and would leave the Page open. MDX keeps its `getMetadata` export, and `moveMdxMetadataOntoPage()` moves it onto the Page.
 
-`ResultOf` reads the return type of the callable part of a component, because `EcoComponent` is a union with the metadata-only shape, and `eco.embed()` returns the component's inferred element rather than `unknown`. MDX modules cannot be inferred: `declarations.d.ts` types every `.mdx` default export as `EcoComponent<Record<string, unknown>>`.
+## Type inference
+
+`eco.component`, `eco.layout`, `eco.html` and `eco.page` infer their props and element type from `render`. Tests named `render-type-inference.test.ts(x)` in each Integration, and `eco.render-inference.test.ts` in core, pin this. Three limits come from TypeScript:
+
+- A call with explicit type arguments infers none of the others, so `eco.component<Props>` gets the default element type.
+- `eco.layout` has the element type in `children`, which TypeScript fixes before it reads the return type. An unannotated Layout gets the default element.
+- An `.mdx` import cannot be inferred and has one general type.
+
+A union of props stays one component: `eco.component<A | B>` accepts either and rejects an object that matches neither.
 
 ## Layouts
 
-`eco.page({ layout })` normalizes one Layout or an outer-to-inner array, where an entry may be `{ component, props }`, into `config.layouts` and `config.layoutEntries` at factory time (`normalizePageLayouts`). A Layout renders with what its entry's `props` factory returns and nothing else: the shell does not inject `locals` into a Layout (`resolveLayoutEntryProps` in `layout-shell-props.service.ts`), so a Layout renders from the same props on the server and in the browser. The factory runs on the server only, and its context follows the Cache Strategy: on a Dynamic Page it receives `LayoutRequestContext`, `{ params, query, locals }` with `locals` typed from the Page's `middleware` list, the Locals the `props` hook reads; on a Static or revalidating Page it receives `LayoutBuildContext`, which has no `locals`. `StaticPageOptions` and `DynamicPageOptions` each declare `layout` with their context, and the option holds one entry type, `EcoPageLayoutEntrySpec<E, TContext>`: in a union of two entry types that both have a `props` function, an inline factory's parameter loses its contextual type. An entry shared by several Pages annotates the `locals` it reads on its factory parameter, so a Page whose list does not provide them, or a Static Page, does not compile; there is no global locals interface to type it otherwise, and `LayoutPropsContext` carries a `locals` with no keys. Normalized entries (`EcoPageLayoutEntry`) take `LayoutRequestContext`, and `resolveLayoutEntryProps` passes the render's `locals`, or `{}` when the render has none, as on a Static Page. An entry with no factory renders with no props. Layouts are never inferred from `src/layouts/` or route folders, and there is no `layoutsDir` or `componentsDir` option: config that sets either fails when it loads. HMR and React page identity each read the Layout from a reference (`AppRuntime.layoutFiles`, the build-time identity), and the lint rule `ecopages-roles/no-folder-role-check` (`scripts/oxlint-file-roles.ts`) fails on a `pages`, `layouts`, `components` or `views` path segment in `packages/**/src`, outside the router's `pages-dir.ts` and `file-roles.ts`. `mergeLayoutDependencies` adds only `eco.layout()` results to `dependencies.components`; a plain Layout function carries no config, so it is composed but not a graph node, and its imports reach the Page through plain-module discovery. Use `eco.layout()` only when a Layout needs browser scripts, `modules`, stylesheet attributes, an `integration` override or rendering by another Integration.
+`eco.page({ layout })` takes one Layout or an array from outer to inner. An entry may be `{ component, props }`. `normalizePageLayouts()` turns all forms into `config.layoutEntries` when the Page is created.
 
-Layouts persist by reference. A Layout module has one URL in the browser, so every Page that imports it gets the same function. With react-router's `persistLayouts` (on by default), a layout tier stays mounted while consecutive Pages pass the same function, and React keeps its state; with it off, each Page's tree is keyed so its layouts remount.
+- **A Layout receives only what its entry's `props` factory returns.** Core does not pass `locals` to it, so it renders from the same props on the server and in the browser.
+- **The factory runs on the server, once per render.** The HTML and the browser payload use the same result (`resolveRenderLayouts()`). On a Dynamic Page it also receives `locals`.
+- **A plain function works as a Layout.** It has no config, so it is not a graph node, and its imports arrive through discovery. Use `eco.layout()` for browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration.
+- **A Layout may accept `children` wider than its own element,** as in `eco.layout<string, LayoutProps<unknown>>`. This lets one Layout wrap Pages of several Integrations.
 
-A Layout must render its `children`. The type cannot prove it, since a function with fewer parameters is still assignable, so sequential layout composition passes a marker in `children` and reports a `LayoutChildrenNotRenderedError` when the marker is missing from the output. A static build throws it, so `ecopages build` fails. A development request logs a warning and returns the HTML. A production request returns it silently, because a layout may render a sign-in gate instead of the page on purpose. On a [streamed Page](/dev/route-rendering#streamed-pages), which must be a Dynamic Page or a view `ctx.render()` answers, a Layout can render its `children` in late content, so it is checked only when its late content ends. The late content of a Page its Layout leaves out is never sent.
+No Layout is inferred from a folder. The lint rule `ecopages-roles/no-folder-role-check` rejects source code that decides a role by a folder name.
+
+A Layout persists by reference. Its module has one URL in the browser, so all Pages that import it get the same function, and React keeps the state of a tier while that function stays the same. With `persistLayouts: false` the Page's tree is keyed and its Layouts remount.
+
+### A Layout that drops its children
+
+The type cannot prove that a Layout renders its `children`, since a function with fewer parameters is still assignable. Composition puts a marker before the children and looks for it in the output.
+
+| Render | Marker missing |
+| --- | --- |
+| `ecopages build` | Fails with `LayoutChildrenNotRenderedError` |
+| Development request | Logs a warning |
+| Production request | Says nothing: a Layout may show a sign-in form instead of the Page on purpose |
+
+On a [streamed Page](/dev/route-rendering#streamed-pages) the Layout may render its children late, so the check waits for the end of its late content. The late content of a Page that its Layout leaves out is never sent.

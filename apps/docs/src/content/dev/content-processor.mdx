@@ -4,78 +4,112 @@ description: "How @ecopages/content-processor scans collections, validates front
 section: packages
 order: 29
 sources:
-  - packages/processors/content-processor/src/plugin.ts
-  - packages/processors/content-processor/src/content-scanner.ts
-  - packages/processors/content-processor/src/content-plugins.ts
-  - packages/processors/content-processor/src/content-server-boundary-plugin.ts
-  - packages/processors/content-processor/src/codegen.ts
-  - packages/processors/content-processor/src/entry-images.ts
-  - packages/processors/content-processor/src/ownership.ts
-  - packages/processors/content-processor/src/types.ts
-  - packages/processors/content-processor/src/collection-types.ts
-  - packages/processors/content-processor/src/entry-source.ts
-  - packages/processors/content-processor/src/constants.ts
+  - packages/processors/content-processor/src/
   - packages/core/src/plugins/processor.ts
   - packages/core/src/route-renderer/page-loading/file-scoped-dependency-components.ts
 ---
 
 # Content processor
 
-`ContentProcessorPlugin` is a Processor (see [/dev/plugin-pipeline](/dev/plugin-pipeline)) that turns configured collection directories into generated TypeScript modules and exposes them as `ecopages:content/<collection>` virtual specifiers. Collection names must match `^[a-z][a-z0-9-]*$`.
+`ContentProcessorPlugin` is a [Processor](/dev/plugin-pipeline) that turns folders of MDX into typed modules. A Page imports a collection as `ecopages:content/<collection>` and gets validated frontmatter, without globbing files or loading any MDX until it asks for an entry.
+
+```mermaid
+flowchart LR
+  F["Content folder"] --> S["ContentScanner: glob, validate, sort"]
+  S --> G["Generated modules in the cache directory"]
+  G --> R["Resolve plugins, one per environment"]
+  R --> P["Page: entries, getEntry"]
+  R --> C["Server graph: getComponent, getEntryDependencies"]
+  R --> B["Browser graph: loadComponent"]
+```
 
 ## Scanning
 
-One `ContentScanner` per collection globs `**/*<ext>` under `srcDir/<contentDir>` for the collection's `extensions` (default `['.mdx']`). For each file it:
+One `ContentScanner` per collection reads `**/*<ext>` under `srcDir/<contentDir>`, for the collection's `extensions` (default `['.mdx']`). For each file it:
 
-- Reads the YAML frontmatter block itself, with the `yaml` parser and no file abstraction, so the scanner a Dynamic Page may import loads no build tooling, and validates it with `validateStandardSchema`, so any Standard Schema library works. An invalid file fails the generation, which fails `ecopages build` instead of the first request.
-- Derives `slug` by stripping the longest matching extension from the path relative to the content root, using `/` separators, and `segments` as `slug.split('/')`. Extensions are matched longest-first so `.react.mdx` strips cleanly when `.mdx` is also declared.
-- Sorts entries with `orderBy`, defaulting to slug order.
+- parses the YAML frontmatter and validates it with `validateStandardSchema`, so any Standard Schema library works. An invalid file fails the generation, and with it `ecopages build`, instead of the first request,
+- derives `slug`, the path below the content root without its extension, and `segments`, `slug.split('/')`. The longest matching extension wins, so `.react.mdx` is stripped whole when `.mdx` is declared too.
 
-A rejected scan is not cached, so fixing the file and saving recovers without a restart.
+Entries are sorted with `orderBy`, by slug when unset. A rejected scan is not cached, so fixing the file and saving recovers without a restart.
+
+The scanner reads frontmatter itself, with the `yaml` parser only. A Dynamic Page may import it, and must not load build tooling.
+
+An MDX compile needs the frontmatter removed as well. `withContentMdxPlugins()` from `@ecopages/content-processor/mdx` adds `remark-frontmatter` for that.
 
 ## Generated modules
 
-Per collection, `regenerateCollectionModule` writes three files under the Processor's cache directory (`<workDir>/cache/ecopages-content-processor/`). `appTypes()` declares the same modules for the app's [types entry](/dev/plugin-pipeline#types-entry), and names each `entryType` through an import type, because TypeScript ignores a relative `import` inside `declare module`:
+Each collection gets three files in the Processor's cache directory, `<workDir>/cache/ecopages-content-processor/`. A collection name must match `^[a-z][a-z0-9-]*$`.
 
 | Specifier | Generated file | Contents |
 | --- | --- | --- |
 | `ecopages:content/<c>` | `<c>.ts` | `entries`, `getEntry(slug)`, `getEntryBySegments(segments)`. Metadata only, so route preparation loads it cheaply. |
-| `ecopages:content/<c>/server` | `<c>.server.ts` | Per-slug lazy `import()` of each MDX file, `getComponent(slug)`, `getEntryDependencies(slug)`. |
-| `ecopages:content/<c>/component` | `<c>.server.ts` or `<c>.browser.ts` | `loadComponent(slug)` with a `collection` property. |
+| `ecopages:content/<c>/server` | `<c>.server.ts` | A lazy `import()` of each MDX file behind `getComponent(slug)` and `getEntryDependencies(slug)`. |
+| `ecopages:content/<c>/component` | `<c>.server.ts` or `<c>.browser.ts` | `loadComponent(slug)`, with a `collection` property. |
 
-The `.d.ts` files type each entry with the collection's `entryType`, `<module>#<Type>`. A relative module under `src` is imported through the app's `@/` alias, any other relative module by a path from the `.d.ts` file, and a package specifier, such as `@ecopages/docs-kit/config#DocsFrontmatter`, as written.
+An unknown slug gives a `404` `HttpError` from each of them.
 
-`/component` is one specifier with two resolutions. The server graph backs it with the same module as `/server`, so a Page importing both shares one component cache per slug. The Page Browser Graph backs it with the browser module, which loads a browser-compiled entry and returns the module's own default export.
+`/component` is one specifier with two resolutions. In the server graph it is the same module as `/server`, so a Page that imports both shares one component cache per slug. In the Page Browser Graph it is the browser module, which returns the entry's own default export.
 
-## Images in front matter
+### Types
 
-A collection lists the front matter fields that hold an image in `images`. The scan leaves their values as paths, so the schema of the app validates a string. The generated entries module then imports each file, and writes the imported value in place of the path, as if a module of the app had imported it ([Imported assets](/dev/build-pipeline#imported-assets)). The entry's type replaces the type of those fields with `ImageSource`.
+`appTypes()` declares the same modules for the app's [types entry](/dev/plugin-pipeline#types-entry), with entries typed by the collection's `entryType`, `<module>#<Type>`. The type is named through an import type, because TypeScript ignores a relative `import` inside `declare module`.
+
+A relative module under `src` is imported through the app's `@/` alias, any other relative module by a path from the types entry, and a package specifier, such as `@ecopages/docs-kit/config#DocsFrontmatter`, as written.
+
+### Images in frontmatter
+
+A collection lists the frontmatter fields that hold an image in `images`. The scan leaves their values as paths, so the app's schema validates a string. The generated entries module then imports each file and puts the imported value in place of the path, as if a module of the app had imported it ([Imported assets](/dev/build-pipeline#imported-assets)). The types give those fields `ImageSource`.
 
 A path is relative to the content file and starts with `./` or `../`. The import sits in a generated file, so `createEntryImagePlugin` reports a missing image with the content file that names it.
 
-## Server and client boundary
+## Resolving in server and browser builds
 
-`plugins()` returns one `server` plugin and the browser plugins (`environments: ['browser']`), declared separately so registration order cannot pick the wrong implementation.
+`plugins()` returns a resolver for each environment, declared separately so registration order cannot pick the wrong one, and the image check for both.
 
-- Server: resolves all three specifiers. `/server` and `/component` resolve to the generated file, which the server graph inlines with every entry's MDX, in dev and in a production build alike, so the collection shares the graph's instance of each module it imports; production emits them to `dist/server/`.
-- Browser: resolves entries and `/component` to generated files on disk (not a virtual namespace, so relative MDX imports resolve), and omits `/server`. `createContentServerBoundaryPlugin` throws if `/server` is still reached, with a message to move the import into a server-only Page option.
+- **Server.** All three specifiers resolve to the generated files. The server graph includes every entry's MDX, in development and production alike, so a collection shares the graph's instance of each module it imports. Production emits the files to `dist/server/`.
+- **Browser.** Entries and `/component` resolve to files on disk. A virtual module would leave the relative MDX imports without a directory to resolve from. `/server` has no resolver; `createContentServerBoundaryPlugin` fails the build when it is reached and says to move the import into a server-only Page option.
 
-Every resolve awaits `ensureCollectionsGenerated()`, which `setup()` also calls. `setup()` and every resolve share one generation promise, so a build that starts before `setup()` waits for the generated modules instead of finding none. A failed generation is dropped so the next caller retries.
+Every resolve waits for `ensureCollectionsGenerated()`, which `setup()` calls too. They share one generation, so a build that starts before `setup()` waits for the modules instead of finding none. A failed generation is dropped, and the next caller retries.
 
-## Ownership at render time
+## Rendering an entry
 
-Each entry component is wrapped by `invokeContentEntry`, which compares the entry's `identity.integration` with the active render context. When they differ and a foreign-child runtime exists, the entry is handed off to its owning renderer; otherwise it throws an ownership error. See [/dev/integrations-foreign-children](/dev/integrations-foreign-children). The generated module also throws if the MDX config lacks `identity`, since the MDX loader must attribute it (see [/dev/mdx](/dev/mdx)).
+### Dependencies
 
-## Joining route preparation
+A Page passes `getEntryDependencies(slug)` as its `dependencies` function. The result is `{ components: [entryComponent] }`, which `collectPageDependencyComponents` expands like any other Component, so the collector walks the entry's own MDX identity. The function does not copy `config.dependencies` or set `ownerFile`. See [Pages, layouts and components](/dev/pages-layouts-components).
 
-`getEntryDependencies(slug)` returns `{ components: [entryComponent] }`. A Page passes it as its `dependencies` function, and `collectPageDependencyComponents` expands the result into collector roots like any other Component. The collector walks the entry's MDX identity. It does not copy `config.dependencies` or set `ownerFile`. See [/dev/pages-layouts-components](/dev/pages-layouts-components).
+### Ownership at render time
 
-## Setup, watch and production
+On the server, each entry component is wrapped by `invokeContentEntry`, which compares the entry's `identity.integration` with the Integration that is rendering:
 
-- `setup()` generates every collection and types, then adds `routePrefix/<slug>` pathnames to `devPrewarmPaths` for collections with `devPrewarm` and `routePrefix`. They are read from the manifest at startup.
-- Watch paths are the collections' content roots. A body-only edit leaves the manifest unchanged (`no-op`), so generated files are not rewritten; the edited entry is a file of the Page's closure in the dev server graph, which rebuilds it ([Module loading](/dev/module-loading#development-the-dev-server-graph)). A created or deleted entry, or a changed slug, regenerates the collection; a frontmatter change rewrites only the entries module. Any other file under a content root, such as a co-located helper, is left to the graph the same way. A collection whose regeneration failed stays stale and regenerates on the next change.
-- `ecopages build` emits the entries and server modules; `listProductionServerModuleEntries()` names them for `server-modules.json`. `restoreBuildOutputs()` points the module maps at the emitted files and throws if one is missing; the Lit static-render worker calls it instead of `setup()`. Production `start` sets no Processor up: the Pages import the compiled collection modules from the server graph, and only the build plugins read the module maps.
+- same Integration, or no render in progress: the entry renders directly,
+- another Integration that can hand off a Foreign Child: the owning renderer renders the entry ([Integrations and foreign children](/dev/integrations-foreign-children)),
+- otherwise: an ownership error that names the file.
+
+An MDX `config` without `identity` throws, since the [MDX loader](/dev/mdx) must attribute it.
+
+## Development
+
+The Processor watches the content roots.
+
+| Change | Effect |
+| --- | --- |
+| Body of an entry | No generated file changes. The entry is part of the Page's closure in the dev server graph, which rebuilds it ([Module loading](/dev/module-loading#development-the-dev-server-graph)). |
+| Frontmatter of an entry | Rewrites the entries module only. |
+| Entry created or deleted | Regenerates the collection. |
+| Any other file, such as a helper beside an entry | Left to the graph. |
+
+A collection whose regeneration failed stays stale, and the next change regenerates it.
+
+`setup()` also adds `routePrefix/<slug>` paths to `devPrewarmPaths` for collections with `devPrewarm` and `routePrefix`. They are read once, at startup.
+
+## Production
+
+- **Build.** `listProductionServerModuleEntries()` names the entries and server modules, which the build emits and records in `server-modules.json`.
+- **Build worker.** The Lit static-render worker calls `restoreBuildOutputs()` instead of `setup()`. It points the module maps at the emitted files and throws if one is missing.
+- **Start.** No Processor is set up. The Pages import the compiled collection modules from the server graph, and only the build plugins read the module maps.
 
 ## Reading an entry's source
 
-`readContentEntrySource(appConfig, collection, slug)` returns an entry's file path and raw source, frontmatter included, read through the app's content processor (`readEntrySource()`, the collection's scanner), so it reads the file as it is now and fails for an unknown collection or slug. It finds the processor in `appConfig.processors` by name and recognises it by its `Symbol.for('ecopages.content-processor')` brand, not by class, since a Generated File may load another copy of the package; it fails, naming `contentProcessorPlugin()`, when the app has none, as at a production start. A Generated File calls it from `content()`, which the build runs after `setup()`; the Docs kit's Markdown twin is one.
+`readContentEntrySource(appConfig, collection, slug)` returns an entry's file path and raw source, frontmatter included. It asks the app's content Processor, so a reader never repeats the collection config, and it reads the file as it is now. A Generated File calls it from `content()`, which the build runs after `setup()`; the Docs kit's Markdown twin is one.
+
+It finds the Processor in `appConfig.processors` by name and recognises it by its `Symbol.for('ecopages.content-processor')` brand, not by class, since a Generated File may load another copy of the package. It fails for an unknown collection or slug, and when the app has no content Processor, as at a production start.

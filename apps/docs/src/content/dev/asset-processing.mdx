@@ -4,83 +4,148 @@ description: "How AssetProcessingService turns declared Dependencies into served
 section: build
 order: 8
 sources:
-  - packages/core/src/assets/asset-processing-service/asset-processing.service.ts
-  - packages/core/src/assets/asset-processing-service/asset-resolver.ts
+  - packages/core/src/assets/asset-processing-service/
   - packages/core/src/config/assembly/build-runtime.ts
-  - packages/core/src/assets/asset-processing-service/last-good-output.ts
-  - packages/core/src/assets/asset-processing-service/asset-dependency-keys.ts
-  - packages/core/src/assets/asset-processing-service/grouped-script-bundles.ts
-  - packages/core/src/assets/asset-processing-service/processors/
   - packages/core/src/assets/browser-asset-output.ts
   - packages/core/src/assets/hashed-browser-asset.ts
   - packages/core/src/assets/bundle-profile-plugins.ts
+  - packages/core/src/assets/dist-public-url.ts
+  - packages/core/src/assets/page-script-page-cache.ts
   - packages/core/src/plugins/integration-plugin.ts
+  - packages/core/src/types/asset-types.ts
 ---
 
 # Asset processing
 
-`AssetProcessingService` turns a declared asset, a script or stylesheet from a file, inline content or a package, into the file or inline content a Page links. Route preparation calls it for every Dependency it collects; [From graph to HTML](/dev/graph-to-html) covers how its results become the Page Package, and [Ledger and start](/dev/ledger-and-start) how production records and later replays them.
+A Component declares scripts and stylesheets. Asset processing turns each of them into what a Page can link: a file under `dist/client/assets`, a dev-server URL, or inline content. Every renderer calls it, so an Integration never writes an asset or chooses its URL itself.
 
-Every URL the service and its Processors emit, a file's `srcUrl`, a source-relative stylesheet href, a root-relative `url()` in an inline stylesheet and the browser build's output URLs, is a site-root path joined once with the Base Path (`joinBasePath(appConfig.basePath, path)`). The output files themselves stay unprefixed under `dist/client/`. A dist file is mapped to its URL by its path relative to the dist directory, so a `rootDir` that begins with the same path as the Base Path cannot be mistaken for an emitted URL.
+Route preparation collects a Page's Dependencies and passes them here. [From graph to HTML](/dev/graph-to-html) covers what happens to the results, and [Ledger and start](/dev/ledger-and-start) how a build records them and `ecopages start` replays them.
+
+## The path of one Dependency
+
+```mermaid
+flowchart TD
+  D["processDependencies(deps, integration)"] --> P["Deduplicate by key, then the Integration's prepareAssetDependencies hook"]
+  P --> C{"Content script?"}
+  C -- yes --> I["Escape it and write it inline"]
+  C -- no --> S{"Sealed start?"}
+  S -- yes --> L["Read the recorded output from the ledger, or throw"]
+  S -- no --> B{"Did the app-wide browser build record this script?"}
+  B -- yes --> L2["Use the recorded output"]
+  B -- no --> K{"Cached under its key and still fresh?"}
+  K -- yes --> R["Reuse it"]
+  K -- no --> Q["One of four processors, by kind and source"]
+  Q --> W["Cache it; in production also record it in the ledger and gzip CSS and JS"]
+```
+
+The four processors are file scripts, node-module scripts, file stylesheets and content stylesheets. Two concurrent requests for one key share one run, so two renders never write the same file at once. The order of the results is unspecified: match an output to its input by metadata such as `groupedBundle`, or call `processDependenciesInDeclarationOrder()`.
 
 ## One asset resolver per Integration
 
-Renderers depend on the `AssetResolver` contract (`asset-resolver.ts`): `processDependencies()` and `processDependenciesInDeclarationOrder()`. Each Integration creates its own resolver in `setup()`, and calls it with itself as the owner, so its optional `prepareAssetDependencies()` hook runs on the list before dispatch; a call without an owning Integration passes `undefined`. All resolvers of an app share the processed-asset ledger on `AppRuntime`.
+Renderers know only the `AssetResolver` contract. Each Integration creates its own resolver in `setup()`, and all of an app's resolvers share the processed-asset ledger on the `AppRuntime`.
 
-`setup()` picks the resolver by the ledger. Once `ecopages start` sealed it, the resolver is a `LedgerAssetResolver`, which answers from the ledger and loads no Processor or bundler ([Ledger and start](/dev/ledger-and-start)). Otherwise the build runtime supplies an `AssetProcessingService` (`BuildRuntime.createAssetProcessingService()`), so only build and dev code loads the Processors. An unsealed app finalized from a serve config has no build runtime, and its `setup()` fails with `Missing build runtime`. The service and the processors read the HMR manager from `runtime.build?.hmr`; nothing hands it to them.
+| App | Resolver | Why |
+| --- | --- | --- |
+| `ecopages start`, ledger sealed | `LedgerAssetResolver` | Answers from the ledger, so a start loads no Processor and no bundler |
+| `ecopages build` and `ecopages dev` | `AssetProcessingService`, from `BuildRuntime.createAssetProcessingService()` | Only build and dev code loads the Processors |
+| Finalized from a serve config, ledger not sealed | None: `setup()` throws `Missing build runtime` | A serve config builds nothing |
 
-The service dispatches each asset to one of four processors by kind and source: file and node-module scripts, content and file stylesheets. It holds the only processed-asset cache, keyed by `getAssetDependencyKey`, the dependency identity that deduplication and the ledger use too. A script's key hashes its bundle flags, every `bundleOptions` field and its bundle profile ([Bundle profiles](#bundle-profiles)). File outputs keep their source path, so development can check freshness.
+The Integration passes itself with each call, so that its optional `prepareAssetDependencies()` hook can reshape the list before dispatch. A call that no Integration owns passes `undefined`.
 
-Two kinds of script skip that path. A **content script**, which a `content` script entry declares, is an authored classic script: the service writes it as an inline head asset with `</script` and `<!--` escaped, whatever the cache or the ledger holds, so a sealed ledger needs no record of it, and no processor reads it. A **package script**, a node-module script whose `importPath` is a package specifier, is not bundled on its own in development: its processor asks the HMR manager for the URL an import of the package gets (`resolveModuleUrl`), so the script shares every module with the modules that import the package. An absolute path, an inline script and an unbundled script keep the bundling path.
+## Keys and caches
 
-In development, each applied change batch is announced on the build-input index, and every service evicts the cached assets whose source or bundled inputs the batch touched. Shared layout styles are therefore not rebuilt per navigated page, and a bundle is never served after one of its imports changed.
+`getAssetDependencyKey` gives a Dependency its identity. Deduplication, the service's cache and the ledger all use this one key, so two declarations with one key are built and served once.
+
+- A file is keyed by its source key, and a package script by its package path. The key is therefore the same after the project moves or its packages are reinstalled, which a start on another machine needs.
+- A script's key also hashes its bundle flags, every `bundleOptions` field and its [bundle profile](#bundle-profiles).
+- `attributes`, `inline` and `fromPackage` are part of the key, since they change the tag or the file. `name` only names an output, and is not.
+
+In development, each change batch on the build-input index evicts the assets whose source or bundled inputs it touched. A layout's stylesheet is not rebuilt for every page that uses it, and a bundle is not served after one of its imports changed. Outside production, a cached asset is also checked against its source hash and its emitted file on each use. When a page script gets a new URL, the development HTML cache is cleared, because cached pages embed the old one.
+
+Stylesheets have a second cache below this one: `ProcessedStylesheetCache` holds the output of the stylesheet Processor, which modules that import a stylesheet share ([Plugin pipeline](/dev/plugin-pipeline#stylesheet-processors)).
+
+## Scripts that are not bundled
+
+- **Content script.** An authored inline script, from a script entry with `content`. It is written into the document with `</script` escaped, and `<!--` too when it is not a data script. No processor, cache or ledger entry is involved, so a sealed start writes it from the declaration.
+- **Package script, in development.** A bundle of its own would carry a second copy of modules it shares with the app, such as React, and break the state they hold. Its processor therefore asks the HMR manager for the URL an import of the package gets (`resolveModuleUrl`). An absolute path, an inline script and an unbundled script do not take this path.
+- **Classic script.** It is compiled on its own, never bundled. A file that cannot be a classic script fails, and so do two files that would become one output, such as `a.ts` and `a.js`.
 
 ## How a stylesheet is processed
 
 ```mermaid
 flowchart TD
-  D["Stylesheet Dependency: file, content or package"] --> PK{"fromPackage?"}
-  PK -- yes --> PR["Rewrite url() and inline @import only; no Processor"]
-  PK -- no --> AP["applyStylesheetProcessors: the one stylesheet Processor, if its capability matches"]
-  AP --> SC["Core CSS scanner: inline leftover relative @import, partials join dependencies"]
+  D["Stylesheet file"] --> PK{"fromPackage?"}
+  PK -- "yes, plain CSS" --> PR["Inline @import; no Processor"]
+  PK -- "yes, CSS Module" --> AP
+  PK -- no --> AP["applyStylesheetProcessors: the app's stylesheet Processor, if it matches the file"]
+  AP --> SC["Core inlines the relative @imports the Processor left"]
   PR --> UR
-  SC --> UR["url() and image-set(): copy fonts, images and media by file type, never dotfiles"]
-  UR --> OUT{"Environment"}
-  OUT -- "production, inline, or outside srcDir" --> H["dist/client/assets, content-hashed"]
-  OUT -- "development, inside srcDir" --> SR["Source-relative path under distDir/assets"]
+  SC --> UR["url() and image-set(): copy fonts, images and media, never dotfiles"]
+  UR --> OUT{"Linked, in development, inside srcDir, not from a package?"}
+  OUT -- yes --> SR["Source-relative path, so CSS HMR can refresh the same href"]
+  OUT -- no --> H["Inline content, or a content-hashed file"]
 ```
+
+A stylesheet from a package skips the Processor because it is finished CSS. A package CSS Module is the exception, since only the Processor can scope it. The `@import` partials that were inlined join the asset's `bundledSourceKeys`, so an edit to a partial evicts the asset. [PostCSS processor](/dev/postcss-processor) and [Package stylesheets](/dev/pages-layouts-components#package-stylesheets) cover both cases in full.
 
 ## Where outputs land
 
+Every path is under `dist/client/assets`.
+
 | Asset | Output |
 | --- | --- |
-| A bundled script with HMR on | Its dev-transform URL, compiled when the browser requests it |
-| A bundled script | `dist/client/assets`, under Rolldown's `[name]-[hash]` name |
-| An unbundled file inside `srcDir`, in development | Its source-relative path, with a TypeScript extension turned into `.js` |
-| An unbundled file outside `srcDir`, or any unbundled file in production | `dist/client/assets`, named by a hash of its bytes (`writeHashedBrowserAsset`) |
+| Bundled file script, with HMR on | No file: its dev-transform URL, compiled when the browser asks for it |
+| Bundled file script inside `srcDir` | Its source folder, named `[name]-[hash]` by the bundler |
+| Bundled file script outside `srcDir`, or part of a group | The assets folder itself, named `[name]-[hash]` |
+| Package script, when it is built or copied | `vendors/` |
+| Classic script inside `srcDir` | Its source-relative path as `.js`, in development and production |
+| Other unbundled script, or a linked stylesheet, inside `srcDir`, in development | Its source-relative path; a stylesheet that is not `.css` gets `.css` appended |
+| The same in production, and any unbundled file outside `srcDir` | A name made from a hash of its bytes (`writeHashedBrowserAsset`) |
+| Linked stylesheet content, in development | `styles/style-<hash>.css` |
 
-A file outside `srcDir` has no source-relative path that stays inside `dist/`, which is why it always gets a hashed name; the write checks containment before creating the file. A stylesheet's relative `@import`s are inlined and its `url()` references emitted before it is written, whether or not a Processor ran; that, and package stylesheets, are covered in [PostCSS processor](/dev/postcss-processor) and [Pages, layouts and components](/dev/pages-layouts-components#package-stylesheets).
+A file outside `srcDir` has no source-relative path that stays inside `dist/`, which is why it gets a hashed name. A source-relative write checks that its target is inside `dist/client` first.
+
+One rule makes every URL (`distPublicUrl`): the output's path from `dist/client`, joined once with the Base Path. The files on disk carry no Base Path. A `rootDir` that begins with the same text as the Base Path therefore cannot be mistaken for an emitted URL.
 
 ## Grouped script bundles
 
-Scripts that carry a `groupedBundle`, such as Page Browser Graph scripts and lazy entries, are built together, one build per group, through one processing path for file entries. A grouped build carries every entry's external modules, `define` values and the plugins of every entry's bundle profile; conflicting `define` values fail before bundling, and so do two files under one entry name, since outputs are indexed by name. Each entry's output is found by its exact facade, so Pages named `blog` and `blog-post` never pick up each other's output. A grouped result is cached only when complete and reused only while its whole dependency-key set matches, so entries from differently composed Pages never mix. In production these scripts come from the app-wide browser build instead; see [Build pipeline](/dev/build-pipeline#the-app-wide-browser-graph).
+Scripts that carry a `groupedBundle`, such as Page Browser Graph scripts and lazy entries, build together, one build per group. In production they come from the app-wide browser build instead; see [Build pipeline](/dev/build-pipeline#the-app-wide-browser-graph).
+
+- **Options are merged.** A group's build takes every entry's external modules, `define` values and profile plugins. Conflicting `define` values fail before bundling.
+- **Names are unique.** Two files under one entry name fail, since outputs are indexed by name. Each output is found by its exact entry module, so pages named `blog` and `blog-post` never pick up each other's file.
+- **Caching is all or nothing.** A group is cached only when every entry has an output, and reused only while its whole set of keys matches, so entries of differently composed pages never mix.
+- **HMR needs no group.** With HMR on, or when an entry is inline or unbundled, each entry is processed on its own.
 
 ## Bundle profiles
 
-A script that needs build plugins of its own names a bundle profile in `bundleOptions.profile`: `{ integration, id, input? }`, where `input` is JSON with no absolute path. The asset carries no plugin object. The dependency key hashes the profile as written, so two scripts of one file that differ only in the profile's Integration, id or input get different keys, and the key is the same in every process that declares the script.
+A script that needs build plugins of its own names a bundle profile in `bundleOptions.profile`: `{ integration, id, input? }`. `input` is JSON and must not hold an absolute path, because the profile is part of the dependency key.
 
-Only the build turns a profile into plugins. When it bundles a script, here or in the app-wide browser build, `getBundleProfilePlugins` (`assets/bundle-profile-plugins.ts`) asks the Integration the profile names for `bundleProfiles(profile)` and passes each returned plugin once, deduplicated by identity. A profile of an Integration the app does not register, or one the Integration does not know, fails the build. `IntegrationPlugin.bundleProfiles` knows no profile by default.
+The asset carries data and no plugin object. A sealed start can therefore compute the key of a script and find its output without loading any of the plugins that built it.
 
-React names `react-page` for a Page module and `react-island` for an island module, with the source keys of the entry and of the islands bundled with it as `input`. `ReactPlugin.bundleProfiles` maps both to the foreign-JSX override, the client-graph boundary of those entries, the foreign boundary and, with MDX enabled, the MDX loader ([React](/dev/react#client-graph-boundary)). The renderer and `HydrationAssetService` only name the profile, so a sealed start keys an island against the ledger without constructing any of those plugins.
+Only the build turns a profile into plugins. `getBundleProfilePlugins` asks the Integration the profile names for `bundleProfiles(profile)`, and passes each plugin once, deduplicated by identity. A profile of an unregistered Integration, or one the Integration does not know, fails the build. `IntegrationPlugin.bundleProfiles` knows no profile by default.
+
+React has two: `react-page` for a Page module and `react-island` for an island module. See [React](/dev/react#client-graph-boundary) for the plugins they stand for.
 
 ## Failures
 
-A processor error, grouped or not, rejects `processDependencies`, so the build or the request fails with the bundler's message and a Page is never written without a script it declared. Any asset in `ecopages dev` is the exception, covered next. A missing processor or a missing source file is logged and skipped. One exception keeps a production server serving: outside static generation (`staticGenerationActive`), a processor error there is logged and the Page renders without the asset, because a request-time rebuild can fail for reasons the build did not, such as a deploy without sources.
+| Where | A processor fails | The source file is missing |
+| --- | --- | --- |
+| `ecopages build`, and any static generation | The build fails with the bundler's message | Skipped with a warning |
+| `ecopages dev`, answering a request | The page renders with the last good output, and the overlay shows the error | Skipped with a warning |
+| Production server, ledger not sealed | Logged; the page renders without the asset | Skipped with a warning |
+| `ecopages start`, ledger sealed | Nothing is processed: an asset the build did not record, or whose recorded file is gone, is an error that asks for a new build | The same |
+
+A build never writes a page without a script it could not compile. A file it skipped as missing is not in the ledger, so the page that declares it fails at start.
+
+The rule for an unsealed production server exists because a request-time rebuild can fail for reasons the build did not have, such as a deploy without sources.
 
 ### A broken asset in development
 
-`ecopages dev` stays usable while a stylesheet or a script is broken. `keepsLastGoodOutput` (`last-good-output.ts`) is the one place that decides it: a development `NODE_ENV` outside static generation. Stylesheets, scripts and the build requests of stylesheet imports all ask it. There an asset that fails does not reject `processDependencies`. The service logs the error, shows it in the browser overlay through `IHmrManager.reportBuildError` with a message that names the kind and the source, and answers with the last good output of that dependency, so the Page renders with the asset it had. The file of a source-relative asset is still on disk, since a failed transform or bundle writes nothing. An asset that never processed since the dev server started has no last good output, so the Page renders without its link or script tag; core does not emit an empty placeholder file. The next request after a good save processes the asset again and serves the new output.
+`keepsLastGoodOutput` is the one place that decides whether an asset may fall back: a development `NODE_ENV`, outside static generation. Stylesheets, scripts and the build requests of stylesheet imports all ask it.
 
-The rule covers every script the service builds while it answers a Page request: file scripts, inline file scripts, classic scripts, node-module scripts, and grouped bundles, which fall back to the last good bundle of the same group (`groupedBundle.id`) as a whole. A bundled file script in development is not built here at all: the file-script processor registers it with the HMR manager and the [dev transform server](/dev/dev-server) compiles it when the browser asks, with the same rule. A Page module, or a Component module a Page imports, that fails to build on the server is outside it: the Page cannot render without its module, so that request still fails with the bundler's message.
+When an asset fails there, the service logs the error, sends it to the browser overlay with the kind and the source of the asset, and answers with the last good output of the same key. A failed transform writes nothing, so the last good file is still on disk. A grouped bundle falls back as a whole, to the last good bundle of the same `groupedBundle.id`. An asset that never processed since the server started has nothing to fall back to, and the page renders without its tag. The next request after a good save processes the asset again.
 
-`ecopages build`, `ecopages start` and any static generation keep the rules above: a build fails loudly, and a production server drops only the asset.
+Two cases follow other rules:
+
+- A bundled file script is not built here in development. The [dev transform server](/dev/dev-server) compiles it when the browser asks for it, with the same fallback.
+- A Page module, or a Component module it imports, that fails to build on the server fails the request, since the page cannot render without it.

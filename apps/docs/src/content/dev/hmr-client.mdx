@@ -20,25 +20,115 @@ sources:
 
 # HMR client
 
+The HMR client is the browser side of `ecopages dev`: it holds one WebSocket to the dev server and turns each event into the smallest change of the page that shows the edit. In order of preference that is a module swap, a stylesheet refresh, a soft reload through the navigation runtime, or a full reload.
 
-The HMR client, `@ecopages/core/hmr/client/hmr-runtime`, is an entry of the browser-first vendor graph ([Dev server](/dev/dev-server#the-vendor-graph)), so it shares the modules of `@ecopages/core/client`, and the state they hold, with every other browser module of the page. `HmrManager.ensureRuntimeReady()` resolves its vendor URL after the startup vendor build, and every HTML response that is a document gets it as a module script at the start of `<head>`, so it runs before page scripts; the error document of a failed HMR client build, below, has none. It connects to `/_hmr` with the vendor graph version read from the Page’s `eco-browser-build` meta as the `browserBuild` query, so the server sends `reload` to a page rendered against an earlier vendor build ([Dev server](/dev/dev-server#the-vendor-graph)), and handles each event the [strategies](/dev/hmr-strategies) send:
+Two rules explain most of the code below:
 
-| Event | Client behavior |
+- **A page never stays stale.** Whatever cannot be applied in place ends in a reload.
+- **A broken save changes nothing.** The page keeps the modules it runs, and their state, until a save builds.
+
+Which event an edit sends is decided on the server: see [HMR strategies](/dev/hmr-strategies).
+
+## How the page gets it
+
+The client, `@ecopages/core/hmr/client/hmr-runtime`, is an entry of the browser-first [vendor graph](/dev/dev-server#the-vendor-graph). It therefore shares the modules of `@ecopages/core/client`, and the state they hold, with every other browser module of the page.
+
+`HmrManager.ensureRuntimeReady()` resolves its URL. `injectDevClientRuntimes()` adds it to every HTML response that is a document, as a module script at the start of `<head>`, so it runs before the page's scripts. The [Dev Toolbar](/dev/dev-toolbar) comes right after it.
+
+On start the client does three things before any page script runs:
+
+1. `recordServerHead()` records the head the server rendered, so a head merge after an edit keeps what scripts insert at runtime ([Navigation](/dev/navigation#contract-for-router-authors)).
+2. `enableReloadStatePreservation()` tells the navigation runtime to record what a soft reload must keep. Production navigation records nothing.
+3. It connects to `/_hmr`. The URL names the vendor graph version of the page (`browserBuild`) and the newest change the page holds (`change`), so the server can tell an outdated page to reload.
+
+### When the client does not build
+
+That is a build error, and the dev server still starts. The failure is logged once, sent to every browser that connects, and answers each HTML request with an uncached `500` document that names the cause. That document loads no client.
+
+The client builds again on the next change, install or vendor commit, and on the next HTML request once the vendor registry's retry cooldown has passed. The first success clears the error and reloads the connected pages, with no restart.
+
+HMR is not turned off instead. Scripts would then be bundled one by one, each with its own copy of core, and the page would hold two navigation coordinators.
+
+## Events
+
+| Event | What the client does |
 | --- | --- |
-| `update` | Calls every handler registered for the module's path with one URL: the `moduleUrl` the server issued, the one the module's importers name now, plus the page's vendor graph version (`g`, read from the `eco-browser-build` meta). The URL carries a version only an edit of the module's closure changes, so a module of an import cycle is one instance, and an update imported after the graph moved is refused with `409` and the `reload` of the commit follows. A handler that returns `false` declines the update, and one that returns `'partial'` updated what it owns while the rest of the page can show the module too, as React's island handler answers on a React Page. The update is applied when one handler applies it. When every handler declines or takes part, or the module has none, and the update carries `fallback` events, the client applies those events instead, as part of the same message, so they do not clear the errors shown: the server names them for the case where the module cannot take the update in place. An update every handler declines, with no fallback, reloads, since the page would keep a module it shows stale; one a handler took part of does not, since there is no rest to update. Without a handler or a fallback, a dev-transform module that is the active page module asks the navigation runtime for a soft reload (`clearCache: false`); any other dev-transform module is re-imported, so a tab that finished loading does not reload for a module it does not show, such as a Page module a fallback imported there earlier. While the document still loads, the page reloads instead, since the module may be on its way at the version before the edit. A module that arrives later is caught when it registers its handler: the registry keeps the newest version of each update no handler took, also of one whose fallback was applied, and a page that takes the module at an earlier one reloads (`reloadIfModuleIsOutdated()`). An Island Host names its module without a version, so the island runtime imports it at the versioned URL of its preload link and registers the handler with that URL. A module with no preload link is imported without a version, and the runtime watches that import instead (`watchModuleImport()`): when an update of the module arrived in between, the page reloads once a host uses the module. An update whose URL the server refuses, because the file was saved again before the browser asked for it, is applied at the URL the module has now, which `/assets/__eco_dev__/@build?url=` names in a header, so a quick second save keeps the state of the page. A non-dev-transform URL without a handler, an unhandled soft reload, or any throw falls back to `layout-update` handling. A save that only breaks a module sends no `update`, so the page keeps the modules it runs and their state until a save builds ([Dev server](/dev/dev-server#the-vendor-graph)). |
-| `css-update` | Sets a `t` query on the stylesheet `link` whose pathname is exactly `path`, the href the server resolved from the changed source, so the browser refetches only that file. An inline stylesheet built from a file names that href on its `<style>` in `data-eco-hmr-href`, and a link to the file, marked `data-eco-hmr-inline`, replaces the `<style>` once it has loaded. A client navigation treats that link as the `<style>` it replaced: a page without the stylesheet drops it, and a page that has it puts its own `<style>` in the link's place. The first refresh records the `href` the server rendered in `data-eco-hmr-href` (`ECO_HMR_HREF_ATTRIBUTE`), and a head update keys and keeps the link by it, so a later refetch or navigation neither reloads the stylesheet nor swaps it for a cached copy of the version before the edit. |
-| `layout-update` | Soft reload through the navigation runtime with `clearCache: true`, which fetches the current URL and takes the Page module from the document it gets, stamped with the current graph version; if no runtime handles it, a reload through the recovery script's budget, the one every recovery reload shares, so a page whose updates keep failing stops reloading and says so. |
-| `reload` | `location.reload()`, or a reload through the recovery script's budget when the event carries a `reason`: `missed-change` is [below](#a-change-the-page-could-not-hear-of). The server sends `outdated-build` when a vendor rebuild changes a file of the previous build, and on connect to a page whose version is not the current one. Between the rebuild and the reload the dev server refuses each request that names the page's earlier version with `409` ([Dev server](/dev/dev-server#the-vendor-graph)), so the page never loads a file of the new graph. A document the server refused to send, because the graph moved while it was made, is the uncached error document, which reloads itself the same way, and a document whose scripts are refused after a commit is reloaded by the recovery script the injector adds ([Dev server](/dev/dev-server#the-vendor-graph)), which does not depend on the HMR client having run. |
-| `error` | Logs and offers the message to the Dev Toolbar, with an in-page fallback overlay. |
-| `errors-changed` | Clears the errors the page shows, as every event but `error` does, and nothing else. The server sends it when an error it sent has ended and no other event has told the pages, followed by the errors that still stand. |
+| `update` | Applies one module in place ([below](#applying-a-module-update)). |
+| `css-update` | Refetches one stylesheet ([below](#refreshing-a-stylesheet)). |
+| `layout-update` | Soft reload with `clearCache: true`: it fetches the current URL and takes the Page module from that document. If no runtime handles it, a recovery reload. |
+| `reload` without a reason | A deliberate reload, which is not counted. |
+| `reload` with `reason: 'outdated-build'` | A recovery reload. Sent when a vendor rebuild changes a file of the previous build, and on connect to a page of another version. |
+| `reload` with `reason: 'missed-change'` | A recovery reload, for [a change the page could not hear of](#a-change-the-page-could-not-hear-of). |
+| `error` | Logs the message and shows it ([Build errors](#build-errors)). |
+| `errors-changed` | Clears the errors the page shows, as every event but `error` does, and nothing else. |
 
-The [Dev Toolbar](/dev/dev-toolbar) loads from the module-first vendor graph after the HMR client. Its imports of core use core's browser-first entry URLs. Both clients load from `/assets/vendors/` while HMR is enabled. A missing toolbar package or a failed toolbar build is logged and leaves HMR on. If the HMR client fails to build, that is a build error and the dev server still starts: the failure is logged once, sent to every browser that connects, and answers each HTML response with an uncached `500` error document that names the cause. The next change, install or vendor commit builds the client again, and so does the next HTML request once the vendor registry's retry cooldown has passed; the first success clears the error, reloads the connected pages and serves HMR as usual, with no restart. HMR is not turned off, since scripts would then be bundled one by one, each with its own copy of core, and the page would hold two navigation coordinators. On start the client calls `enableReloadStatePreservation()` on the navigation runtime, so the active router records what a soft reload must keep before any page script changes the markup; production navigation records nothing.
+Before it acts on `reload`, `layout-update` or `update`, the client waits up to five seconds for a navigation in flight to settle, so an update does not race a page swap.
 
-An unclaimed `error` message appears once in a fixed element appended to `<html>` (`hmr/client/build-error-overlay.ts`); Escape, Dismiss or a click outside a text selection removes it, and any event but `error` clears it. The server sends the errors that still stand after each of those, so an error stays until its cause is fixed. It keeps the errors it sent since the last such event (`HmrManager.shownErrors`), those sent to a page on connect included, and compares them with the ones that stand after each batch of changes (`settleBuildErrors()`) and after each module request, which can end an error with no save. A fix that changes nothing for the browser, such as a CSS Module restored to its previous contents, therefore clears the error with an `errors-changed`. Core keeps the active messages and the listeners in a Browser Runtime module (`hmr/client/build-error-registry.ts`). A custom toolbar subscribes with `subscribeToBuildErrors` and calls `claim()` to take the messages, as the public [Dev toolbar](/docs/core/dev-toolbar) docs describe; a listener that subscribes late receives the active messages at once, and no listener claiming leaves them to the overlay. A listener that throws is logged and skipped, and its claim does not count, so one broken toolbar cannot stop the other listeners, the overlay or the HMR message that reported the error.
+### Reloads
 
-Browser modules register handlers with `registerHmrHandler(moduleUrl, handler)` from `@ecopages/core/dev-client` (`hmr/client/hmr-handler-registry.ts`), which returns the function that removes the handler. The registry is module state, not a `window` property: the HMR client and the modules that register load it once from the vendor graph. A module is keyed by its path, without origin or query, because its URL carries a version or cache-bust query that changes with every edit, and a module can have several handlers. React Island Hosts and Pages register handlers that import the new module and apply it to the mounted components. The island handler also replaces the components it keeps for later hosts, and declines an update when no host of the module is on the page, so the fallback can reach a Page that imports the module. The Page Browser Runtime replaces the handler on each activation and unregisters it when the Page root is released. The client records the `batch` number of each event before it handles it (`hmr-update-batch.ts`), and `getHmrUpdateBatch()` from `@ecopages/core/dev-client`, internal, returns the newest. On start it records the server head (`recordServerHead`), before any script of the page runs, so a head merge after an edit keeps what scripts insert at runtime ([Navigation](/dev/navigation)). An update a React handler applies in place then refetches the page's server render once for its batch and merges its head, as the routers' soft navigation does ([React](/dev/react#hmr)); a refetch that fails shows its error with `reportBuildError` from `@ecopages/core/dev-client` and keeps the page. `reportBuildError` records the message in the build error registry (`hmr/client/build-error-registry.ts`), which hands the active messages to a toolbar that subscribes later, so loading the module has no side effect. Before acting on `reload`, `layout-update` or `update`, the client waits up to five seconds for an in-flight navigation transaction to settle, so an update does not race a page swap.
+The client never calls `location.reload()`. It hands every reload to the recovery script, a classic script that the injector adds ahead of it, which leaves the document only once the dev server answers. A tab that navigated during a restart would land on the browser's connection error page and never come back.
 
-The HMR client updates the connection state on WebSocket open and close. After a close it connects again and never gives up, so a tab left open recovers whenever the server is back. Each wait is a quarter of the time the server has been away, at least 100 ms and at most 5 s: the page shows an edit that restarted the server at most a quarter later than the restart took, and a stopped server gets one try every 5 s. A connection counts as the server being back once a message arrives or it has stayed open for a second, so a proxy that accepts and drops the socket gets the longer waits too. `isHmrConnected()` from `@ecopages/core/dev-client` reads that state, which lives in `hmr/client/hmr-session.ts`. React hydration and React Router publish the active Page module URL with `setActivePageModule(url)` from `@ecopages/core/client`, and hydration cleanup clears it with `setActivePageModule(undefined)`. The HMR client uses that URL to recognize updates to the active Page and select the module for a soft reload. It lives in `client/active-page-module.ts`, not in the HMR session, because the routers call it in production too, and `@ecopages/react-router` is loaded by a production start, which must reach no HMR module. Both are Browser Runtime modules shared by the HMR entry and the modules that import the two entries. `@ecopages/core/dev-client` holds the development browser API (HMR handlers, build errors, hydration timing, the dev toolbar contract); no serve entry may import it.
+A **recovery reload** also counts against a budget that every recovery path shares: three in 30 seconds. A page whose updates keep failing therefore stops reloading and says so. The script, its budget and the `409` it answers are in [Dev server](/dev/dev-server#the-vendor-graph).
+
+## Applying a module update
+
+An `update` names a module by its path and carries `moduleUrl`, the URL the server issued and the module's importers name now. The client adds only the page's vendor graph version (`g`). One URL per version keeps a module of an import cycle a single instance.
+
+Browser modules take part by registering a handler with `registerHmrHandler(moduleUrl, handler)` from `@ecopages/core/dev-client`, which returns the function that removes it. The registry keys a module by its path, without origin or query, because the query changes with every edit. A module can have several handlers; each runs with the same URL, and answers:
+
+- `false` to decline: the module cannot take the update in place.
+- `'partial'` when it updated what it owns, while another part of the page can show the module too. React's island handler answers this on a React Page.
+- anything else when it applied the update.
+
+An update can carry `fallback` events, which the server chose for the case where the module cannot take it in place. They belong to the same message, so they do not clear the errors shown.
+
+| Module | With a fallback | Without one |
+| --- | --- | --- |
+| One handler applied it | Done | Done |
+| Handlers answered `'partial'`, none applied it | Fallback events | Done: there is no rest to update |
+| Every handler declined | Fallback events | Reload: the page would keep a stale module it shows |
+| No handler, the active Page module | Fallback events | Soft reload with `clearCache: false` |
+| No handler, the document still loads | Fallback events | Reload: the module may be on its way at the old version |
+| No handler, another module | Fallback events | Import it, so a tab does not reload for a module it does not show |
+| No handler, not a dev-transform URL | Fallback events | Reload |
+
+"Reload" here is a soft reload, then a recovery reload if no runtime handles it. A handler, import or fallback that throws ends there too, with one exception. The server refuses a URL with `409` when the file was saved again before the browser asked for it; the client then asks for the URL the module has now and applies the update there, so a quick second save keeps the state of the page.
+
+The active Page module is the one React hydration or React Router published with `setActivePageModule(url)`.
+
+### A module that arrives late
+
+An update can come while the page still loads the module, before any handler is registered. Nothing would tell the page later, so it checks itself:
+
+- The registry keeps the newest version of each update no handler took, also one whose fallback was applied. `registerHmrHandler()` reloads the page when it takes the module at an earlier version (`reloadIfModuleIsOutdated()`).
+- A module imported without a version, such as one an Island Host names with no preload link, cannot be compared. `watchModuleImport()` watches the import instead: when an update of the module arrived in between, the page reloads once a host uses it.
+
+### React's handlers
+
+React Pages and Island Hosts register handlers that import the new module and apply it to the mounted components.
+
+- The island handler also replaces the components it keeps for later hosts. It declines when no host of the module is on the page, so the fallback can reach a Page that imports the module.
+- The Page Browser Runtime replaces its handler on each activation and removes it when the Page root is released.
+- An update applied in place refetches the page's server render and merges its head ([React](/dev/react#hmr)). The client records the `batch` number of each event before it handles it, and `getHmrUpdateBatch()` (internal) returns the newest, so all updates of one batch share one refetch. A refetch that fails shows its error with `reportBuildError()` and keeps the page.
+
+## Refreshing a stylesheet
+
+A `css-update` names the exact href the changed source is served at. The client sets a `t` query on the `link` with that pathname, so the browser refetches only that file.
+
+- **The rendered href is kept.** The first refresh records it in `data-eco-hmr-href` (`ECO_HMR_HREF_ATTRIBUTE`). A head update keys the link by it, so a later navigation neither reloads the stylesheet nor swaps it for a cached copy from before the edit.
+- **An inline stylesheet built from a file becomes a link.** The `url()`s of the served file are relative to it, so its text cannot go into the `<style>`. A link marked `data-eco-hmr-inline` replaces the `<style>` once it has loaded. A client navigation treats the two as one stylesheet.
+
+## Build errors
+
+The server owns which errors stand. The client forgets the ones it shows on every event but `error`, and the server sends the standing ones again after each of those events. So an error stays until its cause is fixed.
+
+An error can also end without such an event, such as a CSS Module restored to its previous contents. `HmrManager` keeps the errors it sent since the last clearing event (`shownErrors`) and compares them with the ones that stand, after each batch of changes and after each module request (`settleBuildErrors()`). When one has ended, it sends `errors-changed` and then the errors that remain.
+
+In the page, `reportBuildError()` records a message in `hmr/client/build-error-registry.ts`, and a listener or core's own overlay shows it:
+
+- A toolbar calls `subscribeToBuildErrors()` and takes the messages with `claim()`. A listener that subscribes late gets the active messages at once. The public [Dev toolbar](/docs/core/dev-toolbar) docs describe this contract.
+- Without a claim, `build-error-overlay.ts` shows each message once in an element appended to `<html>`, since a router replaces the body. Escape, Dismiss or a click that selects no text removes it.
+- A listener that throws is logged and skipped, and its claim does not count. One broken toolbar cannot stop the other listeners, the overlay or the HMR message that reported the error.
 
 ## A change the page could not hear of
 
@@ -51,8 +141,24 @@ An event reaches only the pages connected when it is sent, and a page connects a
 
 The count is taken when an event is announced, which is after the server marked the changed files dirty. A document rendered between the two holds the change and still reloads once: the server prefers one reload too many over a page that stays old. The numbers start again with each server process. The vendor graph version names the process, so a page of an earlier one reloads as an outdated build and its number is not compared.
 
-The reload goes through the recovery script's budget, so a page that misses a change at every load, such as one whose render writes a watched file, stops after three reloads and says so in the console. A document the server asked to recover does not confirm its version, which would end the count.
+The reload is a recovery reload, so a page that misses a change at every load, such as one whose render writes a watched file, stops after three and says so in the console. A document the server asked to recover does not confirm its version, which would end the count.
 
-## Soft reload from the client
+## Reconnecting
 
-A soft reload refetches the current URL and commits it into the live document instead of reloading it. The client uses `getEcoNavigationRuntime()` to reach the same coordinator as the routers. Its `reloadCurrentPage()` forwards the request to the registered runtime of the active owner. How [browser-router](/dev/browser-router) performs the fetch, the morph and the state preservation is on its own page, and [react-router](/dev/react-router) covers the React side. When no runtime handles the request, the client falls back to `location.reload()`.
+After a close the client connects again and never gives up, so a tab left open recovers whenever the server is back.
+
+- Each wait is a quarter of the time the server has been away, at least 100 ms and at most 5 s. The page shows an edit that restarted the server at most a quarter later than the restart took, and a stopped server gets one try every 5 s.
+- The server counts as back once a message arrives or a connection has stayed open for a second. A proxy that accepts and drops the socket therefore gets the longer waits too.
+- A tab that reconnects clears the errors it shows first, because it may have missed the end of one. The server greets it with those that stand.
+
+`isHmrConnected()` from `@ecopages/core/dev-client` reads the connection state.
+
+## Where the state lives
+
+Handlers, errors, the connection state and the batch number are module state, not `window` properties. The HMR client and the modules that use them load each one once, from the vendor graph.
+
+`@ecopages/core/dev-client` is the development browser API: HMR handlers, build errors, hydration timing and the Dev Toolbar contract. No serve entry may import it.
+
+`setActivePageModule()` is in `client/active-page-module.ts` and exported from `@ecopages/core/client` instead. The routers call it in production too, and a production start loads `@ecopages/react-router`, which must reach no HMR module.
+
+A soft reload goes through `getEcoNavigationRuntime()`, the coordinator the routers share: `reloadCurrentPage()` forwards the request to the runtime that owns the page ([Navigation](/dev/navigation)). How a router fetches, swaps and keeps state is in [Browser router](/dev/browser-router) and [React router](/dev/react-router).

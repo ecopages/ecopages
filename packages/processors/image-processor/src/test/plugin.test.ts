@@ -50,15 +50,20 @@ afterEach(() => {
 });
 
 describe('ImageProcessorPlugin', () => {
-	test('routes a watch batch through one processing call and each deleted source', async () => {
+	test('routes the source images of a watch batch through one processing call and each deleted source', async () => {
 		const rootDir = path.fromNative(
 			fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-watch-batch-')),
 		);
 		tempRoots.push(rootDir);
+		const sourceDir = path.join(rootDir, 'src', 'images');
 		const plugin = createImageProcessorPlugin({
-			sourceDir: path.join(rootDir, 'src', 'images'),
+			sourceDir,
 			outputDir: path.join(rootDir, 'dist', 'client', 'images'),
 		});
+		plugin.setContext(
+			await finalizeEcoPagesConfig({ rootDir, baseUrl: 'http://localhost:3000', processors: [plugin] }),
+		);
+		await plugin.setup();
 		const processSpy = vi.spyOn(plugin, 'process').mockResolvedValue();
 		const deleteSpy = vi.spyOn(plugin, 'deleteProcessedImagesbyPath').mockResolvedValue();
 		const watchConfig = plugin.getWatchConfig();
@@ -67,16 +72,16 @@ describe('ImageProcessorPlugin', () => {
 		}
 
 		await watchConfig.onChanges({
-			created: ['/images/created.png'],
-			changed: ['/images/changed.png'],
-			deleted: ['/images/deleted.png'],
+			created: [`${sourceDir}/created.png`, `${rootDir}/src/public/hero.png`],
+			changed: [`${sourceDir}/changed.png`],
+			deleted: [`${sourceDir}/deleted.png`, `${rootDir}/src/public/hero.png`],
 			bridge: {} as never,
 		});
 
 		expect(processSpy).toHaveBeenCalledTimes(1);
-		expect(processSpy).toHaveBeenCalledWith(['/images/created.png', '/images/changed.png']);
+		expect(processSpy).toHaveBeenCalledWith([`${sourceDir}/created.png`, `${sourceDir}/changed.png`]);
 		expect(deleteSpy).toHaveBeenCalledTimes(1);
-		expect(deleteSpy).toHaveBeenCalledWith('/images/deleted.png');
+		expect(deleteSpy).toHaveBeenCalledWith(`${sourceDir}/deleted.png`);
 	});
 
 	test('finalization leaves images and their types alone until setup', async () => {
@@ -306,6 +311,30 @@ describe('ImageProcessorPlugin', () => {
 
 		expect(processDirectorySpy).toHaveBeenCalledTimes(2);
 		expect(fs.readdirSync(outputDir).some((file) => file.endsWith('.webp'))).toBe(true);
+	});
+
+	test('setup encodes an image again that was replaced while no server ran', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-image-processor-replaced-')));
+		tempRoots.push(rootDir);
+		const sourceDir = path.join(rootDir, 'src', 'images');
+		fs.mkdirSync(sourceDir, { recursive: true });
+		const setupNewPlugin = async () => {
+			const plugin = createImageProcessorPlugin({
+				sourceDir,
+				outputDir: path.join(rootDir, 'dist', 'client', 'images'),
+			});
+			plugin.setContext(
+				await finalizeEcoPagesConfig({ rootDir, baseUrl: 'http://localhost:3000', processors: [plugin] }),
+			);
+			await plugin.setup();
+			return plugin.processedImages['hero.png'].attributes.src;
+		};
+
+		await createTestImage(path.join(sourceDir, 'hero.png'), '#ffffff');
+		const before = await setupNewPlugin();
+		await createTestImage(path.join(sourceDir, 'hero.png'), '#000000');
+
+		expect(await setupNewPlugin()).not.toBe(before);
 	});
 
 	describe('watch deletions and edits', () => {

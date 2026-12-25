@@ -139,4 +139,45 @@ describe('Tailwind v4 stylesheet rebuilds in development', () => {
 		expect(refreshed).toContain(entry);
 		expect(outputOf(entry)).toContain('.tab-4');
 	});
+
+	test('an edit to a partial of the Tailwind entry rebuilds the entry beside the stylesheets that use @apply', async () => {
+		const app = await createTailwindApp({}, '@import "tailwindcss" source(none);\n@import "./theme.css";\n');
+		const theme = app.write('src/styles/theme.css', '@utility boxed { padding: 1px; }\n.themed { margin: 1px; }\n');
+		const card = app.write('src/pages/card.css', '.card { @apply boxed; }\n');
+		const scoped = app.write('src/pages/panel.module.css', '.panel { @apply boxed; }\n');
+		const { stylesheets, bridge, refreshed, outputOf } = await startDevelopment(app);
+
+		app.write('src/styles/theme.css', '@utility boxed { padding: 2px; }\n.themed { margin: 2px; }\n');
+		await stylesheets.applyChanges(changed(theme), bridge);
+
+		expect(refreshed).toEqual(expect.arrayContaining([app.referencePath, card, scoped]));
+		expect(outputOf(app.referencePath)).toContain('margin: 2px');
+		expect(outputOf(card)).toContain('padding: 2px');
+	});
+
+	test('an edit to a partial that the entry and its partials with @apply read shows once when it breaks', async () => {
+		const app = await createTailwindApp(
+			{},
+			'@import "tailwindcss" source(none);\n@import "./theme.css";\n@import "./button.css";\n',
+		);
+		const theme = app.write('src/styles/theme.css', '@utility boxed { padding: 1px; }\n');
+		app.write('src/styles/button.css', '.button { @apply boxed; }\n');
+		const { stylesheets, bridge, refreshed, errors, outputOf } = await startDevelopment(app);
+
+		app.write('src/styles/theme.css', '@utility boxed { padding: 2px; }\n');
+		await stylesheets.applyChanges(changed(theme), bridge);
+		expect(outputOf(app.referencePath)).toContain('padding: 2px');
+
+		app.write('src/styles/theme.css', '@utility renamed { padding: 2px; }\n');
+		await stylesheets.applyChanges(changed(theme), bridge);
+		expect(errors).toHaveLength(1);
+		expect(errors[0]).toContain('boxed');
+
+		refreshed.length = 0;
+		app.write('src/styles/theme.css', '@utility boxed { padding: 2px; }\n');
+		await stylesheets.applyChanges(changed(theme), bridge);
+		expect(errors).toHaveLength(1);
+		expect(refreshed.length).toBeGreaterThan(0);
+		expect(stylesheets.failureMessages()).toEqual([]);
+	});
 });

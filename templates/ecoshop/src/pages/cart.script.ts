@@ -11,6 +11,9 @@ import { storePaths } from '../lib/store-urls';
 /** How long a quantity rests before it is saved, so a run of stepper presses sends one request. */
 const SAVE_DELAY_MS = 400;
 
+/** How long a failure waits to be said. A page load cancels the save on its way too, and the shopper is then leaving. */
+const FAILURE_DELAY_MS = 1_000;
+
 /**
  * The changed lines the server has not answered for.
  *
@@ -21,6 +24,9 @@ const SAVE_DELAY_MS = 400;
 const unsaved = new Map<string, number>();
 let saving: Promise<string | null> | undefined;
 let request = new AbortController();
+/** The last request of a page that was left, which the browser may since have brought back. */
+let leaving: Promise<unknown> | undefined;
+/** Starts the next save, or says that the last one failed. */
 let timer: ReturnType<typeof setTimeout> | undefined;
 let refreshing = false;
 
@@ -37,15 +43,20 @@ function save(): Promise<string | null> {
 }
 
 async function saveChanges(): Promise<string | null> {
-	const { signal } = request;
 	let cartUrl: string | null = null;
 	while (unsaved.size > 0) {
+		const { signal } = request;
+		await leaving;
 		const sent = [...unsaved];
 		const saved = await post(signal);
-		if (signal.aborted) return null;
+		if (signal.aborted) continue;
 		clearTimeout(timer);
-		if (!saved || 'error' in saved) {
-			toast.error(saved?.error ?? 'Your quantities were not saved. Try again.');
+		if (!saved) {
+			timer = setTimeout(() => toast.error('Your quantities were not saved. Try again.'), FAILURE_DELAY_MS);
+			return null;
+		}
+		if ('error' in saved) {
+			toast.error(saved.error);
 			if (!document.querySelector('cart-editor')) unsaved.clear();
 			return null;
 		}
@@ -58,14 +69,20 @@ async function saveChanges(): Promise<string | null> {
 	return cartUrl;
 }
 
-/** Posts every unsaved line; one the store refuses refuses them all. `keepalive` lets the request finish when the shopper leaves the page. */
+/**
+ * Posts every unsaved line; one the store refuses refuses them all.
+ *
+ * @param signal Cancels a save the page still waits for. Without one the request is the last of the page, and
+ * `keepalive` lets it finish after the shopper left. Never both: Chromium and WebKit go on with a `keepalive` request
+ * that was aborted, and its late answer would put the older cart cookie back.
+ */
 function post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
 	const lines = Array.from(unsaved, ([variantId, quantity]) => ({ variantId, quantity }));
 	return fetch(storePaths.cartApi, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ intent: 'set-lines', lines }),
-		keepalive: true,
+		keepalive: signal === undefined,
 		signal,
 	})
 		.then((response) => (response.ok || response.status === 409 ? response.json() : null))
@@ -76,8 +93,9 @@ function post(signal?: AbortSignal): Promise<SavedLines | RefusedLines | null> {
 window.addEventListener('pagehide', () => {
 	request.abort();
 	request = new AbortController();
-	if (unsaved.size > 0) void post();
+	if (unsaved.size > 0) leaving = post();
 	unsaved.clear();
+	clearTimeout(timer);
 });
 
 /**
@@ -88,10 +106,15 @@ window.addEventListener('pagehide', () => {
  * defined the stylesheet hides those buttons, and a change saves after a short rest. The page then loads again through
  * the router, so the lines, the subtotal and the notice of a reduced quantity follow the server's cart.
  *
- * A changed line stays in `unsaved` until the server answered for it, and every save sends all of them in one request:
- * the demo cart is its cookie, so of two requests at once the last answer would undo the other. They are also sent when
- * the page is replaced or left, and "Check out" waits for them. When a save brings a notice, the shopper stays on the
- * cart to read it. After a failed save the quantities stay on screen and go out with the next one.
+ * A changed line stays in `unsaved` until the server answered for it or the last request of the page took it, and every
+ * save sends all of them in one request: the demo cart is its cookie, so of two requests at once the last answer would
+ * undo the other. So one save runs at a time, and leaving the page cancels it and sends every line itself. The lines are
+ * also sent when the page is replaced, and "Check out" waits for them. When a save brings a notice, the shopper stays on
+ * the cart to read it.
+ *
+ * After a failed save the quantities stay on screen and go out with the next one, or when the shopper leaves the store
+ * from any page. They then replace what an assistant set meanwhile: the cart change event does not say which lines
+ * changed.
  */
 @customElement('cart-editor')
 export class CartEditor extends RadiantElement {

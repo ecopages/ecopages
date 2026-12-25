@@ -4,7 +4,7 @@ import { isHmrConnected } from '../../dev-client.ts';
 import { BUILD_ERROR_OVERLAY_ID } from './build-error-overlay.ts';
 import { registerHmrHandler } from './hmr-handler-registry.ts';
 import { getHmrUpdateBatch } from './hmr-update-batch.ts';
-import { ECO_HMR_HREF_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import { ECO_HMR_HREF_ATTRIBUTE, ECO_HMR_INLINE_ATTRIBUTE } from '../../client/navigation-attributes.ts';
 import { FakeSocket } from './fake-socket.test-helpers.ts';
 import { recoverRefusedImport } from './refused-import.ts';
 import { DEV_CONFIRM_EVENT, DEV_RECOVER_EVENT, DEV_RELOAD_EVENT } from '../dev-recovery-script.ts';
@@ -360,6 +360,39 @@ it('marks a stylesheet it refreshes with the href the server rendered, however o
 		expect(link.getAttribute(ECO_HMR_HREF_ATTRIBUTE)).toBe(href);
 	} finally {
 		link.remove();
+	}
+});
+
+it('replaces an inline stylesheet by a link to its source once that has loaded, with one link for two edits', async () => {
+	vi.spyOn(console, 'log').mockImplementation(() => undefined);
+	vi.stubGlobal('WebSocket', FakeSocket);
+	await import('./hmr-runtime.ts');
+	const socket = FakeSocket.instances[0]!;
+	const href = '/packages/core/src/router/client/navigation-head.fixture.css';
+	const style = document.createElement('style');
+	style.setAttribute(ECO_HMR_HREF_ATTRIBUTE, href);
+	style.setAttribute('media', 'all');
+	style.setAttribute('nonce', 'abc');
+	const other = document.createElement('style');
+	other.setAttribute(ECO_HMR_HREF_ATTRIBUTE, '/assets/other.css');
+	document.head.append(style, other);
+	const links = () => document.querySelectorAll<HTMLLinkElement>(`link[${ECO_HMR_HREF_ATTRIBUTE}="${href}"]`);
+
+	try {
+		socket.receive({ type: 'css-update', path: href });
+		socket.receive({ type: 'css-update', path: href });
+
+		expect(style.isConnected).toBe(true);
+		expect(links()).toHaveLength(1);
+		const [link] = links();
+		expect(style.nextElementSibling).toBe(link);
+		expect(link).toMatchObject({ rel: 'stylesheet', media: 'all', nonce: 'abc' });
+		await vi.waitFor(() => expect(style.isConnected).toBe(false));
+		expect(link!.sheet).not.toBeNull();
+		expect(link!.hasAttribute(ECO_HMR_INLINE_ATTRIBUTE)).toBe(true);
+		expect(other.isConnected).toBe(true);
+	} finally {
+		for (const element of [style, other, ...links()]) element.remove();
 	}
 });
 

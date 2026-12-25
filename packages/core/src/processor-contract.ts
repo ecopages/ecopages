@@ -182,7 +182,10 @@ export function stylesheetProcessorContract(
 						'an edit to a nested partial does not rebuild main.css in development',
 					);
 					assert.ok(refreshed.includes(main), 'an edit to a nested partial does not refresh main.css');
-					assert.ok(!refreshed.includes(partial), 'an edit to a nested partial rebuilds the partial between');
+					assert.ok(
+						refreshed.includes(partial),
+						'an edit to a nested partial does not refresh the partial between',
+					);
 				}),
 		},
 		{

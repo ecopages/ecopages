@@ -13,7 +13,12 @@ import {
 	type StylesheetReferenceOutput,
 } from './package-stylesheet.ts';
 import { recordStylesheetReads } from './stylesheet-reads.ts';
-import { type SourceRelativeStylesheetDirs, writeSourceRelativeStylesheet } from './source-relative-stylesheet.ts';
+import {
+	type SourceRelativeStylesheetDirs,
+	sourceRelativeStylesheetHref,
+	writeSourceRelativeStylesheet,
+} from './source-relative-stylesheet.ts';
+import { ECO_HMR_HREF_ATTRIBUTE } from '../../../../client/navigation-attributes.ts';
 
 /**
  * Processes a stylesheet file through the app's Processors and writes it under `dist/client/assets`.
@@ -68,7 +73,14 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 		if (sourceRelativePath) return this.toProcessedAsset(processed, undefined, sourceRelativePath);
 
 		const emit = dep.fromPackage ? emitPackageStylesheetReferences : emitStylesheetReferences;
-		return this.toProcessedAsset(processed, emit(css, dep.filepath, output));
+		return this.toProcessedAsset(this.withHmrHref(processed), emit(css, dep.filepath, output));
+	}
+
+	/** Names the development href of an inline stylesheet on its `<style>`, so CSS HMR finds it without a `<link>`. */
+	private withHmrHref(dep: ResolvedFileStylesheetAsset): ResolvedFileStylesheetAsset {
+		if (!dep.inline || this.isProduction || dep.fromPackage) return dep;
+		const href = sourceRelativeStylesheetHref(this.appDirs(), dep.filepath);
+		return href ? { ...dep, attributes: { ...dep.attributes, [ECO_HMR_HREF_ATTRIBUTE]: href } } : dep;
 	}
 
 	private appDirs(): SourceRelativeStylesheetDirs {

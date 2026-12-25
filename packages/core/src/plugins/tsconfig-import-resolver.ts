@@ -252,6 +252,7 @@ function getBrowserPackageResolver(
 		conditionNames: [...conditionNames],
 		mainFields: [...mainFields],
 		extensions: [...RESOLVABLE_EXTENSIONS],
+		symlinks: false,
 	});
 	browserPackageResolvers.set(cacheKey, resolver);
 	return resolver;
@@ -280,14 +281,23 @@ export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
 }
 
+/** The real path of `file`, or `file` when it was deleted since. */
+export function realpathIfPresent(file: string): string {
+	try {
+		return fileSystem.realpath(file);
+	} catch {
+		return file;
+	}
+}
+
 /**
  * Resolves a bare npm package entry for browser vendor prebundles.
  *
  * @param fromDirectory - Where resolution starts: the importing module's directory, since strict installs do
  * not expose a package's own dependencies at the root. Defaults to `projectRoot`.
- * @returns The entry `path` and the installed package's root `package.json`
+ * @returns The entry `path`, by {@link moduleFilePath}, and the installed package's root `package.json`
  * (`packageJsonPath`), which stays the root manifest when the entry sits below a
- * nested one such as `cjs/package.json`.
+ * nested one such as `cjs/package.json`. `undefined` when nothing resolves.
  *
  * @remarks
  * Framework-owned dual packages such as `@ecopages/core` keep browser-first
@@ -305,21 +315,11 @@ export function resolveBarePackageBrowserEntry(
 	const mainFields = browserFirst ? BROWSER_FIRST_MAIN_FIELDS : MODULE_FIRST_MAIN_FIELDS;
 	const conditionNames = browserFirst ? BROWSER_FIRST_CONDITION_NAMES : MODULE_FIRST_CONDITION_NAMES;
 	const result = getBrowserPackageResolver(projectRoot, mainFields, conditionNames).sync(fromDirectory, specifier);
-	if (result.error || !result.path) {
-		return undefined;
-	}
-
-	try {
-		return {
-			path: fileSystem.realpath(result.path),
-			packageJsonPath: result.packageJsonPath && path.fromNative(result.packageJsonPath),
-		};
-	} catch {
-		return {
-			path: path.fromNative(result.path),
-			packageJsonPath: result.packageJsonPath && path.fromNative(result.packageJsonPath),
-		};
-	}
+	if (result.error || !result.path) return undefined;
+	return {
+		path: moduleFilePath(path.fromNative(result.path)),
+		packageJsonPath: result.packageJsonPath && realpathIfPresent(path.fromNative(result.packageJsonPath)),
+	};
 }
 
 /**
@@ -466,7 +466,7 @@ const subpathImportResolver = new ResolverFactory({
  * later check could tell. A module resolver therefore keeps links (`symlinks: false`) and follows them here.
  */
 function moduleFilePath(found: string): string {
-	const real = fileSystem.realpath(found);
+	const real = realpathIfPresent(found);
 	return real !== found && reachesDeniedFile(found, real) ? found : real;
 }
 
@@ -485,6 +485,8 @@ function resolveModuleFile(resolver: ResolverFactoryType, fromFile: string, spec
  * oxc-resolver returns native paths, so a result is converted to forward slashes like every other path core
  * compares. A file the resolver found is named by its real path, except one a link makes a denied file, which keeps the
  * name that says so: whoever checks the path refuses it ({@link moduleFilePath}).
+ * A `#` import can lead to a package, which is searched from the importer's real folder, as Node searches it: a package
+ * manager installs what a linked package depends on beside the package, not beside the link.
  *
  * @param options.preserveBarrel - Returns an aliased `index.*` barrel itself, and a relative import by its real path.
  * @param options.followBarrel - `false` returns an aliased barrel itself without reading it, and a relative import by
@@ -527,7 +529,8 @@ export function resolveProjectModule(
 ): ProjectModuleResolution {
 	const specifier = stripSpecifierQuery(moduleSpecifier);
 	if (specifier.startsWith('#')) {
-		return { path: resolveModuleFile(subpathImportResolver, fromFile, specifier), read: [] };
+		const importer = path.join(realpathIfPresent(path.dirname(fromFile)), path.basename(fromFile));
+		return { path: resolveModuleFile(subpathImportResolver, importer, specifier), read: [] };
 	}
 	const prefixes = loadTsconfigPathPrefixes(projectRoot);
 	const isRelative = specifier.startsWith('.');

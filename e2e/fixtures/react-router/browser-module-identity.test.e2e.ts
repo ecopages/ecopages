@@ -38,7 +38,7 @@ test('a cold first visit builds the page packages before its HTML, loads without
 	await page.waitForTimeout(1500);
 
 	expect(navigations).toBe(1);
-	expect(reactCopies.size).toBe(1);
+	await expect.poll(() => reactCopies.size).toBe(1);
 	await expect(counter).toHaveText('1');
 });
 

@@ -10,7 +10,11 @@ import {
 	toRerunScriptActivation,
 } from '../../client/navigation-scripts/index.ts';
 import { getNavigationScriptIdentity } from '../../client/navigation-scripts/identity.ts';
-import { ECO_HMR_HREF_ATTRIBUTE, ECO_PERSIST_ATTRIBUTE } from '../../client/navigation-attributes.ts';
+import {
+	ECO_HMR_HREF_ATTRIBUTE,
+	ECO_HMR_INLINE_ATTRIBUTE,
+	ECO_PERSIST_ATTRIBUTE,
+} from '../../client/navigation-attributes.ts';
 import { IS_PRODUCTION_BUILD } from '../../browser-env.ts';
 
 export type NavigationHeadUpdate = {
@@ -72,7 +76,13 @@ function resolveLinkHref(element: Element): string {
 	return serverHref === null ? (element as HTMLLinkElement).href : new URL(serverHref, element.baseURI).href;
 }
 
+/** Whether `element` is the link the HMR client put in place of a `<style>`, which only development has. */
+function isInlineStylesheetLink(element: Element): boolean {
+	return !IS_PRODUCTION_BUILD && element.hasAttribute(ECO_HMR_INLINE_ATTRIBUTE);
+}
+
 function resolveLinkElementKey(element: Element): string | null {
+	if (isInlineStylesheetLink(element)) return resolveStyleElementKey(element);
 	const rel = element.getAttribute('rel')?.toLowerCase() ?? '';
 	const href = resolveLinkHref(element);
 	if (!href) return null;
@@ -86,8 +96,9 @@ function resolveScriptElementKey(element: Element): string | null {
 	return identity ? `script:${identity}` : null;
 }
 
+/** In development a `<style>` built from a file is keyed by it, since an edit changes the text. */
 function resolveStyleElementKey(element: Element): string {
-	const id = element.getAttribute('data-eco-style') || element.id;
+	const id = element.getAttribute('data-eco-style') || element.id || readHmrRefreshedHref(element);
 	return id ? `style:${id}` : `style:${element.textContent ?? ''}`;
 }
 
@@ -169,7 +180,7 @@ function syncAttributes(current: Element, incoming: Element, kept: readonly stri
 }
 
 function isCascadeOrderedElement(key: string, element: Element): boolean {
-	return element.tagName === 'STYLE' || key.startsWith('link:stylesheet:');
+	return element.tagName === 'STYLE' || key.startsWith('link:stylesheet:') || isInlineStylesheetLink(element);
 }
 
 function insertIncomingHeadElement(
@@ -421,6 +432,14 @@ function activateStagedStylesheet(key: string, stage: StagedStylesheet, incoming
 	syncHeadElement(stage.link, incoming);
 }
 
+/** Removes the `<style>` that still waits for `element` to load, when that is the link the HMR client put in its place. */
+function removeWaitingStyle(key: string, element: Element): void {
+	if (!isInlineStylesheetLink(element)) return;
+	for (const candidate of Array.from(document.head.children)) {
+		if (candidate !== element && resolveHeadElementKey(candidate) === key) candidate.remove();
+	}
+}
+
 function reconcileIncomingHead(
 	incomingElements: Map<string, Element>,
 	stagedStylesheets: Map<string, StagedStylesheet>,
@@ -433,6 +452,11 @@ function reconcileIncomingHead(
 		if (staged && !staged.committed) {
 			activateStagedStylesheet(key, staged, incoming);
 			current.set(key, staged.link);
+		} else if (existing && isInlineStylesheetLink(existing)) {
+			const style = cloneHeadElement(incoming);
+			removeWaitingStyle(key, existing);
+			existing.replaceWith(style);
+			current.set(key, style);
 		} else if (existing) {
 			syncHeadElement(existing, incoming);
 		} else if (!staged) {
@@ -523,6 +547,7 @@ export async function prepareNavigationHead(
 			for (const [key, element] of current) {
 				if (incomingElements.has(key) || isPersisted(element, persistAttribute) || !isServerRendered(key))
 					continue;
+				removeWaitingStyle(key, element);
 				element.remove();
 			}
 			if (serverHeadKeys) serverHeadKeys = new Set(incomingElements.keys());

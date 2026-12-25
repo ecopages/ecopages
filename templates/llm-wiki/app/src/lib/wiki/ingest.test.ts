@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { compareWikiEntries, type WikiContentEntry } from '../../content/wiki';
-import { ingestVault } from './ingest.ts';
+import { ingestVault, resolveSourcesDir, resolveVaultDir } from './ingest.ts';
 
 const roots: string[] = [];
 
@@ -16,6 +16,24 @@ async function tempRoot(): Promise<string> {
 	roots.push(root);
 	return root;
 }
+
+test('the vault folders lie next to the app folder, whatever module resolves them', () => {
+	const appRoot = path.join(tmpdir(), 'my-wiki/app');
+
+	expect(resolveVaultDir(appRoot)).toBe(path.join(tmpdir(), 'my-wiki/wiki'));
+	expect(resolveSourcesDir(appRoot)).toBe(path.join(tmpdir(), 'my-wiki/sources'));
+});
+
+test('WIKI_DIR and SOURCES_DIR name other folders', async () => {
+	vi.stubEnv('WIKI_DIR', '/vault/wiki');
+	vi.stubEnv('SOURCES_DIR', '/vault/sources');
+	vi.resetModules();
+	const configured = await import('./ingest.ts');
+	vi.unstubAllEnvs();
+
+	expect(configured.resolveVaultDir('/my-wiki/app')).toBe('/vault/wiki');
+	expect(configured.resolveSourcesDir('/my-wiki/app')).toBe('/vault/sources');
+});
 
 const demoPage = `---
 title: Demo

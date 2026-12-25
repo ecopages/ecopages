@@ -61,6 +61,7 @@ import {
 	NATIVE_MODULE_PATTERN,
 	publishedEcopagesPackageOf,
 } from './ecopages-packages.ts';
+import { createDeniedFileGuardPlugin, DENIED_FILE_GUARD_RESOLVE_OPTIONS } from './denied-file-guard-plugin.ts';
 import { createOneEcopagesPackagePlugin } from './one-ecopages-package-plugin.ts';
 import {
 	createServerGraphPlugins,
@@ -746,6 +747,7 @@ async function buildRolldownInputPlugins(
 		{ entrypoints, ...records },
 	);
 	return [
+		...(options.refuseDeniedFiles ? [createDeniedFileGuardPlugin(contextRoot)] : []),
 		...createPackageImportPlugins(options, contextRoot, outdir),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
@@ -793,7 +795,10 @@ async function buildRolldownInputOptions(
 		external,
 		platform: rolldownPlatform,
 		transform: buildRolldownTransformOptions(options),
-		resolve: conditionNames ? { conditionNames } : undefined,
+		resolve: {
+			...(conditionNames ? { conditionNames } : {}),
+			...(options.refuseDeniedFiles ? DENIED_FILE_GUARD_RESOLVE_OPTIONS : {}),
+		},
 		treeshake: typeof options.treeshaking === 'boolean' ? options.treeshaking : true,
 		...(options.packageChunks ? { preserveEntrySignatures: 'allow-extension' as const } : {}),
 		checks: {

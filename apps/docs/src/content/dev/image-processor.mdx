@@ -26,6 +26,7 @@ For one image:
 - With no configured `sizes`, one file is written at the original dimensions and `variants` is empty.
 - Otherwise only sizes no wider than the source are used, widest first. If every size is wider than the source, the single widest configured size is used, and its width is clamped to the source width, so nothing is upscaled.
 - The widest variant becomes `attributes.src`; `srcset` and `sizes` are derived from the variants.
+- A photo is turned as its EXIF orientation says before it is measured, since the written files hold no EXIF data.
 - Every file is encoded as the configured `format` at `quality`.
 
 ## Hashed names and the two keys
@@ -43,7 +44,7 @@ The core Processor cache stores each entry as `<digest of key>.json`, so a key c
 
 A cache hit is only accepted when the main file and every variant file still exist in `outputDir`; otherwise the image is re-encoded. `cacheEnabled` defaults to true.
 
-The public `src` and every `srcset` entry are `publicPath` joined with the file name using `path.posix`, so they use `/` on every platform (`toPublicImageSrc`). It lives in its own module because `image-utils.ts` is imported by client code and cannot use `node:path`.
+The public `src` and every `srcset` entry are `publicPath`, which may be a full URL, `/`, and the file name (`toPublicImageSrc`). It lives in its own module because `image-utils.ts` is imported by client code and cannot use `node:path`.
 
 ## The `ecopages:images` module
 
@@ -62,15 +63,15 @@ Both call `ensurePrepared()` and then emit one `export const <camelCase name> = 
 flowchart TD
   A["setup() or first ecopages:images load"] --> B["initializeProcessor: merge options, create the sharp-backed ImageProcessor"]
   B --> C{"syncProcessedImagesFromDisk"}
-  C -->|"every source has an export and its files exist"| D["restore image map, regenerate types"]
-  C -->|"missing export or file"| E["processDirectory, then writeRuntimeModule"]
+  C -->|"every source has an export with its current cacheKey, and its files exist"| D["restore image map, regenerate types"]
+  C -->|"missing export or file, or another cacheKey"| E["processDirectory, then writeRuntimeModule"]
 ```
 
-`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `writeRuntimeModule` writes, and requires one export per current source image. The plugin does not override `restoreBuildOutputs`.
+`setup()` always runs this preparation. In a process where `setup()` did not run, such as the Lit static render worker, the first `ecopages:images` load runs it through `ensurePrepared()`; the main thread already wrote the outputs, so the restore path usually succeeds without invoking sharp. The restore reads `<distDir>/cache/ecopages-image-processor/virtual-module.ts`, which is the same file `writeRuntimeModule` writes, and requires one export per current source image, with the `cacheKey` that image has now: a source or an option that changed while no server ran encodes it again. The plugin does not override `restoreBuildOutputs`.
 
 ## Watch
 
-The watch paths are set to `sourceDir` once the config resolves, and watch extensions are the accepted formats. `onChanges` re-processes created and changed images and, for deleted ones, removes the entry. Superseded outputs are deleted only when no remaining specification references the file name, because files are shared by hash. The superseded cache entry is deleted when its `cacheKey` changed.
+The watch paths are set to `sourceDir` once the config resolves, and watch extensions are the accepted formats. `onChanges` skips images outside `sourceDir`, since the watcher selects by extension alone. It re-processes created and changed images and, for deleted ones, removes the entry. Superseded outputs are deleted only when no remaining specification references the file name, because files are shared by hash. The superseded cache entry is deleted when its `cacheKey` changed.
 
 ## Generated types
 

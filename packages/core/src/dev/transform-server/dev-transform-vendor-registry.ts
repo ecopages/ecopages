@@ -12,6 +12,7 @@ import {
 	clearBarePackageResolverCaches,
 	resolveBarePackageBrowserEntry,
 } from '../../plugins/tsconfig-import-resolver.ts';
+import { displayAppFile } from '../../build/denied-browser-files.ts';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
@@ -473,7 +474,7 @@ export class DevTransformVendorRegistry {
 		const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
 		const failure = resolved
 			? this.currentBuild(this.requireGraph(getVendorGraphKey(specifier)))?.errors.get(resolved.path)?.message
-			: unresolvedEntryMessage(specifier, resolveDir);
+			: unresolvedEntryMessage(this.appConfig.rootDir, specifier, resolveDir);
 		this.sourceFailures.set(key, failure);
 		return failure;
 	}
@@ -1175,6 +1176,7 @@ export class DevTransformVendorRegistry {
 			writeToDisk: false,
 			minify: false,
 			externalPackages: false,
+			refuseDeniedFiles: true,
 			treeshaking: true,
 			splitting: true,
 			conditions: [...graph.conditions],
@@ -1389,7 +1391,7 @@ export class DevTransformVendorRegistry {
 	private resolvePackageEntry(specifier: string, resolveDir: string): string {
 		const resolved = resolveBarePackageBrowserEntry(this.appConfig.rootDir, specifier, resolveDir);
 		if (!resolved) {
-			throw new Error(unresolvedEntryMessage(specifier, resolveDir));
+			throw new Error(unresolvedEntryMessage(this.appConfig.rootDir, specifier, resolveDir));
 		}
 
 		return resolved.path;
@@ -1401,8 +1403,9 @@ export class DevTransformVendorRegistry {
 	}
 }
 
-function unresolvedEntryMessage(specifier: string, resolveDir: string): string {
-	return `[dev-transform] Unable to resolve bare import "${specifier}" from ${resolveDir} for vendor prebundle`;
+function unresolvedEntryMessage(rootDir: string, specifier: string, resolveDir: string): string {
+	const directory = displayAppFile(rootDir, resolveDir) || '.';
+	return `[dev-transform] Unable to resolve bare import "${specifier}" from ${directory} for vendor prebundle`;
 }
 
 /** The `name` of a `package.json`, or `undefined` when the file is missing or unreadable. */

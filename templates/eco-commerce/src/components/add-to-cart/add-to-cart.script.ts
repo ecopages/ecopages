@@ -79,7 +79,8 @@ export class AddToCartElement extends RadiantElement {
 		opener: 'shopper' | 'agent',
 		signal?: AbortSignal,
 	): Promise<CartJson | StoreError> {
-		if (this.pending) return { error: 'Another addition to the cart is still on its way.' };
+		if (this.pending)
+			return { error: 'Another addition to the cart is still on its way. Read the cart before trying again.' };
 		this.pending = true;
 		dispatchCartChange({ delta: quantity });
 		const result = await postCartChange('/cart/add', { variantId, quantity }, { signal });

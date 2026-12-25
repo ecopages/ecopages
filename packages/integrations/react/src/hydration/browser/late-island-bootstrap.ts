@@ -18,25 +18,28 @@ import {
 
 const waiting = new Map<HTMLElement, () => void>();
 
+/** Takes the module URL off the host at once, so a navigation while the module loads does not bind the host again. */
 async function hydrate(host: HTMLElement): Promise<void> {
 	waiting.delete(host);
-	const { hydrateIslandHost } = await import('./island-bootstrap.ts');
 	const url = host.getAttribute(LATE_ISLAND_MODULE_ATTRIBUTE);
-	if (!host.isConnected || url === null) return;
+	if (url === null) return;
 	host.removeAttribute(LATE_ISLAND_MODULE_ATTRIBUTE);
+	const { hydrateIslandHost } = await import('./island-bootstrap.ts');
+	if (!host.isConnected) return;
 	host.setAttribute(ISLAND_MODULE_ATTRIBUTE, url);
 	await hydrateIslandHost(host);
 }
 
-/** Binds the trigger of each host that arrived, and removes those of hosts a navigation took away. */
+/**
+ * Binds the trigger of each host that waits.
+ *
+ * @remarks
+ * A host bound before is bound again: a navigation can keep it and replace what is inside, which `on:visible` watches.
+ */
 function bindHosts(): void {
-	for (const [host, unbind] of waiting) {
-		if (host.isConnected) continue;
-		unbind();
-		waiting.delete(host);
-	}
+	for (const unbind of waiting.values()) unbind();
+	waiting.clear();
 	for (const host of document.querySelectorAll<HTMLElement>(`[${LATE_ISLAND_MODULE_ATTRIBUTE}]`)) {
-		if (waiting.has(host)) continue;
 		const trigger: LoadTrigger = JSON.parse(host.getAttribute(LATE_ISLAND_TRIGGER_ATTRIBUTE) ?? '{}');
 		waiting.set(
 			host,

@@ -114,6 +114,14 @@ describe('GeneratedFileRouteHandler in development', () => {
 		expect(response.headers.get('ETag')).toMatch(/^".+"$/u);
 	});
 
+	it('reads a listed file by its Site Path, and nothing for a path it does not list or match', async () => {
+		const handler = createHandler({ default: listedNotes });
+
+		expect(await handler.readFile('/notes/listed.txt')).toBe('note listed');
+		expect(await handler.readFile('/notes/unlisted.txt')).toBeUndefined();
+		expect(await handler.readFile('/404.html')).toBeUndefined();
+	});
+
 	it('ignores the query string, which never reaches content', async () => {
 		const plain = await request('http://localhost/notes/listed.txt');
 		const queried = await request('http://localhost/notes/listed.txt?q=other');

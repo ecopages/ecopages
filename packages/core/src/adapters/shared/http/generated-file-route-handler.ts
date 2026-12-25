@@ -12,6 +12,7 @@ import {
 } from '../../../router/server/segment-path-matcher.ts';
 import { isGeneratedFile, type GeneratedFile } from '../../../types/generated-file.ts';
 import { createRequestPath, type RequestPath } from '../../../router/server/request-path.ts';
+import { joinBasePath } from '../../../utils/base-path.ts';
 import { invariant } from '../../../utils/invariant.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { createFileResponse, serveDistFile } from './dist-file-handler.ts';
@@ -228,7 +229,8 @@ export class GeneratedFileRouteHandler {
 	 * @remarks
 	 * The build runs it after Pages, public files and the Sitemap are written, so a path one of them, or another
 	 * Generated File, already wrote fails the build naming both, as does a path under one of them or a folder in its
-	 * place.
+	 * place. The framework defaults (built-in error pages, default `robots.txt`) are written after it, so a Generated
+	 * File replaces them.
 	 */
 	async writeFiles(router: RouteRegistry, runtimeOrigin: string): Promise<void> {
 		for (const route of router.templateRoutes) {
@@ -345,6 +347,20 @@ export class GeneratedFileRouteHandler {
 			await this.render(route, found.declared, found.listed),
 			{ watchMode: true },
 		);
+	}
+
+	/**
+	 * The text of the Generated File at a Site Path, or `undefined` when none writes it, for an error page that a
+	 * Generated File such as `404.html.file.ts` replaces.
+	 */
+	async readFile(pathname: string): Promise<string | undefined> {
+		const router = this.requireRouter();
+		const requestPath = createRequestPath(pathname);
+		const match = router.matchPath(requestPath, new URLSearchParams());
+		if (match?.templateRoute.role !== 'file') return undefined;
+		const url = new URL(joinBasePath(this.appConfig.basePath, pathname), router.origin);
+		const response = await this.answerFile(match, new Request(url), requestPath);
+		return await response?.text();
 	}
 
 	/** Answers a request matched to a Generated File: only GET and HEAD are allowed, and a path with no file is a 404. */

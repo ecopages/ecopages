@@ -136,7 +136,7 @@ export type EcoPagesUserConfig = {
 	 *
 	 * @remarks
 	 * Without it the build writes a `robots.txt` that allows every crawler, unless a `public/` file, a `robots.txt` Page
-	 * or an `app.static('/robots.txt')` route writes the file, which replaces it. Setting it and writing the file
+	 * or Generated File, or an `app.static('/robots.txt')` route writes the file, which replaces it. Setting it and writing the file
 	 * yourself fails the build.
 	 */
 	robotsTxt?: {

@@ -26,6 +26,8 @@ Ecopages supports several rendering libraries through Integrations. Install the 
   `pnpm add -D @ecopages/mdx @mdx-js/mdx @kitajs/html`
 - **[React](https://react.dev/)** – Full React ecosystem support when you need it
   `pnpm add -D @ecopages/react react react-dom @types/react @types/react-dom`
+- **[Solid](https://www.solidjs.com/)** – Solid 2 with streaming and fine-grained updates
+  `pnpm add -D @ecopages/solid solid-js @solidjs/web`
 
 For styling, use plain CSS, CSS Modules or [Tailwind CSS](https://tailwindcss.com/), through `@ecopages/lightningcss-processor` or `@ecopages/postcss-processor`.
 

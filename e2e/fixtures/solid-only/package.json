@@ -1,0 +1,11 @@
+{
+	"name": "@ecopages/e2e-solid-only-app",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@ecopages/core": "workspace:*",
+		"@ecopages/solid": "workspace:*",
+		"@solidjs/web": "~2.0.6",
+		"solid-js": "~2.0.6"
+	}
+}

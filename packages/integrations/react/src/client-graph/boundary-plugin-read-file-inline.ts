@@ -1,6 +1,6 @@
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import type { DevTransformFileAccess } from '@ecopages/core/integration/build';
+import { assertInlinedFileAllowed, type DevTransformFileAccess } from '@ecopages/core/integration/build';
 
 const READ_FILE_SYNC_PATTERN =
 	/\bfs\.readFileSync\s*\(\s*path\.resolve\s*\(\s*(['"`])([^'"`\n]+)\1\s*\)\s*,\s*['"`]utf-?8['"`]\s*\)/g;
@@ -68,20 +68,24 @@ export function inlineReadFileSyncCalls(
 /**
  * Puts the content of each file whose placeholder survived the boundary transform into `code`.
  *
+ * @param projectRoot - The app root, which the error for a file that can hold secrets names files from.
  * @param access - The dev server's access policy, in a dev compile: a file it does not authorize fails the compile
  * and is never opened. A build reads from disk, and a file it cannot read inlines `""`.
+ * @throws For a file browser code may not hold, such as `.env`, in dev and in a build.
  * @returns The code and the files it inlined, which the module's build declares as watch files.
  */
 export function resolveInlinedReads(
 	code: string,
 	inlinedFiles: readonly string[],
 	sourcePath: string,
+	projectRoot: string,
 	access: DevTransformFileAccess | undefined,
 ): { code: string; files: string[] } {
 	const files = new Set<string>();
 	const resolved = code.replace(PLACEHOLDER_PATTERN, (_match, index: string) => {
 		const file = inlinedFiles[Number(index)];
 		if (file === undefined) throw new Error(`[ecopages-react] ${sourcePath} names no inlined file ${index}.`);
+		assertInlinedFileAllowed(projectRoot, sourcePath, file);
 		files.add(file);
 		return JSON.stringify(readInlinedFile(file, sourcePath, access) ?? '');
 	});

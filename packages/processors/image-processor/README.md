@@ -29,6 +29,6 @@ export default defineConfig({ processors: [imageProcessorPlugin()] });
 
 The options are `widths`, `quality` and `format`, all optional.
 
-There is a component for Ecopages JSX (`/component/jsx`), React (`/component/react`) and HTML strings such as KitaJS (`/component/html`). For a `<picture>`, or another renderer, use `imageAttributes` and `sourceAttributes` from `/attributes`.
+There is a component for Ecopages JSX (`/component/jsx`), React (`/component/react`), Solid (`/component/solid`) and HTML strings such as KitaJS (`/component/html`). For a `<picture>`, or another renderer, use `imageAttributes` and `sourceAttributes` from `/attributes`.
 
 Read the [documentation](https://ecopages.app/docs/ecosystem/image-processor).

@@ -36,7 +36,7 @@ import { imageProcessorPlugin } from '@ecopages/image-processor';
 imageProcessorPlugin();
 ```
 
-Import the image file itself, from any folder, and pass it to `EcoImage` from `@ecopages/image-processor/component/jsx`, `/react` or `/html`:
+Import the image file itself, from any folder, and pass it to `EcoImage` from `@ecopages/image-processor/component/jsx`, `/react`, `/solid` or `/html`:
 
 ```tsx
 import { EcoImage } from '@ecopages/image-processor/component/jsx';

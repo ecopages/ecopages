@@ -15,7 +15,7 @@ import {
 	createForeignJsxScope,
 	createReactModuleSource,
 } from '../client-graph/boundary-plugin.ts';
-import { createForeignModuleReader } from '../client-graph/foreign-module.ts';
+import { createForeignModuleReader } from '@ecopages/core/integration/browser-graph';
 import { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from '@ecopages/core/build';
 import { findIntegrationForFile, type SourceKeys } from '@ecopages/core/serve';
 import { locateFileAssetSource, type BundleProfile, type IntegrationRuntimeContext } from '@ecopages/core/integration';

@@ -58,7 +58,7 @@ Without `--template` or `--from`, a non-interactive `init` uses `jsx`. It fails 
 | `--start`, `--no-start`             | Install and start the dev server, or skip the question                    |
 | `--interactive`, `--no-interactive` | Force or disable the prompts; without a TTY, `init` needs a directory     |
 
-The official template IDs are `jsx`, `jsx-postcss`, `jsx-css-modules`, `html`, `react`, `react-postcss`, `react-shadcn`, `lit-jsx`, `radiant`, `blog-jsx`, `blog-react`, `docs-starter`, `react-better-auth`, `electrobun`, `llm-wiki`, `eco-commerce`, and `ecoshop`.
+The official template IDs are `jsx`, `jsx-postcss`, `jsx-css-modules`, `html`, `react`, `react-postcss`, `react-shadcn`, `solid`, `lit-jsx`, `radiant`, `blog-jsx`, `blog-react`, `blog-solid`, `docs-starter`, `react-better-auth`, `electrobun`, `llm-wiki`, `eco-commerce`, and `ecoshop`.
 
 ## Environment & Runtime Options
 
@@ -162,6 +162,7 @@ ecopages dev --debug
 | `@ecopages/react`                  | Integration for React 19.                                     |
 | `@ecopages/react-router`           | Client-side navigation between React Pages.                   |
 | `@ecopages/react-server`           | Experimental server components and functions for React.       |
+| `@ecopages/solid`                  | Integration for Solid 2.                                      |
 
 They are published on [npm](https://www.npmjs.com/org/ecopages).
 

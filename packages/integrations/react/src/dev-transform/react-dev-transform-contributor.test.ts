@@ -114,9 +114,7 @@ describe('ReactDevTransformContributor', () => {
 			}
 
 			try {
-				await expect(buildVendor(secret)).rejects.toThrow(
-					`${secret} inlines ${envFile}, a file the dev server may not read`,
-				);
+				await expect(buildVendor(secret)).rejects.toThrow(/reads \S*\.env\n/u);
 				expect(opened).toEqual([]);
 			} finally {
 				vi.restoreAllMocks();

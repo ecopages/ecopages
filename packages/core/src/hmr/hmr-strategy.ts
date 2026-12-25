@@ -129,15 +129,16 @@ export abstract class HmrStrategy implements HmrStrategyContract {
 	abstract matches(filePath: string): boolean;
 
 	/**
-	 * Returns whether this strategy supplies dev-transform plugins for a source module.
+	 * Returns whether the update this strategy sends for an edit to `filePath` shows the edit on the page rendered from
+	 * `pageFile`, a Page or view that reads the file on the server.
 	 *
 	 * @remarks
-	 * Used by {@link DevTransformBundler} to select integration-owned plugins for any
-	 * module in the per-file ESM graph (pages and imported children). File-change
-	 * dispatch continues to use {@link matches}.
+	 * A `reload` or a `layout-update` does, on every page, so the default is `true`. An `update` of browser modules
+	 * shows it only on the pages that load and render those modules. Return `false` for the others: core then reloads
+	 * them, unless {@link appliesInPlaceOnForeignPages} holds.
 	 */
-	ownsDevTransformEntrypoint(_sourcePath: string, _variant?: string): boolean {
-		return false;
+	updatesPage(_filePath: string, _pageFile: string): boolean {
+		return true;
 	}
 
 	/**

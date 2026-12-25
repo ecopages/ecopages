@@ -67,7 +67,13 @@ function stop(child: ChildProcess): void {
 		} catch {}
 }
 
-/** Starts `command args` in `cwd`, answers each path, and stops it; each body has its origin replaced. */
+/**
+ * Starts a server, requests `paths` and returns the status and body of each answer, without the origin.
+ *
+ * @remarks
+ * Runs of whitespace count as one space. A page can carry the source of a function, as Solid's hydration script does,
+ * and Bun prints one with another indentation than Node.
+ */
 async function serve(
 	label: string,
 	command: string,
@@ -101,7 +107,8 @@ async function serve(
 		const answered: Record<string, string> = {};
 		for (const pathname of paths) {
 			const response = await fetch(`${origin}${pathname}`);
-			answered[pathname] = `${response.status} ${(await response.text()).replaceAll(origin, '<origin>')}`;
+			answered[pathname] =
+				`${response.status} ${(await response.text()).replaceAll(origin, '<origin>').replace(/\s+/gu, ' ')}`;
 		}
 		return answered;
 	} finally {

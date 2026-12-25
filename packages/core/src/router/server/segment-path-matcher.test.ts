@@ -3,6 +3,7 @@ import { HttpError } from '../../errors/http-error.ts';
 import {
 	buildSegmentPath,
 	matchSegmentPath,
+	compareSegmentPatterns,
 	compileSegmentPattern,
 	segmentPathPatternKey,
 } from './segment-path-matcher.ts';
@@ -107,31 +108,11 @@ describe('matchSegmentPath', () => {
 		expect(buildSegmentPath('/products/:handle.md', {}, 'explicit')).toBe('/products/:handle.md');
 	});
 
-	it('ranks a suffixed WebSocket param before a bare one, whatever the registration order', () => {
-		const score = (pattern: string) => compileSegmentPattern(pattern, 'websocket').score;
-
-		expect(score('/ws/:id.json')).toBeGreaterThan(score('/ws/:id'));
-		expect(score('/ws/lobby')).toBeGreaterThan(score('/ws/:id.json'));
-	});
-
 	it('builds a suffix as the pattern wrote it, so an encoded character stays encoded', () => {
 		const built = buildSegmentPath('/posts/[slug].%23raw', { slug: 'hello' }, 'filesystem');
 
 		expect(built).toBe('/posts/hello.%23raw');
 		expect(matchSegmentPath('/posts/[slug].%23raw', built, 'filesystem')).toEqual({ slug: 'hello' });
-	});
-
-	it('ranks a suffixed param between a literal and a bare param', () => {
-		const score = (pattern: string) => compileSegmentPattern(pattern, 'api').score;
-
-		expect(score('/products/latest')).toBeGreaterThan(score('/products/:handle.md'));
-		expect(score('/products/:handle.md')).toBeGreaterThan(score('/products/:handle'));
-	});
-
-	it('ranks a suffixed catch-all ahead of a bare catch-all', () => {
-		const score = (pattern: string) => compileSegmentPattern(pattern, 'api').score;
-		expect(score('/files/[...path].md')).toBeGreaterThan(score('/files/[...path]'));
-		expect(score('/files/[path].md')).toBeGreaterThan(score('/files/[...path].md'));
 	});
 
 	it('builds pathnames from every param and catch-all spelling', () => {
@@ -170,14 +151,35 @@ describe('matchSegmentPath', () => {
 		expect(buildSegmentPath('/docs/[...path]', { path: [] }, 'filesystem')).toBe('/docs');
 		expect(buildSegmentPath('/blog/[slug]', {}, 'filesystem')).toBe('/blog/[slug]');
 	});
+});
 
-	it('ranks literal API and WebSocket routes ahead of parameter routes', () => {
-		expect(compileSegmentPattern('/api/posts/latest', 'api').score).toBeGreaterThan(
-			compileSegmentPattern('/api/posts/[id]', 'api').score,
-		);
-		expect(compileSegmentPattern('/ws/chat/lobby', 'websocket').score).toBeGreaterThan(
-			compileSegmentPattern('/ws/chat/:room', 'websocket').score,
-		);
+describe('compareSegmentPatterns', () => {
+	const compare = (left: string, right: string) =>
+		compareSegmentPatterns(compileSegmentPattern(left, 'api'), compileSegmentPattern(right, 'api'));
+
+	it.each([
+		['/admin/*', '/:org/:project/:issue'],
+		['/admin/[...path]', '/:org/:project/:issue'],
+		['/admin/:id/:view', '/:org/files/latest'],
+		['/docs/:slug', '/:section/intro'],
+		['/files/latest', '/files/:name.md'],
+		['/files/:name.md', '/files/:name'],
+		['/files/:name', '/files/[...path].md'],
+		['/files/[...path].md', '/files/*'],
+		['/files/:a/:b', '/files/*'],
+		['/files', '/files/*'],
+		['/', '/*'],
+	])('puts %s before %s', (first, second) => {
+		expect(compare(first, second)).toBeLessThan(0);
+		expect(compare(second, first)).toBeGreaterThan(0);
+	});
+
+	it.each([
+		['/users/:id', '/users/[name]'],
+		['/files/*', '/files/[...path]'],
+		['/users/:id', '/teams/:id'],
+	])('gives %s and %s the same place', (left, right) => {
+		expect(compare(left, right)).toBe(0);
 	});
 });
 

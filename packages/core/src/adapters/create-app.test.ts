@@ -47,6 +47,30 @@ describe('createApp', () => {
 		}
 	});
 
+	it("runs a group's middleware for a path that a longer pattern with only params also matches", async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-guarded-group-')));
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/:org/:project/:issue', ({ params }) => new Response(`issue ${params.issue}`));
+			app.group('/admin', (routes) => routes.get('/*', () => new Response('admin file')), {
+				middleware: [
+					async ({ request }, next) =>
+						request.headers.has('authorization') ? await next() : new Response('refused', { status: 401 }),
+				],
+			});
+			const get = (pathname: string, headers?: HeadersInit) =>
+				app.fetch(new Request(`http://localhost:3000${pathname}`, { headers }));
+
+			const refused = await get('/admin/files/7');
+			expect(refused.status).toBe(401);
+			expect(await refused.text()).toBe('refused');
+			expect(await (await get('/admin/files/7', { authorization: 'token' })).text()).toBe('admin file');
+			expect(await (await get('/acme/site/7')).text()).toBe('issue 7');
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
 	it('serves a static build from source in preview serve-only mode, with no dist/server', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-serve-only-static-')));
 		fs.mkdirSync(path.join(rootDir, 'dist/client'), { recursive: true });

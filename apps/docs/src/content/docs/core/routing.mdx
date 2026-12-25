@@ -142,6 +142,16 @@ Filesystem Routes express the same thing with file names. A request for `/x` who
 2. **Filesystem Routes**, the Pages, endpoint files and Generated Files in `src/pages`; a URL that ends in a known static extension is answered only by a route that claims that extension, an endpoint such as `feed.xml.api.ts`, a Generated File such as `llms.txt.file.ts` or a Param with a suffix such as `[slug].md`, so `/feed.xml` reaches `feed.xml.api.ts` and stays an asset otherwise
 3. **Static files** from `public` and the build output
 
+When several `app.ts` routes with the same method match a URL, they are compared segment by segment from the left, and the first difference decides: a literal wins over a Param, and a Param over a wildcard or catch-all. The order you register them in matters only for routes of the same shape, such as `/users/:id` and `/users/:name`. Routes in an `app.group()` follow the same order.
+
+```typescript
+app.get('/:org/:project/:issue', showIssue);
+app.group('/admin', (r) => r.get('/*', showAdmin), { middleware: [authMiddleware] });
+// GET /admin/files/7 goes to showAdmin, after authMiddleware
+```
+
+A group's middleware runs only for the group's own routes. A more specific route outside the group, such as `app.get('/admin/files/:id')`, answers without it.
+
 An `app.ts` route registered on an endpoint file's URL keeps the methods it registers, and the file answers the rest. `:slug` and `[slug]` name the same URL.
 
 ```typescript

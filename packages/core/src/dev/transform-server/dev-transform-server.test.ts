@@ -3579,11 +3579,21 @@ describe('DevTransformServer', () => {
 					'./inner': './inner.js',
 					'./inner-link': './inner-link.js',
 					'./inner-package': './inner-package.js',
+					'./extensionless': './extensionless.js',
+					'./file-url': './file-url.js',
+					'./require': './require.cjs',
+					'./condition': { require: './.env.json', import: './public.json' },
+					'./browser-map': './browser-map.js',
 					'./public': './public.json',
 				};
 				fileSystem.write(
 					inPackage('package.json'),
-					JSON.stringify({ name: 'acme', type: 'module', exports: exported }),
+					JSON.stringify({
+						name: 'acme',
+						type: 'module',
+						exports: exported,
+						browser: { './settings.json': './.env.json' },
+					}),
 				);
 				fileSystem.write(inPackage('.env.json'), json);
 				fileSystem.write(inPackage('env/production.json'), json);
@@ -3594,9 +3604,14 @@ describe('DevTransformServer', () => {
 					['inner.js', './.env.json'],
 					['inner-link.js', './link.json'],
 					['inner-package.js', 'other/.env.json'],
+					['extensionless.js', './.env'],
+					['file-url.js', `file://${inPackage('.env.json')}`],
+					['browser-map.js', './settings.json'],
 				] as const) {
 					fileSystem.write(inPackage(file), `import value from '${source}';\nexport default value;\n`);
 				}
+				fileSystem.write(inPackage('settings.json'), '{}');
+				fileSystem.write(inPackage('require.cjs'), "module.exports = require('acme/condition');\n");
 				const other = path.join(rootDir, 'node_modules/other');
 				fileSystem.write(path.join(other, 'package.json'), '{"name":"other","type":"module"}');
 				fileSystem.write(path.join(other, '.env.json'), json);
@@ -3618,17 +3633,37 @@ describe('DevTransformServer', () => {
 					}
 				};
 				await collect(text, 'http://localhost');
-				return { status: page.status, text, files: [...files.values()] };
+				return { rootDir, status: page.status, text, files: [...files.values()] };
 			}
 
-			it.each(['env', 'link', 'inner', 'inner-link', 'inner-package'])('refuses acme/%s', async (entry) => {
-				const { status, text, files } = await serveScript(
+			it.each([
+				['env', 'a page loads acme/.env.json'],
+				['link', 'a page loads acme/link.json, which leads to acme/.env.linked.json'],
+				['inner', 'acme/inner.js imports acme/.env.json'],
+				['inner-link', 'acme/inner-link.js imports acme/link.json, which leads to acme/.env.linked.json'],
+				['inner-package', 'acme/inner-package.js imports other/.env.json'],
+				['extensionless', 'acme/extensionless.js imports acme/.env.json'],
+				['file-url', 'acme/file-url.js imports acme/.env.json'],
+				['require', 'acme/require.cjs imports acme/.env.json'],
+				['browser-map', 'acme/browser-map.js imports acme/.env.json'],
+			])('refuses acme/%s and names the import by its path in the app', async (entry, use) => {
+				const { rootDir, status, text, files } = await serveScript(
 					`import value from 'acme/${entry}';\nexport { value };\n`,
 				);
 
 				expect([text, ...files].join('\n')).not.toContain(SECRET);
 				expect(status).toBe(500);
-				expect(text).toContain('does not serve');
+				expect(text).toContain(`\n  ${use.replaceAll(/(?:acme|other)\//gu, 'node_modules/$&')}\n`);
+				expect(text).not.toContain(rootDir);
+				expect(text).not.toContain('file://');
+			});
+
+			it('names no path of the machine when a package cannot be resolved', async () => {
+				const { rootDir, status, text } = await serveScript("import 'missing-package';\n");
+
+				expect(status).toBe(500);
+				expect(text).toContain('Unable to resolve bare import "missing-package" from src ');
+				expect(text).not.toContain(rootDir);
 			});
 
 			it('serves another JSON file of the package', async () => {

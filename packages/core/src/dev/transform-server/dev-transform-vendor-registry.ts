@@ -10,9 +10,9 @@ import { publishedEcopagesPackageIdentityOf } from '../../build/rolldown/ecopage
 import { fileFromRolldownModuleId } from '../../build/rolldown/rolldown-module-id.ts';
 import {
 	clearBarePackageResolverCaches,
-	leadsToDeniedPackageFile,
 	resolveBarePackageBrowserEntry,
 } from '../../plugins/tsconfig-import-resolver.ts';
+import { displayAppFile } from '../../build/denied-browser-files.ts';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
@@ -30,7 +30,6 @@ import { GRAPH_VERSION_PARAM, stripModuleUrlQuery } from '../../hmr/hmr-asset-pa
 import { GRAPH_VERSION_TOKEN, stampVendorOutput } from './dev-transform-vendor-stamp.ts';
 import { createOutdatedGraphResponse, createVendorResponse } from './dev-transform-vendor-response.ts';
 import { DevState } from './dev-state.ts';
-import { SCHEME_SPECIFIER } from './dev-transform-externalize-plugin.ts';
 import type { VendorImport } from './dev-transform-import-rewriter.ts';
 import type { DevTransformVendorEntries, VendorSnapshot } from '../../types/dev-transform-types.ts';
 import { isDevToolbarEnabled } from '../../dev-toolbar/dev-toolbar-config.ts';
@@ -1153,26 +1152,6 @@ export class DevTransformVendorRegistry {
 	}
 
 	/**
-	 * Fails a build that would hold a file the dev server refuses to serve, whichever package names it and through
-	 * whatever link.
-	 */
-	private createDeniedFilesPlugin(): EcoBuildPlugin {
-		return {
-			name: 'ecopages-dev-vendor-denied-files',
-			setup: (build) => {
-				build.onResolve({ filter: /.*/u, exclude: SCHEME_SPECIFIER }, (args) => {
-					if (!args.importer || !path.isAbsolute(args.importer)) return undefined;
-					const resolveDir = resolveImporterDir(args.importer);
-					if (!leadsToDeniedPackageFile(this.appConfig.rootDir, args.path, resolveDir)) return undefined;
-					throw new Error(
-						`[dev-transform] ${args.importer} imports ${JSON.stringify(args.path)}, a file the development server does not serve`,
-					);
-				});
-			},
-		};
-	}
-
-	/**
 	 * @remarks
 	 * The registry generation enters the build request identity through a plugin that does nothing else, so a build
 	 * of a new generation never shares the in-flight or request-scoped result of one that read the packages before an
@@ -1197,12 +1176,12 @@ export class DevTransformVendorRegistry {
 			writeToDisk: false,
 			minify: false,
 			externalPackages: false,
+			refuseDeniedFiles: true,
 			treeshaking: true,
 			splitting: true,
 			conditions: [...graph.conditions],
 			excludeAppBuildPlugins: resolveAppBuildPlugins(this.appConfig, 'browser').map((plugin) => plugin.name),
 			plugins: [
-				this.createDeniedFilesPlugin(),
 				createVendorPinPlugin(entries),
 				...graphPlugins,
 				...vendorPlugins,
@@ -1425,10 +1404,8 @@ export class DevTransformVendorRegistry {
 }
 
 function unresolvedEntryMessage(rootDir: string, specifier: string, resolveDir: string): string {
-	const reason = leadsToDeniedPackageFile(rootDir, specifier, resolveDir)
-		? ': it leads to a file the development server does not serve'
-		: '';
-	return `[dev-transform] Unable to resolve bare import "${specifier}" from ${resolveDir} for vendor prebundle${reason}`;
+	const directory = displayAppFile(rootDir, resolveDir) || '.';
+	return `[dev-transform] Unable to resolve bare import "${specifier}" from ${directory} for vendor prebundle`;
 }
 
 /** The `name` of a `package.json`, or `undefined` when the file is missing or unreadable. */

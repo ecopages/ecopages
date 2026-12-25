@@ -281,36 +281,8 @@ export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
 }
 
-/** The file an import in a package graph leads to, by {@link findBrowserPackageFile}. */
-type BrowserPackageFile = {
-	path: string;
-	packageJsonPath?: string;
-	/** Whether a name on the way to the file, or its real path, is one the dev server refuses ({@link reachesDeniedFile}). */
-	denied: boolean;
-};
-
-/** Resolves `specifier`, bare or relative, as {@link resolveBarePackageBrowserEntry} does, and says whether it is denied. */
-function findBrowserPackageFile(
-	projectRoot: string,
-	specifier: string,
-	fromDirectory: string,
-): BrowserPackageFile | undefined {
-	const browserFirst = usesBrowserFirstPackageResolution(specifier);
-	const mainFields = browserFirst ? BROWSER_FIRST_MAIN_FIELDS : MODULE_FIRST_MAIN_FIELDS;
-	const conditionNames = browserFirst ? BROWSER_FIRST_CONDITION_NAMES : MODULE_FIRST_CONDITION_NAMES;
-	const result = getBrowserPackageResolver(projectRoot, mainFields, conditionNames).sync(fromDirectory, specifier);
-	if (result.error || !result.path) return undefined;
-	const found = path.fromNative(result.path);
-	const real = realpathIfPresent(found);
-	return {
-		path: real,
-		packageJsonPath: result.packageJsonPath && realpathIfPresent(path.fromNative(result.packageJsonPath)),
-		denied: reachesDeniedFile(found, real),
-	};
-}
-
 /** The real path of `file`, or `file` when it was deleted since. */
-function realpathIfPresent(file: string): string {
+export function realpathIfPresent(file: string): string {
 	try {
 		return fileSystem.realpath(file);
 	} catch {
@@ -319,21 +291,13 @@ function realpathIfPresent(file: string): string {
 }
 
 /**
- * Whether `specifier`, bare or relative, leads from `fromDirectory` to a file the dev server refuses, which no bundle
- * of packages may hold.
- */
-export function leadsToDeniedPackageFile(projectRoot: string, specifier: string, fromDirectory: string): boolean {
-	return findBrowserPackageFile(projectRoot, specifier, fromDirectory)?.denied ?? false;
-}
-
-/**
  * Resolves a bare npm package entry for browser vendor prebundles.
  *
  * @param fromDirectory - Where resolution starts: the importing module's directory, since strict installs do
  * not expose a package's own dependencies at the root. Defaults to `projectRoot`.
- * @returns The entry `path` and the installed package's root `package.json`
+ * @returns The entry `path`, by {@link moduleFilePath}, and the installed package's root `package.json`
  * (`packageJsonPath`), which stays the root manifest when the entry sits below a
- * nested one such as `cjs/package.json`. `undefined` when nothing resolves, or the entry is a denied file.
+ * nested one such as `cjs/package.json`. `undefined` when nothing resolves.
  *
  * @remarks
  * Framework-owned dual packages such as `@ecopages/core` keep browser-first
@@ -347,8 +311,15 @@ export function resolveBarePackageBrowserEntry(
 	specifier: string,
 	fromDirectory: string = projectRoot,
 ): { path: string; packageJsonPath?: string } | undefined {
-	const file = findBrowserPackageFile(projectRoot, specifier, fromDirectory);
-	return file === undefined || file.denied ? undefined : { path: file.path, packageJsonPath: file.packageJsonPath };
+	const browserFirst = usesBrowserFirstPackageResolution(specifier);
+	const mainFields = browserFirst ? BROWSER_FIRST_MAIN_FIELDS : MODULE_FIRST_MAIN_FIELDS;
+	const conditionNames = browserFirst ? BROWSER_FIRST_CONDITION_NAMES : MODULE_FIRST_CONDITION_NAMES;
+	const result = getBrowserPackageResolver(projectRoot, mainFields, conditionNames).sync(fromDirectory, specifier);
+	if (result.error || !result.path) return undefined;
+	return {
+		path: moduleFilePath(path.fromNative(result.path)),
+		packageJsonPath: result.packageJsonPath && realpathIfPresent(path.fromNative(result.packageJsonPath)),
+	};
 }
 
 /**
@@ -495,7 +466,7 @@ const subpathImportResolver = new ResolverFactory({
  * later check could tell. A module resolver therefore keeps links (`symlinks: false`) and follows them here.
  */
 function moduleFilePath(found: string): string {
-	const real = fileSystem.realpath(found);
+	const real = realpathIfPresent(found);
 	return real !== found && reachesDeniedFile(found, real) ? found : real;
 }
 

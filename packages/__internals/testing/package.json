@@ -29,6 +29,6 @@
 		"@types/react": "^19.3.4"
 	},
 	"peerDependencies": {
-		"@ecopages/jsx": "^0.16.3"
+		"@ecopages/jsx": "^0.17.0"
 	}
 }

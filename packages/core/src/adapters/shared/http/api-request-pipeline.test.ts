@@ -196,6 +196,21 @@ describe('ApiRequestPipeline', () => {
 		expect(await response?.text()).toBe('literal');
 	});
 
+	it('keeps registration order for routes of the same shape', async () => {
+		const response = await tryHandle(
+			createPipeline(),
+			new Request('http://localhost/files/a/b'),
+			compileApiRoutes([
+				{ path: '/:org/*', method: 'GET', handler: () => new Response('looser') },
+				{ path: '/files/*', method: 'GET', handler: () => new Response('first') },
+				{ path: '/files/[...path]', method: 'GET', handler: () => new Response('second') },
+			]),
+			undefined,
+		);
+
+		expect(await response?.text()).toBe('first');
+	});
+
 	it('runs a route with a suffixed param only for its suffix, before the bare param route', async () => {
 		const handlers: ApiHandler[] = [
 			{

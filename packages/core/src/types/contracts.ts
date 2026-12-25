@@ -1963,7 +1963,10 @@ export interface ApiHandler<TPath extends string = string, TRequest extends Requ
 	handler: (context: ApiHandlerContext<TRequest, TServer>) => Promise<Response> | Response;
 	/** Controls origin checks for unsafe requests to this route. */
 	crossSite?: CrossSitePolicy;
-	/** Optional middleware chain executed before the handler */
+	/**
+	 * Middleware executed before the handler. An empty list says the route is meant to have none, so startup does not
+	 * warn that the middleware of a wildcard route, such as `/admin/*` beside `/admin`, skips it.
+	 */
 	middleware?: MiddlewareList;
 	/** Optional validation schemas for request body, query parameters, and headers */
 	schema?: {
@@ -1999,6 +2002,7 @@ export interface RouteOptions<
 	TSchema extends RouteSchema = RouteSchema,
 	TMiddleware extends MiddlewareList = MiddlewareList,
 > {
+	/** See {@link ApiHandler.middleware}. */
 	middleware?: TMiddleware;
 	schema?: TSchema;
 	crossSite?: CrossSitePolicy;

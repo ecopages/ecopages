@@ -2,7 +2,7 @@ import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { isEcopagesEnvEnabled } from '../../env.ts';
+import { isEcopagesEnvEnabled } from '../../environment.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { startupTrace } from '../../diagnostics/startup-trace.ts';
 import { DevTransformBundler, type CompiledDevModule } from './dev-transform-bundler.ts';

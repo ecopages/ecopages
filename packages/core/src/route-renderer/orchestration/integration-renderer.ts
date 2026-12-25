@@ -969,14 +969,11 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Evaluates the `ssr: true` scripts of the whole Page tree, each by the one preloader core assigns it to.
+	 * Assigns each `ssr: true` script of the whole Page tree to the one Integration that preloads it.
 	 *
 	 * @remarks
 	 * The assignment is made once, over the Page, its Layouts, the Html template and the Page's dependency
-	 * Components, so no Integration decides from the part of the tree its own hook sees. Every assigned Integration
-	 * preloads its share, including one that owns no Component the Page renders itself: a Page another Integration
-	 * owns can reach it through a Component whose Integration does not preload. An assigned Integration other than
-	 * this one is activated first.
+	 * Components, so no Integration decides from the part of the tree its own hook sees.
 	 */
 	private assignPageSsrScripts(options: PageSsrScriptComponents): SsrScriptAssignment {
 		return assignSsrPreloadScripts(
@@ -1017,11 +1014,9 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * Evaluates the `ssr: true` scripts of the whole Page tree, each by the one preloader core assigns it to.
 	 *
 	 * @remarks
-	 * The assignment is made once, over the Page, its Layouts, the Html template and the Page's dependency
-	 * Components, so no Integration decides from the part of the tree its own hook sees. Every assigned Integration
-	 * preloads its share, including one that owns no Component the Page renders itself: a Page another Integration
-	 * owns can reach it through a Component whose Integration does not preload. An assigned Integration other than
-	 * this one is activated first.
+	 * Every Integration {@link assignPageSsrScripts} names preloads its share, including one that owns no Component
+	 * the Page renders itself: a Page another Integration owns can reach it through a Component whose Integration does
+	 * not preload. An assigned Integration other than this one is activated first.
 	 *
 	 * @returns The renderers of the assigned Integrations, which also render custom elements in the finished document.
 	 */

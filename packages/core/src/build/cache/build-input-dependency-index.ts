@@ -22,6 +22,9 @@ function normalizeSourcePath(filePath: string): string {
 	return path.resolve(filePath);
 }
 
+/** Gets a recorded path, and when the build that read it began if it was recorded only later. */
+type WatchPathListener = (filePath: string, readSince?: number) => void;
+
 /**
  * Reverse index from recorded filesystem inputs to Page Browser Graphs, HTML
  * cache entries, browser entrypoints, and server route modules.
@@ -36,7 +39,7 @@ export class BuildInputDependencyIndex {
 	private readonly bindingToSources = new Map<string, Set<string>>();
 	private readonly bindings = new Map<string, BuildInputBinding>();
 	private readonly watchPaths = new Set<string>();
-	private readonly watchListeners = new Set<(filePath: string) => void>();
+	private readonly watchListeners = new Set<WatchPathListener>();
 	private readonly changeListeners = new Set<(filePaths: readonly string[]) => void>();
 
 	/** Tells every change listener that `filePaths` changed. */
@@ -61,8 +64,11 @@ export class BuildInputDependencyIndex {
 
 	/**
 	 * Records a path the build read so the Project Watcher can subscribe to it.
+	 *
+	 * @param readSince - When the build began, in milliseconds since the epoch, for a path recorded once it has ended:
+	 * an edit made in between is then not missed.
 	 */
-	recordWatchPath(filePath: string): void {
+	recordWatchPath(filePath: string, readSince?: number): void {
 		const normalized = normalizeSourcePath(filePath);
 		if (this.watchPaths.has(normalized)) {
 			return;
@@ -70,7 +76,7 @@ export class BuildInputDependencyIndex {
 
 		this.watchPaths.add(normalized);
 		for (const listener of this.watchListeners) {
-			listener(normalized);
+			listener(normalized, readSince);
 		}
 	}
 
@@ -210,7 +216,7 @@ export class BuildInputDependencyIndex {
 	 * Inputs may be recorded before the Project Watcher subscribes.
 	 * Replaying the current set makes those files watched too.
 	 */
-	subscribeToWatchPaths(listener: (filePath: string) => void): () => void {
+	subscribeToWatchPaths(listener: WatchPathListener): () => void {
 		this.watchListeners.add(listener);
 		for (const filePath of this.watchPaths) {
 			listener(filePath);

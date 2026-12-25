@@ -15,7 +15,7 @@ import { collectBuildEntryInputPaths } from './build/build-graph.ts';
 import { createServerBuildRequest } from './build/runtime/build-request-policy.ts';
 import { AssetProcessingService } from './assets/asset-processing-service/asset-processing.service.ts';
 import { HmrManager } from './adapters/shared/hmr/hmr-manager.ts';
-import { setNodeEnvironment } from './env.ts';
+import { setNodeEnvironment } from './environment.ts';
 import { finalizeEcoPagesConfig } from './config/assembly/finalize-config.ts';
 import type { EcoPagesAppConfig, IClientBridge } from './config/internal-types.ts';
 import { getDevelopmentStylesheetService } from './dev/stylesheets/development-stylesheet.service.ts';

@@ -19,7 +19,7 @@ import {
 	recordConfigSpelling,
 	resolveEcoConfigPath,
 } from '../config/resolve-eco-config-path.ts';
-import { isEcopagesEnvEnabled } from '../env.ts';
+import { isEcopagesEnvEnabled } from '../environment.ts';
 import { path } from '@ecopages/file-system/path';
 import { createNodeApp, type EcopagesApp } from './node/create-app.ts';
 import type { CacheStore } from '../types/cache-types.ts';

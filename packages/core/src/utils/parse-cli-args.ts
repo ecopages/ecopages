@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { getEcopagesEnv, isEcopagesEnvEnabled, setRuntimeModeForCliCommand } from '../env.ts';
+import { getEcopagesEnv, isEcopagesEnvEnabled, setRuntimeModeForCliCommand } from '../environment.ts';
 import { ENTRY_COMMAND_FLAGS, type EntryCommandFlagName } from './entry-command-flags.ts';
 import { getRuntimeArgv } from './runtime.ts';
 

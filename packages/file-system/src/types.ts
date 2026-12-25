@@ -52,13 +52,13 @@ export interface WatchOptions {
 	ignored?: (path: string, stats?: FileStats) => boolean;
 	/**
 	 * Reports each existing file the initial index finds with a modification time at or after this time, in
-	 * milliseconds since the epoch, as a `change` before `ready` resolves. Paths a later `add()` indexes are not
-	 * reported.
+	 * milliseconds since the epoch, as a `change` before `ready` resolves. It does not apply to paths of a later
+	 * {@link FileWatcher.add}.
 	 *
 	 * @remarks
 	 * Indexing takes what it finds for the existing state, so without this an edit made before the watch indexed the
-	 * file is never reported. A file system whose clock runs ahead of this process's, such as a network share,
-	 * reports recently written files too.
+	 * file is never reported. A file dated in the future is not reported, since its date does not tell when it was
+	 * edited: a network share whose clock runs ahead can write one.
 	 */
 	modifiedSince?: number;
 }
@@ -67,8 +67,14 @@ export interface WatchOptions {
 export interface FileWatcher {
 	/** Resolves once the watch roots are open and existing paths are indexed; existing entries are not reported. */
 	ready: Promise<void>;
-	/** Adds paths to the running subscription and indexes their existing entries without reporting them. */
-	add(paths: readonly string[]): Promise<void>;
+	/**
+	 * Adds paths to the running subscription and indexes their existing entries without reporting them, except files
+	 * modified at or after `modifiedSince`, which are reported as a `change`.
+	 *
+	 * @param modifiedSince - When the caller read the files, in milliseconds since the epoch. The time of the call by
+	 * default.
+	 */
+	add(paths: readonly string[], modifiedSince?: number): Promise<void>;
 	close(): Promise<void>;
 }
 

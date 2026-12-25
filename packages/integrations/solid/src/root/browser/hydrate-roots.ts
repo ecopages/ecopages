@@ -15,6 +15,9 @@ export type HydrateRootsOptions = {
 	hydrate(root: HydratableRoot): () => void;
 };
 
+/** How long the roots whose modules arrived wait for the others after the first one, in milliseconds. */
+export const LATE_ROOT_LIMIT_MS = 2000;
+
 /**
  * Hydrates every root of the document, now and after each client navigation.
  *
@@ -22,9 +25,10 @@ export type HydrateRootsOptions = {
  * A root that fails leaves the others working. A root is disposed once its element left the document, so an element
  * that a navigation keeps stays hydrated.
  *
- * All new roots hydrate in one task, after the last of their modules arrived. A framework that records the clicks made
- * before hydration, as Solid does, replays them and stops recording once the first root is done. A root that hydrated
- * later would lose the clicks made on it until then.
+ * New roots hydrate in one task, once the last of their modules arrived. A framework that records the clicks made
+ * before hydration, as Solid does, replays them and stops recording once the roots of that task are done. A module that
+ * takes {@link LATE_ROOT_LIMIT_MS} longer than the first one holds the others back no more: its root hydrates when it
+ * arrives, and clicks made on it before that may be lost.
  */
 export function hydrateRoots({
 	scriptId,
@@ -61,17 +65,37 @@ export function hydrateRoots({
 		}
 	};
 
+	const hydrateRoot = (root: HydratableRoot) => {
+		if (disposers.has(root.host) || !root.host.isConnected) return;
+		try {
+			disposers.set(root.host, hydrate(root));
+			root.host.setAttribute(HYDRATED_ATTRIBUTE, 'true');
+		} catch (error) {
+			fail(root.host, error);
+		}
+	};
+
 	const hydrateNew = async () => {
 		disposeRemoved();
 		const hosts = [...document.querySelectorAll<HTMLElement>(ROOT_TAG)].filter((host) => !disposers.has(host));
-		for (const loaded of await Promise.all(hosts.map(load))) {
-			if (!loaded || disposers.has(loaded.host) || !loaded.host.isConnected) continue;
-			try {
-				disposers.set(loaded.host, hydrate(loaded));
-				loaded.host.setAttribute(HYDRATED_ATTRIBUTE, 'true');
-			} catch (error) {
-				fail(loaded.host, error);
-			}
+		const roots = new Map<HTMLElement, HydratableRoot>();
+		let hasHydrated = false;
+		let limit: ReturnType<typeof setTimeout> | undefined;
+		await new Promise<void>((resolve) => {
+			const loads = hosts.map(async (host) => {
+				const root = await load(host);
+				if (!root) return;
+				if (hasHydrated) return hydrateRoot(root);
+				roots.set(host, root);
+				limit ??= setTimeout(resolve, LATE_ROOT_LIMIT_MS);
+			});
+			void Promise.all(loads).then(() => resolve());
+		});
+		clearTimeout(limit);
+		hasHydrated = true;
+		for (const host of hosts) {
+			const root = roots.get(host);
+			if (root) hydrateRoot(root);
 		}
 	};
 

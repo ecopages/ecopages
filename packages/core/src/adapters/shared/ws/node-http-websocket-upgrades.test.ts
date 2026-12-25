@@ -1,16 +1,24 @@
 import { EventEmitter } from 'node:events';
 import { createServer, type Server as NodeHttpServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { describe, expect, it, vi } from 'vitest';
+import { connect as connectTcp, type AddressInfo, type Socket } from 'node:net';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { WebSocket } from 'ws';
+import { appLogger } from '../../../global/app-logger.ts';
 import { parseSearchParams } from '../../../router/server/parse-search-params.ts';
 import type { EcopagesSocket, EcopagesWebSocketHandler } from '../../../types/contracts.ts';
 import { createHostPolicy } from '../http/host-policy.ts';
 import { anyHostPolicy } from '../../node/host-policy.fixture.ts';
 import { attachNodeHttpWebSocketUpgrades } from './node-http-websocket-upgrades.ts';
+import { HELD_MESSAGES_LIMIT } from './websocket-lifecycle.ts';
+
+const handshake = {
+	upgrade: 'websocket',
+	'sec-websocket-version': '13',
+	'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+};
 
 function emitUpgrade(server: EventEmitter, url: string) {
-	const socket = { destroy: vi.fn(), end: vi.fn() };
+	const socket = { on: vi.fn(), once: vi.fn(), off: vi.fn(), destroy: vi.fn(), end: vi.fn() };
 	server.emit('upgrade', { url, headers: { host: 'localhost:3000' } }, socket, Buffer.alloc(0));
 	return socket;
 }
@@ -65,13 +73,18 @@ describe('attachNodeHttpWebSocketUpgrades request origin', () => {
 			basePath: '',
 			websocketHandlers: new Map([['/ws/:room', handler]]),
 		});
-		const socket = { destroy: vi.fn(), end: vi.fn(), write: vi.fn() };
+		const socket = { on: vi.fn(), once: vi.fn(), off: vi.fn(), destroy: vi.fn(), end: vi.fn(), write: vi.fn() };
 		server.emit(
 			'upgrade',
 			{
 				url: '/ws/lobby',
 				method: 'GET',
-				headers: { host: 'app.internal', 'x-forwarded-host': 'shop.example', 'x-forwarded-proto': 'https' },
+				headers: {
+					...handshake,
+					host: 'app.internal',
+					'x-forwarded-host': 'shop.example',
+					'x-forwarded-proto': 'https',
+				},
 			},
 			socket,
 			Buffer.alloc(0),
@@ -108,8 +121,13 @@ describe('attachNodeHttpWebSocketUpgrades host policy', () => {
 			websocketHandlers: new Map([['/ws/:room', { context }]]),
 			preflight,
 		});
-		const socket = { destroy: vi.fn(), end: vi.fn(), write: vi.fn() };
-		server.emit('upgrade', { url: options.url ?? '/ws/lobby', method: 'GET', headers }, socket, Buffer.alloc(0));
+		const socket = { on: vi.fn(), once: vi.fn(), off: vi.fn(), destroy: vi.fn(), end: vi.fn(), write: vi.fn() };
+		server.emit(
+			'upgrade',
+			{ url: options.url ?? '/ws/lobby', method: 'GET', headers: { ...handshake, ...headers } },
+			socket,
+			Buffer.alloc(0),
+		);
 		return { socket, context, preflight };
 	}
 
@@ -348,5 +366,357 @@ describe('attachNodeHttpWebSocketUpgrades context()', () => {
 		});
 
 		expect(message).toBe('connected:ok');
+	});
+});
+
+describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
+	async function serve(handler: EcopagesWebSocketHandler): Promise<{ server: NodeHttpServer; port: number }> {
+		const server = createServer();
+		attachNodeHttpWebSocketUpgrades(server, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: createHostPolicy({
+				allowedHosts: ['127.0.0.1', 'localhost'],
+				baseUrl: 'http://localhost',
+				development: false,
+			}),
+			basePath: '',
+			websocketHandlers: new Map([['/ws', handler]]),
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+		return { server, port: (server.address() as AddressInfo).port };
+	}
+
+	async function open(handler: EcopagesWebSocketHandler): Promise<{ client: WebSocket; received: string[] }> {
+		const { port } = await serve(handler);
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		onTestFinished(() => client.terminate());
+		const received: string[] = [];
+		client.on('message', (data) => received.push(data.toString()));
+		client.on('close', (code) => received.push(`close ${code}`));
+		client.on('error', () => {});
+		await new Promise((resolve) => client.once('open', resolve));
+		return { client, received };
+	}
+
+	type RawRequest = { method?: string; headers?: Record<string, string>; allowHalfOpen?: boolean };
+
+	/** A TCP connection that asks for an upgrade by hand, to send what a WebSocket client cannot. */
+	async function openRaw(
+		handler: EcopagesWebSocketHandler,
+		{ method = 'GET', headers = {}, allowHalfOpen = false }: RawRequest = {},
+	): Promise<{ socket: Socket; read(): string; connections(): Promise<number> }> {
+		const { server, port } = await serve(handler);
+		const socket = connectTcp({ port, host: '127.0.0.1', allowHalfOpen });
+		onTestFinished(() => void socket.destroy());
+		let text = '';
+		socket.on('data', (chunk) => (text += chunk.toString('latin1')));
+		socket.on('error', () => {});
+		const sent = { host: 'localhost', connection: 'Upgrade', ...handshake, ...headers };
+		const lines = Object.entries(sent).map(([name, value]) => `${name}: ${value}\r\n`);
+		socket.write(`${method} /ws HTTP/1.1\r\n${lines.join('')}\r\n`);
+		return {
+			socket,
+			read: () => text,
+			connections: () =>
+				new Promise((resolve, reject) =>
+					server.getConnections((error, count) => (error ? reject(error) : resolve(count))),
+				),
+		};
+	}
+
+	const textFrame = Buffer.from([0x81, 0x81, 0, 0, 0, 0, 120]);
+	const invalidFrame = Buffer.from([0xff, 0xff, 0, 0, 0, 0]);
+	const boom = () => {
+		throw new Error('boom');
+	};
+
+	/** Resolves with the errors that reached the process, which would have stopped it, until the test ends. */
+	function captureProcessErrors(): unknown[] {
+		const errors: unknown[] = [];
+		const capture = (error: unknown) => void errors.push(error);
+		const events = ['uncaughtException', 'unhandledRejection'] as const;
+		const before = events.map((event) => [event, process.listeners(event as 'uncaughtException')] as const);
+		for (const event of events) {
+			process.removeAllListeners(event);
+			process.on(event, capture);
+		}
+		onTestFinished(() => {
+			for (const [event, listeners] of before) {
+				process.removeAllListeners(event);
+				for (const listener of listeners) process.on(event, listener);
+			}
+		});
+		return errors;
+	}
+
+	it('logs what onMessage throws and keeps the connection and the process', async () => {
+		const errors = captureProcessErrors();
+		const log = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const { client, received } = await open({
+			onMessage: (socket, message) => {
+				if (message.kind === 'text' && message.text === 'bad') boom();
+				socket.send('answer');
+			},
+		});
+
+		client.send('bad');
+		client.send('good');
+
+		await vi.waitFor(() => expect(received).toEqual(['answer']));
+		expect(log).toHaveBeenCalledWith('[WS:/ws] onMessage failed:', new Error('boom'));
+		expect(errors).toEqual([]);
+	});
+
+	it('logs what onError and onClose throw', async () => {
+		const errors = captureProcessErrors();
+		const log = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const { socket, read } = await openRaw({ onError: boom, onClose: boom });
+		await vi.waitFor(() => expect(read()).toContain('101'));
+
+		socket.write(invalidFrame);
+
+		await vi.waitFor(() => expect(log).toHaveBeenCalledWith('[WS:/ws] onClose failed:', new Error('boom')));
+		expect(log).toHaveBeenCalledWith('[WS:/ws] onError failed:', new Error('boom'));
+		expect(errors).toEqual([]);
+	});
+
+	it('passes on what arrives while onConnect is pending, in order', async () => {
+		const ready = Promise.withResolvers<void>();
+		const calls: string[] = [];
+		const { client, received } = await open({
+			onConnect: async () => {
+				await ready.promise;
+				calls.push('connected');
+			},
+			onMessage: (_socket, message) => void calls.push(message.kind === 'text' ? message.text : 'binary'),
+			onClose: (_socket, event) => void calls.push(`closed ${event.code}`),
+		});
+
+		client.send('one');
+		client.send(Buffer.from([1]));
+		client.send('two');
+		await new Promise((resolve) => client.ping(resolve));
+		await new Promise((resolve) => client.once('pong', resolve));
+		expect(calls).toEqual([]);
+		ready.resolve();
+		await vi.waitFor(() => expect(calls).toEqual(['connected', 'one', 'binary', 'two']));
+		client.close(1000);
+
+		await vi.waitFor(() => expect(received).toEqual(['close 1000']));
+		await vi.waitFor(() => expect(calls.at(-1)).toBe('closed 1000'));
+	});
+
+	it('drops the held messages of a client that left while onConnect was pending, and still calls onClose', async () => {
+		const ready = Promise.withResolvers<void>();
+		const onMessage = vi.fn();
+		const onClose = vi.fn();
+		const { client, received } = await open({ onConnect: () => ready.promise, onMessage, onClose });
+
+		client.send('held');
+		client.close(1000);
+		await vi.waitFor(() => expect(received).toEqual(['close 1000']));
+		expect(onClose).not.toHaveBeenCalled();
+		ready.resolve();
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+		expect(onMessage).not.toHaveBeenCalled();
+	});
+
+	it('does not count messages for a route without onMessage', async () => {
+		const { client, received } = await open({ onConnect: () => new Promise(() => {}) });
+
+		for (let index = 0; index < HELD_MESSAGES_LIMIT.count + 5; index += 1) client.send('heartbeat');
+		client.ping();
+		await new Promise((resolve) => client.once('pong', resolve));
+
+		expect(received).toEqual([]);
+		expect(client.readyState).toBe(WebSocket.OPEN);
+	});
+
+	it('closes a connection that sends too much while onConnect is pending with 1008', async () => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const ready = Promise.withResolvers<void>();
+		const onMessage = vi.fn();
+		const onClose = vi.fn();
+		const { client, received } = await open({ onConnect: () => ready.promise, onMessage, onClose });
+
+		for (let index = 0; index < HELD_MESSAGES_LIMIT.count + 5; index += 1) client.send('');
+		await vi.waitFor(() => expect(received).toEqual(['close 1008']));
+		ready.resolve();
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+		expect(onMessage).not.toHaveBeenCalled();
+	});
+
+	it('calls no other hook after a failed onConnect', async () => {
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const onMessage = vi.fn();
+		const onClose = vi.fn();
+		const ready = Promise.withResolvers<void>();
+		const { client, received } = await open({ onConnect: () => ready.promise, onMessage, onClose });
+
+		client.send('early');
+		await new Promise((resolve) => client.ping(resolve));
+		ready.reject(new Error('refused'));
+
+		await vi.waitFor(() => expect(received).toEqual(['close 1011']));
+		expect(onMessage).not.toHaveBeenCalled();
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it('survives an invalid frame while onConnect is pending', async () => {
+		const errors = captureProcessErrors();
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const ready = Promise.withResolvers<void>();
+		const onError = vi.fn();
+		const { socket, read } = await openRaw({ onConnect: () => ready.promise, onError });
+		await vi.waitFor(() => expect(read()).toContain('101'));
+
+		socket.write(invalidFrame);
+		await new Promise((resolve) => socket.once('close', resolve));
+		ready.resolve();
+
+		await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+		expect(errors).toEqual([]);
+	});
+
+	it('survives a client that resets the connection while context() is pending', async () => {
+		const errors = captureProcessErrors();
+		const started = Promise.withResolvers<void>();
+		const ready = Promise.withResolvers<void>();
+		const onConnect = vi.fn();
+		const debug = vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
+		const { socket } = await openRaw({
+			context: async () => {
+				started.resolve();
+				await ready.promise;
+			},
+			onConnect,
+		});
+
+		await started.promise;
+		socket.resetAndDestroy();
+		await vi.waitFor(() => expect(debug).toHaveBeenCalledWith(expect.stringContaining('ECONNRESET')));
+		ready.resolve();
+		await new Promise((resolve) => setImmediate(resolve));
+
+		expect(onConnect).not.toHaveBeenCalled();
+		expect(errors).toEqual([]);
+	});
+
+	it.each([
+		['destroy', undefined],
+		['destroy', textFrame],
+		['resetAndDestroy', undefined],
+	] as const)(
+		'releases the socket of a client that leaves by %s during a context() that never settles',
+		async (leave, early) => {
+			vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
+			const context = vi.fn(() => new Promise(() => {}));
+			const { socket, connections } = await openRaw({ context });
+			await vi.waitFor(() => expect(context).toHaveBeenCalledOnce());
+
+			if (early) await new Promise((resolve) => socket.write(early, resolve));
+			socket[leave]();
+
+			await vi.waitFor(async () => expect(await connections()).toBe(0));
+		},
+	);
+
+	it('passes on what the client sends while context() is pending', async () => {
+		const ready = Promise.withResolvers<void>();
+		const context = vi.fn(() => ready.promise);
+		const onMessage = vi.fn();
+		const { socket } = await openRaw({ context, onMessage });
+		await vi.waitFor(() => expect(context).toHaveBeenCalledOnce());
+
+		await new Promise((resolve) => socket.write(textFrame, resolve));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		ready.resolve();
+
+		await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith(expect.anything(), { kind: 'text', text: 'x' }));
+	});
+
+	it('drops a client that sends too much while context() is pending', async () => {
+		const context = vi.fn(() => new Promise(() => {}));
+		const { socket, connections } = await openRaw({ context });
+		await vi.waitFor(() => expect(context).toHaveBeenCalledOnce());
+
+		socket.write(Buffer.alloc(HELD_MESSAGES_LIMIT.bytes + 1));
+
+		await vi.waitFor(async () => expect(await connections()).toBe(0));
+	});
+
+	const refusals: Array<[string, number, RawRequest]> = [
+		['a TRACE request', 405, { method: 'TRACE' }],
+		['a POST request', 405, { method: 'POST' }],
+		['a host the app does not serve', 400, { headers: { host: 'evil.example' } }],
+		['another origin', 403, { headers: { origin: 'http://evil.example' } }],
+		['an invalid key', 400, { headers: { 'sec-websocket-key': 'x' } }],
+		['an unknown version', 400, { headers: { 'sec-websocket-version': '99' } }],
+	];
+
+	it.each(refusals)(
+		'refuses %s with %i before context(), and closes the connection itself',
+		async (_, status, request) => {
+			const errors = captureProcessErrors();
+			vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+			const context = vi.fn();
+			const { read, connections } = await openRaw({ context }, { ...request, allowHalfOpen: true });
+
+			await vi.waitFor(() => expect(read()).toMatch(new RegExp(`^HTTP/1.1 ${status} `)));
+			await vi.waitFor(async () => expect(await connections()).toBe(0));
+			expect(context).not.toHaveBeenCalled();
+			expect(errors).toEqual([]);
+		},
+	);
+
+	it('survives a client that resets the connection as its Origin is refused', async () => {
+		const errors = captureProcessErrors();
+		const { socket, connections } = await openRaw({}, { headers: { origin: 'http://evil.example' } });
+
+		await new Promise((resolve) => socket.write('x', resolve));
+		socket.resetAndDestroy();
+
+		await vi.waitFor(async () => expect(await connections()).toBe(0));
+		expect(errors).toEqual([]);
+	});
+
+	it('sends messages in the order of the calls, with a Blob and a close among them', async () => {
+		const { client, received } = await open({
+			onMessage: (socket) => {
+				const reused = new Uint8Array([97]);
+				socket.send('first');
+				socket.send(new Blob(['blob']));
+				socket.send(reused);
+				reused.fill(98);
+				socket.send('last');
+				socket.close(4000);
+			},
+		});
+
+		client.send('go');
+
+		await vi.waitFor(() => expect(received).toEqual(['first', 'blob', 'a', 'last', 'close 4000']));
+	});
+
+	it('leaves out a Blob that cannot be read, and logs it', async () => {
+		const errors = captureProcessErrors();
+		const log = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const unreadable = new Blob(['x']);
+		vi.spyOn(unreadable, 'arrayBuffer').mockRejectedValue(new Error('unreadable'));
+		const { client, received } = await open({
+			onMessage: (socket) => {
+				socket.send(unreadable);
+				socket.send('next');
+			},
+		});
+
+		client.send('go');
+
+		await vi.waitFor(() => expect(received).toEqual(['next']));
+		expect(log).toHaveBeenCalledWith('[WS:/ws] send failed:', new Error('unreadable'));
+		expect(errors).toEqual([]);
 	});
 });

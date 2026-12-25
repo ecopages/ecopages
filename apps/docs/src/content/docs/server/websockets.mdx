@@ -164,6 +164,14 @@ type IncomingWebSocketMessage =
 
 Outgoing messages accept: `string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferView`, or `Blob`.
 
+## Order, Limits and Errors
+
+- The hooks of a connection start in the order `onConnect`, messages, `onClose`. What a client sends while an async `onConnect` is still running is held and passed on afterwards, unless the client leaves first. A client that sends more than 1000 messages or 1 MiB in that time is closed with code 1008, and those messages are dropped. Without an `onMessage` hook messages are ignored and not counted.
+- `onClose` runs once for every connection whose `onConnect` succeeded, also when the client left while it ran, so a count or a room that `onConnect` adds to stays correct. When `onConnect` fails, the connection closes with code 1011 and no other hook runs, so undo there what it did before the error.
+- An error that `onMessage`, `onClose` or `onError` throws, or rejects with, is logged. The connection and the server go on.
+- Messages leave in the order of the `send` calls. A `Blob` is read first, and later messages and `close` wait for it.
+- `sendStream` reads the stream only as fast as the client receives it. When the connection closes, it cancels the stream and resolves; it rejects only when the stream itself fails.
+
 ## Broadcasting
 
 Build a room-based broadcast using a `Map` of client sets:

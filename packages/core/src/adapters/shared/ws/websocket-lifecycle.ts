@@ -6,28 +6,129 @@ import type {
 	WebSocketCloseInfo,
 } from '../../../types/contracts.ts';
 
+/** How many bytes a connection may have waiting to be written before `sendStream` stops reading its stream. */
+export const STREAM_BUFFER_LIMIT_BYTES = 1024 * 1024;
+
+/** The first and the longest pause between two looks at how much a stalled client has left to receive. */
+const STREAM_BUFFER_POLL_MS = { first: 10, longest: 500 } as const;
+
 /**
  * @remarks
  * Adapters expose their raw socket through the
- * {@link OutgoingWebSocketMessage} contract and supply only `send`/`close`;
- * {@link createEcopagesSocket} owns message normalization and stream forwarding.
+ * {@link OutgoingWebSocketMessage} contract and supply only the transport;
+ * {@link createEcopagesSocket} owns message normalization, order and stream forwarding.
  */
 export interface WebSocketSendTransport {
 	send(data: string | Uint8Array): void;
 	close(code?: number, reason?: string): void;
+	/** The bytes passed to `send` that have not left the process yet. */
+	readonly bufferedAmount: number;
+	/** Aborts once the connection is closed. */
+	readonly closed: AbortSignal;
 }
 
-function sendOutgoingMessage(transport: WebSocketSendTransport, message: OutgoingWebSocketMessage): void {
-	if (typeof message === 'string') {
-		transport.send(message);
-	} else if (message instanceof Blob) {
-		void message.arrayBuffer().then((buffer) => transport.send(new Uint8Array(buffer)));
-	} else if (message instanceof ArrayBuffer) {
-		transport.send(new Uint8Array(message));
-	} else if (ArrayBuffer.isView(message)) {
-		transport.send(new Uint8Array(message.buffer, message.byteOffset, message.byteLength));
-	} else {
-		transport.send(message);
+function toFrame(message: Exclude<OutgoingWebSocketMessage, Blob>): string | Uint8Array {
+	if (typeof message === 'string' || message instanceof Uint8Array) return message;
+	if (message instanceof ArrayBuffer) return new Uint8Array(message);
+	return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
+}
+
+/**
+ * Sends the messages of one connection in the order they were passed in.
+ *
+ * @remarks
+ * A `Blob` is read asynchronously, so whatever follows one, a close included, waits until it is read. Without a `Blob`
+ * ahead of it a message is sent at once. A `Blob` that cannot be read, such as one backed by a deleted file, is logged
+ * and left out.
+ */
+class OutgoingMessages {
+	private pending: Promise<void> | undefined;
+	private readonly transport: WebSocketSendTransport;
+	private readonly kind: string;
+
+	constructor(transport: WebSocketSendTransport, kind: string) {
+		this.transport = transport;
+		this.kind = kind;
+	}
+
+	send(message: OutgoingWebSocketMessage): void {
+		if (message instanceof Blob) {
+			this.enqueue(async () => {
+				if (this.transport.closed.aborted) return;
+				this.transport.send(new Uint8Array(await message.arrayBuffer()));
+			});
+			return;
+		}
+		const frame = toFrame(message);
+		if (!this.pending) {
+			this.transport.send(frame);
+			return;
+		}
+		const copy = typeof frame === 'string' ? frame : frame.slice();
+		this.enqueue(() => this.transport.send(copy));
+	}
+
+	close(code?: number, reason?: string): void {
+		if (this.pending) this.enqueue(() => this.transport.close(code, reason));
+		else this.transport.close(code, reason);
+	}
+
+	/** Waits until the connection can take more of a stream, or is closed. */
+	async ready(): Promise<void> {
+		await this.pending;
+		const { transport } = this;
+		let pause: number = STREAM_BUFFER_POLL_MS.first;
+		while (!transport.closed.aborted && transport.bufferedAmount > STREAM_BUFFER_LIMIT_BYTES) {
+			await new Promise((resolve) => setTimeout(resolve, pause));
+			pause = Math.min(pause * 2, STREAM_BUFFER_POLL_MS.longest);
+		}
+	}
+
+	private enqueue(task: () => void | Promise<void>): void {
+		const queued: Promise<void> = (this.pending ?? Promise.resolve())
+			.then(task)
+			.catch((error) => appLogger.error(`[WS:${this.kind}] send failed:`, error as Error))
+			.then(() => {
+				if (this.pending === queued) this.pending = undefined;
+			});
+		this.pending = queued;
+	}
+}
+
+/**
+ * Sends each chunk of `stream` as a binary frame.
+ *
+ * @remarks
+ * It reads on only while less than {@link STREAM_BUFFER_LIMIT_BYTES} wait to be written, so a slow client slows the
+ * stream down instead of filling the memory of the server. The buffer is polled, since the `ws` module of Bun reports
+ * when a frame was accepted and not when it was written. Once the connection closes the stream is cancelled, and the
+ * returned promise resolves: the client leaving is no failure of the caller, whose unhandled rejection would stop the
+ * process.
+ */
+async function forwardStream(
+	stream: ReadableStream<Uint8Array>,
+	outgoing: OutgoingMessages,
+	closed: AbortSignal,
+	kind: string,
+): Promise<void> {
+	const reader = stream.getReader();
+	const cancel = () => {
+		reader.cancel(closed.reason).catch((error) => {
+			appLogger.error(`[WS:${kind}] cancelling a stream failed:`, error as Error);
+		});
+	};
+	closed.addEventListener('abort', cancel, { once: true });
+	if (closed.aborted) cancel();
+	try {
+		while (true) {
+			const { value, done } = await reader.read();
+			if (done || closed.aborted) return;
+			if (value) outgoing.send(value);
+			await outgoing.ready();
+		}
+	} finally {
+		closed.removeEventListener('abort', cancel);
+		reader.releaseLock();
 	}
 }
 
@@ -39,25 +140,15 @@ export function createEcopagesSocket<TContext, TParams extends Record<string, st
 	transport: WebSocketSendTransport,
 	meta: { kind: string; params: TParams; search: PageQuery; context: TContext },
 ): EcopagesSocket<TContext, TParams> {
+	const outgoing = new OutgoingMessages(transport, meta.kind);
 	return {
 		kind: meta.kind,
 		params: meta.params,
 		search: meta.search,
 		context: meta.context,
-		send: (message) => sendOutgoingMessage(transport, message),
-		sendStream: async (stream) => {
-			const reader = stream.getReader();
-			try {
-				while (true) {
-					const { value, done } = await reader.read();
-					if (done) break;
-					if (value) transport.send(value);
-				}
-			} finally {
-				reader.releaseLock();
-			}
-		},
-		close: (code, reason) => transport.close(code, reason),
+		send: (message) => outgoing.send(message),
+		sendStream: (stream) => forwardStream(stream, outgoing, transport.closed, meta.kind),
+		close: (code, reason) => outgoing.close(code, reason),
 	};
 }
 
@@ -69,10 +160,70 @@ export function toWebSocketCloseInfo(code: number, reason: string): WebSocketClo
 	};
 }
 
-export function invokeWebSocketHandlerHook(kind: string, hookName: string, result: void | Promise<void>): void {
-	if (result instanceof Promise) {
-		result.catch((error) => {
-			appLogger.error(`[WS:${kind}] ${hookName} failed:`, error as Error);
-		});
+/**
+ * Calls an app's hook and logs its failure, thrown or rejected.
+ *
+ * @remarks
+ * The hooks run in event listeners of the socket, where an uncaught error would stop the process: one client message
+ * would end the server for everyone. The connection stays open after a failure.
+ */
+export async function runWebSocketHook(
+	kind: string,
+	hookName: string,
+	hook: () => void | Promise<void>,
+): Promise<void> {
+	try {
+		await hook();
+	} catch (error) {
+		appLogger.error(`[WS:${kind}] ${hookName} failed:`, error as Error);
+	}
+}
+
+/** How much a connection may hold back for a pending `onConnect`. */
+export const HELD_MESSAGES_LIMIT = { count: 1000, bytes: 1024 * 1024 } as const;
+
+/**
+ * Holds the events of a connection until its `onConnect` has finished, then passes them on: messages first, then the
+ * end of the connection.
+ *
+ * @remarks
+ * Held here rather than by pausing the socket, because the `ws` module of Bun has no `pause()`, and a paused socket
+ * would not notice that the client left.
+ */
+export class HeldWebSocketEvents {
+	private pending = true;
+	private messages: Array<() => void> = [];
+	private bytes = 0;
+	private events: Array<() => void> = [];
+
+	/** Runs `deliver` now or once released. Returns `false`, and drops every held message, when the limit is passed. */
+	message(byteLength: number, deliver: () => void): boolean {
+		if (!this.pending) {
+			deliver();
+			return true;
+		}
+		this.messages.push(deliver);
+		this.bytes += byteLength;
+		if (this.messages.length <= HELD_MESSAGES_LIMIT.count && this.bytes <= HELD_MESSAGES_LIMIT.bytes) return true;
+		this.dropMessages();
+		return false;
+	}
+
+	/** Runs `deliver` now, or once released and after the messages. */
+	event(deliver: () => void): void {
+		if (this.pending) this.events.push(deliver);
+		else deliver();
+	}
+
+	dropMessages(): void {
+		this.messages = [];
+		this.bytes = 0;
+	}
+
+	release(): void {
+		this.pending = false;
+		for (const deliver of [...this.messages, ...this.events]) deliver();
+		this.dropMessages();
+		this.events = [];
 	}
 }

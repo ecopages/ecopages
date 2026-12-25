@@ -1,7 +1,7 @@
 import { sitePathnameOf } from '../http/base-path-mount.ts';
 import type { Duplex } from 'node:stream';
-import { STATUS_CODES, type Server as NodeHttpServer, type IncomingMessage } from 'node:http';
-import { WebSocketServer, type WebSocket as WsWebSocket } from 'ws';
+import type { Server as NodeHttpServer, IncomingMessage } from 'node:http';
+import { WebSocketServer, type RawData, type WebSocket as WsWebSocket } from 'ws';
 import { HttpError } from '../../../errors/http-error.ts';
 import type { TrustProxy } from '../../../config/user-config-types.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -14,6 +14,7 @@ import type {
 } from '../../../types/contracts.ts';
 import {
 	isUpgradeOriginAllowed,
+	refuseUpgrade,
 	refuseUpgradeHost,
 	refuseUpgradeOrigin,
 	resolveAllowedOrigin,
@@ -21,7 +22,13 @@ import {
 import type { HostPolicy } from '../http/host-policy.ts';
 import { requestUrlOnOrigin } from '../../node/http-request-bridge.ts';
 import { compileWebSocketRoutes, findWebSocketRoute, type WebSocketRouteMatch } from './ws-pattern-matcher.ts';
-import { createEcopagesSocket, invokeWebSocketHandlerHook, toWebSocketCloseInfo } from './websocket-lifecycle.ts';
+import {
+	createEcopagesSocket,
+	HELD_MESSAGES_LIMIT,
+	HeldWebSocketEvents,
+	runWebSocketHook,
+	toWebSocketCloseInfo,
+} from './websocket-lifecycle.ts';
 
 export type NodeHttpWebSocketUpgradePreflight = (req: IncomingMessage, socket: Duplex, head: Buffer) => boolean;
 
@@ -52,11 +59,16 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	params: TParams,
 	search: PageQuery,
 	context: TContext,
+	closed: AbortSignal,
 ): EcopagesSocket<TContext, TParams> {
 	return createEcopagesSocket(
 		{
 			send: (data) => ws.send(data),
 			close: (code, reason) => ws.close(code, reason),
+			get bufferedAmount() {
+				return ws.bufferedAmount;
+			},
+			closed,
 		},
 		{ kind, params, search, context },
 	);
@@ -88,55 +100,116 @@ async function resolveNodeContext<TContext, TParams extends Record<string, strin
 	}
 }
 
-function refuseUpgrade(socket: Duplex, error: unknown): void {
-	const status = error instanceof HttpError && error.status >= 400 && error.status < 600 ? error.status : 403;
-	socket.end(
-		`HTTP/1.1 ${status} ${STATUS_CODES[status] ?? 'Error'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+/**
+ * Whether the request has the headers of a WebSocket handshake that `ws` accepts.
+ *
+ * @remarks
+ * `ws` checks them too, but only after `context()`, and the `ws` module of Bun leaves the socket of a handshake it
+ * refuses open.
+ */
+function isWebSocketHandshake({ headers }: IncomingMessage): boolean {
+	const version = headers['sec-websocket-version'];
+	return (
+		headers.upgrade?.toLowerCase() === 'websocket' &&
+		/^[+/0-9A-Za-z]{22}==$/.test(headers['sec-websocket-key'] ?? '') &&
+		(version === '13' || version === '8')
 	);
 }
 
+/**
+ * Reads the socket while `context()` runs, and returns a function that stops and gives what arrived.
+ *
+ * @remarks
+ * Only a socket that is read reports that the client left. It is destroyed then, since `context()` may never settle,
+ * and also when the client sends more than {@link HELD_MESSAGES_LIMIT} allows before its handshake is answered.
+ */
+function readDuringHandshake(socket: Duplex, head: Buffer): () => Buffer {
+	const chunks = [head];
+	let bytes = head.length;
+	const onData = (chunk: Buffer) => {
+		chunks.push(chunk);
+		bytes += chunk.length;
+		if (bytes > HELD_MESSAGES_LIMIT.bytes) socket.destroy();
+	};
+	const onEnd = () => socket.destroy();
+	socket.on('data', onData);
+	socket.once('end', onEnd);
+	return () => {
+		socket.off('data', onData);
+		socket.off('end', onEnd);
+		return Buffer.concat(chunks);
+	};
+}
+
+function toRefusalStatus(error: unknown): number {
+	return error instanceof HttpError && error.status >= 400 && error.status < 600 ? error.status : 403;
+}
+
+function toIncomingMessage(data: RawData, isBinary: boolean): IncomingWebSocketMessage {
+	if (!isBinary) return { kind: 'text', text: data.toString() };
+	if (Array.isArray(data)) return { kind: 'binary', data: new Uint8Array(Buffer.concat(data)) };
+	return { kind: 'binary', data: new Uint8Array(data) };
+}
+
+/**
+ * Runs the hooks of one open connection.
+ *
+ * @remarks
+ * The listeners are attached before `onConnect` runs, and what arrives while it is pending waits for it: messages up to
+ * a limit, past which the connection is closed with 1008. So the hooks of a connection always start in the order
+ * `onConnect`, messages, `onClose`, and `onClose` runs exactly once for every connection whose `onConnect` succeeded,
+ * also when the client left meanwhile. The held messages are dropped once the connection is over, since `onConnect` may
+ * never finish. After a failed `onConnect` no other hook runs. Without an `onMessage` hook messages are not held or
+ * counted: such a connection may send heartbeats for as long as its `onConnect` runs.
+ */
 async function setupNodeWebSocketConnection(
 	ws: WsWebSocket,
 	wsMatch: WebSocketRouteMatch,
 	search: PageQuery,
 	context: unknown,
 ): Promise<void> {
+	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
+	const closed = new AbortController();
+	const socket = adaptNodeWebSocket(ws, kind, params, search, context, closed.signal);
+	const events = new HeldWebSocketEvents();
+	let refused = false;
 
-	const socket = adaptNodeWebSocket(ws, wsMatch.kind, wsMatch.params, search, context);
+	ws.on('message', (data, isBinary) => {
+		if (refused || !handler.onMessage) return;
+		const message = toIncomingMessage(data, isBinary);
+		const byteLength = message.kind === 'text' ? Buffer.byteLength(message.text) : message.data.byteLength;
+		const taken = events.message(byteLength, () => {
+			void runWebSocketHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
+		});
+		if (taken) return;
+		refused = true;
+		appLogger.warn(`[WS:${kind}] closed a connection that sent too much before onConnect finished.`);
+		ws.close(1008, 'Too much data before the connection was ready');
+	});
+
+	ws.on('close', (code, reason) => {
+		closed.abort();
+		events.dropMessages();
+		const event = toWebSocketCloseInfo(code, reason.toString());
+		events.event(() => void runWebSocketHook(kind, 'onClose', () => handler.onClose?.(socket, event)));
+	});
+
+	ws.on('error', (error) => {
+		appLogger.error(`[WS:${kind}] error:`, error);
+		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
+	});
 
 	try {
 		await handler.onConnect?.(socket);
 	} catch (error) {
-		appLogger.error(`[WS:${wsMatch.kind}] onConnect failed:`, error as Error);
+		appLogger.error(`[WS:${kind}] onConnect failed:`, error as Error);
+		refused = true;
 		ws.close(1011, 'onConnect failed');
 		return;
 	}
 
-	ws.on('message', (msg, isBinary) => {
-		const message: IncomingWebSocketMessage = isBinary
-			? {
-					kind: 'binary',
-					data:
-						msg instanceof ArrayBuffer
-							? new Uint8Array(msg)
-							: Array.isArray(msg)
-								? new Uint8Array(Buffer.concat(msg))
-								: new Uint8Array(msg as Buffer),
-				}
-			: { kind: 'text', text: msg.toString() };
-		invokeWebSocketHandlerHook(wsMatch.kind, 'onMessage', handler.onMessage?.(socket, message));
-	});
-
-	ws.on('close', (code, reason) => {
-		const event = toWebSocketCloseInfo(code, reason.toString());
-		invokeWebSocketHandlerHook(wsMatch.kind, 'onClose', handler.onClose?.(socket, event));
-	});
-
-	ws.on('error', (err) => {
-		appLogger.error(`[WS:${wsMatch.kind}] error:`, err);
-		invokeWebSocketHandlerHook(wsMatch.kind, 'onError', handler.onError?.(socket, err));
-	});
+	events.release();
 }
 
 /**
@@ -148,6 +221,10 @@ async function setupNodeWebSocketConnection(
  * This is the single owner of the unmatched-upgrade policy: an upgrade claimed
  * by `preflight` (for example `/_hmr`) or a user route is handled here, and
  * anything else is destroyed.
+ *
+ * Node leaves an upgraded socket without an `error` listener, so a client that resets the connection while `context()`
+ * runs would stop the process. The listener added here stays for the life of the socket; `ws` reports the errors of an
+ * open connection through its own.
  */
 export function attachNodeHttpWebSocketUpgrades(
 	server: NodeHttpServer,
@@ -167,7 +244,7 @@ export function attachNodeHttpWebSocketUpgrades(
 	const userWss = new WebSocketServer({ noServer: true });
 	const websocketRoutes = compileWebSocketRoutes(options.websocketHandlers);
 
-	server.on('upgrade', (req, socket, head) => {
+	const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
 		const origin = resolveAllowedOrigin(req, options.runtimeOrigin, options.trustProxy, options.hostPolicy);
 		if (origin === null) {
 			refuseUpgradeHost(socket);
@@ -196,7 +273,7 @@ export function attachNodeHttpWebSocketUpgrades(
 				throw error;
 			}
 
-			socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+			refuseUpgrade(socket, 400);
 			return;
 		}
 
@@ -204,29 +281,45 @@ export function attachNodeHttpWebSocketUpgrades(
 			socket.destroy();
 			return;
 		}
+		if (req.method !== 'GET') {
+			refuseUpgrade(socket, 405, 'Allow: GET\r\n');
+			return;
+		}
+		if (!isWebSocketHandshake(req)) {
+			refuseUpgrade(socket, 400, 'Sec-WebSocket-Version: 13, 8\r\n');
+			return;
+		}
 
+		const match = wsMatch;
 		const search = parseSearchParams(url.searchParams);
-		const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
-		const baseRequest = toUpgradeRequest(url, req);
+		const handler = match.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 
-		void resolveNodeContext(baseRequest, handler, wsMatch.kind, wsMatch.params, search).then(
-			(context) => {
-				if (socket.destroyed) {
-					return;
-				}
+		const stopReading = readDuringHandshake(socket, head);
 
-				userWss.handleUpgrade(req, socket, head, (ws) => {
-					void setupNodeWebSocketConnection(ws, wsMatch, search, context).catch((error) => {
-						appLogger.error(`[WS:${wsMatch.kind}] unexpected error:`, error as Error);
-						ws.close(1011, 'internal error');
+		void resolveNodeContext(toUpgradeRequest(url, req), handler, match.kind, match.params, search)
+			.then(
+				(context) => {
+					const received = stopReading();
+					if (socket.destroyed) return;
+					userWss.handleUpgrade(req, socket, received, (ws) => {
+						void setupNodeWebSocketConnection(ws, match, search, context);
 					});
-				});
-			},
-			(error) => {
-				if (!socket.destroyed) {
-					refuseUpgrade(socket, error);
-				}
-			},
-		);
+				},
+				(error) => refuseUpgrade(socket, toRefusalStatus(error)),
+			)
+			.catch((error) => {
+				appLogger.error(`[WS:${match.kind}] upgrade failed:`, error as Error);
+				socket.destroy();
+			});
+	};
+
+	server.on('upgrade', (req, socket, head) => {
+		socket.on('error', (error) => appLogger.debug(`[WS] upgrade socket: ${error.message}`));
+		try {
+			handleUpgrade(req, socket, head);
+		} catch (error) {
+			appLogger.error('[WS] upgrade failed:', error as Error);
+			refuseUpgrade(socket, 500);
+		}
 	});
 }

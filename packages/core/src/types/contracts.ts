@@ -132,13 +132,27 @@ export interface EcopagesSocket<TContext = unknown, TParams extends Record<strin
 	readonly params: TParams;
 	readonly search: Readonly<PageQuery>;
 	readonly context: TContext;
+	/** Sends one message. Messages leave in the order of the calls, also after a `Blob`, which is read first. */
 	send(message: OutgoingWebSocketMessage): void;
+	/**
+	 * Sends each chunk of `stream` as a binary message, reading on only as fast as the client receives.
+	 *
+	 * @remarks
+	 * When the connection closes first, `stream` is cancelled and the promise resolves. It rejects when `stream` fails.
+	 */
 	sendStream(stream: ReadableStream<Uint8Array>): Promise<void>;
+	/** Closes the connection after the messages sent before it. */
 	close(code?: number, reason?: string): void;
 }
 
 /**
  * Connection-lifecycle handler object.
+ *
+ * The hooks of a connection start in the order `onConnect`, messages, `onClose`: what the client sends while
+ * `onConnect` is pending is held, and dropped if the client leaves meanwhile. With an `onMessage` hook the connection
+ * closes with 1008 past 1000 held messages or 1 MiB. `onClose` runs once for every connection whose `onConnect`
+ * succeeded. A hook that throws or rejects is logged, and the connection stays
+ * open, except that a failed `onConnect` closes it with 1011 and no other hook runs.
  *
  * All hooks are optional. `context()` is the one-time initializer that
  * produces the per-connection state shared by the lifecycle hooks. Returning

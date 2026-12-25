@@ -6,6 +6,7 @@ import { flattenMiddleware } from '../../../middleware/create-middleware.ts';
 import { runMiddlewareChain } from './run-middleware-chain.ts';
 import {
 	matchParsedSegmentPath,
+	compareSegmentPatterns,
 	compileSegmentPattern,
 	type SegmentPattern,
 	type ParsedSegmentPath,
@@ -34,11 +35,11 @@ export type ServedRoute = ApiHandler & {
 };
 
 /**
- * API handlers with their patterns parsed and ordered by the score of the pattern, highest first.
+ * API handlers with their patterns parsed and ordered from most to least specific.
  *
  * @remarks Build it with {@link compileApiRoutes} when the handlers are known, so a request only walks the
- * list. Equal scores keep registration order. The score is a sum over the segments, so a long pattern of params comes
- * before a short one with a literal and a wildcard.
+ * list. The order is that of {@link compareSegmentPatterns}, whoever registered the route: the app, a group or an
+ * Integration. Patterns of the same shape keep registration order.
  */
 export type ApiRoutes<TRequest extends Request = Request, TServer = unknown> = ReadonlyArray<{
 	handler: ApiHandler<string, TRequest, TServer>;
@@ -63,7 +64,7 @@ export function compileApiRoutes<TRequest extends Request = Request, TServer = u
 			method: (handler.method || 'GET').toUpperCase(),
 			pattern: compileSegmentPattern(handler.path, 'api'),
 		}))
-		.sort((a, b) => b.pattern.score - a.pattern.score);
+		.sort((a, b) => compareSegmentPatterns(a.pattern, b.pattern));
 }
 
 export type ApiRequestPipelineOptions = {

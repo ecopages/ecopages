@@ -602,6 +602,23 @@ describe('PrefetchManager', () => {
 
 			expect(requestedTests()).toEqual(['plain']);
 		});
+
+		it.each(['hover', 'intent'])(
+			'prefetches a link marked %s when the manager prefetches by viewport',
+			(strategy) => {
+				startManager(
+					`<a id="marked" href="${destination('marked')}" data-eco-prefetch="${strategy}">Marked</a>`,
+					{
+						strategy: 'viewport',
+					},
+				);
+
+				pointer('mouseover', link('marked'));
+				vi.advanceTimersByTime(65);
+
+				expect(requestedTests()).toEqual(['marked']);
+			},
+		);
 	});
 
 	describe('opt-outs', () => {
@@ -665,6 +682,18 @@ describe('PrefetchManager', () => {
 
 			await requests(2);
 			expect(requestedTests()).toEqual(['above', 'below']);
+		});
+
+		it('prefetches a link marked viewport when the manager prefetches on hover', async () => {
+			startManager(
+				`<a id="plain" href="${destination('plain')}">Plain</a>
+				<a id="marked" href="${destination('marked')}" data-eco-prefetch="viewport">Marked</a>`,
+				{ strategy: 'hover' },
+			);
+
+			await requests(1);
+
+			expect(requestedTests()).toEqual(['marked']);
 		});
 
 		it('skips static asset and download links that scroll into view', async () => {

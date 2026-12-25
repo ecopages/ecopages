@@ -9,64 +9,102 @@ sources:
   - packages/core/src/html/html-tokenizer.ts
   - packages/core/src/config/assembly/finalize-config.ts
   - packages/core/src/config/assembly/build-runtime.ts
+  - packages/core/src/route-renderer/orchestration/string-markup-renderer.ts
   - packages/core/src/router/server/route-registry.ts
   - packages/core/src/route-renderer/orchestration/route-pipeline/route-render-orchestrator.ts
 ---
 
 # HTML Pages
 
-An HTML Page is a plain `.html` file under the pages directory. The user-facing rules (what a Page may contain, which tags are processed, head precedence) are in [Pages](/docs/core/pages#html-pages); this page covers how core implements them.
+An HTML Page is a plain `.html` file under the pages directory. What an author may write in one is in [Pages](/docs/core/pages#html-pages). This page covers how core compiles and renders it.
 
-HTML Pages are an ordinary Integration that core registers itself. `finalizeEcoPagesConfig()` appends `HtmlPagesPlugin` after the user's Integrations unless one of them already declares `.html`. Appending it last keeps the first-extension fallback for a missing semantic template unchanged. There is no public factory, and core never checks for HTML Pages by name: every special case below goes through a hook any Integration can implement.
+HTML Pages are an ordinary Integration, `html-pages`, that core registers itself. Core never checks for it by name: every special case below goes through a hook that any Integration can implement. `finalizeEcoPagesConfig()` appends it after the user's Integrations, unless one of them already owns `.html`. It goes last so it changes nothing for apps that have no HTML Page, such as which Integration supplies a missing Html shell.
 
-| File | Role |
-| --- | --- |
-| `serve.ts` | The serve half, exported as `@ecopages/core/html-pages/serve`: owns `.html`, renders with `HtmlPageRenderer`, sets `acceptsParams: false`, and revives the compiled records a start loads (`reviveCompiledPageModule`) |
-| `html-pages.plugin.ts` | The build half: names `@ecopages/core/html-pages/serve`, and implements `compilePageModule` through the build runtime with serialize |
-| `html-page-template.ts` | Compiles a Page or Html shell into template parts, asset declarations, head nodes, metadata and derived social tags |
-| `html-page-module.ts` | Assembles the Page or shell module, serializes it for production and owns the built-in shell |
-| `html-page-build.ts` | Build side: compiles a Page or shell from its file with the checks that parse source, and gives the build runtime its HTML Page work (`BuildRuntime.htmlPages`) |
-| `html-page-renderer.ts` | `StringMarkupRenderer` subclass: emits assets in place, uses the shared shell render, reconciles the head |
-| `html-page-document.ts` | Reconciles Page head tags and `<html>`/`<body>` attributes onto the finished document |
-| `html-page-module-scripts.ts` | Builds every HTML module script together and scans them for stylesheet imports |
-| `html-page-module-script-state.ts` | Holds the module-script URLs by source key, which a build records and `ecopages start` restores, so serving reads no HTML file and no script |
-| `html-page-classic-script.ts` | Validates a classic `<script src>` |
-
-Everything that parses JavaScript, resolves imports or bundles is build code, which serve code reaches only through `BuildRuntime.htmlPages`: compiling a Page (`loadHtmlPageModule`), the module-script build, the stylesheet-import scan and `findHtmlFilesLoading()`. `ecopages build` and `ecopages dev` attach the build runtime; a sealed start has none, revives the recorded Page and reads the recorded URLs and ledger entries, so it loads no parser, resolver or bundler.
-
-Parsing uses `html/html-source-parser.ts`, a positional parser that exposes source offsets for splicing and shares its lexical rules with `HtmlRewriter` through `html/html-tokenizer.ts`.
-
-## Loading
+## The path of one Page
 
 An `.html` file is not a JavaScript module, so it never enters a Rolldown graph.
 
-- **Development.** `AppModuleLoader.importModule()` asks the owning Integration (`findIntegrationForFile()`) for `compilePageModule()`. `HtmlPagesPlugin` compiles files under the pages directory and the `html.html` template, through `BuildRuntime.htmlPages.loadModule()`, and throws for any other `.html` file.
-- **Checks.** Compiling is the build's preparation of the file, so its checks fail there, naming the HTML file: an inline module script with a relative import, and a classic `<script src>` that cannot be a classic script (`assertClassicScriptFile()`, which compiles it on its own). A classic script that does not exist is left to the render, which names it as missing.
-- **Build.** `ecopages build` compiles each HTML Page, writes it through `serializeCompiledPageModule()` as a `-html.json` record and maps it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). `ecopages start` restores it with the serve half's `reviveCompiledPageModule()` and never compiles. `finalizeEcoPagesConfig()` adds the Integration when the config lists none for `.html` (`withHtmlPagesIntegration`), so the build records its serve module in `eco.serve.mjs` like any other. The Html shell is recorded the same way, so production uses the built-in shell only when the map has no entry for one.
-- **Routes.** Route discovery rejects a `[param]` filename whose owner sets `acceptsParams` to `false`, since an HTML Page has no `paths`.
+```mermaid
+flowchart TD
+  F["about.html"] --> C["Compile: template parts, assets, head nodes"]
+  C --> D["Development: render from the compiled module"]
+  C --> J["Build: write a -html.json record"]
+  J --> S["ecopages start: revive the record"]
+  D --> A["Process each asset and write its URL into the tag"]
+  S --> A
+  A --> B["Render the body in the Html shell"]
+  B --> H["Reconcile the Page head with the shell"]
+```
 
-A compiled component carries its template on an interned symbol (`getCompiledHtmlTemplate()`). Calling the component directly throws, because rendering needs the owning renderer's asset pipeline. A Page component also exposes `metadata`, built from its head tags, so static export and the Sitemap read it like an `eco.page()` Page.
+1. **Compile.** The module loader asks the owning Integration for `compilePageModule()`. `HtmlPagesPlugin` accepts files under the pages directory and the `html.html` shell, and throws for any other `.html` file.
+2. **Record.** `ecopages build` writes the compiled Page as JSON with `serializeCompiledPageModule()` and lists it in `server-modules.json` ([Build pipeline](/dev/build-pipeline)). The shell is recorded the same way.
+3. **Revive.** `ecopages start` restores the record with `reviveCompiledPageModule()` and never compiles.
+4. **Render.** `HtmlPageRenderer` writes the assets in place, renders the body in the shell and reconciles the head.
 
-The Page and `html.html` register their local asset files as discovered watch files on their identity. `collectRenderShellSourcePaths()` adds those to each rendered document's cache dependencies, so editing a stylesheet the shell links invalidates every route the shell wraps, including routes of other Integrations.
+The compiled component holds its template under a private symbol (`getCompiledHtmlTemplate()`). Calling the component throws, because rendering needs the renderer's asset pipeline. It has `metadata` built from its head tags, so static export and the Sitemap read it like any other Page.
+
+## Build code and serve code
+
+Whatever parses JavaScript, resolves imports or bundles is build code. Serve code reaches it only through `BuildRuntime.htmlPages`, which a sealed start does not have, so `ecopages start` loads no parser or bundler.
+
+| Half | Files in `html-pages/` |
+| :-- | :-- |
+| Serve | `serve.ts` (exported as `@ecopages/core/html-pages/serve`), `html-page-renderer.ts`, `html-page-module.ts`, `html-page-document.ts`, `html-page-module-script-state.ts`, `html-page-warning-state.ts` |
+| Build | `html-pages.plugin.ts`, `html-page-build.ts`, `html-page-module-scripts.ts`, `html-page-classic-script.ts` |
+| Both | `html-page-template.ts`: the compiler, which the serve half uses only for the built-in shell |
+
+A check that needs source belongs in the build half, in `loadHtmlPageModule()`. It fails there and names the HTML file:
+
+- An inline module script with a relative import. The browser would resolve it against the Page's URL, and a module shared with the Page's other scripts would run twice.
+- A classic `<script src>` whose file cannot be a classic script.
+
+A missing classic script is reported by the render instead.
+
+An HTML Page has no `paths`, so the serve half sets `acceptsParams: false` and route discovery rejects a `[param]` filename.
 
 ## Assets in place
 
-Unlike every other Page, whose assets are injected from the [Page Package](/dev/graph-to-html), an HTML Page or shell writes its own asset tags. `renderHtmlPage()` processes each declaration and splices the emitted URL, or the processed CSS, into the tag as written, keeping every other attribute. A processed `<style>` gets a `processingOrigin` beside the HTML file ending in `.css`, because stylesheet Processors resolve relative imports against it and filter by extension. `loadHtmlPageModule` keys that origin once, with the Page's file assets, so a render keys the style without reading the disk.
+Other Pages get their assets from the [Page Package](/dev/graph-to-html). An HTML Page or shell writes its own tags, because the author chose where they stand. The renderer processes each declared file and splices the emitted URL, or the processed CSS, into the tag as written. Every other attribute stays.
 
-The body then renders through the shared document-shell composition, so an `html.html`, built-in, JSX or React shell wraps it the same way. A Page owned by another Integration whose shell is `html.html` delegates the shell to this renderer through the Foreign Child path.
+- A file that both the shell and the Page declare is written once, by the shell.
+- A processed `<style>` is given an origin beside the HTML file that ends in `.css`. Stylesheet Processors resolve imports against that origin and filter by extension.
+- Each asset carries the source key the compile step recorded. `ecopages start` finds the output by that key and reads no source.
+
+The body renders through the same document-shell composition as other Pages, so an `html.html`, a built-in, a JSX or a React shell all work. When another Integration's Page uses `html.html`, it hands the shell to this renderer as a Foreign Child.
+
+The local files a Page or shell loads are its watch files. Editing a stylesheet that the shell links invalidates every route in that shell, also those of other Integrations.
 
 ### Module scripts
 
-Without HMR, module scripts are not processed one by one. One multi-entry build with code splitting covers every module script of every HTML Page and the shell, so a module several scripts import is one chunk with one URL, and a script keeps its URL on every Page; the browser runs it once, also across [browser-router](/dev/browser-router) navigations, which separate builds would break. Static export places these entries in the app-wide browser build. Every URL is kept by the script's source key, which `loadHtmlPageModule` also records on each file asset of the compiled Page (`key`), so `ecopages start` looks a script's URL up by that key in the URLs the build recorded, and a stylesheet or classic script up in the asset ledger by it, reading no HTML file and no source. Elsewhere, production builds once and development reuses the build while the HTML files, scripts and scanned local modules keep their contents; an edit inside a package is not detected. An HTML file that does not compile is left out, so only its own render fails; a script that does not build fails every HTML Page with a module script until a later render builds again. With HMR, module scripts go through `FileScriptProcessor` and the HMR manager instead.
+Without HMR, one build covers the module scripts of every HTML Page and the shell. A module that several scripts import is then one chunk with one URL, and a script keeps its URL on every Page. The browser runs it once, also across [browser-router](/dev/browser-router) navigations. Separate builds would each make their own copy.
 
-A module script cannot add a stylesheet to the Page: a build gives a side-effect stylesheet import an empty module, so the CSS would never load. `scanModuleScript()` therefore follows the script's local imports for a side-effect stylesheet import; the shared build leaves such a script out, and rendering an HTML file that loads it throws. Imports the component identity transform already moves into Component Dependencies are not reported.
+| When | What happens |
+| :-- | :-- |
+| Static export | The scripts are entries of the app-wide browser build. |
+| `ecopages start` | The renderer looks up the recorded URLs by source key. |
+| Development without HMR | The build is reused while the HTML files, the scripts and their local modules keep their contents. An edit inside a package is not detected. |
+| Development with HMR | Each script goes through `FileScriptProcessor` and the HMR manager. |
 
-An inline module script that imports a relative specifier is a compile error, from the check `loadHtmlPageModule` passes to the template compiler (`checkInlineModuleScript`): the script is written into the document as authored, so a relative import would resolve against the Page URL, and a module shared with the Page's module scripts would run a second time.
+An HTML file that does not compile is left out, so only its own render fails. A script that does not build fails every HTML Page with a module script, until a later render builds again.
 
-### Warnings
-
-Compile-time warnings (relative URLs left literal, relative social image URLs) are logged once per file revision. Two warnings depend on rendering and go through `warnHtmlTemplateRender()`: a relative URL in processed `<style>` output, and a preload hint that matches no processed file. For an unmatched stylesheet or script preload, the message lists the other HTML files that load the file, found with `findHtmlFilesLoading()`; it compiles every HTML file, so it runs only in development, at most once per revision. Both warning histories live on the `AppRuntime`, so two apps loading one file warn separately.
+A module script cannot add a stylesheet to the Page: the build gives such an import an empty module, so the CSS would never load. `scanModuleScript()` follows the script's local imports to find one. The shared build leaves that script out, and rendering a Page that loads it throws. Imports in a module with an `eco.*()` declaration are not reported, since core moves them into Component Dependencies.
 
 ## Head reconciliation
 
-The renderer keeps the Page head for the active render, and its `finalizeDocument` hook reconciles it after Integration and core head contributions, including the robots tag, are in the document; a direct `render()` call reconciles its own output the same way. Singleton keys are `<title>`, `<base>`, `<meta charset>`, `<link rel="canonical">` and keyed `<meta>`, keyed by the value of its first `name`, `property` or `http-equiv`. A Page singleton replaces the shell tag in place, repeated keys pair in source order, and anything else is inserted before `</head>`. Only HTML Pages are reconciled; other routes keep their head output.
+A Page's head tags cannot be written when the shell renders, because Integrations and core add theirs later, the robots tag included. The renderer keeps the Page's head and applies it in its `finalizeDocument` hook, when everything else is in the document. A direct `render()` call applies it to its own output.
+
+| Page tag | Result |
+| :-- | :-- |
+| `<title>`, `<base>`, the canonical link, a `<meta>` with `name`, `property` or `http-equiv` | Replaces the shell's tag with the same key, in place. Repeated keys, such as two `theme-color` tags, pair in source order. |
+| `<meta charset>` | Dropped when it matches the shell's; an error when it does not. |
+| `<base>` or charset the shell lacks | Goes to the start of `<head>`. |
+| Any other tag | Goes before `</head>`. |
+| Attributes on `<html>` and `<body>` | Replace the shell's; `class` values are joined. |
+
+Only HTML Pages are reconciled. Other routes keep their head output.
+
+## Warnings
+
+Warnings are for development and are logged once per file revision. The compiler gives those it can see in the source, such as a relative URL left as written. Two depend on rendering and go through `warnHtmlTemplateRender()`: a relative URL in processed `<style>` output, and a preload that matches no processed file. The second one lists other HTML files that load the file, which compiles every HTML file, so its message is built only when it is logged.
+
+The history lives on the `AppRuntime`, so two apps in one process warn separately.

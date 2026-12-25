@@ -8,6 +8,7 @@ import type { DocsEntry } from '../config/options.ts';
 import { flattenDocsNav } from '../components/adjacent-nav.ts';
 import { AGENT_SKILLS_ROOT, docsEntryPath } from '../config/urls.ts';
 import { contentRemarkPlugins } from '../mdx/content-remark-plugins.ts';
+import { readSiteRemarkPlugins } from '../mdx/site-remark-plugins.ts';
 import { miniSearchProvider } from '../search/minisearch.ts';
 import type { SearchProvider } from '../search/types.ts';
 import { extractEntry } from './extract-entry.ts';
@@ -70,9 +71,10 @@ export function llmsTxtFile(docs: Docs, entries: readonly DocsEntry[]): Generate
  *
  * @remarks
  * A page has a twin when `docs.urls.markdownTwin(entry)` says so: the `markdownTwin` feature is on and the entry does
- * not set `llms: false`. With the feature off the route lists no path. `remarkPlugins` are the site's content plugins,
- * the list it gives `docsMdx()`, so the twin reads what the page shows. The landing page `docsPage()` generates for a
- * section without one has a twin too, at `<root>/<section>.md`: the section's title over a list of its pages.
+ * not set `llms: false`. With the feature off the route lists no path. The twin runs the content plugins the site
+ * gave `withDocs()`, so it reads what the page shows; `remarkPlugins` replaces that list. The landing page
+ * `docsPage()` generates for a section without one has a twin too, at `<root>/<section>.md`: the section's title over
+ * a list of its pages.
  */
 export function markdownTwinFile(
 	docs: Docs,
@@ -81,7 +83,6 @@ export function markdownTwinFile(
 ): GeneratedFile {
 	const twins = entries.filter((entry) => docs.urls.markdownTwin(entry) !== null);
 	const indexes = sectionIndexes(docs, entries).filter((index) => docs.urls.markdownTwin(index.entry) !== null);
-	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	return eco.file({
 		paths: async () =>
 			[...twins, ...indexes.map((index) => index.entry)].map((entry) => ({
@@ -93,6 +94,7 @@ export function markdownTwinFile(
 			if (index) return extractSectionIndex(docs, index).markdown;
 			const entry = twins.find((candidate) => docsEntryPath(candidate.slug) === path);
 			if (!entry) throw HttpError.NotFound(`No docs page has the Markdown twin "${path}".`);
+			const remarkPlugins = contentRemarkPlugins(options.remarkPlugins ?? readSiteRemarkPlugins(appConfig));
 			return (await extractEntry(docs, entry, appConfig, remarkPlugins)).markdown;
 		},
 	});
@@ -256,6 +258,7 @@ export type SearchIndexCollection = {
 };
 
 type SearchIndexOptions = {
+	/** Replaces the content plugins the site gave `withDocs()`. */
 	remarkPlugins?: PluggableList;
 	provider?: SearchProvider;
 };
@@ -274,10 +277,10 @@ function searchIndexOf(
 			`[@ecopages/docs-kit] A route file exports ${factory}(), but features.search is off in defineDocs(). Turn the feature on, or delete the route file.`,
 		);
 	}
-	const remarkPlugins = contentRemarkPlugins(options.remarkPlugins);
 	const provider = options.provider ?? miniSearchProvider;
 	return eco.file({
 		content: async ({ appConfig }) => {
+			const remarkPlugins = contentRemarkPlugins(options.remarkPlugins ?? readSiteRemarkPlugins(appConfig));
 			const records = await Promise.all(
 				pages
 					.filter(({ entry }) => entry.search !== false)
@@ -304,8 +307,7 @@ function searchIndexOf(
  * to the heading id its page renders; whether a page has a Markdown twin or is listed in `llms.txt` does not matter.
  * A docs page's section is the sidebar title of its first slug segment, or the segment itself when the site does not
  * declare it, as in `llms.txt`. `provider` writes the index, MiniSearch by default; the site's `DocsSearch` loads it
- * with the same provider. `remarkPlugins` are the site's content plugins, the list it gives `docsMdx()`, as for
- * `markdownTwinFile()`. The route file's path must be the one `docs.urls.searchIndex()` gives. Record URLs are built
+ * with the same provider. The records run the site's content plugins, as `markdownTwinFile()` does. The route file's path must be the one `docs.urls.searchIndex()` gives. Record URLs are built
  * when `content` runs, since `docs.urls.href()` reads the app's `basePath` then. The landing page `docsPage()`
  * generates for a section without one has a record too, under its section, whose text lists the section's pages.
  * Another collection has an index of its own, see {@link collectionSearchIndexFile}.

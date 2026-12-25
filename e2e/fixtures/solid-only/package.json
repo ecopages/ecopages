@@ -4,6 +4,7 @@
 	"type": "module",
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
+		"@ecopages/dev-toolbar": "workspace:*",
 		"@ecopages/e2e-solid-kit": "workspace:*",
 		"@ecopages/solid": "workspace:*",
 		"@solidjs/web": "~2.0.6",

@@ -14,7 +14,7 @@ import { Logger } from '@ecopages/logger';
 import type { ReactNode } from 'react';
 import { ReactRenderError } from './errors.ts';
 import type { ReactRuntime } from './layout-compose.ts';
-import { runWithRenderSignal } from './render-signal.ts';
+import { onRenderAbort, runWithRenderSignal } from './render-signal.ts';
 
 const appLogger = new Logger('[ReactSSR]');
 
@@ -192,21 +192,24 @@ export async function renderReactHtml(
 	const { signal, stop } = options.signal
 		? { signal: options.signal, stop: () => {} }
 		: startWaiting(budget.deadline, clientSignal);
+	let stopListening = () => {};
 
 	try {
-		const { prelude } = await runWithRenderSignal(signal, () =>
-			runtime.reactDomStatic.prerenderToNodeStream(element, {
+		const { prelude } = await runWithRenderSignal(signal, () => {
+			const rendering = new AbortController();
+			stopListening = onRenderAbort(signal, () => rendering.abort(signal.reason));
+			return runtime.reactDomStatic.prerenderToNodeStream(element, {
 				identifierPrefix: options.identifierPrefix,
 				progressiveChunkSize: Number.POSITIVE_INFINITY,
-				signal,
+				signal: rendering.signal,
 				onError(error) {
 					if (signal.aborted && (error === signal.reason || isAbortError(error))) {
 						return;
 					}
 					console.error(error);
 				},
-			}),
-		);
+			});
+		});
 		clientSignal?.throwIfAborted();
 		const timedOut = signal.aborted;
 		stop();
@@ -238,6 +241,7 @@ export async function renderReactHtml(
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
 	} finally {
 		stop();
+		stopListening();
 	}
 }
 

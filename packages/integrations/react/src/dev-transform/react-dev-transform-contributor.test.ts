@@ -82,6 +82,20 @@ async function withVendorWorkspace(
 }
 
 describe('ReactDevTransformContributor', () => {
+	it('adds the plugins of server components to the build of a linked package', async () => {
+		const plugin = { name: 'server-components', setup() {} };
+		const strategy = createStrategy();
+		const access = new DevModuleAccess({ srcDir: '/tmp/src', workspaceRoot: '/tmp', workspacePackageRoots: [] });
+		const own = await new ReactDevTransformContributor({ strategy }).getVendorBundlePlugins(access);
+
+		const contributor = new ReactDevTransformContributor({ strategy, vendorPlugins: () => [plugin] });
+
+		expect((await contributor.getVendorBundlePlugins(access)).map(({ name }) => name)).toEqual([
+			...own.map(({ name }) => name),
+			'server-components',
+		]);
+	});
+
 	it('fails a vendor bundle whose module inlines a file the dev server may not read, without opening it', async () => {
 		await withVendorWorkspace(async ({ root, writeModule, buildVendor }) => {
 			const envFile = path.join(root, '.env');

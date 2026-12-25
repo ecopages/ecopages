@@ -109,12 +109,17 @@ describe('refetchServerRender', () => {
 		document.title = 'Before the edit';
 		const fetchPage = vi
 			.spyOn(window, 'fetch')
-			.mockResolvedValueOnce(new Response('render failed', { status: 500 }))
+			.mockResolvedValueOnce(
+				new Response(`<!DOCTYPE html><body><p>render failed ${'x'.repeat(2000)} end</p></body>`, {
+					status: 500,
+				}),
+			)
 			.mockResolvedValueOnce(htmlResponse(page('<title>After the fix</title>')));
 
 		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
 		expect(document.title).toBe('Before the edit');
-		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toContain('500');
+		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toMatch(/500 .*: render failed x+/);
+		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).not.toContain('end');
 		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
 
 		receiveBatch();

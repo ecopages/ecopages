@@ -14,6 +14,7 @@ import {
 	RENDER_TIME_LIMIT_MS,
 } from '../../../../core/src/route-renderer/orchestration/streaming/render-lifetime.ts';
 import { ReactRenderer, type ReactRendererConfig } from '../render/react-renderer.ts';
+import { getRenderSignal } from '../render/render-signal.ts';
 
 const testDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'react-streaming-')));
 const FILE = path.join(testDir, 'src/pages/report.tsx');
@@ -639,6 +640,39 @@ describe('the time limit of React children in a Foreign Component', () => {
 			expect(html).toMatch(/<\/html>$/);
 		},
 	);
+});
+
+describe('the signal of a render', () => {
+	it.each([true, false])('aborts for a component when the visitor leaves (streamed: %s)', async (stream) => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { Slow, open } = slow();
+		const waiting = Promise.withResolvers<AbortSignal | undefined>();
+		const Reading = () => {
+			waiting.resolve(getRenderSignal());
+			return null;
+		};
+		const Page = page(
+			() => (
+				<main>
+					<Reading />
+					<Slow />
+				</main>
+			),
+			{ stream },
+		);
+		const client = new AbortController();
+		const rendered = execute(await createRenderer(), Page, undefined, client.signal).then((body) => read(body));
+		rendered.catch(() => {});
+		const signal = await waiting.promise;
+		expect(signal?.aborted).toBe(false);
+
+		client.abort(new Error('left'));
+
+		await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+		open();
+		await rendered.catch(() => {});
+		expect(getRenderSignal()).toBeUndefined();
+	});
 });
 
 describe('finished React HTML', () => {

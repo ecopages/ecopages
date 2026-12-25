@@ -4,7 +4,8 @@ import { path } from '@ecopages/file-system/path';
 import type { EcoBuildOnLoadArgs, EcoBuildOnLoadResult, EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { finalizeEcoPagesConfig } from '@ecopages/core/config';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
-import { ReactPlugin, reactPlugin, type ReactServeOptions } from './react.plugin.ts';
+import { createServeIntegration } from '../serve.ts';
+import { ReactPlugin, reactPlugin, type ReactServeOptions, type ReactServerComponents } from './react.plugin.ts';
 
 async function createConfig(rootDir: string): Promise<IntegrationRuntimeContext['appConfig']> {
 	return await finalizeEcoPagesConfig({ rootDir });
@@ -49,6 +50,71 @@ async function getMdxLoaderFilter(
 	});
 	return filter;
 }
+
+describe('serverComponents', () => {
+	function createServerComponents() {
+		const plugin: EcoBuildPlugin = { name: 'server-components', setup() {} };
+		const requirement = { source: 'src/orders.ts', reason: 'declares cancelOrder' };
+		return {
+			plugin,
+			requirement,
+			contract: {
+				module: '@acme/server-components/serve',
+				serveOptions: (react) => ({ react }),
+				createServeIntegration: vi.fn((react, build) => createServeIntegration(react, build)),
+				plugins: () => [plugin],
+				vendorPlugins: () => [plugin],
+				serverModules: () => ['/app/.eco/functions.js'],
+				browserBuilt: vi.fn(async () => {}),
+				serverRequirements: () => [requirement],
+			} satisfies ReactServerComponents,
+		};
+	}
+
+	/** The plugin as core has it after `setup`. */
+	function createConfigured(
+		appConfig: IntegrationRuntimeContext['appConfig'],
+		serverComponents?: ReactServerComponents,
+	): ReactPlugin {
+		return new (class extends ReactPlugin {
+			protected override appConfig = appConfig;
+		})({ serverComponents });
+	}
+
+	it('names its own serve module, with the options of React inside', () => {
+		const { contract } = createServerComponents();
+		const react = reactPlugin({ renderTimeoutMs: 1000, serverComponents: contract });
+
+		expect(react.serve).toEqual({
+			module: '@acme/server-components/serve',
+			options: { react: expect.objectContaining({ renderTimeoutMs: 1000 }) },
+		});
+		expect(contract.createServeIntegration).toHaveBeenCalledOnce();
+		expect(reactPlugin({ renderTimeoutMs: 1000 }).serve.module).toBe('@ecopages/react/serve');
+	});
+
+	it('adds its plugins, server modules and server requirements, and waits for its work on the browser files', async () => {
+		const { contract, plugin, requirement } = createServerComponents();
+		const appConfig = await createConfig('/tmp/project');
+		const react = createConfigured(appConfig, contract);
+
+		expect(react.plugins(appConfig)).toEqual([plugin]);
+		expect(react.listProductionServerModuleEntries()).toEqual(['/app/.eco/functions.js']);
+		expect(react.listServerRequirements(appConfig)).toEqual([requirement]);
+		contract.browserBuilt.mockRejectedValueOnce(new Error('no list written'));
+		await expect(react.browserBuilt(['/dist/a.js'])).rejects.toThrow('no list written');
+		expect(contract.browserBuilt).toHaveBeenCalledWith(appConfig, ['/dist/a.js']);
+	});
+
+	it('adds nothing without the option', async () => {
+		const appConfig = await createConfig('/tmp/project');
+		const react = createConfigured(appConfig);
+
+		expect(react.plugins(appConfig)).toEqual([]);
+		expect(react.listProductionServerModuleEntries()).toEqual([]);
+		expect(react.listServerRequirements(appConfig)).toEqual([]);
+	});
+});
 
 describe('ReactPlugin', () => {
 	it('rejects a router adapter that still uses the generated-entry contract', () => {

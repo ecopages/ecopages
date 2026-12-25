@@ -1,6 +1,7 @@
 import type { AssetDefinition } from '@ecopages/core/integration';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
+import type { ReactServerComponents } from '../contracts/server-components.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 
 export type ReactMdxOptions = MdxCompilerOptionsInput;
@@ -52,6 +53,15 @@ export type ReactPluginOptions = {
 	 * ```
 	 */
 	mdx?: ReactMdxOptions;
+	/**
+	 * Server parts and server functions.
+	 * @example
+	 * ```ts
+	 * import { serverComponents } from '@ecopages/react-server/plugin';
+	 * reactPlugin({ router: ecoRouter(), serverComponents: serverComponents() })
+	 * ```
+	 */
+	serverComponents?: ReactServerComponents;
 	/**
 	 * How long server rendering waits for Suspense before serving unfinished
 	 * boundaries as their fallback.

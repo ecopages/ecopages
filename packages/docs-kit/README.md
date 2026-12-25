@@ -10,7 +10,7 @@ To start a new site, use the template: `npx ecopages init my-docs --template doc
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-All of these are peer dependencies; `@mdx-js/mdx` is one of `@ecopages/mdx`. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.10) and `@ecopages/browser-router` are optional: only the kit's layouts, pages and browser scripts need them.
+All of these are peer dependencies; `@mdx-js/mdx` is one of `@ecopages/mdx`. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.11) and `@ecopages/browser-router` are optional: only the kit's layouts, pages and browser scripts need them.
 
 ## Usage
 

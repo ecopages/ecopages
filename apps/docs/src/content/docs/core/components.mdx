@@ -1,16 +1,30 @@
 ---
 title: "Components"
 description: "Build reusable UI with eco.component, dependencies, and framework integrations."
-order: 9
+order: 6
 ---
 
 # Creating Components in Ecopages
 
-Components are reusable UI units composed into Pages and Layouts. The default JSX template uses Ecopages JSX, so these examples use `.tsx` files and JSX in `render`.
+A Component is a piece of UI that Pages, Layouts and other Components render. The examples use Ecopages JSX, the default template's Integration.
+
+## Start with a function
+
+A plain function is a Component. A stylesheet it imports reaches every Page that uses it:
+
+```tsx
+import './price.css';
+
+export function Price({ value }: { value: number }) {
+	return <span class="price">{value.toFixed(2)}</span>;
+}
+```
+
+Wrap it in `eco.component()` only when it needs browser scripts, stylesheet attributes such as `media`, an `integration` override, or rendering by another Integration.
 
 ## A component with browser behavior
 
-Declare the styles, browser scripts, and child Components a Component needs. Ecopages uses that declaration to collect assets and preserve Integration ownership.
+`eco.component()` declares the browser scripts of a Component. This one is a Radiant web component whose script loads on the first interaction:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -32,9 +46,7 @@ export const RadiantCounter = eco.component({
 });
 ```
 
-Import a local stylesheet at the top of the file as a side-effect import; Ecopages discovers it, so `dependencies.stylesheets` is not needed. Do not pass type arguments to `eco.component`: annotate the parameter of `render` and both the props type and the element type are inferred from it.
-
-Two cases lose that inference. Without an annotation on the `render` parameter, props are `{}` and nothing is checked. With a single explicit type argument, such as `eco.component<RadiantCounterProps>({ ... })`, TypeScript does not infer the second one, so the element type falls back to `EcoPagesElement`, which a React or Ecopages JSX `render` may not match.
+Import a local stylesheet at the top of the file as a side-effect import; Ecopages discovers it, so `dependencies.stylesheets` is not needed. Annotate the parameter of `render` and pass no type arguments ([Typing a component from its render](#typing-a-component-from-its-render)).
 
 Radiant support is enabled by default when you configure `ecopagesJsxPlugin()`. Its SSR output becomes an island only when the Component brings browser behavior.
 

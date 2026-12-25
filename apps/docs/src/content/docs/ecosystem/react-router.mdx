@@ -9,14 +9,15 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # React Router
 
-The `@ecopages/react-router` package enables Single Page Application (SPA) navigation for EcoPages React applications. It provides seamless client-side navigation while preserving full SSR benefits.
+`@ecopages/react-router` adds client-side navigation to the pages React renders. The server still renders every page in full on the first load.
 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>React Only</RuiAlertTitle>
 	<RuiAlertDescription>
 		<p>
-			This package is specifically designed for React applications. For MPA-style rendering (KitaJS, Lit, vanilla
-			JS), use <a href="/docs/ecosystem/browser-router">@ecopages/browser-router</a> instead.
+			For pages of other Integrations, use <a href="/docs/ecosystem/browser-router">@ecopages/browser-router</a>. A
+			site with both kinds of pages can use both: a navigation to a page without React is handed to
+			browser-router when it runs on the page, and loads the full page otherwise.
 		</p>
 	</RuiAlertDescription>
 </RuiAlert>
@@ -28,7 +29,6 @@ The `@ecopages/react-router` package enables Single Page Application (SPA) navig
 - **Layout persistence** - Layouts stay mounted during navigation
 - **Standard links** - Works with regular anchor tags, no special components needed
 - **Head synchronization** - Automatically updates title, meta, and stylesheets
-- **Pluggable architecture** - Extensible adapter pattern for custom routers
 
 ## Installation
 
@@ -58,7 +58,7 @@ export default defineConfig({
 });
 ```
 
-That's it, all pages now have SPA navigation enabled. The router also makes every React Page [hydrate](/docs/integrations/react#hydration). The HTML template needs no script for it: it renders `<html>`, `<head>` and `<body>`, and Ecopages adds the rest.
+Every React Page then navigates on the client. The router also makes every React Page [hydrate](/docs/integrations/react#hydration). The HTML template needs no script for it: it renders `<html>`, `<head>` and `<body>`, and Ecopages adds the rest.
 
 ### 2. Use Layouts (Optional)
 
@@ -90,7 +90,7 @@ export default eco.page({
 });
 ```
 
-When navigating between pages that pass the same layout, `persistLayouts` (enabled by default with `ecoRouter()`) keeps the layout mounted. A layout module has one URL, so every page that imports it gets the same function. Only page content updates. With `persistLayouts: false`, layouts remount on every page change.
+When navigating between pages that pass the same layout, `persistLayouts` (enabled by default with `ecoRouter()`) keeps the layout mounted. A layout module has one URL, so every page that imports it gets the same function. Only page content updates. With `persistLayouts: false`, layouts remount on every page change. In development, an edit to a layout replaces the mounted one.
 
 **Shared npm packages:** persisted layouts stay mounted across navigation, so shared-state libraries such as TanStack Query, MobX, or Redux need one browser module instance. Ecopages loads each package once without configuration. See [Shared browser modules](/docs/integrations/react#shared-browser-modules).
 
@@ -109,35 +109,6 @@ Routes with different inner tiers but the same outer layout — `[AppShell, Docs
 
 See [Creating Layouts](/docs/core/layouts) for per-tier props, dependency rules, and how request data reaches a layout.
 
-### View Transitions
-
-**Default Behavior**: When enabled, the router opts the document out of the UA root group (no lighter flash on dark UIs). `startViewTransition` runs only for `data-view-transition` shared-element morphs, not full-page crossfades. Set `viewTransitions: false` to disable.
-
-**Visual check:** dark background → SPA navigate → no lighter flash with defaults.
-
-#### Directives
-
-Control the animation style with `data-view-transition-animate`:
-
-| Value       | Description                                                              |
-| :---------- | :----------------------------------------------------------------------- |
-| **`morph`** | (Default) a clean geometric morph. Prevents ghosting on shared elements. |
-| **`fade`**  | Standard cross-fade animation. Use this to opt-out of the automatic fix. |
-
-Example:
-
-```tsx
-<div data-view-transition="hero" data-view-transition-animate="fade">
-```
-
-#### Duration
-
-Control the speed of a specific transition:
-
-```tsx
-<div data-view-transition="hero" data-view-transition-duration="500ms">
-```
-
 ### 3. Use Standard Links
 
 ```tsx
@@ -145,38 +116,50 @@ Control the speed of a specific transition:
 <a href="/about">About</a>
 <a href="/blog">Blog</a>
 
-// Force full page reload with data-eco-reload
-<a href="/external" data-eco-reload>External Link</a>
+// Load the full page
+<a href="/logout" data-eco-reload>Log out</a>
 ```
 
-## How It Works
+The router leaves these links to the browser:
 
-The router uses an **HTML-First** navigation strategy. This simplifies the architecture by treating the server-rendered HTML as the source of truth for both code splitting and data.
+- a click with a modifier key (Ctrl, Cmd, Shift, Alt) or another mouse button
+- a `target` other than `_self`, a `download` attribute, or `data-eco-reload`
+- another origin, a static file, or a path outside the app's [`basePath`](/docs/getting-started/configuration)
+- a link to a hash on the current page
 
-1. **Initial Load**: Server renders the full page with SSR.
-2. **Hydration**: React hydrates the page, router starts listening for clicks.
-3. **Navigation**: When a link is clicked:
-    - **Fetch**: Router fetches the target page HTML.
-    - **Prep**: Extracts component URL and props; imports the new component.
-    - **Transition**:
-        - Captures "Old" state (Screenshot).
-        - React renders "New" state (DOM update).
-        - Browser animates from Old to New.
+Forms are submitted by the browser. Links are not prefetched.
 
+When the next page cannot be shown in place, the router loads it in full. That covers an error status, a page module that fails to load, a new deploy, and an error no error boundary catches while the next page renders.
+
+### View transitions
+
+Add `data-view-transition` with the same name to one element on each page to animate it between them:
+
+```tsx
+// List page
+<img src={post.image} data-view-transition={`hero-${post.id}`} />
+
+// Detail page
+<img src={post.image} data-view-transition={`hero-${post.id}`} />
 ```
-┌─────────────────────────────────────────────────────┐
-│  Browser View Transition                            │
-│                                                     │
-│  1. Capture Old State (Screenshot)                  │
-│          ↓                                          │
-│  2. React State Update                              │
-│     (Mount New Page Component)                      │
-│          ↓                                          │
-│  3. Wait for Render                                 │
-│          ↓                                          │
-│  4. Animate (Old → New)                             │
-└─────────────────────────────────────────────────────┘
+
+`data-view-transition-animate`, `data-view-transition-duration` and the CSS presets work as in [Browser Router](/docs/ecosystem/browser-router#view-transitions).
+
+### Scroll position of an element
+
+The page scrolls as `scrollBehavior` says. To keep the scroll position of an element inside it, such as a sidebar, give it an `id` and `data-eco-persist="scroll"`:
+
+```tsx
+<nav id="docs-sidebar" data-eco-persist="scroll">
+	{links}
+</nav>
 ```
+
+Going back restores the position the element had on that page.
+
+### Navigation events
+
+`eco:before-swap`, `eco:after-swap` and `eco:page-load` are dispatched on `document`, as in [Browser Router](/docs/ecosystem/browser-router#lifecycle-events).
 
 ## API
 
@@ -187,17 +170,28 @@ Factory function that creates a router adapter for the React plugin.
 ```typescript
 import { ecoRouter } from '@ecopages/react-router';
 
-reactPlugin({ router: ecoRouter() });
+reactPlugin({ router: ecoRouter({ scrollBehavior: 'auto' }) });
 ```
+
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `linkSelector` | `string` | `'a[href]'` | Selector for links to intercept |
+| `reloadAttribute` | `string` | `'data-eco-reload'` | Attribute that makes a link load the full page |
+| `viewTransitions` | `boolean` | `true` | Animate elements with `data-view-transition` |
+| `scrollBehavior` | `'top' \| 'preserve' \| 'auto'` | `'top'` | `top` scrolls to the top after every navigation, back and forward included. `auto` does so only when the path changes, `preserve` never |
+| `smoothScroll` | `boolean` | `false` | Scroll smoothly |
+| `persistLayouts` | `boolean` | `true` | Keep a layout mounted when the next page uses it too |
+| `debug` | `boolean` | `false` | Log each link the router intercepts or leaves alone |
 
 ### `useRouter()`
 
-Hook for programmatic navigation.
+Navigates from code. The router exists only in the browser, and the hook throws without it, so render the component inside [`ClientOnly`](/docs/integrations/react#clientonly). A React island on a page of another Integration has no router.
 
 ```tsx
+import { ClientOnly } from '@ecopages/react/utils/client-only';
 import { useRouter } from '@ecopages/react-router';
 
-const MyComponent = () => {
+const AboutButton = () => {
 	const { navigate, isNavigating } = useRouter();
 
 	const handleClick = () => {
@@ -210,53 +204,54 @@ const MyComponent = () => {
 		</button>
 	);
 };
+
+export const AboutLink = () => (
+	<ClientOnly fallback={<a href="/about">Go to About</a>}>
+		<AboutButton />
+	</ClientOnly>
+);
 ```
 
-### Router Options
+`navigate(url)` adds a history entry. `navigate(url, { replace: true })` replaces the current one. `isNavigating` is `true` while a navigation runs.
 
-The router respects these HTML attributes:
+## Custom routers
 
-| Attribute         | Description                                        |
-| :---------------- | :------------------------------------------------- |
-| `data-eco-reload` | Force a full page reload instead of SPA navigation |
-| `target="_blank"` | Opens in new tab (not intercepted)                 |
-
-Links are automatically skipped when:
-
-- Modifier keys are held (Ctrl, Cmd, Shift, Alt)
-- Link has `download` attribute
-- Link leads outside the app's [`basePath`](/docs/getting-started/configuration), which loads the full page, as does a page that redirects there
-- Link points to a different origin
-- Link starts with `#` or `javascript:`
-
-## Architecture
-
-The router uses a **pluggable adapter pattern** that separates concerns:
-
-**ReactRouterAdapter Interface:**
+`reactPlugin({ router })` takes any `ReactRouterAdapter`, exported as a type from `@ecopages/react/router-adapter`:
 
 ```typescript
 interface ReactRouterAdapter<TOptions = unknown> {
 	name: string;
-	/** Package specifier of a static module that calls `bootPage` from `@ecopages/react/page-hydration`. */
+	/** Package specifier of the module that hydrates the page. */
 	bootstrap: string;
-	/** JSON-serializable options, which the bootstrap reads from the page data as `data.router`. */
+	/** JSON-serializable options, which the bootstrap receives as `data.router`. */
 	options?: TOptions;
 }
 ```
 
-A custom router ships one bootstrap module that hydrates the Page named by the page data and builds its own tree in `createTree(Page, data)`, where `data.router` is typed by `bootPage<TOptions>`; `@ecopages/react-router/page-bootstrap` is the EcoPages one. No code is generated. This allows for alternative router implementations while keeping the core integration simple.
+The bootstrap module calls `bootPage()` with its own tree:
+
+```typescript
+import { createElement } from 'react';
+import { hydrateRoot } from 'react-dom/client';
+import { bootPage } from '@ecopages/react/page-hydration';
+import { MyRouter, type MyRouterOptions } from './router';
+
+bootPage<MyRouterOptions>({
+	runtime: { hydrateRoot },
+	hasRouter: true,
+	createTree: (Page, { props, tiers, router }) =>
+		createElement(MyRouter, { page: Page, pageProps: props, tierProps: tiers, options: router }),
+});
+```
 
 ## Comparison with Browser Router
 
 | Feature            | @ecopages/react-router   | @ecopages/browser-router   |
 | :----------------- | :----------------------- | :------------------------- |
-| Framework          | React only               | MPA (KitaJS, Lit, vanilla) |
+| Pages              | React                    | Every other Integration    |
 | DOM Strategy       | React reconciliation     | morphdom diffing           |
 | Layout Persistence | Via React component tree | Via `data-eco-persist`     |
-| View Transitions   | Supported                | Supported                  |
+| View transitions   | Yes                      | Yes                        |
+| Prefetching        | No                       | Yes                        |
+| GET forms          | No                       | Yes                        |
 | State Preservation | React state in layout    | DOM element state          |
-
-## License
-
-MIT

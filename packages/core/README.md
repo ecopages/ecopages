@@ -4,11 +4,11 @@ The foundational engine for the Ecopages framework. It provides the core build p
 
 ## Overview
 
-Ecopages is an extensible static site generator (SSG) that runs on Node. It embraces a strictly MPA (Multi-Page Application) architecture by default, rendering HTML at build-time or request-time, and hydrating interactive islands only where necessary.
+Ecopages builds multi-page apps on Node or Bun. It renders Pages to HTML at build time by default, or per request, and hydrates only the interactive islands.
 
 - **Runtime Boundary**: `createApp()` uses the Node HTTP host.
 - **Build Ownership**: Rolldown builds the app.
-- **Framework agnostic**: First-class support for KitaJS, Lit, React, and MDX via official integration plugins.
+- **Framework agnostic**: Ecopages JSX, KitaJS, Lit, React and MDX have official Integrations; plain `.html` Pages need none.
 - **Extensible**: Hook into the build process with custom processors or rendering integrations.
 
 ## Architecture
@@ -21,7 +21,7 @@ How core works inside (config and `AppRuntime`, the build, rendering, the dev se
 pnpm add @ecopages/core
 ```
 
-You can also use `npm` or `yarn`.
+Node `^24.22.0` or `>=26.0.0` is required. The `ecopages` CLI, a separate package, runs the app; `npx ecopages init` creates one with both.
 
 ## Basic Usage
 
@@ -128,6 +128,19 @@ export const helloWorldAlt = defineApiHandler({
 
 `defineQuery`, `app.query()` and `api.query` handle the HTTP QUERY method (RFC 10008): a safe, idempotent read whose request body carries the query. It takes a `schema.body` like `definePost`, and Ecopages adds no caching, `Accept-Query` or `Vary`; set them on the response if you want them. QUERY here is the method, not the handler context's `query` field (the URL's search parameters).
 
+Attach a handler in your `app.ts` entry:
+
+```typescript
+import { createApp } from '@ecopages/core/create-app';
+import { helloWorld } from './handlers/hello';
+
+const app = await createApp();
+
+app.add(helloWorld);
+
+await app.start();
+```
+
 Group related routes with `defineGroupHandler`. Prefer `api.get` / `api.post` helpers inside the `routes` callback:
 
 ```typescript
@@ -182,19 +195,6 @@ Import a view and pass it to `ctx.render`, `ctx.renderPartial`, `app.static()`, 
 
 When no custom page is configured, built-in HTML defaults are served instead.
 
-Attach the handler in your `app.ts` entry:
-
-```typescript
-import { createApp } from '@ecopages/core/create-app';
-import { helloWorld } from './handlers/hello';
-
-const app = await createApp();
-
-app.add(helloWorld);
-
-await app.start();
-```
-
 See the [official documentation](https://ecopages.app) for advanced usage, API handlers, and integrations.
 
 ## Import Structure
@@ -220,13 +220,13 @@ Use these entrypoints when building an Ecopages app:
 - `@ecopages/core`
 - `@ecopages/core/create-app`
 - `@ecopages/core/config`
-- `@ecopages/core/errors`
+- `@ecopages/core/errors`, the error classes the root entry exports too
 
 The app's types entry, `.eco/types.d.ts`, loads `@ecopages/core/declarations` and `@ecopages/core/env`, so an app does not import them.
 
 ### Integration Authoring
 
-Use `@ecopages/core/integration` for Integration contracts, render hooks, and shared Integration runtime helpers.
+Use `@ecopages/core/integration` for Integration contracts, render hooks, and shared Integration runtime helpers, and `@ecopages/core/integration/build` for its build-time helpers.
 
 ### Processor Authoring
 
@@ -238,10 +238,8 @@ Use `@ecopages/core/build` for build adapters and build plugins. Use `@ecopages/
 
 ### Browser Runtime Extensions
 
-Use `@ecopages/core/client` for browser navigation and client runtime helpers.
+Use `@ecopages/core/client` for browser navigation and client runtime helpers, and `@ecopages/core/dev-client` for HMR handlers, build errors and a custom Dev Toolbar (`defineDevTool`).
 
 ### Runtime-Loaded Entries
 
-`@ecopages/core/config/write-types`, `@ecopages/core/hmr/client/hmr-runtime`, and `@ecopages/core/view-reference` remain exported because Ecopages loads them by path at runtime. `@ecopages/core/cli` holds what the `ecopages` CLI reads before it starts the app, so the CLI starts without loading the bundler. They are implementation entries, not general authoring surfaces. App authors import the view file, not the `view-reference` subpath.
-
-`@ecopages/core/errors` remains an alias for the root error exports.
+`@ecopages/core/config/write-types`, `@ecopages/core/global-injector-bootstrap`, `@ecopages/core/hmr/client/hmr-runtime`, `@ecopages/core/html-pages/serve`, `@ecopages/core/serve`, `@ecopages/core/server-graph` and `@ecopages/core/view-reference` are exported because Ecopages loads them by path. `@ecopages/core/cli` holds what the `ecopages` CLI reads before it starts the app, so the CLI starts without loading the bundler. They are internal and can change in any release. App authors import the view file, not the `view-reference` subpath.

@@ -85,13 +85,13 @@ pnpm start
 ```
 src/
 ├── components/     # React components
-├── handlers/       # API handlers (defineApiHandler, defineGroupHandler)
-├── includes/        # HTML templates (head, html, seo)
-├── layouts/         # Layouts
+├── handlers/       # Auth middleware and the Better Auth handler
+├── includes/       # HTML templates (head, html, seo)
+├── layouts/        # Layouts
 ├── lib/            # Utilities (auth, db, schema)
-├── pages/           # Pages (eco.page)
-└── styles/          # CSS files (Tailwind v4)
-.agents/skills/      # Ecopages agent skill pack
+├── pages/          # Pages (eco.page)
+└── styles/         # CSS files (Tailwind v4)
+.agents/skills/     # Ecopages agent skill pack
 ```
 
 ## Authentication

@@ -8,7 +8,7 @@ import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-
 
 # Page Caching
 
-EcoPages includes a built-in caching system that supports **Static**, **Dynamic**, and **Incremental Static Regeneration (ISR)** strategies. This allows you to serve fresh content with the performance of static pages.
+Ecopages caches the HTML of Pages on the server. A Page is static, dynamic, or regenerated after a set time (Incremental Static Regeneration, ISR).
 
 ## Caching Strategies
 
@@ -16,7 +16,7 @@ You can define the caching behavior for any page using the `cache` property in t
 
 ### Static (Default)
 
-By default, pages are cached indefinitely. This is perfect for content that rarely changes.
+By default, pages are cached indefinitely. Use this for content that rarely changes.
 
 ```tsx
 export default eco.page({
@@ -63,7 +63,7 @@ export default eco.page({
 });
 ```
 
-This strategy uses the **Stale-While-Revalidate** pattern, ensuring visitors always get instant responses.
+This is the **stale-while-revalidate** pattern: once a page is cached, a visitor does not wait for its next render.
 
 ### Tags from Params
 
@@ -111,7 +111,7 @@ export default defineConfig({
 | :---------------- | :-------------- | :------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`         | `boolean`       | `true` in production; `false` in watch mode | Controls whether the cache service is active. Set to `true` to opt into page caching in development watch mode, or `false` to disable it in any environment. |
 | `defaultStrategy` | `CacheStrategy` | `'static'`                      | The default caching strategy for pages that do not specify one.                                                                                                                                                                                                                                                          |
-| `maxEntries`      | `number`        | `1000`                          | Maximum number of items to keep in the default memory store. Oldest items are removed when this limit is reached.                                                                                                                                                                                                        |
+| `maxEntries`      | `number`        | `1000`                          | Maximum number of items to keep in the default memory store. The least recently used item is removed when this limit is reached.                                                                                                                                                                                                        |
 
 ### Custom store
 
@@ -167,7 +167,7 @@ Path invalidation matches the pathname across query strings and fragments. Calli
 
 ## Headers
 
-EcoPages automatically sets appropriate headers based on the chosen strategy.
+Ecopages sets these headers for each strategy. The ISR row is for `revalidate: 60`.
 
 | Strategy    | `Cache-Control`                                   | `X-Cache`                |
 | :---------- | :------------------------------------------------ | :----------------------- |

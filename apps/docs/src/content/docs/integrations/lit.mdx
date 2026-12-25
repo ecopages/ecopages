@@ -8,7 +8,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Lit Integration
 
-The `@ecopages/lit` package provides seamless integration with [Lit](https://lit.dev/), enabling the use of Lit components and reactive properties within the Ecopages framework.
+The `@ecopages/lit` package renders [Lit](https://lit.dev/) elements on the server and hydrates them in the browser.
 
 ## Installation
 
@@ -17,14 +17,14 @@ Install the integration package:
 <CodeTabs
 	name="lit-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/lit' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/lit' },
-		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/lit' },
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/lit lit @lit-labs/ssr @lit-labs/ssr-client' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/lit lit @lit-labs/ssr @lit-labs/ssr-client' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/lit lit @lit-labs/ssr @lit-labs/ssr-client' },
 	]}
 	defaultSelectedKey="npm"
 />
 
-Also install Lit's required peer packages in your app: `lit`, `@lit-labs/ssr`, and `@lit-labs/ssr-client`.
+`lit` 3, `@lit-labs/ssr` 3 and `@lit-labs/ssr-client` 1 are required peer dependencies.
 
 ## Usage
 
@@ -40,9 +40,14 @@ export default defineConfig({
 });
 ```
 
+`litPlugin()` takes two optional settings:
+
+- `extensions`: the file endings Lit owns. Default: `['.lit.tsx']`.
+- `integrationDependencies`: extra scripts and stylesheets for every page that uses Lit. Create them with `AssetFactory` from `@ecopages/core/integration`.
+
 ## Creating Components with Lit
 
-Once the Lit integration is set up, you can create components. Ecopages provides a `StyledMixin` to attach string-based styles to your Lit components without any extra processor setup.
+Define the custom element in a browser script, here `src/components/lit-counter.script.ts`. `StyledMixin` attaches styles given as strings:
 
 ```typescript
 import { StyledMixin } from '@ecopages/lit/styled-mixin';
@@ -79,11 +84,15 @@ export class LitCounter extends StyledMixin(LitElement, [styles]) {
 }
 ```
 
-If you want to import CSS files as strings instead of inlining them, add the PostCSS processor in your app config. See the <a href="/docs/ecosystem/postcss-processor">PostCSS Processor</a> docs for the required setup.
+To keep the styles in a file, import it with a binding: `import styles from './lit-counter.css'` is a string of the CSS. With a [PostCSS](/docs/ecosystem/postcss-processor) or [Lightning CSS](/docs/ecosystem/lightningcss-processor) Processor, it is the processed CSS.
+
+Keep one copy of `lit` in the app: hydration works on the copy installed beside `@ecopages/lit`.
+
+A saved element is defined again on the server in `ecopages dev`. The browser cannot redefine a tag, so there the change needs a page load. In production, a second definition of a tag throws while the page renders.
 
 ## Create the Component Wrapper
 
-To properly integrate the Lit component into Ecopages (handling dependencies and lazy loading), create a wrapper using `eco.component`.
+Pages render the element through a wrapper that declares its script and types its props, here `src/components/lit-counter.lit.tsx`. The `.lit.tsx` ending makes Lit its Integration, whichever Integration owns the page:
 
 ```typescript
 import { eco } from '@ecopages/core';
@@ -97,7 +106,7 @@ export const LitCounter = eco.component({
 });
 ```
 
-Lit preloads `dependencies.scripts` entries with `ssr: true` on the server before render, whether or not the entry is lazy in the browser. `lazy` controls browser timing only; `ssr: true` does not add an extra eager browser script for lazy entries. Omit `lazy` when the client script should load as soon as the page loads. The wrapper provides a typed interface for using the Lit element in pages.
+Lit preloads `dependencies.scripts` entries with `ssr: true` on the server before render, whether or not the entry is lazy in the browser. `lazy` controls browser timing only; `ssr: true` does not add an extra eager browser script for lazy entries. Omit `lazy` when the client script should load as soon as the page loads.
 
 A Lit element is server-rendered with its shadow DOM wherever it appears, including in a Kita Component on a Kita Page, as long as a Component of the Page declares its script with `ssr: true`.
 
@@ -108,7 +117,7 @@ Import the wrapper and render it with the `EcoEmbed` of the Page's Integration, 
 ```tsx
 import { eco } from '@ecopages/core';
 import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
-import { LitCounter } from '@/components/lit-counter';
+import { LitCounter } from '@/components/lit-counter.lit';
 import { BaseLayout } from '@/layouts/base-layout';
 
 export default eco.page({
@@ -138,7 +147,7 @@ To stream a page that shows Lit elements, let Ecopages JSX, Kita or React own th
 import { eco } from '@ecopages/core';
 import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
 import { Loading } from '@ecopages/jsx';
-import { LitCounter } from '@/components/lit-counter';
+import { LitCounter } from '@/components/lit-counter.lit';
 
 const Visits = async () => {
 	const response = await fetch('https://api.example.com/visits');
@@ -170,12 +179,7 @@ Limits:
 
 Serving (`ecopages start` and `ecopages dev`) renders every Lit Page in-process. Static export starts a dedicated worker thread, preloads SSR-eligible custom-element scripts from the route graph, and releases the worker when the export ends.
 
-## Key Features
-
-- Lit owns `.lit.tsx` routes and nested Lit component boundaries.
-- Registered custom elements render with declarative shadow DOM during SSR.
-- Lit component wrappers can declare scripts through `eco.component()` so browser assets stay dependency-driven.
-- Mixed-renderer shells hand Lit boundaries back to the Lit renderer instead of leaving unresolved placeholders in the route output.
+## Island hosts
 
 Lit components with client scripts stamp [island host attributes](/docs/core/island-hosts) on their SSR root.
 
@@ -188,7 +192,7 @@ Lit components with client scripts stamp [island host attributes](/docs/core/isl
 
 ## Integration with Other Plugins
 
-The Lit integration works well with other Ecopages plugins. For example, you can pair it with KitaJS when an HTML-first shell should host nested Lit custom elements.
+Pair Lit with KitaJS when an HTML-first shell should host nested Lit custom elements:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
@@ -200,5 +204,3 @@ export default defineConfig({
 	integrations: [kitajsPlugin(), litPlugin()],
 });
 ```
-
-By leveraging the Lit integration, you can create powerful, reactive components within your Ecopages project, combining the efficiency of static site generation with the interactivity of modern web components.

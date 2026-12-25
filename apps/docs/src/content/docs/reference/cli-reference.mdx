@@ -8,7 +8,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # CLI Reference
 
-The Ecopages CLI is the canonical command-line interface for scaffolding, developing, building, and serving Ecopages apps.
+The Ecopages CLI scaffolds, develops, builds and serves Ecopages apps.
 
 The CLI needs Node.js `^24.22.0 || >=26.0.0`. On an unsupported Node.js it prints an error naming the required range and exits with code 1. A launch through Bun is not checked.
 
@@ -44,9 +44,20 @@ Ecopages supports app lifecycle and scaffolding commands.
 
 Scaffolds a new Ecopages project.
 
-- With no directory in a terminal, starts the interactive project creator. `--template <id>` selects a template.
+- With no directory in a terminal, asks for the directory, the template, and whether to install and start. With a directory, it asks nothing and uses the options below; `--interactive` asks for the rest anyway. Outside a terminal, the directory is required.
 - Example: `ecopages init my-app --template jsx`.
-- `--install` installs the dependencies, and `--start` also starts the dev server. If either fails, the project stays and the error names the command to continue with. If the download fails, nothing is left behind.
+- The directory must not exist yet.
+- Installs with the package manager that launched the command: npm, pnpm or Bun.
+
+| Option | Description |
+| :--- | :--- |
+| `--template <id>` | The official template to use (default `jsx`). |
+| `--from <source>` | A community template from a Git source, such as `github:owner/repository#v1.0.0`. Cannot be combined with `--template`. |
+| `--install`, `--no-install` | Install the dependencies, or skip it (the default without questions). |
+| `--start`, `--no-start` | Install the dependencies and start the dev server, or do not start it (the default without questions). |
+| `--interactive`, `--no-interactive` | Turn the questions on or off. |
+
+If the install or the start fails, the project stays and the error names the command to continue with. If the download fails, nothing is left behind.
 
 ### `dev`
 
@@ -116,12 +127,20 @@ These flags are supported by server commands and map to environment variables.
 | `-c, --config <file>`      | `ECOPAGES_CONFIG_FILE`  | Ecopages config file (default `eco.config.ts`); `start` refuses it and ignores the variable, since it runs the serve config the build recorded (`dist/server/eco.serve.mjs`) |
 | `--runtime <runtime>`      | -                       | Force execution via `bun` or `node` |
 | `--dist-dir <dir>`         | -                       | `start` only: select the existing production output directory |
+| `--keep-going`             | -                       | `build` only: log render failures and continue |
+| `--serve-only`             | `ECOPAGES_PREVIEW_SERVE_ONLY` | `preview` only: serve an existing build without rebuilding |
+
+`types` ignores `--port`, `--hostname`, `--base-url` and `--entry-file`.
+
+### Runtime
+
+The CLI runs the app on Bun when it was launched through Bun, such as with `bunx` or `bun run`, and on Node.js otherwise. `--runtime node` or `--runtime bun` chooses one.
 
 ---
 
 ## Environment Variables
 
-Ecopages listens to environment variables for configuration. When these are set, they often override defaults, but specific rules apply for precedence.
+Every command that runs the app loads `.env`, `.env.local`, `.env.<NODE_ENV>` and `.env.<NODE_ENV>.local` from the folder it runs in; a later file wins over an earlier one. A variable already set in the environment wins over the files, and a CLI flag wins over both.
 
 ### Canonical Base URL
 
@@ -142,7 +161,7 @@ Used to determine where the server listens.
 2. **Environment Variables**: `ECOPAGES_PORT` and `ECOPAGES_HOSTNAME`.
 3. **Defaults**: `localhost:3000`.
 
-When the preferred port is already in use, `ecopages dev` and `ecopages preview` can bind the next free port. TTY sessions ask for confirmation. Non-interactive sessions scan automatically only for the default port; a port pinned with `--port` or `ECOPAGES_PORT` fails instead.
+When the preferred port is already in use, `ecopages dev` and `ecopages preview` can bind the next free port. A terminal session asks first, and takes the next free port after 10 seconds without an answer. Non-interactive sessions scan automatically only for the default port; a port pinned with `--port` or `ECOPAGES_PORT` fails instead.
 
 | Variable                | Description                          | Default                 |
 | :---------------------- | :----------------------------------- | :---------------------- |
@@ -152,7 +171,7 @@ When the preferred port is already in use, `ecopages dev` and `ecopages preview`
 | `ECOPAGES_LOGGER_DEBUG` | Enables verbose debug logging.       | `false`                 |
 | `ECOPAGES_PREVIEW_SERVE_ONLY` | For `ecopages preview`, serve existing output without rebuilding or writing to `dist/`. | `false` |
 
-> **Note:** CLI server flags map to environment overrides before the runtime process starts. This lets one-off commands change host, port, base URL, or runtime without editing `eco.config.ts`.
+> **Note:** A flag with an environment variable in the table above sets that variable for the app's process, so one command can use another host, port or base URL without editing `eco.config.ts`.
 
 ---
 

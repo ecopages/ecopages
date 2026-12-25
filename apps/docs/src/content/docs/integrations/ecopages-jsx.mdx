@@ -111,19 +111,23 @@ Limits:
 - A view that contains `<Loading>` cannot be hydrated by a client script.
 - Keep scripts that define Radiant elements deferred, as they are by default. With the `async` attribute, an element can hydrate before its late content arrives, and lose it on its next update.
 
-## Foreign Children and Islands
+## Browser behavior
 
-The right mental model here is renderer-owned foreign children, not blanket client hydration for every JSX component.
+Page, Layout and Component JSX renders to HTML on the server and does not hydrate, so an `on:click` in it does nothing. Two things add behavior in the browser:
 
-- Plain Ecopages JSX components render to HTML on the server.
-- A foreign child is a subtree that Ecopages can hand back to the JSX renderer during mixed rendering.
-- A foreign child only behaves like an island when that subtree also brings browser behavior, such as a Radiant custom element or component-scoped browser assets.
+- a [Radiant](/docs/ecosystem/radiant) element or another custom element, which hydrates its own content;
+- a [browser script](/docs/core/components#browser-scripts) the component declares in `dependencies.scripts`.
 
-For Ecopages JSX, Radiant custom-element hosts are the clearest island-like case: Ecopages renders the host HTML on the server, then the explicit Radiant hydrator upgrades that host in place on the client. Without that hydrator, the host falls back to a fresh client render instead of in-place hydration.
+A component that ships a script is an [island host](/docs/core/island-hosts).
 
-See [Island Hosts](/docs/core/island-hosts) for the shared `data-eco-island` contract stamped on SSR roots.
+## Options
 
-Important: foreign-child ownership is broader than hydration. Ecopages uses the same foreign-subtree contract to preserve renderer ownership and resolve foreign children even when the final output is fully static HTML.
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `extensions` | `string[]` | `['.tsx']` | File endings the Integration owns, [below](#route-extensions) |
+| `radiant` | `boolean` | `true` | Render and hydrate Radiant elements, [below](#radiant-support) |
+| `mdx` | `object` | off | Own MDX files too, [below](#mdx-support) |
+| `integrationDependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses Ecopages JSX, created with `AssetFactory` from `@ecopages/core/integration` |
 
 ## Route Extensions
 
@@ -137,15 +141,7 @@ ecopagesJsxPlugin({
 
 ## Radiant Support
 
-Radiant support is enabled by default. When `radiant: true`, the plugin wires the Radiant SSR renderer on the server and installs the client hydrator before intrinsic custom-element modules load.
-
-```typescript
-ecopagesJsxPlugin({
-	radiant: true,
-});
-```
-
-Set `radiant: false` when the app does not use Radiant web components and should not include that runtime contract.
+Radiant support is on by default. Radiant elements render on the server, and a page that contains one loads Radiant's hydrator before the scripts that define elements, so the browser keeps the server's nodes. Set `radiant: false` when the app does not use Radiant web components.
 
 ### Registered Radiant scripts (`ssr: true`)
 
@@ -187,7 +183,13 @@ export default defineConfig({
 });
 ```
 
-Use the standalone <a href="/docs/integrations/mdx">MDX Integration</a> only when MDX should stay on a non-React JSX runtime without the Ecopages JSX route owner.
+`mdx` takes:
+
+- `extensions`: the file endings compiled as MDX. Default: `['.mdx']`.
+- `remarkPlugins`, `rehypePlugins` and `recmaPlugins`: plugin lists, such as [GitHub Flavored Markdown](/docs/recipes/gfm).
+- `compilerOptions`: other [MDX compile options](https://mdxjs.com/packages/mdx/#compileoptions). Plugin lists are not accepted here.
+
+[MDX](/docs/integrations/mdx#features) describes layouts, metadata and components in MDX pages. Use the standalone [MDX Integration](/docs/integrations/mdx) only when MDX should stay on a non-React JSX runtime without the Ecopages JSX route owner.
 
 ## Mixed Rendering
 
@@ -197,25 +199,20 @@ Important:
 
 - Foreign children must appear in the owning component's dependency graph. Direct local imports are discovered automatically.
 - Declare `dependencies.components` explicitly for `export *` barrels, package components, or other imports discovery cannot follow.
-- Mixed-renderer ownership is validated from declared dependencies during render preparation.
-- Raw markup preservation stays inside the JSX renderer.
 - A foreign subtree's stylesheets and scripts come from its components' declared dependencies, which Ecopages collects for the page before rendering.
 
 ### Cross-integration children
 
-Use `EcoEmbed` from `@ecopages/ecopages-jsx/eco-embed` when a JSX page composes foreign-integration shells or passes children across integration boundaries. `EcoEmbed` wraps [`eco.embed()`](/docs/reference/eco-namespace#ecoembed) so the active foreign-child runtime can queue the subtree in the owning renderer and resolve it before the outer renderer resumes.
+Use `EcoEmbed` from `@ecopages/ecopages-jsx/eco-embed` when a JSX page composes foreign-integration shells or passes children across integration boundaries. It is the JSX form of [`eco.embed()`](/docs/reference/eco-namespace#ecoembed).
 
 ```tsx
 /** @jsxImportSource @ecopages/jsx */
 import { eco } from '@ecopages/core';
 import { EcoEmbed } from '@ecopages/ecopages-jsx/eco-embed';
-import { KitaShell } from '@/components/kita-shell';
-import { LitShell } from '@/components/lit-shell';
+import { KitaShell } from '@/components/kita-shell.kita';
+import { LitShell } from '@/components/lit-shell.lit';
 
 export default eco.page({
-	dependencies: {
-		components: [KitaShell, LitShell],
-	},
 	render: () => (
 		<EcoEmbed component={KitaShell} props={{ id: 'kita-shell' }}>
 			<EcoEmbed component={LitShell} props={{ id: 'lit-shell' }}>
@@ -226,23 +223,6 @@ export default eco.page({
 });
 ```
 
-Each integration ships its own adapter (`@ecopages/react/eco-embed`, `@ecopages/kitajs/eco-embed`, and so on). Import the adapter that matches the file you are authoring.
+React and Kita have an adapter of their own, `@ecopages/react/eco-embed` and `@ecopages/kitajs/eco-embed`; a Lit file calls `eco.embed()`. Import the adapter that matches the file you are authoring.
 
-#### Opaque children fail fast at queue boundaries
-
-During mixed rendering, core validates children before foreign subtrees enter the queue. Plain opaque objects — values that string serializers would coerce to `[object Object]` — throw a `TypeError` instead of leaking object text into HTML.
-
-Accepted at the boundary without throwing:
-
-- Already-serialized HTML strings
-- Template results with `strings` / `values` (Kita, Lit)
-- Markup nodes with `outerHTML`
-- Framework element markers (`$$typeof`, including Ecopages JSX trees the renderer can stringify first)
-
-Rejected at the boundary:
-
-- Plain objects such as `{ slot: 'content' }` or `Object.create(null)`
-
-The Ecopages JSX renderer stringifies JSX-shaped children before queueing. When it cannot serialize a value, core rejects opaque payloads at the `foreign-subtree queue` boundary with guidance to use `EcoEmbed` or pass already-serialized HTML.
-
-Note: Some same-integration or inline paths can still produce `[object Object]` if a plain object reaches string concatenation without going through the queue. Mixed-integration shell stacks should use `EcoEmbed` (or pre-serialized HTML) so handoff stays explicit and queue-safe.
+Children passed to a component of another Integration must be finished HTML, JSX, a template result (Kita, Lit) or a DOM-like node with `outerHTML`. A plain object, such as `{ slot: 'content' }`, throws a `TypeError` that suggests `EcoEmbed`.

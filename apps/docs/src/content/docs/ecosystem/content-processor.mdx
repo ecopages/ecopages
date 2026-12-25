@@ -10,18 +10,15 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 The `@ecopages/content-processor` package scans MDX content collections at build time, validates frontmatter with [Standard Schema](https://standardschema.dev)-compatible libraries, and exposes each collection as a typed virtual module: `ecopages:content/<collection>`.
 
-This docs app uses it for every page under `src/content/docs/`.
-
 ## What the processor owns
 
 | Layer                                                                 | Owner                                            |
 | :-------------------------------------------------------------------- | :----------------------------------------------- |
 | File discovery, frontmatter validation, manifest sort                 | `@ecopages/content-processor`                    |
 | Generated `ecopages:content/*` modules (`entries`, `getComponent`, …) | `@ecopages/content-processor`                    |
-| `ContentScanner` for reading collection source in app code (this site uses it for its Markdown Endpoints) | `@ecopages/content-processor`                    |
 | Routes, layouts, sidebar, breadcrumbs, pagination                     | Your app — derive from `entries` and frontmatter |
 
-`ContentScanner` is the same scan and validation path the Processor uses at build time. The docs app uses it to read raw source for its Markdown twins; docs-starter reads it through `readContentEntrySource()`, by way of `@ecopages/docs-kit`. Their `llms.txt` routes use the collection entries to build the index.
+For a documentation site, [`@ecopages/docs-kit`](/docs/ecosystem/docs-kit) registers this Processor and brings the routes, layouts and navigation.
 
 ## Installation
 
@@ -76,7 +73,40 @@ export default defineConfig({
 });
 ```
 
-React apps use the same helper on `reactPlugin({ mdx: { ...withContentMdxPlugins() } })`.
+`withContentMdxPlugins()` puts `remark-frontmatter` before your own plugins, so the front matter block is not rendered as content. React apps use the same helper on `reactPlugin({ mdx: { ...withContentMdxPlugins() } })`.
+
+Define the schema and its type in your app, here in `src/content/docs.ts`, with any Standard Schema library:
+
+```typescript
+import type { ContentEntry } from '@ecopages/content-processor';
+import { z } from 'zod';
+
+export const docsFrontmatterSchema = z.object({
+	title: z.string(),
+	description: z.string(),
+	order: z.coerce.number().optional(),
+});
+
+export type DocsFrontmatter = z.infer<typeof docsFrontmatterSchema>;
+
+export function compareDocsEntries(a: ContentEntry<DocsFrontmatter>, b: ContentEntry<DocsFrontmatter>) {
+	return (a.order ?? 0) - (b.order ?? 0);
+}
+```
+
+Front matter the schema rejects fails `ecopages build`. In development the error shows in the browser, and saving the fixed file recovers. An edit to a file beside the entries that they import, such as a helper or JSON data, updates the pages too.
+
+### Collection options
+
+| Option | Required | Description |
+| :--- | :---: | :--- |
+| `contentDir` | yes | Directory relative to the app's `srcDir`, such as `content/docs` |
+| `schema` | yes | Standard Schema validator for the front matter |
+| `entryType` | no | Type of the front matter in the generated types: `./path/to/file#TypeName`, relative to the app root, or `package/subpath#TypeName` |
+| `orderBy` | no | Comparator for the order of `entries`. Default: by slug. `compareEntriesByField('order')` sorts by one field |
+| `extensions` | no | File endings to scan. Default: `['.mdx']`. The slug is the path without the longest ending that matches |
+| `routePrefix` | no | Public URL prefix of the entries, such as `/docs`, for `devPrewarm` |
+| `devPrewarm` | no | Entries to render in advance in development: see [Dev prewarm](#dev-prewarm) |
 
 Collection keys must be kebab-case. Each key becomes `ecopages:content/<key>`.
 
@@ -101,52 +131,62 @@ background once the development server is serving requests. It schedules those r
 responses the page cache stores. Keep the selection small during interactive
 development: `'all'` schedules every collection route and can compete with the Page you are navigating to.
 
-### Docs app wiring
+## Render entries
 
-This site registers its collections through [`withDocs()`](/docs/ecosystem/docs-kit), which owns the processor's options:
+A catch-all page renders every entry of a collection, here `src/pages/docs/[...slug].tsx`:
 
-- **Frontmatter schema and sections** — the kit's frontmatter schema, and `sections` in `src/docs.config.ts`
-- **Sidebar navigation** — `docs.nav(entries)` groups the processor's `entries` by section
-- **Catch-all route** — `src/pages/docs/[...slug]/index.tsx` passes the collection's modules to `docsPage()`, which resolves entries and renders MDX
-- **MDX component dependencies** — each document imports the components it renders
-- **A second collection** — the `dev` collection in `eco.config.ts`, with its own nav from `buildDocsNav()` in `src/lib/dev-nav.ts`
-
-Example frontmatter:
-
-```yaml
----
-title: Introduction
-description: Get started with Ecopages.
-order: 1
----
-```
-
-Catch-all render pattern:
-
-```typescript
-import { getComponent } from 'ecopages:content/docs/server';
-
-const Content = await getComponent('getting-started/introduction');
-return await Content({});
-```
-
-Forward the active entry's Dependencies on the catch-all Page. Combine Page-local relative assets with `mergePageDependencies()`:
-
-```typescript
-import { eco, mergePageDependencies } from '@ecopages/core';
+```tsx
+import { eco } from '@ecopages/core';
+import { entries, getEntryBySegments } from 'ecopages:content/docs';
 import { getComponent, getEntryDependencies } from 'ecopages:content/docs/server';
-import type { Entry } from 'ecopages:content/docs';
-import { CopyForLlm } from '@/components/copy-for-llm';
 
 export default eco.page({
-	dependencies: async ({ props }) =>
-		mergePageDependencies({ components: [CopyForLlm] }, await getEntryDependencies(props.entry.slug)),
-	render: async ({ entry }: { entry: Entry }) => {
+	paths: async () => entries.map((entry) => ({ params: { slug: entry.segments } })),
+	props: async ({ params }) => ({ entry: getEntryBySegments([params.slug].flat() as string[]) }),
+	metadata: ({ props }) => ({ title: props.entry.title, description: props.entry.description }),
+	dependencies: async ({ props }) => getEntryDependencies(props.entry.slug),
+	render: async ({ entry }) => {
 		const Content = await getComponent(entry.slug);
-		return await Content({});
+		return <Content />;
 	},
 });
 ```
+
+An unknown slug throws `HttpError.NotFound`, so the app's 404 page answers.
+
+An entry imports the components and stylesheets it uses, and needs no list of dependencies:
+
+```mdx
+import { WeatherApp } from '@/components/weather-app';
+import './weather-app.css';
+
+# Weather app
+
+<WeatherApp />
+```
+
+`getEntryDependencies()` links the scripts and stylesheets of the components the entry imports, for that entry only. When the page has assets of its own, combine the two with `mergePageDependencies()`. Spreading one object into the other would resolve relative paths against the wrong file:
+
+```typescript
+import { mergePageDependencies } from '@ecopages/core';
+
+dependencies: async ({ props }) =>
+	mergePageDependencies({ stylesheets: ['./docs.css'] }, await getEntryDependencies(props.entry.slug)),
+```
+
+A React page that hydrates loads the entry in the browser too: use `createLazyCollectionComponents()` as in [React](/docs/integrations/react#content-collections).
+
+Build navigation from `entries`:
+
+```typescript
+import { entries } from 'ecopages:content/docs';
+
+export const nav = entries.map((entry) => ({ title: entry.title, href: `/docs/${entry.slug}` }));
+```
+
+### Entries of another Integration
+
+The Integration that compiles an entry renders it. On a page of another Integration the entry is rendered as a Foreign Child. When two Integrations compile MDX, give each its own file endings, such as `mdx: { extensions: ['.react.mdx'] }` for React, and list both in the collection's `extensions`.
 
 ## Virtual module API
 
@@ -164,20 +204,53 @@ import type { Entry } from 'ecopages:content/docs';
 | `entries`                      | entries | Readonly manifest, sorted by `orderBy`                       |
 | `getEntry(slug)`               | entries | Lookup by joined slug, e.g. `'getting-started/introduction'` |
 | `getEntryBySegments(segments)` | entries | Lookup by segment array                                      |
-| `getComponent(slug)`           | server  | `Promise` of the MDX component for the entry                 |
-| `getEntryDependencies(slug)`   | server  | Returns `{ components: [entry] }` so collection walks MDX identity. Throws `HttpError.NotFound` when missing. Combine Page-local relative assets with `mergePageDependencies()`. |
-| `loadComponent(slug)`          | component | `Promise` of the MDX component for the entry. Rejects with `HttpError.NotFound` when missing. On the server it returns the entry wrapped for cross-Integration rendering; in the browser it returns the browser-compiled entry. |
+| `getComponent(slug)`           | server  | `Promise` of the MDX component for the entry. Only the requested entry is loaded |
+| `getEntryDependencies(slug)`   | server  | Dependencies of the entry, for the page's `dependencies` |
+| `loadComponent(slug)`          | component | `Promise` of the MDX component for the entry, on the server and in the browser. It adds no assets, so still return `getEntryDependencies()` |
 | `Entry`                        | entries | Type only — frontmatter fields plus `slug` and `segments`    |
 
-Keep `Entry` on a separate `import type` line in bundled page files.
+All five functions fail with `HttpError.NotFound` when the entry does not exist. An import of `/server` that browser code needs fails the build.
+
+To name the type outside the module, use `ContentEntry<DocsFrontmatter>` from `@ecopages/content-processor`: your fields plus `slug` and `segments`. Point `entryType` at the front matter type, not at this one.
+
+Import `Entry` with a separate `import type` line. It is a type only, and `import { entries, type Entry }` can fail with `MISSING_EXPORT`.
+
+## Read entry sources
+
+A [Generated File](/docs/core/generated-files) reads the file and the source of an entry through the app's Processor:
+
+```typescript
+import { eco } from '@ecopages/core';
+import { readContentEntrySource } from '@ecopages/content-processor';
+
+export default eco.file({
+	content: async ({ appConfig }) => (await readContentEntrySource(appConfig, 'docs', 'getting-started/intro')).source,
+});
+```
+
+A script outside the app scans a folder with `ContentScanner`, which validates like the Processor:
+
+```typescript
+import { ContentScanner, compareEntriesByField } from '@ecopages/content-processor';
+import { docsFrontmatterSchema } from '../src/content/docs';
+
+const scanner = new ContentScanner({
+	contentRoot: `${process.cwd()}/src/content/docs`,
+	orderBy: compareEntriesByField('order'),
+	schema: docsFrontmatterSchema,
+});
+
+const manifest = await scanner.getManifest();
+const source = await scanner.getRawContent('getting-started/intro');
+```
 
 ## Package exports
 
 | Import                               | Purpose                                                      |
 | :----------------------------------- | :----------------------------------------------------------- |
-| `@ecopages/content-processor`        | `ContentScanner`, sort helpers, shared types                 |
+| `@ecopages/content-processor`        | `ContentScanner`, `readContentEntrySource()`, sort helpers, shared types |
 | `@ecopages/content-processor/plugin` | `contentProcessorPlugin()` for `eco.config.ts`               |
-| `@ecopages/content-processor/types`  | `ContentEntry`, `ContentCollectionModule`, `EntryComparator` |
+| `@ecopages/content-processor/types`  | `ContentEntry`, `ContentCollectionLoader`, `EntryComparator` |
 | `@ecopages/content-processor/mdx`    | `remarkFrontmatter`, `withContentMdxPlugins()`               |
 
 ## TypeScript
@@ -197,4 +270,4 @@ The types come from the app's types entry, `.eco/types.d.ts`, which your `tsconf
 - [Custom Processor](/docs/plugins/custom-processor) — authoring processors
 - [Plugin Lifecycle](/docs/core/plugin-lifecycle) — when processor hooks run
 - [MDX Integration](/docs/integrations/mdx) — MDX compile pipeline
-- [docs-starter template](https://github.com/ecopages/ecopages/tree/main/templates/docs-starter) — minimal content-processor setup
+- [blog-jsx](https://github.com/ecopages/ecopages/tree/main/templates/blog-jsx) and [blog-react](https://github.com/ecopages/ecopages/tree/main/templates/blog-react) templates — a collection of posts

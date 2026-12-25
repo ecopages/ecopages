@@ -35,11 +35,7 @@ export default defineConfig({
 
 Disable per project with `devToolbar({ enabled: false })`, or per process with `ECOPAGES_DEV_TOOLBAR=false`.
 
-## Optional dependency
-
-You do not need `@ecopages/dev-toolbar` unless you opt in with `devToolbar.package`. Core ships the dev manifest contract; the reference toolbar package is only required when you install and enable it.
-
-Restart the dev server after toolbar client changes.
+Without the `devToolbar` option, nothing is injected and the package is not needed.
 
 ## Built-in apps
 

@@ -1,7 +1,7 @@
 ---
 title: "Request Locals"
 description: "Share typed per-request data such as sessions, request IDs, and feature flags across handlers."
-order: 7
+order: 9
 ---
 
 # Request Locals
@@ -24,7 +24,7 @@ export const authMiddleware = createMiddleware(async (ctx, next) => {
 });
 ```
 
-A guard answers by returning a `Response` without calling `next`. Page middleware runs on every request, so the Page must use `cache: 'dynamic'`.
+A guard answers by returning a `Response` without calling `next`. Page middleware runs on every request, so the Page must declare `cache: 'dynamic'` itself; an app-wide `cache.defaultStrategy` of `'dynamic'` does not count.
 
 API handlers read the same values from `ctx.locals`. See [Define Handlers](/docs/server/define-handlers#with-middleware).
 
@@ -44,7 +44,7 @@ export default eco.page({
 });
 ```
 
-Reading `locals` in `render` is a compile error. A Page that did so, with or without `requires`, moves the read into `props` and returns what `render` needs; `requires` is removed. The `migrate-middleware-locals` codemod does the simple cases.
+Reading `locals` in `render` is a compile error. Read them in `props` and return what `render` needs.
 
 What `props` returns reaches the browser when the Page hydrates, so return only what the browser may see. Return the user, not the session that holds its token.
 
@@ -92,7 +92,7 @@ export const loadSession = createMiddleware(async (ctx, next) => next({ session:
 
 A Page that lists `loadSession` reads `locals.session` as the session or `null` and checks it before use.
 
-A middleware that needs a value an earlier stage provided reads it from `ctx.locals` inside a `composeMiddleware` call, typed, or checks it and returns a response when it is missing. The `ctx.require` helper is removed.
+A middleware that needs a value an earlier stage provided reads it from `ctx.locals` inside a `composeMiddleware` call, typed, or checks it and returns a response when it is missing.
 
 ## Layouts
 

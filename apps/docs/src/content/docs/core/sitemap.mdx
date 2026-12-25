@@ -1,7 +1,7 @@
 ---
 title: "Sitemap"
 description: "Generate sitemap.xml during static export — eligibility rules, exclude patterns, extra URLs, and page-level noindex."
-order: 14
+order: 11
 ---
 
 import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
@@ -144,10 +144,10 @@ Relative paths resolve against `baseUrl` followed by `basePath`. Absolute `http(
 
 Static export runs in this order:
 
-1. `staticExport`
-2. `robots.txt` generation
-3. Static page rendering
-4. **Sitemap write** (when `enabled: true`)
+1. Static export hooks of Integrations
+2. Pages, `app.static()` views and error pages
+3. `robots.txt`
+4. **Sitemap** (when `enabled: true`)
 5. [Generated Files](/docs/core/generated-files), written last; one that would overwrite a file already written fails the build
 
 The sitemap is written **after** every page, so files generated during export can be listed in `extraUrls`.
@@ -158,7 +158,7 @@ The sitemap is written **after** every page, so files generated during export ca
 
 Ecopages writes a sitemap.org 0.9 `urlset` with one `<url><loc>…</loc></url>` entry per location. XML special characters in URLs are escaped.
 
-The generator does **not** emit `lastmod`, `changefreq`, or `priority`, and does not produce sitemap index files. For large sites that need those fields, generate a custom sitemap in an integration hook or check in a static file under `public/`.
+The generator does **not** emit `lastmod`, `changefreq`, or `priority`, and does not produce sitemap index files. For large sites that need those fields, leave `enabled` off and write your own as a [Generated File](/docs/core/generated-files), `src/pages/sitemap.xml.file.ts`.
 
 ## Verify the output
 

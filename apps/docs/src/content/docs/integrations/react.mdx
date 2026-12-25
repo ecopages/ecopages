@@ -9,21 +9,21 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # React Integration
 
-The `@ecopages/react` package introduces first-class integration with [React](https://reactjs.org/) version 19, enabling developers to build dynamic components using the latest React features within the Ecopages platform.
+The `@ecopages/react` package renders [React](https://react.dev/) 19 pages, layouts and components on the server, and hydrates them in the browser.
 
 ## Installation
 
 <CodeTabs
 	name="react-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react' },
-		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react' },
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react react react-dom' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react react react-dom' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react react react-dom' },
 	]}
 	defaultSelectedKey="npm"
 />
 
-Also install React's required peer packages in your app: `react` and `react-dom`. In TypeScript projects, install `@types/react` and `@types/react-dom` as well.
+`react` and `react-dom` 19 are required peer dependencies, and so are `@types/react` and `@types/react-dom` 19: add those two as dev dependencies.
 
 ## Usage
 
@@ -38,6 +38,17 @@ export default defineConfig({
 	integrations: [reactPlugin()],
 });
 ```
+
+### Options
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `extensions` | `string[]` | `['.tsx']` | File endings React owns |
+| `router` | `ReactRouterAdapter` | none | Client-side navigation, such as [`ecoRouter()`](/docs/ecosystem/react-router). Pages then hydrate |
+| `explicitGraph` | `boolean` | `false` | Hydrate every React Page without a router |
+| `mdx` | `object` | off | Own MDX files too: see [MDX Support](#mdx-support) |
+| `renderTimeoutMs` | `number` | `10000` | How long the server waits for [Suspense](#suspense-on-the-server) |
+| `dependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses React, created with `AssetFactory` from `@ecopages/core/integration` |
 
 ## Hydration
 
@@ -67,11 +78,38 @@ Render `<html>` and `<body>` here and not in a page or a layout. React hydrates 
 
 `ecopages build` reports the error for the pages it renders. It skips pages with `cache: 'dynamic'` and views rendered with `ctx.render`, which fail on request instead, so open those in `ecopages dev`. HTML you insert with `dangerouslySetInnerHTML` counts too: leave `<html>` and `<body>` out of it, since the browser ignores them there.
 
+When a page hydrates and an error no error boundary catches is thrown before the first client navigation, React removes its tree and Ecopages puts the server HTML back: the page stays readable but is not interactive. After a client navigation, such an error loads the page in full instead.
+
+In browser tests, wait for `body[data-eco-hydrated]`, which is set once the Page has hydrated.
+
+### Server-only code
+
+`cache`, `middleware`, `metadata`, `props`, `paths`, `dependencies` and the `props` factory of a layout entry written inline in `layout` run on the server only. The browser build removes them, and the imports and helpers only they use:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { requireUser } from '@/lib/auth.server';
+import { getPost } from '@/lib/posts.server';
+
+export default eco.page({
+	cache: 'dynamic',
+	middleware: [requireUser],
+	props: async ({ locals }) => ({ post: await getPost(locals.user.id) }),
+	render: ({ post }) => <article>{post.title}</article>,
+});
+```
+
+- Node built-ins and `.server` modules never reach the browser. Code the browser needs that uses one fails the build, which names the import and where it is used. Move that code into a `.server` module and call it from a server-only option.
+- One module can hold server and browser helpers. An export that uses a server-only import and that no browser code uses is `undefined` in the browser.
+- A package that needs a server, such as a database client, is found by the build only when it uses a Node built-in. Import it in a `.server` module.
+- A page that hydrates sends everything `props` returns to the browser. Return the fields the page shows, not a whole session.
+- A top-level call the browser needs for its effect, such as `customElements.define()`, must be a statement of its own. `const registered = register()` is removed when only server-only options use `registered`.
+
 ## Creating Components
 
-### Standard (eco.component)
+### With `eco.component`
 
-The standard way to create components in Ecopages is via the `eco.component` factory. This is ideal for managing dependencies (scripts, stylesheets) and enabling advanced features like lazy loading.
+Use `eco.component` for a component that declares scripts or that a page of another Integration renders:
 
 ```tsx
 import { useState } from 'react';
@@ -172,17 +210,32 @@ Limits:
 
 ### `dynamic`
 
-Use the `dynamic` utility to lazy-load components or render them only on the client.
+`dynamic` puts a component in a file the browser loads on demand. The server renders nothing in its place unless `ssr` is `true`.
 
 ```tsx
 import { dynamic } from '@ecopages/react/utils/dynamic';
 
 const HeavyComponent = dynamic(() => import('@/components/heavy-chart'), {
-	ssr: false,
+	ssr: true,
 });
 ```
 
-With `ssr: true`, `dynamic` returns a `React.lazy()` component, and the server renders its content into the HTML.
+With `ssr: true`, the component is a `React.lazy()` component, and the server renders its content into the HTML. `React.lazy()` itself always loads and renders its module on the server, so it does not suit a module that needs the browser.
+
+Without it, render the component inside [`ClientOnly`](#clientonly), so the browser's first render matches the server's empty one:
+
+```tsx
+import { ClientOnly } from '@ecopages/react/utils/client-only';
+import { dynamic } from '@ecopages/react/utils/dynamic';
+
+const Editor = dynamic(() => import('@/components/editor'));
+
+export const EditorPanel = () => (
+	<ClientOnly fallback={<p>Loading the editor</p>}>
+		<Editor />
+	</ClientOnly>
+);
+```
 
 ### Suspense on the server
 
@@ -190,7 +243,7 @@ Server rendering waits for every `<Suspense>` boundary before it returns HTML, i
 
 ### `ClientOnly`
 
-The `ClientOnly` component is useful for parts of the UI that should strictly render in the browser (e.g., accessing `window` or `localStorage`).
+`ClientOnly` renders its children in the browser only, for UI that reads `window` or `localStorage`. The server and the first client render show `fallback`, which is `null` by default. `useIsClient()` from the same module returns the same distinction as a boolean.
 
 ```tsx
 import { ClientOnly } from '@ecopages/react/utils/client-only';
@@ -200,27 +253,21 @@ import { ClientOnly } from '@ecopages/react/utils/client-only';
 </ClientOnly>;
 ```
 
-## Key Features
+## Fast Refresh
 
-- **React 19**: Server rendering and hydration for standard React 19 components and hooks.
-- **Fast Refresh**: In `ecopages dev`, an edit to a component is applied in place and the component keeps its state, in a React Page with or without `@ecopages/react-router`. Components declared with `eco.component` refresh too. A React island on a page that another Integration renders, such as an Ecopages JSX or Kita page, reloads the page on an edit instead. See [HMR](/docs/core/hmr) for what refreshes and what updates the Page.
-- **MDX**: Built-in React MDX support through `reactPlugin({ mdx: {} })`.
-- **Mixed Rendering**: React can own routes directly or resolve nested React boundaries inside non-React shells. Use [`EcoEmbed`](/docs/reference/eco-namespace#ecoembed) from `@ecopages/react/eco-embed` when a React page composes foreign-integration shells or passes children across integration boundaries.
+In `ecopages dev`, an edit to a component is applied in place and the component keeps its state, in a page that hydrates and in a React island on a page of another Integration. A module refreshes this way when it exports only components, those declared with `eco.component` included. See [HMR](/docs/core/hmr) for the other cases.
 
 ## Mixed rendering and EcoEmbed
 
-When a React route nests shells owned by another integration, import `EcoEmbed` from `@ecopages/react/eco-embed`. It wraps `eco.embed()` so the active foreign-child runtime can hand the subtree to the owning renderer.
+When a React route nests shells owned by another integration, import `EcoEmbed` from `@ecopages/react/eco-embed`, the JSX form of [`eco.embed()`](/docs/reference/eco-namespace#ecoembed).
 
 ```tsx
 /** @jsxImportSource react */
 import { eco } from '@ecopages/core';
 import { EcoEmbed } from '@ecopages/react/eco-embed';
-import { KitaShell } from '@/components/kita-shell';
+import { KitaShell } from '@/components/kita-shell.kita';
 
 export default eco.page({
-	dependencies: {
-		components: [KitaShell],
-	},
 	render: () => (
 		<EcoEmbed component={KitaShell} props={{ id: 'kita-shell' }}>
 			React-owned leaf
@@ -229,11 +276,11 @@ export default eco.page({
 });
 ```
 
-Plain opaque objects fail fast at core foreign-subtree queue boundaries; they are not coerced with `String(object)`. See [Ecopages JSX — Mixed Rendering](/docs/integrations/ecopages-jsx#cross-integration-children) for accepted child shapes and the queue contract.
+See [Cross-integration children](/docs/integrations/ecopages-jsx#cross-integration-children) for what can be passed as children.
 
 ## MDX Support
 
-The React plugin includes optional MDX support. When configured, you can author `.mdx` pages alongside `.tsx` pages with unified client-side routing, hydration, and HMR.
+With the `mdx` option, React also owns `.mdx` pages, with the same routing, hydration and HMR as `.tsx` pages.
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
@@ -254,7 +301,38 @@ export default defineConfig({
 });
 ```
 
-This is the recommended approach when using a client-side router, as it ensures seamless navigation between TSX and MDX pages.
+`mdx` takes `extensions` (default `['.mdx']`), `remarkPlugins`, `rehypePlugins`, `recmaPlugins`, and `compilerOptions` for other [MDX compile options](https://mdxjs.com/packages/mdx/#compileoptions). An empty object enables MDX with the defaults. [MDX](/docs/integrations/mdx#features) describes layouts and metadata in MDX pages.
+
+### Content collections
+
+A page that hydrates and renders an entry of a [content collection](/docs/ecosystem/content-processor) loads the entry in the browser too. Create the entry components once, at module level, with `createLazyCollectionComponents()`:
+
+```tsx
+import { Suspense } from 'react';
+import { eco } from '@ecopages/core';
+import { createLazyCollectionComponents } from '@ecopages/react/lazy-collection-components';
+import { entries, getEntry } from 'ecopages:content/posts';
+import { loadComponent } from 'ecopages:content/posts/component';
+import { getEntryDependencies } from 'ecopages:content/posts/server';
+
+const posts = createLazyCollectionComponents(loadComponent);
+
+export default eco.page({
+	paths: async () => entries.map((entry) => ({ params: { slug: entry.slug } })),
+	props: async ({ params }) => ({ entry: getEntry(params.slug as string) }),
+	dependencies: async ({ props }) => getEntryDependencies(props.entry.slug),
+	render: ({ entry }) => {
+		const Content = posts.get(entry.slug);
+		return (
+			<Suspense fallback={null}>
+				<Content />
+			</Suspense>
+		);
+	},
+});
+```
+
+The server puts the entry in the HTML. Keep the `<Suspense>` at one place in the page, without a `key` for the slug: on a client navigation, the current entry then stays on screen until the next one has loaded. If the browser cannot load an entry during a client navigation, `@ecopages/react-router` loads the page in full. An error boundary of your own that offers a retry should call `location.reload()`, since rendering again does not load the entry again.
 
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Standalone MDX</RuiAlertTitle>
@@ -273,15 +351,13 @@ With [`ecoRouter()`](/docs/ecosystem/react-router), Ecopages can keep outer Layo
 
 Ecopages keeps every package to one instance without configuration. A production build bundles every browser entry of the app in one build with code splitting, so a package that several Pages, Layouts or islands import is one chunk with one URL. In `ecopages dev`, Page modules are served from `/assets/__eco_dev__/` and import each package from one vendor URL under `/assets/vendors/`; React, React DOM and the configured router are no exception. In production they are content-hashed chunks, cached `immutable`, and each page loads React once. Use the dev toolbar **Deps** panel to inspect the vendor URLs loaded by the active Page.
 
-A library that depends on a singleton such as MobX or TanStack Query should declare it as a `peerDependency` and keep it external in its own build, so it imports the app's copy instead of inlining its own.
-
-**Migration:** remove `runtimeModules` from `reactPlugin()`. The option no longer exists; packages it listed are shared automatically.
+A library that depends on a singleton such as MobX or TanStack Query should declare it as a `peerDependency` and keep it external in its own build, so it imports the app's copy instead of inlining its own. In a monorepo, keep one version of `react` for the app and the packages it uses.
 
 ### Vendor troubleshooting
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| Store updates / `reaction` / `observer` no-op | Duplicate singleton (for example MobX) — a library inlines one copy and app code loads another | Peer the singleton in the library and keep it external in the library build |
+| Store updates / `reaction` / `observer` no-op, or `No QueryClient set` | Duplicate singleton (for example MobX) — a library inlines one copy and app code loads another | Peer the singleton in the library and keep it external in the library build |
 | `does not provide an export named …` in dev | An inline or non-module script imports a CommonJS package such as React by name, which the dev rewrite skips | Move the import into a module file or a non-inline `type="module"` script |
 
 ## Related guides

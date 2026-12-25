@@ -1,0 +1,18 @@
+{
+	"name": "playground-react-server-shared",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./orders": "./src/orders.ts",
+		"./order-note": "./src/order-note.tsx"
+	},
+	"dependencies": {
+		"@ecopages/react-server": "workspace:*",
+		"react": "^19.3.1",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/react": "^19.3.4"
+	}
+}

@@ -1,0 +1,30 @@
+{
+	"name": "@ecopages/playground-react-server",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"start": "pnpm run build && ecopages start",
+		"dev": "ecopages dev",
+		"build": "ecopages build",
+		"serve": "ecopages start",
+		"typecheck": "ecopages types && tsc --noEmit"
+	},
+	"devDependencies": {
+		"@ecopages/core": "workspace:*",
+		"@ecopages/react": "workspace:*",
+		"@ecopages/react-router": "workspace:*",
+		"@ecopages/react-server": "workspace:*",
+		"@types/node": "^24.19.5",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"ecopages": "workspace:*",
+		"typescript": "^7.1.2"
+	},
+	"dependencies": {
+		"playground-react-server-shared": "workspace:*",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"react-server-dom-parcel": "^19.3.1",
+		"zod": "^4.6.7"
+	}
+}

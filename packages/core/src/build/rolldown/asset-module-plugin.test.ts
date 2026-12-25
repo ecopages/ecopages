@@ -140,6 +140,21 @@ describe('importing an asset file', () => {
 		expect(messages).not.toContain('imageProcessorPlugin()');
 	});
 
+	it('gives the reason of a plugin that fails to resolve an image', async () => {
+		const plugin: EcoBuildPlugin = {
+			name: 'names-images',
+			setup(setup) {
+				setup.onResolve({ filter: /\.jpg$/ }, () => {
+					throw new Error('posts/first.mdx names an image that does not exist');
+				});
+			},
+		};
+
+		const messages = messagesOf(await build('server', { plugins: [plugin] })).join('\n');
+
+		expect(messages).toContain('posts/first.mdx names an image that does not exist');
+	});
+
 	it('leaves an image to a plugin of the app that loads it', async () => {
 		const plugin: EcoBuildPlugin = {
 			name: 'own-images',

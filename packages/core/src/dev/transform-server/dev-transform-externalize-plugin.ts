@@ -27,7 +27,7 @@ function resolvesToJson(rootDir: string, importer: string, specifier: string): b
  * Marks dependency imports as external so Rolldown transpiles only the entry module.
  *
  * @remarks
- * A specifier with a scheme names a virtual module (the image map, a content collection) that
+ * A specifier with a scheme names a virtual module (a content collection) that
  * app plugins later in the list serve, so it is left to them and inlined into this single-file
  * transpile; externalizing it would emit an import the browser cannot load.
  * An import of an asset, which a Processor loads as a value (`Processor.loadAsset`), is inlined for the same reason, and

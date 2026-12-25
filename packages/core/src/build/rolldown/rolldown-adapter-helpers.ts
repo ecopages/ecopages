@@ -680,6 +680,21 @@ export function toBuildLog(entry: unknown): BuildLog {
 }
 
 /**
+ * The error a plugin threw while another plugin resolved an import through `this.resolve`, or `error` itself.
+ *
+ * @remarks
+ * Rolldown gives the outer plugin an error that names only the specifier, with the real one as its `cause`. The outer
+ * plugins are core's own, so without this the reason would never show.
+ */
+function unwrapNestedResolve(error: unknown): unknown {
+	let reason = error;
+	while (reason instanceof Error && reason.cause instanceof Error && / in `this\.resolve`\.$/u.test(reason.message)) {
+		reason = reason.cause;
+	}
+	return reason;
+}
+
+/**
  * Converts a build failure into logs, one per underlying error of a Rolldown `BundleError`.
  *
  * @remarks
@@ -689,7 +704,9 @@ export function toBuildLog(entry: unknown): BuildLog {
 export function toBuildLogs(error: unknown): BuildLog[] {
 	const errors =
 		error instanceof Error && !(error instanceof AggregateError) ? (error as BundleError).errors : undefined;
-	return (Array.isArray(errors) && errors.length > 0 ? errors : [error]).map(toBuildLog);
+	return (Array.isArray(errors) && errors.length > 0 ? errors : [error]).map((entry) =>
+		toBuildLog(unwrapNestedResolve(entry)),
+	);
 }
 
 /** Translated Rolldown options for one {@link BuildOptions} request. */

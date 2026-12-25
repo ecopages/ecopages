@@ -21,7 +21,7 @@ export interface AppTypesContext {
  */
 export interface AppTypes {
 	/**
-	 * Modules of ambient declarations, such as `@ecopages/image-processor/types`.
+	 * Modules of ambient declarations, such as `@acme/processor/types`.
 	 *
 	 * @remarks
 	 * They resolve from the app, so name a module of a package the app installs itself.

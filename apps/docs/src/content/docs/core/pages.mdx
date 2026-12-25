@@ -1,12 +1,12 @@
 ---
 title: "Pages"
 description: "Define pages with eco.page or plain HTML — static paths, data fetching, metadata, and rendering."
-order: 4
+order: 2
 ---
 
 # Creating Pages in Ecopages
 
-Pages are the core of your Ecopages project. They represent the different routes and content of your website. This guide uses **Ecopages JSX** (`.tsx` routes owned by `@ecopages/ecopages-jsx`), which matches the [Installation](/docs/getting-started/installation) default. Other integrations use the same `eco.page` API with different file extensions.
+A Page is one route of your site: a file under `src/pages`, or a view you register in `app.ts`. This guide uses **Ecopages JSX** (`.tsx` routes owned by `@ecopages/ecopages-jsx`), which matches the [Installation](/docs/getting-started/installation) default. Other integrations use the same `eco.page` API with different file extensions.
 
 ## Basic Page Structure
 
@@ -85,7 +85,7 @@ The element type is inferred from what `render` returns, and `layout` must use t
 
 `cache` does decide what `props` receives. On any page other than a `cache: 'dynamic'` one, including a page whose `cache` is a function, it receives `{ params, appConfig, runtimeOrigin }` and runs without a request. On a `cache: 'dynamic'` page it is the page's request handler: it runs on every request, the build never runs it, and it also receives `request`, `query` and the `locals` typed from the `middleware` list. See [Data Fetching](/docs/core/data-fetching#props).
 
-`render` does not receive `locals`, and `requires` is removed. A page that read `locals` in `render` reads them in `props` instead and returns what `render` needs:
+`render` does not receive `locals`. Read them in `props` and return what `render` needs:
 
 ```tsx
 export default eco.page({

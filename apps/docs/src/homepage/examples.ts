@@ -41,7 +41,7 @@ export default eco.page({
       <h1>Hello</h1>
       <p>This Page is static HTML. Add a server if you need it.</p>
       <CounterCard count={5} />
-      <a href='/docs/getting-started/introduction'>Read the docs</a>
+      <a href='/docs/getting-started/introduction/'>Read the docs</a>
     </section>
   ),
 });`;

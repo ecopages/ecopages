@@ -14,7 +14,7 @@ order: 11
 pnpm add @ecopages/docs-kit @ecopages/core @ecopages/content-processor @ecopages/mdx @ecopages/ecopages-jsx @ecopages/jsx @ecopages/radiant @ecopages/radiant-ui @ecopages/browser-router @mdx-js/mdx
 ```
 
-`@ecopages/ecopages-jsx`, which `withDocs()` registers, and `@ecopages/jsx` are peer dependencies. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.10) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
+`@ecopages/core`, `@ecopages/content-processor`, `@ecopages/mdx`, `@ecopages/ecopages-jsx` and `@ecopages/jsx` are required peer dependencies, and `@mdx-js/mdx` is one of `@ecopages/mdx`. `@ecopages/radiant`, `@ecopages/radiant-ui` (0.10) and `@ecopages/browser-router` are optional peers: the layouts, the Pages, their elements and the search palette need them, and `@ecopages/docs-kit/client` starts the browser router, so it needs `@ecopages/browser-router`. The config and the MDX preset need none of them.
 
 ## Define the site
 
@@ -163,9 +163,10 @@ export default eco.html<JsxRenderable>({
 });
 ```
 
-Both scripts are package specifiers, resolved like an import from `html.tsx`, so the site holds no file that only imports them. `@ecopages/docs-kit/elements` registers every element the kit renders; `ssr: true` registers them on the server too, so they render before the script loads. `@ecopages/docs-kit/client` starts the client router, the code and heading copy buttons, and the search palette, in the browser only. Your stylesheet imports the kit's styles after radiant-ui's:
+Both scripts are package specifiers, resolved like an import from `html.tsx`, so the site holds no file that only imports them. `@ecopages/docs-kit/elements` registers every element the kit renders; `ssr: true` registers them on the server too, so they render before the script loads. `@ecopages/docs-kit/client` starts the client router, the code and heading copy buttons, and the search palette, in the browser only. Your stylesheet imports a Radiant UI theme, then the styles of Radiant UI and of the kit:
 
 ```css
+@import '@ecopages/radiant-ui/themes/default';
 @import '@ecopages/radiant-ui/styles.css';
 @import '@ecopages/docs-kit/css/index.css';
 ```
@@ -229,8 +230,11 @@ With `root: '/'`, the docs route matches every path, but core tries it last: the
 The kit's layouts render the docs shell from `docs.site` and the sidebar. A Page outside the docs, such as the home page, uses `docsBaseLayout(docs)`, the header above a centred `<main>` with no padding, so the page sets its own spacing, and `docs.nav(entries)` gives it the docs sidebar's links:
 
 ```tsx
+import { eco } from '@ecopages/core';
 import { docsBaseLayout } from '@ecopages/docs-kit/layouts';
+import type { JsxRenderable } from '@ecopages/jsx';
 import { entries } from 'ecopages:content/docs';
+import { docs } from '@/docs.config';
 
 export default eco.page<{}, JsxRenderable>({
 	layout: docsBaseLayout(docs),
@@ -324,7 +328,7 @@ import { docs } from '@/docs.config';
 export default searchIndexFile(docs, entries);
 ```
 
-It indexes every heading section of every page, read through Extraction, so a result links to the heading it matched. A page with `search: false` in its frontmatter is left out; `llms: false` does not affect search. The index is MiniSearch's, tuned for docs: common words are ignored, a result needs only one of the query's words, a word matches its prefixes, a longer word survives a typo, and a match in the page title or a heading ranks higher.
+It indexes every heading section of every page, read through Extraction, so a result links to the heading it matched. A page with `search: false` in its frontmatter is left out; `llms: false` does not affect search. The index is MiniSearch's, tuned for docs: common words are ignored, a result needs only one of the query's words, the last word also matches as the start of a word once it has three characters, a word of five or more survives a typo, and a match in the page title or a heading ranks higher.
 
 The kit's layouts put the palette in the header: `DocsSearchPalette` renders `<docs-search>` around a `RuiCommandPalette`, which draws the trigger and the dialog and opens on Cmd or Ctrl plus K. The index is fetched on the first search. Results are grouped by page; set `features.search.groupBy` to `'section'` to group them by sidebar section. Choosing a result opens it through the client router when the page has one, and scrolls to the heading when it is on the current page. `data-eco-persist` keeps the palette and its loaded index across browser-router swaps, and `features.search.recentStorageKey` keeps recent results under a key of your site's own.
 
@@ -335,6 +339,8 @@ A second content collection, such as a developer area at `/dev`, has an index of
 ```ts
 // src/pages/dev/search-index.json.file.ts
 import { collectionSearchIndexFile } from '@ecopages/docs-kit/files';
+import { entries as devEntries } from 'ecopages:content/dev';
+import { docs } from '@/docs.config';
 
 export default collectionSearchIndexFile(docs, {
 	name: 'dev',
@@ -342,6 +348,10 @@ export default collectionSearchIndexFile(docs, {
 });
 
 // src/layouts/dev-layout.ts
+import { docsLayout } from '@ecopages/docs-kit/layouts';
+import { docs } from '@/docs.config';
+import { devNav } from '@/lib/dev-nav'; // your buildDocsNav() result
+
 export const DevLayout = docsLayout(docs, { nav: devNav, sidebarId: 'dev-sidebar', searchIndex: '/dev/search-index.json' });
 ```
 
@@ -367,6 +377,8 @@ A plain build is the current docs. A build run with `ECOPAGES_DOCS_VERSION` set 
 | unset or empty          | The current docs, at the site's `basePath`. |
 | `package`               | The snapshot of the site's `package.json` version, cut to its minor (`1.4.2` gives `1.4`), or to its major (`1`) with `versions: { per: 'major' }`. The file is read from the config's `rootDir`, or the working directory when the config sets none. |
 | an id, such as `0.12` or `1` | The snapshot with that id. Any other value fails the build. |
+
+Setting `ECOPAGES_DOCS_VERSION` while `versions` is off fails the build too.
 
 A snapshot and the current docs differ only where search engines look:
 
@@ -460,7 +472,7 @@ A production start loads every module app code imports, so the kit splits its en
 
 | Import                                  | Purpose |
 | :-------------------------------------- | :------ |
-| `@ecopages/docs-kit/config`             | `defineDocs()`, its option types, `docsFrontmatterSchema`, `DocsFrontmatter`, the component rules such as `codeTabsToMarkdown`, and `parseVersionsManifest()`. Safe for Pages and the server. |
+| `@ecopages/docs-kit/config`             | `defineDocs()`, its option types, `docsFrontmatterSchema`, `createDocsFrontmatterSchema()`, `DocsFrontmatter`, `DEFAULT_DOCS_LABELS`, `DEFAULT_DOCS_BADGES`, `isDocsLanding()`, `docsEntryPath()`, the component rules such as `codeTabsToMarkdown`, `parseVersionsManifest()` and `toDocsVersionId()`. Safe for Pages and the server. |
 | `@ecopages/docs-kit/app`                | `withDocs()`. `eco.config.ts` only. |
 | `@ecopages/docs-kit/page`               | `docsPage()` and `docsErrorPage()`. Safe for Pages and the server. |
 | `@ecopages/docs-kit/layouts`            | `DocsHtml`, `DocsHead`, `DocsSeo`, `docsBaseLayout()`, `docsLayout()`, the components they render, such as `SiteFooter`, `CopyForLlm`, `DocsErrorView`, `DocsVersionPicker`, `DocsVersionBanner` and `docsColorSchemeBootScript()`. Safe for Pages and the server. |

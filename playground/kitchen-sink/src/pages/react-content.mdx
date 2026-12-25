@@ -18,7 +18,7 @@ This route is rendered through `@ecopages/react`, while the document shell stays
 - The first navigation into this page can still come from the global browser router.
 - Once hydrated, links between React-owned pages use `@ecopages/react-router`.
 - Navigating back to a non-React route hands control back to the browser router for a smooth transition.
-- The React page shell stays inside the React lane, so the router no longer has to push React elements through a Kita layout.
+- The page shell is a React Layout, so React Router renders the whole page body itself.
 
 ## Interactive content
 

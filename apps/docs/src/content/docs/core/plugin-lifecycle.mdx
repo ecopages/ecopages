@@ -1,12 +1,12 @@
 ---
 title: "Plugin Lifecycle"
 description: "How Ecopages orders plugin hooks across config, build, and runtime phases."
-order: 12
+order: 16
 ---
 
 # Plugin Lifecycle
 
-Ecopages keeps lifecycle ordering in core. Integrations and processors declare contributions, but they do not decide startup order or manifest assembly themselves.
+This page is for authors of [Integrations and Processors](/docs/plugins/overview). Plugins declare what they contribute, and core decides the order in which their hooks run.
 
 ## Phase 1: Config Finalization
 
@@ -62,7 +62,7 @@ Development invalidation is classified in core and then routed to the appropriat
 
 The main model is:
 
-1. core classifies file changes through `DevelopmentInvalidationService`
+1. core classifies file changes
 2. processor-owned watch paths are handled through processor watch configuration
 3. integration-owned HMR behavior runs through registered HMR strategies
 4. full reloads remain a core decision when the change category requires it

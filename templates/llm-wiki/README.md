@@ -44,6 +44,7 @@ cd app
 pnpm install
 pnpm dev
 pnpm build
+pnpm start
 pnpm preview
 pnpm sync:obsidian
 pnpm lint:wiki

@@ -8,13 +8,13 @@ Public packages are versioned with Changesets. `pnpm changeset` records a change
 
 Official templates ship agent skill packs under `.agents/skills`. After changing `apps/docs/src/agent-skills/building-with-ecopages` or `scripts/agent-skills`, run `pnpm sync:template-skills`. `pnpm check:templates` fails if those copies drift.
 
-`check-ignored-files.ts` (`pnpm check:ignored`) lists tracked files that an ignore rule matches, with the rule, since those are missing from the tarballs. `build-npm-packages.ts` also fails when a packed file imports a file the tarball does not contain. `pnpm smoke:templates` builds every template under `templates/` from the workspace with its own `build` script. These three run on every pull request.
+`check-ignored-files.ts` (`pnpm check:ignored`) lists tracked files that an ignore rule matches, with the rule, since those are missing from the tarballs. `build-npm-packages.ts` also fails when a packed file imports a file the tarball does not contain. `pnpm smoke:templates` builds every template under `templates/` from the workspace with its own `build` script. `check:ignored` and `smoke:templates` run on every pull request; the import check runs in `smoke:packed` and when a release or a canary is published.
 
-`smoke-packed-templates.ts` (`pnpm smoke:packed`) is the slow release check: it installs the official templates from the `pnpm pack` tarballs of every public package, with `overrides` in the project's `pnpm-workspace.yaml` so sibling packages cannot resolve from the registry. Install scripts are approved only by the file `ecopages init` writes. It then builds them and serves `html` with `preview`. Run it locally before a release; CI runs it only for the `changeset-release/main` pull request and on manual dispatch.
+`smoke-packed-templates.ts` (`pnpm smoke:packed`) is the slow release check: it installs the official templates from the `pnpm pack` tarballs of every public package, with `overrides` in the project's `pnpm-workspace.yaml` so sibling packages cannot resolve from the registry. Install scripts are approved only by the file `ecopages init` writes. It then builds and typechecks them, and serves `html` with `preview` and `electrobun` and `ecoshop` with `start`. Run it locally before a release; CI runs it only for the `changeset-release/main` pull request and on manual dispatch.
 
 ## Test guardrails
 
-`check-portability.ts` (run by `pnpm typecheck`) rejects Bun filesystem calls in packages, runtime subpath imports in apps, and direct `process.env` writes in `*.test.*` files. Both Vitest projects set `unstubEnvs`, `unstubGlobals` and `restoreMocks`, so a test changes the environment with `vi.stubEnv('NAME', value)` (`undefined` unsets it) and Vitest puts it back after the test, even when the test fails. A test that writes files uses a `mkdtemp` directory under `os.tmpdir()` and removes it in `afterEach`.
+`check-portability.ts` (run by `pnpm typecheck`) rejects Bun filesystem calls in packages, runtime subpath imports in apps, and direct `process.env` writes in `*.test.*` files. The `shared-core` and `browser` Vitest projects set `unstubEnvs`, `unstubGlobals` and `restoreMocks`, so a test changes the environment with `vi.stubEnv('NAME', value)` (`undefined` unsets it) and Vitest puts it back after the test, even when the test fails. A test that writes files uses a `mkdtemp` directory under `os.tmpdir()` and removes it in `afterEach`.
 
 ## External app debug / bottleneck bench
 
@@ -47,15 +47,15 @@ node scripts/debug-app.bench.mjs \
 
 ```bash
 node scripts/debug-app.bench.mjs \
-  --app ../techn.es/apps/agora \
-  --workspace ../techn.es \
-  --paths /login,/dashboard,/admin/sophia \
+  --app ../my-app/apps/web \
+  --workspace ../my-app \
+  --paths /login,/dashboard \
   --port 3012 \
   --link-local \
   --measure-modules
 ```
 
-`--link-local` rewrites matching `ecopages` / `@ecopages/*` deps to `file:…/packages/*/dist`, runs `pnpm update` in the app, then restores `package.json` / workspace overrides in `finally`.
+`--link-local` rewrites the app's dependencies on public packages of this repository to `file:…/packages/*/dist`, runs `pnpm update` in the app, and restores `package.json` when the run ends. `--workspace` adds the same packages to the `overrides` of its `pnpm-workspace.yaml`, which must have an `overrides:` block, and restores it too.
 
 ### What it measures
 
@@ -82,7 +82,7 @@ JSON report default: `.audit/debug-app-bench.json` (directory is gitignored).
 | First nav many vendor requests, later navs fast                        | Expected Vite-like model; vendors should send long-cache headers              |
 | Transform warm ~1–50ms, cold still seconds                             | Vendor prebundle on first bare import — check first-hit stalls, not page size |
 
-### Agent workflow (no skill required)
+### Agent workflow
 
 1. `pnpm build:npm` in this repo
 2. Run `node scripts/debug-app.bench.mjs --help` and pass `--app` / `--paths`

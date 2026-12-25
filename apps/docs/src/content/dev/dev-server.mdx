@@ -71,11 +71,20 @@ A JSON import serves the module Rolldown's JSON loader makes, with the same expo
 
 A module that may not be read, or no longer exists, answers a plain `404` that names it by its path from the app root.
 
-- **A file Vite denies by default** is never served, whatever its extension, wherever it lies, and however it was reached, a registered module or a browser graph included. The list is Vite 8's default `server.fs.deny`, matched without case on the path asked for, on each path a symbolic link on its way leads through, and on the real path (`reachesDeniedFile()`), so a `.env` that links to `env/production` is refused too, however it is reached. The import resolver keeps that name (`moduleFilePath()`): it names every other module by its real path, which no longer tells that a link was refused. An app module that imports such a file, or starts it as a Worker, answers `500` with the error `ecopages build` gives, and is served again once the import, or the link it came through, is fixed. A package bundle holds no such file either: its build runs the same check as every browser build. [Denied files in browser code](/dev/build-pipeline#denied-files-in-browser-code) The list: `.env`, `.env.*`, `*.crt`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.cer`, `*.der`, `.npmrc`, `.yarnrc.yml`, and any file inside a `.git` folder of the app or its workspace; an app that itself lies in one, as in a worktree there, is served. This rule is checked before every other rule, so `.env.production.json` is refused although `.json` is a type the server serves. It cannot be configured.
+- **A file Vite denies by default** is never served; see [below](#denied-files).
 - **Server-driven: a module the server reached.** A module the server registered itself, such as a Page or an Integration's runtime entry, is served at its real path wherever it lies. So is each module and Worker that the browser graph of a served module reaches (`allowServedModule`). A package linked from outside the workspace works this way. No other file of that package is served.
 - **URL-driven: any other request.** It is served only when the file is the app's own: it lies in `srcDir` or a workspace package, and its real path lies in the workspace root and outside `node_modules`. That holds with `srcDir: '.'` too, where `node_modules` lies in `srcDir`. The workspace root is the nearest folder at or above the app root with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` that declares `workspaces`, or the app root itself (`findWorkspaceRoot`).
 
 Vite makes the same split: the modules of its graph beside the folders of `server.fs.allow`.
+
+#### Denied files
+
+The list is Vite 8's default `server.fs.deny`: `.env`, `.env.*`, `*.crt`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.cer`, `*.der`, `.npmrc`, `.yarnrc.yml`, and any file inside a `.git` folder of the app or its workspace. An app that itself lies in one, as in a worktree there, is served. The list cannot be configured.
+
+- **It comes before every other rule**, whatever the file's extension, wherever it lies and however it was reached, a registered module or a browser graph included. `.env.production.json` is refused although `.json` is a type the server serves.
+- **It is matched without case** on the path asked for, on each path a symbolic link on its way leads through, and on the real path (`reachesDeniedFile()`). A `.env` that links to `env/production` is refused too. The import resolver keeps that name (`moduleFilePath()`), since the real path no longer tells that a link was refused.
+- **An app module that imports such a file**, or starts it as a Worker, answers `500` with the error `ecopages build` gives ([Denied files in browser code](/dev/build-pipeline#denied-files-in-browser-code)). It is served again once the import, or the link it came through, is fixed.
+- **A package bundle holds no such file** either: its build runs the same check as every browser build.
 
 ### Compiling one module
 
@@ -134,7 +143,8 @@ The HMR manager sends all standing errors after every event and to each browser 
 
 1. A `node:` builtin fails the module, with an error that points at the importer's browser exports or client-graph boundary.
 2. A relative path, an absolute path or a tsconfig alias becomes the target's transform URL.
-3. Any other bare specifier goes to the vendor registry, which resolves it from the importing module's directory.
+3. A URL, or an absolute path that names no file, is left as written.
+4. Any other bare specifier goes to the vendor registry, which resolves it from the importing module's directory.
 
 Relative module `Worker` and `SharedWorker` URLs are rewritten the same way. A classic worker, or a Worker URL with a query or without a file, fails the module as in a production build. Any other Worker URL is left as written, with a warning.
 
@@ -213,7 +223,7 @@ A rebuild that changes or drops a file of the previous build moves the graph to 
 | --- | --- |
 | Entry URL | `/assets/vendors/<specifier>.<hash of entry path>.js`, the same across rebuilds |
 | Chunk URL | `/assets/vendors/<name>-<content hash>.js` |
-| Batching | A new entry schedules a rebuild after a 50 ms quiet period, so the imports of one save share one build |
+| Batching | A new entry schedules a rebuild after a 50 ms quiet period, and 500 ms after the first entry at the latest, so the imports of one save share one build |
 | One broken package | Each entry is built alone to find it. It answers `500`, and the rest build without it. A later request lets it back in after a 2 s cooldown |
 | A build that fails as a whole | Each entry keeps its last good output, since the cause can pass, such as an install in progress |
 | Installs | A changed lockfile or install manifest, checked at most once per 300 ms, resets `DevState` and resolves every specifier again. No restart is needed |

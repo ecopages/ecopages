@@ -54,7 +54,7 @@ sources:
 - **`.server.*` and `.script.*` files are never routes**, and neither is a path with a segment that starts with `_` (`isPrivatePath()`), so they can sit beside Pages. The browser build reads the `.server` boundary from the same module.
 - **No Integration owns a Generated File module**, whatever its extension, so the builds treat it as plain app code. It counts as server-only, since it runs only at build.
 - **A Generated File ends in `.file.ts` or `.file.js`** (`assertGeneratedFileName()`); `.file.tsx` and `.file.jsx` are reserved for one an Integration renders. Its name needs a literal extension with a known content type, because a static host serves the written file by its extension alone. `docs/index.file.ts` therefore fails instead of becoming `/docs`.
-- **A role anywhere but directly before the script extension fails**, as in `card.server.kita.tsx`: it could be a server-only module or a Page, and the build will not pick one. The router checks route files, and `createFileRoleGrammarPlugin` every module a build compiles outside `node_modules`.
+- **A role anywhere but directly before the script extension fails**, as in `card.server.kita.tsx`: it could be a server-only module or a Page, and the build will not pick one. The router checks every file under the pages directory but the private ones, and `createFileRoleGrammarPlugin` every module a build compiles outside `node_modules`.
 
 ### Dot folders and links
 
@@ -93,7 +93,7 @@ A dotted name with any other ending, such as `api.reference.tsx`, is no asset na
 
 ### The one URL of a Page
 
-Matching ignores the trailing slash and repeated slashes, so several spellings reach one Page. `pagePathOf()` gives the Page's URL, `/blog/`, and `ServerRouteHandler` answers any other spelling with a 308 to it. The redirect keeps the query and the Base Path and runs after the cross-site check and before the Page middleware. Its `Location` always starts with one `/`, so `//blog` never leads to another host.
+Matching ignores the trailing slash and repeated slashes, so `/blog` and `//blog/` reach one Page. `pagePathOf()` gives the path with its slashes in the Page's form, `/blog/`, and `ServerRouteHandler` answers a request for another one with a 308 to it. The redirect keeps the query and the Base Path and runs after the cross-site check and before the Page middleware. Its `Location` always starts with one `/`, so `//blog` never leads to another host.
 
 A route that claims a file extension is never redirected, nor is an endpoint or a Generated File. For `app.static` only a known static extension counts: `/feed.xml` is a file, `/docs/api.reference` is the Page `/docs/api.reference/`.
 
@@ -136,7 +136,7 @@ In a server deployment, a request for a Page whose `Accept` header prefers `text
 - **Every response for a path with a twin** carries `Vary: Accept`, so a cache never mixes the two.
 - **A static host** does not negotiate; there the `.md` URLs stand alone.
 
-The not-found page has a twin too, `/404.md` (`negotiateNotFound()`). A 404 to a `GET` or `HEAD` that prefers Markdown gets that file, with the status still 404, no `ETag` and `Cache-Control: no-cache`, since both describe the file and not the 404. An endpoint's own 404 stays its answer.
+The not-found page has a twin too when a Generated File writes `/404.md` (`negotiateNotFound()`). Every 404 to a `GET` or `HEAD` then carries `Vary: Accept`, and one that prefers Markdown gets that file, with the status still 404, no `ETag` and `Cache-Control: no-cache`, since both describe the file and not the 404. An endpoint's own 404 stays its answer.
 
 ## Static expansion
 

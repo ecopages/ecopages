@@ -89,10 +89,10 @@ flowchart TD
 | Project | Environment | What it holds |
 | --- | --- | --- |
 | `static-export` | Node | `static-build-export.test.ts` of the kitchen sink, which runs a production build and so resolves packages without the `development` condition. |
-| `shared-core` | Node | Every `*.test.ts(x)` of the packages except Solid, plus `scripts/`, the e2e helpers, the build-output tests in `e2e/fixtures/*/*.test.ts` and the bench libraries of the kitchen sink. |
+| `shared-core` | Node | Every `*.test.ts(x)` of the packages except Solid, plus `scripts/`, `playground/explicit-routes`, the e2e helpers, the build-output tests in `e2e/fixtures/*/*.test.ts` and the bench libraries of the kitchen sink. |
 | `browser` | Chromium through `@vitest/browser-playwright` | `*.test.browser.ts(x)` under `packages` and `apps`, and `templates/docs-starter`. The router packages (`browser-router`, `react-router`) test DOM behavior here. |
 | `solid` | Node, through Solid's compiler | The tests of `packages/integrations/solid`, whose JSX only that compiler reads. |
-| `docs` | Node | `apps/docs` scripts, lib and includes, with its own `@` alias and the Ecopages JSX runtime. |
+| `docs` | Node | The tests of `apps/docs/src/lib`, with the app's own `@` alias and the Ecopages JSX runtime. |
 | `docs-starter`, `llm-wiki`, `eco-commerce`, `ecoshop` | Node | The tests of those four templates, each with its own config. |
 
 `packages/file-system` also has its own `pnpm test`, which runs the `shared-core` project filtered to that package. The Electrobun template has a `vitest.config.ts` with a `server` and a `browser` project; it runs from `smoke:templates`, not from the root.
@@ -139,7 +139,7 @@ The production builds also run `pages.test.e2e.ts`, which follows the links from
 Projects that edit sources use the worker app fixture (`e2e/app-fixture.ts`): a private copy of the app per worker with a server of its own, so tests change files in parallel without sharing edits.
 
 - **A copy belongs outside the repository**, where `copyFixtureApp()` puts it. Inside, it would sit in a gitignored folder, and Tailwind scans everything below a scan root that is itself ignored: about 140,000 installed files for the kitchen sink on each rescan.
-- **`serve: 'moved-start'`** builds in one folder, moves it to another depth and runs `ecopages start`. It proves that a moved build serves and that `dist/` holds no absolute path.
+- **`serve: 'moved-start'`** builds in one folder, moves it to another depth and runs `ecopages start`. Its specs check that a moved build serves and that `dist/` holds no absolute path.
 - **`linkOutside`** copies a package the app links to the worker's folder, so a spec edits a package outside the workspace without touching the one other workers read.
 
 Kitchen-sink tests are tagged for `--grep`: `@parity` is the one spec the Bun cell runs, `@hmr` marks specs that edit sources, `@content` the page checks and `@stress` the rapid navigations. The rapid navigations follow fixed sequences. `ECOPAGES_E2E_HOPS=random` adds random hops and logs them, and `ECOPAGES_E2E_HOPS=/docs,/react-lab` runs those hops. Their project has a server of its own and requests every page before a browser connects, because a first render can move the vendor graph, which reloads every open tab.
@@ -198,6 +198,6 @@ Static checks run beside them:
 - **`e2e`**: the four-shard `pnpm test:e2e` matrix behind one required check; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
 - **`windows`** (pull requests): `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests delete their database folder in a global teardown that retries, because Windows refuses to delete a folder right after its database is closed.
 - **`standalone-macos`** and **`standalone-linux`** (pull requests into `main` and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads `dist/`. The Linux job starts it in a `node:24-slim` container and expects `/` to answer 200, so a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. Without an upload the Linux job is skipped.
-- **`docs`**: `test:e2e:docs`, only when `apps/docs`, the core packages it builds on, the docs specs or the Playwright config changed.
+- **`docs`**: `test:e2e:docs`, only when `apps/docs`, a package it builds on, the docs specs, the shared e2e code, the lockfile, `package.json`, the Playwright config or `ci.yml` changed.
 
 Pushes to `next` and `main` run only the `e2e` and `docs` jobs.

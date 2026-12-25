@@ -100,7 +100,7 @@ The comment is posted only for pull requests from the repository itself; a fork 
 
 ## CI gate
 
-`ci.yml` runs on every pull request and on pushes to `next` and `main`. What each suite covers is described in [Testing](/dev/testing).
+`ci.yml` runs on every pull request, on pushes to `next` and `main`, and by hand. A run by hand covers the jobs of a pull request and the two standalone jobs. What each suite covers is described in [Testing](/dev/testing).
 
 | Job | Runs | When |
 | --- | --- | --- |
@@ -111,7 +111,7 @@ The comment is posted only for pull requests from the repository itself; a fork 
 | `windows` | type checks, the production smoke start and the unit suites on Windows | pull requests |
 | `e2e` | Playwright in four shards; one job fails if a shard failed | pull requests and pushes |
 | docs end-to-end | the docs app's Playwright suite, only when docs inputs changed | pull requests and pushes |
-| `standalone-macos`, `standalone-linux` | the standalone output on those systems | pull requests into `main`, or by hand |
+| `standalone-macos`, `standalone-linux` | macOS builds ecoshop's standalone output, and Linux starts the `dist/` built there | pull requests into `main`, or by hand |
 
 ## Canary publish
 

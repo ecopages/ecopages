@@ -80,6 +80,8 @@ Core works on the output, so plain CSS with no Processor works too:
 
 The last rule goes by file type, not location, because in a monorepo a package may name the files of a sibling outside the app folder.
 
+In a stylesheet of a package, a `url()` or an `@import` of a missing file fails the build instead.
+
 A stylesheet of a package, such as `import 'some-lib/style.css'` (`fromPackage`), skips the Processor, so Tailwind and the preset plugins never run on third-party CSS. A package's CSS Module is the exception: it needs the Processor that scopes it ([Package stylesheets](/dev/pages-layouts-components#package-stylesheets)).
 
 ## Per-environment handling

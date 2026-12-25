@@ -46,14 +46,17 @@ flowchart TD
   W --> B["Write pnpm-workspace.yaml"]
   B --> V["Move the project to dir"]
   V --> I{"install?"}
-  I -- "yes" --> PM["Run the package manager install, then dev if start"]
+  I -- "yes" --> PM["Run the package manager install"]
   I -- "no" --> Done["Log the next steps"]
-  PM --> Done
+  PM --> ST{"start?"}
+  ST -- "yes" --> DV["Run dev"]
+  ST -- "no" --> Done
   G -. "failure" .-> R["Remove the temporary folder"]
   W -. "failure" .-> R
   B -. "failure" .-> R
   V -. "failure" .-> R
   PM -. "failure" .-> K["Keep the project, log the command to continue"]
+  DV -. "failure" .-> K
 ```
 
 ### Arguments

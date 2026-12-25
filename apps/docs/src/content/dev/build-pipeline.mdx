@@ -112,7 +112,7 @@ One process holds one core: core is a package that the config graph, the server 
 
 ### One server graph
 
-The graph is one Rolldown build with `preserveModules` (`buildServerGraph()`), which `ecopages dev` shares. Its entries are the server entry, the serve config, every Filesystem Route, explicit view and error page, and the `ssr: true` scripts. The config is no entry: a start never runs it.
+The graph is one Rolldown build with `preserveModules` (`buildServerGraph()`), which `ecopages dev` shares. Its entries are the server entry, the serve config, the [server modules](#server-modules) and the `ssr: true` scripts. The config is no entry: a start never runs it.
 
 `createServerGraphPlugins()` adds what makes the build a graph that a start can run:
 
@@ -128,7 +128,7 @@ The graph is one Rolldown build with `preserveModules` (`buildServerGraph()`), w
 
 A module of `app.ts`'s own import graph imports a View Reference in place of a view: a virtual module of its own, while the view is emitted once as its own chunk. `scanServerEntryGraph()` finds those modules before the build, so the result never depends on the order modules are reached in.
 
-A route may reach one of those modules too, such as a barrel that a Page and a handler both import. One ESM module cannot import both a reference and the view, so a shared module imports the real view, which `ctx.render` accepts. Which modules are shared is known only once everything is loaded. When the build finds one, it stops before it emits anything and runs once more with those modules shared. A second build that finds another fails, because the build is then not deterministic.
+A route, or a view emitted for a reference, may reach one of those modules too, such as a barrel that a Page and a handler both import. One ESM module cannot import both a reference and the view, so a shared module imports the real view, which `ctx.render` accepts. Which modules are shared is known only once everything is loaded. When the build finds one, it stops before it emits anything and runs once more with those modules shared. A second build that finds another fails, because the build is then not deterministic.
 
 A view of an Integration that compiles Pages itself, such as an HTML Page, has no module. A shared module or a route that imports one fails the build.
 
@@ -141,8 +141,8 @@ A view that `app.ts` registers by its path, such as `app.notFound(createViewRefe
 | App code, workspace packages, and TypeScript or JSX of any package | Bundled |
 | Core and the published Ecopages packages, also when linked from a workspace | External, so app, config and Workers share one copy |
 | A compiled package the app declares | A bare import, so Integration renderers and app code share one instance, such as one React |
-| A compiled package the app does not declare | A relative path to the installed file, since isolated installs do not expose it by name |
-| `ws`, a package store without a `node_modules` segment, a Plug'n'Play archive | Bundled |
+| A compiled package the app does not declare | A relative path to the installed file, since isolated installs do not expose it by name. A [standalone build](#a-standalone-graph) turns it back into the bare name |
+| `ws` when the app does not declare it, a package store without a `node_modules` segment, a Plug'n'Play archive | Bundled |
 
 Compiled packages stay out of the bundle because they may load files relative to themselves, such as a native binding.
 
@@ -150,19 +150,27 @@ A declared package is judged by the file Rolldown resolves the import to, with i
 
 ### Does the app need a server
 
-Once the graph, the route list and the declared server files are at their final paths, `needsServer()` asks the one deploy classifier, `listServerRequirements()` in `build/server-requirements.ts`, which loads every Filesystem Page and every `app.static()` view. A load failure stops the build, including with `--keep-going`. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module. The app needs a server if it has API handlers, WebSocket handlers, Endpoint files, or a Page or `app.static()` view that is Dynamic, revalidating or has middleware; a Generated File never needs one. A Page or view without a declared `cache` uses the app's `cache.defaultStrategy`, including HTML Pages. Each requirement names its source (a file, `GET /path`, `WebSocket /path` or `app.static("/path")`) and why, and `build.output: 'static'` turns any requirement into a build failure that lists them (`assertStaticOutput()`). A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
+Once the graph, the route list and the declared server files are at their final paths, `needsServer()` asks the one deploy classifier, `listServerRequirements()` in `build/server-requirements.ts`. It loads every Filesystem Page and every `app.static()` view, and a load failure stops the build, including with `--keep-going`. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module.
+
+The app needs a server if it has:
+
+- an API handler, a WebSocket handler or an Endpoint file
+- a Page or an `app.static()` view that is Dynamic, revalidating or has middleware. One without a declared `cache` uses the app's `cache.defaultStrategy`, HTML Pages included
+
+A Generated File never needs one. Each requirement names its source (a file, `GET /path`, `WebSocket /path` or `app.static("/path")`) and why. `build.output: 'static'` turns any requirement into a build failure that lists them (`assertStaticOutput()`). A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
 
 ### A standalone graph
 
 A build copies every package the graph imports into `<distDir>/server/node_modules/`, so `<distDir>` alone runs with `node dist/server/app.mjs` or `bun dist/server/app.mjs` (`build/standalone/`). With `build.standalone: false` the graph imports packages from where they are installed, and the build warns about each that lies outside the app folder. `ecopages preview` serves from the process that built, so it never copies.
 
 - **When.** The copy runs last, just before the deploy manifest. Until then the build itself runs from the graph, and a copy of core beside it would be a second core.
+- **Imports.** After the copy, `renameEmittedImports()` turns the relative path of each package the app does not declare back into the bare name the module wrote, which the copied `node_modules` resolves.
 - **Which packages.** `planStandalonePackages()` starts from the imports the graph leaves to the runtime and scans what they import, under the conditions of Node and Bun. Every literal `import`, `import()`, `require()` and resolve call counts.
 - **Computed names.** A package that loads by a computed name brings its `optionalDependencies`, which is how a native package names its platform package, and its required peers. A peer that is only declared, such as `typescript` for its types, copies nothing.
-- **`build.standalone.include`** adds packages the scan cannot see, whole and with their dependencies.
+- **`build.standalone.include`** adds packages the scan cannot see, with their dependencies.
 - **Layout.** npm's hoisted one. A second version of a name goes below the package that imports it. The files are real, never links, since a link breaks in an archive, on Windows and with some uploaders.
 - **Workspace packages** ship TypeScript, which Node refuses to strip under `node_modules`, so the copy compiles them. The deploy manifest maps each compiled file to the key of its source.
-- **What stays behind.** Type declarations and source maps of every package. A package copied from a source folder also leaves its tests and dotfiles, so a `.env` never reaches `dist/`, and a link out of its folder fails the build.
+- **What stays behind.** Type declarations and source maps, but for a package `build.standalone.include` names, which may read them when it runs. A package copied from a source folder also leaves its tests and dotfiles, so a `.env` never reaches `dist/`, and a link out of its folder fails the build.
 - **Conditions.** A `--conditions` flag of the build does not apply to a plain `node` run, so its targets are written into the copied export maps as `default`.
 
 The build fails when an import does not resolve, when the graph itself imports two versions of one package, and when a file lies in no package.
@@ -192,7 +200,13 @@ Rendering passes keys through and never turns them back into paths, so a start w
 
 ## Server modules
 
-Every production build emits server modules (`shouldBuildPagesUnifiedGraph()`), since `ecopages start` requires the map; there is no opt-out. `emitProductionServerModules()` collects every server entry once (`collectServerModuleEntries`): Page templates including dynamic ones, the Html shell, `app.static` views, error pages, and each Processor's `listProductionServerModuleEntries()`. It bundles them in one Rolldown server build with `preserveModules`, then records each source in `server-modules.json`. A Layout is not an entry: the Page, view or error page that passes it as `eco.page({ layout })` imports it, so it is bundled once with that module and keeps the exports the renderer reads, whether it is passed by name, through a variable, or from an MDX file's `config`. A Layout no module imports is not built.
+Every production build emits server modules (`shouldBuildPagesUnifiedGraph()`), since `ecopages start` requires the map; there is no opt-out. `emitProductionServerModules()` bundles them in one Rolldown server build with `preserveModules` and records each source in `server-modules.json`. `collectServerModuleEntries()` collects every entry once:
+
+- every Filesystem Route: Pages, dynamic ones included, Endpoint files and Generated Files
+- the Html shell, the `app.static` views and the error pages
+- what each Processor's `listProductionServerModuleEntries()` names, such as generated content modules
+
+A Layout is not an entry. The Page, view or error page that passes it as `eco.page({ layout })` imports it, so it is bundled once with that module and keeps the exports the renderer reads, whether it is passed by name, through a variable, or from an MDX file's `config`. A Layout no module imports is not built.
 
 ```mermaid
 sequenceDiagram
@@ -286,7 +300,7 @@ Each Integration renderer plans its instances with `planProductionRoutes()`. Pla
 
 **The build never runs a Dynamic Page's `props`.** That hook reads the request, its Query and its Locals, none of which exist at build. Its `dependencies` resolver receives `{ params, query }` only, because a Page Browser Graph is cached by Params and Query, and request data must not decide it.
 
-A route instance that fails to plan fails the build. A route template only warns, and `ecopages start` then fails the requests that need a dependency only that plan would have recorded.
+A route instance that fails to plan fails the build, unless it runs with `--keep-going`. A route template or a view the server entry imports only warns, and `ecopages start` then fails the requests that need a dependency only that plan would have recorded.
 
 ### One build, one set of options
 
@@ -396,7 +410,7 @@ Authored output beats a framework default, and two authored sources for one file
 | A file in `public/` | The built-in 404 and 500 pages |
 | `robots.txt` with `robotsTxt` set, and the enabled sitemap | |
 
-The default `robots.txt` is written last, when every authored source has had its turn. A `public/404.html` also answers in development and at a start, so all commands agree.
+The default `robots.txt` is written after the Pages, the `app.static()` routes and the error pages, and only when none of them and no `public/` file has the name. The sitemap and the Generated Files come after it. A `public/404.html` also answers in development and at a start, so all commands agree.
 
 ### Serving the export
 

@@ -19,9 +19,9 @@ sources:
 
 For each changed file, `handleFileChanges()`:
 
-1. invalidates the browser modules of the file and of the entrypoints that import it
+1. invalidates the browser modules of the file and of the entrypoints that import it, unless the file is a registered entrypoint
 2. skips a file that no longer exists
-3. runs the Integrations' `onScriptEntrypointChanged` handlers when the file is a registered entrypoint, which Lit and Ecopages JSX use to drop their custom-element preload state
+3. for a registered entrypoint, runs the Integrations' `onScriptEntrypointChanged` handlers, which Lit and Ecopages JSX use to drop their custom-element preload state, and then invalidates its module
 4. selects one strategy and collects its events
 
 Strategies extend `HmrStrategy` and are tried by descending `priority`, which is `type` plus `priorityOffset`. The first whose `matches()` returns true wins. Integrations add theirs in their `hmr()` hook. `DefaultHmrStrategy` stands outside the list as the last resort.
@@ -55,7 +55,7 @@ Reasons behind the order:
 - **`JsHmrStrategy` skips an entrypoint an Integration's strategy matches** (`shouldProcessEntrypoint`), so its generic update does not override the Integration's own.
 - **`JsHmrStrategy` claims only modules the dev server served, or that a served one imports.** An update would not apply a server-only module or a classic script of an HTML Page.
 - **`TemplateSourceHmrStrategy` never claims a registered script entrypoint.** A soft refresh keeps a head module script whose URL did not change, so the edited script would not run again.
-- **No edit is dropped in silence.** When a strategy returns `none` for a file that is no registered entrypoint, the manager sends a `reload`.
+- **`none` still reloads.** When a strategy answers `none`, the manager sends a `reload`, unless the file is a registered entrypoint.
 
 ## What a strategy answers
 
@@ -63,13 +63,13 @@ Before the batch reaches a strategy, the invalidation plan asks two questions th
 
 | Method | Question | Default | Who answers otherwise |
 | --- | --- | --- | --- |
-| `updatesPage(filePath, pageFile)` | Does the update show the edit on the page rendered from `pageFile`? | `true`, right for a `reload` or `layout-update` | React for the Pages it hydrates, Solid for its own Pages, `JsHmrStrategy` for the entrypoints it updates |
-| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid, for a module that exports only components |
+| `updatesPage(filePath, pageFile)` | Does the update show the edit on the page rendered from `pageFile`? | `true`, right for a `reload` or `layout-update` | React and Solid: only for their own Pages when the edit updates in place. `JsHmrStrategy`: only for a Page that is itself an entrypoint it updates |
+| `appliesInPlaceOnForeignPages(filePath)` | Do this Integration's islands apply the edit on a page of another Integration? | `false` | React and Solid: `true` for a module that exports only components and is no Page or Layout |
 
 A strategy asks its context whether a file is a Page or a Layout and never reads a folder name:
 
 - `isPageFile`: the Route Registry holds the file as a Page route.
-- `isLayoutFile`: a rendered Page passed the module as `eco.page({ layout })`. Route preparation records these in `AppRuntime.layoutFiles`, which only grows. A Layout no Page has rendered yet is treated as a component, and so is a file in `src/layouts/` that no Page uses.
+- `isLayoutFile`: a Page or view the server has prepared passed the module as its `layout`. Route preparation records these in `AppRuntime.layoutFiles`, which only grows. A Layout no Page has rendered yet is treated as a component, and so is a file in `src/layouts/` that no Page uses.
 
 ## Stylesheets
 

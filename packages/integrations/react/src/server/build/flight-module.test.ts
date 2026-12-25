@@ -34,6 +34,12 @@ describe('assertMatchingReact', () => {
 		);
 	});
 
+	it.each(['18.3.1', '19.2.0'])('never names an install that goes with React %s, which is too old', (react) => {
+		expect(() => assertMatchingReact(installed({ react }))).toThrow(
+			/needs React 19\.3\.1 or later(?!.*npm install)/,
+		);
+	});
+
 	it.each(['19.4.0', '19.3.10', '20.0.0', '19.4.0-canary-1'])('accepts the later React %s', (version) => {
 		expect(() =>
 			assertMatchingReact(installed({ react: version, 'react-server-dom-parcel': version })),

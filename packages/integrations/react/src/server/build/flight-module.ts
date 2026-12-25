@@ -78,7 +78,7 @@ function isOlder(version: string, minimum: string): boolean {
 }
 
 /**
- * Fails when `react-server-dom-parcel` is not the exact version of React or has a known hole, before anything is built.
+ * Fails when React has a known hole or `react-server-dom-parcel` is not its exact version, before anything is built.
  *
  * @remarks
  * The two share private fields, so another version may render, and fail later with an error that names neither.
@@ -88,12 +88,12 @@ function isOlder(version: string, minimum: string): boolean {
 export function assertMatchingReact(from = path.join(packageDirectory, 'package.json')): void {
 	const react = installedVersion('react', path.dirname(from));
 	const flight = installedVersion('react-server-dom-parcel', path.dirname(from));
-	if (react !== undefined && react === flight) {
-		if (!isOlder(react, MINIMUM_REACT)) return;
+	if (react !== undefined && isOlder(react, MINIMUM_REACT)) {
 		throw new Error(
-			`experimental.serverComponents needs React ${MINIMUM_REACT} or later, which fixes holes through which a request runs code on the server (GHSA-xqc2-xf4c-x3h3, GHSA-fv66-9v8q-g76r). This app has ${react}. Update react, react-dom and react-server-dom-parcel together.`,
+			`experimental.serverComponents needs React ${MINIMUM_REACT} or later, which fixes holes through which a request runs code on the server (GHSA-xqc2-xf4c-x3h3, GHSA-fv66-9v8q-g76r). This app has ${react}. Install one later version of react, react-dom and react-server-dom-parcel.`,
 		);
 	}
+	if (react !== undefined && react === flight) return;
 	throw new Error(
 		`experimental.serverComponents needs react-server-dom-parcel at the exact version of React. This app has react ${react ?? '(not installed)'} and react-server-dom-parcel ${flight ?? '(not installed)'}. Run "npm install react-server-dom-parcel@${react ?? '<version of react>'}", or the same with your package manager.`,
 	);

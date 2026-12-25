@@ -250,3 +250,32 @@ test('planHasForeignChildDescendants finds foreign leaves reachable through a cy
 	assert.equal(planHasForeignChildDescendants(plan, first, 'react'), true);
 	assert.equal(planHasForeignChildDescendants(plan, second, 'react'), true);
 });
+
+test('collectPageClientPlan marks a declared Island only the tree of the Page renders', () => {
+	const island = createComponent({ integration: 'react', file: '/app/island.tsx' });
+	island.config!.island = true;
+	const root = createComponent({ integration: 'react', file: '/app/page.tsx', children: [island] });
+
+	const plan = collectPageClientPlan([{ component: root }], 'react');
+
+	assert.deepEqual(plan.islandEntries, [
+		{ component: island, file: '/app/island.tsx', integrationName: 'react', declared: true },
+	]);
+	assert.equal(planHasForeignChildDescendants(plan, root, 'react'), true);
+
+	const card = createComponent({ integration: 'react', file: '/app/card.tsx', children: [island] });
+	const kitaPage = createComponent({ integration: 'kitajs', file: '/app/page.kita.tsx', children: [card] });
+	assert.deepEqual(collectPageClientPlan([{ component: kitaPage }], 'kitajs').islandEntries, [
+		{ component: card, file: '/app/card.tsx', integrationName: 'react' },
+		{ component: island, file: '/app/island.tsx', integrationName: 'react' },
+	]);
+	assert.deepEqual(
+		collectPageClientPlan([{ component: kitaPage }, { component: card, source: 'layout' }], 'kitajs').islandEntries,
+		collectPageClientPlan([{ component: kitaPage }], 'kitajs').islandEntries,
+	);
+
+	const box = createComponent({ integration: 'kitajs', file: '/app/box.kita.tsx', children: [island] });
+	const mixed = createComponent({ integration: 'react', file: '/app/mixed.tsx', children: [island, box] });
+	const [entry] = selectHydrationIslandEntries(collectPageClientPlan([{ component: mixed }], 'react'), 'react');
+	assert.deepEqual(entry, { component: island, file: '/app/island.tsx', integrationName: 'react' });
+});

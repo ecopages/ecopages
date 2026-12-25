@@ -158,6 +158,26 @@ describe('IntegrationRenderer', () => {
 		);
 	});
 
+	it('refuses a component that declares itself an island in an Integration that has none', async () => {
+		const renderComponent = vi.fn(async () => ({
+			html: '<b>static</b>',
+			canAttachAttributes: true,
+			integrationName: 'hooked',
+		}));
+		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent });
+		const renderer = new HookRenderer({ appConfig: testAppConfig, assetResolver: testAssetService });
+		const component = (() => '') as EcoComponent;
+		component.config = {
+			identity: { id: 'clock', file: path.resolve('/app/components/clock.tsx'), integration: 'hooked' },
+			island: true,
+		};
+
+		await expect(renderer.renderComponentWithForeignChildren({ component, props: {} })).rejects.toThrow(
+			/clock\.tsx declares "island", and a hooked component cannot be one/,
+		);
+		expect(renderComponent).not.toHaveBeenCalled();
+	});
+
 	it('creates renderer hooks from each app-owned renderer configuration', async () => {
 		const hookFactory = vi.fn((options) => ({
 			renderComponent: async () => ({

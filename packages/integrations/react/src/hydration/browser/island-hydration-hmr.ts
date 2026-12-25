@@ -35,8 +35,8 @@ import { getPageRoot } from './page-runtime.ts';
  */
 function findVersionedUrl(moduleUrl: string): string {
 	const { pathname } = new URL(moduleUrl, location.href);
-	const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
-	const link = links.findLast(({ href }) => URL.parse(href)?.pathname === pathname);
+	const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"][href]')];
+	const link = links.findLast(({ href }) => new URL(href).pathname === pathname);
 	return link?.getAttribute('href') ?? moduleUrl;
 }
 

@@ -34,7 +34,7 @@
 		"@ecopages/radiant": "^0.16.3",
 		"@ecopages/react": "workspace:*",
 		"@ecopages/react-router": "workspace:*",
-		"@ecopages/scripts-injector": "^0.1.6",
+		"@ecopages/scripts-injector": "^0.2.0",
 		"@ecopages/testing": "workspace:*",
 		"@fontsource-variable/jetbrains-mono": "^5.3.1",
 		"@kitajs/html": "^5.0.1",

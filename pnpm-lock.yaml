@@ -18,8 +18,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@manypkg/get-packages':
         specifier: ^3.1.0
         version: 3.1.0
@@ -825,8 +825,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@jridgewell/remapping':
         specifier: ^2.3.5
         version: 2.3.5
@@ -1173,6 +1173,9 @@ importers:
       '@ecopages/mdx':
         specifier: workspace:*
         version: link:../mdx
+      '@ecopages/scripts-injector':
+        specifier: ^0.2.0
+        version: 0.2.0
       '@mdx-js/mdx':
         specifier: ^3.1.1
         version: 3.1.1(supports-color@7.2.0)
@@ -1546,8 +1549,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-router
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../packages/__internals/testing
@@ -2234,8 +2237,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
@@ -3024,8 +3027,8 @@ packages:
       '@ecopages/jsx': '>=0.16.3'
       '@ecopages/signals': '>=0.16.3'
 
-  '@ecopages/scripts-injector@0.1.6':
-    resolution: {integrity: sha512-+zILb7zKxGJWxFhb8fzAbNQYRzEKJ9VFJNS0Uh5ZsKJMj+3zS7U/lAoqUHLtQ7n0AdrU95itqWIVK/gEWdz4aw==}
+  '@ecopages/scripts-injector@0.2.0':
+    resolution: {integrity: sha512-hTQ36eBseh0h+zprqAvD9BEjzjglSiBUL4E//ZUWTVf71A4w6y8jlUsTk1RG1/elbVueKd/Y2s9uBwAT+PPXLA==}
 
   '@ecopages/signals@0.16.3':
     resolution: {integrity: sha512-B2GnUhYTgtYple7dPbKXQ7t/9eXrNuZgRogAbkhq0sZOsaMRFo5t7Zi5+1uGAJZYTMTzSxBNVszWuLcwxDezaw==}
@@ -8287,7 +8290,7 @@ snapshots:
       '@ecopages/jsx': 0.16.3(@ecopages/signals@0.16.3)
       '@ecopages/signals': 0.16.3
 
-  '@ecopages/scripts-injector@0.1.6': {}
+  '@ecopages/scripts-injector@0.2.0': {}
 
   '@ecopages/signals@0.16.3': {}
 

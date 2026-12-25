@@ -32,6 +32,8 @@ import {
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_HMR_SETUP_PACKAGE,
 	ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_BOOTSTRAP_PACKAGE,
+	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 	PAGE_HMR_SETUP_PACKAGE,
@@ -78,6 +80,9 @@ export function getIslandComponentKey(sourceKey: string, config?: EcoComponentCo
 }
 
 type IslandInput = { file: string; config?: EcoComponentConfig };
+
+/** Whether the Island waits for a trigger, with its code. */
+const isLateIsland = ({ config }: IslandInput): boolean => typeof config?.island === 'object';
 
 /**
  * Manages the creation of client-side hydration assets for React pages and component islands.
@@ -333,7 +338,7 @@ export class HydrationAssetService {
 	}
 
 	/**
-	 * One island bootstrap and one module per island file, however many components the file declares.
+	 * The bootstraps the islands need and one module per island file, however many components the file declares.
 	 *
 	 * @remarks
 	 * In development every island file of the page is registered in one call, so their closures are crawled
@@ -369,7 +374,12 @@ export class HydrationAssetService {
 		return [
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('island')] : []),
-			this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID),
+			...(uniqueIslands.some((island) => !isLateIsland(island))
+				? [this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID)]
+				: []),
+			...(uniqueIslands.some(isLateIsland)
+				? [this.createBootstrapScript(LATE_ISLAND_BOOTSTRAP_PACKAGE, LATE_ISLAND_BOOTSTRAP_SCRIPT_ID)]
+				: []),
 			...modules,
 		];
 	}

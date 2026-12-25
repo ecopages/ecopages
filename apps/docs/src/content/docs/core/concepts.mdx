@@ -113,9 +113,11 @@ You can also defer loading of scripts until they are needed using per-entry `dep
 
 The supported triggers are:
 
-- `on:idle`: Loads when the browser is idle.
+- `on:idle`: Loads when the browser is idle, after two seconds at most.
 - `on:visible`: Loads when the element enters the viewport.
 - `on:interaction`: Loads when the user interacts with the element (e.g. mouseover, click, focus).
+
+Use `on:interaction` for a control and list `click` in it, as in `'mouseenter,focusin,click'`: the first click is then kept and runs once the script has loaded. A click that comes before an `on:idle` or `on:visible` script has loaded is lost, so keep `on:idle` for work nobody clicks, such as analytics. The trigger watches the component that declares the script. When something elsewhere on the page opens it, as a cart link opens a drawer, leave `lazy` out.
 
 ```tsx
 const MyComponent = eco.component({

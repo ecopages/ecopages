@@ -74,7 +74,7 @@ A script `src` that starts with `./` or `../` is a file relative to the declarin
 scripts: [
 	{ src: '@ecopages/docs-kit/elements', ssr: true },
 	'@ecopages/docs-kit/client',
-	{ src: '@acme/ui/menu', lazy: { 'on:idle': true } },
+	{ src: '@acme/ui/menu', lazy: { 'on:interaction': 'mouseenter,focusin,click' } },
 ]
 ```
 
@@ -118,6 +118,10 @@ export const Counter = eco.component({
 - Components requiring scripts or stylesheets
 - Lazy-loaded components with hydration strategies
 - Web components or custom elements
+
+### `island`
+
+A React component can set `island` to run in the browser on a Page that does not hydrate, with the page or on a trigger. See [Islands](/docs/integrations/react#islands).
 
 ## Optimizations & Specific Integrations
 

@@ -51,7 +51,7 @@ Endpoints live in `src/pages/**/*.api.ts`: `/api/products`, `/api/products/<slug
 
 - The browser router (`@ecopages/browser-router`) turns link clicks into client navigations and prefetches on hover and keyboard focus. Catalog links add `data-eco-prefetch="viewport"`, so the pages a visitor can see are fetched while the browser is idle; the home page alone holds a link per subcategory.
 - Cards, typeahead rows and the product page use the same image URL, so the product image is already cached when its page opens. Images below the fold load lazily, and the catalog tree sections on the home and collection pages use `content-visibility: auto`, so the browser skips laying out sections nobody has scrolled to.
-- Most of the page is server-rendered HTML. Scripts are split per Radiant host, and the cart drawer and "Recently viewed" load when the browser is idle.
+- Most of the page is server-rendered HTML. Scripts are split per Radiant host. "Recently viewed" loads when the browser is idle and the search box on the first interaction, while the cart drawer loads with the page, so the first click on the cart opens it.
 - `POST /api/revalidate` drops cached pages by tag or path under `pnpm start`; `pnpm dev` has no page cache and answers `{"revalidated":false}`. It is off until you set `REVALIDATE_TOKEN`:
 
     ```sh

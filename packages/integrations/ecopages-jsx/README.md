@@ -90,7 +90,7 @@ Declare custom-element registration once in `dependencies.scripts`. Ecopages JSX
 ```ts
 export const ThemeToggle = eco.component({
 	dependencies: {
-		scripts: [{ src: './theme-toggle.script.ts', ssr: true, lazy: { 'on:idle': true } }],
+		scripts: [{ src: './theme-toggle.script.ts', ssr: true, lazy: { 'on:interaction': 'mouseenter,focusin,click' } }],
 	},
 	render: () => <theme-toggle />,
 });

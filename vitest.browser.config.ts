@@ -21,7 +21,7 @@ export default defineProject({
 	 * `package.json` declares it.
 	 */
 	optimizeDeps: {
-		include: ['@ecopages/scripts-injector/global'],
+		include: ['@ecopages/scripts-injector/global', '@ecopages/scripts-injector/triggers'],
 	},
 	/**
 	 * @remarks

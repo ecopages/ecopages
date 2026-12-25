@@ -22,6 +22,17 @@ export default defineConfig({ integrations: [reactPlugin()] });
 
 ## Component-Level Islands
 
+A React component inside a component of another integration is an island. On a React Page that does not hydrate, a component is one when it says so:
+
+```tsx
+export const AddToCart = eco.component({
+	island: true, // or { 'on:visible': true }, { 'on:idle': true }, { 'on:interaction': 'mouseenter,focusin' }
+	render: ({ productId }: { productId: string }) => <AddToCartButton productId={productId} />,
+});
+```
+
+A trigger delays the code of the island and its hydration. An early click or submit is kept and replayed. Props travel as JSON, and the island takes no children and renders one root element. See [Islands](https://ecopages.app/docs/integrations/react#islands).
+
 For component-level islands, Ecopages React uses this contract:
 
 - SSR output preserves the authored DOM structure (no unnecessary wrapper elements).
@@ -30,7 +41,7 @@ For component-level islands, Ecopages React uses this contract:
 - Each island file is one entry of the browser build, whatever number of components it exports, and each host hydrates the export whose identity matches the `data-eco-component-ref` it carries.
 - The island runtime keeps the SSR host and its children in place and hydrates that host with `hydrateRoot()`. The host uses `display: contents` so it does not introduce an extra layout box. Full-page hydration paths also use `hydrateRoot()`.
 - In browser tests, wait for `body[data-eco-hydrated]` to see when the React Page root has committed. The marker clears when the root is cleaned up or the server HTML is restored.
-- Hydration runs from two static bootstraps, `@ecopages/react/page-bootstrap` (or the router's) and `@ecopages/react/island-bootstrap`, which every Page links as package scripts. Nothing is generated per Page or island: the bootstrap reads `__ECO_PAGE_DATA__` or the host's attributes, imports the Page or island module they name, and hydrates it. Outside HMR the bootstraps and every Page and island module are entries of one grouped browser build (the app-wide build in production), so React and the lifecycle are content-hashed chunks the entries share and a page loads React once; the Page and island modules are preloaded with their static chunks. With HMR a bootstrap is served from the vendor graph and a module at its dev transform URL. No server process compiles a bootstrap, so `ecopages start` serves islands from the bundled server.
+- Hydration runs from two static bootstraps, `@ecopages/react/page-bootstrap` (or the router's) and `@ecopages/react/island-bootstrap`, which every Page links as package scripts. Islands with a trigger use a third, `@ecopages/react/late-island-bootstrap`, which loads no React until a trigger fires. Nothing is generated per Page or island: the bootstrap reads `__ECO_PAGE_DATA__` or the host's attributes, imports the Page or island module they name, and hydrates it. Outside HMR the bootstraps and every Page and island module are entries of one grouped browser build (the app-wide build in production), so React and the lifecycle are content-hashed chunks the entries share and a page loads React once; the Page and island modules are preloaded with their static chunks. With HMR a bootstrap is served from the vendor graph and a module at its dev transform URL. No server process compiles a bootstrap, so `ecopages start` serves islands from the bundled server.
 - In `ecopages dev`, an edit to a React component module is applied in place with React Fast Refresh, and each component keeps its state. A module refreshes only when it exports components and nothing else, `eco.component` declarations included; any other edit updates the Page. A React island on a page that another Integration renders refreshes in place too when its module exports only components, the Html template does not import it, and no page that imports it rendered React as plain HTML; otherwise the edit reloads that page. `react-refresh` is loaded only in development.
 
 > [!TIP]

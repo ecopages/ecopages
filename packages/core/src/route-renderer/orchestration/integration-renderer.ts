@@ -55,7 +55,7 @@ import type { SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
-import { getComponentIdentity } from '../../eco/component-identity.ts';
+import { getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
 import { addVaryField } from '../../utils/vary-header.ts';
 import { getCacheControlHeader } from '../../page-cache/page-cache-service.ts';
@@ -232,6 +232,14 @@ export type IntegrationRendererHooks = {
 	normalizeForeignChildProps?: (
 		input: ForeignChildInterceptionInput,
 	) => Record<string, unknown> | Promise<Record<string, unknown>>;
+	/**
+	 * Whether a Component that declares itself an Island renders on its own, with a root of its own in the browser.
+	 *
+	 * @remarks
+	 * Asked for a Component of this Integration inside a render of it. `false` renders it in place, where the tree
+	 * around it hydrates it. An Integration without the hook has no such Islands, and the option is an error.
+	 */
+	isolatesIsland?: (input: ForeignChildInterceptionInput, render: ComponentRenderInput) => boolean;
 	/**
 	 * Composes the Page and its Layouts into one component, so they render as one tree.
 	 *
@@ -1655,6 +1663,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			input.component,
 			getComponentRenderContext<RouteRenderContextState>()?.renderState?.preparedGraphComponents,
 		);
+		this.assertIslandSupport(input.component);
 		return await executeComponentRender({
 			currentIntegrationName: this.name,
 			input,
@@ -1980,6 +1989,22 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return { dependencies, watchPaths, ...(assets.length > 0 ? { assets } : {}) };
 	}
 
+	private isolatesIsland(input: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
+		const { component } = input;
+		if (!component.config?.island || component === render.component) return false;
+		this.assertIslandSupport(component);
+		return this.integrationHooks.isolatesIsland?.(input, render) ?? false;
+	}
+
+	/** @throws When a Component of this Integration declares itself an Island and the Integration has none. */
+	private assertIslandSupport(component: EcoComponent): void {
+		if (!component.config?.island || this.integrationHooks.isolatesIsland) return;
+		if (getComponentOwner(component, this.name) !== this.name) return;
+		throw new Error(
+			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component in React.`,
+		);
+	}
+
 	/**
 	 * Creates the per-render foreign-child runtime adopted by the shared component
 	 * render context.
@@ -1998,6 +2023,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			rendererCache: options.rendererCache,
 			integrationName: this.name,
 			renderId: getRouteDelivery()?.createRenderId(),
+			isolatesIsland: (input) => this.isolatesIsland(input, options.renderInput),
 		});
 		const normalizeForeignChildProps = this.integrationHooks.normalizeForeignChildProps;
 		if (!normalizeForeignChildProps) {

@@ -3,13 +3,15 @@ import { tmpdir } from 'node:os';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
-import type { DefaultHmrContext } from '@ecopages/core/integration';
+import { finalizeEcoPagesConfig } from '@ecopages/core/config';
+import { requireAppRuntime, type DefaultHmrContext, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
 import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
 import { ReactDevTransformContributor } from './react-dev-transform-contributor.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
+import { ReactPlugin } from '../plugin/react.plugin.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 
 function createStrategy(routerAdapter?: ReactRouterAdapter, srcDir = '/tmp/src'): ReactHmrStrategy {
@@ -36,6 +38,22 @@ function createStrategy(routerAdapter?: ReactRouterAdapter, srcDir = '/tmp/src')
 	});
 }
 
+/** The contributor that a React plugin without options registers for the app of `appSrc`. */
+async function registeredContributor(appSrc: string): Promise<ReactDevTransformContributor> {
+	const plugin = new ReactPlugin();
+	const appConfig = await finalizeEcoPagesConfig({ rootDir: path.dirname(appSrc), integrations: [plugin] });
+	let registered: ReactDevTransformContributor | undefined;
+	const hmr = {
+		getDefaultContext: () => ({ getSrcDir: () => appSrc }),
+		registerStrategy: () => {},
+		registerDevTransformContributor: (contributor: ReactDevTransformContributor) => (registered = contributor),
+	};
+	const runtime = { ...requireAppRuntime(appConfig), build: { hmr } };
+	plugin.hmr({ appConfig, runtime } as unknown as IntegrationRuntimeContext);
+	if (!registered) throw new Error('The React plugin registered no contributor.');
+	return registered;
+}
+
 /**
  * A workspace package beside an app, the dev access policy of that app, and a build of one package module with the
  * contributor's vendor bundle plugins, as the dev server builds a linked package imported by a bare specifier.
@@ -46,6 +64,8 @@ async function withVendorWorkspace(
 		writeModule: (name: string, source: string) => string;
 		buildVendor: (entry: string) => Promise<string>;
 	}) => Promise<void>,
+	createContributor = async (appSrc: string): Promise<ReactDevTransformContributor> =>
+		new ReactDevTransformContributor({ strategy: createStrategy(undefined, appSrc) }),
 ): Promise<void> {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-react-vendor-'))));
 	const appSrc = path.join(root, 'app/src');
@@ -53,8 +73,8 @@ async function withVendorWorkspace(
 	mkdirSync(appSrc, { recursive: true });
 	mkdirSync(path.join(packageRoot, 'src'), { recursive: true });
 	const access = new DevModuleAccess({ srcDir: appSrc, workspaceRoot: root, workspacePackageRoots: [packageRoot] });
-	const contributor = new ReactDevTransformContributor({ strategy: createStrategy(undefined, appSrc) });
 	try {
+		const contributor = await createContributor(appSrc);
 		await run({
 			root,
 			writeModule: (name, source) => {
@@ -94,6 +114,19 @@ describe('ReactDevTransformContributor', () => {
 			...own.map(({ name }) => name),
 			'server-components',
 		]);
+	});
+
+	it('refuses the server package in a linked package while server components are off', async () => {
+		await withVendorWorkspace(async ({ writeModule, buildVendor }) => {
+			const save = writeModule(
+				'save.ts',
+				"import { serverFunction } from '@ecopages/react/server';\nexport const save = serverFunction({ handler: () => 'SERVER_CODE' });\n",
+			);
+
+			await expect(buildVendor(save)).rejects.toThrow(
+				/save\.ts brings '@ecopages\/react\/server' into browser code while server components are off/u,
+			);
+		}, registeredContributor);
 	});
 
 	it('fails a vendor bundle whose module inlines a file the dev server may not read, without opening it', async () => {

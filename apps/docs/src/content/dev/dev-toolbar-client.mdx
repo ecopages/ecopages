@@ -62,7 +62,7 @@ The error registry is a Browser Runtime module of core, and `@ecopages/core` is 
 
 - **Stealth.** On by default. The dock hides at its edge and slides in on hover or when a panel opens. After the pointer leaves, it stays 4 seconds, fades for 4 more and hides. Placement and stealth persist in `localStorage`.
 - **Navigation spinner.** It appears when a swap takes longer than 100 ms. It clears when the swap ends, or after 8 seconds, so a missing event cannot leave it running.
-- **Panels stay mounted.** An app's element is created when its panel first opens and is only hidden afterwards, so closing a panel does not lose its state. A client navigation closes the open panel.
+- **Panels stay mounted.** An app's element is created when its panel first opens and is only hidden afterwards, so closing a panel does not lose its state. A client navigation closes the open panel, except Build errors while there are errors: the page reload of an edit can end after the error of the same edit arrived.
 
 A mounted app keeps working while hidden: A11y audits again after each navigation, and Islands watches the DOM. Only Deps checks `isPanelSlotVisible` and waits until its panel is visible, because each refresh sends requests.
 

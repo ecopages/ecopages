@@ -1,9 +1,10 @@
 import { parseModuleSource } from '@ecopages/core/build';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
+import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import MagicString from 'magic-string';
 import { isNode, nameOf, walk, type AstNode } from './ast.ts';
-import { SERVER_COMPONENT, SERVER_FUNCTION, SERVER_PACKAGE } from './find-calls.ts';
+import { findDeclaringImport, SERVER_COMPONENT, SERVER_FUNCTION, SERVER_PACKAGE } from './find-calls.ts';
 
 /** The values `@ecopages/react/server` exports. Its other names are types, whose imports the compiler removes. */
 export const SERVER_VALUES: ReadonlySet<string> = new Set([SERVER_COMPONENT, SERVER_FUNCTION, 'anyone']);
@@ -56,6 +57,18 @@ function explain(subject: string, enabled: boolean): string {
 }
 
 /**
+ * Refuses a module of browser code whose author's `source` could declare a server component or function, while server
+ * components are off.
+ *
+ * @remarks
+ * React's boundary calls it before it takes server-only code out, or its own error about such an import would come
+ * first and not name the option.
+ */
+export function refuseDeclaringModule(file: string, source: string): undefined {
+	if (findDeclaringImport(file, source)) throw new Error(explain(`${file} brings`, false));
+}
+
+/**
  * Refuses `@ecopages/react/server` in a browser build or a development module.
  *
  * @remarks
@@ -66,6 +79,9 @@ function explain(subject: string, enabled: boolean): string {
  * The first check reads each module, so its error names the importing file. The second refuses the package's own entry,
  * so an alias, a `require()` or an installed package that leads to it fails as well.
  *
+ * With them off it also reads the file. Another Integration takes server-only code out before this plugin runs, and a
+ * function that needs such code goes with it, import and all: what is left would be a button that calls `undefined`.
+ *
  * @param enabled - Whether server components are on, which the message depends on.
  */
 export function createServerImportGuardPlugin(enabled: boolean): EcoBuildPlugin {
@@ -74,9 +90,13 @@ export function createServerImportGuardPlugin(enabled: boolean): EcoBuildPlugin 
 		environments: ['browser'],
 		setup(build) {
 			build.transform({ filter: /^[^\0]/, exclude: /\/node_modules\// }, (code, id) => {
-				if (!code.includes(SERVER_PACKAGE)) return undefined;
 				const file = id.replace(/[?#].*$/, '');
-				const { program } = parseModuleSource(/\.[cm]?[jt]sx?$/.test(file) ? file : `${file}.jsx`, code);
+				const isScript = /\.[cm]?[jt]sx?$/.test(file);
+				if (!enabled && isScript && fileSystem.exists(file)) {
+					refuseDeclaringModule(file, fileSystem.readFileSync(file));
+				}
+				if (!code.includes(SERVER_PACKAGE)) return undefined;
+				const { program } = parseModuleSource(isScript ? file : `${file}.jsx`, code);
 				const { values, typeStatements } = readServerImports(program as unknown as AstNode);
 				if (values) throw new Error(explain(`${file} brings`, enabled));
 				if (typeStatements.length === 0) return undefined;

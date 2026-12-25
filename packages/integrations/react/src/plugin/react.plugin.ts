@@ -29,7 +29,7 @@ import { BundleService } from '../bundling/bundle.ts';
 import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
 import { appendMdxExtensions, mdxFileTypes, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
-import { createServerImportGuardPlugin } from '../server/build/import-guard.ts';
+import { createServerImportGuardPlugin, refuseDeclaringModule } from '../server/build/import-guard.ts';
 import { createServerComponents, type ServerComponents } from '../server/plugin.ts';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
@@ -186,9 +186,10 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		return this.bundleService.createProfilePlugins(profile);
 	}
 
-	private replaceModule(appConfig: IntegrationRuntimeContext['appConfig']): ReplaceBrowserModule | undefined {
+	private replaceModule(appConfig: IntegrationRuntimeContext['appConfig']): ReplaceBrowserModule {
 		const { serverComponents } = this;
-		return serverComponents && ((...module) => serverComponents.replaceBrowserModule(appConfig, ...module));
+		if (!serverComponents) return async (_build, file, source) => refuseDeclaringModule(file, source);
+		return (...module) => serverComponents.replaceBrowserModule(appConfig, ...module);
 	}
 
 	/** Types the imports of MDX files as React components when MDX is enabled. */

@@ -162,6 +162,15 @@ export function mayDeclareCalls(source: string): boolean {
 	return source.includes(SERVER_PACKAGE) || source.includes('use server');
 }
 
+/** The import through which the script `file` could declare a server component or function, if it has one. */
+export function findDeclaringImport(file: string, code: string): ImportedName | undefined {
+	if (!code.includes(SERVER_PACKAGE)) return undefined;
+	const { program } = parseModuleSource(file, code);
+	return [...readImports(program as unknown as AstNode).values()].find(
+		({ from, imported }) => from === SERVER_PACKAGE && (isDeclaring(imported) || imported === '*'),
+	);
+}
+
 /**
  * Refuses a declaring function in a module the build cannot name and replace: an MDX file, or one a plugin generates.
  *
@@ -171,12 +180,7 @@ export function mayDeclareCalls(source: string): boolean {
  * @param code - The module as script, once its loader compiled it.
  */
 export function assertDeclaresNothing(file: string, code: string): undefined {
-	if (!code.includes(SERVER_PACKAGE)) return;
-	const isScript = /\.[cm]?[jt]sx?$/.test(file);
-	const { program } = parseModuleSource(isScript ? file : `${file}.jsx`, code);
-	const declaring = [...readImports(program as unknown as AstNode).values()].find(
-		({ from, imported }) => from === SERVER_PACKAGE && (isDeclaring(imported) || imported === '*'),
-	);
+	const declaring = findDeclaringImport(/\.[cm]?[jt]sx?$/.test(file) ? file : `${file}.jsx`, code);
 	if (!declaring) return;
 	const name = isDeclaring(declaring.imported) ? declaring.imported : SERVER_FUNCTION;
 	throw new Error(

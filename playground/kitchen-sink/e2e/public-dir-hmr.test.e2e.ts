@@ -4,8 +4,8 @@ import { expect, test } from '../../../e2e/app-fixture';
 import type { APIRequestContext } from 'playwright-core';
 import { HMR_MUTATION_ASSERT_TIMEOUT_MS, gotoPath, startEcopagesHmrConnectionWatch } from './test-support';
 
-const PUBLIC_FILE = 'src/public/site.webmanifest';
-const PUBLIC_URL = '/site.webmanifest';
+const PUBLIC_FILE = 'src/public/favicon/site.webmanifest';
+const PUBLIC_URL = '/favicon/site.webmanifest';
 
 async function fetchText(request: APIRequestContext, pathname: string): Promise<string> {
 	try {

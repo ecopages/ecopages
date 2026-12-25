@@ -1,5 +1,5 @@
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import { isEcopagesEnvDisabled } from '../env.ts';
+import { isEcopagesEnvDisabled } from '../environment.ts';
 import { getDevToolbarPackageSpec } from './dev-toolbar-package.ts';
 
 export type DevToolbarConfig = {

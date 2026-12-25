@@ -15,18 +15,11 @@ function hasNoElement(react: ReactRuntimeModules['react'], node: ReactNode): boo
 }
 
 /**
- * @remarks
- * React takes children it gets as arguments for written out, and asks no `key` of them, as in the fragment itself. It
- * makes a single one no list, which would change the ids of `useId`, so a list of one stays a prop.
- */
-function cloneFragment(react: ReactRuntimeModules['react'], fragment: ReactElement<ElementProps>, children: ReactNode) {
-	return Array.isArray(children) && children.length > 1
-		? react.cloneElement(fragment, undefined, ...(children as ReactNode[]))
-		: react.cloneElement(fragment, { children });
-}
-
-/**
  * Adds `attributes` to the first HTML element `node` shows, looking into lists and fragments.
+ *
+ * @remarks
+ * React marks the children it has checked for a `key`, and a copy has no mark, so one in a list gets its index as key.
+ * Keys do not change the ids of `useId`.
  *
  * @returns The same tree with that element, or `undefined` when only a render can tell which element comes first, as
  * with a component or a `<Suspense>`, or when the element is no place for them: it has no box or holds them already.
@@ -40,12 +33,13 @@ export function addToFirstElement(
 		const nodes: ReactNode[] = node;
 		const index = nodes.findIndex((child) => !hasNoElement(react, child));
 		const added = index < 0 ? undefined : addToFirstElement(react, nodes[index], attributes);
-		return added && nodes.with(index, added);
+		if (!isElement(react, added)) return added && nodes.with(index, added);
+		return nodes.with(index, react.cloneElement(added, { key: added.key ?? index }));
 	}
 	if (!isElement(react, node) || hasNoElement(react, node)) return undefined;
 	if (node.type === react.Fragment) {
 		const children = addToFirstElement(react, node.props.children, attributes);
-		return children && cloneFragment(react, node, children);
+		return children && react.cloneElement(node, { children });
 	}
 	if (typeof node.type !== 'string' || node.props.style?.display === 'contents') return undefined;
 	if (Object.keys(attributes).some((name) => name in node.props)) return undefined;

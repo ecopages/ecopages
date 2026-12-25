@@ -295,6 +295,13 @@ describe('a lazy script on React Components', () => {
 			)),
 			component('list', () => ['x', 'y'].map((key) => <b key={key} />)),
 			component('one-in-list', () => <>{[<Id key="x" />]}</>),
+			component('children', ({ children }) => children),
+			component('children-in-fragment', ({ children }) => (
+				<>
+					{null}
+					{children}
+				</>
+			)),
 			component('nested', () => (
 				<>
 					{null}
@@ -313,7 +320,10 @@ describe('a lazy script on React Components', () => {
 						<p>
 							one
 							{components.map((Lazy, index) => (
-								<Lazy key={index} />
+								<Lazy key={index}>
+									<b />
+									<Id />
+								</Lazy>
 							))}
 							four
 						</p>
@@ -325,7 +335,7 @@ describe('a lazy script on React Components', () => {
 
 		const html = await renderAll(create().map((lazy, index) => withTrigger(lazy, `t${index}`)));
 
-		expect(html?.match(/ data-eco-trigger="/g)).toHaveLength(6);
+		expect(html?.match(/ data-eco-trigger="/g)).toHaveLength(8);
 		expect(html?.replaceAll(/ data-eco-trigger="[^"]*"/g, '')).toBe(await renderAll(create()));
 		expect(error).not.toHaveBeenCalled();
 	});

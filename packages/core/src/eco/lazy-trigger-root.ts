@@ -195,6 +195,8 @@ function placeTriggers(html: string, roots: TriggerRoot[]): Map<number, TriggerR
  * @remarks
  * Markup without one is returned as it is. React writes a comment between two text nodes, which it looks for when it
  * hydrates; it wrote none where a wrapper stood between them, so the comment is written here.
+ * Solid separates texts with a comment of its own, so where a Component starts with text behind another text, Solid does
+ * not claim that text when it hydrates.
  *
  * @throws When the first content of a Component is still to come, naming its file.
  * @internal

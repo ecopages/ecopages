@@ -205,6 +205,13 @@ type InteractionEventsString = ScriptsInjectorInteractionEventsString;
 export type DependencyLazyTrigger =
 	{ 'on:idle': true } | { 'on:interaction': InteractionEventsString } | { 'on:visible': true | string };
 
+/**
+ * Whether a Component is an Island of its own: `true` hydrates it with the page, a trigger later.
+ *
+ * @see {@link EcoComponentConfig.island}
+ */
+export type ComponentIsland = true | DependencyLazyTrigger;
+
 export type DependencyAttributes = Record<string, string>;
 
 export type EcoComponentStylesheetEntry = {
@@ -720,6 +727,8 @@ export type EcoComponentConfig = {
 	/** Layout entries retained for per-tier prop factories. */
 	layoutEntries?: EcoPageLayoutEntry[];
 	dependencies?: EcoComponentDependencies;
+	/** Set by `eco.component({ island })`: the Component runs in the browser also where its surroundings do not. */
+	island?: ComponentIsland;
 };
 
 /**
@@ -1357,6 +1366,8 @@ export type PageClientPlanIslandEntry = {
 	component: EcoComponent;
 	file: string;
 	integrationName: string;
+	/** Set when the Component is an Island by its own `island` option alone, inside a tree of its own Integration. */
+	declared?: true;
 };
 
 export type PageClientPlan = {

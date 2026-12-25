@@ -18,6 +18,7 @@ import type {
 import { buildIslandHostAttributes, getComponentIdentity } from '@ecopages/core';
 import {
 	createIntegrationRenderer,
+	type ForeignChildInterceptionInput,
 	type IntegrationRendererHookFactory,
 	type IntegrationRendererHooks,
 	type IntegrationRendererOptions,
@@ -73,7 +74,13 @@ import { serializePageRootId } from '../hydration/page-root-id.ts';
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
 import { LayoutRenderTracker } from './layout-render-tracker.ts';
-import { ISLAND_COMPONENT_REF_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../bundling/bootstrap-package-paths.ts';
+import {
+	ISLAND_COMPONENT_REF_ATTRIBUTE,
+	ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_TRIGGER_ATTRIBUTE,
+} from '../bundling/bootstrap-package-paths.ts';
+import { assertIsland, warnIdleTrigger } from './declared-island.ts';
 
 export type { ReactRendererConfig } from '../plugin/react.types.ts';
 export { BundleError, ReactRenderError } from './errors.ts';
@@ -109,6 +116,7 @@ type ReactRendererHookTargets = Pick<
 	| 'collectPageBrowserGraphContribution'
 	| 'composePage'
 	| 'documentContributions'
+	| 'isolatesIsland'
 	| 'documentAttributes'
 	| 'documentShellProps'
 	| 'transformDocumentHtml'
@@ -157,6 +165,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		this.hookTargets.collectPageBrowserGraphContribution = (context) =>
 			this.collectPageBrowserGraphContributionHook(context);
 		this.hookTargets.composePage = ({ page, layouts }) => this.composePageHook(page, layouts);
+		this.hookTargets.isolatesIsland = (input, render) => this.isolatesIslandHook(input, render);
 		this.hookTargets.documentShellProps = (renderOptions) => this.buildDocumentShellProps(renderOptions);
 		this.hookTargets.transformDocumentHtml = (html) => this.assertDocumentHydrates(html);
 		this.hookTargets.documentContributions = (context) => this.getHtmlDocumentContributionsHook(context);
@@ -208,22 +217,32 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	 */
 	private async buildPageClientBrowserAssetsHook(plan: PageClientPlan): Promise<IslandClientAssets> {
 		const processedAssets = await this.hydrationAssetService.buildPageClientAssets({
-			islands: selectHydrationIslandEntries(plan, this.name).map((entry) => ({
-				file: entry.file,
-				config: entry.component.config,
-			})),
+			islands: this.selectIslands(plan),
 			lazyEntries: plan.lazyClientEntries,
 		});
 		return { processedAssets };
 	}
 
 	private async collectAppBrowserClientBuildEntriesHook(plan: PageClientPlan): Promise<PageClientBuildEntry[]> {
-		return this.hydrationAssetService.collectAppBrowserClientBuildEntries(
-			selectHydrationIslandEntries(plan, this.name).map((entry) => ({
-				file: entry.file,
-				config: entry.component.config,
-			})),
-		);
+		return this.hydrationAssetService.collectAppBrowserClientBuildEntries(this.selectIslands(plan));
+	}
+
+	/** The Islands with a root of their own: a declared one inside a tree that hydrates has none. */
+	private selectIslands(plan: PageClientPlan): { file: string; config?: EcoComponentConfig }[] {
+		return selectHydrationIslandEntries(plan, this.name)
+			.filter(({ declared }) => !declared || !this.hydratesPageTree())
+			.map(({ file, component }) => ({ file, config: component.config }));
+	}
+
+	/**
+	 * Isolates a declared Island in a tree the browser does not hydrate: that of a Page without a browser graph, or a
+	 * Component that got children and so is no Island itself.
+	 */
+	private isolatesIslandHook({ component }: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
+		const isIslandRender = render.integrationContext?.componentInstanceId !== undefined;
+		const hydrates = isIslandRender ? render.children === undefined : this.hydratesRenderedTree();
+		if (hydrates) warnIdleTrigger(component, isIslandRender ? 'inside another island' : 'on a page that hydrates');
+		return !hydrates;
 	}
 
 	private getRouterDocumentAttributes(): Record<string, string> | undefined {
@@ -474,6 +493,10 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
+		if (componentConfig?.island && componentInstanceId) {
+			assertIsland(componentConfig, input.props, { hasChildren: hasResolvedChildHtml, isRoot: isIslandRoot });
+		}
+
 		let rootAttributes: Record<string, string> | undefined;
 		if (canAttachAttributes && isIslandRoot && componentFile && componentInstanceId) {
 			rootAttributes = await this.buildIslandRootAttributes({
@@ -522,7 +545,12 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const componentRef = componentConfig?.identity?.id;
 		return {
 			...attributes,
-			[ISLAND_MODULE_ATTRIBUTE]: moduleUrl,
+			...(typeof componentConfig?.island === 'object'
+				? {
+						[LATE_ISLAND_MODULE_ATTRIBUTE]: moduleUrl,
+						[LATE_ISLAND_TRIGGER_ATTRIBUTE]: JSON.stringify(componentConfig.island),
+					}
+				: { [ISLAND_MODULE_ATTRIBUTE]: moduleUrl }),
 			...(componentRef && { [ISLAND_COMPONENT_REF_ATTRIBUTE]: componentRef }),
 		};
 	}

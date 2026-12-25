@@ -11,6 +11,7 @@ import { getComponentOwner } from '../../../eco/component-identity.ts';
 import {
 	getComponentRenderContext,
 	runWithComponentRenderContext,
+	type ForeignChildInterceptionInput,
 	type ForeignChildRuntime,
 } from '../../../eco/component-render-context.ts';
 import { isMarkupNodeLike } from '../../../eco/component-render-output.ts';
@@ -109,6 +110,8 @@ export interface ForeignSubtreeQueuedRuntimeOptions<TContext extends QueuedForei
 	 * they then start with.
 	 */
 	renderId?: string;
+	/** Whether a Component of the rendering Integration renders on its own, as a declared Island. */
+	isolatesIsland?: (input: ForeignChildInterceptionInput) => boolean;
 	createRuntimeContext?: (
 		integrationContext: BaseIntegrationContext & Record<string, unknown>,
 		rendererCache: Map<string, unknown>,
@@ -187,7 +190,8 @@ export function createQueuedRuntime<TContext extends QueuedForeignSubtreeResolut
 		rendererCache: options.rendererCache as Map<string, unknown>,
 		integrationName: options.integrationName,
 		renderId: options.renderId,
-		shouldQueueForeignChild: (input) => shouldDelegateForeignChild(input),
+		shouldQueueForeignChild: (input) =>
+			shouldDelegateForeignChild(input) || (options.isolatesIsland?.(input) ?? false),
 		createRuntimeContext: options.createRuntimeContext,
 	});
 }
@@ -309,13 +313,19 @@ export async function resolveQueuedHtml<TContext extends QueuedForeignSubtreeRes
 		runtimeContext: options.runtimeContext,
 		integrationName: options.currentIntegrationName,
 		renderQueuedChildren: options.renderQueuedChildren,
-		resolveForeignSubtree: (input, rendererCache) =>
-			resolveForeignChildInOwningRenderer({
-				currentIntegrationName: options.currentIntegrationName,
+		resolveForeignSubtree: async (input, cache) => {
+			const rendererCache = cache as Map<string, ForeignSubtreeExecutionOwningRenderer>;
+			const { currentIntegrationName, getOwningRenderer } = options;
+			const owned = await resolveForeignChildInOwningRenderer({
+				currentIntegrationName,
 				input,
-				rendererCache: rendererCache as Map<string, ForeignSubtreeExecutionOwningRenderer>,
-				getOwningRenderer: options.getOwningRenderer,
-			}),
+				rendererCache,
+				getOwningRenderer,
+			});
+			if (owned || !input.component.config?.island) return owned;
+			const renderer = await getOwningRenderer(currentIntegrationName, rendererCache);
+			return renderer.renderComponentWithForeignChildren(withRendererCache(input, rendererCache));
+		},
 	});
 }
 

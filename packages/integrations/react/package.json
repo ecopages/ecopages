@@ -43,6 +43,7 @@
 		"./layout-compose": "./src/render/layout-compose.ts",
 		"./island-hydration": "./src/hydration/browser/island-hydration.ts",
 		"./island-bootstrap": "./src/hydration/browser/island-bootstrap.ts",
+		"./late-island-bootstrap": "./src/hydration/browser/late-island-bootstrap.ts",
 		"./island-hmr-setup": "./src/hydration/browser/island-hmr-setup.ts",
 		"./page-runtime": "./src/hydration/browser/page-runtime-api.ts",
 		"./page-hydration": "./src/hydration/browser/page-hydration.ts",

@@ -24,7 +24,11 @@ export type IslandReactRuntime = {
 	hydrateRoot: (
 		target: HTMLElement,
 		tree: unknown,
-		options?: { identifierPrefix?: string; onRecoverableError?: (error: unknown) => void },
+		options?: {
+			identifierPrefix?: string;
+			onRecoverableError?: (error: unknown) => void;
+			onUncaughtError?: (error: unknown) => void;
+		},
 	) => IslandRoot;
 	createElement: (type: unknown, props: Record<string, unknown>) => unknown;
 	useEffect: (effect: () => void, dependencies: unknown[]) => void;
@@ -112,6 +116,7 @@ function IslandLifecycle({ target, runtimeState, runtime, Component, props }: Is
 		if (!record) return;
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
+		record.markReady();
 		record.onHydrated?.();
 		record.onHydrated = undefined;
 	}, [target, runtimeState, runtime]);
@@ -211,14 +216,19 @@ export function hydrateTarget(
 	component: IslandComponent,
 	{ runtime, runtimeState }: IslandHydrationOptions,
 ): void {
+	const { promise: ready, resolve: markReady } = Promise.withResolvers<void>();
 	const root = runtime.hydrateRoot(target, createIslandTree(target, component, { runtime, runtimeState }), {
 		identifierPrefix: getComponentId(target) ?? undefined,
 		onRecoverableError: (error) => {
 			if (runtimeState.hosts.has(target))
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
+		onUncaughtError: (error) => {
+			markReady();
+			reportError(error);
+		},
 	});
-	runtimeState.hosts.set(target, { root, hydrated: false });
+	runtimeState.hosts.set(target, { root, hydrated: false, ready, markReady });
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */
@@ -263,12 +273,15 @@ export async function hydrateIslandHosts(options: IslandHydrationOptions): Promi
 	);
 }
 
+/** Hydrates one host that has its module URL now, and settles when it can take events. */
+export type HydrateIslandHost = (host: HTMLElement) => Promise<void>;
+
 /**
  * Hydrates the React Island Hosts of the document, now and after each client navigation.
  *
  * @param options - The React runtime, and how modules load (a dynamic `import()` by default).
  */
-export function bootIslands(options: IslandBootstrapOptions): void {
+export function bootIslands(options: IslandBootstrapOptions): HydrateIslandHost {
 	const hydration: IslandHydrationOptions = {
 		runtime: options.runtime,
 		importModule: options.importModule ?? ((url) => import(/* @vite-ignore */ url)),
@@ -283,4 +296,8 @@ export function bootIslands(options: IslandBootstrapOptions): void {
 	} else {
 		hydrate();
 	}
+	return async (host) => {
+		await hydrateIslandHosts(hydration);
+		await hydration.runtimeState.hosts.get(host)?.ready;
+	};
 }

@@ -10,6 +10,8 @@ sources:
   - packages/integrations/react/src/client-graph/foreign-module.ts
   - packages/integrations/react/src/client-graph/boundary-plugin.ts
   - packages/core/src/eco/eco.browser.ts
+  - packages/core/src/eco/island-option.ts
+  - packages/integrations/react/src/render/declared-island.ts
   - packages/core/src/eco/component-render-output.ts
   - packages/core/src/route-renderer/page-loading/lazy-entry-collection.ts
   - packages/core/src/route-renderer/page-loading/lazy-trigger-planning.ts
@@ -23,7 +25,7 @@ sources:
 
 # Islands and hydration
 
-An Island is a Component that hydrates in the browser inside a Page it does not own. The server stamps its root as an Island Host, route preparation builds a browser entry for it, and the owning Integration's bootstrap hydrates the host in place. A script can also be loaded later, on a trigger, instead of at page load. How a Component of another Integration is rendered on the server is covered in [Integrations and foreign children](/dev/integrations-foreign-children).
+An Island is a Component that hydrates in the browser with a root of its own: inside a Page another Integration owns, or because it declares `island` on a Page that does not hydrate. The server stamps its root as an Island Host, route preparation builds a browser entry for it, and the owning Integration's bootstrap hydrates the host in place. A script can also be loaded later, on a trigger, instead of at page load. How a Component of another Integration is rendered on the server is covered in [Integrations and foreign children](/dev/integrations-foreign-children).
 
 ```mermaid
 sequenceDiagram
@@ -39,11 +41,21 @@ sequenceDiagram
 
 ## Declaring and planning
 
-An Island is a graph edge where a Component's Integration differs from its parent's, excluding the Html shell. `collectPageClientPlanFromGraph` lists these as `islandEntries`, and `selectHydrationIslandEntries` gives each hydrating Integration the islands it owns, the page owner too: an island of the page's Integration sits inside a component of another one, whose HTML the page bootstrap leaves alone. The rest of the page owner's tree is hydrated by its page bootstrap, if the Page hydrates. When a page root renders such a component anew, `fillBoundary` puts its server HTML back and runs the island bootstrap again. Core calls the `buildIslandClientAssets` hook of the page owner and of every other Integration with islands on the plan (`buildPageClientBrowserAssets`), so a React island gets a hydration script on a Kita Page and on a Page whose own Integration hydrates. Lazy entries are built once, by the first of them that includes them, or by core. Each hook returns only the assets it built, and core resolves the lazy triggers from all of them.
+An Island is a graph edge where a Component's Integration differs from its parent's, excluding the Html shell, or a Component that [declares itself one](#declared-islands). `collectPageClientPlanFromGraph` lists these as `islandEntries`, and `selectHydrationIslandEntries` gives each hydrating Integration the islands it owns, the page owner too: an island of the page's Integration sits inside a component of another one, whose HTML the page bootstrap leaves alone. The rest of the page owner's tree is hydrated by its page bootstrap, if the Page hydrates. When a page root renders such a component anew, `fillBoundary` puts its server HTML back and runs the island bootstrap again. Core calls the `buildIslandClientAssets` hook of the page owner and of every other Integration with islands on the plan (`buildPageClientBrowserAssets`), so a React island gets a hydration script on a Kita Page and on a Page whose own Integration hydrates. Lazy entries are built once, by the first of them that includes them, or by core. Each hook returns only the assets it built, and core resolves the lazy triggers from all of them.
 
 At render, a resolved Foreign Subtree carries a component instance id. Core stamps the root as an Island Host (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the result has one root element and the Component ships a script of its own: `componentShipsScript` reads the `ComponentDeclarations` of the Component and of its nested Components of the same Integration, excluding Foreign Children, and stops at the first one that ships a script. `finalizeIslandComponentRender`, the public form for a custom Integration, decides the same from a list of the Component's own assets. React stamps through `buildIslandHostAttributes`, adds `data-eco-component-key` and base64 `data-eco-props`, and wraps the root in `<eco-island style="display:contents">`.
 
 `data-eco-island` is an empty presence marker, so select hosts with `[data-eco-island]`. The attribute set does not depend on the Integration, which lets the dev toolbar find every Island; an Integration with extra host metadata should build on `buildIslandHostAttributes` rather than add its own selectors. `data-eco-props` is base64 of the UTF-8 JSON: `btoa` alone accepts Latin-1 only and throws on text such as `€`. Browser code that cannot import core (React's island bootstrap and the dev toolbar) keeps its own decoder, so a format change must update those too.
+
+## Declared islands
+
+`eco.component({ island })` makes a Component an Island inside a tree of its own Integration. `true` hydrates it with the page, and a trigger (`on:visible`, `on:idle` or `on:interaction`) later. `readIslandOption` checks the value, and `config.island` holds it.
+
+- **Plan.** `collectPageClientPlanFromGraph` lists it with `declared: true`, unless another edge to the same Component is foreign.
+- **Server render.** The Integration decides through the `isolatesIsland` hook. React isolates the Component where the tree around it does not hydrate: core then queues it like a Foreign Child of its own Integration, so it gets an instance id, a React root and an Island Host. In a tree that hydrates, or inside another Island, it renders in place, and `selectIslands` leaves it out of the page's assets. An Integration without the hook fails the render of a Component that sets the option.
+- **Checks.** `assertIsland` fails an Island with children, with a prop JSON would drop or change, or without a single root element. In development `warnIdleTrigger` says when a trigger does nothing.
+
+A host with a trigger carries `data-eco-late-island-module` and `data-eco-late-island-trigger` in place of `data-eco-island-module`, so neither a preload nor the island bootstrap touches it. Its Page links `late-island-bootstrap`, which imports neither React nor the module. When the trigger fires it imports the island bootstrap, gives the host its `data-eco-island-module` and hydrates it. `bindTrigger` holds `click`, `submit` and the events of `on:interaction` until the first commit of that root, or until loading has failed, and then replays them. A `click` or `submit` starts the Island whatever its trigger is.
 
 ## Matching a host to its entry
 
@@ -51,13 +63,14 @@ A host is matched to its browser entry by identity, not by position. Each declar
 
 ## Bootstraps
 
-Pages and Islands hydrate through two different static bootstraps, and React ships both as package exports: `@ecopages/react/page-bootstrap` and `@ecopages/react/island-bootstrap`. They are the same module on every Page; nothing is generated per Page or island.
+Pages and Islands hydrate through static bootstraps, and React ships them as package exports: `@ecopages/react/page-bootstrap`, `@ecopages/react/island-bootstrap` and `@ecopages/react/late-island-bootstrap`. They are the same module on every Page; nothing is generated per Page or island.
 
 | Bootstrap | Used by | Behavior |
 | --- | --- | --- |
 | `page-bootstrap` | every hydrating React Page | `bootPage` reads the page data, imports the Page module it names and owns the document tree, navigation ownership, cleanup and HMR for the page root. |
 | `page-hmr-setup` | every React Page, in development | Calls `enablePageHmr` with `handlePageHmr` and the Page root failure state the refresh runtime reads, so the Page the bootstrap activates gets an HMR handler; production links no such script ([React](/dev/react#hmr)). |
-| `island-bootstrap` | every Page with React Islands | `bootIslands` imports the module each host names (`data-eco-island-module`) and hydrates every host that has no root yet, and `readProps` decodes `data-eco-props`. |
+| `island-bootstrap` | every Page with React Islands that have no trigger | `bootIslands` imports the module each host names (`data-eco-island-module`) and hydrates every host that has no root yet, and `readProps` decodes `data-eco-props`. |
+| `late-island-bootstrap` | every Page with React Islands that have a trigger | Binds the trigger of each host with `data-eco-late-island-module` and imports `island-bootstrap` when one fires. |
 | `island-hmr-setup` | every Page with React Islands, in development | Gives the Island Browser Runtime its hot updates (`createIslandHmr`), ahead of the island bootstrap; production links no such script, so its islands load no code of `dev-client`. |
 
 The Page and island bootstraps register their activation callbacks with `registerRerunScript()` in core. A navigation that activates a matching script id calls the registered callback in the shared Browser Runtime. [Navigation](/dev/navigation#contract-for-router-authors)

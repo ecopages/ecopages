@@ -1,0 +1,107 @@
+import type { EcoComponent } from '@ecopages/core';
+import { registerRerunScript } from '@ecopages/core/client';
+import { HYDRATED_ATTRIBUTE, readRootElement, ROOT_TAG, type Root } from '../root-element.ts';
+
+export type HydratableRoot = { host: HTMLElement; root: Root; component: EcoComponent };
+
+export type HydrateRootsOptions = {
+	/** The id of the bootstrap script that calls this. */
+	scriptId: string;
+	/** Names the framework in errors. */
+	framework: string;
+	/** Imports the module a root names. */
+	importModule?: (moduleUrl: string) => Promise<unknown>;
+	/** Hydrates one root and returns what disposes it. */
+	hydrate(root: HydratableRoot): () => void;
+};
+
+/** How long the roots whose modules arrived wait for the others after the first one, in milliseconds. */
+export const LATE_ROOT_LIMIT_MS = 2000;
+
+/**
+ * Hydrates every root of the document, now and after each client navigation.
+ *
+ * @remarks
+ * A root that fails leaves the others working. A root is disposed once its element left the document, so an element
+ * that a navigation keeps stays hydrated.
+ *
+ * New roots hydrate in one task, once the last of their modules arrived. A framework that records the clicks made
+ * before hydration, as Solid does, replays them and stops recording once the roots of that task are done. A module that
+ * takes {@link LATE_ROOT_LIMIT_MS} longer than the first one holds the others back no more: its root hydrates when it
+ * arrives, and clicks made on it before that may be lost.
+ */
+export function hydrateRoots({
+	scriptId,
+	framework,
+	importModule = (moduleUrl) => import(/* @vite-ignore */ moduleUrl),
+	hydrate,
+}: HydrateRootsOptions): void {
+	const disposers = new Map<HTMLElement, () => void>();
+
+	const fail = (host: Element, error: unknown) =>
+		console.error(`[ecopages] A ${framework} root failed to hydrate:`, host, error);
+
+	const disposeRemoved = () => {
+		for (const [host, dispose] of disposers) {
+			if (host.isConnected) continue;
+			disposers.delete(host);
+			dispose();
+		}
+	};
+
+	const load = async (host: HTMLElement): Promise<HydratableRoot | undefined> => {
+		try {
+			const root = readRootElement(host);
+			const module = (await importModule(root.moduleUrl)) as Record<string, unknown>;
+			const component = Object.values(module).find(
+				(value): value is EcoComponent =>
+					typeof value === 'function' && (value as EcoComponent).config?.identity?.id === root.componentId,
+			);
+			if (!component) throw new Error(`${root.moduleUrl} does not export its component.`);
+			return { host, root, component };
+		} catch (error) {
+			fail(host, error);
+			return undefined;
+		}
+	};
+
+	const hydrateRoot = (root: HydratableRoot) => {
+		if (disposers.has(root.host) || !root.host.isConnected) return;
+		try {
+			disposers.set(root.host, hydrate(root));
+			root.host.setAttribute(HYDRATED_ATTRIBUTE, 'true');
+		} catch (error) {
+			fail(root.host, error);
+		}
+	};
+
+	const hydrateNew = async () => {
+		disposeRemoved();
+		const hosts = [...document.querySelectorAll<HTMLElement>(ROOT_TAG)].filter((host) => !disposers.has(host));
+		const roots = new Map<HTMLElement, HydratableRoot>();
+		let hasHydrated = false;
+		let limit: ReturnType<typeof setTimeout> | undefined;
+		await new Promise<void>((resolve) => {
+			const loads = hosts.map(async (host) => {
+				const root = await load(host);
+				if (!root) return;
+				if (hasHydrated) return hydrateRoot(root);
+				roots.set(host, root);
+				limit ??= setTimeout(resolve, LATE_ROOT_LIMIT_MS);
+			});
+			void Promise.all(loads).then(() => resolve());
+		});
+		clearTimeout(limit);
+		hasHydrated = true;
+		for (const host of hosts) {
+			const root = roots.get(host);
+			if (root) hydrateRoot(root);
+		}
+	};
+
+	const start = () => void hydrateNew();
+	document.addEventListener('eco:after-swap', disposeRemoved);
+	registerRerunScript(scriptId, start);
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+	else start();
+}

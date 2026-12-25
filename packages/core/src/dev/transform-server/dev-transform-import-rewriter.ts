@@ -14,9 +14,11 @@ import {
 	VENDOR_URL_PREFIX,
 	withGraphVersion,
 } from '../../hmr/hmr-asset-paths.ts';
+import { readModuleVariant } from '../../build/module-variant.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
+import { describeDeniedFile, displayAppFile, formatDeniedBrowserFiles } from '../../utils/denied-browser-files.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { canonicalPath, canonicalPathOnceDeleted } from './dev-state.ts';
 import {
@@ -284,7 +286,7 @@ export type BrowserWorker = { url: WorkerUrl; path: string };
 export type BrowserImports = {
 	imports: readonly BrowserImport[];
 	workers: readonly BrowserWorker[];
-	/** Why the module cannot be served: a project import or Worker URL of it that resolves to no file. */
+	/** Why the module cannot be served: a project import or Worker URL of it leads to no file, or to a denied one. */
 	unresolved?: string;
 	/** Worker URLs that are not relative literals, which stay as written. */
 	unbundledWorkers: readonly WorkerUrl[];
@@ -341,7 +343,25 @@ export function readBrowserImports(code: string, sourcePath: string, projectRoot
 			links.push(...found.links);
 		}
 	}
+	unresolved = describeDeniedImports({ imports, workers }, normalizedSource, projectRoot) ?? unresolved;
 	return { imports, workers, unresolved, unbundledWorkers, resolutionInputs, links, computedImports };
+}
+
+/** The error of a module that imports denied files, or starts one as a Worker, as `ecopages build` gives it. */
+function describeDeniedImports(
+	{ imports, workers }: Pick<BrowserImports, 'imports' | 'workers'>,
+	sourcePath: string,
+	projectRoot: string,
+): string | undefined {
+	const files = [
+		...imports.flatMap(({ target }) => (target?.kind === 'module' ? [target.path] : [])),
+		...workers.map((worker) => worker.path),
+	];
+	const uses = [...new Set(files)].flatMap((file) => {
+		const denied = describeDeniedFile(projectRoot, file);
+		return denied === undefined ? [] : [`${displayAppFile(projectRoot, sourcePath)} imports ${denied}`];
+	});
+	return uses.length === 0 ? undefined : `[dev-transform] ${formatDeniedBrowserFiles(uses.toSorted())}`;
 }
 
 /** The module Worker URLs of a compiled module; see {@link readBrowserImports}. */
@@ -444,7 +464,7 @@ function resolveImportTarget(
 	if (!specifier.startsWith('.') && isBarePackageImportSpecifier(specifier, projectRoot)) {
 		return { target: { kind: 'vendor', specifier }, read: [] };
 	}
-	const variant = /[?&]eco-variant=([\w-]+)/u.exec(specifier)?.[1];
+	const variant = readModuleVariant(specifier);
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
 	const absolute = resolveAbsoluteModulePath(withoutQuery);
 	const { path: resolvedPath, read } = absolute

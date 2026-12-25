@@ -114,10 +114,15 @@ function containsCssModule(directory: string, kinds: StylesheetKinds): boolean {
 }
 
 /** The module a bare import names in a package that ships CSS Modules, or `undefined`. */
-function resolvePackageModule(importer: string, source: string, kinds: StylesheetKinds): string | undefined {
+function resolvePackageModule(
+	projectRoot: string,
+	importer: string,
+	source: string,
+	kinds: StylesheetKinds,
+): string | undefined {
 	let resolved: string | undefined;
 	try {
-		resolved = resolvePackageModulePath(importer, source);
+		resolved = resolvePackageModulePath(projectRoot, importer, source);
 	} catch {
 		return undefined;
 	}
@@ -851,11 +856,11 @@ function assertSameIntegration(
 function followPackageImport(entry: StaticImport, importer: string, state: DiscoveryState): string | undefined {
 	if (!isInNodeModules(importer) && !isBarePackageImportSpecifier(entry.source, state.projectRoot)) return undefined;
 	const cache = state.cache?.packageModules;
-	if (!cache) return resolvePackageModule(importer, entry.source, state.stylesheets);
+	if (!cache) return resolvePackageModule(state.projectRoot, importer, entry.source, state.stylesheets);
 	const key = `${path.dirname(importer)}\0${entry.source}`;
 	let module = cache.get(key);
 	if (module === undefined) {
-		module = resolvePackageModule(importer, entry.source, state.stylesheets) ?? null;
+		module = resolvePackageModule(state.projectRoot, importer, entry.source, state.stylesheets) ?? null;
 		cache.set(key, module);
 	}
 	return module ?? undefined;

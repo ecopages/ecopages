@@ -1,5 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
+import { assertBrowserScriptAllowed } from '../../../../utils/denied-browser-files.ts';
 import { requireBuildRuntime } from '../../../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types.ts';
 import type { NodeModuleScriptAsset, ProcessedAsset } from '../../assets.types.ts';
@@ -54,6 +55,7 @@ export class NodeModuleScriptProcessor extends BaseScriptProcessor<NodeModuleScr
 		if (developmentAsset) return developmentAsset;
 
 		const modulePath = this.resolveModulePath(dep.importPath, this.appConfig.rootDir);
+		assertBrowserScriptAllowed(this.appConfig.rootDir, modulePath);
 		const moduleName = path.basename(modulePath);
 		const filename = dep.name ?? `nm-${moduleName}`;
 		const shouldBundle = this.shouldBundle(dep);

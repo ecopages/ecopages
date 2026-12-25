@@ -6,38 +6,33 @@ order: 1
 
 # Plugins Overview
 
-Ecopages provides two main types of plugins to extend its functionality:
+You can extend Ecopages with Processors, Integrations and build plugins.
 
-1. **Processors**: Handle file transformations and asset processing
-2. **Integrations**: Add support for new templating engines or frameworks
+## Processors
 
-## Types of Plugins
+A Processor prepares files and data at build time and in development. It can:
 
-### Processors
+- compile stylesheets
+- generate modules and assets, such as optimized images
+- provide virtual modules and their types
+- react to file changes in development
 
-Processors are plugins that handle file transformations. They can:
+Examples are the Lightning CSS and Image Processors. A production server runs no Processor.
 
-- Transform files during build time
-- Generate additional assets
-- Optimize content
-- Provide build loaders for development
+## Integrations
 
-Examples include the Lightning CSS processor and Image processor.
+An Integration adds a templating engine or framework. It:
 
-### Integrations
+- owns the file extensions of its Pages and Components
+- renders them to HTML
+- adds the global scripts and styles the framework needs
+- handles hot updates of its files in development
 
-Integrations add support for different templating engines and frameworks. They:
+Examples are the KitaJS, React and Lit Integrations.
 
-- Define file extensions to handle
-- Provide rendering logic
-- Manage dependencies
-- Handle asset inclusion
+## Build plugins
 
-Examples include the KitaJS, React, and Lit integrations.
-
-### Source Transforms
-
-Build plugins rewrite module source with their `transform` hook. Register one in `loaders`, or return it from a processor's or integration's `plugins(app)`. See [Source Transforms](/docs/plugins/source-transforms).
+A build plugin resolves, loads or rewrites modules while they are bundled. Register one in `loaders`, or return it from a processor's or integration's `plugins(app)`. See [Source Transforms](/docs/plugins/source-transforms).
 
 ## Plugin Configuration
 

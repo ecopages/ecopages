@@ -75,7 +75,7 @@ Core owns the ordering. Processors participate in these phases:
 
 ## Production Runtime
 
-A Processor is build-only: production `ecopages start` neither calls `setup()` nor creates the Processor's state, and scans no source. Data a Page needs at runtime must reach the server graph as a module the Page imports, as the image map reaches Pages through the `ecopages:images` virtual module, or the asset ledger, as processed stylesheets do. Never read a Processor's in-memory state from a Page.
+A Processor is build-only: production `ecopages start` neither calls `setup()` nor creates the Processor's state, and scans no source. Data a Page needs at runtime must reach the server graph as a module the Page imports, as an imported image does, or the asset ledger, as processed stylesheets do. Never read a Processor's in-memory state from a Page.
 
 `ecopages build` emits the server modules a Processor lists with `listProductionServerModuleEntries()`. It should return the generated source paths after `setup()` has created them. Core emits those entries and records their root-relative source paths in `dist/server/server-modules.json`.
 
@@ -155,6 +155,32 @@ Supported `kind` values: `script`, `stylesheet`, `image`. Extension patterns sup
 
 `filter` is an optional regular expression tested against the full file path after the extension patterns match. Core clones it for each capability and removes the stateful `g` and `y` flags, so repeated asset checks do not depend on a previous match.
 
+### Files modules import
+
+Implement `loadAsset()` to let modules import the files your `image` capability matches. What it returns, any JSON value, is the default export:
+
+```typescript
+import { Processor, type AppTypes } from '@ecopages/core/processor';
+
+export class IconProcessor extends Processor {
+	constructor() {
+		super({ name: 'icon-processor', capabilities: [{ kind: 'image', extensions: ['.svg'] }] });
+	}
+
+	async setup() {}
+
+	override async loadAsset(file: string) {
+		return { markup: await readIcon(file) };
+	}
+
+	override appTypes(): AppTypes {
+		return { fileTypes: { '.svg': 'const icon: { markup: string };\nexport default icon;' } };
+	}
+}
+```
+
+A module then writes `import icon from './icon.svg'`. Core calls `loadAsset()` in server and browser builds, maybe before `setup()` and more than once for a file, so share the work between calls. If it throws, the build fails with the file and the module that imports it. In development an edit to the file loads it again. Only one Processor may load an extension.
+
 ### Types of your stylesheet extensions
 
 Core types the extensions your `stylesheet` capability declares, so you write no declaration for them. For `*.scss`, `import styles from './card.scss'` is a `string`. When the capability sets `cssModules: true`, `*.module.scss` is a CSS Module and its default import is the class map; otherwise `card.module.scss` is a plain stylesheet.
@@ -189,7 +215,7 @@ class ProductsProcessor extends Processor {
 
 Core calls `appTypes()` after `setup()`, and in development after your `onChanges` ran.
 
-## plugins(app)
+## Declare build plugins
 
 `plugins(app)` returns the processor's build plugins. Each plugin picks its environments with `environments: ['server']` or `['browser']`; omitting them applies to both. Core calls it once while finalizing the config, so it takes the finalized app config as its argument and does nothing else:
 
@@ -218,71 +244,45 @@ override plugins(app: EcoPagesAppConfig): EcoBuildPlugin[] {
 
 Work that needs the file system, such as generating modules or loading a config file, belongs in `setup()`. When a build can run before `setup()`, start that work lazily from the plugin's own callback and share one promise between callers, as the content processor does for its collection modules and PostCSS does for its plugin list.
 
+A plugin name must be unique among the plugins that apply to server builds, and among those that apply to browser builds: config finalization fails when two share one. When a factory builds the same plugin from different options, set `cacheKey` to a string of the options that change its output, so builds that differ only in them do not share a result.
+
 ## Working with Cache
 
-Processors have built-in caching capabilities. Each entry is a JSON file in the Processor's cache folder under the work directory, named after a digest of its key, so a key may contain any character:
+Processors have built-in caching capabilities. Each entry is a JSON file in the Processor's cache folder under the work directory, named after a digest of its key, so a key may contain any character. `readCache()` returns `null` for an entry that is missing or cannot be read. Nothing expires an entry, so put every input of the result in the key: the source, the options that change the output, and a version of your own. This example fits a transform that reads no other file:
 
 ```typescript
 class CustomProcessor extends Processor {
 	override async transformStylesheet(css: string, file: string): Promise<StylesheetTransformResult> {
-		const cacheKey = 'my-cache-key';
+		const cacheKey = `v1:${file}:${css}`;
 
-		const cached = await this.readCache<string>(cacheKey);
-		if (cached) return { css: cached };
+		const cached = await this.readCache<StylesheetTransformResult>(cacheKey);
+		if (cached) return cached;
 
-		const result = await someExpensiveOperation(css);
+		const result = await someExpensiveOperation(css, file);
 		await this.writeCache(cacheKey, result);
 
-		return { css: result };
+		return result;
 	}
 }
 ```
-
-## Adding Build Plugins
-
-Processors contribute runtime-agnostic build plugins through `EcoBuildPlugin`, returned from `plugins(app)`:
-
-```typescript
-class CustomProcessor extends Processor {
-	override plugins(): EcoBuildPlugin[] {
-		return [
-			{
-				name: 'custom-build-plugin',
-				environments: ['browser'],
-				setup(build) {
-					build.onResolve({ filter: /\.custom$/ }, (args) => ({
-						path: args.path,
-					}));
-				},
-			},
-			{
-				name: 'custom-runtime-plugin',
-				setup(build) {
-					build.onLoad({ filter: /\.custom$/ }, async () => ({
-						contents: 'export default ""',
-						loader: 'js',
-					}));
-				},
-			},
-		];
-	}
-}
-```
-
-Plugins that declare `environments: ['browser']` apply to browser bundles only. Plugins that omit `environments` apply to server and browser builds.
 
 ### Virtual modules, loaders and watch files
 
-- `build.module(specifier, callback)` declares a virtual module. An import of exactly `specifier` resolves to it, and `callback` returns the `onLoad` result that provides its contents. The image Processor uses it for `ecopages:images`. A virtual module path you return from `onResolve` yourself starts with `\0`, so no other plugin reads it as a file.
+- `build.module(specifier, callback)` declares a virtual module. An import of exactly `specifier` resolves to it, and `callback` returns the `onLoad` result that provides its contents. A virtual module path you return from `onResolve` yourself starts with `\0`, so no other plugin reads it as a file.
 - `loader` in an `onLoad` result (`js`, `jsx`, `ts` or `tsx`) sets the language `contents` compiles as. The PostCSS Processor returns `` { contents: `export default ${JSON.stringify(css)};`, loader: 'js' } `` to hand a stylesheet's compiled CSS to the importer.
 - `onResolve`, `onLoad` and `transform` take an optional `exclude` pattern next to `filter`. Rolldown tests both before your callback runs, against ids with `/` separators.
 - `build.addWatchFile(path)`, called inside an `onLoad` or `transform` callback, declares a file the callback read, so an edit to it rebuilds the module in development and invalidates the caches that hold it.
+- `build.resolve(specifier, importer)`, called inside an `onLoad` or `transform` callback, returns the `{ id, external }` the build resolves `specifier` to from `importer`, or `undefined` when nothing resolves it.
 
 Like `onResolve`, `onLoad`, and `transform`, call `module()` before `setup` returns. A later call throws.
 
 ## File Watching
 
 Configure file watching for development mode. Core calls `onChanges` once per debounce batch. Its `created`, `changed`, and `deleted` arrays contain the matching absolute paths for each event kind.
+
+- `extensions` selects the files `onChanges` receives, from every folder the dev server watches, not only `paths`. Without it, every changed file counts. When no file matches, `onChanges` does not run.
+- `paths` names the files and folders the Processor reads its data from. When a matching change lies under one of them, core also rebuilds the server modules that import a module your Processor provides. An empty list counts every matching file. A path outside the project's source is watched too. Relative paths resolve from the folder the command runs in.
+- `onError` receives an error of the file watcher itself. An error thrown from `onChanges` is logged, and the other Processors still run.
 
 ```typescript
 class CustomProcessor extends Processor {
@@ -298,6 +298,8 @@ class CustomProcessor extends Processor {
 			},
 		});
 	}
+
+	override async setup(): Promise<void> {}
 }
 ```
 
@@ -355,6 +357,25 @@ The `IClientBridge` contract provides:
 - `update(path)`: Triggers a JS module update.
 - `error(message)`: Sends an error notification to the client.
 - `broadcast(event)`: Sends a raw `ClientBridgeEvent`.
+- `subscriberCount`: The number of connected browsers.
+
+Core holds what you send from `onChanges` until it has marked your changed inputs stale. When `onChanges` throws, core drops the `update` events and still sends the others.
+
+## Testing a stylesheet Processor
+
+`@ecopages/core/processor/contract` exports the cases every stylesheet Processor must pass: partials drive rebuilds, a stylesheet imported twice keeps its last place, a transform that throws fails a build, and development keeps the last good output until a save fixes it. Register them with any test runner:
+
+```typescript
+import { stylesheetProcessorContract } from '@ecopages/core/processor/contract';
+import { it } from 'vitest';
+import { customProcessorPlugin } from './custom-processor';
+
+for (const { name, run } of stylesheetProcessorContract({ createProcessor: () => customProcessorPlugin() })) {
+	it(name, run);
+}
+```
+
+The Processor must match every `.css` file and inline a relative `@import`, including one with a `layer()`. Set `cssModules: true` to add the CSS Module cases, and `invalidCss` when an unclosed block is not an error for your Processor.
 
 ## Best Practices
 

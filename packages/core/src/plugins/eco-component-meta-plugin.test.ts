@@ -343,7 +343,7 @@ describe('eco-component-meta-plugin', () => {
 	it('leaves the ecopages virtual imports of the declaring module out of its discovery', async () => {
 		const content = `
             import { eco } from '@ecopages/core';
-            import { hero } from 'ecopages:images';
+            import { hero } from 'app:images';
             export default eco.page({ render: () => hero.src });
         `;
 

@@ -94,12 +94,13 @@ describe('page props inference from props and render', () => {
 		eco.page({ layout: Prose, render: () => '' });
 	});
 
-	it('drops extra layout props when the annotated children are wider than the inferred element', () => {
+	it('keeps extra layout props when the annotated children are wider than the inferred element', () => {
 		const Prose = eco.layout({
 			render: ({ children, prose }: LayoutProps & { prose?: boolean }) =>
 				`<main data-prose="${prose}">${children}</main>`,
 		});
-		expectTypeOf(Prose).parameter(0).toEqualTypeOf<LayoutProps<string>>();
+		expectTypeOf(Prose).parameter(0).toEqualTypeOf<LayoutProps & { prose?: boolean }>();
+		eco.page({ layout: Prose, render: () => '' });
 	});
 });
 

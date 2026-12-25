@@ -54,7 +54,10 @@ export default defineConfig({
 });
 ```
 
-By default, KitaJS owns `.kita.tsx` route files and renders them through `@kitajs/html`.
+`kitajsPlugin()` takes two optional settings:
+
+- `extensions`: the file endings Kita owns. Default: `['.kita.tsx']`.
+- `integrationDependencies`: extra scripts and stylesheets for every page that uses Kita. Create them with `AssetFactory` from `@ecopages/core/integration`.
 
 ## Creating Pages with KitaJS
 
@@ -109,12 +112,7 @@ Limits:
 - A boundary passed to a component of another Integration in a prop other than `children` is not revealed.
 - `AutoSuspense` throws in an MDX Page. It works in [MDX content that a Kita Page imports](/docs/integrations/mdx#streaming).
 
-## Key Features
-
-- **HTML-first JSX**: Kita renders JSX to HTML strings through `@kitajs/html`.
-- **Owned route suffixes**: Kita owns `.kita.tsx` routes rather than generic `.tsx` files.
-- **Outer-shell friendly**: Kita works well as the HTML-first shell in mixed-renderer apps.
-- **Dependency-driven rendering**: Declare nested component dependencies so Ecopages can preserve renderer ownership correctly.
+## Island hosts
 
 Interactive Kita components with client scripts stamp [island host attributes](/docs/core/island-hosts) on their SSR root.
 
@@ -123,21 +121,11 @@ Interactive Kita components with client scripts stamp [island host attributes](/
 1. **Layouts**: Create layout components (like `BaseLayout` in the example) to maintain consistent page structures.
 2. **Route naming**: Use `.kita.tsx` for Kita-owned route files.
 3. **Dependency declarations**: In mixed-integration apps, foreign children must appear in the dependency graph. Direct local imports are discovered automatically; use explicit `dependencies.components` for `export *` barrels, packages, or other imports discovery cannot follow.
-4. **Cross-integration shells**: Use [`EcoEmbed`](/docs/reference/eco-namespace#ecoembed) from `@ecopages/kitajs/eco-embed` when a Kita page nests foreign-integration shells or passes children across integration boundaries. Plain opaque objects fail fast at core foreign-subtree queue boundaries — use `EcoEmbed` or already-serialized HTML instead. See [Ecopages JSX — Mixed Rendering](/docs/integrations/ecopages-jsx#cross-integration-children).
+4. **Cross-integration shells**: Use [`EcoEmbed`](/docs/reference/eco-namespace#ecoembed) from `@ecopages/kitajs/eco-embed` when a Kita page nests foreign-integration shells or passes children across integration boundaries. An element object of another JSX runtime passed as children is an error: use `EcoEmbed` or finished HTML. See [Ecopages JSX — Mixed Rendering](/docs/integrations/ecopages-jsx#cross-integration-children).
 
 ## Integration with Other Plugins
 
-KitaJS works well with other Ecopages plugins. For example, you can pair it with the standalone MDX integration when MDX should compile against the same non-React JSX runtime:
-
-<RuiAlert variant="info" layout="banner" class="my-8 unstyled">
-	<RuiAlertTitle>MDX Support</RuiAlertTitle>
-	<RuiAlertDescription>
-		<p>
-			For using JSX within Markdown/MDX, please see the <a href="/docs/integrations/mdx">MDX Integration</a>. The
-			KitaJS plugin works seamlessly with MDX!
-		</p>
-	</RuiAlertDescription>
-</RuiAlert>
+To write MDX pages that compile against the Kita runtime, install the standalone [MDX Integration](/docs/integrations/mdx#installation) and register it with `compilerOptions.jsxImportSource: '@kitajs/html'`:
 
 ```typescript
 import { defineConfig } from '@ecopages/core/config';
@@ -156,5 +144,3 @@ export default defineConfig({
 	],
 });
 ```
-
-This setup allows both KitaJS and MDX in the same project, giving flexibility in how pages and components are authored. Pair standalone `mdxPlugin()` with `compilerOptions.jsxImportSource: '@kitajs/html'` when MDX should compile against the KitaJS runtime.

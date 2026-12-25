@@ -55,11 +55,11 @@ Read only the modules relevant to the task. Each file is one level deep from thi
 1. Component dependencies and CSS imports are auto-discovered in `eco.*` modules (relative and aliased), including named `export { X } from` barrels. Browser scripts remain explicit in `dependencies.scripts`. Author one `eco.component()` per file, and declare `dependencies.components` explicitly for `export *` barrels or external packages. Combine Page-local relative assets with content entries using `mergePageDependencies()`.
 2. A route file under `src/pages` default-exports a literal `eco.page(...)` call (or is an HTML Page or MDX module). Handler-rendered views are `eco.page()` defaults the server entry imports; `src/views/` is a convention. Role is declared by name, never by folder: `.api`, `.server` and `.script` suffixes and a `_` prefix keep a file out of routing, and a layout is only what a Page passes as `eco.page({ layout })`.
 3. Match MDX to the owning integration: React MDX via `reactPlugin`, Ecopages JSX MDX via `ecopagesJsxPlugin`, standalone via `mdxPlugin` with explicit `jsxImportSource`.
-4. Register processors with factory functions: `lightningCssProcessorPlugin()`, `imageProcessorPlugin({ options })`.
+4. Register processors with factory functions: `lightningCssProcessorPlugin()`, `imageProcessorPlugin()`.
 5. Processor and Integration build plugins are `EcoBuildPlugin` objects returned from `plugins(app)`.
 6. Core owns plugin lifecycle ordering — see `reference/processors-and-plugins.md` before authoring custom plugins.
 7. In mixed-integration apps, render a Foreign Child through the owning Integration's `EcoEmbed` (`@ecopages/ecopages-jsx/eco-embed`, `@ecopages/react/eco-embed`, `@ecopages/kitajs/eco-embed`), which wraps `eco.embed()`. Plain opaque objects fail fast at core foreign-subtree queue boundaries — pass already-serialized HTML or use `EcoEmbed` instead of ad-hoc object children.
-8. Type-check with `ecopages types && tsc --noEmit`. Bare `tsc` on a fresh checkout has no types for `ecopages:images` or `ecopages:content/*`.
+8. Type-check with `ecopages types && tsc --noEmit`. Bare `tsc` on a fresh checkout has no types for imported images or `ecopages:content/*`.
 
 ## Resources
 

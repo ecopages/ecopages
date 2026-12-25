@@ -13,6 +13,10 @@
 			"import": "./src/transforms/migrate-data-hooks.ts",
 			"types": "./src/transforms/migrate-data-hooks.ts"
 		},
+		"./migrate-image-imports": {
+			"import": "./src/transforms/migrate-image-imports.ts",
+			"types": "./src/transforms/migrate-image-imports.ts"
+		},
 		"./migrate-middleware-locals": {
 			"import": "./src/transforms/migrate-middleware-locals.ts",
 			"types": "./src/transforms/migrate-middleware-locals.ts"
@@ -58,6 +62,7 @@
 		"transform:components": "jscodeshift -t src/transforms/migrate-to-eco-component.ts --parser tsx",
 		"transform:middleware-locals": "jscodeshift -t src/transforms/migrate-middleware-locals.ts --parser tsx",
 		"transform:core-entrypoints": "jscodeshift -t src/transforms/migrate-core-entrypoints.ts --parser tsx",
+		"transform:image-imports": "jscodeshift -t src/transforms/migrate-image-imports.ts --parser tsx --extensions=ts,tsx,js,jsx,md,mdx",
 		"transform:react-html-template": "jscodeshift -t src/transforms/migrate-react-html-template.ts --parser tsx",
 		"transform:radiant-bindings": "jscodeshift -t src/transforms/migrate-radiant-bindings.ts --parser tsx",
 		"transform:radiant-refs": "jscodeshift -t src/transforms/migrate-radiant-refs.ts --parser tsx",

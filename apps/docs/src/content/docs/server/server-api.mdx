@@ -6,7 +6,7 @@ order: 1
 
 # Server API
 
-Ecopages provides a powerful server API that allows you to create endpoints and handle server-side logic with ease.
+`createApp()` returns the app: the object that registers routes, handles errors, and starts and stops the server.
 
 ## Basic Usage
 
@@ -26,11 +26,26 @@ await app.start();
 
 A handler can instead live in an endpoint file (`*.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`) under `src/pages`; see [Endpoint Files](/docs/server/endpoint-files).
 
+## `createApp()` options
+
+All options are optional:
+
+| Option | Description |
+| --- | --- |
+| `configFile` | The config file to load. Under the CLI it must be the file the CLI uses, so pass `--config` too. |
+| `userConfig` | An inline config, for tests and hosts outside the CLI. Every `ecopages` command refuses it. |
+| `appConfig` | A config that is already loaded, for tests and hosts outside the CLI. |
+| `serverOptions` | `{ port, hostname }`. They win over `--port`, `--hostname` and their variables. |
+| `cache` | `{ store }`, a [custom page cache store](/docs/server/caching#custom-store). |
+| `stopSignals` | `false` leaves `SIGTERM` and `SIGINT` to your code; see [Stopping the server](#stopping-the-server). |
+
+Pass at most one of `configFile`, `userConfig` and `appConfig`. Without one, the app uses `eco.config.ts`.
+
 ## Starting the server
 
 Call `app.start()` after you register routes. It boots the server for the current CLI mode (`dev`, `preview`, `build`, or `start`). `ecopages build` and `ecopages preview` fail when the entry finishes without calling it, for example behind a condition that does not hold under the CLI, since nothing was built.
 
-Pass an optional callback to run logic once the server can accept traffic. It receives `{ origin, routes }`; `origin` is the resolved base URL with no trailing slash.
+Pass an optional callback to run logic once the server can accept traffic. It receives `origin`, the resolved base URL with no trailing slash, and `routes`, the static-generation routes of the app.
 
 ```typescript
 await app.start(({ origin, routes }) => {
@@ -38,7 +53,7 @@ await app.start(({ origin, routes }) => {
 });
 ```
 
-The `OnAppStartCallback` type is exported from `@ecopages/core/create-app`. The callback receives `{ origin, routes }`; `app.start()` binds the port, prepares watch-mode resources when enabled, then runs the callback once the server can accept traffic.
+The `OnAppStartCallback` type is exported from `@ecopages/core/create-app`.
 
 Concurrent `start()` and `fetch()` calls share app initialization. `app.fetch()` does not bind a network server. Calling `app.stop()` while `start()` is still running stops the startup and leaves nothing listening; that `start()` resolves without a server, or rejects with the startup error if the step it was running fails, such as the server failing to bind. After `app.stop()`, a later `start()` or `fetch()` initializes a fresh server adapter. A `start()` or `fetch()` called while `app.stop()` is still running waits for it, and a further `app.stop()` during that wait cancels it: the `start()` resolves without a server and the `fetch()` rejects.
 
@@ -68,7 +83,7 @@ const app = await createApp({ stopSignals: false });
 
 ## HTTP Methods
 
-The server supports all standard HTTP methods:
+The app has one function per HTTP method:
 
 ```typescript
 app.get('/api/resource', handler);
@@ -81,12 +96,11 @@ app.head('/api/resource', handler);
 app.query('/api/resource', handler);
 ```
 
-`app.query()` registers the HTTP QUERY method, whose request body carries the query. It is not the handler context's `query` field, which holds the URL's search parameters.
-
+`app.query()` registers the HTTP QUERY method, whose request body carries the query. It is not the handler context's `query` field, which holds the URL's search parameters. `app.route(path, method, handler, options)` takes the method as an argument.
 
 ## Route Parameters
 
-You can define dynamic route parameters using the `:param` syntax:
+Name a dynamic segment with `:param` or `[param]`. `[...param]` captures the rest of the path as an array, `*` matches the rest without capturing it, and `:param.md` matches a segment that ends in `.md`:
 
 ```typescript
 app.get('/api/users/:id/posts/:postId', async ({ params }) => {
@@ -153,7 +167,6 @@ app.get('/api/server', async ({ response, server }) => {
 });
 ```
 
-
 Use `server` when a handler needs Node HTTP server state. `app.fetch()` does not bind one, so a request sent through it before `app.start()` has no server instance.
 
 ## Static Site Generation
@@ -201,7 +214,7 @@ app.get('/api/error', async () => {
 });
 ```
 
-An `HttpError` keeps its own status, such as `HttpError.NotFound()` for a 404. To answer errors your way, register `app.onError`.
+An `HttpError` keeps its own status, such as `HttpError.NotFound()` for a 404. A `Response` a handler throws is sent as it is. To answer errors your way, register [`app.onError`](/docs/server/explicit-routing#global-error-handler): it runs first, for an `HttpError` too.
 
 ## WebSocket Support
 

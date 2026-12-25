@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { findAppRoot, findImageConfigFiles } from './transforms/image-catalog.ts';
 import { REPORT_ENV, type MiddlewareReport } from './transforms/migrate-middleware-locals.ts';
 
 /**
@@ -19,6 +20,7 @@ export const TRANSFORMS = {
 	'migrate-core-entrypoints': '@ecopages/core imports to the role-based entry points',
 	'migrate-middleware-locals': 'ctx.locals assignments of middleware to createMiddleware and next({ ... })',
 	'migrate-react-html-template': 'EcoPropsScript and pageModuleUrl out of the Html template',
+	'migrate-image-imports': 'ecopages:images names to imports of the image files, and EcoImage to src',
 	'migrate-radiant-bindings': 'Radiant $name companion bindings and the bind option to this.$',
 	'migrate-radiant-refs': 'Radiant @query options to @ref, @refAll, @query(selector) and @queryAll(selector)',
 } as const;
@@ -35,6 +37,14 @@ export const AFTER_RUN_NOTES: Partial<Record<keyof typeof TRANSFORMS, string>> =
 		'  2. In each Layout of those Pages, return a fragment in place of <body>, and move its attributes to the new <body>.',
 		'',
 		"`ecopages build` fails on a Page that still renders <body> and lists the files to look in. It does not render Pages with `cache: 'dynamic'` or `ctx.render` views: open those in `ecopages dev`.",
+	].join('\n'),
+	'migrate-image-imports': [
+		'NOTE: EcoImage writes no styles',
+		'',
+		'An image now has its width and height as attributes and no inline styles. For images that shrink with the page, your CSS needs this rule, which Tailwind already has:',
+		'  img { max-width: 100%; height: auto; }',
+		'',
+		'Images are now served at /assets/images. An image in the public folder is also deployed as it is: move it next to the code that imports it, unless a URL names it.',
 	].join('\n'),
 	'migrate-radiant-refs': [
 		'NOTE: Radiant ref/query split',
@@ -83,36 +93,58 @@ export function run(argv: string[]): number {
 	const transform = fileURLToPath(new URL(`./transforms/${name}${extname(import.meta.url)}`, import.meta.url));
 	const jscodeshift = createRequire(import.meta.url).resolve('jscodeshift/bin/jscodeshift.js');
 	const hasFlag = (flag: string) => rest.some((arg) => arg === flag || arg.startsWith(`${flag}=`));
-	const hasPath = rest.some((arg) => !arg.startsWith('-'));
+	const paths = rest.filter((arg) => !arg.startsWith('-'));
+	const readsMarkdown = name === 'migrate-image-imports';
 
 	const args = [
 		jscodeshift,
 		'-t',
 		transform,
 		...(hasFlag('--parser') ? [] : ['--parser', 'tsx']),
-		...(hasFlag('--extensions') ? [] : ['--extensions=ts,tsx,js,jsx']),
+		...(hasFlag('--extensions') ? [] : [`--extensions=ts,tsx,js,jsx${readsMarkdown ? ',md,mdx' : ''}`]),
 		...rest,
-		...(hasPath ? [] : ['src']),
+		...(paths.length > 0 ? [] : ['src']),
 	];
 
-	if (name !== 'migrate-middleware-locals') {
-		const status = spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1;
-		const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
-		if (note) process.stdout.write(`\n${note}\n`);
-		return status;
-	}
+	if (name === 'migrate-middleware-locals') return runMiddlewareLocals(args);
+	const status = readsMarkdown ? runImageImports(args, paths.length > 0 ? paths : ['src']) : runJscodeshift(args);
+	const note = AFTER_RUN_NOTES[name as keyof typeof TRANSFORMS];
+	if (note) process.stdout.write(`\n${note}\n`);
+	return status;
+}
 
+function runJscodeshift(args: string[], env: NodeJS.ProcessEnv = process.env): number {
+	return spawnSync(process.execPath, args, { stdio: 'inherit', env }).status ?? 1;
+}
+
+/** Runs `migrate-middleware-locals`, then prints a brief of what its transform reported. */
+function runMiddlewareLocals(args: string[]): number {
 	const reportDir = mkdtempSync(join(tmpdir(), 'ecopages-codemod-'));
 	const reportFile = join(reportDir, 'report.jsonl');
 	try {
-		const status =
-			spawnSync(process.execPath, args, { stdio: 'inherit', env: { ...process.env, [REPORT_ENV]: reportFile } })
-				.status ?? 1;
+		const status = runJscodeshift(args, { ...process.env, [REPORT_ENV]: reportFile });
 		process.stdout.write(`\n${formatMigrationBrief(readReports(reportFile))}\n`);
 		return status;
 	} finally {
 		rmSync(reportDir, { recursive: true, force: true });
 	}
+}
+
+/**
+ * Runs `migrate-image-imports` over the modules, then over the configs of their apps.
+ *
+ * @remarks
+ * The modules need the image folder their config names, and jscodeshift reads files in several processes, so the
+ * config must not change before they are done. The config sits beside the paths a run is usually given, so it is found
+ * from them.
+ */
+function runImageImports(args: string[], paths: readonly string[]): number {
+	const appRoots = new Set(paths.map((path) => findAppRoot(join(path, '_'))).filter((root) => root !== undefined));
+	const configs = [...appRoots].flatMap(findImageConfigFiles);
+	const modules = runJscodeshift([...args, '--phase=modules']);
+	if (configs.length === 0) return modules;
+	const options = args.filter((arg) => !paths.includes(arg));
+	return Math.max(modules, runJscodeshift([...options, ...configs, '--phase=config']));
 }
 
 function readReports(reportFile: string): MiddlewareReport[] {

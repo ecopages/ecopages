@@ -17,11 +17,11 @@ export default defineConfig(
 			baseUrl: process.env.ECOPAGES_BASE_URL ?? 'https://ecopages.app',
 			defaultMetadata: {
 				title: 'Ecopages | Docs',
-				description: 'Ecopages is a static site generator written in TypeScript',
+				description: 'Ecopages is an HTML-first web framework for multi-page sites, written in TypeScript.',
 				image: '/assets/images/default-og.png',
 				keywords: ['typescript', 'framework', 'static'],
 			},
-			additionalWatchPaths: ['src/homepage', 'src/lib/plugins', 'src/data'],
+			additionalWatchPaths: ['src/homepage', 'src/lib/plugins'],
 			processors: [
 				lightningCssProcessorPlugin({
 					...tailwindV4Preset({
@@ -30,22 +30,7 @@ export default defineConfig(
 					targets: ['>0.3%', 'not ie 11', 'not dead', 'not op_mini all'],
 					plugins: [suffixNesting()],
 				}),
-				imageProcessorPlugin({
-					options: {
-						sourceDir: path.resolve(import.meta.dirname, 'src/images'),
-						outputDir: path.resolve(import.meta.dirname, 'dist/client/images'),
-						publicPath: '/images',
-						acceptedFormats: ['jpg', 'jpeg', 'png', 'webp'],
-						quality: 80,
-						format: 'webp',
-						sizes: [
-							{ width: 320, label: 'sm' },
-							{ width: 768, label: 'md' },
-							{ width: 1024, label: 'lg' },
-							{ width: 1920, label: 'xl' },
-						],
-					},
-				}),
+				imageProcessorPlugin({ widths: [320, 768, 1024, 1920] }),
 			],
 		},
 		{

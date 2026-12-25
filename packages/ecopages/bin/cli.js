@@ -70,11 +70,11 @@ function getMainHelpText() {
 		'Commands:',
 		'  init [dir]              Initialize a new project from a template',
 		'  dev                     Start the development server',
-		'  dev:watch               Start the development server with watch mode',
+		'  dev:watch               Start the development server and restart it on every server change',
 		'  build                   Build the project for production',
-		'  start                   Start the production server',
-		'  preview                 Preview the production build',
-		'  types                   Write virtual-module types for tsc, then exit',
+		'  start                   Start the production server from the build output',
+		'  preview                 Build the project, then serve it locally',
+		'  types                   Write the types tsc needs, then exit',
 		'',
 		'Global options:',
 		'  -e, --entry-file <file> Entry file (default: app.ts)',
@@ -535,7 +535,8 @@ const SERVER_COMMANDS = {
 		optionOverrides: { nodeEnv: 'development', mode: 'dev' },
 	},
 	'dev:watch': {
-		description: 'Start the development server with watch mode.',
+		description:
+			'Start the development server and restart it on every server change, instead of swapping the changed modules.',
 		launchMode: 'dev',
 		optionOverrides: { watch: true, nodeEnv: 'development', mode: 'dev' },
 	},
@@ -545,7 +546,7 @@ const SERVER_COMMANDS = {
 		optionOverrides: { nodeEnv: 'production', mode: 'build' },
 	},
 	start: {
-		description: 'Start the production server.',
+		description: 'Start the production server from the output of `ecopages build`.',
 		rejectedOptions: {
 			config: '`ecopages start` runs the serve config the build recorded (dist/server/eco.serve.mjs). Pass --config to `ecopages build` instead.',
 		},
@@ -557,7 +558,7 @@ const SERVER_COMMANDS = {
 	},
 	types: {
 		description:
-			'Load eco.config.ts so processors write the types for virtual modules such as ecopages:images, then exit. The app entry does not run. Run it before tsc.',
+			'Load eco.config.ts so processors write the types for virtual modules such as ecopages:content/posts, then exit. The app entry does not run. Run it before tsc.',
 		resolveEntry: () => path.fromFileUrl(import.meta.resolve('@ecopages/core/config/write-types')),
 		ignoredOptions: ['port', 'hostname', 'base-url', 'entry-file'],
 		optionOverrides: { nodeEnv: 'production' },

@@ -711,11 +711,23 @@ importers:
         specifier: ~2.0.6
         version: 2.0.6
 
+  e2e/fixtures/solid-kit:
+    devDependencies:
+      '@solidjs/web':
+        specifier: ~2.0.6
+        version: 2.0.6(solid-js@2.0.6)
+      solid-js:
+        specifier: ~2.0.6
+        version: 2.0.6
+
   e2e/fixtures/solid-only:
     devDependencies:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/e2e-solid-kit':
+        specifier: workspace:*
+        version: link:../solid-kit
       '@ecopages/solid':
         specifier: workspace:*
         version: link:../../../packages/integrations/solid

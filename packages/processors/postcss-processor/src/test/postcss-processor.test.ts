@@ -127,7 +127,7 @@ describe('PostCssProcessor', () => {
 		],
 		[
 			'with an @reference after an unquoted url that holds a comment mark',
-			"@import './base.css';\n@import url(./a/*.css);\n@reference './correct.css';\n",
+			"@import './base.css';\n.a { background: url(./a/*.png); }\n@reference './correct.css';\n",
 			true,
 		],
 	])(

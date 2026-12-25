@@ -260,7 +260,7 @@ export class EcopagesApp implements AsyncDisposable {
 			> =>
 			(path, handler, routeOptions) => {
 				const combinedMiddleware = [...groupMiddleware, ...(routeOptions?.middleware ?? [])];
-				const fullPath = path === '/' ? normalizedPrefix : `${normalizedPrefix}${path}`;
+				const fullPath = path === '/' ? normalizedPrefix || '/' : `${normalizedPrefix}${path}`;
 				this.addRouteHandler(fullPath, method, handler, {
 					middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,
 					schema: routeOptions?.schema,
@@ -295,7 +295,7 @@ export class EcopagesApp implements AsyncDisposable {
 				`The ${route.method} handler in group "${group.prefix}" has no path. Export it from an endpoint file (\`*.api.ts\`, \`.api.tsx\`, \`.api.js\` or \`.api.jsx\`) under the pages directory, or give it a \`path\` ("/" for the group root) to register it with app.group().`,
 			);
 			const normalizedPath = route.path.startsWith('/') ? route.path : `/${route.path}`;
-			const fullPath = route.path === '/' ? normalizedPrefix : `${normalizedPrefix}${normalizedPath}`;
+			const fullPath = route.path === '/' ? normalizedPrefix || '/' : `${normalizedPrefix}${normalizedPath}`;
 			const combinedMiddleware = [...groupMiddleware, ...(route.middleware ?? [])];
 			this.addRouteHandler(fullPath, route.method, route.handler, {
 				middleware: combinedMiddleware.length > 0 ? combinedMiddleware : undefined,

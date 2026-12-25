@@ -74,7 +74,7 @@ A script `src` that starts with `./` or `../` is a file relative to the declarin
 scripts: [
 	{ src: '@ecopages/docs-kit/elements', ssr: true },
 	'@ecopages/docs-kit/client',
-	{ src: '@acme/ui/menu', lazy: { 'on:idle': true } },
+	{ src: '@acme/ui/menu', lazy: { 'on:interaction': 'mouseenter,focusin,click' } },
 ]
 ```
 

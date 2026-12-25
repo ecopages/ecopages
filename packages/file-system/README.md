@@ -7,7 +7,6 @@ Runtime file system utilities for Ecopages. The implementation is Node's `node:f
 - **Node implementation**: `node:fs/promises.glob()`, `crypto`, and `node:fs` on every runtime.
 - **One interface**: Call sites import `fileSystem` and do not choose an adapter. Tests replace it with `installFileSystem` and can wrap it with `createRecordingFileSystem` to observe every path argument.
 - **Recursive watch**: `watch()` opens one native recursive watcher per minimal directory root, rather than one watcher for every subdirectory. File and missing roots share non-recursive parent watches. It indexes existing entries without emitting initial changes, coalesces native events for 50 ms, supports adding paths to a running watch, and maps canonical paths back to the requested roots.
-- **Type Safe**: Full TypeScript support with a consistent API.
 
 ## Installation
 
@@ -80,17 +79,19 @@ const module = await import(path.toFileUrl(page).href);
 | `readFile(path)`                   | Read file as string (async)                   |
 | `readFileSync(path)`               | Read file as string (sync)                    |
 | `readFileAsBuffer(path)`           | Read file as `Buffer`                         |
-| `write(path, content)`             | Write content to file                         |
+| `write(path, content)`             | Write a file, creating its parent directories |
 | `writeAsync(path, content)`        | Write content to file (async)                 |
 | `exists(path)`                     | Check if path exists                          |
-| `ensureDir(path)`                  | Ensure directory exists                       |
+| `ensureDir(path, forceCleanup)`    | Create a directory; `true` empties it first   |
+| `emptyDir(path)`                   | Remove the contents of a directory            |
 | `copyDir(src, dest)`               | Copy directory recursively                    |
 | `copyFile(src, dest)`              | Copy single file                              |
+| `cloneFile(src, dest)`             | Copy a file, copy-on-write where supported    |
 | `remove(path)`                     | Remove file or directory                      |
 | `removeAsync(path)`                | Remove file or directory (async)              |
-| `hash(path)`                       | Get hash of file contents                     |
+| `hash(path)`                       | SHA-256 of the file contents, as hex          |
 | `gzipFile(path)`                   | Gzip a single file                            |
-| `gzipDir(path, extensions)`        | Gzip files in directory                       |
+| `gzipDir(path, extensions)`        | Gzip files with these extensions, no dot      |
 | `isDirectory(path)`                | Check if path is directory                    |
 | `realpath(path)`                   | Resolve symlinks to canonical path            |
 | `stat(path)`                       | Kind, size and mtime, following symlinks      |
@@ -102,9 +103,13 @@ const module = await import(path.toFileUrl(page).href);
 | `tempDir()`                        | The OS directory for temporary files          |
 | `rename(src, dest)`                | Move a file or directory                      |
 | `moveDirectory(src, dest)`         | Move a directory, failing if `dest` exists    |
-| `verifyFileExists(path)`           | Throw if file doesn't exist                   |
+| `verifyFileExists(path)`           | Throw `FileNotFoundError` if it is missing    |
 | `watch(paths, options)`            | Watch paths; the returned handle can add more |
 | `installFileSystem(next)`          | Replace the process-wide `fileSystem` (tests) |
 | `createRecordingFileSystem(inner)` | Wrap `inner` and record every path argument   |
 
 `stat`, `lstat` and `readdir` return plain objects (`isFile`, `isDirectory`, `isSymbolicLink`, plus `size` and `mtimeMs` for stats). `readdir(path, { recursive: true })` also lists subdirectories, naming each entry by its path relative to `path`. `stat`, `lstat`, `readdir`, `readlink`, `mkdtemp`, `rename` and `moveDirectory` throw Node's error unchanged, so a missing path can be detected by `error.code === 'ENOENT'`.
+
+`ensureDir`, `emptyDir`, `copyDir`, `copyFile`, `isDirectory` and `exists` also have an `Async` variant that returns a promise, such as `existsAsync(path)`.
+
+`glob()` takes `{ cwd, ignore, followSymlinks }`. It does not enter a linked folder unless `followSymlinks` is set, and then fails on a link back to a folder it is inside. `watch()` also takes `modifiedSince`, a time in milliseconds since the epoch: files changed at or after it are reported as `change` before `ready` resolves.

@@ -8,7 +8,7 @@ import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
 
 # Lightning CSS Processor
 
-The `@ecopages/lightningcss-processor` package is a stylesheet Processor that runs [Lightning CSS](https://lightningcss.dev). It bundles `@import`, lowers modern CSS for the browsers you target, and minifies, in one native step with nothing else to configure.
+The `@ecopages/lightningcss-processor` package is a stylesheet Processor that runs [Lightning CSS](https://lightningcss.dev). It bundles `@import`, lowers modern CSS for the browsers you target, and minifies.
 
 ## Which processor to pick
 
@@ -59,7 +59,8 @@ export default defineConfig({
 | `plugins`       | [Plugins](#plugins) that rewrite the source or visit the rules of every stylesheet, in order.        |
 | `errorRecovery` | Drop a rule Lightning CSS cannot parse with a warning, instead of failing the stylesheet.            |
 | `filter`        | Regex that picks the stylesheets to process. Default `/\.css$/`.                                     |
-| `cssModules`    | `{ pattern }`: how scoped class names are built. Default `'[hash]_[local]'`.                         |
+| `cssModules`    | `{ pattern }`: how scoped class names are built, from `[hash]`, `[local]` and `[name]` (the file name without `.css`). Default `'[hash]_[local]'`. |
+| `preprocessor`  | A step that runs before Lightning CSS. The [Tailwind v4 preset](#tailwind-v4) sets it.               |
 
 ### Targets
 
@@ -139,9 +140,11 @@ lightningCssProcessorPlugin({
 
 ## Imports
 
-`@import` is bundled with its `layer()`, `supports()` and media conditions. A relative path, a tsconfig alias or a package name resolves. A stylesheet imported twice appears once, at its last import, and an import that closes a cycle is skipped with a warning.
+`@import` is bundled with its `layer()`, `supports()` and media conditions. A relative path, a tsconfig alias or a package name resolves. A stylesheet imported twice appears once, at its last import, and an import that closes a cycle is skipped with a warning. Importing one stylesheet under two different `layer()` names fails.
 
 A root-relative or remote `@import` stays external and moves to the top of the output. An `@import` of a missing file, a dotfile or a file that is not `.css` is left as written with a warning that names the importing file. Relative `url()` references of an imported partial are rewritten to name the same file from the importing stylesheet, and the files they name are copied to the build output.
+
+In development, an edit to an imported partial rebuilds the stylesheets that import it, and so does creating a partial that was missing.
 
 ## CSS Modules
 

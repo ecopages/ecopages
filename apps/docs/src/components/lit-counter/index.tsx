@@ -7,6 +7,6 @@ export const LitCounter = eco.component<LitCounterProps, JsxRenderable>({
 		scripts: [{ src: './lit-counter.script.ts', ssr: true }],
 	},
 	render: ({ count = 0 }) => {
-		return <lit-counter count={count}></lit-counter>;
+		return <lit-counter attr:count={count}></lit-counter>;
 	},
 });

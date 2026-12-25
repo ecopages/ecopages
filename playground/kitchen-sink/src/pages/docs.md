@@ -11,7 +11,7 @@ stylesheets: ['./docs.css'],
 
 # MDX Route
 
-This page stays on the standalone Kita MDX pipeline so the kitchen sink exercises both markdown stacks side by side.
+This page stays on the standalone Kita MDX pipeline so the kitchen sink covers both MDX setups.
 
 - `.md` files are rendered by the standalone MDX integration with `@kitajs/html`.
 - `.mdx` files are rendered by the React integration and can participate in React Router navigation.

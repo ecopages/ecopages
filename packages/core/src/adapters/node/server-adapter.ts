@@ -28,6 +28,7 @@ import { bindRuntimeServer } from '../shared/runtime/bind-runtime-server.ts';
 import { createHostPolicy, type HostPolicy } from '../shared/http/host-policy.ts';
 import type { RuntimeHost } from './runtime-host.ts';
 import { compileApiRoutes, type ApiRoutes, type ServedRoute } from '../shared/http/api-request-pipeline.ts';
+import { assertDistinctIntegrationRoutes, assertIntegrationRoutePath } from '../shared/http/integration-routes.ts';
 import { createMountResponse, resolveMount, sitePathnameOf } from '../shared/http/base-path-mount.ts';
 import { serveDistFile } from '../shared/http/dist-file-handler.ts';
 import { applyResponseHeaders } from '../shared/http/response-headers.ts';
@@ -181,10 +182,11 @@ export class NodeServerAdapter {
 		this.requireCompleteDist = options.requireCompleteDist === true;
 		this.allowPortFallback = options.allowPortFallback !== false;
 		this.onDevelopmentRestart = options.onDevelopmentRestart;
-		this.apiHandlers = [
-			...(options.apiHandlers ?? []),
-			...this.appConfig.integrations.flatMap((integration) => this.readIntegrationRoutes(integration)),
-		];
+		const integrationRoutes = this.appConfig.integrations.flatMap((integration) =>
+			this.readIntegrationRoutes(integration),
+		);
+		assertDistinctIntegrationRoutes(integrationRoutes);
+		this.apiHandlers = [...(options.apiHandlers ?? []), ...integrationRoutes];
 		this.apiRoutes = compileApiRoutes(this.apiHandlers);
 		this.staticRoutes = options.staticRoutes || [];
 		this.errorPageLoaders = options.errorPageLoaders ?? {};
@@ -206,11 +208,10 @@ export class NodeServerAdapter {
 			await ensureIntegrationRuntimeReady({ appConfig, integrationName: name });
 			return next();
 		};
-		return (serveIntegration.routes?.({ appConfig, runtime }) ?? []).map((route) => ({
-			...route,
-			integration: name,
-			middleware: [whenReady, ...(route.middleware ?? [])],
-		}));
+		return (serveIntegration.routes?.({ appConfig, runtime }) ?? []).map((route) => {
+			assertIntegrationRoutePath(name, route);
+			return { ...route, integration: name, middleware: [whenReady, ...(route.middleware ?? [])] };
+		});
 	}
 
 	/**

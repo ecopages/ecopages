@@ -118,8 +118,15 @@ export interface ServeIntegration<C = EcoPagesElement> {
 	 * the handler: core waits for `setup` before the route's middleware and handler run.
 	 *
 	 * Each route goes through the pipeline of the app's own, cross-site policy included, but only the middleware on the
-	 * route itself runs. The most specific path wins, and the app's route wins a tie. All of them come before Pages,
-	 * `app.static()` views and endpoint files. A `path` has no Base Path, so browser code that requests it adds it.
+	 * route itself runs. All of them come before Pages, `app.static()` views and endpoint files. A `path` has no Base
+	 * Path, so browser code that requests it adds it.
+	 *
+	 * Start the path with a literal segment and name the rest as params, such as `/_orders/:id`. An app route with the
+	 * same method and pattern answers in its place, with a warning, and two Integrations with one are an error. Avoid
+	 * a wildcard: the order adds up a score per segment, so the app's `/:org/:project/:issue` comes before `/_orders/*`.
+	 *
+	 * Core limits the size of a body only where `schema.body` reads it. A handler that reads `request` itself sets its
+	 * own limit.
 	 *
 	 * A route does not make the app need a server by itself; `IntegrationPlugin.listServerRequirements()` does.
 	 */

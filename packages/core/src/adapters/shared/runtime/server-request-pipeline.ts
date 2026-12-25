@@ -20,6 +20,7 @@ import {
 	type EndpointRequestContext,
 	type EndpointRouteHandlerOptions,
 } from '../http/endpoint-route-handler.ts';
+import { findAppRoutesOnIntegrationRoutes } from '../http/integration-routes.ts';
 import { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { renderRuntimeBaseUrlFiles } from './runtime-base-url-files.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -90,7 +91,7 @@ export class ServerRequestPipeline {
 	/** The build files a production start serves from memory ({@link renderRuntimeBaseUrlFiles}). */
 	private readonly runtimeBaseUrlFiles = new Map<string, Buffer>();
 	/** Warnings already logged, so a dev route refresh repeats none of them. */
-	private readonly loggedEndpointWarnings = new Set<string>();
+	private readonly loggedRouteWarnings = new Set<string>();
 
 	public constructor(options: ServerRequestPipelineOptions) {
 		this.appConfig = options.appConfig;
@@ -166,14 +167,18 @@ export class ServerRequestPipeline {
 	}): Promise<void> {
 		this.ensureRouteRendererFactory();
 		await this.initSharedRouter();
-		this.warnExplicitRoutesOnEndpoints(options.apiHandlers);
+		this.warnSharedRoutes(options.apiHandlers);
 		this.configureResponseHandlers(options);
 	}
 
-	private warnExplicitRoutesOnEndpoints(apiHandlers: readonly ServedRoute[]): void {
-		for (const warning of findExplicitRoutesOnEndpoints(apiHandlers, this.router.templateRoutes)) {
-			if (!this.loggedEndpointWarnings.has(warning)) {
-				this.loggedEndpointWarnings.add(warning);
+	private warnSharedRoutes(apiHandlers: readonly ServedRoute[]): void {
+		const warnings = [
+			...findAppRoutesOnIntegrationRoutes(apiHandlers),
+			...findExplicitRoutesOnEndpoints(apiHandlers, this.router.templateRoutes),
+		];
+		for (const warning of warnings) {
+			if (!this.loggedRouteWarnings.has(warning)) {
+				this.loggedRouteWarnings.add(warning);
 				appLogger.warn(warning);
 			}
 		}

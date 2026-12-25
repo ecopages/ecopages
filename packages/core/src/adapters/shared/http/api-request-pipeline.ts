@@ -34,10 +34,11 @@ export type ServedRoute = ApiHandler & {
 };
 
 /**
- * API handlers with their patterns parsed and ordered from most to least specific.
+ * API handlers with their patterns parsed and ordered by the score of the pattern, highest first.
  *
  * @remarks Build it with {@link compileApiRoutes} when the handlers are known, so a request only walks the
- * list. Equal scores keep registration order.
+ * list. Equal scores keep registration order. The score is a sum over the segments, so a long pattern of params comes
+ * before a short one with a literal and a wildcard.
  */
 export type ApiRoutes<TRequest extends Request = Request, TServer = unknown> = ReadonlyArray<{
 	handler: ApiHandler<string, TRequest, TServer>;

@@ -10,6 +10,7 @@ import type { Docs } from '../config/define-docs.ts';
 import { AGENT_SKILLS_ROOT, SEARCH_INDEX_PATH, underDocsRoot } from '../config/urls.ts';
 import { DOCS_VERSION_ENV, docsBuildVersion, isDocsVersionId, toDocsVersionId } from '../config/versions.ts';
 import { docsMdx, type DocsMdxPlugins } from '../mdx/docs-mdx.ts';
+import { DOCS_KIT_PROCESSOR_NAME, type SiteRemarkPlugins } from '../mdx/site-remark-plugins.ts';
 
 /** The name `ecopagesJsxPlugin()` registers under. */
 const ECOPAGES_JSX_PLUGIN_NAME = 'ecopages-jsx';
@@ -49,14 +50,17 @@ function featureRouteFiles(docs: Docs): string[] {
  *
  * @remarks
  * A Processor, since only its `setup()` sees the finalized pages directory: `withDocs()` runs while the config module
- * loads, before core resolves `rootDir` from the loader's working directory. It contributes no build plugin.
+ * loads, before core resolves `rootDir` from the loader's working directory. It contributes no build plugin. It also
+ * carries the site's content plugins to the route files (`readSiteRemarkPlugins`), which get the app config.
  */
-class DocsRouteFilesCheck extends Processor {
+class DocsRouteFilesCheck extends Processor implements SiteRemarkPlugins {
 	private readonly docs: Docs;
+	readonly siteRemarkPlugins: SiteRemarkPlugins['siteRemarkPlugins'];
 
-	constructor(docs: Docs) {
-		super({ name: '@ecopages/docs-kit' });
+	constructor(docs: Docs, siteRemarkPlugins: SiteRemarkPlugins['siteRemarkPlugins']) {
+		super({ name: DOCS_KIT_PROCESSOR_NAME });
 		this.docs = docs;
+		this.siteRemarkPlugins = siteRemarkPlugins;
 	}
 
 	async setup(): Promise<void> {
@@ -222,7 +226,7 @@ export function withDocs(
 		],
 		processors: [
 			contentProcessorPlugin({ options: { collections } }),
-			new DocsRouteFilesCheck(docs),
+			new DocsRouteFilesCheck(docs, options.mdx?.remarkPlugins ?? []),
 			...(config.processors ?? []),
 		],
 	};

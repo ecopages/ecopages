@@ -16,113 +16,119 @@ sources:
   - packages/integrations/lit/src/lit-static-render-worker.ts
   - packages/integrations/lit/src/lit-static-render-protocol.ts
   - packages/integrations/lit/src/lit-static-render-error.ts
+  - packages/integrations/lit/src/lit-static-render-result.ts
+  - packages/integrations/lit/src/lit.constants.ts
+  - packages/integrations/lit/src/styled-mixin.ts
   - packages/integrations/lit/README.md
 ---
 
 # Lit
 
-`@ecopages/lit` owns `.lit.tsx` Pages and renders Lit custom elements for other Integrations when they hand it a Foreign Subtree. Lit SSR output uses declarative shadow DOM, so the browser keeps the server-rendered shadow roots and the element hydrates in place.
+`@ecopages/lit` owns `.lit.tsx` Pages. It also gives Lit custom elements their server markup on Pages that other Integrations own.
 
-## What it plugs into core
+`@lit-labs/ssr` writes an element's shadow root as declarative shadow DOM, so the browser shows it before any script runs and the element hydrates in place. Three things need care, and most of this page is about them: the server DOM must hold one element registry, hydration support must run before an element is defined, and a static export renders Lit Pages in a worker.
 
-| Contract                  | Lit                                                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Plugin name / extensions  | `lit` / `['.lit.tsx']`; options can override `extensions`                                                                   |
-| Declaration               | serve half `createServeIntegration()` in `./serve`; build half `LitPlugin extends IntegrationPlugin`, created by `litPlugin()` |
-| `jsxImportSource`         | not declared                                                                                                                |
-| Renderer                  | `LitRenderer`, built on `createIntegrationRenderer`; the build half passes `{ getRenderSession }` to `createServeIntegration`, which then renders through `createLitRenderer(getRenderSession)`, a `LitRenderer` subclass with `renderRemote`. A production start passes nothing and gets `LitRenderer` |
-| `serverDom`               | `{ kind: 'repair' }` calling `ensureLitDomShim()`                                                                           |
-| Global dependency         | `@ecopages/lit/hydrate-support` as a head module script, `data-eco-script-id="lit-hydrate-support"`, unshifted so it is first |
-| Build plugins             | none                                                                                                                        |
-| HMR strategy              | none; `hmr()` only invalidates Lit SSR script preloads when a script entrypoint changes                                     |
-| Static export             | `staticExport()` starts a worker session and returns a release                                                              |
+| Contract | Lit |
+| --- | --- |
+| Name and extensions | `lit`, `['.lit.tsx']`; the `extensions` option replaces the list |
+| Halves | `createServeIntegration()` in `./serve`, and `LitPlugin` around it for builds and development |
+| Renderer | `LitRenderer`. The build half passes `getRenderSession`, which adds `renderRemote` for the export worker |
+| `serverDom` | `repair`, through `ensureLitDomShim()` |
+| `ssrScriptPreload` | `own-and-foreign` |
+| Global script | `@ecopages/lit/hydrate-support`, the first of the Integration's head module scripts |
+| Build plugins, HMR strategy | None |
+
+## The path of one Lit Page
+
+1. Core evaluates the Page's `ssr: true` scripts on the server, so their elements are registered.
+2. `renderComponent` calls the function component and renders the result to a string. Children are rendered first and put where the component placed its slot marker.
+3. `transformDocumentHtml` removes the older `shadowroot` attribute that Lit writes beside `shadowrootmode`.
+4. If the Page has scripts assigned to Lit, `renderCustomElements` gives any remaining Lit element in the document its shadow root.
+5. In the browser, hydration support patches `LitElement`, then the element scripts run and hydrate.
 
 ## Why `serverDom` is a repair
 
-Installing a complete surface after an incomplete one replaces `customElements` and drops defined elements. Core therefore runs every `complete` server DOM installer, then every `repair`, before Integration `setup()` continues, whatever the config order. Lit installs its shim only while no custom element registry exists, and installs no DOM globals as an import side effect or on first render.
+Installing a complete DOM surface after an incomplete one replaces `customElements` and loses the elements already defined. Core therefore runs every `complete` installer, then every `repair`, whatever the config order, before Integration `setup()` continues.
+
+Lit's shim is incomplete, so it is a repair: it installs a registry only when none exists, then fills the few methods Lit needs. It runs only when core calls it, never as a side effect of an import or a first render.
+
+`custom-element-define.ts` changes Lit's server registry for development, where a reload defines a tag again. The new definition replaces the old one, and the old one returns if the new one throws. In production a second definition of a tag throws.
 
 ## Hydration support
 
-`lit-hydrate-support.ts` imports `@lit-labs/ssr-client/lit-element-hydrate-support.js` and `lit` from the app's own install, so the patched `LitElement` and `lit-html` are the ones the app's elements use. It is a module script of the app browser graph: it imports the app's `lit` instead of carrying its own copy.
+`lit-hydrate-support.ts` is a module script of the app's browser graph, not a prebuilt file. It must patch the same `LitElement` the app's elements extend, so it shares the app's `lit` module. This holds when both resolve to one installed copy.
 
-A bundler can evaluate `lit-element` in a chunk before this module's body, and then the global hook has already been skipped. The module checks `Object.hasOwn(LitElement, 'observedAttributes')` and applies the patch itself only when missing, so it never patches twice. Core places every Integration's global scripts before Component scripts in `document.head`, in config order, on a Lit Page and on a Page another Integration owns, which is what makes the patch precede element definitions ([From graph to HTML](/dev/graph-to-html)). An element defined before the patch reuses its declarative shadow root without hydrating it and renders its template a second time.
+A bundler may evaluate `lit-element` before this module's body, and Lit then skips its own hook. The module checks whether `LitElement` has the patch and applies it only when missing.
 
-## Renderer hooks
+The patch must also come before any element is defined. Core puts the global scripts of all Integrations before Component scripts in the head ([From graph to HTML](/dev/graph-to-html)). An element defined too early keeps its server shadow root but renders its template a second time.
 
-| Hook                   | Behavior                                                                                                                    |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `transformDocumentHtml`| `normalizeLitHtml`                                                                                                          |
-| `renderComponent`      | preloads the `ssr: true` scripts core assigns to Lit in the Component's tree (a Page's are preloaded by core before it renders), renders children to a string, calls the function component, serializes with `renderLitValueToString`, injects children at a slot marker |
-| `normalizeForeignChildProps` | `awaitForeignChildren`: waits for a promise in the children of a Foreign Child before it is queued |
-| `renderCustomElements` | `renderLitCustomElementsInMarkup`: gives the registered elements in markup another Integration produced their declarative shadow root |
-| `renderRemote`         | hands a Page to the static-export worker when a session exists                                                              |
+## Promises in a template
 
-`@lit-labs/ssr` never waits and writes a promise as `[object Promise]`. `renderLitValue` (`utils/lit-async-values.ts`) therefore walks the value before Lit renders it, once: `settleValue` awaits each promise, looks inside the result as soon as it settles, and runs directives, so it also finds a promise that a directive callback returns. Every promise gets a handler when it is first seen, so none rejects unhandled when something else ends the render. Only Lit knows which part of a template a value belongs to, so `readParts` renders each template once with recording directives and keeps the parts per template. A property that Lit does not write as an attribute gets its promise as it is. An element's own template is walked the same way while Lit renders it, but may not show a promise, since the browser renders that template again to hydrate it: `SynchronousElementRenderer` fails with the tag name.
+`@lit-labs/ssr` never waits, and writes a promise as `[object Promise]`. `renderLitValue()` therefore walks the value before Lit renders it and settles each promise, also inside nested templates, lists and the result of a directive. Three rules follow from how Lit works:
 
-There is no `streamComponent` hook, because Lit has no boundary: a Lit Page with `stream: true` renders whole and is sent as one document, and a Foreign Child always renders finished. All of a Lit render is therefore content outside every boundary, and `waitForContent` fails it at the [time limit](/dev/route-rendering#content-without-a-boundary) or when the client leaves.
+- **A property that Lit does not write as an attribute** gets its promise unchanged. Only Lit knows the kind of each part, so `readParts()` renders each template once with recording directives and keeps the result per template.
+- **Every promise gets a handler when first seen**, so none rejects unhandled if something else ends the render.
+- **An element's own template may not hold a promise.** The browser renders that template again to hydrate it and cannot wait either, so the render fails and names the tag.
 
-Registered elements stay registered for the rest of that render, so every one renders with its shadow DOM. Preload state lives on the `AppRuntime` (`customElementSsrPreloadScopes`), so separate apps keep separate histories. Every in-process render, serving and static export alike, preloads the script through the app module loader, which imports it from the server graph. Preload never runs the script through the browser asset pipeline, so a build emits no browser bundle for it beside the app-wide output. Every `ssr: true` script is preloaded, eager or lazy, so a Lit Component renders its element with its shadow DOM whichever Integration hosts it; `lazy` still controls browser loading. `LitPlugin` declares `ssrScriptPreload: 'own-and-foreign'`: Lit evaluates the scripts of its own Components and of Components whose Integration has no preloader, such as a Lit element declared on a Kita Component, but never a script another preloading Integration owns, such as a Radiant element's ([Route rendering](/dev/route-rendering#custom-element-ssr-scripts)). A stylesheet such a script imports with a binding (`static styles = unsafeCSS(styles)`) compiles to the app's processed CSS in the server build too, so the declarative shadow root carries the same styles hydration adopts ([Stylesheet imports](/dev/build-pipeline#stylesheet-imports)).
+Lit has no boundary and so no `streamComponent` hook. A Lit Page with `stream: true` is sent as one document, and the whole render counts as [content outside a boundary](/dev/route-rendering#content-without-a-boundary), with its time limit.
 
-```mermaid
-flowchart TD
-  R["IntegrationRenderer.render: assignSsrPreloadScripts once over Page, Layouts, Html and Component tree"] --> G["Global scripts of each taking-part Integration, config order, then Component scripts, in document.head"]
-  R --> A{"Script owner"}
-  A -- "Component of a preloading Integration ('own' or 'own-and-foreign')" --> O["That Integration's preloader"]
-  A -- "Kita, React or plain Component" --> L["First 'own-and-foreign' Integration: Lit"]
-  O --> RN["Render Page"]
-  L --> RN
-  RN --> HTML["Complete document string"]
-  HTML --> CE["renderCustomElements of each assigned Integration"]
-  CE --> LS["Lit: renderLitCustomElementsInMarkup gives Lit elements in Kita or React markup a declarative shadow root"]
-```
+## Lit elements on other Pages
 
-## Static export worker
+Two mechanisms work together, and neither depends on which Integration owns the Page:
 
-Lit only renders a declarative shadow root for markup that passes through `@lit-labs/ssr`, so core passes the finished document of a Page that has `ssr: true` scripts assigned to Lit through `renderCustomElements`. That covers a Lit element in a Kita Component on a Kita Page and in a Foreign Subtree spliced into a Lit Page alike ([Route rendering](/dev/route-rendering#custom-element-ssr-scripts)). `renderLitCustomElementsInMarkup` renames the elements that already have a declarative shadow root to a placeholder while it renders, so what Lit rendered earlier is not rendered twice. `@lit-labs/ssr` emits that template for every Lit element, including one that renders into the light DOM, so the check holds for all of them. React bodies are complete strings, so a Lit element written as a raw tag in a React Component gets its shadow root the same way. A Page with no Lit-assigned script is not touched.
+- **Preloading.** `own-and-foreign` means Lit evaluates the `ssr: true` scripts of its own Components and of Components whose Integration has no preloader, such as Kita. It never takes a script that another preloading Integration owns, such as a Radiant element's. Lazy scripts are preloaded too; `lazy` only controls the browser.
+- **A pass over the document.** `renderLitCustomElementsInMarkup()` renders the registered elements in markup that Lit did not produce: a Lit element on a Kita Page, in a Foreign Subtree, or as a raw tag in React.
 
-Serving renders every Lit Page in-process and starts no worker. `LitPlugin.staticExport()` starts a worker thread that bootstraps its own app runtime. The client starts it with `new Worker(new URL('./lit-static-render-worker.ts', import.meta.url))`, from the installed `@ecopages/lit`: the package stays external to the server graph, as every published Ecopages package does, so the worker is never an entry of the graph and runs on the same core as the build. It loads the config from `absolutePaths.configModule`, the config graph's copy under `ecopages build`, or from `absolutePaths.config` when no build of the config loaded it, with the build's `distDir` and `workDir` (`directories`), and takes the graph record (`AppRuntime.serverGraph`), so it reads the graph's module map and renders the modules `ecopages start` serves. Static export renders Lit-owned Page routes in the worker, which preloads their `ssr: true` scripts before each render so `@lit-labs/ssr` sees the registered custom element. The worker marks its runtime as in static generation, so a script that fails to preload fails the export. The session only owns the worker; a Page that renders on the main thread preloads through `IntegrationRenderer.render()`, as in the worker.
+The pass must not render an element twice, so it first renames elements that already have a declarative shadow root to a placeholder. Lit writes that template for every element, including one that renders into the light DOM, so its presence is a safe sign.
+
+Preloading imports the script from the server graph, never through the browser asset pipeline, so it adds no browser bundle. A stylesheet that the script imports has the same processed CSS on both sides ([Stylesheet imports](/dev/build-pipeline#stylesheet-imports)). [Route rendering](/dev/route-rendering#custom-element-ssr-scripts) has the assignment rules.
+
+## The static export worker
+
+During `ecopages build`, Lit Pages render in a worker thread with its own app runtime. Serving starts no worker.
 
 ```mermaid
 sequenceDiagram
-    participant Core as "Static export"
-    participant Plugin as "LitPlugin"
-    participant Main as "Main thread renderer"
-    participant Worker as "Static render worker"
-    Core->>Plugin: "staticExport(context)"
-    Plugin->>Worker: "init (config path, directories)"
-    Worker-->>Plugin: "ready"
-    Main->>Worker: "render (file, params, query)"
-    Worker-->>Main: "result or error"
-    Core->>Plugin: "release (dispose session)"
+    participant Core as Static export
+    participant Plugin as LitPlugin
+    participant Main as Main thread renderer
+    participant Worker as Render worker
+    Core->>Plugin: staticExport(context)
+    Plugin->>Worker: init
+    Worker-->>Plugin: ready
+    Main->>Worker: render (file, params, query)
+    Worker-->>Main: result or error
+    Core->>Plugin: release
+    Plugin->>Worker: shutdown
+    Worker-->>Plugin: shutdown-complete
 ```
 
-- Pages with `locals` or explicit `props` decline the worker path and render in-process: request locals are not sent through the worker protocol, and explicit props are not passed because the worker re-imports the route module.
-- The worker restores the production browser build from the asset ledger, so a Lit Page links the same app-wide outputs as any other Page. It loads its config with `globalScriptResolution: 'browser-build'`, so its activations resolve no global script, and it resolves the global scripts such as hydration support with `resolveIntegrationDependencies()` after that restore, not at init, so the worker bundles none of them on its own into `dist/client` ([Build pipeline](/dev/build-pipeline), [Ledger and start](/dev/ledger-and-start)).
-- The init message carries the package folders the build keyed (`sourceKeys.packageFolders()`), and the worker adopts them before it renders. The worker imports the modules the build compiled and compiles none, so without them it could not resolve the package keys those modules name, such as a linked package's island ([Build pipeline](/dev/build-pipeline#portable-paths)).
-- `ECOPAGES_LIT_STATIC_RENDER_WORKER=true` makes the worker skip processor `.setup()`; the main thread already prepared artifacts. Integration setup still runs in the worker.
-- Teardown disposes the session; the release returned by `staticExport()` does the same so no worker outlives the export.
+The export starts the worker without waiting, so it boots while the browser graph builds, and waits only before the first Page render. Renders run one at a time. The release, `teardown()` and a failed start all dispose the session, so no worker outlives the export.
 
-`staticExport()` throws without `appConfig.absolutePaths.config`, and passes the export's output and work directories with `context.baseUrl`. That triple is the worker's identity: a later start with the same identity reuses the worker, a different one disposes it and starts another. The `init` message carries the directories, so the worker reads the ledger of the build it exports even when the configured `distDir` holds an earlier build. The generator starts the export without awaiting it and waits for it only before the first Page render, so the worker boots while the browser graph is planned and built; a failed export still fails the build. Renders run one at a time through one worker.
+A Page with `locals` or explicit `props` renders on the main thread instead: `locals` belong to a request, and the worker loads the route module itself.
 
-| Message | Direction | Purpose |
-| --- | --- | --- |
-| `init` | main to worker | Load the config module with the export's directories and bootstrap the runtime |
-| `ready` | worker to main | Worker initialized |
-| `render` | main to worker | Render one Lit Page route (`filePath`, `params`, optional `query`) |
-| `result` / `error` | worker to main | HTML with optional `cacheStrategy`, `sourceDependencyPaths` and `metadata`, or the error |
-| `shutdown` | main to worker | Wait for active renders, tear down Integrations, close the port |
-| `shutdown-complete` | worker to main | Teardown done; the client then waits for the worker to exit and terminates it after a timeout |
+The worker must render exactly what `ecopages start` will serve, so `init` carries what it cannot work out:
 
-`postMessage` cannot carry an error's class, so `error` carries the status of a thrown `HttpError`, and the main thread rebuilds an `HttpError` with it; without the status, a Page throwing `HttpError.NotFound()` in the worker would render as a 500. The worker's name, message and stack stay on the rebuilt error's `cause`.
+| Field | Why |
+| --- | --- |
+| `configModulePath` | The compiled config of this build, or the source config when no build made one |
+| `directories` | The ledger of this build, not an older one in the configured `distDir` |
+| `serverGraph` | The worker imports the modules the build emitted and compiles none |
+| `sourceKeyPackages` | Without the folders, it could not resolve the package keys those modules name |
+| `runtimeOrigin` | The base URL of the export |
 
-## Custom-element registration
+A change to the config path, origin, directories or graph folder replaces the worker. The package stays external to the server graph, so the worker always starts from the installed `@ecopages/lit`.
 
-`custom-element-define.ts` replaces a tag's definition on Lit's SSR registry during development reloads, since that registry warns on a second `define` and has no `delete`. A second definition during production SSR throws. The browser registry cannot replace a tag.
+### Order inside the worker
+
+- **Processors are not set up.** The main thread already prepared their files; `ECOPAGES_LIT_STATIC_RENDER_WORKER` tells core to skip them. Integrations are set up.
+- **The ledger is restored on the first render, not at `init`,** because the main thread has not written it yet when the worker starts. It stays unsealed, since rendering may still reveal dependencies.
+- **Global scripts resolve after that restore.** Earlier, the worker would bundle its own copies into `dist/client`.
+
+### Errors
+
+`postMessage` loses an error's class. The `error` message therefore carries the status of an `HttpError`, and the main thread builds a new one. Without it, a Page that throws `HttpError.NotFound()` would become a 500. The worker's own message and stack are on the new error's `cause`.
 
 ## HMR
 
-Lit has no HMR strategy. Script HMR comes from core; the Integration's `hmr()` additionally drops the SSR preload record of a changed script ([HMR strategies](/dev/hmr-strategies)).
-
-## See also
-
-[Islands and hydration](/dev/islands-hydration), [Integrations and Foreign Children](/dev/integrations-foreign-children), [Kita](/dev/kita) (a common outer shell for Lit).
+Core handles script updates. Lit only drops the preload record of a changed script, so the next render evaluates it again ([HMR strategies](/dev/hmr-strategies)).

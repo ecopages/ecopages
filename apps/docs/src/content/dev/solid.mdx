@@ -23,7 +23,7 @@ sources:
 | Build plugins             | server-only removal and Foreign Boundaries for the browser, then `@solidjs/compiler`, once per environment            |
 | Global dependencies       | Solid's hydration script, which records events until the roots hydrate                         |
 
-An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
+An app chooses the extension, so each plugin asks core who owns a file (`findIntegrationForFile`) and matches no name of its own. `createSolidOwnership` leaves out a file whose `@jsxImportSource` names another JSX runtime, such as those of the Dev Toolbar in this repository, so its own runtime compiles it. `jsxImportSource` stays unset: Solid's compiler handles all JSX, so no JSX runtime is ever imported.
 
 ## Folders
 

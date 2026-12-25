@@ -68,40 +68,35 @@ export function noticeQuery(notice: CartNotice): string {
 	return new URLSearchParams({ notice }).toString();
 }
 
+/** A line that holds fewer than a change asked for: how many it asked for, and how many the store left in it. */
+type Shortage = Required<Pick<CartMessage, 'variantId' | 'wanted' | 'held'>>;
+
 /**
- * The query the cart form's redirect carries when a change left lines short: for each, which variant, and how many the
- * change asked the cart to hold.
+ * The query the cart form's redirect carries when a change left lines short, with each {@link Shortage}.
  */
-export function shortageQuery(shortages: Pick<CartMessage, 'variantId' | 'wanted'>[]): string {
+export function shortageQuery(shortages: Pick<CartMessage, 'variantId' | 'wanted' | 'held'>[]): string {
 	const query = new URLSearchParams({ notice: 'short' satisfies CartNotice });
-	for (const { variantId, wanted } of shortages) {
+	for (const { variantId, wanted, held } of shortages) {
 		query.append('line', String(variantId));
 		query.append('wanted', String(wanted));
+		query.append('held', String(held));
 	}
 	return query.toString();
 }
 
-/**
- * The notice query for the cart page after several changes, so that a later change does not take away what an earlier
- * one has to say.
- *
- * @param earlier The query of the notice so far, or an empty string.
- * @param changed The variants the latest change set. An earlier shortage of theirs no longer holds.
- * @param latest The query of the notice the latest change brought, or an empty string.
- *
- * @remarks
- * Shortages add up. Any other notice speaks for the whole cart and goes before them, as in the answer of one change.
- */
-export function carryNotice(earlier: string, changed: readonly string[], latest: string): string {
-	const before = new URLSearchParams(earlier);
-	const after = new URLSearchParams(latest);
-	const other = [after, before].find((query) => query.has('notice') && !isShortage(query));
-	if (other) return other.toString();
-	const shortages = new Map([...wantedLines(before)].filter(([variantId]) => !changed.includes(variantId)));
-	for (const [variantId, wanted] of wantedLines(after)) shortages.set(variantId, wanted);
-	return shortages.size > 0
-		? shortageQuery(Array.from(shortages, ([variantId, wanted]) => ({ variantId, wanted })))
-		: '';
+/** The shortages a query of the cart page names, by variant; none when its notice is another one. */
+function shortagesOf(query: URLSearchParams): Map<string, Shortage> {
+	if (!isShortage(query)) return new Map();
+	const wanted = query.getAll('wanted');
+	const held = query.getAll('held');
+	return new Map(
+		query
+			.getAll('line')
+			.map((variantId, index) => [
+				variantId,
+				{ variantId, wanted: Number(wanted[index]), held: Number(held[index]) },
+			]),
+	);
 }
 
 /** Whether a query of the cart page names lines that hold fewer than asked. */
@@ -109,27 +104,46 @@ export function isShortage(query: URLSearchParams): boolean {
 	return query.get('notice') === ('short' satisfies CartNotice);
 }
 
-/** The lines a shortage query names, each with the quantity asked for. */
-function wantedLines(query: URLSearchParams): Map<string, number> {
-	const wanted = query.getAll('wanted');
-	return new Map(query.getAll('line').map((variantId, index) => [variantId, Number(wanted[index])]));
+/**
+ * The notice query for the cart page after several changes, so that a later change does not take away what an earlier
+ * one has to say.
+ *
+ * @param earlier The query of the notice so far, or an empty string.
+ * @param changed The variants set since. An earlier shortage of theirs no longer holds.
+ * @param latest The query of the notice brought since, or an empty string.
+ *
+ * @remarks
+ * Shortages add up. Any other notice speaks for the whole cart and goes before them, as in the answer of one change.
+ */
+export function carryNotice(earlier: string, changed: Iterable<string>, latest: string): string {
+	const before = new URLSearchParams(earlier);
+	const after = new URLSearchParams(latest);
+	const other = [after, before].find((query) => query.has('notice') && !isShortage(query));
+	if (other) return other.toString();
+	const shortages = shortagesOf(before);
+	for (const variantId of changed) shortages.delete(variantId);
+	for (const [variantId, shortage] of shortagesOf(after)) shortages.set(variantId, shortage);
+	return shortages.size > 0 ? shortageQuery([...shortages.values()]) : '';
 }
 
 /**
  * The shortage message for the cart page, one sentence for each line the query names, or `null` when it names none
- * that the cart still shows short.
+ * that the cart still holds as the store left it.
  *
  * @remarks
  * The page words the message from the cart it reads, not from text in the URL, so a crafted link can only make it say
- * what the cart really holds, and only for a line that is short.
+ * what the cart really holds. A line that holds another quantity than the store left was changed since, in another tab
+ * or by an assistant, and what it holds is no longer the stock.
  */
 export function shortageNotice(cart: Cart | null, query: Record<string, unknown>): string | null {
-	if (query.notice !== ('short' satisfies CartNotice)) return null;
-	const wantedOf = new Map([query.line].flat().map((id, index) => [id, Number([query.wanted].flat()[index])]));
+	const params = new URLSearchParams(
+		Object.entries(query).flatMap(([name, value]) => [value].flat().map((entry) => [name, String(entry)])),
+	);
+	const shortages = shortagesOf(params);
 	const sentences = (cart?.lines ?? []).flatMap((line) => {
-		const wanted = wantedOf.get(line.variantId);
-		return wanted && Number.isInteger(wanted) && wanted <= MAX_LINE_QUANTITY && line.quantity < wanted
-			? [describeShortage(describeLine(line), line.quantity, wanted)]
+		const { wanted = 0, held } = shortages.get(line.variantId) ?? {};
+		return Number.isInteger(wanted) && wanted <= MAX_LINE_QUANTITY && line.quantity === held && held < wanted
+			? [describeShortage(describeLine(line), held, wanted)]
 			: [];
 	});
 	return sentences.length > 0 ? sentences.join(' ') : null;

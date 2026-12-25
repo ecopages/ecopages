@@ -94,9 +94,13 @@ export interface CartMessage {
 	type: 'error' | 'warning' | 'info';
 	code: string;
 	content: string;
-	/** For `quantity_reduced`: the variant whose line holds less than asked, and how many the change asked it to hold. */
+	/**
+	 * For `quantity_reduced`: the variant whose line holds less than asked, how many the change asked it to hold, and
+	 * how many the store left in it.
+	 */
 	variantId?: string;
 	wanted?: number;
+	held?: number;
 }
 
 export interface Cart {

@@ -725,6 +725,9 @@ importers:
       '@ecopages/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@ecopages/dev-toolbar':
+        specifier: workspace:*
+        version: link:../../../packages/dev-toolbar
       '@ecopages/e2e-solid-kit':
         specifier: workspace:*
         version: link:../solid-kit

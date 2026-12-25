@@ -77,6 +77,7 @@ Read `props` where you use them and do not take them apart in the parameter list
 - **`<html>`, `<head>` and `<body>` belong in the Html template**, `src/includes/html.tsx`. The Page hydrates inside `<body>`, so a Page or a Layout that renders one of them is an error that names its file. A Layout can return a fragment.
 - **Title and description** come from the `metadata` of the Page. Solid's `useHead` works in the Html template only. In a Page, a Layout or an island it is an error on the server.
 - **Props reach the browser.** What the `props` option returns, and the Params and Query, are in the HTML, so return nothing private. Request `locals` stay on the server.
+- **Props travel as JSON**, those of a Page, its Layouts and an island. Pass strings, finite numbers, booleans, `null`, and plain objects or arrays of them. A `Date`, a `Map`, `NaN` or a function would arrive changed or not at all, so it is an error in development that names the prop. Send a date as text: `date.toISOString()`.
 - **Plain components work.** Use `eco.component()` for one that a Page of another Integration renders, or that declares `dependencies`. The stylesheets a plain component imports load with the Page.
 
 ## Streaming
@@ -162,6 +163,13 @@ The server renders that component, and its own Integration runs it in the browse
 ## Development
 
 In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page.
+
+## Differences from React
+
+- **MDX** has no Solid form. Render it with [Ecopages JSX](/docs/integrations/ecopages-jsx) and `EcoEmbed`, as the `blog-solid` template does. The MDX content is static HTML on a Solid Page.
+- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load a component later, use `lazy` of `solid-js` in a `<Loading>`.
+- **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
+- **`ctx.renderPartial` returns static HTML** for a component that no Page shows as an island.
 
 ## Related guides
 

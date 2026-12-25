@@ -94,5 +94,9 @@ An edit to a module that exports only components appears in the running page. Th
 ## What a Page sends to the browser
 
 - What the `props` of the Page returned, its Params and Query, and the props of its Layouts. Request `locals` never leave the server.
+- The props of each island.
+- The code of each loader, such as the function in a `createMemo`, and of the modules it imports. Put no API key, database query or other secret in one.
 - The value of each async computation the server waited for, so the browser does not ask for it again.
 - For an error, a general message. In production, Solid keeps the message of a server error out of the document.
+
+Props travel as JSON. Pass strings, finite numbers, booleans, `null`, and plain objects or arrays of them. A `Date`, a `Map`, `NaN` or a function would arrive changed or not at all, so it is an error in development that names the prop.

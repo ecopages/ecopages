@@ -27,7 +27,7 @@ sources:
 
 ## Flow
 
-`bin/cli.js` loads `bin/init.js` only for `init`, so the other commands do not pay for `giget` or `@clack/prompts`.
+`bin/cli.js` loads `bin/init.js` only for `init`, so the other commands do not load `giget` or `@clack/prompts`.
 
 ```mermaid
 flowchart TD
@@ -65,46 +65,79 @@ flowchart TD
 - `--install` with `--no-install`, `--interactive` with `--no-interactive`, and `--start` with `--no-start` are mutually exclusive. `--start` implies an install and fails with `--no-install`.
 - With no directory, a TTY gets the interactive creator; outside a TTY the directory is required.
 
-Interactive mode prompts only for what the flags left out: directory, then the template (the official ones from the manifest, or "Community template" and a source), then install and start. Non-interactive runs install only with `--install` or `--start`. The package manager is taken from `npm_config_user_agent`: Bun or pnpm if it starts with that name, npm otherwise. `spawnPackageManager` starts it, on Windows through a shell because npm and pnpm are `.cmd` files there; the command line holds fixed words only, and the project folder is passed as the working directory.
+Interactive mode asks only for what the flags left out. Other runs install only with `--install` or `--start`. The package manager comes from `npm_config_user_agent`: Bun or pnpm if it starts with that name, npm otherwise. On Windows `spawnPackageManager` starts it through a shell, because npm and pnpm are `.cmd` files there. The command line holds fixed words only, and the project folder is passed as the working directory, so no user text reaches the shell.
 
 ### Official and community sources
 
-The official list is `packages/ecopages/templates.json`, sorted by `order`; the entry with `"default": true` (currently `jsx`) is used when no template is named. Each entry has an `id`, display text, a `category`, the `source` folder under `templates/`, the `packageDirectory` inside it that holds `package.json` (`.` except for `llm-wiki`, which uses `app`), and the Integrations it uses. An optional `buildOutputs` lists the files under `dist/` that the template's build must emit; without it the smoke checks expect `dist/client/index.html`. It is kept in the manifest so `ecopages init` never copies it into a project.
+The official list is `packages/ecopages/templates.json`, sorted by `order`. The entry with `"default": true` (`jsx`) is used when no template is named.
 
-An official template resolves to `github:ecopages/ecopages/templates/<source>#<ref>`, where `officialTemplateRef` derives the ref from the CLI's own `package.json` version. For a release it is `v<version>`: the publish workflow pushes that tag after a release, so a published CLI downloads templates from the commit it was released from, and the download only works once the tag exists. A canary version (`0.11.0-canary-<datetime>-<sha>`) has no tag, so its ref is the 7-character commit at the end of the version; the GitHub tarball endpoint that `giget` calls accepts an abbreviated SHA. Either way `init` rewrites `workspace:*` in the template to the CLI's exact version, so `ecopages@canary init` produces a project on that canary.
+| Field | Meaning |
+| --- | --- |
+| `id`, `category` and display text | What the prompt and the docs show |
+| `source` | The folder under `templates/` |
+| `packageDirectory` | Where `package.json` is: `.`, or `app` for `llm-wiki` |
+| `integrations` | The Integrations it uses; the browser tests read them too |
+| `buildOutputs` | The files its build must emit, `dist/client/index.html` by default. It is here so that `init` never copies it into a project |
 
-A community source goes through `normalizeGitSource`. A string that already starts with `github:`, `gitlab:`, `bitbucket:` or `sourcehut:` is a giget source and passes unchanged. A URL on `github.com`, `gitlab.com`, `bitbucket.org` or `git.sr.ht` is converted to one: the provider helpers read the `tree`, `blob` or `src` marker, the ref and the sub-path out of the URL path, so a link to a folder at a tag becomes `github:owner/repo/folder#tag`, and a trailing `.git` is dropped. Any other host, a malformed URL, or a path without a repository fails with an error that names the problem. A community template has `packageDirectory` `.`.
+An official template resolves to `github:ecopages/ecopages/templates/<source>#<ref>`, and `officialTemplateRef` derives the ref from the CLI's own version:
+
+- **A release** uses the tag `v<version>`, which the publish workflow pushes after the release. A published CLI therefore downloads templates from the commit it was released from, once the tag exists.
+- **A canary** (`0.11.0-canary-<datetime>-<sha>`) has no tag. It uses the 7-character commit at the end of the version, which the GitHub tarball endpoint accepts.
+
+A community source goes through `normalizeGitSource`. A string that starts with `github:`, `gitlab:`, `bitbucket:` or `sourcehut:` passes unchanged. A URL on one of the four hosts is converted: a link to a folder at a tag becomes `github:owner/repo/folder#tag`. Any other host, a malformed URL, or a path without a repository fails.
 
 ### The project manifest
 
-After the download, `updateProjectManifest` reads `<packageDirectory>/package.json` in the downloaded project and fails if it is missing. It sets `name` to the directory's base name. For an official template it also replaces each `workspace:*` in the four dependency blocks with the CLI's version, because templates live in the monorepo and depend on its packages by workspace link; if any `workspace:` range remains, it fails. A community template's `package.json` is left otherwise as it was.
+After the download, `updateProjectManifest` sets `name` in `<packageDirectory>/package.json` to the directory's base name. For an official template it also replaces each `workspace:*` with the CLI's exact version, because templates live in the monorepo and depend on its packages by workspace link. A `workspace:` range that remains fails. A community template's `package.json` stays otherwise as it was.
 
 ### Install scripts
 
-pnpm 11 fails an install that meets an install script nobody approved, and the CLI brings in esbuild, which has one, through `tsx`. `approvePnpmBuilds` writes a `pnpm-workspace.yaml` with `allowBuilds: esbuild` beside the project's `package.json`. Outside a workspace it does so whichever package manager ran `init`, because npm, Yarn and Bun ignore the file. It approves nothing else. A template that ships its own `pnpm-workspace.yaml` keeps it. A project created inside a pnpm workspace gets none: the file would make the project its own workspace, and pnpm reads the approvals from the outer root. Inside an npm, Yarn or Bun workspace it gets the file only when pnpm runs `init`: pnpm reads neither `workspaces` in a `package.json` nor `lerna.json`, so it needs the approvals in the project, but the file also makes the project its own workspace root for `findWorkspaceRoot`, and Ecopages then no longer routes or serves files of sibling folders ([Routing](/dev/routing)).
+pnpm 11 fails an install that meets an install script nobody approved, and the CLI brings in esbuild, which has one, through `tsx`. `approvePnpmBuilds` therefore writes a `pnpm-workspace.yaml` with `allowBuilds: esbuild` beside the project's `package.json`. It approves nothing else.
+
+| Project | File written |
+| --- | --- |
+| Outside a workspace | Yes, whichever package manager ran `init`; npm, Yarn and Bun ignore it |
+| Inside a pnpm workspace | No. It would cut the project off, and pnpm reads the approvals from the outer root |
+| Inside an npm, Yarn or Bun workspace | Only when pnpm runs `init`. pnpm needs the approvals there, but the file also makes the project its own workspace root, so Ecopages no longer routes or serves files of sibling folders ([Routing](/dev/routing#what-fails)) |
+| The template ships the file, or has no `ecopages` dependency | No |
 
 ### Failures
 
-`createProjectFolder` downloads and prepares the project in a new temporary folder (`.<name>-` and six random characters) in the nearest folder that exists above the target (`nearestExistingFolder`, which fails when not even the drive or share exists), then moves it to the target with `fileSystem.moveDirectory`. A failure up to that point removes the temporary folder and nothing else. A target that exists is refused before the download, a link that leads nowhere included, and so is one that appears during it: the move never merges into it or replaces it. A process killed during the download leaves the temporary folder. From the move on the project belongs to the user: when the install or the dev server fails, `runProjectCommand` keeps the directory, and the error names the command that failed and the one to continue with.
+`createProjectFolder` prepares the project in a temporary folder, in the nearest folder that exists above the target, and then moves it into place in one step.
+
+- **A failure before the move** removes the temporary folder and nothing else. A process killed during the download leaves it.
+- **A target that exists** is refused before the download, a link that leads nowhere included, and so is one that appears meanwhile. The move never merges or replaces.
+- **After the move the project belongs to the user.** When the install or the dev server fails, the directory stays, and the error names the command to continue with.
 
 ## Keeping templates valid
 
-A template is a package in the monorepo workspace, so it is built and tested with the rest of the repository, and three checks guard what `init` later depends on.
+A template is a package in the monorepo workspace, so it is built and tested with the rest of the repository. These checks guard what `init` depends on:
 
 | Check | What it verifies | Runs |
 | --- | --- | --- |
-| `pnpm check:templates` (`scripts/check-templates.ts`) | The manifest and the `templates/` folders list the same ids; `order` values are unique; exactly one default; each entry has its required fields and at least one Integration, and any `buildOutputs` is a non-empty list of paths under `dist/`; each template's package is named `@ecopages/template-<id>`; its `tsconfig.json` includes `.eco/types.d.ts`, the app's types entry; every `@ecopages/*` and `ecopages` dependency on a workspace package is `workspace:*`; a `workspace:` range names a real package; no `latest`, `*`, `workspace:^` or `workspace:~`; no `-alpha.` or `-beta.` Ecopages prerelease; the external packages `@ecopages/jsx`, `@ecopages/radiant`, `@ecopages/radiant-ui` and `@ecopages/signals` are at the ranges the script pins. It then asserts the agent skill packs, and that no template source outside the origin-root templates (`ORIGIN_ROOT_TEMPLATES`) spells a URL the build leaves as written without the app's `basePath` (`BASE_PATH_RULES`): a root-relative JSX `href`, `src` or `action`, a `location.assign()` or `new URL()` of a root-relative string or a bare `toPagePath()`, a fixed image `publicPath`, a root-relative `url()` in a stylesheet and a root-relative manifest icon. | The `static` CI job, as part of `test:ci:static` |
-| Agent skills (`scripts/sync-template-agent-skills.ts`) | The keys of `TEMPLATE_SKILL_PACKS` match the official ids, and each template's `.agents/skills` folder holds exactly the packs it maps to, with a `.agents/README.md`. `pnpm sync:template-skills` writes them. | Inside `check:templates` |
-| `pnpm smoke:templates` (`scripts/smoke-templates.ts`) | Each template builds with `pnpm run build` and emits every file in its `buildOutputs` (`dist/client/index.html` by default); Electrobun also runs its own tests. Pass ids to check a subset. | The `unit` CI job |
-| `pnpm smoke:packed` (`scripts/smoke-packed-templates.ts`) | Builds and packs every publishable package, then for each template creates a project from its folder with the workspace dependencies replaced by the tarballs, approves install scripts with the `approvePnpmBuilds` that `init` runs, runs `pnpm install`, `ecopages build` and the template's `typecheck` script, checks that no repository package was installed from the registry, and checks the files in the template's `buildOutputs`. `html` is also served with `preview` and `electrobun` with `start` after its `src` folder is deleted, each must answer `/` with HTML and stop on `SIGTERM`. Pass template ids to run a subset; the default list is `html`, `jsx`, `jsx-postcss`, `jsx-css-modules`, `react`, `react-postcss`, `solid`, `blog-solid`, `lit-jsx`, `electrobun`, `eco-commerce`, `ecoshop` and `docs-starter`. | The Packed templates workflow, only for the `changeset-release/main` pull request and manual dispatch |
+| `pnpm check:templates` (`scripts/check-templates.ts`) | The manifest, the packages and the sources; see below | The `static` CI job |
+| Agent skills (`scripts/sync-template-agent-skills.ts`) | Each template's `.agents/skills` holds exactly the packs `TEMPLATE_SKILL_PACKS` maps to it. `pnpm sync:template-skills` writes them | Inside `check:templates` |
+| `pnpm smoke:templates` (`scripts/smoke-templates.ts`) | Each template builds and emits its `buildOutputs`; Electrobun also runs its own tests. Pass ids to check a subset | The `unit` CI job |
+| `pnpm smoke:packed` (`scripts/smoke-packed-templates.ts`) | Each template of `defaultTemplateIds` installs, builds and passes its typecheck against packed tarballs; see below | The Packed templates workflow, for the `changeset-release/main` pull request and by hand |
 
-`smoke:packed` is the one that proves what a user gets: `check:templates` and `smoke:templates` work inside the workspace, where `workspace:*` always resolves, while the packed run installs the same files the way a published project would. The test layers around it are in [Testing](/dev/testing).
+`check:templates` fails when:
+
+- the manifest and the `templates/` folders list different ids, an `order` repeats, there is not exactly one default, or an entry misses a required field
+- a package is not named `@ecopages/template-<id>`, or its `tsconfig.json` leaves out `.eco/types.d.ts`
+- a workspace package is not at `workspace:*`, a range is `latest` or `*`, or an external Ecopages package such as `@ecopages/jsx` is not at the range the script pins
+- a source spells a URL without the app's `basePath` (`BASE_PATH_RULES`), such as a root-relative `href`; `ORIGIN_ROOT_TEMPLATES` are exempt
+
+`smoke:packed` is the one that proves what a user gets, since inside the workspace `workspace:*` always resolves. It packs every publishable package, creates each project with the tarballs in place of the workspace links, and checks that no repository package came from the registry. Three templates are also served and must answer `/` and stop on `SIGTERM`: `html` with `preview`, `ecoshop` with `start`, and `electrobun` with `start` on Bun after its `src` folder is deleted.
+
+[Testing](/dev/testing) covers the test layers around these checks.
 
 ## Adding or changing a template
 
 1. Add the folder under `templates/`, named after the id, with a `package.json` named `@ecopages/template-<id>`, and workspace dependencies as `workspace:*`.
 2. Add its entry to `packages/ecopages/templates.json` with a unique `order`.
 3. Add its id to `TEMPLATE_SKILL_PACKS` and run `pnpm sync:template-skills`.
-4. List the pages its build must emit in `buildOutputs` when `dist/client/index.html` alone does not prove the build. Run `pnpm check:templates` and `pnpm smoke:templates`; add the id to `defaultTemplateIds` in `smoke-packed-templates.ts` if the release check should cover it. Add a check to `solid-control.test.e2e.ts` for a template that uses Solid.
-5. Update the list of ids in `packages/ecopages/README.md`.
-6. If the template has Vitest tests, give it a `vitest.config.ts` with its own project name, then add it to the root `vitest.config.ts` with `configuredProject(name, folder)`, which also gives it the local worker limit, and the project to the `test:vitest` script and `scripts/test-vitest-windows.ts`, and list it in [Testing](/dev/testing).
+4. List the files its build must emit in `buildOutputs` when `dist/client/index.html` alone does not prove the build.
+5. Add a control and a link of its home page to `visits` in `e2e/fixtures/templates/controls.test.e2e.ts`, which fails for a template without them. A template that uses Solid also gets a `<id>.test.e2e.ts` beside it that calls `describeSolidTemplate`.
+6. Run `pnpm check:templates` and `pnpm smoke:templates`. Add the id to `defaultTemplateIds` in `smoke-packed-templates.ts` if the release check should cover it.
+7. Update the list of ids in `packages/ecopages/README.md`.
+8. If the template has Vitest tests, give it a `vitest.config.ts` and add it to the root `vitest.config.ts` with `configuredProject(name, folder)`. Add the project to the `test:vitest` script and to `scripts/test-vitest-windows.ts`, and list it in [Testing](/dev/testing).

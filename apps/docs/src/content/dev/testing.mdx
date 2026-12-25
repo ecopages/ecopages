@@ -37,7 +37,7 @@ sources:
 
 # Testing
 
-Four layers test Ecopages: Vitest in Node, Vitest in a real browser, Playwright against running apps, and smoke scripts that build and start whole apps. Each layer is cheap where it can be and wired only where it is needed. The commit hook runs the Vitest layers and the type checks; CI adds the Playwright suites, the template and recipe builds and a Windows job. [Benchmarks and CI](/dev/benchmarks-and-ci) covers the benchmarks and the pull request stats comment that run beside them.
+Four layers test Ecopages: Vitest in Node, Vitest in a real browser, Playwright against running apps, and smoke scripts that build and start whole apps. The commit hook runs the Vitest layers and the type checks. CI adds the Playwright suites, the template and recipe builds and a Windows job. [Benchmarks and CI](/dev/benchmarks-and-ci) covers the benchmarks and the pull request stats comment.
 
 ```mermaid
 flowchart TD
@@ -53,11 +53,11 @@ flowchart TD
     H3["test:vitest, headless"]
     H1 --> H2 --> H3
   end
-  subgraph Fast["CI job fast"]
-    F1["check:ignored, check:templates, lint, format:check"]
-    F2["typecheck, test:vitest"]
-    F3["smoke:templates, smoke:recipes"]
-    F1 --> F2 --> F3
+  subgraph Fast["CI check fast: jobs static and unit"]
+    F1["static: check:ignored, check:templates, lint, format:check, typecheck"]
+    F2["unit: test:vitest"]
+    F3["unit: smoke:templates, smoke:recipes, smoke:standalone"]
+    F2 --> F3
   end
   subgraph E2E["CI job e2e: four shards"]
     E1["test:e2e --shard n/4"]
@@ -84,12 +84,12 @@ flowchart TD
 
 ## Vitest
 
-`vitest.config.ts` at the root defines the projects. `pnpm run test:vitest` runs `shared-core`, `static-export`, `browser`, `solid`, `docs`, `docs-starter`, `llm-wiki`, `eco-commerce` and `ecoshop` with the browser headless; locally, Vitest uses half the cores so a commit hook leaves room for other checkouts.
+`vitest.config.ts` at the root defines the projects, and `pnpm run test:vitest` runs them all with the browser headless. Locally Vitest uses half the cores, so a commit hook leaves room for other checkouts.
 
 | Project | Environment | What it holds |
 | --- | --- | --- |
 | `static-export` | Node | `static-build-export.test.ts` of the kitchen sink, which runs a production build and so resolves packages without the `development` condition. |
-| `shared-core` | Node | Every `*.test.ts(x)` under `packages/core/src`, `codemod`, `ecopages`, `processors`, `integrations` (Solid apart), `file-system`, `react-router`, `dev-toolbar`, `docs-kit` and `__internals`, plus `scripts/`, `e2e/utils`, `e2e/playwright`, the `e2e/fixtures/*/*.test.ts` build-output tests and the kitchen-sink bench libraries. |
+| `shared-core` | Node | Every `*.test.ts(x)` of the packages except Solid, plus `scripts/`, the e2e helpers, the build-output tests in `e2e/fixtures/*/*.test.ts` and the bench libraries of the kitchen sink. |
 | `browser` | Chromium through `@vitest/browser-playwright` | `*.test.browser.ts(x)` under `packages` and `apps`, and `templates/docs-starter`. The router packages (`browser-router`, `react-router`) test DOM behavior here. |
 | `solid` | Node, through Solid's compiler | The tests of `packages/integrations/solid`, whose JSX only that compiler reads. |
 | `docs` | Node | `apps/docs` scripts, lib and includes, with its own `@` alias and the Ecopages JSX runtime. |
@@ -101,36 +101,61 @@ flowchart TD
 
 Two contracts keep third-party-shaped extension points honest.
 
-- **Renderer contract.** `describeRendererContract()` from `@ecopages/testing/renderer-contract` registers the rows every Integration renderer owes core: structured output named after the Integration, the Foreign Subtree payload, Island Host stamping, foreign boundaries, a deferred layout, explicit view and filesystem Page parity, a Layout that drops its `children` being reported, and a failed render keeping core's error prefix and `cause`. Each Integration passes a harness with its own `createRenderer`, `makeComponent` and `makeView`; Kita, Lit, Ecopages JSX, React and MDX run it in their renderer tests. Framework-specific cases stay in each Integration's own tests.
-- **Stylesheet Processor contract.** `stylesheetProcessorContract()` from `@ecopages/core/processor/contract` returns cases a runner registers with `it`: the stylesheets a transform reads drive rebuilds, development keeps the last good output on a CSS error, a build fails, and the CSS Module cases when the Processor declares `cssModules`. The PostCSS and Lightning CSS Processors run it in `stylesheet-processor-contract.test.ts`; a third-party Processor can run it the same way. See [Plugin pipeline](/dev/plugin-pipeline#stylesheet-processors).
+- **Renderer contract.** `describeRendererContract()` from `@ecopages/testing/renderer-contract` registers what every Integration renderer owes core: structured output, the Foreign Subtree payload, Island Host stamping, foreign boundaries, a deferred layout, the same result for an explicit view and a Page, and the errors for a dropped `children` or a failed render. Each Integration passes a harness with its own `createRenderer`, `makeComponent` and `makeView`. Kita, Lit, Ecopages JSX, React, Solid and MDX run it; cases of one framework stay in its own tests.
+- **Stylesheet Processor contract.** `stylesheetProcessorContract()` from `@ecopages/core/processor/contract` returns cases for any test runner. The PostCSS and Lightning CSS Processors run it, and a third-party Processor can too. [PostCSS processor](/dev/postcss-processor#contract-tests) lists the cases.
 
 ## The testing package
 
-`packages/__internals/testing` is `@ecopages/testing`, private and workspace-only. It holds `createTestAppConfig()` (the app-config baseline most renderer and plugin tests start from), `createTestIntegration()` (an Integration from a name, extensions and a renderer class, with its serve half built in), `createStringMarkupIntegration()` and `createDeferredIntegrationPlugin()` for fixtures, the renderer contract, and the portable kitchen-sink shell Components that the playground and tests share. Use `finalizeEcoPagesConfig()` from `@ecopages/core/config` directly when the test is about config finalization itself. A helper moves into this package only after it proved stable across packages.
+`packages/__internals/testing` is `@ecopages/testing`, private to the workspace. It holds:
+
+- `createTestAppConfig()`, the app config most renderer and plugin tests start from. Use `finalizeEcoPagesConfig()` from `@ecopages/core/config` when the test is about config finalization itself.
+- `createTestIntegration()`, an Integration from a name, extensions and a renderer class, and `createStringMarkupIntegration()` and `createDeferredIntegrationPlugin()` for fixtures
+- the renderer contract
+- the kitchen-sink shell Components that the playground and tests share
+
+A helper moves into this package only after it proved stable across packages.
 
 ## Playwright
 
-`playwright.config.ts` lists every project explicitly; there is no discovery. A project names its test glob (anchored to the repository root, so a copy in an ignored folder never runs), its timeout and, for a shared server, a `baseURL`. The config starts only the web servers that the selected projects use, and with `--shard` it asks Playwright's list reporter which projects have tests in the shard.
+`playwright.config.ts` lists every project explicitly, except the template projects, which it makes from `templates.json`. A project names its test glob, its timeout and, for a shared server, a `baseURL`. The config starts only the web servers the selected projects use, also with `--shard`.
 
 | Group | Projects | What they run |
 | --- | --- | --- |
-| Fixtures in `e2e/fixtures` | `browser-router-*`, `core-hmr-*`, `endpoints-only-e2e`, `html-pages-*`, `response-headers-*`, `react-production-start-*`, `react-router-*`, `browser-build-*`, `react-lazy-first-load-e2e`, `css-modules-dev-e2e`, `web-workers-*`, `imported-views-*`, `streaming-*`, `react-streaming-*`, `react-islands-*`, `solid-*`, `solid-only-*`, `browser-module-identity-dev-e2e`, `react-direct-hmr-*`, `recipe-*` | Small purpose-built apps, under `ecopages dev`, `preview` or `start` as the project name says. |
-| Templates | `template-<id>-control-start-e2e`, `template-<id>-control-dev-e2e`, `template-<id>-dev-e2e`, `template-<id>-start-e2e` | An official template copied from `templates/<id>` by the worker app fixture. The `control` projects come from `templates.json` and run one test: a control of the home page responds, and responds again after a link, and the console has no error. Every template runs it from its production build, and one that lists `react` or `solid` also in development. A template with a file of its own, `e2e/fixtures/templates/<id>.test.e2e.ts`, also runs that: for the Solid templates it follows a link in one document, opens an unknown path, and opens the streamed Page, where production has to show the fallback before the slow content. The production builds also run `pages.test.e2e.ts`, which follows the links from the home page and the 404 page in the light and the dark scheme. It expects a linked page to answer 200 and an unknown one 404, a page and the column of its article to fit 390 px without scrolling sideways, each part that scrolls to be reachable by keyboard, the text axe-core can measure to have a contrast of at least 4.5, and the rows of a table to fill its place at 1280 px; the dark scheme must change the text color, except in `eco-commerce`, which has one scheme. It does not measure text over an image or a gradient, in an SVG such as a diagram, or that is covered or cut off, such as the columns of a table that scrolls, and it ignores the background of a pseudo-element. It checks at most 12 pages of a folder and 12 URLs with a query, and no page behind a sign-in. For `eco-commerce`, the dev project warms each worker's server first, then drives the storefront with and without JavaScript and its WebMCP tools through a stand-in `document.modelContext`; the start project checks that a built store caches its product pages and renders them again when `POST /api/revalidate` invalidates their tag. For `ecoshop`, the dev project drives its WebMCP tools through a stand-in `document.modelContext` (installed before the page loads and after it, as a polyfill does), the add button and the agent through the same method, the size of the tool results and the cart warnings for a quantity the store capped, and its cart without JavaScript, posting the chosen variant and quantity; the start project loads a product page from a built store without and with `document.modelContext` and checks that neither downloads the schema library (the Zod classes still name it in the installed package, so the check can fail), and requests `/llms.txt`, `/api/cart`, `/mcp`, the UCP profile and endpoint (404 on the demo catalog) and a signed `/api/revalidate` from a built store. |
-| Playground apps | `cross-integration-*`, `eco-blog-e2e` | The kitchen-sink playground (`playground/kitchen-sink/e2e`) and `playground/eco-blog`: every Integration on one site. The suffix names the mode: `dev`, `rapid-navigation-dev` (a dev server of its own for the rapid navigations), `preview`, `fresh-dev` (a copy with no `.eco`), `moved-start`, `hmr-node`, and the Bun cells `bun-parity` and `bun-build`. |
-| Serve closure | `start-closure-e2e`, `start-closure-bun-e2e` | Builds a kitchen-sink copy, then runs `node --import e2e/utils/forbid-build-packages.mjs dist/server/app.mjs` and requests every route; the Bun cell builds with `--runtime bun` and runs `bun --preload e2e/utils/forbid-build-packages.bun.mjs`. The hook throws when the start loads a package of `packages/core/src/build/build-only-packages.json` ([Overview](/dev#core-source-layers)). A second preload, `forbid-dev-modules` (`.mjs` and `.bun.mjs`), throws on core's static builder, dev session, Project Watcher, HMR manager and port prompt. Bun calls a runtime plugin's `onResolve` for relative specifiers only, so the Bun preloads guard `onLoad`; both runtimes share the patterns of `e2e/utils/forbidden-at-start.mjs`. |
+| Fixtures in `e2e/fixtures` | `browser-router-*`, `base-path-*`, `core-hmr-*`, `endpoints-only-*`, `html-pages-*`, `response-headers-*`, `react-*`, `browser-build-*`, `browser-module-identity-*`, `module-identity-*`, `css-modules-*`, `web-workers-*`, `lazy-custom-element-*`, `imported-views-*`, `streaming-*`, `solid-*`, `recipe-*` | Small apps made for one purpose, under `ecopages dev`, `preview` or `start` as the project name says. |
+| Templates | `template-<id>-control-start-e2e`, `template-<id>-control-dev-e2e`, `template-<id>-dev-e2e`, `template-<id>-start-e2e` | An official template copied from `templates/<id>`; see [Template projects](#template-projects). |
+| Playground apps | `cross-integration-*`, `eco-blog-e2e` | The kitchen-sink playground and `playground/eco-blog`: every Integration on one site. The suffix names the mode: `dev`, `rapid-navigation-dev`, `linked-package-dev`, `fresh-dev` (a copy with no `.eco`), `preview`, `moved-start`, `hmr-node`, and the Bun cells `bun-parity` and `bun-build`. |
+| Serve closure | `start-closure-e2e`, `start-closure-bun-e2e` | Builds a kitchen-sink copy, runs `dist/server/app.mjs` with preloads that throw when the start loads a build-only package (`forbid-build-packages`) or a development module of core (`forbid-dev-modules`), and requests every route ([Overview](/dev#core-source-layers)). |
 
-Dev projects that edit sources use the worker app fixture (`e2e/app-fixture.ts`): a private copy of the app per worker, in a folder of its own under the OS temp directory that the next run empties, with its own `ecopages dev` server, so tests mutate files in parallel without sharing edits. A fixture copy belongs outside the repository, as `copyFixtureApp()` places it by default: inside, it would sit in a gitignored folder, and a scan root inside a gitignored folder scans everything. Tailwind's scanner then follows the copy's `node_modules` link and reads every installed file on each rescan (about 140,000 files for the kitchen-sink, several seconds per rescan), so adding a file makes a request wait on that work. `serve: 'moved-start'` builds in one folder, renames it to a folder one level up and runs `ecopages start`, which is how the moved-build projects check that a build moved to another depth still serves, with the workspace packages it links left in place, and that `dist/` holds no absolute path. `linkOutside` copies a package the app links to the worker's folder, outside both the repository and the app copy, and links the copy in its place, so a spec edits a package outside the workspace without touching the one other workers read. Preview projects build in the `webServer` command before the server starts. Kitchen-sink tests are tagged: `@parity` is the one spec the Bun cell runs, `@hmr` marks the specs that edit sources, and `@content` and `@stress` name the page checks and the rapid navigations, for `--grep`. The rapid navigations follow fixed sequences: one through most of the menu, and a set in which each kind of page (an Integration, an Explicit Route, a streaming page) follows every other kind once. `ECOPAGES_E2E_HOPS=random` adds random hops and logs them, and `ECOPAGES_E2E_HOPS=/docs,/react-lab` runs those hops. Their project has a server of its own and requests every page of the menu before a browser connects, because a first render can move the vendor graph, which reloads every open tab and drops a hop.
+### Template projects
+
+The `control` projects run one test per template: a control of the home page responds, and responds again after a link, and the console has no error. Every template runs it from its production build, and one that uses React or Solid also in development. `visits` in `controls.test.e2e.ts` names the control and the link.
+
+The production builds also run `pages.test.e2e.ts`, which follows the links from the home page and the 404 page in the light and the dark scheme. It checks the status of each page, its width at 390 px, its keyboard access and its contrast. It does not measure text over an image, in an SVG or behind a sign-in, and it checks at most 12 pages of a folder. A template with a file of its own, `e2e/fixtures/templates/<id>.test.e2e.ts`, runs that too.
+
+`eco-commerce`, `ecoshop` and `docs-starter` have projects of their own for what only they do, such as the WebMCP tools, a cart without JavaScript and revalidation.
+
+### The app fixture
+
+Projects that edit sources use the worker app fixture (`e2e/app-fixture.ts`): a private copy of the app per worker with a server of its own, so tests change files in parallel without sharing edits.
+
+- **A copy belongs outside the repository**, where `copyFixtureApp()` puts it. Inside, it would sit in a gitignored folder, and Tailwind scans everything below a scan root that is itself ignored: about 140,000 installed files for the kitchen sink on each rescan.
+- **`serve: 'moved-start'`** builds in one folder, moves it to another depth and runs `ecopages start`. It proves that a moved build serves and that `dist/` holds no absolute path.
+- **`linkOutside`** copies a package the app links to the worker's folder, so a spec edits a package outside the workspace without touching the one other workers read.
+
+Kitchen-sink tests are tagged for `--grep`: `@parity` is the one spec the Bun cell runs, `@hmr` marks specs that edit sources, `@content` the page checks and `@stress` the rapid navigations. The rapid navigations follow fixed sequences. `ECOPAGES_E2E_HOPS=random` adds random hops and logs them, and `ECOPAGES_E2E_HOPS=/docs,/react-lab` runs those hops. Their project has a server of its own and requests every page before a browser connects, because a first render can move the vendor graph, which reloads every open tab.
 
 `playwright.docs.config.ts` is a separate config with one project, `docs-e2e`, which builds `apps/docs` and tests the output. The `e2e/fixtures/docs` specs are not part of the main suite. [e2e/README.md](https://github.com/ecopages/ecopages/blob/next/e2e/README.md) is the reference for adding a project.
 
-Specs that edit sources after HMR connects start `waitForHmrConnected(page)` from `e2e/utils/hmr.ts` before navigation. The helper resolves when the client logs from its WebSocket open handler.
+### Rules for a spec
+
+Specs that edit sources after HMR connects start `waitForHmrConnected(page)` from `e2e/utils/hmr.ts` before navigation. It resolves when the client logs from its WebSocket open handler.
 
 Tests of one worker share its server, so an edit must not outlive its test:
 
-- Restore a file and wait until the dev server took the restore: call `trackHmrBatches(page)` from the same file before navigation, and pass the originals to the function it returns in `afterEach`, while the page is still open. It writes only the files that changed, one after the other with a stylesheet last (one stylesheet per call), deletes one whose original is `null`, and accepts the `reload` or `css-update` the server sends without a batch number for some saves. Asserting the restored output is enough only when the page could not show it before the restore: after a broken save the server keeps answering with the last good output. A page loaded in between names module versions the restore retires, gets a `409` and reloads to recover ([Dev server](/dev/dev-server#refusing-an-outdated-request)), which loses the next test's click.
-- Before a click on server HTML, wait until the browser owns it: `waitForReactHydration()`, `waitForLitHydration()` or `waitForNavigationOwner()`.
-- A test that needs a cold vendor graph gets a spec file and a project of its own, matched by `testMatch`, as the `browser-build-*-dev-e2e` projects do. A `grep` on a title would let a renamed or added test run in no project.
-- To assert that an update did not reload the page, call `watchForDocumentReload(page)` from `e2e/utils/document-reload.ts` just before the edit, and the function it returns after it.
+- **Restore each file and wait until the dev server took it.** Call `trackHmrBatches(page)` before navigation, and pass the originals to the function it returns in `afterEach`, while the page is open. It writes only what changed and deletes a file whose original is `null`. Asserting the restored output is not enough after a broken save, since the server keeps answering with the last good output. A page loaded too early reloads to recover ([Dev server](/dev/dev-server#refusing-an-outdated-request)), which loses the next test's click.
+- **Before a click on server HTML, wait until the browser owns it**: `waitForReactHydration()`, `waitForLitHydration()` or `waitForNavigationOwner()`.
+- **A test that needs a cold vendor graph** gets a spec file and a project of its own, as the `browser-build-*-dev-e2e` projects do. With a `grep` on a title, a renamed test would run in no project.
+- **To assert that an update did not reload the page**, call `watchForDocumentReload(page)` just before the edit, and the function it returns after it.
 
 `trackRuntimeErrors(page).assertClean()` fails on every uncaught page error, on hydration errors, the minified ones of a production React included, and on every console error the Ecopages client code logs (`[ecopages]` or `[EcoRouter]`), since most of those are caught and reach no `pageerror`.
 
@@ -138,14 +163,14 @@ A test that starts a server process of its own uses `e2e/utils/server-process.ts
 
 - `spawnServer()` starts it, and `stopProcessTree()` from `e2e/utils/process-tree.ts` stops it.
 - `anyPortEnv` is the environment of a server that starts once (`start`, `preview` or `dist/server/app.mjs`): the OS picks the port as the server binds it.
-- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same port, or a build that names its own origin. The port is free on `127.0.0.1` and on `::1`, since `localhost` can be either, lies below the range the OS uses for outgoing connections, and comes from a block of ports that no other worker of the same run uses; two runs at once can still pick the same port.
-- `waitForServedOrigin()` returns the origin the server logs once it listens, and fails at once when `ecopages dev` reports a failed start, after which it stays alive and waits for a file change. A test of that recovery waits with `waitForResponse()` instead. Wait for it before the first request: another process can take a reserved port first, and would answer until the server exits.
-- `waitForResponse()` requests a URL until a response passes its `ready` check. Before the ready line, as for the error page of a dev server that fails to start, `ready` accepts only what that server answers.
+- `reservePort()` returns a port for a server whose port must be known before it starts, such as `ecopages dev`, which restarts on the same one, or a build that names its own origin. No other worker of the same run gets it; two runs at once can still pick the same port.
+- `waitForServedOrigin()` returns the origin the server logs once it listens, and fails at once when `ecopages dev` reports a failed start. Wait for it before the first request: another process can take a reserved port first and would answer instead.
+- `waitForResponse()` requests a URL until a response passes its `ready` check. Use it for a dev server that fails to start and waits for a fix.
 - `waitUntil()` waits for any other condition.
 
 Each wait fails at once with the server's output when the process exits, and at its deadline (60 seconds by default) otherwise. A core test starts a built app with `withStartedServer()` from `packages/core/src/adapters/started-server.test-fixtures.ts`, which picks the port and waits the same way.
 
-A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixture.ts` for a server of its own, calls `pageRequest(page)` where it needs the page's cookies, and `fetchRoute(route)` in a route handler, never `test` from `@playwright/test`, `page.request` or `route.fetch()`; lint checks all three. Playwright's own API client keeps connections open for later requests, and a busy server can close an idle one with an unread request on it, which fails with `ECONNRESET`. These close each connection once it is answered. The `context` of that `test` also drops its routes when the test ends, so a handler that is still fetching then does not fail the run; a page of another context drops its own with `page.unrouteAll()`.
+A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixture.ts` for a server of its own. It calls `pageRequest(page)` where it needs the page's cookies and `fetchRoute(route)` in a route handler, never `page.request` or `route.fetch()`; lint checks this. Playwright's own API client reuses idle connections, and a busy server can close one with an unread request on it, which fails with `ECONNRESET`. The `context` of that `test` also drops its routes when the test ends.
 
 ## Smoke scripts
 
@@ -155,18 +180,24 @@ A Playwright spec imports `test` from `e2e/base-test.ts`, or from `e2e/app-fixtu
 | `smoke:templates` (`scripts/smoke-templates.ts`) | Builds every template (and runs the Electrobun template's own tests) and checks the files listed in its `buildOutputs` in `templates.json`, `dist/client/index.html` by default. |
 | `smoke:recipes` | Runs `ecopages build` in every recipe fixture. |
 | `smoke:standalone` (`scripts/smoke-standalone.ts`) | Builds the kitchen-sink with the standalone default, copies `dist/` alone to a folder with no `node_modules` above it, and checks that Node and Bun answer every exported Page as an in-place `ecopages start` does. |
-| `smoke:standalone:ecoshop` | Builds ecoshop with the standalone default and checks that `dist/server/node_modules` holds no `.node` file and no package of `packages/core/src/build/build-only-packages.json`, and that `dist/` is under 16 MB (`--pure-js-under-mb 16 --dist-only`). |
-| `smoke:packed` (`scripts/smoke-packed-templates.ts`) | Packs the publishable packages, installs each template against the tarballs and runs it. Not part of CI's job list; run it before a release. |
+| `smoke:standalone:ecoshop` | Builds ecoshop and checks that `dist/` holds no `.node` file and no build-only package and is under 16 MB. |
+| `smoke:packed` (`scripts/smoke-packed-templates.ts`) | Installs, builds and typechecks templates against packed tarballs. A workflow of its own runs it for the release pull request ([Templates and init](/dev/templates-and-init#keeping-templates-valid)). |
 
-Static checks run beside them: `check:ignored` finds tracked files that an ignore rule also matches, since `pnpm pack` would drop them; `check:templates` validates the template manifest and agent skills; `check:portability` (inside `typecheck`) enforces three rules across the packages, plus the core layering and serve-closure checks ([Overview](/dev#core-source-layers)): no `Bun.write` or `Bun.file` in packages outside `@ecopages/file-system`, no `@ecopages/core/bun` or `/node` subpath imports in apps, templates, playgrounds and fixtures, and no direct `process.env` writes in tests (use `vi.stubEnv`). `typecheck` covers every package, app, template and playground through its own `typecheck` script, then the root `scripts/` (`typecheck:scripts`) and the end-to-end code (`typecheck:e2e`). `typecheck:e2e` checks the test files and the fixtures without a `tsconfig.json` as one program, `e2e/tsconfig.json`, then `scripts/typecheck-fixtures.ts` runs `tsc` in every fixture that has one, because the fixtures differ in JSX runtime and paths. A new fixture with a `src` folder that is in neither place fails the check.
+Static checks run beside them:
+
+- `check:ignored` finds tracked files that an ignore rule also matches, since `pnpm pack` would drop them.
+- `check:templates` checks the template manifest and agent skills ([Templates and init](/dev/templates-and-init#keeping-templates-valid)).
+- `check:portability`, inside `typecheck`, checks the core layers and the serve closure ([Overview](/dev#core-source-layers)) and three rules: no `Bun.write` or `Bun.file` outside `@ecopages/file-system`, no `@ecopages/core/bun` or `/node` imports in apps, and no direct `process.env` writes in tests (use `vi.stubEnv`).
+- `typecheck` runs the script of every package, app, template and playground, then `typecheck:scripts` and `typecheck:e2e`. The last checks the test files as one program and each fixture with a `tsconfig.json` on its own, because the fixtures differ in JSX runtime and paths. A new fixture with a `src` folder that is in neither place fails.
 
 ## What runs where
 
-- **Commit hook** (`.husky/pre-commit`): `lint-staged` (oxlint and Prettier on staged files), then `test:pre-commit`: `typecheck` and `test:vitest`. It runs no Playwright and no smoke. A docs-only commit still runs it unless committed with `--no-verify`.
-- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`: `check:ignored`, `check:templates`, `lint`, `format:check` and `typecheck`. `unit` runs `test:vitest`, then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
+- **Commit hook** (`.husky/pre-commit`): `lint-staged`, then `typecheck` and `test:vitest`. It runs no Playwright and no smoke script. A docs-only commit runs it too, unless committed with `--no-verify`.
+- **`fast`** (pull requests): one required check over two parallel jobs. `static` runs `test:ci:static`; `unit` runs `test:vitest`, then `smoke:templates`, `smoke:recipes` and `smoke:standalone`. `pnpm run test:ci:fast` runs the static checks and the Vitest projects locally.
+- **`node-26`** (pull requests): `smoke:recipes` on Node 26.
 - **`e2e`**: the four-shard `pnpm test:e2e` matrix behind one required check; each shard uploads its traces. A failed test is retried twice, and a test that passes only on a retry still fails the run (`failOnFlakyTests` in both Playwright configs), so the log shows both outcomes.
-- **`windows`**: `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests keep their database files in one folder that `vitest.global-setup.ts` deletes after the last test, because Windows refuses to delete a folder right after its database is closed. Vitest ends its workers only after that teardown, so the deletion retries while Windows still refuses.
-- **`standalone-macos`** and **`standalone-linux`** (pull requests into `main`, which are releases and hotfixes, and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads ecoshop's `dist/`, even when the check fails; the Linux job unpacks it in a `node:24-slim` container, starts `node dist/server/app.mjs` and expects `/` to answer 200, so a `dist/` that holds a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. The Linux job runs only when the macOS job uploaded `dist/`: when the macOS job is skipped, it is skipped too, and when the macOS job is cancelled, for example for want of a macOS runner, the Linux job is skipped and the cancellation is the only failure.
+- **`windows`** (pull requests): `typecheck`, `smoke:start` and `scripts/test-vitest-windows.ts`, which runs the Vitest projects except `browser`. The `eco-commerce` tests delete their database folder in a global teardown that retries, because Windows refuses to delete a folder right after its database is closed.
+- **`standalone-macos`** and **`standalone-linux`** (pull requests into `main` and manual runs): the macOS job runs `smoke:standalone:ecoshop` and uploads `dist/`. The Linux job starts it in a `node:24-slim` container and expects `/` to answer 200, so a native binding of the build machine fails there. Other pull requests skip both, because a macOS runner is often not available. Without an upload the Linux job is skipped.
 - **`docs`**: `test:e2e:docs`, only when `apps/docs`, the core packages it builds on, the docs specs or the Playwright config changed.
 
-Pushes to `next` and `main` run the same workflow except `static`, `unit`, `fast`, `windows` and the standalone jobs, which never run on a push.
+Pushes to `next` and `main` run only the `e2e` and `docs` jobs.

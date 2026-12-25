@@ -180,6 +180,36 @@ export const all = plantJpg.variants;
 		]);
 	});
 
+	it('leaves a parameter that has the name of an image', () => {
+		const { output, reports } = migrateSource(`import { plantJpg } from 'ecopages:images';
+export const cover = plantJpg.attributes.src;
+export const show = (plantJpg: string) => console.log(plantJpg);
+export const url = ({ plantJpg }) => plantJpg.attributes.src;
+`);
+
+		expect(output).toBe(`import plantJpg from '../images/plant.jpg';
+export const cover = plantJpg.src;
+export const show = (plantJpg: string) => console.log(plantJpg);
+export const url = ({ plantJpg }) => plantJpg.attributes.src;
+`);
+		expect(reports).toEqual([
+			'line 4: plantJpg is a parameter or variable here, not the import, and is left. If it holds an image, that is now { src, width, height, srcset }.',
+		]);
+	});
+
+	it('gives the images of a namespace names beside a parameter with its name', () => {
+		const { output, reports } = migrateSource(`import * as images from 'ecopages:images';
+export const cover = images.plantJpg;
+export const count = (images: string[]) => images.length;
+`);
+
+		expect(output).toBe(`import plantJpg from '../images/plant.jpg';
+export const cover = plantJpg;
+export const count = (images: string[]) => images.length;
+`);
+		expect(reports.join()).not.toContain('images');
+	});
+
 	it('migrates the call form of the html component', () => {
 		const { output } = migrateSource(
 			`import { EcoImage } from '@ecopages/image-processor/component/html';

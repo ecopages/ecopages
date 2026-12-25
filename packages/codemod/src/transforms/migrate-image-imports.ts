@@ -72,6 +72,8 @@ type Images = {
 	namespaces: Map<string, Map<string, string>>;
 	/** The local names of `EcoImage`. */
 	components: Set<string>;
+	/** Identifiers that have the name of an image and mean a parameter or variable of a function. */
+	shadowed: Set<unknown>;
 };
 
 type Code = {
@@ -125,7 +127,12 @@ function migrateModule(
 		return source;
 	}
 	const code = readCode(j, source, report);
-	const images: Images = { names: new Set(), namespaces: new Map(), components: readComponents(code) };
+	const images: Images = {
+		names: new Set(),
+		namespaces: new Map(),
+		components: readComponents(code),
+		shadowed: new Set(),
+	};
 	if (source.includes(IMAGES_MODULE)) migrateImports(code, file, catalog(), images);
 	migrateUses(code, images);
 	return applyEdits(source, code.edits);
@@ -206,7 +213,9 @@ function migrateNamespace(
 ): Map<string, string> | undefined {
 	const members = new Set<string>();
 	let isClear = true;
-	root.find(j.Identifier, { name: namespace }).forEach(({ node, parent }) => {
+	root.find(j.Identifier, { name: namespace }).forEach((identifier) => {
+		if (isShadowed(identifier, namespace)) return;
+		const { node, parent } = identifier;
 		const user = parent.node as NodeLike;
 		if (user.type === 'ImportNamespaceSpecifier') return;
 		const isMember =
@@ -232,6 +241,11 @@ function migrateNamespace(
 	return locals;
 }
 
+/** Whether `name` means a parameter or variable of a function at `path`, not what the module imports. */
+function isShadowed(path: { scope?: { lookup(name: string): { isGlobal: boolean } | null } }, name: string): boolean {
+	return path.scope?.lookup(name)?.isGlobal === false;
+}
+
 /** Every name a program declares or reads, without those of the properties it reads. */
 function readNames(j: JSCodeshift, root: ReturnType<JSCodeshift>): Set<string> {
 	const isProperty = (node: unknown, user: NodeLike) =>
@@ -242,7 +256,7 @@ function readNames(j: JSCodeshift, root: ReturnType<JSCodeshift>): Set<string> {
 
 /** The local name of the image an expression reads, or `undefined` for any other expression. */
 function imageOf(node: unknown, images: Images): string | undefined {
-	if (!isNode(node)) return undefined;
+	if (!isNode(node) || images.shadowed.has(node) || images.shadowed.has(node.object)) return undefined;
 	if (node.type === 'Identifier') return images.names.has(node.name as string) ? (node.name as string) : undefined;
 	if (node.type !== 'MemberExpression' || node.computed || !isNode(node.object) || !isNode(node.property))
 		return undefined;
@@ -255,6 +269,7 @@ function imageOf(node: unknown, images: Images): string | undefined {
 function migrateUses(code: Code, images: Images): void {
 	const { j, root, pos } = code;
 	const handled = new Set<unknown>();
+	readShadowed(code, images);
 
 	root.find(j.JSXOpeningElement).forEach(({ node }) => {
 		const name = node.name.type === 'JSXIdentifier' ? node.name.name : undefined;
@@ -297,6 +312,25 @@ function migrateUses(code: Code, images: Images): void {
 	});
 
 	migrateReads(code, images, handled);
+}
+
+/**
+ * Finds the parameters and variables that have the name of an image, which stay as they are, and reports those read as
+ * an image of the old shape: a caller may pass one.
+ */
+function readShadowed({ j, root, report }: Code, images: Images): void {
+	root.find(j.Identifier).forEach((identifier) => {
+		const { node, parent } = identifier;
+		const { name } = node;
+		if (!(images.names.has(name) || images.namespaces.has(name)) || !isShadowed(identifier, name)) return;
+		images.shadowed.add(node);
+		if (parent.node.object === node && memberNameOf(parent.node) === 'attributes') {
+			report(
+				`${name} is a parameter or variable here, not the import, and is left. If it holds an image, that is now { src, width, height, srcset }.`,
+				lineOf(node),
+			);
+		}
+	});
 }
 
 /** The props of one use of `EcoImage`, as an element or a call. */
@@ -494,7 +528,12 @@ function migrateMarkdown(
 	const code = readCode(j, program.source, (message, line) =>
 		report(message, line === undefined ? undefined : program.toFileLine(line)),
 	);
-	const images: Images = { names: new Set(), namespaces: new Map(), components: readComponents(code) };
+	const images: Images = {
+		names: new Set(),
+		namespaces: new Map(),
+		components: readComponents(code),
+		shadowed: new Set(),
+	};
 	migrateImports(code, file, catalog(), images);
 	migrateUses(code, images);
 	return applyEdits(source, [...edits, ...program.toFileEdits(code.edits)]);

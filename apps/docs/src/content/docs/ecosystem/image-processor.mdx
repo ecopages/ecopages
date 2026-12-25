@@ -114,6 +114,10 @@ An attribute you pass replaces the one `EcoImage` writes.
 }
 ```
 
+With both `width` and `height` as props, an image is stretched to that box, as in plain HTML, unless your CSS sets `object-fit: cover`.
+
+Do not set `width: auto` and `height: auto` together on a lazy image. With `sizes="auto"` the browser needs a width before it picks a file, and shows an image without one as a wide box, 150 pixels high.
+
 ## Another image on a small screen
 
 Write a `<picture>`. `sourceAttributes` gives a `<source>` its files and size, and `imageAttributes` gives an `<img>` what `EcoImage` would:
@@ -182,7 +186,7 @@ imageProcessorPlugin({
 
 - `widths`: the widths to encode, in pixels. An image is never enlarged: it gets the widths below its own, and its own width up to the largest one listed.
 - `quality`: from 1 to 100.
-- `format`: `webp`, `avif`, `jpeg` or `png`. An animated image needs `webp`.
+- `format`: `webp`, `avif`, `jpeg` or `png`. An animated GIF or WebP needs `webp`. An animated PNG fails the build; save it as an animated WebP.
 
 The files are served at `/assets/images`, under the app's [`basePath`](/docs/getting-started/configuration). Encoded images are kept in `.eco/cache`, outside `dist`, so a build encodes only what changed. In CI, keep that folder between runs to save the time.
 

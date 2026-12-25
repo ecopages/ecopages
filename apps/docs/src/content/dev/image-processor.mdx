@@ -37,7 +37,7 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 
 - A photo is turned as its EXIF orientation says before it is measured, since the written files hold no EXIF data.
 - A transparent image gets a white background as `jpeg`.
-- An animated GIF or WebP stays animated as `webp`, and fails in another format, which would keep its first frame only.
+- An animated GIF or WebP stays animated as `webp`, and fails in another format, which would keep its first frame only. An animated PNG always fails: sharp reads one as a still image, so `isAnimatedPng()` looks for its `acTL` chunk.
 - At most four encodes run at once in a process, to bound the memory.
 - sharp loads with the first encode, so a build that finds every image in the cache does not load it.
 
@@ -52,7 +52,7 @@ An image nobody imports never reaches `loadAsset()`, so it is neither encoded no
 
 The key is a hash of the image's bytes with the format, the quality, the widths and `ENCODER_VERSION`; raise the last when the encoder writes other bytes for the same input. An entry whose key differs, or that names a missing file, is encoded again and replaced. URLs are not in the cache, so a new `basePath` encodes nothing. Files are written under a temporary name and renamed, so a stopped build leaves no half file.
 
-The server and the browser build ask for the same image at about the same time, so calls for the same bytes share one promise. `setup()` removes entries whose image is gone, and the files no entry names.
+The server and the browser build ask for the same image at about the same time, so calls for the same bytes share one promise. `setup()` removes entries whose image is gone, and the files no entry names that are more than an hour old. A newer one may belong to another build, which writes the files of an image before its entry.
 
 `writeHashedBrowserAsset` puts each file in `<client output>/assets/images`, and `distPublicUrl`, the one rule for the URL of a built file, gives its URL, under a name from its bytes, so its URL can be cached for good.
 

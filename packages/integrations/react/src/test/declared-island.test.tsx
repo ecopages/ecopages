@@ -51,9 +51,7 @@ describe('eco.component({ island })', () => {
 
 		const html = await renderAround(() => <Like label="a" />, [Like]);
 
-		expect(html).toMatch(
-			/^<main><eco-island[^>]*><button[^>]*data-eco-island=""[^>]*>like<\/button><\/eco-island>/,
-		);
+		expect(html).toMatch(/^<main><eco-island[^>]* data-eco-island=""[^>]*><button>like<\/button><\/eco-island>/);
 		expect(html).toContain('data-eco-island-module="/island.js"');
 		expect(html).toContain('data-eco-component-ref="like"');
 	});

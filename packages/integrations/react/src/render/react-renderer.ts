@@ -493,26 +493,33 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		);
 		const canAttachAttributes = hasSingleRootElement(html);
 
-		if (componentConfig?.island && componentInstanceId) {
-			assertIsland(componentConfig, input.props, { hasChildren: hasResolvedChildHtml, isRoot: isIslandRoot });
-		}
+		const result = { html, canAttachAttributes, integrationName: this.name };
+		return { ...result, ...(await this.wrapIslandHost(input, result, isIslandRoot)) };
+	}
 
-		let rootAttributes: Record<string, string> | undefined;
-		if (canAttachAttributes && isIslandRoot && componentFile && componentInstanceId) {
-			rootAttributes = await this.buildIslandRootAttributes({
+	/** The Island Host around the HTML of `input`, or `undefined` when the Component is no Island here. */
+	private async wrapIslandHost(
+		{ component, props, children, integrationContext }: ComponentRenderInput,
+		{ html, canAttachAttributes }: Pick<ComponentRenderResult, 'html' | 'canAttachAttributes'>,
+		isRoot: boolean,
+	): Promise<Pick<ComponentRenderResult, 'html' | 'rootAttributes'> | undefined> {
+		const componentConfig = component.config;
+		const componentFile = getComponentIdentity(componentConfig)?.file;
+		const componentInstanceId = integrationContext?.componentInstanceId;
+		if (!componentInstanceId) return undefined;
+		if (componentConfig?.island) {
+			assertIsland(componentConfig, props, { hasChildren: children !== undefined, isRoot });
+		}
+		if (!canAttachAttributes || !isRoot || !componentFile) return undefined;
+
+		return {
+			html: `<eco-island style="display:contents">${html}</eco-island>`,
+			rootAttributes: await this.buildIslandRootAttributes({
 				componentFile,
 				componentInstanceId,
 				componentConfig,
-				props: input.props,
-			});
-			html = `<eco-island style="display:contents">${html}</eco-island>`;
-		}
-
-		return {
-			html,
-			canAttachAttributes,
-			integrationName: this.name,
-			rootAttributes,
+				props,
+			}),
 		};
 	}
 
@@ -858,6 +865,8 @@ function createReactRendererHookFactory(
 			collectPageBrowserGraphContribution: (context) =>
 				requireReactRendererHookTarget(hookTargets, 'collectPageBrowserGraphContribution')(context),
 			composePage: (input) => requireReactRendererHookTarget(hookTargets, 'composePage')(input),
+			isolatesIsland: (input, render) =>
+				requireReactRendererHookTarget(hookTargets, 'isolatesIsland')(input, render),
 			documentShellProps: <C>(options: IntegrationRendererRenderOptions<C>) =>
 				requireReactRendererHookTarget(hookTargets, 'documentShellProps')(options),
 			documentContributions: <C>(context: HtmlDocumentContributionContext<C>) =>

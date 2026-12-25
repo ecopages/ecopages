@@ -71,8 +71,20 @@ async function readModules(
 	};
 }
 
-/** @param options.hasReactRouter - Whether the app runs react-router, so React Pages hydrate and link in place. */
-export function registerIslandTests(test: typeof appTest, options: { hasReactRouter: boolean }): void {
+/** The scripts that hold React itself, found by a name in it that no minifier changes. */
+async function findScriptsWithReact(request: APIRequestContext, urls: string[]): Promise<string[]> {
+	const contents = await Promise.all(urls.map(async (url) => (await request.get(url)).text()));
+	return urls.filter((_url, index) => contents[index]!.includes('__CLIENT_INTERNALS_DO_NOT_USE'));
+}
+
+/**
+ * @param options.hasReactRouter - Whether the app runs react-router, so React Pages hydrate and link in place.
+ * @param options.isDevelopment - Whether `ecopages dev` serves the app, whose update scripts load React early.
+ */
+export function registerIslandTests(
+	test: typeof appTest,
+	options: { hasReactRouter: boolean; isDevelopment?: true },
+): void {
 	test('hydrates the islands inside a Component of another Integration on a React Page', async ({ page, app }) => {
 		const reports = collectReports(page);
 		await page.goto(`${app.url}/react-page/`);
@@ -141,6 +153,7 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 
 		test('loads React and an island with a trigger when the trigger fires, and keeps the first click', async ({
 			page,
+			request,
 			app,
 		}) => {
 			const reports = collectReports(page);
@@ -157,6 +170,7 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 				.evaluateAll((hosts) => hosts.map((host) => host.getAttribute('data-eco-late-island-module')!));
 			expect(islands).toHaveLength(2);
 			expect(scripts.filter((url) => islands.some((island) => url.endsWith(island)))).toEqual([]);
+			if (!options.isDevelopment) expect(await findScriptsWithReact(request, scripts)).toEqual([]);
 
 			await button.evaluate((element: HTMLElement) => {
 				element.click();

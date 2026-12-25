@@ -39,8 +39,16 @@ async function useSearch(page: Page): Promise<void> {
 	await expect(search).toBeHidden();
 }
 
-/** Opens the cart drawer from the header and closes it. */
+/**
+ * Opens the cart drawer from the header and closes it.
+ *
+ * @remarks
+ * The drawer's script loads when the browser is idle. Before that the cart link opens the order page.
+ */
 async function useCartDrawer(page: Page): Promise<void> {
+	await page.evaluate(async () => {
+		await customElements.whenDefined('cart-drawer');
+	});
 	await page.getByRole('banner').getByRole('link', { name: /cart/iu }).click();
 	const drawer = page.getByRole('dialog', { name: 'Your cart' });
 	await expect(drawer).toBeVisible();

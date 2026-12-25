@@ -154,7 +154,7 @@ A script entry of a Component can declare when it loads with `lazy`:
 
 | Trigger | Meaning |
 | --- | --- |
-| `{ 'on:idle': true }` | when the browser is idle, after two seconds at most; without `requestIdleCallback`, after page load |
+| `{ 'on:idle': true }` | when the browser is idle, after two seconds at most; without `requestIdleCallback`, at page load if that is sooner |
 | `{ 'on:interaction': 'mouseenter,focusin,click' }` | when one of the listed events fires; only those are held and replayed, so a first `click` is lost unless it is listed |
 | `{ 'on:visible': true }` or a margin string such as `'100px'` | when the Component enters the viewport, with an optional margin |
 

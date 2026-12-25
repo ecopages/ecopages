@@ -1,6 +1,5 @@
 import { createGuard, createMiddleware, type ApiHandlerContext } from '@ecopages/core';
 import { HttpError } from '@ecopages/core/errors';
-import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { anyone, serverComponent, serverFunction } from './index.ts';
@@ -109,7 +108,7 @@ describe('serverComponent({ refresh })', () => {
 		);
 	});
 
-	it('types the handler and the check from the middleware, and refuses a result JSON would change', () => {
+	it('types the handler and the check from the middleware', () => {
 		const assertOwner = (_id: string): void => undefined;
 		const declareTypes = () => {
 			serverFunction({
@@ -120,32 +119,6 @@ describe('serverComponent({ refresh })', () => {
 					return [user, locals.role, locals.team];
 				},
 			});
-			const middleware = [anyone] as const;
-			type Order = { id: string; lines: { name: string; count?: number }[]; note: string | null };
-			const order = serverFunction({
-				input: z.object({ id: z.string() }),
-				middleware,
-				handler: async ({ input }): Promise<Order> => ({ id: input.id, lines: [], note: null }),
-			});
-			const called: Promise<Order> = order({ id: '1' });
-			serverFunction({ middleware, handler: () => undefined });
-			serverFunction({ middleware, handler: async () => {} });
-			serverFunction({ middleware, handler: async () => ({ title: 'a', card: createElement('p') }) });
-			serverFunction({ middleware, handler: (): ReactNode => null });
-			serverFunction({ middleware, handler: () => ({ parsed: JSON.parse('1') }) });
-			serverFunction({
-				middleware,
-				handler: ({ signal }) => (signal.aborted ? { ok: false as const, why: 'late' } : { ok: true as const }),
-			});
-			// @ts-expect-error JSON turns a Date into a string.
-			serverFunction({ middleware, handler: () => ({ at: new Date() }) });
-			// @ts-expect-error JSON loses what a Map holds, at any depth.
-			serverFunction({ middleware, handler: async () => ({ deep: [{ found: new Map<string, number>() }] }) });
-			// @ts-expect-error A function stays on the server.
-			serverFunction({ middleware, handler: () => ({ next: () => 1 }) });
-			// @ts-expect-error JSON has no bigint.
-			serverFunction({ middleware, handler: async () => 1n });
-			void called;
 			// @ts-expect-error A function names its middleware.
 			serverFunction({ handler: () => 1 });
 			serverComponent({

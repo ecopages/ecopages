@@ -5,7 +5,7 @@ import type {
 	StandardSchemaV1,
 	WithMiddlewareLocals,
 } from '@ecopages/core';
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 /** What the build adds to each call, so the server and the browser name a part or function the same way. */
 export type DeclaredIdentity = { id: string; name: string; file: string };
@@ -46,42 +46,6 @@ export type ServerFunctionOptions<
 	middleware: TMiddleware;
 	handler: (context: ServerFunctionContext<TSchema, TMiddleware>) => Promise<TResult> | TResult;
 };
-
-type NotSent<TReason extends string> = { readonly notSent: TReason };
-
-/**
- * `T` when the caller of a server function gets it as it is, and an error that says why in place of each part JSON
- * drops or changes.
- *
- * @remarks
- * The result of a function that holds JSX travels as Flight, so React elements stay as they are. `any` and `unknown`
- * pass, and the server checks the value again before it answers.
- */
-export type Sent<T> = unknown extends T
-	? T
-	: [ReactNode] extends [T]
-		? T
-		: T extends string | number | boolean | null | undefined | void | ReactElement
-			? T
-			: T extends bigint | symbol
-				? NotSent<'JSON has no such value'>
-				: T extends (...args: never) => unknown
-					? NotSent<'A function stays on the server'>
-					: T extends { toJSON(...args: never): unknown }
-						? NotSent<'JSON changes it, send a string or a number'>
-						: T extends NotPlain
-							? NotSent<'JSON loses it, send a plain object or an array'>
-							: { [K in keyof T]: Sent<T[K]> };
-
-type NotPlain =
-	| ReadonlyMap<unknown, unknown>
-	| ReadonlySet<unknown>
-	| RegExp
-	| Error
-	| Promise<unknown>
-	| ArrayBuffer
-	| ArrayBufferView
-	| Response;
 
 export type CallOptions = { signal?: AbortSignal };
 

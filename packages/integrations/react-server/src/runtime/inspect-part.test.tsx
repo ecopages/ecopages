@@ -15,6 +15,7 @@ import {
 	useState,
 	useSyncExternalStore,
 	type ComponentProps,
+	type ComponentType,
 	type ReactNode,
 } from 'react';
 import { PassThrough } from 'node:stream';
@@ -108,7 +109,7 @@ describe('inspectPart', () => {
 		expect(render(<Branch on={false} />)).toBe('<button></button>');
 		expect(() => render(<Branch on />)).toThrow(/^Branch uses onClick on <button>/);
 
-		const renderLate = (load: () => Promise<{ default: () => ReactNode }>) =>
+		const renderLate = (load: () => Promise<{ default: ComponentType }>) =>
 			new Promise<string>((resolve, reject) => {
 				const stream = renderToPipeableStream(inspectPart(createElement(lazy(load)), identity), {
 					onAllReady: () => resolve(text(stream.pipe(new PassThrough()))),

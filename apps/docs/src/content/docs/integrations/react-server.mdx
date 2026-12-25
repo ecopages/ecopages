@@ -162,7 +162,7 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 - **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react-server`. It runs before the input is read.
 - **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
 - **`input`** checks what the caller sent. Without it the function takes no input.
-- **The result** is JSON, or JSX written in the same file. JSX may hold islands. A `Date`, a `Map` or another value JSON would change is a type error, and an error when the function answers.
+- **The result** is JSON, or JSX written in the same file. JSX may hold islands. A `Date`, a `Map` or another value JSON would change is an error when the function answers.
 - **A failed call** throws `ServerFunctionError` from `@ecopages/react-server/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
 
 `ecopages build` prints the functions the browser can call and who may call each. One that no script of the app calls answers `404` in production. `ecopages dev` answers for every function you declare.

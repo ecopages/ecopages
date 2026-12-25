@@ -15,7 +15,6 @@ import { definePartRefresh, defineServerFunction, readRefreshCheck } from './run
 import type {
 	DeclaredIdentity,
 	InputOf,
-	Sent,
 	ServerComponentOptions,
 	ServerFunction,
 	ServerFunctionOptions,
@@ -74,7 +73,7 @@ export function serverComponent<
 export function serverFunction<
 	TSchema extends StandardSchema | undefined = undefined,
 	const TMiddleware extends MiddlewareList = MiddlewareList,
-	TResult extends Sent<TResult> = unknown,
+	TResult = unknown,
 >(
 	options: ServerFunctionOptions<TSchema, TMiddleware, TResult>,
 	...build: unknown[]

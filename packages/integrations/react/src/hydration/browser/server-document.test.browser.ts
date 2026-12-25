@@ -119,7 +119,7 @@ describe('refetchServerRender', () => {
 		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
 		expect(document.title).toBe('Before the edit');
 		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).toMatch(/500 .*: render failed x+/);
-		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).not.toContain('end');
+		expect(document.getElementById(BUILD_ERROR_OVERLAY_ID)?.textContent).not.toContain('x end');
 		await expect(refetchServerRender()).resolves.toEqual({ status: 'failed' });
 
 		receiveBatch();

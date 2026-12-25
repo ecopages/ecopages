@@ -1,4 +1,5 @@
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
+import type { ServerRequirement } from '../build/server-requirements.ts';
 import type { AppRuntime } from '../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { ApiHandler, EcoPageFile, EcoPagesElement } from '../types/contracts.ts';
@@ -19,6 +20,7 @@ import type { AppTypes, AppTypesContext } from './app-types.ts';
 import { installConfiguredServerDom, type ServerDomInstaller } from './server-dom.ts';
 import type { SsrScriptPreload } from '../route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 
+export type { ServerRequirement } from '../build/server-requirements.ts';
 export type { ServerDomInstaller, ServerDomSurfaceKind } from './server-dom.ts';
 
 export type {
@@ -109,11 +111,17 @@ export interface ServeIntegration<C = EcoPagesElement> {
 	/** Global assets added to every Page this Integration takes part in. */
 	integrationDependencies: AssetDefinition[];
 	/**
-	 * Returns the routes this Integration answers itself, after those of the app.
+	 * Returns the routes this Integration answers itself.
 	 *
 	 * @remarks
-	 * Core reads them once per app runtime, before any request, and runs each through the same pipeline as an
-	 * `app.ts` route, cross-site policy included.
+	 * Core calls it once, while it creates the server and before {@link setup}, so read what `setup` prepares inside
+	 * the handler: core waits for `setup` before the route's middleware and handler run.
+	 *
+	 * Each route goes through the pipeline of the app's own, cross-site policy included, but only the middleware on the
+	 * route itself runs. The most specific path wins, and the app's route wins a tie. All of them come before Pages,
+	 * `app.static()` views and endpoint files. A `path` has no Base Path, so browser code that requests it adds it.
+	 *
+	 * A route does not make the app need a server by itself; `IntegrationPlugin.listServerRequirements()` does.
 	 */
 	routes?(context: IntegrationRuntimeContext): ApiHandler[];
 	/** Runs after core's own Integration setup, once per app runtime activation. */
@@ -241,9 +249,26 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	/**
 	 * Runs once in a production build, when the app's browser scripts are written and before any Page renders.
 	 *
+	 * @remarks
+	 * Core waits for it, and an error fails the build.
+	 *
 	 * @param _outputs - The path of each file the browser build wrote.
 	 */
-	browserBuilt(_outputs: readonly string[]): void {}
+	browserBuilt(_outputs: readonly string[]): Promise<void> | void {}
+
+	/**
+	 * Lists what the app declares that only a route of this Integration can answer, so the app needs a server.
+	 *
+	 * @remarks
+	 * A production build asks once, possibly before {@link setup} and always before it knows the browser scripts. While
+	 * the list is empty, an app of static Pages stays static, whatever {@link ServeIntegration.routes} returns. With
+	 * `build.output: 'static'`, the build fails and prints each entry with the name of the Integration.
+	 *
+	 * It can only go by what is declared: something no browser script calls, in a linked package for example, counts too.
+	 */
+	listServerRequirements(_app: EcoPagesAppConfig): ServerRequirement[] {
+		return [];
+	}
 
 	/**
 	 * Returns the build plugins of a bundle profile that this Integration's scripts name in `bundleOptions.profile`.

@@ -43,6 +43,8 @@ For development and non-production startup, the ordering is:
 
 `setup(ctx)` stores the app runtime; it does not resolve the Integration's global dependencies (`integrationDependencies`). In development, `ecopages start` and request-only `app.fetch()`, core resolves them right after each successful `setup(ctx)`. `ecopages build` and `ecopages preview` resolve them once, after the app-wide browser build, so each one is served from that build instead of being bundled on its own. Do not read `getResolvedIntegrationDependencies()` inside `setup(ctx)`: the list is empty there and fills after it. `getRenderer()` lazily calls `createRenderer(base)` once per setup activation. Each Integration can add renderer options without receiving services through setters. Network watch startup attempts warmup for every configured Integration before releasing requests; setup failures are logged after all attempts settle and do not prevent startup. Request-only `app.fetch()` leaves Integrations unrelated to its render inactive.
 
+An Integration can also answer routes of its own. Core reads `routes(ctx)` of its serve half when it creates the server, before `setup(ctx)`, and activates the Integration before such a route runs.
+
 ## Phase 3: Request-Time Rendering
 
 For each request, core owns routing and dispatch:
@@ -73,6 +75,8 @@ Before generating pages, core activates each Integration with `setup(ctx)`, then
 A hook can start resources shared across the export and return a release function. Core awaits the releases in reverse
 order, then calls `teardown()` for each activated Integration after export finishes, including when route discovery or
 generation fails.
+
+In a production build, core also asks each Integration for three things, in this order: `listProductionServerModuleEntries()`, the source files the server graph needs besides the app's routes; `listServerRequirements(app)`, what the app declares that only a route of the Integration can answer, which decides with the app's own routes whether the build writes a server; and `browserBuilt(outputs)`, called when the browser scripts are written and before any Page renders.
 
 ## Ownership Summary
 

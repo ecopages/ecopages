@@ -3,6 +3,7 @@ import type { EcoPagesAppConfig } from '../../../config/internal-types.ts';
 import type { RouteRegistry } from '../../../router/server/route-registry.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
 import type { StaticSiteGenerator } from '../../../static-site-generator/static-site-generator.ts';
+import type { ServerRequirement } from '../../../build/server-requirements.ts';
 import { ServerStaticBuilder } from './server-static-builder.ts';
 
 const events: string[] = [];
@@ -37,11 +38,15 @@ type BuildStep = {
 	): Promise<void>;
 };
 
-function createBuilder(serverRoutes: string[] = [], output: 'auto' | 'static' = 'auto'): ServerStaticBuilder {
+function createBuilder(
+	serverRoutes: string[] = [],
+	output: 'auto' | 'static' = 'auto',
+	declared: ServerRequirement[] = [],
+): ServerStaticBuilder {
 	const appConfig = {
 		rootDir: '/app',
 		distDir: 'dist',
-		integrations: [],
+		integrations: [{ name: 'orders', listServerRequirements: () => declared }],
 		build: { standalone: false, output },
 	} as unknown as EcoPagesAppConfig;
 	const staticSiteGenerator = {
@@ -142,6 +147,18 @@ describe('ServerStaticBuilder with a Page that needs a server', () => {
 			/build\.output is 'static'[\s\S]*src\/pages\/page-0\.tsx is a Page that renders at request time/u,
 		);
 		expect(events).not.toContain('generate');
+	});
+
+	it('needs a server for a static site when an Integration names what the app declares for one', async () => {
+		const page = () => Object.assign(() => '', { cache: 'static' });
+		const declared = [{ source: 'src/orders.ts', reason: 'declares cancelOrder, which the browser calls' }];
+
+		await build(createBuilder([], 'auto', declared), page);
+		expect(events.at(-1)).toBe('manifest');
+
+		await expect(build(createBuilder([], 'static', declared), page)).rejects.toThrow(
+			`- src/orders.ts declares cancelOrder, which the browser calls (Integration "orders")\n`,
+		);
 	});
 
 	it('writes the deploy manifest for an app whose only request-time route is a dynamic app.static() view', async () => {

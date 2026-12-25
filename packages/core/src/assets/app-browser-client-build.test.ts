@@ -315,6 +315,19 @@ test('buildAppBrowserClient tells each Integration once which browser files were
 	assert.ok(outputs.length > 1);
 });
 
+test('buildAppBrowserClient fails when an Integration cannot finish what it does with the browser files', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	vi.spyOn(required(appConfig.integrations[0]), 'browserBuilt').mockImplementation(async () => {
+		await Promise.resolve();
+		throw new Error('no list written');
+	});
+
+	await assert.rejects(
+		buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])]),
+		/no list written/,
+	);
+});
+
 test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
 	const appConfig = createTestAppConfig(rootDir);
 	const card = path.join(rootDir, 'src', 'card.module.css');

@@ -351,6 +351,12 @@ export class ServerStaticBuilder {
 		const requirements = await listServerRequirements({
 			templateRoutes,
 			serverRoutes: this.serverRoutes,
+			integrationRequirements: new Map(
+				this.appConfig.integrations.map((integration) => [
+					integration.name,
+					integration.listServerRequirements(this.appConfig),
+				]),
+			),
 			staticRoutes: dependencies.staticRoutes ?? [],
 			loadPage: async (filePath) =>
 				(await dependencies.routeRendererFactory.getPageRenderer(filePath).loadPageModule(filePath)).default,

@@ -269,7 +269,7 @@ describe('NodeServerAdapter', () => {
 		expect(other.headers.has('Access-Control-Allow-Origin')).toBe(false);
 	});
 
-	it('serves the routes of an Integration after those of the app, through the same pipeline', async () => {
+	it('serves the routes of an Integration through the pipeline of the app, whose route wins a tie', async () => {
 		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-routes-')));
 		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 		const appConfig = await finalizeEcoPagesConfig({ rootDir });
@@ -297,6 +297,46 @@ describe('NodeServerAdapter', () => {
 		expect(await (await post('/own', 'same-origin')).text()).toBe('integration');
 		expect((await post('/own', 'cross-site')).status).toBe(403);
 		expect(answers).toHaveBeenCalledTimes(2);
+	});
+
+	it('sets an Integration up before its route runs, also when no render did', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-ready-')));
+		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const integration = appConfig.integrations[0]!;
+		const events: string[] = [];
+		vi.spyOn(integration, 'setup').mockImplementation(async () => {
+			await Promise.resolve();
+			events.push('setup');
+		});
+		vi.spyOn(integration, 'refreshResolvedIntegrationDependencies').mockResolvedValue(undefined);
+		integration.serveIntegration.routes = () => {
+			events.push('routes');
+			return [
+				{
+					path: '/own',
+					method: 'GET',
+					middleware: [
+						(_context, next) => {
+							events.push('middleware');
+							return next();
+						},
+					],
+					handler: () => {
+						events.push('handler');
+						return new Response('own');
+					},
+				},
+			];
+		};
+		const adapter = makeNodeServerAdapter({ appConfig, options: { watch: false } });
+		adapter.setReadyForTest();
+		const get = () => adapter.handleRequest(new Request('http://localhost:3000/own'));
+
+		expect(await (await get()).text()).toBe('own');
+		expect(events).toEqual(['routes', 'setup', 'middleware', 'handler']);
+		await get();
+		expect(events.filter((event) => event === 'setup')).toHaveLength(1);
 	});
 
 	it('returns 499 for an error the abort of the request caused', async () => {

@@ -269,6 +269,36 @@ describe('NodeServerAdapter', () => {
 		expect(other.headers.has('Access-Control-Allow-Origin')).toBe(false);
 	});
 
+	it('serves the routes of an Integration after those of the app, through the same pipeline', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-routes-')));
+		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const answers = vi.fn((name: string) => new Response(name));
+		appConfig.integrations[0]!.serveIntegration.routes = ({ appConfig: given }) => {
+			expect(given).toBe(appConfig);
+			return ['/shared', '/own'].map((route) => ({
+				path: route,
+				method: 'POST',
+				handler: () => answers('integration'),
+			}));
+		};
+		const adapter = makeNodeServerAdapter({
+			appConfig,
+			options: { watch: false },
+			apiHandlers: [{ path: '/shared', method: 'POST', handler: () => answers('app') }],
+		});
+		adapter.setReadyForTest();
+		const post = (route: string, site: string) =>
+			adapter.handleRequest(
+				new Request(`http://localhost:3000${route}`, { method: 'POST', headers: { 'Sec-Fetch-Site': site } }),
+			);
+
+		expect(await (await post('/shared', 'same-origin')).text()).toBe('app');
+		expect(await (await post('/own', 'same-origin')).text()).toBe('integration');
+		expect((await post('/own', 'cross-site')).status).toBe(403);
+		expect(answers).toHaveBeenCalledTimes(2);
+	});
+
 	it('returns 499 for an error the abort of the request caused', async () => {
 		const adapter = makeNodeServerAdapter({ options: { watch: false } });
 		adapter.setReadyForTest();

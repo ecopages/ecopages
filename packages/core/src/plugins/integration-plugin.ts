@@ -1,7 +1,7 @@
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 import type { AppRuntime } from '../config/assembly/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
-import type { EcoPageFile, EcoPagesElement } from '../types/contracts.ts';
+import type { ApiHandler, EcoPageFile, EcoPagesElement } from '../types/contracts.ts';
 import type {
 	IntegrationRenderer,
 	IntegrationRendererOptions,
@@ -108,6 +108,14 @@ export interface ServeIntegration<C = EcoPagesElement> {
 	acceptsParams: boolean;
 	/** Global assets added to every Page this Integration takes part in. */
 	integrationDependencies: AssetDefinition[];
+	/**
+	 * Returns the routes this Integration answers itself, after those of the app.
+	 *
+	 * @remarks
+	 * Core reads them once per app runtime, before any request, and runs each through the same pipeline as an
+	 * `app.ts` route, cross-site policy included.
+	 */
+	routes?(context: IntegrationRuntimeContext): ApiHandler[];
 	/** Runs after core's own Integration setup, once per app runtime activation. */
 	setup?(context: IntegrationRuntimeContext): Promise<void> | void;
 	/** Releases what {@link setup} started, when the app stops or restarts. */
@@ -218,6 +226,24 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	appTypes(_context: AppTypesContext): AppTypes {
 		return {};
 	}
+
+	/**
+	 * Source files this Integration needs in the production server graph besides its routes.
+	 *
+	 * @remarks
+	 * Core includes them in the unified graph after {@link setup}, so a production start imports the emitted modules.
+	 * Development never reads this list.
+	 */
+	listProductionServerModuleEntries(): string[] {
+		return [];
+	}
+
+	/**
+	 * Runs once in a production build, when the app's browser scripts are written and before any Page renders.
+	 *
+	 * @param _outputs - The path of each file the browser build wrote.
+	 */
+	browserBuilt(_outputs: readonly string[]): void {}
 
 	/**
 	 * Returns the build plugins of a bundle profile that this Integration's scripts name in `bundleOptions.profile`.

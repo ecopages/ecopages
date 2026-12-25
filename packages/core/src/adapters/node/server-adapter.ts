@@ -175,7 +175,13 @@ export class NodeServerAdapter {
 		this.requireCompleteDist = options.requireCompleteDist === true;
 		this.allowPortFallback = options.allowPortFallback !== false;
 		this.onDevelopmentRestart = options.onDevelopmentRestart;
-		this.apiHandlers = options.apiHandlers || [];
+		this.apiHandlers = [
+			...(options.apiHandlers ?? []),
+			...this.appConfig.integrations.flatMap(
+				({ serveIntegration }) =>
+					serveIntegration.routes?.({ appConfig: this.appConfig, runtime: this.runtime }) ?? [],
+			),
+		];
 		this.apiRoutes = compileApiRoutes(this.apiHandlers);
 		this.staticRoutes = options.staticRoutes || [];
 		this.errorPageLoaders = options.errorPageLoaders ?? {};

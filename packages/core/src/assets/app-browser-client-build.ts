@@ -356,5 +356,6 @@ export async function buildAppBrowserClient(
 				)
 			: { htmlScriptUrls: new Map<string, string>(), outputPaths: [] };
 	requireAppRuntime(appConfig).processedAssets.recordBrowserOutputs(build.outputPaths);
+	for (const integration of appConfig.integrations) integration.browserBuilt(build.outputPaths);
 	setPrebuiltHtmlPageModuleScriptUrls(appConfig, build.htmlScriptUrls);
 }

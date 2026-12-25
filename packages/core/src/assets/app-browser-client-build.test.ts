@@ -87,6 +87,7 @@ function createGroupedIntegration(name: string, bundleId: string) {
 			}
 			return dependencies;
 		},
+		browserBuilt: () => undefined,
 	};
 }
 
@@ -302,6 +303,18 @@ for (const form of ['node-module', 'file'] as const) {
 	});
 }
 
+test('buildAppBrowserClient tells each Integration once which browser files were written', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const browserBuilt = vi.spyOn(required(appConfig.integrations[0]), 'browserBuilt');
+
+	await buildAppBrowserClient(appConfig, [createPlan(appConfig, 'ecopages-jsx', [{}])]);
+
+	assert.equal(browserBuilt.mock.calls.length, 1);
+	const outputs = required(browserBuilt.mock.calls[0])[0].map((file) => path.basename(file));
+	assert.ok(outputs.includes('shared-chunk.js'));
+	assert.ok(outputs.length > 1);
+});
+
 test('buildAppBrowserClient passes the stylesheets every planned Page delivers to the build', async () => {
 	const appConfig = createTestAppConfig(rootDir);
 	const card = path.join(rootDir, 'src', 'card.module.css');
@@ -491,6 +504,7 @@ test('buildAppBrowserClient builds entries with different bundle profiles togeth
 	appConfig.integrations.push({
 		name: 'react',
 		bundleProfiles,
+		browserBuilt: () => undefined,
 	} as unknown as EcoPagesAppConfig['integrations'][number]);
 	const plan = createPlan(appConfig, 'react', [
 		{

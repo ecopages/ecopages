@@ -36,7 +36,7 @@ function addViewLoader(entries: Set<string>, loader: ViewLoader | undefined): vo
  * adds from each declaration (`createSsrScriptEntriesPlugin`).
  *
  * @remarks
- * Processor `listProductionServerModuleEntries()` files, such as generated content
+ * Processor and Integration `listProductionServerModuleEntries()` files, such as generated content
  * collection modules, join the same map so production start can import them without
  * calling Processor `setup()`. A Layout is not an entry: the Page that passes it as `eco.page({ layout })` uses
  * it, so it is bundled once with that Page and keeps its exports. Views the server entry imports join the graph
@@ -65,8 +65,8 @@ export function collectServerModuleEntries(options: {
 		addViewLoader(entries, loader);
 	}
 
-	for (const processor of appConfig.processors.values()) {
-		for (const entryPath of processor.listProductionServerModuleEntries?.() ?? []) {
+	for (const owner of [...appConfig.processors.values(), ...appConfig.integrations]) {
+		for (const entryPath of owner.listProductionServerModuleEntries?.() ?? []) {
 			addExistingPath(entries, entryPath);
 		}
 	}

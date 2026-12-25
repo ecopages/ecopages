@@ -115,7 +115,7 @@ dependencies: {
 
 `lazy` controls browser delivery only; `ssr: true` still evaluates the script on the server so `customElements.define` runs before SSR. String-form `scripts: ['./browser-only.ts']` stays browser-only. Write `src` and `ssr: true` as literals in the declaration: `ecopages build` reads them from the source to add the script to the server build, so a `src` computed at runtime fails the build. A `src` can also name a package entry, such as `{ src: '@acme/ui/elements', ssr: true }`: it is resolved like an import from the declaring file, so no one-line file that only imports the package is needed.
 
-The trigger is on the first element the Component renders, so a Component with a lazy script must render one: only text fails the render. On a Page with `stream: true`, put an element around a `<Suspense>` or `<Loading>` that would be the root.
+The trigger is on the first element the Component renders, so a Component with a lazy script must render one. When it renders only text, its lazy scripts do not load and the server warns. On a Page with `stream: true`, put an element around a `<Suspense>` or `<Loading>` that would be the root. In a table, let a React Component with a lazy script return the row itself, not another component that streams rows: the browser drops rows that arrive late there.
 
 ### Bare imports in browser modules
 

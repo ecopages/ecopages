@@ -24,6 +24,7 @@ import {
 	type IslandHydrationOptions,
 } from './island-hydration.ts';
 import type { IslandHmr } from './island-runtime.ts';
+import { reportReplacedLazyTriggers } from './lazy-trigger-notice.ts';
 import { getPageRoot } from './page-runtime.ts';
 
 /** The component the new version of a module exports for a host that names `componentRef`. */
@@ -117,5 +118,6 @@ export function createIslandHmr(): IslandHmr {
 			}
 			return module;
 		},
+		reportReplacedLazyTriggers,
 	};
 }

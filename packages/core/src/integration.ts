@@ -44,7 +44,7 @@ export {
 	type WrapContent,
 } from './eco/component-render-context.ts';
 export { addTriggerAttribute } from './eco/component-render-output.ts';
-export { type ContentWrapper, placeLazyTriggers, TRIGGER_ROOT_TAG } from './eco/lazy-trigger-root.ts';
+export { type ContentWrapper, isHiddenTag, placeLazyTriggers, TRIGGER_ROOT_TAG } from './eco/lazy-trigger-root.ts';
 export { ensurePageConfigLayouts } from './eco/page-layout-normalization.ts';
 export { moveMdxMetadataOntoPage } from './eco/mdx-page-metadata.ts';
 export {

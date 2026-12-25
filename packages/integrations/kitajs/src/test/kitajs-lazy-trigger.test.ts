@@ -1,7 +1,8 @@
 import { eco, type EcoComponent } from '@ecopages/core';
 import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { KitaRenderer } from '../kitajs-renderer.ts';
 
 const Foreign = eco.component<object, string>({
@@ -48,7 +49,10 @@ describe('a lazy script on a Kita Component', () => {
 		);
 	});
 
-	it('fails for text, naming the file', async () => {
-		await expect(render(() => 'text')).rejects.toThrow(/src\/lazy\.kita\.tsx .*only text/);
+	it('keeps text, and warns with the file that its script never loads', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+
+		expect(await render(() => 'text')).toBe('text');
+		expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/src\/lazy\.kita\.tsx .*only text/));
 	});
 });

@@ -213,7 +213,7 @@ export function hydrateTarget(
 	component: IslandComponent,
 	{ runtime, runtimeState }: IslandHydrationOptions,
 ): void {
-	const restoreTriggers = liftLazyTriggers(target);
+	const restoreTriggers = liftLazyTriggers(target, runtimeState.hmr?.reportReplacedLazyTriggers);
 	const root = runtime.hydrateRoot(target, createIslandTree(target, component, { runtime, runtimeState }), {
 		identifierPrefix: getComponentId(target) ?? undefined,
 		onRecoverableError: (error) => {

@@ -177,6 +177,8 @@ export type PageHmr = {
 	markRootFailed: () => void;
 	/** Clears that record, once the Page root renders a tree or is released. */
 	clearRootFailure: () => void;
+	/** Reports the lazy triggers whose element hydration replaced. */
+	reportReplacedLazyTriggers: (triggerIds: string[]) => void;
 };
 
 /**
@@ -342,7 +344,7 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 		restoreChildNodes(target, serverNodes, serverClones, addedNodes);
 	};
 
-	const restoreTriggers = liftLazyTriggers(target);
+	const restoreTriggers = liftLazyTriggers(target, getPageHmr()?.reportReplacedLazyTriggers);
 	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target, restoreTriggers }, children);
 	const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
 		identifierPrefix: takePageRootId(),

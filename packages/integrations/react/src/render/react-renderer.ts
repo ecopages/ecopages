@@ -38,7 +38,6 @@ import {
 	moveMdxMetadataOntoPage,
 	placeLazyTriggers,
 	requireAppRuntime,
-	TRIGGER_ROOT_TAG,
 	resolveRenderLayouts,
 } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
@@ -54,6 +53,7 @@ import { PagePayloadService } from '../hydration/page-payload.ts';
 import { HydrationAssetService } from '../hydration/hydration-asset.ts';
 import type { ComposedPage, DocumentShellLayoutInput } from '@ecopages/core/integration';
 import type { QueuedForeignSubtreeResolutionContext, ResolveForeignSubtreeTokens } from '@ecopages/core/integration';
+import { addToFirstElement } from './first-element.ts';
 import { asNonReactShellComponent, isReactManagedComponent } from './component-ownership.ts';
 import {
 	createComponentTree,
@@ -72,6 +72,7 @@ import {
 	type ReactRuntimeModules,
 } from './react-runtime.ts';
 import { streamReactHtml } from './react-stream.ts';
+import { assertDocumentIsRoot, assertNoSuspenseRoot } from './trigger-root-checks.ts';
 import { serializePageRootId } from '../hydration/page-root-id.ts';
 import { composeReactLayoutPageTree, shouldUseUnifiedReactLayoutComposition } from './unified-layout-composition.ts';
 import { assertComposablePage } from './layout-compose.ts';
@@ -119,11 +120,6 @@ type ReactRendererHookTargets = Pick<
 >;
 
 const ReactIntegrationRenderer = createIntegrationRenderer<ReactNode>(REACT_PLUGIN_NAME);
-
-/** A Suspense boundary, which React marks with a comment, as the first thing a Component with a lazy script renders. */
-const SUSPENSE_IN_TRIGGER_ROOT = new RegExp(
-	`<${TRIGGER_ROOT_TAG}[^>]* data-eco-file="([^"]*)">(?:<${TRIGGER_ROOT_TAG}[^>]*>)*<!--\\$`,
-);
 
 /** The Page being rendered, for the Components rendered as part of its tree. */
 const renderedPage = new AsyncLocalStorage<{ hydrates: boolean; streams: boolean }>();
@@ -370,31 +366,22 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 
 	/**
 	 * @remarks
-	 * One element with one child leaves the ids of `useId` as they are, unlike a list. React writes a document only when
-	 * `<html>` is the root of the tree, so nothing can go around it and it takes the trigger itself.
+	 * The element goes only around content whose first element React has yet to render. It would hide from React where
+	 * that content stands: React writes a document only when `<html>` is the root of the tree, and late rows only
+	 * inside a table it knows of. One element with one child leaves the ids of `useId` as they are, unlike a list.
 	 */
 	private wrapContentHook(content: ReactNode, { tag, attributes }: ContentWrapper): ReactNode {
 		const { react } = this.getReactRuntimeModules();
-		if (react.isValidElement<Record<string, unknown>>(content) && content.type === 'html') {
-			return react.cloneElement(content, { 'data-eco-trigger': attributes['data-eco-trigger'] });
-		}
-		return react.createElement(tag, attributes, content);
+		return (
+			addToFirstElement(react, content, { 'data-eco-trigger': attributes['data-eco-trigger'] }) ??
+			react.createElement(tag, attributes, content)
+		);
 	}
 
-	/**
-	 * Fails a Component of a streamed Page whose lazy trigger would sit on a `<Suspense>`.
-	 *
-	 * @remarks
-	 * Its content may come after the shell, which then has no element for the trigger. Development sends the finished
-	 * document and a fast render may too, so the check does not depend on what was ready.
-	 */
-	private assertTriggersHaveRoots(html: string, input: ComponentRenderInput): void {
-		if (!input.documentPart || !renderedPage.getStore()?.streams) return;
-		const [, file] = SUSPENSE_IN_TRIGGER_ROOT.exec(html) ?? [];
-		if (file === undefined) return;
-		throw new ReactRenderError(
-			`${decodeURIComponent(file)} declares a lazy script and has <Suspense> as its root, on a Page with "stream: true". Its content can arrive late, and the trigger of the script needs an element. Put an element around the <Suspense>.`,
-		);
+	/** Fails a render whose lazy triggers would have no element, or would take the root of the document from React. */
+	private assertTriggersHaveRoots(html: string, { documentPart }: ComponentRenderInput): void {
+		if (documentPart === 'html') assertDocumentIsRoot(html);
+		if (documentPart && renderedPage.getStore()?.streams) assertNoSuspenseRoot(html);
 	}
 
 	private getReactRuntimeContext(input: ComponentRenderInput): ReactForeignSubtreeResolutionContext | undefined {

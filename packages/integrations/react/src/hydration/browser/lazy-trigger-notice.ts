@@ -8,6 +8,21 @@ function readTriggerMap(source: Document): TriggerMap {
 	return JSON.parse(script?.textContent || '{}') as TriggerMap;
 }
 
+function listScripts(triggerIds: Iterable<string>, source: Document): string {
+	const triggers = readTriggerMap(source);
+	const scripts = [...triggerIds].flatMap((id) =>
+		Object.values(triggers[id] ?? {}).flatMap((rule) => rule.scripts ?? []),
+	);
+	return [...new Set(scripts)].join(', ');
+}
+
+/** Warns of the lazy scripts lost to a hydration mismatch, after which React created new elements. */
+export function reportReplacedLazyTriggers(triggerIds: string[]): void {
+	console.warn(
+		`[ecopages] These lazy scripts do not load, because the server HTML of their Components did not match and React rendered it again: ${listScripts(triggerIds, document)}. Fix the hydration error reported above.`,
+	);
+}
+
 /**
  * Warns of the lazy scripts a client navigation leaves out, in development.
  *
@@ -24,9 +39,7 @@ export function reportMissingLazyTriggers(): void {
 	);
 	const missing = [...triggerIds].filter((id) => !document.querySelector(`[data-eco-trigger="${CSS.escape(id)}"]`));
 	if (missing.length === 0) return;
-	const triggers = readTriggerMap(serverDocument);
-	const scripts = missing.flatMap((id) => Object.values(triggers[id] ?? {}).flatMap((rule) => rule.scripts ?? []));
 	console.warn(
-		`[ecopages] These lazy scripts do not load after a client navigation, because React rendered their Components in the browser: ${scripts.join(', ')}. Declare them without "lazy", or import the code in an effect of the Component.`,
+		`[ecopages] These lazy scripts do not load after a client navigation, because React rendered their Components in the browser: ${listScripts(missing, serverDocument)}. Declare them without "lazy", or import the code in an effect of the Component.`,
 	);
 }

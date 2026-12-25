@@ -2,7 +2,7 @@ import { createElement, useEffect } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startGlobalInjector, stopGlobalInjector } from '../../../../core/src/client/global-injector-runtime.ts';
-import { reportMissingLazyTriggers } from './browser/lazy-trigger-notice.ts';
+import { reportMissingLazyTriggers, reportReplacedLazyTriggers } from './browser/lazy-trigger-notice.ts';
 import { liftLazyTriggers } from './browser/lazy-triggers.ts';
 import { clearPageState, setPageState } from './browser/page-runtime.ts';
 
@@ -45,6 +45,22 @@ describe('the lazy trigger of an element React hydrates', () => {
 		expect(console.error).not.toHaveBeenCalled();
 		button.click();
 		await vi.waitFor(() => expect(document.documentElement.dataset.lazyScript).toBe('loaded'));
+	});
+
+	it('is reported when a mismatch made React create the element again', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		document.body.innerHTML = `${map}<div id="root"><button data-eco-trigger="t">server</button></div>`;
+		const host = document.getElementById('root')!;
+		const restore = liftLazyTriggers(host, reportReplacedLazyTriggers);
+		const App = () => {
+			useEffect(restore, []);
+			return createElement('button', null, 'browser');
+		};
+
+		root = hydrateRoot(host, createElement(App), { onRecoverableError: () => {} });
+
+		await vi.waitFor(() => expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(SCRIPT)));
+		expect(host.textContent).toBe('browser');
 	});
 
 	it('stays on an element of another Integration, but not on an Island inside it', () => {

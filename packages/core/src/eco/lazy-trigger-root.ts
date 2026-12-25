@@ -9,6 +9,7 @@
  *
  * @module
  */
+import { randomUUID } from 'node:crypto';
 import { appLogger } from '../global/app-logger.ts';
 
 /** An element to put around rendered content. Attribute values hold no character that needs escaping. */
@@ -16,12 +17,32 @@ export type ContentWrapper = { tag: string; attributes: Readonly<Record<string, 
 
 const TRIGGER_ATTRIBUTE = 'data-eco-trigger';
 const FILE_ATTRIBUTE = 'data-eco-file';
-export const TRIGGER_ROOT_TAG = 'eco-trigger-root';
+
+/**
+ * The tag of the wrapper. It is random, so content that names it, in an attribute or a script, cannot pass for one.
+ *
+ * @remarks One for the whole process, because a framework may keep each tag name it has rendered.
+ * @internal
+ */
+export const TRIGGER_ROOT_TAG = `eco-trigger-root-${randomUUID()}`;
 
 const WRAPPER_TAG = new RegExp(`<(/?)${TRIGGER_ROOT_TAG}([^>]*)>`, 'g');
 const NEXT_TAG = /<(!--|[!?]|\/?[a-z][^\s/>]*)/gi;
 const REST_OF_TAG = /(?:[^"'>]|"[^"]*"|'[^']*')*>/y;
+const HOLDS_TRIGGER = new RegExp(`^(?:[^"'>]|"[^"]*"|'[^']*')*?\\s${TRIGGER_ATTRIBUTE}=`);
 const HAS_NO_BOX = /\sstyle=(["'])\s*display:\s*contents\s*;?\s*\1/i;
+const LATE_CONTENT = /^<template\s[^>]+><\/template>/i;
+const HIDDEN_TAGS = new Set(['base', 'link', 'meta', 'script', 'style', 'template', 'title']);
+const TAGS_WITH_CONTENT = new Set(['script', 'style', 'template', 'title']);
+
+/**
+ * Whether the browser never shows an element of this name, so it cannot hold a lazy trigger.
+ *
+ * @internal
+ */
+export function isHiddenTag(tagName: string): boolean {
+	return HIDDEN_TAGS.has(tagName);
+}
 
 export function createTriggerRoot(triggerId: string, file: string): ContentWrapper {
 	return {
@@ -36,13 +57,17 @@ export function wrapMarkup(markup: string, { tag, attributes }: ContentWrapper):
 	return `<${tag}${written.join('')}>${markup}</${tag}>`;
 }
 
-const reportedFiles = new Set<string>();
+const reported = new Set<string>();
+
+function warnOnce(message: string): void {
+	if (reported.has(message)) return;
+	reported.add(message);
+	appLogger.warn(message);
+}
 
 /** Warns once per Component that its trigger found its root element taken, so its lazy scripts never load. */
 export function warnSharedTriggerRoot(file: string): void {
-	if (reportedFiles.has(file)) return;
-	reportedFiles.add(file);
-	appLogger.warn(
+	warnOnce(
 		`[ecopages] ${file} declares a lazy script, but its root element is the root of another Component with one, and an element holds one trigger. The lazy scripts of ${file} never load. Put an element around the inner Component.`,
 	);
 }
@@ -51,90 +76,136 @@ function readAttribute(attributes: string, name: string): string {
 	return new RegExp(` ${name}="([^"]*)"`).exec(attributes)?.[1] ?? '';
 }
 
-function createMissingRootError(file: string, reason: string): Error {
-	return new Error(
-		`[ecopages] ${file} declares a lazy script, whose trigger needs an element, but ${reason}. Put an element around what it renders.`,
-	);
+/** The first element of some markup that can hold a trigger, or why there is none. */
+export type TriggerElementSearch =
+	| { insertAt: number; holdsTrigger: boolean }
+	| {
+			/** `late` when a framework left a mark there for content that is still to come. */
+			missing: 'text' | 'late' | 'everything';
+	  };
+
+/** The offset after a hidden element whose start tag ends at `from`. Its content is no part of the search. */
+function skipHiddenElement(html: string, name: string, from: number): number {
+	if (!TAGS_WITH_CONTENT.has(name)) return from;
+	const tag = new RegExp(`<(/?)${name}(?=[\\s/>])[^>]*>`, 'gi');
+	tag.lastIndex = from;
+	let depth = 1;
+	for (let match = tag.exec(html); match; match = tag.exec(html)) {
+		if (match[1]) depth -= 1;
+		else if (name === 'template') depth += 1;
+		if (depth === 0) return tag.lastIndex;
+	}
+	return html.length;
+}
+
+/** The offset after the comment or tag that starts at `start`, or the end of `html` when it is cut off. */
+function findEnd(html: string, start: number, name: string): number {
+	if (name === '!--') {
+		const end = html.indexOf('-->', start + 2);
+		return end < 0 ? html.length : end + 3;
+	}
+	const rest = new RegExp(REST_OF_TAG);
+	rest.lastIndex = start + 1 + name.length;
+	return rest.test(html) ? rest.lastIndex : html.length;
 }
 
 /**
- * Finds where the first element of a wrapper's content takes an attribute, or `undefined` when there is no content.
+ * Finds the first element between two offsets of `html` that can hold a trigger.
  *
  * @remarks
  * An element with `display: contents`, such as the host of an Island, is never visible to the browser's
- * `IntersectionObserver`, so the search goes on inside it. A `<template>` shows nothing either: frameworks leave one
- * where content is still to come.
- *
- * @throws When the content is text, or waits.
+ * `IntersectionObserver`, so the search goes on inside it, and past one that shows nothing, such as a `<style>`. The
+ * markup may end inside a tag, as the first string of a template with a dynamic attribute does.
  */
-function findRoot(html: string, from: number, file: string): { insertAt: number; tag: string } | undefined {
+export function findTriggerElement(html: string, from = 0, to = html.length): TriggerElementSearch {
 	let position = from;
-	let depth = 0;
 	let hasText = false;
 	const nextTag = new RegExp(NEXT_TAG);
-	nextTag.lastIndex = from;
-	for (let match = nextTag.exec(html); match; match = nextTag.exec(html)) {
-		if (html.slice(position, match.index).trim()) hasText = true;
-		const name = match[1]!.toLowerCase();
-		if (name === '!--') {
-			const end = html.indexOf('-->', match.index + 2);
-			if (end < 0) break;
-			position = end + 3;
-		} else {
-			const rest = new RegExp(REST_OF_TAG);
-			rest.lastIndex = nextTag.lastIndex;
-			if (!rest.test(html)) break;
-			position = rest.lastIndex;
-			const tag = html.slice(match.index, position);
-			if (name === TRIGGER_ROOT_TAG) {
-				depth += 1;
-			} else if (name === `/${TRIGGER_ROOT_TAG}`) {
-				if (depth === 0) break;
-				depth -= 1;
-			} else if (name === 'template') {
-				throw createMissingRootError(file, 'the first thing it renders waits for content or is a <template>');
-			} else if (!/^[/!?]/.test(name) && !HAS_NO_BOX.test(tag)) {
-				return { insertAt: match.index + match[0].length, tag };
-			}
-		}
+	while (position < to) {
 		nextTag.lastIndex = position;
+		const match = nextTag.exec(html);
+		const start = match && match.index < to ? match.index : to;
+		if (html.slice(position, start).trim()) hasText = true;
+		if (!match || start === to) break;
+
+		const name = match[1]!.toLowerCase();
+		position = findEnd(html, start, name);
+		if (/^[/!?]/.test(name) || name === TRIGGER_ROOT_TAG) continue;
+		if (HIDDEN_TAGS.has(name)) {
+			if (LATE_CONTENT.test(html.slice(start, position + '</template>'.length))) return { missing: 'late' };
+			position = skipHiddenElement(html, name, position);
+			continue;
+		}
+		const tag = html.slice(start, position);
+		if (!HAS_NO_BOX.test(tag)) return { insertAt: nextTag.lastIndex, holdsTrigger: HOLDS_TRIGGER.test(tag) };
 	}
-	if (hasText) throw createMissingRootError(file, 'it renders only text');
-	return undefined;
+	return { missing: hasText ? 'text' : 'everything' };
+}
+
+type TriggerRoot = { triggerId: string; file: string; start: number; end: number };
+
+function readTriggerRoots(html: string, wrapperTags: RegExpExecArray[]): TriggerRoot[] {
+	const roots: TriggerRoot[] = [];
+	const open: TriggerRoot[] = [];
+	for (const { index, 0: tag, 1: closing, 2: attributes = '' } of wrapperTags) {
+		if (closing) {
+			const root = open.pop();
+			if (root) root.end = index;
+			continue;
+		}
+		const root = {
+			triggerId: readAttribute(attributes, TRIGGER_ATTRIBUTE),
+			file: decodeURIComponent(readAttribute(attributes, FILE_ATTRIBUTE)),
+			start: index + tag.length,
+			end: html.length,
+		};
+		roots.push(root);
+		open.push(root);
+	}
+	return roots;
+}
+
+/** Finds where each trigger goes, by offset. Of two Components with the same root element, the inner one keeps it. */
+function placeTriggers(html: string, roots: TriggerRoot[]): Map<number, TriggerRoot> {
+	const triggers = new Map<number, TriggerRoot>();
+	for (const root of roots) {
+		const { file } = root;
+		const found = findTriggerElement(html, root.start, root.end);
+		if ('insertAt' in found) {
+			const outer = triggers.get(found.insertAt);
+			if (outer) warnSharedTriggerRoot(outer.file);
+			if (found.holdsTrigger) warnSharedTriggerRoot(file);
+			else triggers.set(found.insertAt, root);
+		} else if (found.missing === 'late') {
+			throw new Error(
+				`[ecopages] ${file} declares a lazy script, whose trigger needs an element, but the first thing it renders waits for content. Put an element around what it renders.`,
+			);
+		} else if (found.missing === 'text') {
+			warnOnce(
+				`[ecopages] ${file} declares a lazy script, whose trigger needs an element, but it rendered only text. The lazy scripts of ${file} do not load there. Put an element around the text.`,
+			);
+		}
+	}
+	return triggers;
 }
 
 /**
  * Takes each {@link TRIGGER_ROOT_TAG} out of `html` and puts its trigger on the first element that was in it.
  *
  * @remarks
- * Markup without one is returned as it is. Of two Components with the same root element, the inner one keeps it. React
- * writes a comment between two text nodes, which it looks for when it hydrates; it wrote none where the wrapper stood
- * between them, so the comment is written here.
+ * Markup without one is returned as it is. React writes a comment between two text nodes, which it looks for when it
+ * hydrates; it wrote none where a wrapper stood between them, so the comment is written here.
  *
- * @throws When a Component rendered text and no element, or its first element is still to come, naming its file.
+ * @throws When the first content of a Component is still to come, naming its file.
+ * @internal
  */
 export function placeLazyTriggers(html: string): string {
 	if (!html.includes(`<${TRIGGER_ROOT_TAG}`)) return html;
 
 	const wrapperTags = [...html.matchAll(WRAPPER_TAG)];
-	const triggers = new Map<number, { triggerId: string; file: string }>();
-	for (const { index, 0: tag, 1: closing, 2: attributes = '' } of wrapperTags) {
-		if (closing) continue;
-		const triggerId = readAttribute(attributes, TRIGGER_ATTRIBUTE);
-		const file = decodeURIComponent(readAttribute(attributes, FILE_ATTRIBUTE));
-		const root = findRoot(html, index + tag.length, file);
-		if (!root) continue;
-		if (root.tag.includes(` ${TRIGGER_ATTRIBUTE}=`)) {
-			warnSharedTriggerRoot(file);
-			continue;
-		}
-		const outer = triggers.get(root.insertAt);
-		if (outer) warnSharedTriggerRoot(outer.file);
-		triggers.set(root.insertAt, { triggerId, file });
-	}
-
+	const triggers = placeTriggers(html, readTriggerRoots(html, wrapperTags));
 	const edits = [
-		...wrapperTags.map(({ index, 0: tag, 1: closing }) => ({ start: index, end: index + tag.length, closing })),
+		...wrapperTags.map(({ index, 0: tag }) => ({ start: index, end: index + tag.length, attribute: undefined })),
 		...[...triggers].map(([start, { triggerId }]) => ({
 			start,
 			end: start,
@@ -144,11 +215,11 @@ export function placeLazyTriggers(html: string): string {
 
 	let placed = '';
 	let copied = 0;
-	for (const edit of edits) {
-		placed += html.slice(copied, edit.start);
-		copied = edit.end;
-		if ('attribute' in edit) placed += edit.attribute;
-		else if (edit.closing && /[^>]$/.test(placed) && /[^<]/.test(html.charAt(copied))) placed += '<!-- -->';
+	for (const { start, end, attribute } of edits) {
+		placed += html.slice(copied, start);
+		copied = end;
+		if (attribute) placed += attribute;
+		else if (/[^>]$/.test(placed) && /^[^<]/.test(html.charAt(copied))) placed += '<!-- -->';
 	}
 	return `${placed}${html.slice(copied)}`;
 }

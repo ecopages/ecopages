@@ -1,3 +1,5 @@
+import { findTriggerElement } from './lazy-trigger-root.ts';
+
 type TemplateContentShape = {
 	strings: readonly string[];
 	values?: readonly unknown[];
@@ -147,55 +149,15 @@ export function isMarkupNodeLike(value: unknown): value is MarkupNodeLikeShape {
 	return isMarkupNodeLikeShape(value);
 }
 
-function openingTagHasTriggerAttribute(str: string, insertAt: number): boolean {
-	const rest = str.slice(insertAt);
-	const end = rest.search(/\/?>/);
-	const opening = end === -1 ? rest : rest.slice(0, end);
-	return /(?:^|\s)data-eco-trigger=/.test(opening);
-}
-
 function injectTriggerAttributeIntoString(content: string, triggerId: string): StampedContent<string> {
-	const str = content;
-	let i = 0;
-
-	while (i < str.length) {
-		if (str[i] !== '<') {
-			i++;
-			continue;
-		}
-
-		const next = str[i + 1];
-
-		if (next === '!' || next === '?') {
-			const end = str.indexOf('>', i);
-			if (end === -1) break;
-			i = end + 1;
-			continue;
-		}
-
-		if (next && /[a-zA-Z]/.test(next)) {
-			const tagSlice = str.slice(i + 1);
-			let nameEnd = tagSlice.search(/[\s/>]/);
-			if (nameEnd === -1) {
-				if (!/^[a-zA-Z][\w:-]*$/.test(tagSlice)) {
-					break;
-				}
-				nameEnd = tagSlice.length;
-			}
-			const insertAt = i + 1 + nameEnd;
-			if (openingTagHasTriggerAttribute(str, insertAt)) {
-				return { content: str, reachedElement: true, isTaken: !str.includes(`"${triggerId}"`, insertAt) };
-			}
-			return {
-				content: `${str.slice(0, insertAt)} data-eco-trigger="${triggerId}"${str.slice(insertAt)}`,
-				reachedElement: true,
-			};
-		}
-
-		break;
-	}
-
-	return { content: str, reachedElement: false };
+	const found = findTriggerElement(content);
+	if ('missing' in found) return { content, reachedElement: false };
+	const { insertAt, holdsTrigger } = found;
+	if (holdsTrigger) return { content, reachedElement: true, isTaken: true };
+	return {
+		content: `${content.slice(0, insertAt)} data-eco-trigger="${triggerId}"${content.slice(insertAt)}`,
+		reachedElement: true,
+	};
 }
 
 type StampedContent<T> = {
@@ -253,7 +215,8 @@ export function stampContent(content: unknown, triggerId: string, stringsAreMark
  *
  * The scan skips over leading whitespace, HTML comments (`<!-- -->`), CDATA
  * sections, and doctype declarations so that the attribute is always placed on
- * the first actual element — not spurious markup that can precede it.
+ * the first actual element — not spurious markup that can precede it. It also skips
+ * elements that show nothing, such as `<style>`, as {@link findTriggerElement} does.
  *
  * The insertion point is the end of the element's tag name, before any existing
  * attributes or the closing `>`, which produces output like:

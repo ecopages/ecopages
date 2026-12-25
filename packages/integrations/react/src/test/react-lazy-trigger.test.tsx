@@ -7,6 +7,7 @@ import { createDeferredIntegrationPlugin, createTestAppConfig } from '@ecopages/
 import { memo, Suspense, use, useId, type ComponentType, type ReactNode } from 'react';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { ReactRenderer } from '../render/react-renderer.ts';
 
 const testDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'react-lazy-trigger-')));
@@ -142,7 +143,7 @@ describe('a lazy script on React Components', () => {
 
 			const html = await renderBody(Page, options);
 
-			expect(html).toMatch(/<main data-eco-trigger="layout"/);
+			expect(html).toMatch(/<main [^>]*data-eco-trigger="layout"/);
 			expect(html).toMatch(/<article data-eco-trigger="page"/);
 			expect(html?.match(/<section data-eco-trigger="button"/g)).toHaveLength(2);
 			expect(html?.replaceAll(/ data-eco-trigger="[^"]*"/g, '')).toBe(plain);
@@ -256,13 +257,145 @@ describe('a lazy script on React Components', () => {
 		expect(late).not.toContain('eco-trigger-root');
 	});
 
-	it('names the file of a Component that renders only text', async () => {
+	it('keeps the text of a Component that renders nothing else, and warns with its file', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const Text = withTrigger(
 			component('text', () => 'words'),
 			'text',
 		);
 
-		await expect(renderBody(page(() => <Text />, { uses: [Text] }))).rejects.toThrow(/src\/text\.tsx .*only text/);
+		expect(await renderBody(page(() => <Text />, { uses: [Text] }))).toBe('words');
+		expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/src\/text\.tsx .*only text/));
+	});
+
+	it('leaves the nodes React hydrates as they are, for each shape of content', async () => {
+		const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const Text = () => 'two';
+		const Id = () => <u id={useId()} />;
+		const create = () => [
+			component('text-first', () => (
+				<>
+					two
+					<b />
+				</>
+			)),
+			component('component-first', () => (
+				<>
+					<Text />
+					<b />
+					three
+				</>
+			)),
+			component('style-first', () => (
+				<>
+					<style>{'a{}'}</style>
+					<b />
+					<Id />
+				</>
+			)),
+			component('list', () => ['x', 'y'].map((key) => <b key={key} />)),
+			component('one-in-list', () => <>{[<Id key="x" />]}</>),
+			component('nested', () => (
+				<>
+					{null}
+					<>
+						<b />
+						<Id />
+					</>
+					<Id />
+				</>
+			)),
+		];
+		const renderAll = (components: ReturnType<typeof create>) =>
+			renderBody(
+				page(
+					() => (
+						<p>
+							one
+							{components.map((Lazy, index) => (
+								<Lazy key={index} />
+							))}
+							four
+						</p>
+					),
+					{ uses: components },
+				),
+				{ hydrates: true },
+			);
+
+		const html = await renderAll(create().map((lazy, index) => withTrigger(lazy, `t${index}`)));
+
+		expect(html?.match(/ data-eco-trigger="/g)).toHaveLength(6);
+		expect(html?.replaceAll(/ data-eco-trigger="[^"]*"/g, '')).toBe(await renderAll(create()));
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('leaves late rows in the table they belong to', async () => {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		const Late = () => {
+			use(promise);
+			return (
+				<tr>
+					<td>late</td>
+				</tr>
+			);
+		};
+		const Rows = withTrigger(
+			component('rows', () => (
+				<>
+					<tr />
+					<Suspense>
+						<Late />
+					</Suspense>
+				</>
+			)),
+			'rows',
+		);
+		const Page = page(
+			() => (
+				<table>
+					<tbody>
+						<Rows />
+					</tbody>
+				</table>
+			),
+			{ stream: true, uses: [Rows] },
+		);
+
+		const text = (await render(Page)).text();
+		setTimeout(resolve, 20);
+		const html = await text;
+
+		expect(html).toContain('<tr data-eco-trigger="rows">');
+		expect(html).toMatch(/<table hidden><tbody id="[^"]*"><tr><td>late/);
+	});
+
+	it('names the file of an Html template that renders its html element through a component', async () => {
+		const Document = ({ children }: { children?: ReactNode }) => (
+			<html>
+				<head>
+					<title>x</title>
+				</head>
+				<body>{children}</body>
+			</html>
+		);
+		const Html = withTrigger(
+			eco.html<ReactNode>({
+				identity: identity('html'),
+				integration: 'react',
+				render: ({ children }) => <Document>{children}</Document>,
+			}),
+			'document',
+		);
+
+		for (const stream of [false, true]) {
+			await expect(
+				render(
+					page(() => <p />, { stream }),
+					{ htmlTemplate: Html as never },
+				).then((response) => response.text()),
+			).rejects.toThrow(/src\/html\.tsx .*<html>/);
+		}
 	});
 
 	it('names the file of a Component of a streamed Page whose root is a Suspense, ready or not', async () => {

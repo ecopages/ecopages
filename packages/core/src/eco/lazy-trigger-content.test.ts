@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { setResolvedLazyTriggers } from './component-internal-state.ts';
 import { runWithComponentRenderContext, type WrapContent } from './component-render-context.ts';
 import { eco } from './eco.ts';
+import { TRIGGER_ROOT_TAG } from './lazy-trigger-root.ts';
 
 function lazy(render: () => unknown) {
 	const component = eco.component<object, unknown>({
@@ -32,7 +33,7 @@ describe('the output of a Component with a lazy script', () => {
 		expect(await run(() => element, wrapContent)).toEqual({ around: element });
 		expect(await run(async () => element, wrapContent)).toEqual({ around: element });
 		expect(wrapContent).toHaveBeenCalledWith(element, {
-			tag: 'eco-trigger-root',
+			tag: TRIGGER_ROOT_TAG,
 			attributes: { 'data-eco-trigger': 't', 'data-eco-file': 'src%2Flazy.tsx' },
 		});
 	});

@@ -17,14 +17,21 @@ export function findReactTriggers(root: Node & ParentNode): Element[] {
  * Only the server knows the trigger of a Component, so the browser's render has none and React would report the
  * attribute as a mismatch, and those the script injector adds to an element it watches. The injector lets go of an
  * element that loses its trigger, before React starts, and takes it up again when the trigger is back.
+ *
+ * @param reportReplaced - Gets the triggers whose element is gone, since React creates new ones after a mismatch.
  */
-export function liftLazyTriggers(root: Node & ParentNode): () => void {
+export function liftLazyTriggers(root: Node & ParentNode, reportReplaced?: (triggerIds: string[]) => void): () => void {
 	const lifted = findReactTriggers(root).map((element) => {
 		const triggerId = element.getAttribute(TRIGGER_ATTRIBUTE)!;
 		element.removeAttribute(TRIGGER_ATTRIBUTE);
 		return { element, triggerId };
 	});
 	return () => {
-		for (const { element, triggerId } of lifted.splice(0)) element.setAttribute(TRIGGER_ATTRIBUTE, triggerId);
+		const replaced: string[] = [];
+		for (const { element, triggerId } of lifted.splice(0)) {
+			element.setAttribute(TRIGGER_ATTRIBUTE, triggerId);
+			if (!element.isConnected) replaced.push(triggerId);
+		}
+		if (replaced.length > 0) reportReplaced?.(replaced);
 	};
 }

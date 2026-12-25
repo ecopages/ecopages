@@ -20,6 +20,8 @@ export type IslandHmr = {
 		moduleUrl: string,
 		isShown: () => boolean,
 	) => Promise<Record<string, unknown>>;
+	/** Reports the lazy triggers whose element hydration replaced. */
+	reportReplacedLazyTriggers: (triggerIds: string[]) => void;
 };
 
 export type IslandHydrationRuntime = {

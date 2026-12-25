@@ -2,9 +2,10 @@ import { eco, type EcoComponent } from '@ecopages/core';
 import { runWithComponentRenderContext } from '@ecopages/core/integration';
 import type { JSX } from '@solidjs/web';
 import { createMemo, Loading } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
 import { placeLazyTriggers } from '../../../../core/src/eco/lazy-trigger-root.ts';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { wrapContent } from '../solid-internals/server-markup.ts';
 import { createDelivery } from '../test/delivery.ts';
 import { renderFinished } from './finished-render.ts';
@@ -63,10 +64,27 @@ describe('a lazy script on a Solid Component', () => {
 		);
 	});
 
-	it('keeps text escaped, and fails since it has no element', async () => {
+	it('keeps text escaped, and warns since it has no element', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const Text = lazy(() => '<b>text</b>');
 
-		await expect(finished(() => <Text />)).rejects.toThrow(/src\/lazy\.tsx .*only text/);
+		expect(await finished(() => <Text />)).toBe('&lt;b>text&lt;/b>');
+		expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/src\/lazy\.tsx .*only text/));
+	});
+
+	it('fails for a Loading that waits as its root, naming the file', async () => {
+		const Lazy = lazy(() => {
+			const text = createMemo(() => new Promise<string>(() => {}));
+			return <Loading fallback={<i>wait</i>}>{text()}</Loading>;
+		});
+		const shell = inSolid(async () => {
+			const { delivery } = createDelivery({ streams: true });
+			return placeLazyTriggers(
+				(await streamView({ view: () => <Lazy />, renderId: 'r-', delivery, isDocument: false })).shell,
+			);
+		});
+
+		await expect(shell).rejects.toThrow(/src\/lazy\.tsx .*waits for content/);
 	});
 
 	it('is placed in content that arrives late', async () => {

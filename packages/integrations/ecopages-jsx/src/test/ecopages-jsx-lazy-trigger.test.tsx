@@ -7,6 +7,7 @@ import type { JsxCustomElementAttributes, JsxRenderable } from '@ecopages/jsx';
 import { RadiantElement, customElement } from '@ecopages/radiant';
 import { createTestAppConfig } from '@ecopages/testing';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { createEcopagesJsxRenderer } from '../ecopages-jsx-renderer.ts';
 import { EcopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
 
@@ -137,7 +138,10 @@ describe('Ecopages JSX lazy trigger', () => {
 		expect(await renderInParent(() => null)).toBe('<section></section>');
 	});
 
-	it('fails for a component that renders only text, naming its file', async () => {
-		await expect(renderInParent(() => 'text')).rejects.toThrow(/lazy-trigger-form\.tsx .*only text/);
+	it('keeps the text of a component that renders nothing else, and warns with its file', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+
+		expect(await renderInParent(() => 'text')).toBe('<section>text</section>');
+		expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/lazy-trigger-form\.tsx .*only text/));
 	});
 });

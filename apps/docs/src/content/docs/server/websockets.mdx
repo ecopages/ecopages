@@ -6,7 +6,7 @@ order: 7
 
 # WebSockets
 
-Ecopages provides a runtime-agnostic WebSocket API that works identically on Node and Bun. Register WebSocket handlers with `app.websocket()` using the same dynamic segment syntax as HTTP routes.
+Register WebSocket handlers with `app.websocket()`. The same handler works on Node and Bun.
 
 ## Quick Start
 
@@ -36,7 +36,7 @@ ws.onmessage = (event) => console.log(event.data);
 
 ## Dynamic Segments
 
-Use `:param` syntax to capture URL segments. Each connection gets its own `params`, typed from the pattern, and `socket.context` is typed from what `context()` returns, so neither needs a type argument.
+Use `:param` to capture a URL segment, or `:param.ext` for a segment with a literal ending. The bracket and catch-all forms of HTTP routes do not work here. Each connection gets its own `params`, typed from the pattern, and `socket.context` is typed from what `context()` returns, so neither needs a type argument.
 
 ```typescript
 app.websocket('/ws/chat/:roomId', {
@@ -86,6 +86,15 @@ await app.start();
 
 Write `context()` before the other hooks. TypeScript infers in the order the hooks are written, so a hook written before `context()` sees `socket.context` as `undefined`, and the call fails to compile.
 
+## Who May Connect
+
+Before `context()` runs, the server checks two things:
+
+- The `Host` must be one the app answers, as for any request; see [`allowedHosts`](/docs/getting-started/configuration#allowed-hosts). Another host gets HTTP 400.
+- An `Origin` header must equal the origin of the request, or the upgrade gets HTTP 403. `csrf.trustedOrigins` does not apply to WebSockets. Behind a proxy that terminates TLS, set `trustProxy: { proto: true }`, or the two origins differ.
+
+A client that sends no `Origin`, such as a script, passes the check, and route middleware does not run for an upgrade. Authenticate the user in `context()`, and throw `HttpError.Unauthorized()` to refuse the connection.
+
 ## Handler Interface
 
 `app.websocket()` and `defineWebSocket` accept these optional hooks (the `EcopagesWebSocketHandler<TContext, TParams>` type):
@@ -93,10 +102,10 @@ Write `context()` before the other hooks. TypeScript infers in the order the hoo
 | Hook | When | Purpose |
 |------|------|---------|
 | `context()` | Once per upgrade | Build per-connection state. Return value becomes `socket.context`. Rejecting the promise refuses the upgrade with HTTP 403, or with the status of a thrown `HttpError`, so the client never receives `open`. The `signal` of its `request` never aborts; clean up in `onClose`. |
-| `onConnect(socket)` | After upgrade | Register the client, send initial data. |
+| `onConnect(socket)` | After upgrade | Register the client, send initial data. If it fails, the connection closes with code 1011. |
 | `onMessage(socket, message)` | Each frame | Handle incoming text or binary frames. |
 | `onClose(socket, event)` | After disconnect | Clean up resources. When the server stops, it is called before the `app.onStop()` callbacks, but async work in it is not awaited. |
-| `onError(socket, error)` | On error | Log or recover from errors. |
+| `onError(socket, error)` | On a connection error | Log the error. It does not receive errors your own hooks throw, so catch those in the hook. |
 
 ```typescript
 import { defineWebSocket } from '@ecopages/core';
@@ -130,8 +139,8 @@ Each `EcopagesSocket` instance provides:
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `send` | `(message: OutgoingWebSocketMessage) => void` | Send text, binary, or stream data. |
-| `sendStream` | `(stream: ReadableStream<Uint8Array>) => Promise<void>` | Stream binary data to the client. |
+| `send` | `(message: OutgoingWebSocketMessage) => void` | Send one text or binary message. |
+| `sendStream` | `(stream: ReadableStream<Uint8Array>) => Promise<void>` | Send each chunk of the stream as one binary message. |
 | `close` | `(code?: number, reason?: string) => void` | Close the connection. |
 
 Read-only properties:
@@ -319,7 +328,7 @@ ws.onopen = () => {
 
 ## Route Matching
 
-WebSocket routes use the same pattern matching as HTTP routes. The framework selects the most specific match based on:
+When several patterns match a URL, the most specific one wins:
 
 1. More literal segments beat more dynamic segments.
 2. Fewer dynamic segments beat more dynamic segments.
@@ -335,7 +344,7 @@ A request to `/ws/admin` matches the literal pattern, not the dynamic one.
 
 ## Runtime Compatibility
 
-The WebSocket API is runtime-agnostic. The same handler code works on Node and Bun without changes. Both run on the Node HTTP server and use the `ws` package to handle HTTP upgrades, so behavior does not depend on the runtime.
+Both runtimes run on the Node HTTP server and use the `ws` package to handle HTTP upgrades, so behavior does not depend on the runtime.
 
 Import `defineWebSocket` and the types from `@ecopages/core` (not from runtime-specific modules):
 

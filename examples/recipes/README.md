@@ -1,6 +1,6 @@
 # Recipes
 
-Each folder is the code behind one page of the Recipes section in the docs (`apps/docs/src/content/docs/recipes/`). The folder is a small Ecopages app that CI typechecks (`pnpm run typecheck`) and builds (`pnpm run smoke:recipes`), a Playwright spec under `e2e/fixtures/recipes/` runs it where its behavior needs a server or a browser, and the page includes its files with `file="examples/recipes/<name>/..."` fences, so the code a reader copies is code that builds.
+Each folder is the code behind one page of the Recipes section in the docs (`apps/docs/src/content/docs/recipes/`), and is a small Ecopages app. CI typechecks it (`pnpm run typecheck`) and builds it (`pnpm run smoke:recipes`), and a Playwright spec under `e2e/fixtures/recipes/` runs it where its behavior needs a server or a browser. The page includes its files with `file="examples/recipes/<name>/..."` fences, so the code a reader copies is code that builds.
 
 A recipe is app code the reader owns. It is not a package and its folder is not published.
 

@@ -1,6 +1,6 @@
 ---
 title: 'Installation'
-description: 'Create a new Ecopages project by installing the core package and your chosen rendering integration.'
+description: 'Create an Ecopages app from a template or by hand, run it, build it, and find the way to deployment.'
 order: 2
 ---
 
@@ -14,11 +14,70 @@ Ecopages needs Node.js `^24.22.0 || >=26.0.0`: Node 24.22 or later in the 24 lin
 
 Type checking needs TypeScript 7.1 or later. Use an editor that runs the TypeScript 7 language server, so it reports the same errors as `tsc`.
 
-## Install
+## Start from a template
 
-To start from a template, run `npx ecopages init`.
+`ecopages init` copies a template into a new folder. Then install the packages and start the development server:
 
-To create a new project by hand, install the core package plus the rendering integration you want to start with. The example below uses Ecopages JSX for standard `.tsx` routes.
+<CodeTabs
+	name="getting-started-init"
+	tabs={[
+		{
+			id: 'npm',
+			label: 'npm',
+			code: 'npx ecopages init my-app\ncd my-app\nnpm install\nnpm run dev',
+		},
+		{
+			id: 'pnpm',
+			label: 'pnpm',
+			code: 'pnpm dlx ecopages init my-app\ncd my-app\npnpm install\npnpm run dev',
+		},
+		{
+			id: 'bun',
+			label: 'bun',
+			code: 'bunx ecopages init my-app\ncd my-app\nbun install\nbun run dev',
+		},
+	]}
+	defaultSelectedKey="npm"
+/>
+
+Open `http://localhost:3000`, edit `src/pages/index.tsx`, and the page updates. When port 3000 is taken, the server uses another port and prints its URL.
+
+With a folder name, `init` uses the default template, Ecopages JSX with Tailwind. Run `npx ecopages init` with no folder to choose a template, or pass one with `--template react`. The [CLI Reference](/docs/reference/cli-reference) lists the options.
+
+Your app is ready. Continue with [Commands](#commands), or read the next section to see what each file of an app does.
+
+## Set up by hand
+
+These steps make the smallest app with one Page. They use Ecopages JSX; for another Integration, install the packages its page lists and change the plugin.
+
+### 1. Install the packages
+
+In a new folder, create a `package.json`:
+
+```json
+{
+	"name": "my-app",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "ecopages dev",
+		"dev:watch": "ecopages dev:watch",
+		"build": "ecopages build",
+		"start": "ecopages start",
+		"preview": "ecopages preview",
+		"typecheck": "ecopages types && tsc --noEmit"
+	}
+}
+```
+
+pnpm 11 stops an install that meets an install script you have not approved, and `ecopages` brings in esbuild, which has one. Approve it in `pnpm-workspace.yaml` before you install, or run `pnpm approve-builds` after pnpm stops. `ecopages init` writes this file for you, unless you run it inside an existing workspace:
+
+```yaml
+allowBuilds:
+  esbuild: true
+```
+
+Then install Ecopages, the Integration with the packages it renders with, and `ecopages`, the command line:
 
 <CodeTabs
 	name="getting-started-installation"
@@ -42,18 +101,9 @@ To create a new project by hand, install the core package plus the rendering int
 	defaultSelectedKey="npm"
 />
 
-pnpm 11 stops an install that meets an install script you have not approved, and `ecopages` brings in esbuild, which has one. Approve it in `pnpm-workspace.yaml` before you install, or run `pnpm approve-builds` after pnpm stops. A project from `ecopages init` already has this file:
+### 2. Add the config and the entry file
 
-```yaml
-allowBuilds:
-  esbuild: true
-```
-
-This example installs the default stack: the core package plus Ecopages JSX and its peer runtimes. `ecopages` is the command line. Register React, Lit, standalone MDX, or KitaJS when those Integrations should own routes.
-
-## Configuration
-
-After installation, create an `eco.config.ts` file in your project's root directory to configure Ecopages. This file defines your site's structure, integrations, and canonical base URL.
+`eco.config.ts` registers the Integration and sets the site's public origin:
 
 ```typescript
 // filepath: eco.config.ts
@@ -66,7 +116,55 @@ export default defineConfig({
 });
 ```
 
-### TypeScript
+`app.ts` is the file the `ecopages` commands load. API handlers and other [Explicit Routes](/docs/server/explicit-routing) go here:
+
+```typescript
+// filepath: app.ts
+import { createApp } from '@ecopages/core/create-app';
+
+const app = await createApp();
+await app.start();
+```
+
+### 3. Add the HTML template
+
+Ecopages renders every Page inside `src/includes/html.tsx`. Without it, a Page fails with `Missing Html template`:
+
+```tsx
+// filepath: src/includes/html.tsx
+import { eco } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
+
+export default eco.html<JsxRenderable>({
+	render: ({ children, metadata, language = 'en' }) => (
+		<html lang={language}>
+			<head>
+				<meta charset="UTF-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<title>{metadata.title}</title>
+				<meta name="description" content={metadata.description} />
+			</head>
+			<body>{children}</body>
+		</html>
+	),
+});
+```
+
+[Includes](/docs/core/includes) covers this file.
+
+### 4. Add a Page
+
+```tsx
+// filepath: src/pages/index.tsx
+import { eco } from '@ecopages/core';
+
+export default eco.page({
+	metadata: () => ({ title: 'Home', description: 'My first page' }),
+	render: () => <h1>Hello from Ecopages</h1>,
+});
+```
+
+### 5. Configure TypeScript
 
 Create a `tsconfig.json` beside `eco.config.ts`:
 
@@ -90,12 +188,55 @@ Create a `tsconfig.json` beside `eco.config.ts`:
 
 `.eco/types.d.ts` is the types entry. Ecopages writes it from `eco.config.ts`, and it types CSS, MDX, image, content and env imports. Use `"types": ["bun"]` if your code uses Bun's APIs, and your Integration's `jsxImportSource`.
 
-### Environment Variables
+### 6. Run it
 
-Ecopages uses environment variables for configuration overrides. Create a `.env` file in your project root (and add it to `.gitignore`).
+Run the `dev` script, such as `npm run dev`, and open `http://localhost:3000`.
+
+## Commands
+
+The templates and the `package.json` above define these scripts. Run them with your package manager, such as `npm run dev`; in the templates that only write static files, `start` runs `ecopages preview`.
+
+- `dev`: Starts the development server. CLI flags or environment variables override the host, port, base URL and runtime.
+- `dev:watch`: Starts the development server and restarts it on every server change. Use it when a change does not show with `dev`.
+- `build`: Builds your project into `dist/client/` and, when needed, `dist/server/`.
+- `start`: Starts the production server from `dist/server/`. It needs a server bundle, which only apps with API handlers, WebSocket handlers, endpoint files, a Dynamic, revalidating or middleware Page, or a dynamic or revalidating `cache.defaultStrategy` build; serve a static-only app with `preview` instead.
+- `preview`: Rebuilds the output and serves `dist/client/` locally for verification.
+- `typecheck`: Writes the types entry, then checks the types.
+
+## Project structure
+
+A typical Ecopages project structure looks like this:
+
+```
+my-project/
+├── src/
+│   ├── pages/
+│   ├── layouts/
+│   ├── components/
+│   ├── includes/
+│   └── public/
+├── app.ts # Your application entry point
+├── eco.config.ts # Ecopages configuration
+├── package.json
+├── tsconfig.json
+└── .env # Environment variables (optional)
+
+```
+
+- `src/pages/`: Contains your page files (e.g., `.tsx`, `.mdx`, `.kita.tsx`, `.lit.tsx`, or plain `.html`)
+- `src/layouts/`: Holds layout components (a convention; a Page passes its layout to `eco.page({ layout })`)
+- `src/components/`: Stores reusable components (a convention)
+- `src/includes/`: Contains include templates (e.g., `head.tsx`, `html.tsx` or integration-specific suffixes). Every app with Pages other than plain HTML needs `html.*` here
+- `src/public/`: Static assets copied to the build directory as written
+- `app.ts`: The entry file the `ecopages` commands load.
+- `eco.config.ts`: Ecopages configuration file.
+
+## Environment variables
+
+No environment variable is required. To override a setting, create a `.env` file in your project root and add it to `.gitignore`.
 
 ```bash
-# filepath: .env.example
+# filepath: .env
 # The site's origin when eco.config.ts sets no baseUrl; `ecopages start` uses it even when the config sets one
 ECOPAGES_BASE_URL=https://staging.your-production-domain.com
 
@@ -114,68 +255,17 @@ ECOPAGES_LOGGER_DEBUG=true
 - **Server Hostname/Port:** Constructor `serverOptions` > Environment Variables (`ECOPAGES_HOSTNAME`, `ECOPAGES_PORT`) > Defaults (`localhost:3000`).
 - **Canonical Base URL:** `eco.config.ts` (`baseUrl`) > Environment Variable (`ECOPAGES_BASE_URL`) > Default: the origin `ecopages dev` listens on, after any port fallback, and `http://localhost:3000` for `ecopages build` and `ecopages start`. At `ecopages start`, `ECOPAGES_BASE_URL` wins over `baseUrl` for pages, `sitemap.xml`, Generated Files such as `llms.txt`, and the hosts the server answers. A static host serves the files as built, with the build's `baseUrl`.
 
-## Project Structure
+## Build and deploy
 
-A typical Ecopages project structure looks like this:
+1. Set `baseUrl` in `eco.config.ts` to the public origin of the site. Canonical links, `sitemap.xml` and `toAbsoluteUrl()` use it. A template whose config imports `src/lib/site-origin.ts` reads it from `ECOPAGES_BASE_URL`, so set that variable for the build instead.
+2. Run the `build` script. `dist/client/` holds the static site, and `dist/server/` exists when a route or an Integration needs a server.
+3. Run the `preview` script and open the URL it prints to check the result.
+4. Deploy `dist/client/` to a static host, or all of `dist/` when the build wrote a server.
 
-```
-my-project/
-├── src/
-│ ├── pages/
-│ ├── layouts/
-│ ├── components/
-│ ├── includes/
-│ └── public/
-├── app.ts # Your application entry point
-├── eco.config.ts # Ecopages configuration
-├── package.json
-└── .env # Environment variables (optional)
-
-```
-
-- `src/pages/`: Contains your page files (e.g., `.tsx`, `.mdx`, `.kita.tsx`, `.lit.tsx`)
-- `src/layouts/`: Holds layout components (a convention; a Page passes its layout to `eco.page({ layout })`)
-- `src/components/`: Stores reusable components (a convention)
-- `src/includes/`: Contains include templates (e.g., `head.tsx`, `html.tsx` or integration-specific suffixes)
-- `src/public/`: Static assets copied to the build directory as written
-- `app.ts`: The entry file the `ecopages` commands load.
-- `eco.config.ts`: Ecopages configuration file.
-
-## Usage
-
-Create an entry point file (e.g., `app.ts`) to initialize and run Ecopages:
-
-```typescript
-// filepath: app.ts
-import { createApp } from '@ecopages/core/create-app';
-
-const app = await createApp();
-await app.start();
-```
-
-Add the following scripts to your `package.json`:
-
-```json
-{
-	"scripts": {
-		"build": "ecopages build",
-		"dev": "ecopages dev",
-		"preview": "ecopages preview",
-		"start": "ecopages start",
-		"typecheck": "ecopages types && tsc --noEmit",
-		"watch:dev": "ecopages dev:watch"
-	}
-}
-```
-
-Now you can use these commands:
-
-- `pnpm run dev` (or `bun run dev`): Starts the development server. You can override the host, port, base URL, and runtime with CLI flags or environment variables.
-- `pnpm run build` (or `bun run build`): Builds your project into `dist/client/` and, when needed, `dist/server/`.
-- `pnpm run start` (or `bun run start`): Starts the production server from `dist/server/`. It needs a server bundle, which only apps with API handlers, WebSocket handlers, endpoint files, a Dynamic, revalidating or middleware Page, a dynamic or revalidating `cache.defaultStrategy`, or an Integration that needs one build; serve a static-only app with `preview` instead.
-- `pnpm run preview` (or `bun run preview`): Rebuilds the output and serves `dist/client/` locally for verification.
-- `pnpm run typecheck` (or `bun run typecheck`): Writes the types entry, then checks the types.
+[Deployment](/docs/reference/deployment) has the steps for static hosts, a sub-path, containers and proxies.
 
 ## Next Steps
 
-With Ecopages installed and configured, you're ready to start building your site. Check out the [Pages](/docs/core/pages) guide to learn how to create content using different integrations.
+- [Configuration](/docs/getting-started/configuration): the options of `eco.config.ts`.
+- [Concepts](/docs/core/concepts): the parts of an app and how styles and scripts reach a Page.
+- [Pages](/docs/core/pages), [Routing](/docs/core/routing) and [Layouts](/docs/core/layouts): write the site.

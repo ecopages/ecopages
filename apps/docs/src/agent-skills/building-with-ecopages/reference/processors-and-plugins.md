@@ -16,7 +16,7 @@ Core owns ordering. During config finalization (when `createApp()` loads `eco.co
 1. Core reads each loader, then each Processor's, then each Integration's `plugins(app)` once. It is a pure read with no I/O, and plugins declare `environments` (`['browser']` for browser-only; omitted means both)
 2. App build manifest is sealed; build plugin registrations are validated here
 
-Nothing else of a Processor or Integration runs during finalization. At runtime, core gives each Processor its app config and calls `setup()`, then activates Integrations before creating their renderers. The Lit render worker and Node's `preview --serve-only` mode skip Processor setup. For development, core calls Integration `hmr(ctx)` with `{ appConfig, runtime }`; Integration `setup(ctx)` receives that same context.
+Nothing else of a Processor or Integration runs during finalization. In `ecopages dev`, `build`, `preview` and `types`, core gives each Processor its app config and calls `setup()`; Integrations are activated before their renderers are created. `ecopages start` and `preview --serve-only` set no Processor up: what a Page needs from one is already in `dist/`. For development, core calls Integration `hmr(ctx)` with `{ appConfig, runtime }`; Integration `setup(ctx)` receives that same context.
 
 Core calls `teardown()` for activated Integrations after static-export releases and when the app stops or the development server restarts. It waits for in-flight `setup()` calls first. On stop or restart it also waits for active prewarm renders and in-flight page-cache regenerations. Processors have no `teardown()` hook.
 
@@ -116,7 +116,7 @@ import { createServeIntegration } from './serve.ts';
 export const customPlugin = defineIntegration({ module: 'custom-integration/serve', createServeIntegration });
 ```
 
-`createIntegrationRenderer(name, hooks)` takes optional hooks; keep a renderer subclass only when no hook covers the need. An extension ending in `.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx` is reserved for Endpoints and fails config.
+`createIntegrationRenderer(name, hooks)` takes optional hooks; keep a renderer subclass only when no hook covers the need. An extension ending in a role suffix (`.api`, `.file`, `.server` or `.script` before `.ts`, `.tsx`, `.js` or `.jsx`) fails config.
 
 Class-based integrations extend `IntegrationPlugin` from `@ecopages/core/integration/build`, pass `super({ serve: { module, options }, serveIntegration: createServeIntegration(options) })`, and split build declarations (`plugins(app)`, no I/O) from runtime work (`setup`). Overrides of `setup(ctx)` must `await super.setup(ctx)` first; it creates the asset service the renderer needs. For Page files that are not JavaScript modules, implement `compilePageModule(filePath, appConfig)` and set `acceptsParams: false` in the serve half.
 

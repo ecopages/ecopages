@@ -6,7 +6,7 @@ order: 2
 
 # API Handlers
 
-Ecopages provides a straightforward way to define API handlers within your application. This allows you to build server-side logic, fetch data, or perform actions directly from your Ecopages project.
+An API handler answers a request to one URL and HTTP method. It receives a context with the request, its Params and Query, and returns a `Response`.
 
 ## Defining Handlers
 
@@ -52,7 +52,7 @@ Use an endpoint file when the URL should mirror the folder tree or the handler l
 
 ## Handler Context
 
-Every API handler function receives an `ApiHandlerContext` object as its argument. This object provides access to essential information and utilities for handling the request and constructing the response.
+Every API handler receives one `ApiHandlerContext` argument, which holds the request and the helpers that build a response.
 
 ```typescript
 app.get('/api/example/:id', async ({ request, response, params }) => {
@@ -103,16 +103,20 @@ The `ApiHandlerContext` contains:
 	- Standard `Request` properties like `headers`, `method`, `url`, etc.
 	- Methods like `json()`, `text()`, `formData()` to parse the request body.
 - `params`: Route parameters parsed from the path (e.g., `:id` in `/api/users/:id`).
-- `response`: An instance of `ApiResponseBuilder`, a utility for constructing `Response` objects fluently.
+- `response`: Builds a `Response` in chained calls; see [Building a response](#building-a-response).
+- `render(view, props?, options?)`, `renderPartial(view, props, options?)`: Render an `eco.page` view with or without its Layout. See [Rendering Views](/docs/server/explicit-routing#rendering-views).
+- `json(data, options?)`, `html(content, options?)`: Return a response in one call; `options` takes `status` and `headers`.
+- `locals`: What the route's middleware provided, typed from its `middleware` list.
+- `nonce`: The CSP nonce of the request, which middleware sets. See [Content Security Policy](/docs/core/streaming#content-security-policy).
 - `server`: The Node `http.Server` once `app.start()` has bound it. Typed `unknown`, and `undefined` for an `app.fetch()` call made before `app.start()`; narrow it before use.
 - `body`: The request body validated by `schema.body` and typed from it. Unset without a body schema; read `request` instead.
 - `query`: The parsed query parameters. With `schema.query`, the validated output, typed from the schema.
 - `headers`: The request headers validated by `schema.headers` and typed from it. Unset without a headers schema; read `request.headers` instead.
-- `services`: An object containing framework services like `cache`.
+- `services`: Holds `cache`, the page cache, or `null` when caching is disabled. See [On-Demand Invalidation](/docs/server/caching#on-demand-invalidation).
 
 ### Same-origin requests
 
-Ecopages checks the origin of requests using unsafe methods before it runs route middleware or reads the body. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass without an origin check.
+Ecopages checks the origin of requests using unsafe methods before it validates the request, runs route middleware or reads the body. The check covers every route of the app, Pages and unmatched URLs included. `GET`, `HEAD`, `OPTIONS` and `QUERY` pass without an origin check.
 
 An exact `Origin` in the app's `csrf.trustedOrigins` list passes. Otherwise, `Sec-Fetch-Site` takes precedence when present and must be `same-origin` or `none`. With only `Origin`, it must equal the origin of the requested URL. With neither header, the request gets HTTP 403.
 
@@ -146,9 +150,9 @@ app.get('/api/hello', async ({ response, server }) => {
 
 See [Server API](/docs/server/server-api#handler-context-accessing-the-server-instance) for when `server` is `undefined` and how `app.fetch()` behaves.
 
-## The `ApiResponseBuilder`
+## Building a response
 
-Instead of manually creating `new Response(...)` objects, Ecopages provides the `ApiResponseBuilder` via `context.response`. This utility simplifies response creation with a fluent API.
+A handler may return any `Response`. `context.response` builds one with the right `Content-Type`.
 
 ### Basic Usage
 
@@ -190,12 +194,12 @@ app.post('/api/create', async ({ response }) => {
 
 - `.status(code: number)`: Sets the HTTP status code (e.g., `response.status(404)`).
 - `.headers(headersInit: HeadersInit)`: Adds or merges headers (e.g., `response.headers({ 'Cache-Control': 'no-cache' })`).
-- `.json(data: any)`: Sends a JSON response. Sets `Content-Type: application/json`.
+- `.json(data: unknown)`: Sends a JSON response. Sets `Content-Type: application/json`.
 - `.text(data: string)`: Sends a plain text response. Sets `Content-Type: text/plain`.
 - `.html(data: string)`: Sends an HTML response. Sets `Content-Type: text/html`.
 - `.empty(explicitStatus?: number)`: Sends a response without a body. Defaults to status 204 if not set via `.status()` or `explicitStatus`. Use it for 204, 205 and 304, which allow no body, such as `response.status(304).empty()`: `.json()`, `.text()`, `.html()` and `.error()` throw for these statuses.
 - `.redirect(url: string, explicitStatus?: number)`: Sends a redirect response. Sets the `Location` header. Defaults to status 302 if not set via `.status()` or `explicitStatus`.
-- `.error(data: string | object, explicitStatus?: number)`: Sends an error response. Defaults to status 500. If `data` is an object, sends JSON; otherwise, sends text.
+- `.error(data: string | object, explicitStatus?: number)`: Sends an error response. Defaults to status 500. An object is sent as JSON under an `error` key, so `.error({ message: 'No' })` sends `{ "error": { "message": "No" } }`; a string is sent as plain text.
 
 ```typescript
 app.get('/api/old-path', async ({ response }) => {
@@ -211,18 +215,16 @@ app.delete('/api/items/:id', async ({ params, response }) => {
 
 app.get('/api/find/:id', async ({ params, response }) => {
 	const { id } = params;
-	const item = // ... find item logic ...
+	const item = await findItem(id);
 
 	if (!item) {
-		// Send a 404 error with a JSON body
+		// Sends { "error": { "message": "Item 5 not found" } } with status 404
 		return response.error({ message: `Item ${id} not found` }, 404);
 	}
 
 	return response.json(item);
 });
 ```
-
-Using the `ApiResponseBuilder` makes your API handler code cleaner, more readable, and less prone to errors compared to manually constructing `Response` objects.
 
 ## WebSocket Handlers
 

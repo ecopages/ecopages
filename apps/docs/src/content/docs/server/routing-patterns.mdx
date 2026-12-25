@@ -395,7 +395,6 @@ Use classes to organize handlers with methods, familiar to developers from tradi
 
 - Team prefers object-oriented style
 - Coming from frameworks like NestJS, Laravel, ASP.NET
-- Want to use decorators (future)
 - Need instance state or lifecycle hooks
 
 ### File Structure
@@ -614,7 +613,7 @@ export function createBlogService(db: Database) {
 
 ```typescript
 // src/adapters/post.adapter.ts
-import type { Post, Author, Tag } from '../types';
+import type { Post, Author, Comment, Tag } from '../types';
 
 export const postAdapter = {
 	toListView(posts: (Post & { author: Author; tags: Tag[] })[]) {
@@ -671,7 +670,8 @@ export const postAdapter = {
 ```typescript
 // src/handlers/posts.ts
 import type { ApiHandlerContext, RouteHandlerContext } from '@ecopages/core';
-import type { BlogService, PostAdapter } from '../types';
+import type { createBlogService } from '../services/blog.service';
+import type { postAdapter } from '../adapters/post.adapter';
 import { HttpError } from '@ecopages/core/errors';
 import { z } from 'zod';
 import PostListView from '../views/post-list.tsx';
@@ -681,8 +681,8 @@ export const postParams = { params: z.object({ slug: z.string() }) };
 type PostContext = RouteHandlerContext<typeof postParams, ApiHandlerContext>;
 
 export function createPostsHandlers(
-	service: BlogService,
-	adapter: PostAdapter
+	service: ReturnType<typeof createBlogService>,
+	adapter: typeof postAdapter
 ) {
 	return {
 		async index(ctx: ApiHandlerContext) {
@@ -861,6 +861,8 @@ See [Endpoint Files](/docs/server/endpoint-files) for the full rules.
 You don't need to pick one pattern for your entire app. Mix patterns based on complexity:
 
 ```typescript
+import { createApp } from '@ecopages/core/create-app';
+import * as posts from './src/handlers/posts';
 import AboutView from './src/views/about.tsx';
 
 const app = await createApp();
@@ -871,7 +873,6 @@ app.get('/about', async (ctx) => {
 });
 
 // Grouped handlers for posts (medium complexity)
-import * as posts from './src/handlers/posts';
 app.get('/posts', posts.index);
 app.get('/posts/:slug', posts.show);
 
@@ -934,7 +935,7 @@ app.get('/posts', posts.index);
 Handlers should orchestrate, not implement business logic:
 
 ```typescript
-async show(ctx: ApiHandlerContext) {
+async show(ctx: PostContext) {
 	const post = await service.getPostBySlug(ctx.params.slug);
 	if (!post) throw HttpError.NotFound();
 	return ctx.render(PostView, adapter.toView(post));
@@ -954,9 +955,9 @@ export type BlogService = {
 
 export function createBlogService(db: Database): BlogService {
 	return {
-		async getAllPublishedPosts() { },
-		async getPostBySlug(slug: string) { },
-		async createDraftPost(data) { }
+		getAllPublishedPosts: () => db.posts.findMany({ where: { status: 'published' } }),
+		getPostBySlug: (slug) => db.posts.findUnique({ where: { slug } }),
+		createDraftPost: (data) => db.posts.create({ data: { ...data, status: 'draft' } })
 	};
 }
 ```
@@ -968,8 +969,8 @@ For complex domains, consider CQRS-style separation:
 ```typescript
 export function createBlogQueries(db: Database) {
 	return {
-		getAllPublishedPosts: () => db.posts.findMany({ }),
-		getPostBySlug: (slug: string) => db.posts.findUnique({ }),
+		getAllPublishedPosts: () => db.posts.findMany({ where: { status: 'published' } }),
+		getPostBySlug: (slug: string) => db.posts.findUnique({ where: { slug } }),
 		searchPosts: (query: string) => db.posts.search(query)
 	};
 }

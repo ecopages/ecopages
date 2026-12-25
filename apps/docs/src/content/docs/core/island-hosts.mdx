@@ -1,12 +1,12 @@
 ---
 title: "Island Hosts"
 description: "How Ecopages stamps hydratable component roots for devtools and client hydration."
-order: 10
+order: 17
 ---
 
 # Island Hosts
 
-Hydratable component instances stamp a small, integration-agnostic attribute set on their SSR root. Dev tools (such as the [dev toolbar Islands panel](/docs/core/dev-toolbar)) and future runtime features use these markers to discover interactive islands without integration-specific selectors.
+Hydratable component instances stamp a small, integration-agnostic attribute set on their SSR root. Tools such as the [dev toolbar Islands panel](/docs/core/dev-toolbar) read these markers to find the interactive islands of a page, whichever Integration rendered them. An app needs none of this; read it when you write an Integration or a tool.
 
 ## Attributes
 

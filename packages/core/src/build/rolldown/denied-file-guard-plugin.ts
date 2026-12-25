@@ -1,13 +1,13 @@
-import type { InputOptions, PluginContext, RolldownPlugin } from 'rolldown';
+import type { InputOptions, PluginContext, ResolvedId, RolldownPlugin } from 'rolldown';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { realpathIfPresent } from '../../plugins/tsconfig-import-resolver.ts';
 import {
 	describeDeniedFile,
 	describeDeniedScript,
 	displayAppFile,
 	formatDeniedBrowserFiles,
-} from '../denied-browser-files.ts';
+} from '../../utils/denied-browser-files.ts';
+import { realpathIfPresent } from '../../utils/realpath-if-present.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
 
 /**
@@ -26,6 +26,9 @@ export const DENIED_FILE_GUARD_RESOLVE_OPTIONS = { symlinks: false } as const sa
  * not say what the file is. The build therefore resolves with {@link DENIED_FILE_GUARD_RESOLVE_OPTIONS}, and this
  * plugin, first in the list, names every other module by its real path, as Rolldown does by default.
  *
+ * Rolldown reports an error of a plugin that resolves for this one as an error of this one, and drops its message. The
+ * import is therefore left to that plugin, which fails again under its own name.
+ *
  * The content is never read: a denied module loads as an empty one, so no output and no parse error can quote it. The
  * check runs on the whole graph, before tree shaking, so an import is reported whether or not the bundler could remove
  * it. The error has no stack: it is about the app's code, and the dev server sends it to the browser.
@@ -40,7 +43,12 @@ export function createDeniedFileGuardPlugin(root: string): RolldownPlugin {
 			deniedModules.clear();
 		},
 		async resolveId(specifier, importer, options) {
-			const resolved = await this.resolve(specifier, importer, { ...options, skipSelf: true });
+			let resolved: ResolvedId | null;
+			try {
+				resolved = await this.resolve(specifier, importer, { ...options, skipSelf: true });
+			} catch {
+				return null;
+			}
 			if (!resolved || resolved.external) return resolved;
 			const file = findModuleFile(resolved.id);
 			if (file === undefined) return resolved;

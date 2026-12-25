@@ -2,6 +2,7 @@ import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { ResolverFactory, type ResolverFactory as ResolverFactoryType } from 'oxc-resolver';
 import { reachesDeniedFile } from '../utils/denied-files.ts';
+import { realpathIfPresent } from '../utils/realpath-if-present.ts';
 import { toPackageRootSpecifier } from './package-specifier.ts';
 
 const RESOLVABLE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mdx'] as const;
@@ -279,15 +280,6 @@ export function clearProjectModuleResolverCaches(): void {
  */
 export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
-}
-
-/** The real path of `file`, or `file` when it was deleted since. */
-export function realpathIfPresent(file: string): string {
-	try {
-		return fileSystem.realpath(file);
-	} catch {
-		return file;
-	}
 }
 
 /**

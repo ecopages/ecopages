@@ -8,7 +8,6 @@ import { declareLazyScriptEntries } from '../route-renderer/page-loading/lazy-en
 import { assignSsrPreloadScripts } from '../route-renderer/orchestration/custom-element-scripts/custom-element-script-preloader.ts';
 import { bindComponentIdentity } from '../eco/component-identity.ts';
 import { SourceKeys } from '../utils/source-key.ts';
-import { assertBrowserScriptAllowed } from './denied-browser-files.ts';
 import { resolveScriptPackageSpecifier } from './resolve-script-package-specifier.ts';
 
 const roots: string[] = [];
@@ -118,22 +117,34 @@ describe('declaredScript', () => {
 	});
 
 	it.each([
-		['its own name', './.env.js', '.env.js'],
-		['a link to it', './link.js', 'link.js'],
-	])('keeps the name of a file browser code may not hold, by %s, so the script is refused', (_, entry, name) => {
+		['.env.js', ''],
+		['link.js', ', which leads to node_modules/denied-kit/.env.js'],
+	])('refuses a package file that leads to a file browser code may not hold: %s', (entry, leadsTo) => {
 		const { keys, rootDir } = app();
 		const denied = path.join(rootDir, 'node_modules/denied-kit');
 		write(
 			path.join(denied, 'package.json'),
-			JSON.stringify({ name: 'denied-kit', version: '1.0.0', exports: entry }),
+			JSON.stringify({ name: 'denied-kit', version: '1.0.0', exports: `./${entry}` }),
 		);
-		write(path.join(denied, '.env.js'));
+		write(path.join(denied, 'production.js'));
+		symlinkSync('production.js', path.join(denied, '.env.js'));
 		symlinkSync('.env.js', path.join(denied, 'link.js'));
 
-		const file = keys.resolve(keys.declaredScript(declaringFile, 'denied-kit'));
+		expect(() => keys.declaredScript(declaringFile, 'denied-kit')).toThrow(
+			`a page loads node_modules/denied-kit/${entry}${leadsTo}\n`,
+		);
+	});
 
-		expect(file).toBe(path.join(denied, name));
-		expect(() => assertBrowserScriptAllowed(rootDir, file)).toThrow(`a page loads node_modules/denied-kit/${name}`);
+	it('refuses a script beside the declaring file that links to a file browser code may not hold', () => {
+		const { keys, rootDir } = app();
+		const dir = path.join(rootDir, 'src/includes');
+		write(path.join(dir, 'production.js'));
+		symlinkSync('production.js', path.join(dir, '.env.js'));
+		symlinkSync('.env.js', path.join(dir, 'link.js'));
+
+		expect(() => keys.declaredScript(declaringFile, './link.js')).toThrow(
+			'a page loads src/includes/link.js, which leads to src/includes/.env.js\n',
+		);
 	});
 
 	it('is replayed from the build record at a sealed start, which resolves nothing', () => {

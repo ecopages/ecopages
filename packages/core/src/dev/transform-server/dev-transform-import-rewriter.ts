@@ -17,7 +17,7 @@ import {
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
 import type { DevModuleAccess } from './dev-module-access.ts';
-import { describeDeniedFile, displayAppFile, formatDeniedBrowserFiles } from '../../build/denied-browser-files.ts';
+import { describeDeniedFile, displayAppFile, formatDeniedBrowserFiles } from '../../utils/denied-browser-files.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import { canonicalPath, canonicalPathOnceDeleted } from './dev-state.ts';
 import {

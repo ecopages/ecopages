@@ -40,9 +40,10 @@ test('ecopages build fails for a script src whose package file links to a denied
 		'src/node_modules/denied-kit/package.json': [
 			'{ "name": "denied-kit", "version": "1.0.0", "type": "module", "exports": "./link.js" }',
 		],
-		'src/node_modules/denied-kit/.env.js': ["console.log('the-secret');"],
+		'src/node_modules/denied-kit/production.js': ["console.log('the-secret');"],
 	};
 	for (const [file, lines] of Object.entries(files)) fileSystem.write(path.join(root, file), lines.join('\n'));
+	symlinkSync('production.js', path.join(root, 'src/node_modules/denied-kit/.env.js'));
 	symlinkSync('.env.js', path.join(root, 'src/node_modules/denied-kit/link.js'));
 
 	const build = spawnSync(process.execPath, [cliPath, 'build', '--runtime', 'node'], {

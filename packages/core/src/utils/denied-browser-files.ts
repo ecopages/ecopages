@@ -1,7 +1,7 @@
-import { realpathIfPresent } from '../plugins/tsconfig-import-resolver.ts';
-import { findDeniedPath } from '../utils/denied-files.ts';
-import { isPathInside } from '../utils/path-containment.ts';
-import { toRootRelativePath } from '../utils/root-relative-path.ts';
+import { findDeniedPath } from './denied-files.ts';
+import { isPathInside } from './path-containment.ts';
+import { realpathIfPresent } from './realpath-if-present.ts';
+import { toRootRelativePath } from './root-relative-path.ts';
 
 /**
  * The name of `file` in a message, relative to the app at `root`.
@@ -37,7 +37,13 @@ export function formatDeniedBrowserFiles(uses: readonly string[]): string {
 	].join('\n');
 }
 
-/** Throws when `file`, a script the page loads as written, is a denied file: no build looks at it. */
+/**
+ * Throws when `file`, a script a page loads, by the path it was named by, leads to a denied file.
+ *
+ * @remarks
+ * A browser build refuses the denied files it reaches itself. This is for a script it never sees, one delivered as
+ * written, and for one it only gets by its real path, which no longer tells what link named it.
+ */
 export function assertBrowserScriptAllowed(root: string, file: string): void {
 	const denied = describeDeniedFile(root, file);
 	if (denied !== undefined) throw new Error(`[ecopages] ${formatDeniedBrowserFiles([describeDeniedScript(denied)])}`);

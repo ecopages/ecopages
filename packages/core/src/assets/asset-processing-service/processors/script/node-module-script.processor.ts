@@ -1,6 +1,6 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
-import { assertBrowserScriptAllowed } from '../../../../build/denied-browser-files.ts';
+import { assertBrowserScriptAllowed } from '../../../../utils/denied-browser-files.ts';
 import { requireBuildRuntime } from '../../../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig, IHmrManager } from '../../../../config/internal-types.ts';
 import type { NodeModuleScriptAsset, ProcessedAsset } from '../../assets.types.ts';

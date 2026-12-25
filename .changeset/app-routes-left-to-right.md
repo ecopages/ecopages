@@ -11,9 +11,16 @@ app.group('/admin', (r) => r.get('/*', showAdmin), { middleware: [requireAdmin] 
 
 `GET /admin/files/7` went to `showIssue`, and `requireAdmin` never ran. It now goes to `showAdmin`, after `requireAdmin`. The same holds for routes registered with `app.get()` and the other methods, in groups and by `defineApiHandler`. File routes and WebSocket routes keep their order.
 
-You are affected if two routes with the same method match one URL, and either:
+You are affected if two routes with the same method match one URL, and one of these is true:
 
-- one starts with a literal where the other has a param, such as `/admin/*` and `/:org/:project/:issue`, or `/docs/:slug` and `/:section/intro`. The one with the literal now answers.
-- one is the other plus a wildcard or catch-all, such as `/admin` and `/admin/*`. The shorter one now answers `/admin`. The wildcard did before, so if its middleware guarded `/admin`, add the middleware to that route too.
+- One has a literal where the other has a param, and the segments before it are the same or there are none, such as `/admin/*` and `/:org/:project/:issue`, or `/docs/:slug` and `/:section/intro`. The one with the literal now answers.
+- One is the other plus a wildcard or catch-all, such as `/admin` and `/admin/*`. The shorter one now answers `/admin`; the wildcard did before.
+- One has segments after a wildcard, such as `/files/*/raw` and `/files/:id`. The param now answers; the wildcard did before. Segments after a wildcard were never compared with the URL.
+- One has a param with a suffix where the other has a bare param, such as `/:name.md/:id` and `/:name/edit`. The suffix now answers `/x.md/edit`.
 
-To check an app, list its routes with `*`, `[...param]` or a param in an early segment. For each one, look for a route with the same method that matches one of its URLs, and request that URL.
+**Check your guards.** Only the middleware of the route that answers runs, so in each of these cases the middleware of the route that no longer answers does not run. If it guarded that URL, add it to the route that answers now:
+
+- With `/:org/admin` guarded and `/acme/*` open, `GET /acme/admin` ran the guard. It now goes to `/acme/*`, without it.
+- With `/admin/*` guarded and `/admin` open, `GET /admin` ran the guard. It now goes to `/admin`, without it. Startup warns about this case. If `/admin` is meant to be open, set `middleware: []` on it.
+
+To check an app, list its routes with `*`, `[...param]` or a param. For each one, look for a route with the same method that matches one of its URLs, and request that URL.

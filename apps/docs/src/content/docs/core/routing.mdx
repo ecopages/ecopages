@@ -150,7 +150,7 @@ app.group('/admin', (r) => r.get('/*', showAdmin), { middleware: [authMiddleware
 // GET /admin/files/7 goes to showAdmin, after authMiddleware
 ```
 
-A group's middleware runs only for the group's own routes. A more specific route outside the group, such as `app.get('/admin/files/:id')`, answers without it.
+A group's middleware runs only for the group's own routes. A more specific route outside the group, such as `app.get('/admin/files/:id')`, answers without it. That includes `/admin` itself, which `/admin/*` also matches: startup warns when such a route has no middleware and the wildcard has some, and `middleware: []` on the route says it is meant to be open.
 
 An `app.ts` route registered on an endpoint file's URL keeps the methods it registers, and the file answers the rest. `:slug` and `[slug]` name the same URL.
 

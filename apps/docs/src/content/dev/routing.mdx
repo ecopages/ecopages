@@ -16,6 +16,7 @@ sources:
   - packages/core/src/types/generated-file.ts
   - packages/core/src/adapters/shared/http/markdown-negotiation.ts
   - packages/core/src/adapters/shared/http/api-request-pipeline.ts
+  - packages/core/src/adapters/shared/http/lost-guards.ts
   - packages/core/src/adapters/shared/http/run-middleware-chain.ts
   - packages/core/src/adapters/shared/http/file-route-middleware-pipeline.ts
   - packages/core/src/middleware/
@@ -97,7 +98,7 @@ flowchart LR
 
 A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`. Parsing splits at the first dot of a colon param and after the first `]` of a bracket param; the suffix is decoded once, like a literal segment. A match needs the suffix and a non-empty name before it, and captures the name. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal, and a suffix that holds `:`, `[` or `]` throws when the pattern compiles. `segmentPathPatternKey()` keeps the suffix so `/blog/[slug].md` and `/blog/[slug]` are different routes, and `buildSegmentPath()` appends it. A suffixed segment ranks between a literal and a bare parameter for every route kind. A Filesystem Route takes the same grammar: `[handle].md.api.ts` serves `/products/linen-shirt.md`, and an explicit route is still tried first.
 
-API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`: from left to right, the first segment that differs decides, a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs. A pattern that ends ranks before the same one with a wildcard after it (`/admin` before `/admin/*`), and patterns of one shape keep registration order. Unlike the registry, API handlers are not split by kind first: among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
+API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`: from left to right, the first segment that differs decides, a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs. A pattern that ends ranks before the same one with a wildcard after it (`/admin` before `/admin/*`), and patterns of one shape keep registration order. `findRoutesWithoutWildcardMiddleware()` lists a startup warning for that pair when only the wildcard has middleware; an empty `middleware` list on the plain route, which `app.group()` keeps too, turns it off. Unlike the registry, API handlers are not split by kind first: among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
 
 WebSocket routes are compiled when the upgrade handler is attached and ordered by a score of their own (`scoreWebSocketPattern()`), which counts literal segments wherever they are; `app.static` routes keep declaration order.
 

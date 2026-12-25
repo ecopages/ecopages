@@ -1,5 +1,5 @@
 ---
-'@ecopages/core': patch
+'@ecopages/core': minor
 ---
 
 Both forms of `app.group()` join the prefix and the route path in the same way:

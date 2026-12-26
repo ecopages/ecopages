@@ -226,7 +226,7 @@ export class PartBoundary extends Component<{ children: ReactNode }, { failed: b
 }
 ```
 
-Use it on the Page, around the server component. "Try again" asks the server for it once more:
+Use it on the Page, around the server component. "Try again" renders the component again. On a Page the browser loaded, that asks the server for it. After a client navigation it shows the output that came with the navigation, and `refresh()` asks for a newer one.
 
 ```tsx
 <PartBoundary>

@@ -64,16 +64,35 @@ class DocumentFlight {
 		this.take(0);
 	}
 
-	/** Hands piece `index` to React once, however often React renders the component that asks for it. */
+	/**
+	 * Hands piece `index` to React once, however often React renders the component that asks for it.
+	 *
+	 * @remarks
+	 * A piece can be missing for good: the server leaves out what a `Suspense` still waited for at its time limit, and a
+	 * response can be cut off. The stream then stays open, so React keeps the fallback and the rest of the page works.
+	 * Closed, what waits for the piece would fail, and without an error boundary take the React root of the page.
+	 */
 	take(index: number): { last: boolean } {
 		const known = this.read.get(index);
 		if (known) return known;
 		const element = this.find(index);
 		const piece = { last: element?.hasAttribute(FLIGHT_LAST_ATTRIBUTE) ?? true };
 		this.read.set(index, piece);
-		if (element) this.controller.enqueue(new TextEncoder().encode(decodeFlightText(element.textContent ?? '')));
+		if (!element) {
+			console.error(
+				"[ecopages] Part of a server component's output did not arrive with the page, so what waits for it stays as it is. The server render passed its time limit, or the page was cut off.",
+			);
+			return piece;
+		}
+		this.controller.enqueue(new TextEncoder().encode(decodeFlightText(element.textContent ?? '')));
 		if (piece.last) this.controller.close();
 		return piece;
+	}
+
+	/** Reads every piece there is, up to the last one or the first that is missing. */
+	takeAll(): this {
+		for (let index = 0; !this.take(index).last;) index += 1;
+		return this;
 	}
 
 	/**
@@ -82,28 +101,11 @@ class DocumentFlight {
 	 * @remarks
 	 * React hydrates the element of a piece only after what is before it in the part. A component that answered after
 	 * the `render` of its part returned is in a later piece, and hydrating the part waits for it, so without this each
-	 * would wait for the other. A parsed document has every piece, unless the response was cut off.
+	 * would wait for the other.
 	 */
 	readOnceParsed(): this {
-		if (document.readyState !== 'loading') this.readRest();
-		else document.addEventListener('DOMContentLoaded', () => this.readRest(), { once: true });
-		return this;
-	}
-
-	private readRest(): void {
-		for (let index = 0; ; index += 1) {
-			if (!this.read.has(index) && !this.find(index)) {
-				console.error(
-					'[ecopages] A server component cannot become interactive, since part of its output did not arrive with the page. Reload the page.',
-				);
-				return;
-			}
-			if (this.take(index).last) return;
-		}
-	}
-
-	takeAll(): this {
-		for (let index = 0; !this.take(index).last;) index += 1;
+		if (document.readyState !== 'loading') this.takeAll();
+		else document.addEventListener('DOMContentLoaded', () => this.takeAll(), { once: true });
 		return this;
 	}
 }

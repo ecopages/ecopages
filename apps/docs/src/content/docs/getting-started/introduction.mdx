@@ -84,6 +84,15 @@ app.get('/api/hello', async (ctx) => {
 await app.start();
 ```
 
+`ecopages preview` serves only static files, so it does not answer the handler. In `package.json`, change the `start` script from `ecopages preview` to `ecopages start`. Then build, and start the server:
+
+```bash
+npm run build
+ECOPAGES_BASE_URL=http://localhost:3000 npm run start
+```
+
+`ecopages start` answers only the host of `baseUrl`. `ECOPAGES_BASE_URL` replaces it with the local address; leave it out in production. Open `http://localhost:3000/api/hello`.
+
 To validate the request, or to keep handlers in files of their own, see [Define Handlers](/docs/server/define-handlers) and [Endpoint Files](/docs/server/endpoint-files).
 
 ## Where to go next

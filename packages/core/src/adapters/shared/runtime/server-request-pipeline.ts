@@ -79,6 +79,7 @@ export class ServerRequestPipeline {
 	protected fileSystemResponseMatcher!: FileSystemResponseMatcher;
 	protected routeRendererFactory!: RouteRendererFactory;
 	protected routeHandler!: ServerRouteHandler;
+	private explicitStaticRouteMatcher: ExplicitStaticRouteMatcher | undefined;
 	protected readonly apiRequestPipeline: ApiRequestPipeline<Request, unknown>;
 	private sharedPageCacheService: PageCacheService | null | undefined;
 	/**
@@ -302,6 +303,7 @@ export class ServerRequestPipeline {
 		);
 
 		this.fileSystemResponseMatcher = fileSystemResponseMatcher;
+		this.explicitStaticRouteMatcher = explicitStaticRouteMatcher;
 		this.routeHandler = new ServerRouteHandler({
 			router: this.router,
 			fileSystemResponseMatcher: this.fileSystemResponseMatcher,
@@ -309,6 +311,26 @@ export class ServerRequestPipeline {
 			generatedFileRouteHandler: this.generatedFileRouteHandler,
 			explicitStaticRouteMatcher,
 		});
+	}
+
+	/**
+	 * Whether a `GET` of `sitePathname` matches an app handler, an endpoint file, a Page or an `app.static()` view.
+	 *
+	 * @remarks
+	 * Preview asks this to explain a 404, so it only matches paths and loads no module. A path that does not decode
+	 * matches nothing.
+	 */
+	public matchesAppRoute(url: URL, sitePathname: string, apiRoutes: ApiRoutes): boolean {
+		let requestPath: RequestPath;
+		try {
+			requestPath = createRequestPath(sitePathname);
+		} catch {
+			return false;
+		}
+		if (this.apiRequestPipeline.match(new Request(url), apiRoutes, requestPath.segments)) return true;
+		if (this.explicitStaticRouteMatcher?.match(requestPath.segments)) return true;
+		const role = this.router.matchPath(requestPath, url.searchParams)?.templateRoute.role;
+		return role === 'endpoint' || role === 'page';
 	}
 
 	private createSharedResponseHandlerDependencies(

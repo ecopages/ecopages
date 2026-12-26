@@ -56,6 +56,19 @@ By default, the plugin owns `.tsx` route files and compiles them against `@ecopa
 
 Pages use the usual `eco.page()` contract. Assign route wrappers with `layout`; import nested components directly — Ecopages discovers local `eco.component()` imports automatically.
 
+A [Layout](/docs/core/layouts) wraps the content of a Page. Create `src/layouts/base-layout.tsx`:
+
+```tsx
+import type { LayoutProps } from '@ecopages/core';
+import type { JsxRenderable } from '@ecopages/jsx';
+
+export function BaseLayout({ children }: LayoutProps<JsxRenderable>) {
+	return <main>{children}</main>;
+}
+```
+
+Then use it in a Page, such as `src/pages/index.tsx`:
+
 ```tsx
 import { BaseLayout } from '@/layouts/base-layout';
 import { eco } from '@ecopages/core';

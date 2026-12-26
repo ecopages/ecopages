@@ -69,7 +69,8 @@ class DocumentFlight {
 	 *
 	 * @remarks
 	 * A piece can be missing for good: the server leaves out what a `Suspense` still waited for at its time limit, and a
-	 * response can be cut off. The stream then stays open, so React keeps the fallback and the rest of the page works.
+	 * response can be cut off. The stream then stays open, so a `Suspense` that waits keeps its fallback and the rest of
+	 * the page works.
 	 * Closed, what waits for the piece would fail, and without an error boundary take the React root of the page.
 	 */
 	take(index: number): { last: boolean } {

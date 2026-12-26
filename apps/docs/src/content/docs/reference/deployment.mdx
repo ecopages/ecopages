@@ -46,8 +46,9 @@ A static host does not read the `Accept` header, so it serves a page's HTML even
 <RuiAlert variant="info" layout="banner" class="unstyled">
 	<RuiAlertTitle>Base URL Configuration</RuiAlertTitle>
 	<RuiAlertDescription>
-		Even for static sites, ensure your `ECOPAGES_BASE_URL` is set correctly during the build so that metadata and
-		links are absolute.
+		A static site keeps the origin of its build in canonical links, `sitemap.xml` and metadata. Before you build,
+		set `baseUrl` in `eco.config.ts` to the public origin. `ECOPAGES_BASE_URL` sets it only when the config has no
+		`baseUrl`.
 	</RuiAlertDescription>
 </RuiAlert>
 
@@ -93,6 +94,8 @@ After building, you can start the production server. This needs a server bundle,
 ```bash
 pnpm run start
 ```
+
+The `start` script must run `ecopages start`. The templates for static sites and the [Installation](/docs/getting-started/installation) example run `ecopages preview`, which serves files only. To try the server on your computer, see [Run the production server on your computer](/docs/getting-started/installation#run-the-production-server-on-your-computer).
 
 ### 2. What to deploy
 

@@ -71,23 +71,34 @@ export function defineLatePartCases(): void {
 		await expect.poll(() => problems.join('\n')).toContain(MISSING);
 	});
 
-	for (const [path, link, when] of [
-		['/timed-out/', 'Timed out', 'a finished page'],
-		['/timed-out-streamed/', 'Timed out, streamed', 'a streamed page'],
-	] as const) {
-		test(`the time limit leaves a fallback on ${when}, and the rest responds`, async ({ page }) => {
-			const problems = await watch(page);
-			await page.goto(path);
-			await expectFallbackAndControls(page, problems);
-		});
-
-		test(`the time limit leaves a fallback after a client navigation to ${when}`, async ({ page }) => {
-			const problems = await watch(page);
-			await page.goto('/control/');
-			await hydrate(page);
-			await page.getByRole('link', { name: link, exact: true }).click();
-			await page.waitForURL(`**${path}`, { timeout: 30_000 });
-			await expectFallbackAndControls(page, problems);
-		});
-	}
+	/** One test with a tab for each Page, so the run waits out the time limit once. */
+	test('the time limit leaves a fallback, and the rest responds', async ({ context }) => {
+		const tabs = await Promise.all(
+			(
+				[
+					['/timed-out/', 'Timed out', 'a finished page'],
+					['/timed-out-streamed/', 'Timed out, streamed', 'a streamed page'],
+				] as const
+			).flatMap(([path, link, when]) =>
+				[false, true].map(async (navigates) => {
+					const page = await context.newPage();
+					return { path, link, navigates, page, problems: await watch(page), when };
+				}),
+			),
+		);
+		await Promise.all(
+			tabs.map(async ({ path, link, navigates, page }) => {
+				if (!navigates) return page.goto(path);
+				await page.goto('/control/');
+				await hydrate(page);
+				await page.getByRole('link', { name: link, exact: true }).click();
+				await page.waitForURL(`**${path}`, { timeout: 30_000 });
+			}),
+		);
+		for (const { navigates, page, problems, when } of tabs) {
+			await test.step(navigates ? `after a client navigation to ${when}` : `on ${when}`, () =>
+				expectFallbackAndControls(page, problems),
+			);
+		}
+	});
 }

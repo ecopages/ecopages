@@ -47,6 +47,16 @@ export default defineConfig({
 
 ## Creating Components with Lit
 
+Lit's decorators need one TypeScript option. Add it to the `compilerOptions` of your `tsconfig.json` first:
+
+```json
+{
+	"compilerOptions": {
+		"experimentalDecorators": true
+	}
+}
+```
+
 Define the custom element in a browser script, here `src/components/lit-counter.script.ts`. `StyledMixin` attaches styles given as strings:
 
 ```typescript
@@ -64,7 +74,7 @@ const styles = `
 
 @customElement('lit-counter')
 export class LitCounter extends StyledMixin(LitElement, [styles]) {
-	@property({ type: Number }) count = 0;
+	@property({ type: Number }) declare count: number;
 
 	decrement() {
 		if (this.count > 0) this.count--;
@@ -83,6 +93,8 @@ export class LitCounter extends StyledMixin(LitElement, [styles]) {
 	}
 }
 ```
+
+Write `declare` on each decorated property, and give it no value there. A class field such as `count = 0` hides the property Lit creates, and the element no longer updates. To set a default, assign it in the `constructor`.
 
 To keep the styles in a file, import it with a binding: `import styles from './lit-counter.css'` is a string of the CSS. With a [PostCSS](/docs/ecosystem/postcss-processor) or [Lightning CSS](/docs/ecosystem/lightningcss-processor) Processor, it is the processed CSS.
 
@@ -112,7 +124,7 @@ A Lit element is server-rendered with its shadow DOM wherever it appears, includ
 
 ## Using Lit Components in Pages
 
-Import the wrapper and render it with the `EcoEmbed` of the Page's Integration, here [Ecopages JSX](/docs/integrations/ecopages-jsx#installation), a separate package, since a JSX runtime's types do not accept a Lit template as an element. Ecopages discovers the wrapper import automatically.
+Import the wrapper and render it with the `EcoEmbed` of the Page's Integration, here [Ecopages JSX](/docs/integrations/ecopages-jsx#installation), a separate package, since a JSX runtime's types do not accept a Lit template as an element. Ecopages discovers the wrapper import automatically. `BaseLayout` is the Layout shown under [Creating Pages](/docs/integrations/ecopages-jsx#creating-pages).
 
 ```tsx
 import { eco } from '@ecopages/core';

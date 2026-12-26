@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { StaticRoute, ViewLoader } from '../types/contracts.ts';
 import type { TemplateRoute } from '../router/server/route-registry.ts';
-import { assertStaticOutput, listServerRequirements, type ServerRequirementsInput } from './server-requirements.ts';
+import {
+	assertStaticOutput,
+	listIntegrationRequirements,
+	listServerRequirements,
+	type ServerRequirementsInput,
+} from './server-requirements.ts';
 
 const view = (options: Record<string, unknown> = {}) => Object.assign(() => '', options);
 
@@ -19,7 +24,6 @@ function list(input: Partial<ServerRequirementsInput> & { pages?: Record<string,
 				(filePath) => ({ role: 'page', filePath }) satisfies Pick<TemplateRoute, 'role' | 'filePath'>,
 			),
 		serverRoutes: input.serverRoutes ?? [],
-		integrationRequirements: input.integrationRequirements ?? new Map(),
 		staticRoutes: input.staticRoutes ?? [],
 		loadPage: async (filePath) => pages[filePath],
 		defaultCacheStrategy: input.defaultCacheStrategy,
@@ -70,7 +74,7 @@ describe('listServerRequirements', () => {
 			['orders', [{ source: '/app/src/orders.ts', reason: 'declares cancelOrder, which the browser calls' }]],
 		]);
 
-		expect(await list({ integrationRequirements })).toEqual([
+		expect(listIntegrationRequirements(integrationRequirements)).toEqual([
 			{
 				source: '/app/src/orders.ts',
 				reason: 'declares cancelOrder, which the browser calls (Integration "orders")',

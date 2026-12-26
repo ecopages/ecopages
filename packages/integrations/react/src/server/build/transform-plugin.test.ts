@@ -325,6 +325,48 @@ describe('walkServerModule', () => {
 		);
 	});
 
+	it.each([
+		['useRouter', '@ecopages/react-router', 'useRouter().pathname', 'useRouter()'],
+		['useIsClient', '@ecopages/react/utils/client-only', 'useIsClient()', 'useIsClient()'],
+		['useRefresh', '@ecopages/react/client', 'useRefresh()', 'useRefresh()'],
+		['ClientOnly', '@ecopages/react/utils/client-only', '<ClientOnly><p /></ClientOnly>', '<ClientOnly>'],
+		['EcoRouter', '@ecopages/react-router/browser', '<EcoRouter />', '<EcoRouter>'],
+		['PageContent', '@ecopages/react-router', '<PageContent />', '<PageContent>'],
+	])('refuses %s of an Ecopages package, which runs only in the browser', async (name, from, code, problem) => {
+		const jsx = code.startsWith('<') ? code : `<p>{${code}}</p>`;
+		const { find } = writeApp({ 'part.tsx': part(`import { ${name} } from '${from}';`, jsx) });
+		await expect(find('part.tsx')).rejects.toThrow(`Panel uses ${problem}, and it renders as part of`);
+	});
+
+	it.each([
+		['@ecopages/react-router', () => import('../../../../../react-router/src/index.ts')],
+		['@ecopages/react-router/browser', () => import('../../../../../react-router/browser.ts')],
+		['@ecopages/react/client', () => import('../../client.ts')],
+		['@ecopages/react/utils/client-only', () => import('../../app/client-only.ts')],
+	])('knows every hook %s exports', async (from, load) => {
+		const hooks = Object.keys(await load()).filter((name) => /^use[A-Z]/.test(name));
+		expect(hooks).not.toEqual([]);
+		for (const hook of hooks) {
+			const { find } = writeApp({ 'part.tsx': part(`import { ${hook} } from '${from}';`, `<p>{${hook}()}</p>`) });
+			await expect(find('part.tsx')).rejects.toThrow(`Panel uses ${hook}()`);
+		}
+	});
+
+	it('refuses such a hook read from a namespace, and leaves the rest of the packages alone', async () => {
+		const { find } = writeApp({
+			'part.tsx': part(
+				`import * as router from '@ecopages/react-router';`,
+				'<p>{router.useRouter().pathname}</p>',
+			),
+			'embed.tsx': part(
+				`import { EcoEmbed } from '@ecopages/react/eco-embed'; import type { PageState } from '@ecopages/react-router';`,
+				'<EcoEmbed />',
+			),
+		});
+		await expect(find('part.tsx')).rejects.toThrow('Panel uses useRouter()');
+		expect(await find('embed.tsx')).toEqual([]);
+	});
+
 	it('leaves alone the hooks React runs in a server component', async () => {
 		const { find } = writeApp({
 			'part.tsx': part(`import { use, useId, useMemo } from 'react';`, 'useMemo(() => use(load(useId())), [])'),

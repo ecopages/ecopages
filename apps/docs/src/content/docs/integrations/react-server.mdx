@@ -107,7 +107,7 @@ export const AddToCart = eco.component({
 });
 ```
 
-A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build.
+A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build. That includes `useRouter()`, `ClientOnly` and the other browser-only exports of Ecopages packages.
 
 **All props of an island reach the browser**, also those it does not show. Pass the fields it needs, never a whole database row.
 
@@ -270,11 +270,13 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 
 - **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react/server`. It runs before the input is read.
 - **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
-- **`input`** checks what the caller sent. Without it the function takes no input.
+- **`input`** checks what the caller sent. Without it the function takes no input. The input travels as JSON, so pass strings, finite numbers, booleans, `null`, and plain objects or arrays of them. Another value, such as a `Date` or `NaN`, is an error before the request, and a type error where the type shows it. Send a date as `date.toISOString()`.
 - **The result** is JSON, or JSX, which may hold islands. A `Date`, a `Map`, a function or another value JSON would change is a type error, and an error when the function answers. The second check is left out for a function whose code makes React elements, as JSX or with `createElement`, itself or in code it uses, even when the result holds none, and for every function in a file that reaches a client component. Such a function answers in React's own format, which the browser needs more code to read.
 - **`signal`** aborts when the caller leaves or the time limit passes. It does not stop the handler: one that ignores `signal` works on after the caller got the `504`, so pass it to whatever takes long.
 - **Kept pages are dropped.** A call makes the [React router](/docs/ecosystem/react-router#kept-pages) and the browser router forget the pages they keep, since it may have changed any of them. A refresh of a component does not.
 - **A failed call** throws `ServerFunctionError` from `@ecopages/react/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
+
+Declare a function in the app or in a package linked to it, such as a workspace's, outside test files and hidden folders. A compiled package works when its `exports`, `main` or `module` point into its `dist` folder. A static site (`output: 'static'`) needs no server for a function that no script calls.
 
 `ecopages build` prints the functions the browser can call and who may call each. One that no script file of the app calls answers `404` in production. That includes a function only a script with `inline: true` calls, so call it from a script file or an island. `ecopages dev` answers for every function you declare.
 

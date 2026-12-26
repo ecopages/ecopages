@@ -151,6 +151,26 @@ describe('serverComponent({ refresh })', () => {
 			void called;
 			// @ts-expect-error A function names its middleware.
 			serverFunction({ handler: () => 1 });
+			const plan = serverFunction({ input: z.object({ due: z.date() }), middleware, handler: () => 1 });
+			// @ts-expect-error JSON turns a Date into a string.
+			void plan({ due: new Date() });
+			const rename = serverFunction({ input: z.object({ name: z.string() }), middleware, handler: () => 1 });
+			// @ts-expect-error The schema takes a string.
+			void rename({ name: new Date() });
+			const filter = serverFunction({
+				input: z.object({ tag: z.string().optional(), limit: z.number().nullable() }).optional(),
+				middleware,
+				handler: () => 1,
+			});
+			void filter(undefined);
+			void filter({ limit: null });
+			const save = serverFunction({
+				input: z.union([z.string(), z.object({ rows: z.array(z.unknown()) })]),
+				middleware,
+				handler: () => 1,
+			});
+			void save('a');
+			void save({ rows: [1] });
 			serverComponent({
 				input: z.object({ id: z.string() }),
 				refresh: { middleware: [requireUser], check: ({ input }) => assertOwner(input.id) },

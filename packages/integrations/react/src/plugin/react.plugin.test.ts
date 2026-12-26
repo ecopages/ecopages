@@ -113,7 +113,7 @@ describe('experimental.serverComponents', () => {
 			['ecopages-react-server-import-guard', ['browser']],
 		]);
 		expect(react.listProductionServerModuleEntries()).toEqual([]);
-		expect(react.listServerRequirements(appConfig)).toEqual([]);
+		expect(react.listServerRequirements()).toEqual([]);
 	});
 
 	it.each<[string, Record<string, unknown>, RegExp]>([

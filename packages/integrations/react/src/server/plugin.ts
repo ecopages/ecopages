@@ -14,7 +14,7 @@ import { assertMatchingReact } from './build/react-version.ts';
 import { createServerEnvironmentPlugin, SERVER_ENVIRONMENT } from './build/server-environment.ts';
 import { findDeclaringImport, readModuleOutline } from './build/find-calls.ts';
 import { createServerImportGuardPlugin } from './build/import-guard.ts';
-import { findServerFunctions, writeFunctionRegistry } from './build/function-registry.ts';
+import { findServerFunctions, writeFunctionRegistry, type RegisteredFunction } from './build/function-registry.ts';
 import { assertFunctionLimits, type ServerFunctionsOptions } from './runtime/function-limits.ts';
 import { createServeIntegration } from './serve.ts';
 
@@ -30,6 +30,7 @@ export type ServerComponents = ReturnType<typeof createServerComponents>;
 export function createServerComponents(functions: ServerFunctionsOptions, documents: Documents) {
 	assertTrustedOrigins('experimental.serverComponents.allowedOrigins', functions.allowedOrigins);
 	assertFunctionLimits(functions);
+	let callable: RegisteredFunction[] = [];
 	return {
 		/** The serve module a production start loads in place of `@ecopages/react/serve`. */
 		module: '@ecopages/react/server/serve',
@@ -79,11 +80,11 @@ export function createServerComponents(functions: ServerFunctionsOptions, docume
 		/** Runs in a production build once the browser scripts are written. */
 		browserBuilt(app: AppConfig, outputs: readonly string[]): void {
 			assertNoServerCode(outputs);
-			writeCallableFunctions(app, outputs);
+			callable = writeCallableFunctions(app, outputs);
 		},
-		/** What the app declares that the browser calls, so it needs a server to answer. */
-		serverRequirements: (app: AppConfig): ServerRequirement[] =>
-			findServerFunctions(app).map(({ file, exportName, kind }) => ({
+		/** What the scripts of {@link browserBuilt} call, so the app needs a server to answer. */
+		serverRequirements: (): ServerRequirement[] =>
+			callable.map(({ file, exportName, kind }) => ({
 				source: file,
 				reason:
 					kind === 'function'

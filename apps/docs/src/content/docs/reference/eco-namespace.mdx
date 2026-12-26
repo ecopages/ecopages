@@ -86,7 +86,7 @@ The build fails, naming the file and the import, when:
 
 - a supported import does not resolve;
 - a plain module of the app has a side-effect CSS import that no declaration reaches. This check skips modules outside the app root, such as linked workspace packages;
-- a module of a package, installed or linked, imports a stylesheet that no Page links, for example when only an `import()` loads it and no declaration lists the stylesheet;
+- a module of a package, installed or linked, imports a stylesheet that no Page links, for example when only an `import()` loads it and no declaration lists the stylesheet. A package that only endpoint files, Generated Files and `app.ts` import is no error: they render no document, and it loads without its CSS;
 - a plain component is rendered by another Integration and the two compile JSX with different runtimes, such as a plain React component in a Kita Page. Wrap it in `eco.component()`, which makes it a Foreign Child. Lit Pages and MDX are not checked.
 
 ### Stylesheets

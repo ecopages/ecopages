@@ -160,7 +160,11 @@ function createServerEnvironment(resolve: ModuleResolver, documents: Documents) 
 			reachesApp ||= !isInstalled(current);
 			if (!isRead(current)) continue;
 			const { isClient, hasIslands, declares, requests } = await factsOf(current);
-			const targets = await Promise.all(requests.map((request) => resolve(current, request)));
+			const targets = await Promise.all(
+				requests
+					.filter(({ specifier }) => !REACT_DOM_RENDERER.test(specifier))
+					.map((request) => resolve(current, request)),
+			);
 			if (
 				isClient ||
 				hasIslands ||

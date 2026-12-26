@@ -823,6 +823,7 @@ async function buildRolldownInputPlugins(
 				root: contextRoot,
 				deliveredStylesheets: options.deliveredStylesheets,
 				deliveredStylesheetsByEntry: options.deliveredStylesheetsByEntry,
+				serverEntry: options.serverGraph?.entryPath,
 			},
 			options.stylesheets,
 			records.watchFiles,

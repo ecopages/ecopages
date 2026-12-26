@@ -25,7 +25,7 @@ export function resolveWorkspacePackageWatchRoots(rootDir: string): string[] {
 		if (!packageRoot || visitedPackages.has(packageRoot)) continue;
 		visitedPackages.add(packageRoot);
 		for (const name of getDeclaredDependencies(packageRoot)) {
-			const linkedRoot = resolveInstalledPackageRoot(packageRoot, name);
+			const linkedRoot = resolveLinkedPackageRoot(packageRoot, name);
 			if (!linkedRoot) continue;
 			roots.add(linkedRoot);
 			if (!visitedPackages.has(linkedRoot)) pendingPackages.push(linkedRoot);
@@ -46,7 +46,11 @@ function getDeclaredDependencies(packageRoot: string): Set<string> {
 	]);
 }
 
-function resolveInstalledPackageRoot(packageRoot: string, name: string): string | undefined {
+/**
+ * The real folder of the dependency `name` of the package at `packageRoot`, when it is linked: one that lies outside
+ * every `node_modules`, however its version range is written.
+ */
+export function resolveLinkedPackageRoot(packageRoot: string, name: string): string | undefined {
 	if (!/^(?:@[^/]+\/)?[^/]+$/u.test(name) || name.startsWith('.')) return undefined;
 	let directory = path.resolve(packageRoot);
 	while (true) {

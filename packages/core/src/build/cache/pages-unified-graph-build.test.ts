@@ -477,4 +477,88 @@ describe('production server-module graph', () => {
 			(error: Error) => error.message.includes(`The Integration "${owner.name}" compiles`),
 		);
 	});
+
+	describe("a linked package's own stylesheet", () => {
+		function linkPackage(): void {
+			const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-css-'))));
+			onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+			writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({ name: '@acme/ui', type: 'module' }));
+			writeFileSync(
+				path.join(workspace, 'index.ts'),
+				"import './tokens.css';\nexport const formatPrice = (value: number) => `${value} EUR`;\n",
+			);
+			writeFileSync(path.join(workspace, 'tokens.css'), ':root { --price: red; }\n');
+			const manifestPath = path.join(appDir, 'package.json');
+			const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies: object };
+			writeFileSync(
+				manifestPath,
+				JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, '@acme/ui': 'workspace:*' } }),
+			);
+			const modules = path.join(appDir, 'node_modules');
+			const shared = realpathSync(modules);
+			rmSync(modules);
+			mkdirSync(path.join(modules, '@acme'), { recursive: true });
+			for (const name of readdirSync(shared)) symlinkSync(path.join(shared, name), path.join(modules, name));
+			symlinkSync(workspace, path.join(appDir, 'node_modules/@acme/ui'), 'dir');
+		}
+
+		const write = (file: string, source: string): string => {
+			const target = path.join(appDir, file);
+			mkdirSync(path.dirname(target), { recursive: true });
+			writeFileSync(target, source);
+			return target;
+		};
+
+		/** The stylesheet imports the server graph leaves for the build to fail on unless a Page delivers them. */
+		async function buildGraph(
+			routes: Record<string, string>,
+			entry: string,
+			modules: Record<string, string> = {},
+		): Promise<string[]> {
+			vi.stubEnv('NODE_ENV', 'production');
+			linkPackage();
+			for (const [file, source] of Object.entries(modules)) write(file, source);
+			const templateRoutes = Object.entries(routes).map(([file, source]) => ({ filePath: write(file, source) }));
+			const entryPath = write('app.ts', entry);
+			const appConfig = await createFixtureAppConfig({
+				rootDir: appDir,
+				globalScriptResolution: 'browser-build',
+			});
+			await emitProductionServerModules({
+				appConfig,
+				router: { templateRoutes },
+				serverEntry: { entryPath },
+			});
+			return [...requireAppRuntime(appConfig).undeliverableStylesheets.values()]
+				.filter(({ stylesheet }) => !stylesheet.reachesPage())
+				.map(({ stylesheet }) => path.basename(stylesheet.importer));
+		}
+
+		const USE = "import { formatPrice } from '@acme/ui';\nexport const price = formatPrice(1);\n";
+
+		it('is no error when only endpoint files and the server entry import the package', async () => {
+			const undelivered = await buildGraph(
+				{
+					'src/pages/api/price.api.ts': "export { price } from '../../price.ts';\n",
+					'src/pages/api/total.api.ts': USE,
+				},
+				USE,
+				{ 'src/price.ts': USE },
+			);
+
+			assert.deepEqual(undelivered, []);
+		});
+
+		const LOAD = "export const load = () => import('@acme/ui');\n";
+
+		it.each([
+			['a Page', { 'src/pages/api/price.api.ts': USE, 'src/pages/shop.ts': LOAD }],
+			[
+				'a Page an endpoint imports',
+				{ 'src/pages/shop.ts': LOAD, 'src/pages/api/price.api.ts': "export * from '../shop.ts';\n" },
+			],
+		])('is an error when %s also reaches the import', async (_name, routes) => {
+			assert.deepEqual(await buildGraph(routes, USE), ['index.ts']);
+		});
+	});
 });

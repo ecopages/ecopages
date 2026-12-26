@@ -140,7 +140,7 @@ A view that `app.ts` registers by its path, such as `app.notFound(createViewRefe
 
 | Import in a server build | Result |
 | --- | --- |
-| App code, workspace packages, and TypeScript or JSX of any package | Bundled |
+| App code, workspace packages, and TypeScript or JSX of any package. A workspace package has a `workspace:` range, or an installed folder outside every `node_modules` | Bundled |
 | A compiled module of a package that reaches a file no runtime loads: a stylesheet, an asset, TypeScript or JSX, JSON without an import attribute, or a path without its extension (`getBuildReach()`) | Bundled. The package's other modules stay installed |
 | Core and the published Ecopages packages, also when linked from a workspace | External, so app, config and Workers share one copy |
 | A compiled package the app declares | A bare import, so Integration renderers and app code share one instance, such as one React |
@@ -153,13 +153,13 @@ A declared package is judged by the file Rolldown resolves the import to, with i
 
 ### Does the app need a server
 
-Once the graph, the route list and the declared server files are at their final paths, `needsServer()` asks the one deploy classifier, `listServerRequirements()` in `build/server-requirements.ts`. It loads every Filesystem Page and every `app.static()` view, and a load failure stops the build, including with `--keep-going`. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module.
+Once the graph, the route list and the declared server files are at their final paths, `listRouteRequirements()` asks the one deploy classifier, `listServerRequirements()` in `build/server-requirements.ts`. It loads every Filesystem Page and every `app.static()` view, and a load failure stops the build, including with `--keep-going`. What the Integrations name is asked after the static export (`listDeclaredRequirements()`), since it can depend on the browser scripts. The decision reads the evaluated Cache Strategy and middleware, so computed strategies work and a Page can read `serverFiles` beside its emitted module.
 
 The app needs a server if it has:
 
 - an API handler, a WebSocket handler or an Endpoint file
 - a Page or an `app.static()` view that is Dynamic, revalidating or has middleware. One without a declared `cache` uses the app's `cache.defaultStrategy`, HTML Pages included
-- something an Integration names in `listServerRequirements()`
+- something an Integration names in `listServerRequirements()`, asked once the browser scripts are built
 
 A Generated File never needs one, and neither does an Integration's route by itself. Each requirement names its source (a file, `GET /path`, `WebSocket /path` or `app.static("/path")`) and why. `build.output: 'static'` turns any requirement into a build failure that lists them (`assertStaticOutput()`). A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
 
@@ -258,7 +258,7 @@ A binding import gives the importer the processed CSS, for example for a Lit com
 
 - **One compiler.** Build requests pass `compileStylesheetModule()` in `BuildOptions.stylesheets`, and the dev transform server calls it directly. A CSS Module's class map comes from the same cached Processor result as the CSS the Page links, so the class names always match.
 - **Partials.** The stylesheets a transform read are declared as watch files, so an edited `@import` partial rebuilds the modules that import the stylesheet.
-- **CSS that reaches no Page.** A stylesheet that a package module imports, or a CSS Module, that no Page links has nowhere to go. A build fails and says what to import; development logs it once and goes on. The server graph is built before its Pages are planned, so `buildAppBrowserClient()` makes the final check of what the graph imports, once it knows every stylesheet a Page links. A browser build checks per script entry (`deliveredStylesheetsByEntry`); see [Pages, Layouts and Components](/dev/pages-layouts-components#css-module-flow).
+- **CSS that reaches no Page.** A stylesheet that a package module imports, or a CSS Module, that no Page links has nowhere to go. A build fails and says what to import; development logs it once and goes on. A package's stylesheet is no problem when only modules that render no document reach its importer: endpoint files, Generated Files and the server entry. The stylesheet plugin walks the importers up to the entries of the build for this. A server graph marks every module as an entry, so the requested entries and the modules nothing imports, such as a view behind a View Reference, decide. The server graph is built before its Pages are planned, so `buildAppBrowserClient()` makes the final check of what the graph imports, once it knows every stylesheet a Page links. A browser build checks per script entry (`deliveredStylesheetsByEntry`); see [Pages, Layouts and Components](/dev/pages-layouts-components#css-module-flow).
 
 ## Imported assets
 

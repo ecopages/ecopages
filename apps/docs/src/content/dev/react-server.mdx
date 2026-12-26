@@ -30,7 +30,7 @@ A module gets a copy when one of these holds for it, or for a module it reaches,
 - it is a client module, or declares an island, a server component or a server function;
 - it is an MDX document that React compiles, which imports React's JSX runtime.
 
-Every other module stays the one the Pages use, so a server function shares its database pool with them. The limit: a file that opens a connection and also reaches React, a client module or an island through its imports opens it twice. Keep the connection in a file that reaches none of them. An import of an Ecopages package never gets a copy, since those packages hold what the whole app shares. Only the stand-in below asks for one, of `runtime/flight-renderer`, so that Flight renders with the React of server components.
+An import of React DOM's renderers, such as `react-dom/server`, counts for nothing, since server components get the module Pages have. Every other module stays the one the Pages use, so a server function shares its database pool with them. The limit: a file that opens a connection and also reaches React, a client module or an island through its imports opens it twice. Keep the connection in a file that reaches none of them. An import of an Ecopages package never gets a copy, since those packages hold what the whole app shares. Only the stand-in below asks for one, of `runtime/flight-renderer`, so that Flight renders with the React of server components.
 
 | Module | What server components get |
 | --- | --- |
@@ -99,6 +99,7 @@ Neither plugin accepts a declaration it cannot read from a script file, such as 
 
 ### Production
 
+- **Where functions are found.** `functionRoots()` names the app's sources and each linked package, and one rule says which of their files count: no test file, hidden folder or `node_modules`, and a `dist` folder only when the package's `exports`, `main` or `module` point into it. The registry lists by that rule, and `assertDeclaredInApp()` refuses a callable declaration outside it.
 - `writeFunctionRegistry()` writes a module that maps each id to a lazy import. The React Integration returns it from `listProductionServerModuleEntries()`, so it is part of the server graph.
 - After the browser build, `browserBuilt()` first runs `assertNoServerCode()`, which fails the build when a written script still holds a declaration as its author wrote it.
 - `writeCallableFunctions()` then looks for each id in the written scripts. A function no script names is not callable, and production answers `404`.
@@ -131,17 +132,17 @@ A Flight render puts nothing on or around the content of a Component with a [laz
 
 A part never runs in the browser, so a hook such as `useState` or an event handler in it is an error. Two places find one:
 
-1. `walkServerModule()` reads the source during the build and names the file and line. It covers a hook of React and a handler on an HTML element in the app's own code. `useId`, `useMemo`, `useCallback` and `use` work in a server component.
+1. `walkServerModule()` reads the source during the build and names the file and line. It covers a hook of React, a browser export of an Ecopages package (`BROWSER_EXPORTS`, such as `useRouter` or `ClientOnly`) and a handler on an HTML element in the app's own code. A new export of that kind goes into the list. `useId`, `useMemo`, `useCallback` and `use` work in a server component.
 2. The Flight renderer refuses what no build can read: spread props, installed packages, and a branch only some requests take. `explainServerError()` adds the component and the fix to React's message. The Page fails, in production too.
 
 ## A call
 
-`POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when it declares a function or a part with `refresh` (`serverRequirements`). The order is fixed, and nothing the caller sent is read before the guard allows it:
+`POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when a browser script can call a function or refresh a part (`serverRequirements`, from the list `browserBuilt()` made). The order is fixed, and nothing the caller sent is read before the guard allows it:
 
 1. Only a `POST` reaches the route, which refuses a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
 2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.
-4. The body is read and `input` validated. Without `input`, the handler gets a request whose body fails with a `413` past `maxBodySize`, since a body sent in chunks declares no size.
+4. The body is read and `input` validated. The browser stub refused, before the request, input that JSON drops or changes (`findLostInJson()`), and the call's input type, `Sent<T>`, makes it a type error. Without `input`, the handler gets a request whose body fails with a `413` past `maxBodySize`, since a body sent in chunks declares no size.
 5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
 
 One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent. When the caller drops a streamed answer, the signal aborts too.

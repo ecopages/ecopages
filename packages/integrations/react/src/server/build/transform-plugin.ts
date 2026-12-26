@@ -13,7 +13,7 @@ import {
 	SERVER_FUNCTION,
 	type DeclaredCall,
 } from './find-calls.ts';
-import { functionRoots, isCallable } from './function-registry.ts';
+import { functionRoots, isCallable, isSearchedByBuild, type FunctionRoot } from './function-registry.ts';
 import type { Documents } from './document-script.ts';
 import { SERVER_ENVIRONMENT } from './server-environment.ts';
 import { walkServerModule } from './server-walk.ts';
@@ -99,7 +99,7 @@ export function createServerIdentityPlugin(app: AppConfig, documents: Documents)
 }
 
 /** Refuses a declaration the build would not transform, or whose function it would not find. */
-function assertDeclaredInApp(file: string, calls: readonly DeclaredCall[], roots: readonly string[]): void {
+function assertDeclaredInApp(file: string, calls: readonly DeclaredCall[], roots: readonly FunctionRoot[]): void {
 	const namesOf = (declared: readonly DeclaredCall[]) => declared.map(({ exportName }) => exportName).join(', ');
 	if (file.includes('/node_modules/')) {
 		throw new Error(
@@ -107,9 +107,9 @@ function assertDeclaredInApp(file: string, calls: readonly DeclaredCall[], roots
 		);
 	}
 	const callable = calls.filter(isCallable);
-	if (callable.length === 0 || roots.some((root) => isPathInside(file, root))) return;
+	if (callable.length === 0 || isSearchedByBuild(file, roots)) return;
 	throw new Error(
-		`${file} declares ${namesOf(callable)}, and the build finds functions only in ${roots.join(', ')}. Move the file there, or list its package in the app's package.json.`,
+		`${file} declares ${namesOf(callable)}, and the build finds functions only in ${roots.map(({ folder }) => folder).join(', ')}, outside test files, hidden folders, node_modules and a dist folder that no package exports. Move the file there, or list its package in the app's package.json.`,
 	);
 }
 

@@ -52,12 +52,12 @@ type Json = string | number | boolean | null | undefined | readonly Json[] | { r
 type NotSent<TReason extends string> = { readonly notSent: TReason };
 
 /**
- * `T` when the caller of a server function gets it as it is, and an error that says why in place of each part JSON
- * drops or changes.
+ * `T` when it arrives as it was sent, between a server function and its caller, and an error that says why in place of
+ * each part JSON drops or changes.
  *
  * @remarks
  * React elements stay as they are, since a function whose code makes them answers with Flight. `any` and `unknown`
- * pass, and the server checks the value again before it answers. What fits {@link Json} passes as a whole, since a type
+ * pass, and the sender checks the value again as it sends it. What fits {@link Json} passes as a whole, since a type
  * that names itself, such as that of a JSON column, has no end to walk to. An `Error` passes too: its type is that of any
  * object with a name and a message, and the server refuses a real one.
  */
@@ -98,7 +98,7 @@ export type CallOptions = { signal?: AbortSignal };
 
 /** The function a client component imports: calling it sends a request to the server. */
 export type ServerFunction<TSchema extends StandardSchema | undefined, TResult> = TSchema extends StandardSchema
-	? (input: InputOf<TSchema>, options?: CallOptions) => Promise<TResult>
+	? (input: Sent<InputOf<TSchema>>, options?: CallOptions) => Promise<TResult>
 	: (input?: undefined, options?: CallOptions) => Promise<TResult>;
 
 /** What a server component's `render` gets beside its input. */

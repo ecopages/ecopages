@@ -268,11 +268,10 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * Lists what the app declares that only a route of this Integration can answer, so the app needs a server.
 	 *
 	 * @remarks
-	 * A production build asks once, possibly before {@link setup} and always before it knows the browser scripts. While
-	 * the list is empty, an app of static Pages stays static, whatever {@link ServeIntegration.routes} returns. With
-	 * `build.output: 'static'`, the build fails and prints each entry with the name of the Integration.
-	 *
-	 * It can only go by what is declared: something no browser script calls, in a linked package for example, counts too.
+	 * A production build asks once, after {@link browserBuilt} and the static export, so the answer can go by what the
+	 * browser scripts call. While the list is empty, an app of static Pages stays static, whatever
+	 * {@link ServeIntegration.routes} returns. With `build.output: 'static'`, the build fails and prints each entry with
+	 * the name of the Integration.
 	 */
 	listServerRequirements(_app: EcoPagesAppConfig): ServerRequirement[] {
 		return [];

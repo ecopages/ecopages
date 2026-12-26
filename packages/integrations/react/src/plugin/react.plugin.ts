@@ -238,8 +238,8 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		if (this.appConfig) this.serverComponents?.browserBuilt(this.appConfig, outputs);
 	}
 
-	override listServerRequirements(app: IntegrationRuntimeContext['appConfig']): ServerRequirement[] {
-		return this.serverComponents?.serverRequirements(app) ?? [];
+	override listServerRequirements(): ServerRequirement[] {
+		return this.serverComponents?.serverRequirements() ?? [];
 	}
 
 	/**

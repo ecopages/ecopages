@@ -103,6 +103,7 @@ import { service } from './service';
 import * as stars from './stars';
 import { load } from './registry';
 import { readUser, reads } from './queries';
+import { mailer } from './mailer';
 export const lazy = () => import('./lazy');
 async function Name() { return <b>{await readUser(1)}</b>; }
 function Feed() { return <Theme value="dark"><Name /><Name /><Name /><Button label="Save" /><Dialog /><Isolated /><isolated.Panel /><Cached /><Cached /></Theme>; }
@@ -113,15 +114,19 @@ export const flight = () => renderToPipeableStream(<Feed />);
 const Mail = ({ name }: { name: string }) => <p>Hello {name}</p>;
 export const mail = async () => (await import('react-dom/server')).renderToStaticMarkup(<Mail name="Ada" />);
 export const mailWithClient = () => renderToStaticMarkup(<Button label="Save" />);
-export { Button, build, connections, forms, IsolatedPanel, kind, load, plain, pool, React, reads, services, stars };
+export { Button, build, connections, forms, IsolatedPanel, kind, load, mailer, plain, pool, React, reads, services, stars };
+`,
+	'src/mailer.tsx': `import { renderToStaticMarkup } from 'react-dom/server';
+export const mailer = { send: () => renderToStaticMarkup(<p>sent</p>) };
 `,
 	'src/pages/index.ts': `import * as React from 'react';
+import { mailer } from '../mailer';
 import { build } from 'kit/build';
 import { Button } from '../button';
 import { connections, pool } from '../db';
 import * as feed from '../feed.tsx?react-server';
 export const label = 'first';
-export { Button, build, connections, feed, pool, React };
+export { Button, build, connections, feed, mailer, pool, React };
 `,
 };
 
@@ -131,6 +136,7 @@ type Graph = {
 	Button: unknown;
 	build: string;
 	connections: Pool[];
+	mailer: { send(): string };
 	pool: Pool;
 	React: Record<string, unknown>;
 	feed: Omit<Graph, 'feed'> & {
@@ -185,6 +191,8 @@ describe('server environment', () => {
 	};
 	const expectOneApp = async (graph: Graph) => {
 		expect(graph.feed.pool).toBe(graph.pool);
+		expect(graph.feed.mailer).toBe(graph.mailer);
+		expect(graph.feed.mailer.send()).toBe('<p>sent</p>');
 		expect(graph.connections).toEqual([{ id: 0 }]);
 		expect(graph.feed.connections).toBe(graph.connections);
 		expect(graph.React.useState).toBeTypeOf('function');

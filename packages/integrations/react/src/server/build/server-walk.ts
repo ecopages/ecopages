@@ -15,6 +15,14 @@ const SERVER_HOOKS = new Set(['useCallback', 'useDebugValue', 'useId', 'useMemo'
 /** React's own packages, which hold no client module. */
 const REACT_PACKAGE = /^react(?:-dom|-server-dom-parcel)?(?:\/|$)/;
 
+/** What the Ecopages packages export for the browser only, since it reads React state. */
+const BROWSER_EXPORTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	['@ecopages/react-router', new Set(['useRouter', 'EcoRouter', 'PageContent'])],
+	['@ecopages/react-router/browser', new Set(['useRouter', 'EcoRouter', 'PageContent'])],
+	['@ecopages/react/client', new Set(['useRefresh'])],
+	['@ecopages/react/utils/client-only', new Set(['useIsClient', 'ClientOnly'])],
+]);
+
 type Export = { local: string } | ImportedName;
 
 /** The top level of a module: what each name stands for, and the statements that run whatever is imported. */
@@ -129,14 +137,17 @@ const makesElement = ({ from, imported }: ImportedName): boolean =>
  * behind that name. So a file or a barrel may hold both kinds of component, and only the one a part uses counts. It
  * stops at an island and a `'use client'` module, which run in the browser too. Every file it follows is watched, so an
  * edit there checks the part again. The walks of one build share what they read. An installed package is read as the app is, except that a hook
- * or an event handler in it is left to React's error: the app cannot change that code, and may never run it.
+ * or an event handler in it is left to React's error: the app cannot change that code, and may never run it. What an
+ * Ecopages package exports for the browser is known by name ({@link BROWSER_EXPORTS}), and refused where the app uses
+ * it, since React's error for it names neither.
  *
  * A hook or an event handler it reaches would do nothing: a part's code is never in the browser, and plain HTML would
  * show a dead button with no error.
  *
  * @param functions - The exported server functions to tell apart by what their code can return.
  * @returns The client modules, and those of `functions` whose code makes React elements, itself or in what it uses.
- * @throws {ServerComponentsError} For a hook of React or an event handler on an HTML element.
+ * @throws {ServerComponentsError} For a hook of React, a browser export of an Ecopages package, or an event handler on
+ * an HTML element.
  */
 export async function walkServerModule(
 	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve' | 'entrypoints'>,
@@ -339,7 +350,10 @@ class ServerReach {
 				const used = readMemberImport(origin, members.get(reference)) ?? origin;
 				const call = calls.get(reference);
 				const isCalled = call && (call.callee === reference || used !== origin);
-				if (isAppCode && used && isCalled && isBrowserHook(used)) refuse(`${used.imported}()`, call);
+				if (isAppCode && used) {
+					if (isCalled && isBrowserHook(used)) refuse(`${used.imported}()`, call);
+					if (isBrowserComponent(used)) refuse(`<${used.imported}>`, reference);
+				}
 				if (used && used !== origin) this.request(code, file, used);
 				else this.useName(code, file, module, name);
 			},
@@ -354,7 +368,11 @@ function readMemberImport(origin: ImportedName | undefined, member: string | und
 }
 
 const isBrowserHook = ({ from, imported }: ImportedName): boolean =>
-	from === 'react' && /^use[A-Z]/.test(imported) && !SERVER_HOOKS.has(imported);
+	/^use[A-Z]/.test(imported) &&
+	(from === 'react' ? !SERVER_HOOKS.has(imported) : BROWSER_EXPORTS.get(from)?.has(imported) === true);
+
+const isBrowserComponent = ({ from, imported }: ImportedName): boolean =>
+	/^[A-Z]/.test(imported) && BROWSER_EXPORTS.get(from)?.has(imported) === true;
 
 /** `Card` of `ui.Card`. */
 function readMemberName(node: AstNode): string | undefined {

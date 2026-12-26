@@ -46,14 +46,20 @@ export const parser = 'tsx';
 const COMPONENT_MODULE = /^@ecopages\/image-processor\/component\//;
 const REMOVED_PROPS = ['layout', 'aspectRatio', 'unstyled', 'staticVariant'];
 const SOURCE_FIELDS = new Set(['src', 'width', 'height', 'srcset']);
-const REMOVED_TYPES = [
+const REMOVED_TYPES = new Set([
 	'ImageSpecifications',
 	'ImageAttributes',
 	'ImageVariant',
 	'ImageSize',
 	'ImageMap',
 	'ImageProcessorConfig',
-];
+]);
+/** The modules {@link REMOVED_TYPES} came from. */
+const TYPE_MODULE = /^@ecopages\/image-processor(?:\/types)?$/;
+/** A use of the removed `types` entry, or of a removed type through `import()`. */
+const REMOVED_TYPE_REFERENCE = new RegExp(
+	`@ecopages/image-processor/types|import\\(\\s*['"]@ecopages/image-processor['"]\\s*\\)\\.(?:${[...REMOVED_TYPES].join('|')})\\b`,
+);
 
 /** The options this transform takes on the command line. */
 export interface ImageImportOptions {
@@ -105,7 +111,7 @@ export default function transformer(file: FileInfo, api: API, options: ImageImpo
 			: migrateModule(j, result, filePath, catalog, report);
 	}
 	if (options.phase !== 'modules' && !isMarkdown) result = migrateConfig(j, result, report);
-	if (options.phase !== 'config') reportLeftovers(result, report);
+	if (options.phase !== 'config') reportLeftovers(isMarkdown ? undefined : j, result, report);
 	return result === source ? null : result;
 }
 
@@ -669,10 +675,23 @@ function migrateConfig(j: JSCodeshift, source: string, report: Report): string {
 		const text = renderOptions(code, options);
 		if (text === undefined) continue;
 		code.edits.push({ start: code.pos.start(argument), end: code.pos.end(argument), text });
+		reportDroppedKeys(code, argument);
 		for (const { name } of valueIdentifiers(j, j(argument as never))) removed.add(name);
 	}
 	const result = applyEdits(source, code.edits);
 	return result === source ? source : removeUnused(j, result, removed, report);
+}
+
+/** Reports what stands beside `options` in the argument of `imageProcessorPlugin()`, which the rewrite drops. */
+function reportDroppedKeys({ pos, source, report }: Code, argument: NodeLike): void {
+	for (const property of argument.properties as NodeLike[]) {
+		const name = keyName(property);
+		if (name === 'options') continue;
+		report(
+			`${name ?? source.slice(pos.start(property), pos.end(property))} is gone from imageProcessorPlugin(), which takes { widths, quality, format }.`,
+			lineOf(property),
+		);
+	}
 }
 
 /** The identifiers under `scope` that stand for a binding: all but the keys of objects and the names of members. */
@@ -771,6 +790,16 @@ function reportGoneOptions(options: NodeLike, textOf: (node: NodeLike) => string
 	}
 }
 
+/** Removes a node as {@link removeNode} does, and one of the two blank lines its line stood between. */
+function removeWithBlankLine(source: string, pos: Offsets, node: NodeLike): Edit {
+	const edit = removeNode(source, pos, node);
+	const before = source.slice(0, edit.start);
+	const blankAfter = /^[ \t]*\r?\n/.exec(source.slice(edit.end))?.[0];
+	const tookLine = source[edit.end - 1] === '\n';
+	const followsBlank = before === '' || /(?:^|\n)[ \t]*\r?\n$/.test(before);
+	return tookLine && followsBlank && blankAfter ? { ...edit, end: edit.end + blankAfter.length } : edit;
+}
+
 /**
  * Removes the imports and constants among `names` that nothing reads any more.
  *
@@ -802,11 +831,9 @@ function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>
 					`${id.name} was only read by the old options and is left, since its value runs code: remove it if nothing needs that.`,
 				);
 		});
-		if (unused.length === 0) break;
-		result = applyEdits(
-			result,
-			unused.map((node) => removeNode(result, code.pos, node)),
-		).replace(/\n{3,}/g, '\n\n');
+		const [first] = unused;
+		if (!first) break;
+		result = applyEdits(result, [removeWithBlankLine(result, code.pos, first)]);
 		hasChanged = true;
 	}
 	return result;
@@ -826,13 +853,40 @@ function reportNamesInStrings({ j, root, report }: Code, catalog: ImageCatalog):
 	}
 }
 
-function reportLeftovers(source: string, report: Report): void {
+/** The lines where `source` imports or re-exports a removed type, or reads one of a namespace import. */
+function removedTypeLines(j: JSCodeshift, source: string): Array<number | undefined> {
+	const root = j(source, parseOptions());
+	const declarations = [
+		...root.find(j.ImportDeclaration).nodes(),
+		...root.find(j.ExportNamedDeclaration).nodes(),
+	] as unknown as NodeLike[];
+	const namespaces = new Set<unknown>();
+	const lines: Array<number | undefined> = [];
+	for (const declaration of declarations) {
+		const module = stringValue(declaration.source);
+		if (module === undefined || !TYPE_MODULE.test(module)) continue;
+		for (const specifier of declaration.specifiers as NodeLike[]) {
+			const name = (specifier.imported ?? specifier.local) as NodeLike;
+			if (specifier.type === 'ImportNamespaceSpecifier') namespaces.add(name.name);
+			else if (REMOVED_TYPES.has(name.name as string)) lines.push(lineOf(specifier));
+		}
+	}
+	root.find(j.TSQualifiedName).forEach(({ node }) => {
+		const { left, right } = node as unknown as { left: NodeLike; right: NodeLike };
+		if (namespaces.has(left.name) && REMOVED_TYPES.has(right.name as string)) lines.push(lineOf(node));
+	});
+	return lines;
+}
+
+/** Reports what is left of the removed module and types; `j` reads the imports of a module, and Markdown has none. */
+function reportLeftovers(j: JSCodeshift | undefined, source: string, report: Report): void {
 	const linesOf = (pattern: RegExp) =>
 		source.split('\n').flatMap((text, index) => (pattern.test(text) ? [index + 1] : []));
 	const module = linesOf(/ecopages:images/);
 	if (module.length > 0) report(`line ${module.join(', ')}: ecopages:images is gone; import the file of each image.`);
 	if (!source.includes('@ecopages/image-processor')) return;
-	const types = linesOf(new RegExp(`\\b(?:${REMOVED_TYPES.join('|')})\\b|@ecopages/image-processor/types`));
+	const imported = j ? removedTypeLines(j, source) : [];
+	const types = [...new Set([...linesOf(REMOVED_TYPE_REFERENCE), ...imported])];
 	if (types.length > 0) {
 		report(
 			`line ${types.join(', ')}: these types are gone; an imported image is an ImageSource of @ecopages/image-processor.`,

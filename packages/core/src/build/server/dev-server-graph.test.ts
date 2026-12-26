@@ -169,6 +169,25 @@ describe('DevServerGraph', () => {
 		return importedFile();
 	};
 
+	it('tells the watcher when the build that first read a source of a route began', async () => {
+		const graph = await startGraph();
+		const readSince = new Map<string, number | undefined>();
+		requireBuildRuntime(appConfig).buildInputIndex.subscribeToWatchPaths((file, since) =>
+			readSince.set(file, since),
+		);
+		let buildBegan = 0;
+		vi.mocked(buildServerGraphEntries).mockImplementationOnce(async (_config, { entryPaths, reuseModules }) => {
+			buildBegan = Date.now();
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			return graphOf(entryPaths, { reuse: reuseModules });
+		});
+
+		await graph.importModule(files.a);
+
+		expect(readSince.get(files.onlyA)).toBeGreaterThan(0);
+		expect(readSince.get(files.onlyA)).toBeLessThanOrEqual(buildBegan);
+	});
+
 	it('rebuilds a Layout once, with the Page asked for, and each other Page on its own first request', async () => {
 		const graph = await startGraph(files.a, files.b);
 

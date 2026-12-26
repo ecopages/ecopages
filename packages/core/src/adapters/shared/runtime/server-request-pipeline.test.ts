@@ -6,7 +6,7 @@ import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { injectDevClientRuntimes } from '../../../hmr/dev-client-runtime.ts';
 import { serveDevDocument } from '../hmr/hmr-html-response.ts';
-import { DEV_RECOVERY_SCRIPT_URL, DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
+import { DEV_STALE_DOCUMENT_META } from '../../../hmr/dev-recovery-script.ts';
 import type { AppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { createAppRuntime } from '../../../config/assembly/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../../../config/assembly/finalize-config.ts';
@@ -415,7 +415,7 @@ test('ServerRequestPipeline refuses a page whose vendor script an install moved,
 	assert.ok(response.headers.get('Cache-Control')?.includes('no-store'));
 	assert.ok(html.includes('lib.11111111.js'));
 	assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
-	assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+	assert.ok(html.includes('eco-dev-recovery'));
 });
 
 test('ServerRequestPipeline answers an HTML request with an uncached error document that names a failed HMR client build', async () => {
@@ -808,7 +808,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 
 			assert.equal(response.status, 500);
 			assert.ok(html.includes(`<meta name="${DEV_STALE_DOCUMENT_META}"`));
-			assert.ok(html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(html.includes('eco-dev-recovery'));
 		});
 
 		test('is answered to a POST with a document that does not reload, after the Endpoint ran once', async () => {
@@ -824,7 +824,7 @@ describe('ServerRequestPipeline endpoint files', () => {
 			assert.equal((globalThis as { __ecoPostRuns?: number }).__ecoPostRuns, 1);
 			assert.equal(response.status, 500);
 			assert.ok(!html.includes(DEV_STALE_DOCUMENT_META));
-			assert.ok(!html.includes(DEV_RECOVERY_SCRIPT_URL));
+			assert.ok(!html.includes('eco-dev-recovery'));
 			assert.ok(html.includes('Reload the page to continue'));
 		});
 	});

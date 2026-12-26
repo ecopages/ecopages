@@ -48,8 +48,8 @@ export type DevTransformServerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
 	onModuleDependencies?: (modulePath: string, dependencies: string[]) => void;
-	/** Called with the files a compile inlined or watched, as soon as it is crawled; see `BrowserModuleGraph`. */
-	onInlinedInputs?: (files: readonly string[]) => void;
+	/** Called with the files a compile read or imports, as soon as it is crawled; see `BrowserModuleGraph`. */
+	onInlinedInputs?: (files: readonly string[], readSince: number) => void;
 	/** Called with the error message when a requested module or package fails, before the response is returned. */
 	onTransformError?: (message: string) => void;
 	/** Called when a vendor graph rebuild changes or drops a file of the previous build, so connected pages can reload. */

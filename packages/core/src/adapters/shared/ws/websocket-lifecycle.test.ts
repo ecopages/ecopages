@@ -65,6 +65,51 @@ describe('send', () => {
 	});
 });
 
+describe('send behind a Blob', () => {
+	/** A Blob whose read ends when the test says so. */
+	function heldBlob() {
+		const read = Promise.withResolvers<ArrayBuffer>();
+		const blob = new Blob(['x']);
+		blob.arrayBuffer = () => read.promise;
+		return { blob, read };
+	}
+
+	it.each([
+		['bytes', () => new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES / 4)],
+		['text', () => '中'.repeat(OUTGOING_BUFFER_LIMIT_BYTES / 8)],
+		['Blobs', () => new Blob([new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES / 4)])],
+	])('ends the connection once the %s waiting for a read are over the limit', (_name, message) => {
+		const { socket, transport } = createSocket();
+		const { blob } = heldBlob();
+		socket.send(blob);
+
+		for (let index = 0; index < 6; index += 1) socket.send(message());
+
+		expect(transport.terminate).toHaveBeenCalledOnce();
+		expect(transport.warnOnce).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		['the Blob was read', (read: PromiseWithResolvers<ArrayBuffer>) => read.resolve(new ArrayBuffer(1))],
+		['the read failed', (read: PromiseWithResolvers<ArrayBuffer>) => read.reject(new Error('gone'))],
+	])('stops counting what waited once %s', async (_name, end) => {
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const { socket, transport } = createSocket();
+		transport.send.mockImplementation(() => {});
+
+		for (let round = 0; round < 3; round += 1) {
+			const { blob, read } = heldBlob();
+			socket.send(blob);
+			socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES / 2));
+			socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES / 2));
+			end(read);
+			await new Promise((resolve) => setTimeout(resolve));
+		}
+
+		expect(transport.terminate).not.toHaveBeenCalled();
+	});
+});
+
 describe('close', () => {
 	it.each([999, 1004, 1005, 1006, 1015, 2999, 5000, 1000.5])(
 		'throws for the code %s before the connection is touched',

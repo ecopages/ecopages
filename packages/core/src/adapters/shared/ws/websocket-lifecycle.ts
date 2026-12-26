@@ -77,12 +77,14 @@ function assertCloseArguments(code: number | undefined, reason: string | undefin
  * ahead of it a message is sent at once. A `Blob` that cannot be read, such as one backed by a deleted file, is logged
  * and left out.
  *
- * A message is not added to a connection that already has more than {@link OUTGOING_BUFFER_LIMIT_BYTES} waiting: the
- * connection is terminated, since a close frame would only wait behind the rest. The limit is checked before adding, so
- * one message of any size goes out.
+ * A message is not added to a connection that already has more than {@link OUTGOING_BUFFER_LIMIT_BYTES} waiting, in the
+ * transport or behind a `Blob` being read: the connection is terminated, since a close frame would only wait behind the
+ * rest. The limit is checked before adding, so one message of any size goes out.
  */
 class OutgoingMessages {
 	private pending: Promise<void> | undefined;
+	/** Bytes of the messages that wait behind a `Blob` being read. */
+	private queuedBytes = 0;
 	private readonly transport: WebSocketSendTransport;
 	private readonly kind: string;
 
@@ -92,20 +94,20 @@ class OutgoingMessages {
 	}
 
 	send(message: OutgoingWebSocketMessage): void {
-		if (message instanceof Blob) {
-			this.enqueue(async () => {
-				if (!this.transport.isOpen) return;
-				this.transmit(new Uint8Array(await message.arrayBuffer()));
-			});
-			return;
-		}
-		const frame = toFrame(message);
 		if (!this.pending) {
-			this.transmit(frame);
+			if (message instanceof Blob) this.enqueue(() => this.transmitBlob(message));
+			else this.transmit(toFrame(message));
 			return;
 		}
-		const copy = typeof frame === 'string' ? frame : frame.slice();
-		this.enqueue(() => this.transmit(copy));
+		if (!this.hasRoom(this.transport.bufferedAmount + this.queuedBytes)) return;
+		const frame = message instanceof Blob ? message : toFrame(message);
+		const copy = typeof frame === 'string' || frame instanceof Blob ? frame : frame.slice();
+		const size = copy instanceof Blob ? copy.size : Buffer.byteLength(copy);
+		this.queuedBytes += size;
+		this.enqueue(() => {
+			this.queuedBytes -= size;
+			return copy instanceof Blob ? this.transmitBlob(copy) : this.transmit(copy);
+		});
 	}
 
 	close(code?: number, reason?: string): void {
@@ -134,18 +136,26 @@ class OutgoingMessages {
 		}
 	}
 
+	private async transmitBlob(blob: Blob): Promise<void> {
+		if (!this.transport.isOpen) return;
+		this.transmit(new Uint8Array(await blob.arrayBuffer()));
+	}
+
 	private transmit(frame: string | Uint8Array): void {
+		if (this.hasRoom(this.transport.bufferedAmount)) this.transport.send(frame);
+	}
+
+	/** Whether an open connection with `waitingBytes` may take one more message; over the limit, ends it. */
+	private hasRoom(waitingBytes: number): boolean {
 		const { transport } = this;
-		if (!transport.isOpen) return;
-		if (transport.bufferedAmount <= OUTGOING_BUFFER_LIMIT_BYTES) {
-			transport.send(frame);
-			return;
-		}
+		if (!transport.isOpen) return false;
+		if (waitingBytes <= OUTGOING_BUFFER_LIMIT_BYTES) return true;
 		transport.warnOnce(
 			`[WS:${this.kind}] ended a connection whose client does not read: more than ${OUTGOING_BUFFER_LIMIT_BYTES} bytes were waiting to be sent. Logged once per route.`,
 		);
 		transport.stopReceiving();
 		transport.terminate();
+		return false;
 	}
 
 	private enqueue(task: () => void | Promise<void>): void {

@@ -678,7 +678,12 @@ function reportGoneOptions(options: NodeLike, textOf: (node: NodeLike) => string
 	}
 }
 
-/** Removes the imports and constants among `names` that nothing reads any more. */
+/**
+ * Removes the imports and constants among `names` that nothing reads any more.
+ *
+ * @remarks
+ * An exported constant stays: another file may import it.
+ */
 function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>): string {
 	let result = source;
 	for (let hasChanged = true; hasChanged;) {
@@ -691,7 +696,8 @@ function removeUnused(j: JSCodeshift, source: string, names: ReadonlySet<string>
 			if (locals.length > 0 && locals.every((name) => names.has(name) && uses(name) === 1))
 				unused.push(node as never);
 		});
-		code.root.find(j.VariableDeclaration).forEach(({ node }) => {
+		code.root.find(j.VariableDeclaration).forEach(({ node, parent }) => {
+			if (parent.node.type === 'ExportNamedDeclaration') return;
 			const [declarator] = node.declarations;
 			if (node.declarations.length !== 1 || declarator?.type !== 'VariableDeclarator') return;
 			const { id } = declarator;

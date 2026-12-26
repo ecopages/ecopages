@@ -423,6 +423,25 @@ export default defineConfig({
 		expect(reports).toEqual([]);
 	});
 
+	/** The config with `before` above the default export and `options` beside `sourceDir`, or in its place. */
+	const configWith = (before: string, options: string, sourceDir = "'src/images'") =>
+		CONFIG.replace('export default', `${before}\n\nexport default`).replace(
+			"sourceDir: path.resolve(import.meta.dirname, 'src/images') }",
+			`sourceDir: ${sourceDir}${options} }`,
+		);
+
+	it.each([
+		['the constant an option reads', "export const imagesDir = 'src/images';", '', 'imagesDir'],
+		['a constant named like an option', "export const format = 'long';", ", format: 'webp'", "'src/images'"],
+	])('migrates a config and leaves alone an export of %s', (_name, before, options, sourceDir) => {
+		const config = configWith(before, options, sourceDir);
+
+		const { output } = migrate(createApp({ 'eco.config.ts': config }), 'eco.config.ts');
+
+		expect(output).toContain('processors: [imageProcessorPlugin()]');
+		expect(output).toContain(before);
+	});
+
 	it('reports a publicPath on another host', () => {
 		const config = CONFIG.replace('options: {', "options: { publicPath: 'https://cdn.example.com/images',");
 

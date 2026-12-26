@@ -58,8 +58,6 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
 - **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
 
-**Disposal.** A root is disposed once its element left the document, whether a navigation or a script removed it. A `MutationObserver` watches the document while a root is hydrated, and checks the element after the mutations, so one that was only moved keeps its root.
-
 **Several roots in one document.** Solid marks its state done after the first hydration and renders later roots anew:
 
 - `reopenHydration` clears the mark before each root.

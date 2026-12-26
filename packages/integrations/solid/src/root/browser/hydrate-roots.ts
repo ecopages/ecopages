@@ -22,9 +22,8 @@ export const LATE_ROOT_LIMIT_MS = 2000;
  * Hydrates every root of the document that waits for no trigger, now and after each client navigation.
  *
  * @remarks
- * A root that fails leaves the others working. A root is disposed once its element left the document, whether a
- * navigation or a script removed it, so an element that is only moved stays hydrated. The document is observed only
- * while a root is hydrated.
+ * A root that fails leaves the others working. A root is disposed once its element left the document, so an element
+ * that a navigation keeps stays hydrated.
  *
  * New roots hydrate in one task, once the last of their modules arrived. A framework that records the clicks made
  * before hydration, as Solid does, replays them and stops recording once the roots of that task are done. A module that
@@ -44,15 +43,13 @@ export function hydrateRoots({
 	const fail = (host: Element, error: unknown) =>
 		console.error(`[ecopages] A ${framework} root failed to hydrate:`, host, error);
 
-	/** Runs after the mutations of one task, so a host that was moved is connected again. */
-	const observer = new MutationObserver(() => {
+	const disposeRemoved = () => {
 		for (const [host, dispose] of disposers) {
 			if (host.isConnected) continue;
 			disposers.delete(host);
 			dispose();
 		}
-		if (disposers.size === 0) observer.disconnect();
-	});
+	};
 
 	const load = async (host: HTMLElement): Promise<HydratableRoot> => {
 		const root = readRootElement(host);
@@ -68,7 +65,6 @@ export function hydrateRoots({
 	const hydrateRoot = (root: HydratableRoot) => {
 		if (disposers.has(root.host) || !root.host.isConnected) return;
 		disposers.set(root.host, hydrate(root));
-		observer.observe(document.documentElement, { childList: true, subtree: true });
 		root.host.setAttribute(HYDRATED_ATTRIBUTE, 'true');
 	};
 
@@ -81,6 +77,7 @@ export function hydrateRoots({
 	};
 
 	const hydrateNew = async () => {
+		disposeRemoved();
 		const hosts = [...document.querySelectorAll<HTMLElement>(`${ROOT_TAG}[${ROOT_MODULE_ATTRIBUTE}]`)].filter(
 			(host) => !disposers.has(host),
 		);
@@ -106,6 +103,7 @@ export function hydrateRoots({
 	};
 
 	const start = () => void hydrateNew();
+	document.addEventListener('eco:after-swap', disposeRemoved);
 	registerRerunScript(scriptId, start);
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
 	else start();

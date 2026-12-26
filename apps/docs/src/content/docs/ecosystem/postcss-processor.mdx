@@ -52,6 +52,35 @@ export default defineConfig({
 });
 ```
 
+Tailwind v3 also needs a config that lists the files with your class names. Without `content`, it writes no utility classes. Create `tailwind.config.js` in the app root:
+
+```javascript
+export default {
+	content: ['./src/**/*.{ts,tsx,js,jsx,mdx,html}'],
+};
+```
+
+Add the Tailwind directives to a stylesheet, here `src/styles/app.css`:
+
+```css
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+```
+
+Then list the stylesheet where it is used, such as on a Page or a Layout:
+
+```tsx
+import { eco } from '@ecopages/core';
+
+export default eco.page({
+	dependencies: {
+		stylesheets: ['../styles/app.css'],
+	},
+	render: () => <h1 class="text-3xl font-bold underline">Hello</h1>,
+});
+```
+
 ### Tailwind v4 Preset
 
 This preset runs `postcss-import`, `postcss-nested`, `@tailwindcss/postcss`, `autoprefixer` and `cssnano`, in this order. A stylesheet that uses `@apply` gets an `@reference` to `referencePath`, so it finds the theme and utilities of your app.

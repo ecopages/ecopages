@@ -903,6 +903,8 @@ export default defineConfig({
 		"import { imageAttributes, type ImageAttributes } from '@ecopages/image-processor/attributes';",
 		"import '@ecopages/image-processor';\ntype ImageSize = [number, number];",
 		"import { imageProcessorPlugin } from '@ecopages/image-processor';\nimport type { ImageMap } from './image-map.ts';",
+		"export * as images from '@ecopages/image-processor';",
+		"export images from '@ecopages/image-processor';",
 	])('reports no type as gone for %s', (imports) => {
 		expect(migrateSource(`${imports}\n`).reports).toEqual([]);
 	});
@@ -914,6 +916,7 @@ export default defineConfig({
 		"import type * as images from '@ecopages/image-processor';\ntype Variant = images.ImageVariant;",
 		"type Config = import('@ecopages/image-processor').ImageProcessorConfig;",
 		"import type { Anything } from '@ecopages/image-processor/types';",
+		"export * as types from '@ecopages/image-processor/types';",
 		'/// <reference types="@ecopages/image-processor/types" />',
 	])('reports the types that are gone for %s', (imports) => {
 		const line = imports.split('\n').length;

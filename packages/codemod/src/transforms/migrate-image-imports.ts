@@ -853,7 +853,10 @@ function reportNamesInStrings({ j, root, report }: Code, catalog: ImageCatalog):
 	}
 }
 
-/** The lines where `source` imports or re-exports a removed type, or reads one of a namespace import. */
+/**
+ * The lines where `source` imports or re-exports a removed type, or reads one of a namespace import. `export * as`
+ * names no type.
+ */
 function removedTypeLines(j: JSCodeshift, source: string): Array<number | undefined> {
 	const root = j(source, parseOptions());
 	const declarations = [
@@ -866,9 +869,9 @@ function removedTypeLines(j: JSCodeshift, source: string): Array<number | undefi
 		const module = stringValue(declaration.source);
 		if (module === undefined || !TYPE_MODULE.test(module)) continue;
 		for (const specifier of declaration.specifiers as NodeLike[]) {
-			const name = (specifier.imported ?? specifier.local) as NodeLike;
-			if (specifier.type === 'ImportNamespaceSpecifier') namespaces.add(name.name);
-			else if (REMOVED_TYPES.has(name.name as string)) lines.push(lineOf(specifier));
+			const name = ((specifier.imported ?? specifier.local) as NodeLike | undefined)?.name;
+			if (specifier.type === 'ImportNamespaceSpecifier') namespaces.add(name);
+			else if (REMOVED_TYPES.has(name as string)) lines.push(lineOf(specifier));
 		}
 	}
 	root.find(j.TSQualifiedName).forEach(({ node }) => {

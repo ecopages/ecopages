@@ -63,7 +63,7 @@ In a new folder, create a `package.json`:
 		"dev": "ecopages dev",
 		"dev:watch": "ecopages dev:watch",
 		"build": "ecopages build",
-		"start": "ecopages start",
+		"start": "ecopages preview",
 		"preview": "ecopages preview",
 		"typecheck": "ecopages types && tsc --noEmit"
 	}
@@ -194,12 +194,12 @@ Run the `dev` script, such as `npm run dev`, and open `http://localhost:3000`.
 
 ## Commands
 
-The templates and the `package.json` above define these scripts. Run them with your package manager, such as `npm run dev`; in the templates that only write static files, `start` runs `ecopages preview`.
+The templates and the `package.json` above define these scripts. Run them with your package manager, such as `npm run dev`. In an app that only writes static files, such as the one above, `start` runs `ecopages preview`. In an app with a server, `start` runs `ecopages start`.
 
 - `dev`: Starts the development server. CLI flags or environment variables override the host, port, base URL and runtime.
 - `dev:watch`: Starts the development server and restarts it on every server change. Use it when a change does not show with `dev`.
 - `build`: Builds your project into `dist/client/` and, when needed, `dist/server/`.
-- `start`: Starts the production server from `dist/server/`. It needs a server bundle, which only apps with API handlers, WebSocket handlers, endpoint files, a Dynamic, revalidating or middleware Page, or a dynamic or revalidating `cache.defaultStrategy` build; serve a static-only app with `preview` instead.
+- `start`: Runs `ecopages preview` in a static-only app. Change it to `ecopages start` when the app gets a server: API handlers, WebSocket handlers, endpoint files, a Dynamic, revalidating or middleware Page, or a dynamic or revalidating `cache.defaultStrategy`. `ecopages start` runs the production server from `dist/server/`, and stops with a message when there is none.
 - `preview`: Rebuilds the output and serves `dist/client/` locally for verification.
 - `typecheck`: Writes the types entry, then checks the types.
 
@@ -254,6 +254,17 @@ ECOPAGES_LOGGER_DEBUG=true
 
 - **Server Hostname/Port:** Constructor `serverOptions` > Environment Variables (`ECOPAGES_HOSTNAME`, `ECOPAGES_PORT`) > Defaults (`localhost:3000`).
 - **Canonical Base URL:** `eco.config.ts` (`baseUrl`) > Environment Variable (`ECOPAGES_BASE_URL`) > Default: the origin `ecopages dev` listens on, after any port fallback, and `http://localhost:3000` for `ecopages build` and `ecopages start`. At `ecopages start`, `ECOPAGES_BASE_URL` wins over `baseUrl` for pages, `sitemap.xml`, Generated Files such as `llms.txt`, and the hosts the server answers. A static host serves the files as built, with the build's `baseUrl`.
+
+## Run the production server on your computer
+
+`ecopages start` answers only the host of `baseUrl`, so on your computer it replies `this host is not served`. Set `ECOPAGES_BASE_URL` to the local address:
+
+```bash
+npm run build
+ECOPAGES_BASE_URL=http://localhost:3000 npm run start
+```
+
+The variable wins over `baseUrl` while the server runs. Do not set it on your production server, unless you mean to replace `baseUrl` there. On Windows, set the variable the way your shell does.
 
 ## Build and deploy
 

@@ -237,15 +237,13 @@ function toUrlImport(params: string): string {
  * The `url()` form of an `@import` of `file`, written from `entryFile`, where it moves to.
  *
  * @remarks
- * A specifier that is not a path from `file`, such as a package name, stays as written.
+ * A specifier that is not a path from `file` to the real path `target`, such as a package name, stays as written.
  */
 function hoistedParams(node: postcss.AtRule, file: string, target: string, entryFile: string): string {
 	const params = toUrlImport(node.params);
-	const specifier = importSpecifier(node);
-	if (file === entryFile || !specifier || path.resolve(path.dirname(file), specifier) !== path.resolve(target)) {
-		return params;
-	}
-	return rebaseStylesheetReferences(params, file, entryFile);
+	const named = path.resolve(path.dirname(file), importSpecifier(node) ?? '');
+	const isPath = fileSystem.exists(named) && fileSystem.realpath(named) === target;
+	return file === entryFile || !isPath ? params : rebaseStylesheetReferences(params, file, entryFile);
 }
 
 /**
@@ -316,7 +314,7 @@ async function planImports(
 	const refuse = (statement: { file: string; offset: number }, node: postcss.AtRule, target: string): void => {
 		const real = fileSystem.realpath(target);
 		warnings.push([formatRefusedImport(importSpecifier(node)!, statement.file, real), node]);
-		const params = hoistedParams(node, statement.file, target, entryFile);
+		const params = hoistedParams(node, statement.file, real, entryFile);
 		refused.set(JSON.stringify([real, importConditions(node)]), node.clone({ params }));
 		editsOf(statement.file).removed.add(statement.offset);
 	};

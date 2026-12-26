@@ -74,7 +74,7 @@ Core works on the output, so plain CSS with no Processor works too:
 
 | Reference | Result |
 | --- | --- |
-| An `@import` of a missing file | Left as written, with a warning. In development the stylesheet is rebuilt when the file appears |
+| An `@import` of a missing file | Not inlined, with a warning. From a partial, its path is rewritten to name the same file from the entry (`rebaseImport`). In development the stylesheet is rebuilt when the file appears |
 | An `@import` of a bare specifier that names no sibling, such as a package | Left for the Processor |
 | A `url()` to a missing file | Left as written, with a warning, since Tailwind can generate one from a class it finds in content |
 | A `url()` that holds a function, such as `url(var(--hero))` | Skipped; it names no file |

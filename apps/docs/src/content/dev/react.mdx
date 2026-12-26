@@ -67,7 +67,7 @@ Without `stream: true`, the server waits for every `<Suspense>` boundary.
 
 `getRenderSignal()` (`render/render-signal.ts`) gives a server component the signal to stop its work with. It is the signal React renders the tree with, so it aborts at the time limit and when the visitor leaves, in finished and streamed renders.
 
-- A finished render that serves its fallback renders the component a second time, with the signal already aborted.
+- When the time limit passes before React has any HTML, a finished render renders the tree a second time for its fallback, with the signal already aborted.
 - React's development build also renders a suspended component again while it aborts, to name it in the error. `onRenderAbort()` therefore aborts React in the async context of the render, so that component finds the aborted signal.
 
 ### Streamed documents
@@ -154,7 +154,7 @@ The Page hydrates into `document.body`, and React resolves those tags to the doc
 
 ## Client-graph boundary
 
-`client-graph/boundary-plugin.ts` runs on every module of a browser build: page, island, lazy entry and shared helpers. It applies core's `removeServerOnlyCode` ([rules](/dev/integrations-foreign-children#server-only-code-in-browser-modules)): it finds what the client roots reach, removes server-only imports and Page options with what only they used, and fails the build, naming binding and `file:line:column`, when browser code still needs one.
+`client-graph/boundary-plugin.ts` runs on every module of a browser build: page, island, lazy entry and shared helpers. It applies core's `removeServerOnlyCode` ([rules](/dev/integrations-foreign-children#server-only-code-in-browser-modules)): it finds what the client roots reach, removes server-only imports and Page options with what only they used, and fails the build, naming binding and `file:line:column`, when browser code still needs one. The error points to a `.server` module as the fix.
 
 What that leaves in the browser:
 
@@ -166,7 +166,7 @@ What that leaves in the browser:
 What the boundary adds, because it depends on React's builds:
 
 - **Requested exports.** Which exports importers use, computed over the whole graph before any module loads (`client-graph/requested-exports-plan.ts`).
-- **Inlined files.** `fs.readFileSync(path.resolve('...'), 'utf8')` of an existing file becomes its content. Only calls left after server-only code is removed are read, so a file only `props` reads is neither read nor watched. In development they pass the dev server's access policy: a denied file such as `.env` fails the compile and is never opened. Vendor bundles follow the same policy. A build reads from disk.
+- **Inlined files.** `fs.readFileSync(path.resolve('...'), 'utf8')` of an existing file becomes its content. Only calls left after server-only code is removed are read, so a file only `props` reads is neither read nor watched. A file that can hold secrets, such as `.env` or a key, fails every compile before it is opened, in a build too (`assertInlinedFileAllowed`, [Build pipeline](/dev/build-pipeline)). In development the file must also pass the dev server's access policy, so one outside the allowed roots fails, and the error names the module and the file. Vendor bundles follow the same policy, so a linked workspace package cannot inline a file that a module of the project could not.
 - **Source maps** lead to the file, except for a module with inlined reads.
 
 `ECO_AST_PROFILE=1` logs the analysis time of each module as `[ecopages:ast-profile]`.
@@ -189,7 +189,7 @@ They key off the module, not the entry that reached it, because a shared module 
 React, React DOM, `@ecopages/react/layout-compose`, the bootstrap packages and the router's bootstrap are ordinary packages: no Integration declares a fixed URL or rewrites their imports.
 
 - **Production.** Bootstraps, Page modules and island modules are entries of one app-wide build (`APP_BROWSER_CLIENT_BUNDLE_ID`) with code splitting. React is a content-hashed `immutable` chunk, loaded once per page. Rolldown's CommonJS interop gives the entries React's named exports.
-- **Development.** A bootstrap is served at the URL an import of its package gets from the vendor graph (`IHmrManager.resolveModuleUrl`), a Page or island module at its dev transform URL ([Dev server](/dev/dev-server)). The bootstraps' packages are declared with `getVendorEntries`, since no scanned module imports them.
+- **Development.** A bootstrap is served at the URL an import of its package gets from the vendor graph (`IHmrManager.resolveModuleUrl`), a Page or island module at its dev transform URL ([Dev server](/dev/dev-server)). The bootstraps' packages are declared with `getVendorEntries`, since no scanned module imports them. Registering a Page or island module crawls what it imports, so its packages are built before the HTML that loads it is sent.
 
 Both graphs define `process.env.NODE_ENV` from the Node environment, so React's CommonJS entry picks the same build.
 
@@ -215,7 +215,7 @@ A **refresh candidate** is a module React owns that is not MDX, a Page or a Layo
 - a capitalized function declaration, or
 - a capitalized `const` holding a function, an `eco.component` call or a higher-order call such as `memo(...)`,
 
-exported where declared, through `export { ... }` or as a named default. Type exports are ignored. Anything else (an anonymous default, a constant, a hook, a class, `let`, a re-export, `export *`, no value export) answers `false`, since the server HTML may print it.
+exported where declared, through `export { ... }` or as a named default. A higher-order call counts only when its first argument is a function, a local component or another such call. Type exports are ignored. Anything else (an anonymous default, a constant, a hook, a class, `let`, a re-export, `export *`, no value export) answers `false`, since the server HTML may print it.
 
 ### The Page update
 
@@ -224,7 +224,7 @@ exported where declared, through `export { ... }` or as a named default. Type ex
 - **With `react-router`**, calls `reloadCurrentPage`, which fetches the page and imports the module that document names (`clearCache` only if the layout stack differs by reference).
 - **Without**, calls `refetchServerRender()`, reads props (and the module URL, when present) from that document's page data, publishes the document, and re-renders the root. A `reload` outcome reloads; `failed` or `skipped` leaves the page.
 
-If an uncaught error tears the root down, the server HTML is restored. Production releases the root. Development keeps it, marked failed (`page-root-failure.ts`), so the edit that fixes the error renders into it with no reload.
+If an uncaught error tears the root down, the server HTML is restored. An update whose mount generation is stale stops. Production releases the root. Development keeps it, marked failed (`page-root-failure.ts`), so the edit that fixes the error renders into it with no reload.
 
 ### The head after an in-place update
 
@@ -272,7 +272,7 @@ export const Card = __ecoRefreshComponent(import.meta.url, "Card",
 
 ## Router hookup
 
-A `ReactRouterAdapter` is data: `name`, `bootstrap` (the package specifier of a static module that replaces `page-bootstrap`) and optional JSON `options`. `ecoRouter()` of `@ecopages/react-router` returns one.
+A `ReactRouterAdapter` is data: `name`, `bootstrap` (the package specifier of a static module that replaces `page-bootstrap`) and optional JSON `options`. `ecoRouter()` of `@ecopages/react-router` returns `name: 'eco-router'` and `bootstrap: '@ecopages/react-router/page-bootstrap'`.
 
 The router writes its bootstrap once: it calls `bootPage<TOptions>` with `{ hydrateRoot }` and a `createTree(Page, data)`, where `data` holds `props`, `tiers` and `router`. The same `createTree` rebuilds the tree on a direct hot update. `readPageDataDocument` throws on script text that is not JSON, since empty props would hydrate silently; a document without a valid envelope reads as no page data.
 

@@ -27,7 +27,7 @@ sources:
 An Island is a Component that hydrates with a root of its own. It happens in two cases:
 
 - it sits in a Page another Integration owns, or
-- it declares `island` on a Page that does not hydrate.
+- it declares `island` where the tree around it does not hydrate.
 
 The server stamps its root as an **Island Host**, route preparation builds a browser entry for it, and the owning Integration's bootstrap hydrates the host in place. A script can also load later, on a [trigger](#lazy-triggers). The server render across Integrations is in [Integrations and foreign children](/dev/integrations-foreign-children).
 
@@ -218,4 +218,4 @@ Collection turns each lazy script into a hidden entry: it is excluded from the H
 
 ## Across Integrations
 
-An Island is exactly a graph edge whose Integration differs from its parent, so the same mechanism covers a React Island on a Kita or Lit Page: core collects the island assets of every Integration with islands on the plan. The server side of that edge, the Foreign Subtree handoff, is in [Integrations and foreign children](/dev/integrations-foreign-children). Each Integration page under Packages says what it contributes: [React](/dev/react), [Lit](/dev/lit), [Kita](/dev/kita), [Ecopages JSX](/dev/ecopages-jsx).
+An undeclared Island is a graph edge whose Integration differs from its parent, so the same mechanism covers a React Island on a Kita or Lit Page: core collects the island assets of every Integration with islands on the plan. The server side of that edge, the Foreign Subtree handoff, is in [Integrations and foreign children](/dev/integrations-foreign-children). Each Integration page under Packages says what it contributes: [React](/dev/react), [Lit](/dev/lit), [Kita](/dev/kita), [Ecopages JSX](/dev/ecopages-jsx).

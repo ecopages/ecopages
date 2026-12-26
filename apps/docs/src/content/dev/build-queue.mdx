@@ -26,17 +26,21 @@ sources:
 
 # Build queue and adapter
 
-Every server and browser build an app runs, in development and production, is a one-shot Rolldown build that goes through one queue. This page covers that path from request to result. [Plugin pipeline](/dev/plugin-pipeline) covers the plugins a request carries, and [Build pipeline](/dev/build-pipeline) what `ecopages build` asks for.
+Every server and browser build an app requests, in development and production, is a one-shot Rolldown build that goes through one queue. This page covers that path from request to result. [Plugin pipeline](/dev/plugin-pipeline) covers the plugins a request carries, and [Build pipeline](/dev/build-pipeline) what `ecopages build` asks for.
 
-Config finalization attaches one `BuildRuntime` per app to its `AppRuntime`, with its build adapter, build manifest, build-input index and build queue, and keeps that queue for its lifetime, so builds started during plugin and Integration setup share in-flight results with later ones. Build code reaches them through `requireBuildRuntime(appConfig)` and `requireBuildQueue(appConfig)`; a service given an unfinalized config fails with `Missing app runtime`, and one given a config finalized for serving fails with `Missing build runtime`, instead of creating state of its own.
+Config finalization attaches one `BuildRuntime` per app to its `AppRuntime`: the build adapter, build manifest, build-input index and build queue. The queue lives as long as the app, so builds started during plugin and Integration setup share in-flight results with later ones.
+
+Build code reaches them through `requireBuildRuntime(appConfig)` and `requireBuildQueue(appConfig)`, which fail instead of creating state of their own: with `Missing app runtime` for an unfinalized config, and with `Missing build runtime` for a config finalized for serving.
 
 ## Requests
 
 A request is a complete `BuildOptions` object, built by `createServerBuildRequest()` or `createBrowserBuildRequest()` in `build/runtime/build-request-policy.ts`. The queue only schedules; it adds no plugins.
 
-Every request names `environment: 'server' | 'browser'`. The environment selects the platform, the default target and format, and which plugins take part; `resolveBuildEnvironmentOptions()` holds the defaults, one table per environment, and a request names only what differs. Browser requests define `import.meta.env.NODE_ENV` and `process.env.NODE_ENV` from the Ecopages process mode. An explicit numeric `target` changes transpilation without changing the environment.
+Every request names `environment: 'server' | 'browser'`. The environment selects the platform, the default target and format, and which plugins take part. `resolveBuildEnvironmentOptions()` holds the defaults, and a request names only what differs. An explicit numeric `target` changes transpilation without changing the environment.
 
-`createBuildRequestIdentity()` identifies a request by every `BuildOptions` field except `plugins`, plus each plugin's name, environments and `cacheKey` in order. The source of `setup` is not hashed.
+Browser requests also define what browser code may read from the environment: `NODE_ENV`, on `import.meta.env` and `process.env`, from the Ecopages process mode, the app's Base Path, and `location.origin` as its Base URL.
+
+`createBuildRequestIdentity()` identifies a request by every `BuildOptions` field except `plugins`, plus each plugin's name, environments and `cacheKey` in order. The source of `setup` is not hashed, so a plugin whose behavior depends on its options must say so in its `cacheKey`.
 
 ## Lanes
 
@@ -68,7 +72,7 @@ A request identical to a queued or running one shares that build, whichever lane
 
 Around the bridge's plugins the adapter adds a few native ones:
 
-- **Server-only guard**, on browser-platform builds. It rejects any import of a Node builtin, with or without the `node:` prefix, and any import of a `.server` module (extensionless `./db.server` included). The check reads the resolved id, so an alias through a `package.json` `imports` entry or a tsconfig path fails like a relative import; a query or fragment does not change the result. A builtin is recorded where it resolves and reported when the build ends, once every module is parsed, so the error names the import chain from the app module through each `node_modules` module to the builtin, and the `.server` fix. Server builds allow `.server` imports. An Integration may prune server-only imports before resolution, as React does when it strips server-only Page options. No `server-only` package marker is read.
+- **Server-only guard**, on browser builds: rejects any import of a Node builtin, with or without the `node:` prefix, and of a `.server` module; see [Server-only code in a browser build](#server-only-code-in-a-browser-build).
 - **Stylesheet modules**, on every build: a binding import of a stylesheet becomes the module `BuildOptions.stylesheets.compileModule` returns, and a side-effect import an empty module, except a package module's own import in a browser build, which fails it; see [Stylesheet imports](/dev/build-pipeline#stylesheet-imports).
 - **Installed-package externalizer**, with `externalPackages`; see [Portable paths](/dev/build-pipeline#portable-paths).
 - **File role grammar**, on every build: fails a module whose name puts a role segment anywhere but directly before a script extension; see [Build pipeline](/dev/build-pipeline#server-modules).
@@ -79,7 +83,7 @@ Around the bridge's plugins the adapter adds a few native ones:
 
 ### Server-only code in a browser build
 
-`isNodeBuiltinSpecifier(specifier)` (`utils/node-builtin.ts`, exported from `@ecopages/core/build`) is the one answer to whether a specifier is a Node builtin: it starts with `node:`, or `node:module` lists it, subpaths such as `fs/promises` included. Bun also lists the packages `undici` and `ws`, which are not builtins here, so a build decides the same on either runtime. Why one owner: a package named like a builtin subpath (`path-browserify`) is not one, and the guard and the React client graph must not disagree. Two layers use it:
+`isNodeBuiltinSpecifier(specifier)` (`utils/node-builtin.ts`, exported from `@ecopages/core/build`) is the one answer to whether a specifier is a Node builtin: it starts with `node:`, or `node:module` lists it, subpaths such as `fs/promises` included. Bun also lists the packages `undici` and `ws`, which are not builtins here, so a build decides the same on either runtime. It has one owner because a package named like a builtin subpath (`path-browserify`) is not one, and the two layers that use it must not disagree:
 
 ```mermaid
 flowchart TD
@@ -97,7 +101,14 @@ flowchart TD
   G -- neither --> OK2["Bundled"]
 ```
 
-The first layer is an Integration's: core's `removeServerOnlyCode`, which React's client-graph boundary applies, removes server-only imports before resolution, fails when a render function reaches one, and fails with the stripped-binding error when kept browser code still uses one ([Integrations and foreign children](/dev/integrations-foreign-children#server-only-code-in-browser-modules)). The guard is the backstop for every other path into the browser graph, a package that imports a builtin included. A package's own modules are not what the author wrote, so the chain walks each module's first importer until it leaves `node_modules`: `imported from src/app.ts > node_modules/pg/lib/x.js > fs`. Rolldown ids are native paths on Windows, so each link is converted with `fromRolldownModuleId` before the `node_modules` test.
+**The first layer is an Integration's.** Core's `removeServerOnlyCode`, which React's client-graph boundary applies, removes server-only imports before resolution; see [Integrations and foreign children](/dev/integrations-foreign-children#server-only-code-in-browser-modules).
+
+**The guard is the backstop** for every other path into the browser graph, a package that imports a builtin included.
+
+- It reads the resolved id, so an extensionless import and an alias from `package.json` `imports` or a tsconfig path fail like a relative import.
+- A builtin is recorded where it resolves and reported when the build ends, because only then is every module parsed and the import chain known. A package's own modules are not what the author wrote, so the chain walks each module's first importer until it leaves `node_modules`: `imported from src/app.ts > node_modules/pg/lib/x.js > fs`.
+- Rolldown ids are native paths on Windows, so each link is converted with `fromRolldownModuleId` before the `node_modules` test.
+- No `server-only` package marker is read.
 
 Core's own hooks declare native filters, so Rolldown calls them only for the modules they handle: by id, or by code for the stylesheet module plugin's `transform`. The adapter closes its Rolldown bundle in a `finally`.
 
@@ -126,6 +137,6 @@ A browser build finds every `new Worker(new URL('<literal>', import.meta.url), o
 
 The app-wide browser build records the worker file in the asset ledger like any emitted file, so a sealed `ecopages start` serves it. The dev transform server builds with `workerEntries: false` and rewrites the URL itself; see [Dev server](/dev/dev-server).
 
-## Diagnostics
+## Shared parses
 
-- `parseModuleSource()` (`cache/module-parse-cache.ts`) memoizes Oxc parses that several build plugins request for the same source, keyed by path, content and options.
+Several build plugins parse the same module. `parseModuleSource()` (`cache/module-parse-cache.ts`) memoizes the Oxc parse, keyed by path, content and options.

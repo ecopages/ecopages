@@ -76,6 +76,7 @@ Every path renders a Page the same way: route preparation collects its assets in
 | `packages/processors/lightningcss-processor` | [Lightning CSS processor](/dev/lightningcss-processor) |
 | `packages/processors/postcss-processor` | [PostCSS processor](/dev/postcss-processor) |
 | `packages/__internals/testing` | Private test helpers shared by the packages. |
+| `packages/__internals/installed-views` | A private package the kitchen sink installs as a copy, so a test renders Components from `node_modules` that are not workspace links. |
 
 Integrations render files and own a JSX runtime; Processors own asset semantics. Both contribute build plugins through the contracts in [Plugin pipeline](/dev/plugin-pipeline) and [Integrations and foreign children](/dev/integrations-foreign-children).
 
@@ -90,13 +91,27 @@ Integrations render files and own a JSX runtime; Processors own asset semantics.
 | Build | `build/`, `assets/`, `cache/`, `diagnostics/` |
 | Rendering | `router/`, `route-renderer/`, `html-pages/`, `page-cache/`, `static-site-generator/` |
 | Development and HMR | `dev/`, `dev-toolbar/`, `hmr/`, `watchers/` |
-| Application assembly | `adapters/`, `config/`, `integration/`, `index.ts`, `index.browser.ts`, `integration.ts`, `processor.ts`, `processor-contract.ts`, `build.ts`, `cli.ts`, `client.ts` |
+| Application assembly | `adapters/`, `config/`, `content-mapper/`, `integration/`, and the package entries `index.ts`, `index.browser.ts`, `serve.ts`, `build.ts`, `dev.ts`, `dev-client.ts`, `cli.ts`, `client.ts`, `integration.ts`, `processor.ts`, `processor-contract.ts` |
 
-The error classes and shared utilities of this layer are listed in [Errors and utilities](/dev/errors-and-utilities). Foundation code knows nothing of the systems that use it: `types/` holds contracts only, error classes do not depend on what reports them, `client/` browser helpers stay independent of rendering and dev services, and per-app state lives on the `AppRuntime`, not in module globals.
+Three entries keep the sides of core apart: `serve.ts` is what a production start loads, `dev.ts` is what `ecopages dev` hands a running app through its [app host](/dev/app-runtime#app-host), and `dev-client.ts` is the browser side of dev (HMR handlers, build errors, the dev toolbar contract), apart from `client.ts` so a start never loads it. `content-mapper/` is the process TypeScript 7 runs to type an app's CSS Modules from the class map of its stylesheet Processor.
 
-`pnpm check:portability` (`scripts/check-portability.ts`, also run by `pnpm typecheck`) enforces the order on runtime module references, including `import()`, `require()` and resolver calls. An inline `type` modifier counts, since `verbatimModuleSyntax` keeps the import; `import type` and `export type` are erased and skipped, and so are tests and fixtures. A new source folder or root file fails the check until it is added to the layer map in the script. Existing upward references are listed in `scripts/core-layering-allowlist.json` with the issue that removes each one. The list only shrinks: the check fails for an unlisted upward reference and for an entry whose reference is gone.
+The error classes and shared utilities of the foundation layer are listed in [Errors and utilities](/dev/errors-and-utilities). Foundation code knows nothing of the systems that use it: `types/` holds contracts only, error classes do not depend on what reports them, `client/` browser helpers stay independent of rendering and dev services, and per-app state lives on the `AppRuntime`, not in module globals.
 
-The layer order lets rendering import build code, so it cannot say what a production start loads. The same script also walks the serve closure: every module a start loads through a literal specifier from the serve entries in `scripts/serve-entries.json`, through workspace packages resolved by their `exports` with the conditions Node applies (`node`, `import`, `default`). An Integration takes part through its `./serve` entry, never its main entry, which holds the build half ([Integrations](/dev/integrations-foreign-children)); core's renderer contract, `@ecopages/core/integration`, is a root, while `@ecopages/core/integration/build` is not. It counts static imports, re-exports, side-effect imports and a literal `import()` or `require()`, since a whole-package copy of `dist/` follows them all, and skips `import type`, `export type`, `import.meta.resolve()` and `require.resolve()`. An import fails when it reaches a package in `packages/core/src/build/build-only-packages.json` (bundlers, parsers, image and CSS tooling, the MDX compiler, dev-only packages) or a file that matches the `build` or `dev` globs of `scripts/serve-entries.json`. The failure prints the shortest chain from a serve entry, `file:line` per hop. The walk stops at a third-party package, and an `import()` of a computed specifier has nothing to follow, so what those load shows up only at run time: the `start-closure-e2e` project starts a built kitchen sink under `e2e/utils/forbid-build-packages.mjs`, a resolve hook that throws on the same list, and `start-closure-bun-e2e` does the same on Bun. Once `allowlistClosed` in `scripts/serve-entries.json` is `true`, every entry of `scripts/serve-closure-allowlist.json` fails as well, so a new crossing is fixed instead of listed. For editor feedback, oxlint's `no-restricted-imports` names the same packages in `src/serve.ts` and `src/serve/` of every package.
+`pnpm check:portability` (`scripts/check-portability.ts`, also run by `pnpm typecheck`) enforces the order on runtime module references, including `import()`, `require()` and resolver calls:
+
+- `import type` and `export type` are erased, so they are skipped, as are tests and fixtures. An inline `type` modifier counts, since `verbatimModuleSyntax` keeps the import.
+- A new source folder or root file fails the check until it is in the layer map of the script.
+- Existing upward references are listed in `scripts/core-layering-allowlist.json` with the issue that removes each one. The list only shrinks: an unlisted reference fails, and so does an entry whose reference is gone.
+
+### The serve closure
+
+The layer order lets rendering import build code, so it cannot say what a production start loads. The same script therefore walks the serve closure: every module a start loads through a literal specifier from the entries in `scripts/serve-entries.json`. It resolves workspace packages by their `exports` with the conditions Node applies (`node`, `import`, `default`).
+
+- **Roots.** An Integration takes part through its `./serve` entry, never its main entry, which holds the build half ([Integrations](/dev/integrations-foreign-children)). Core's renderer contract, `@ecopages/core/integration`, is a root; `@ecopages/core/integration/build` is not.
+- **What counts.** Static imports, re-exports, side-effect imports and a literal `import()` or `require()`, since a whole-package copy of `dist/` follows them all. `import type`, `export type`, `import.meta.resolve()` and `require.resolve()` do not.
+- **What fails.** An import that reaches a package in `packages/core/src/build/build-only-packages.json` (bundlers, parsers, image and CSS tooling, the MDX compiler, dev-only packages) or a file that matches the `build` or `dev` globs of `scripts/serve-entries.json`. The failure prints the shortest chain from a serve entry, `file:line` per hop. `allowlistClosed` is `true`, so an entry in `scripts/serve-closure-allowlist.json` fails too: a new crossing is fixed, not listed.
+
+The walk stops at a third-party package, and an `import()` of a computed specifier has nothing to follow. What those load shows only at run time, so the `start-closure-e2e` project starts a built kitchen sink under `e2e/utils/forbid-build-packages.mjs`, a resolve hook that throws on the same list, and `start-closure-bun-e2e` does the same on Bun. In the editor, oxlint's `no-restricted-imports` names the same packages in `src/serve.ts` and `src/serve/` of every package.
 
 ## Paths
 
@@ -104,9 +119,18 @@ Every path Ecopages holds uses forward slashes, on every host. An absolute path 
 
 The drive letter is not upper-cased on purpose: Node's ESM loader keys modules by URL and keeps the drive case, so a process started from a lower-case cwd loads its config as `file:///d:/...`, and an upper-cased path would load the same module a second time. Containment goes through `path.isWithin`, which compares drives without regard to case.
 
-Package code takes its path operations from `@ecopages/file-system/path`, never from `node:path` (or its `posix` and `win32` subpaths), and takes `file:` URL conversion from it rather than from `node:url`. It also reads the working directory with `path.cwd()` rather than `process.cwd()`, and a module's own location with `path.fromFileUrl(import.meta.url)` rather than `import.meta.dirname` or `import.meta.filename`. Lint rules enforce all of this in `packages/`: `no-restricted-imports` for static imports, `no-restricted-properties` for `process.cwd`, and the JS plugin `scripts/oxlint-path-convention.ts` for `node:path` loaded through `require`, a `createRequire` result or `import()`, and for the `import.meta` paths. App fixtures under `test/fixtures/` keep `import.meta.dirname`, as an app's config does. `packages/codemod` is exempt: its jscodeshift transforms run on their own and do not depend on Ecopages packages. The module mirrors the `node:path` operations Ecopages uses and returns every result in this form. Node's file system APIs accept forward slashes on Windows, so most code never needs the native form.
+Package code takes these from `@ecopages/file-system/path`, which mirrors the `node:path` operations Ecopages uses and returns every result in this form:
 
-A native path is converted once, where it enters Ecopages:
+| Instead of | Package code uses |
+| --- | --- |
+| `node:path` and its `posix` and `win32` subpaths | `path` |
+| `file:` URL conversion from `node:url` | `path.fromFileUrl`, `path.toFileUrl` |
+| `process.cwd()` | `path.cwd()` |
+| `import.meta.dirname`, `import.meta.filename` | `path.fromFileUrl(import.meta.url)` |
+
+Lint rules enforce this in `packages/`: `no-restricted-imports` for static imports, `no-restricted-properties` for `process.cwd`, and the JS plugin `scripts/oxlint-path-convention.ts` for the `import.meta` paths and for `node:path` loaded through `require`, a `createRequire` result or `import()`. App fixtures under `test/fixtures/` keep `import.meta.dirname`, as an app's config does. `packages/codemod` is exempt: its jscodeshift transforms run on their own and do not depend on Ecopages packages.
+
+Node's file system APIs accept forward slashes on Windows, so most code never needs the native form. A native path is converted once, where it enters Ecopages:
 
 | Where a path enters | Conversion |
 | --- | --- |
@@ -120,7 +144,11 @@ On the way out, `import()` of a file takes `path.toFileUrl(file).href`. A path a
 
 ### Real paths
 
-Forward slashes are one contract; real paths are another. Rolldown module ids and the resolvers' results are real paths: symbolic links already followed, so one file has one spelling, the way Rolldown keys modules. `resolvePackageModulePath` and `resolveProjectModulePath` follow the links of what the oxc resolvers find, and a hook receives the id Rolldown resolved. One file keeps its name as written: one that a link makes a file the dev server denies, since its real path no longer says so (`moduleFilePath()`). Code that handles such a path compares it as it arrives and canonicalises a path only where it enters from elsewhere, once:
+Forward slashes are one contract; real paths are another. Rolldown module ids and the resolvers' results are real paths: symbolic links already followed, so one file has one spelling, the way Rolldown keys modules. `resolvePackageModulePath` and `resolveProjectModulePath` follow the links of what the oxc resolvers find, and a hook receives the id Rolldown resolved.
+
+There is one exception: a path whose link name the dev server denies, such as a `.env` that links to another file, keeps its name as written (`moduleFilePath()`), since its real path no longer says it is denied.
+
+Code that handles such a path compares it as it arrives and canonicalises a path only where it enters from elsewhere, once:
 
 ```mermaid
 flowchart TD
@@ -135,6 +163,6 @@ flowchart TD
   RP3 --> USE
 ```
 
-The sites that used to resolve a real path on every call (`eco-component-meta-plugin`, `component-import-discovery`, `build-graph`) now take the real path as given or canonicalise once per build. A path that skips the contract, such as a native backslash id compared to a forward-slash one, or a symlinked spelling beside its real one, makes one file two modules or two cache keys.
+Resolving a real path costs a file system call, so code on a per-module path never repeats it. A path that skips the contract, such as a native backslash id compared to a forward-slash one, or a symlinked spelling beside its real one, makes one file two modules or two cache keys.
 
 A test that needs Windows behaviour on any host mocks `@ecopages/file-system/path` with `createPath('win32')`, as `route-registry.windows-paths.test.ts` does.

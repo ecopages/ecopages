@@ -88,6 +88,20 @@ test('measurePages follows the static import closure once per file and splits ve
 	assert.deepEqual(pages['/about'].vendorChunks, []);
 });
 
+test('the vendor share of the totals leaves out a chunk that is only named like vendor', () => {
+	const output = renderComparison(
+		stats(),
+		stats({
+			types: { ...stats().types, js: { bytes: 1000, gzip: 400, files: 2 } },
+			jsFiles: [
+				{ file: 'assets/vendor-react-dom-CCCCCCCC.js', bytes: 250, gzip: 100, vendor: true },
+				{ file: 'assets/vendor-share-BBBBBBBB.js', bytes: 750, gzip: 300, vendor: false },
+			],
+		}),
+	);
+	assert.match(output, /Vendor share of JS \(gzip\): 0\.0% to 25\.0%\./);
+});
+
 test('a page chunk that only looks like vendor is app code, and scoped packages map to scope-name', () => {
 	const dir = mkdtempSync(path.join(tmpdir(), 'pr-stats-vendor-'));
 	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));

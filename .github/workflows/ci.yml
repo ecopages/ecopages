@@ -377,8 +377,13 @@ jobs:
               env:
                   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
                   HEAD_SHA: ${{ github.sha }}
+                  EVENT_NAME: ${{ github.event_name }}
               shell: bash
               run: |
+                  if [ "$EVENT_NAME" = workflow_dispatch ]; then
+                      echo "docs=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
                   changed_files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
                   if printf '%s\n' "$changed_files" | grep -Eq '^(apps/docs/|packages/(core|docs-kit|ecopages|file-system|browser-router)/|packages/integrations/(ecopages-jsx|mdx)/|packages/processors/(content|image|lightningcss)-processor/|pnpm-lock.yaml$|package.json$|playwright.docs.config.ts$|e2e/fixtures/docs/|e2e/utils/|e2e/playwright/|.github/workflows/ci.yml$)'; then
                       echo "docs=true" >> "$GITHUB_OUTPUT"

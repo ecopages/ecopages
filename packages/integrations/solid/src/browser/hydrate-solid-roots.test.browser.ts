@@ -84,8 +84,8 @@ afterEach(() => {
 });
 
 it('keeps and replays the early clicks of waiting roots with the script and hydration of Solid', async () => {
-	const onHover = { 'on:interaction': 'mouseenter' };
-	document.body.innerHTML = createRoot('loading', onHover) + createRoot('waiting', onHover) + createRoot('direct');
+	const onKey = { 'on:interaction': 'keydown' };
+	document.body.innerHTML = createRoot('loading', onKey) + createRoot('waiting', onKey) + createRoot('direct');
 	click('loading');
 	click('waiting');
 	click('direct');
@@ -104,7 +104,7 @@ it('keeps and replays the early clicks of waiting roots with the script and hydr
 it('runs a click once when the load it started failed and the next click loads the root', async () => {
 	vi.spyOn(console, 'error').mockImplementation(() => undefined);
 	document.body.innerHTML =
-		createRoot('before', { 'on:interaction': 'mouseenter' }) + createRoot('after', { 'on:interaction': 'click' });
+		createRoot('before', { 'on:interaction': 'keydown' }) + createRoot('after', { 'on:interaction': 'click' });
 	for (const host of document.querySelectorAll(`[${LATE_ROOT_TRIGGER_ATTRIBUTE}]`)) {
 		expect(host.hasAttribute(LATE_ROOT_MODULE_ATTRIBUTE)).toBe(true);
 	}
@@ -128,8 +128,7 @@ it('runs a click once when the load it started failed and the next click loads t
 
 it('leaves a waiting root to its trigger when only a root inside it was used', async () => {
 	document.body.innerHTML =
-		createRoot('used', { 'on:interaction': 'mouseenter' }) +
-		createRoot('outer', { 'on:interaction': 'mouseenter' });
+		createRoot('used', { 'on:interaction': 'keydown' }) + createRoot('outer', { 'on:interaction': 'keydown' });
 	hostOf('outer').insertAdjacentHTML('beforeend', createRoot('inner'));
 	click('inner');
 	click('used');

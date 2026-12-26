@@ -84,10 +84,11 @@ it('hydrates nothing for a host that leaves the page while its code loads, and l
 	expect(host.hasAttribute(READY)).toBe(false);
 });
 
-it('starts a host that was used before without its trigger, and keeps the clicks made while it loads', async () => {
+it('starts a host that was used before at once, also in a busy browser, and keeps the clicks made while it loads', async () => {
+	vi.spyOn(window, 'requestIdleCallback').mockReturnValue(1);
 	const load = Promise.withResolvers<() => Promise<void>>();
 	const loadHydration = vi.fn(() => load.promise);
-	const { button, onClick } = start({ 'on:interaction': 'mouseenter' }, { loadHydration, wasUsed: () => true });
+	const { button, onClick } = start({ 'on:interaction': 'keydown' }, { loadHydration, wasUsed: () => true });
 	await vi.waitFor(() => expect(loadHydration).toHaveBeenCalled());
 
 	button.click();

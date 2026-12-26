@@ -32,8 +32,13 @@ export type LateIslandsOptions = {
 /** What starts an Island again after its code failed to load: the next click or submit. */
 const RETRY: LoadTrigger = { 'on:interaction': 'click' };
 
-/** Starts an Island at once, and keeps the events that come while it loads. */
-const SOON: LoadTrigger = { 'on:idle': true };
+/**
+ * Holds the clicks made while a used host loads. `bindNow` starts the host itself.
+ *
+ * @remarks
+ * A browser can count as busy for two seconds after the visitor moved the mouse, so waiting for idle alone is too late.
+ */
+const WHILE_LOADING: LoadTrigger = { 'on:idle': true };
 
 /**
  * Hydrates the Island Hosts with a trigger, each when its trigger fires, now and after each client navigation.
@@ -93,18 +98,31 @@ export function startLateIslands({
 		}
 	};
 
-	const bind = (host: HTMLElement, trigger: LoadTrigger): void => {
-		const start = async (): Promise<void> => {
-			forget(host);
-			try {
-				await hydrate(host);
-			} catch (error) {
-				setTimeout(bindAgain, 0, host);
-				throw error;
-			}
-		};
+	const start = async (host: HTMLElement): Promise<void> => {
+		forget(host);
+		try {
+			await hydrate(host);
+		} catch (error) {
+			setTimeout(bindAgain, 0, host);
+			throw error;
+		}
+	};
+
+	const bind = (host: HTMLElement, trigger: LoadTrigger, run = () => start(host)): void => {
 		if (waiting.size === 0) observer.observe(document.documentElement, { childList: true, subtree: true });
-		waiting.set(host, bindTrigger(host, trigger, start));
+		waiting.set(host, bindTrigger(host, trigger, run));
+	};
+
+	/**
+	 * Starts a host the visitor used before its trigger was bound.
+	 *
+	 * @remarks
+	 * The trigger gets the same promise, so it holds clicks until the host is ready, and it logs a failed load.
+	 */
+	const bindNow = (host: HTMLElement): void => {
+		bind(host, WHILE_LOADING, () => started);
+		const started = start(host);
+		started.catch(() => {});
 	};
 
 	/**
@@ -132,7 +150,8 @@ export function startLateIslands({
 			forget(host);
 		}
 		for (const host of document.querySelectorAll<HTMLElement>(`[${lateModuleAttribute}]`)) {
-			bind(host, wasUsed(host) ? SOON : JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
+			if (wasUsed(host)) bindNow(host);
+			else bind(host, JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
 		}
 	};
 

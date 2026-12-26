@@ -232,8 +232,8 @@ async function setupNodeWebSocketConnection(
  * `npm-ws` is the `ws` package under an npm alias. Bun replaces every import of `ws` with a module of its own, which
  * completes an upgrade only in the turn of the event loop that received it, so no `context()` could wait for I/O, and
  * which does not send the rest to a client that was slow for a while. The alias gives both runtimes the package.
- * On a connection that already answered a request, Bun hands over the socket still corked, so nothing written to it
- * would leave; it is uncorked first. Node's never is.
+ * On a connection that already answered a request, some Bun versions hand over the socket still corked, so nothing
+ * written to it would leave; it is uncorked first. Node's never is.
  *
  * Node leaves an upgraded socket without an `error` listener, so a client that resets the connection while `context()`
  * runs would stop the process. The listener added here stays for the life of the socket; `ws` reports the errors of an
@@ -328,7 +328,8 @@ export function attachNodeHttpWebSocketUpgrades(
 	};
 
 	server.on('upgrade', (req, socket, head) => {
-		while (socket.writableCorked > 0) socket.uncork();
+		const corks = socket.writableCorked;
+		for (let cork = 0; cork < corks; cork += 1) socket.uncork();
 		socket.on('error', (error) => appLogger.debug(`[WS] upgrade socket: ${error.message}`));
 		try {
 			handleUpgrade(req, socket, head);

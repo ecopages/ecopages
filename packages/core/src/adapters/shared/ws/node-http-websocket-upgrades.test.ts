@@ -698,6 +698,31 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('uncorks a socket as often as it says it is corked, also when the count does not go down', () => {
+		const server = new EventEmitter();
+		attachNodeHttpWebSocketUpgrades(server as unknown as NodeHttpServer, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: anyHostPolicy,
+			basePath: '',
+			websocketHandlers: new Map([['/ws', {}]]),
+		});
+		let calls = 0;
+		const socket = {
+			writableCorked: 2,
+			uncork: vi.fn(() => {
+				calls += 1;
+				if (calls > 10) throw new Error('uncorked without end');
+			}),
+			on: vi.fn(),
+			destroy: vi.fn(),
+			end: vi.fn(),
+		};
+
+		server.emit('upgrade', { url: '/other', headers: { host: 'localhost' } }, socket, Buffer.alloc(0));
+
+		expect(socket.uncork).toHaveBeenCalledTimes(2);
+	});
+
 	it('calls no other hook after a failed onConnect', async () => {
 		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 		const onMessage = vi.fn();

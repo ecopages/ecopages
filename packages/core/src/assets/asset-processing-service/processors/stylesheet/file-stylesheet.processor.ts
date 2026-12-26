@@ -19,6 +19,7 @@ import {
 	writeSourceRelativeStylesheet,
 } from './source-relative-stylesheet.ts';
 import { ECO_HMR_HREF_ATTRIBUTE } from '../../../../client/navigation-attributes.ts';
+import { assertBrowserScriptAllowed } from '../../../../utils/denied-browser-files.ts';
 
 /**
  * Processes a stylesheet file through the app's Processors and writes it under `dist/client/assets`.
@@ -40,6 +41,7 @@ export class FileStylesheetProcessor extends BaseProcessor<ResolvedFileStyleshee
 	};
 
 	async process(dep: ResolvedFileStylesheetAsset): Promise<ProcessedAsset> {
+		assertBrowserScriptAllowed(this.appConfig.rootDir, dep.filepath);
 		const directory = this.getAssetsDir();
 		const distDir = this.appConfig.absolutePaths.distDir;
 		const output: StylesheetReferenceOutput = {

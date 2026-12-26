@@ -15,6 +15,7 @@ import {
 	resolveProjectModulePath,
 } from './tsconfig-import-resolver.ts';
 import { isEcoFactoryCallee, mayCallEcoFactory } from './eco-factory-calls.ts';
+import { assertBrowserScriptAllowed } from '../utils/denied-browser-files.ts';
 
 type Node = { type?: string; start?: number; end?: number; [key: string]: unknown };
 
@@ -775,7 +776,7 @@ function plainBindingModules(file: string, exportName: string, state: DiscoveryS
 function resolveStylesheetImportPath(source: string, ownerFile: string, state: DiscoveryState): string | undefined {
 	if (source.startsWith('.')) {
 		const candidate = path.resolve(path.dirname(ownerFile), source);
-		return fileSystem.exists(candidate) ? fileSystem.realpath(candidate) : undefined;
+		return fileSystem.exists(candidate) ? candidate : undefined;
 	}
 	return resolveProjectModulePath(state.projectRoot, ownerFile, source, { preserveBarrel: true });
 }
@@ -795,12 +796,13 @@ function resolveDeliveredStylesheet(
 	const target = classifyStylesheetImport(entry, importer, state.projectRoot, state.pathPrefixes, state.stylesheets);
 	if (!target) return undefined;
 	if (target.kind === 'package') return { file: target.file, fromPackage: true };
-	const resolved = resolveStylesheetImportPath(entry.source, importer, state);
-	if (!resolved || !fileSystem.exists(resolved)) {
+	const named = resolveStylesheetImportPath(entry.source, importer, state);
+	if (!named || !fileSystem.exists(named)) {
 		throw new Error(`[ecopages] Cannot resolve stylesheet import ${JSON.stringify(entry.source)} from ${importer}`);
 	}
+	assertBrowserScriptAllowed(state.projectRoot, named);
 	return {
-		file: resolved,
+		file: fileSystem.realpath(named),
 		fromPackage: target.kind === 'css-module' && isPackageModule(importer, state.projectRoot),
 	};
 }

@@ -122,9 +122,7 @@ export function loadHtmlPageModule(appConfig: EcoPagesAppConfig, filePath: strin
 		isShell ? compileHtmlShell(file, source, options) : compileHtmlPage(file, source, options),
 	);
 	for (const asset of template.assets) {
-		if (asset.kind === 'classic-script' || asset.kind === 'module-script') {
-			assertBrowserScriptAllowed(appConfig.rootDir, asset.filepath);
-		}
+		if (asset.kind !== 'inline-style') assertBrowserScriptAllowed(appConfig.rootDir, asset.filepath);
 		if (asset.kind === 'classic-script' && fileSystem.exists(asset.filepath)) {
 			assertClassicScriptFile(file, asset.reference, asset.filepath);
 		}

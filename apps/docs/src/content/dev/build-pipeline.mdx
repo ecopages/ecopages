@@ -346,13 +346,13 @@ Every browser build runs `createDeniedFileGuardPlugin()` first. It fails when a 
 - **Only what the build loads counts.** A plugin may resolve the imports of code the browser does not get, as the walk of a server module does. The importer a resolve named is used only for a module with none in the graph, such as the script of a Worker.
 - **One verdict per file.** The guard remembers what a module id leads to for the length of one build, and judges a module again only when it loads under another id, such as one with import attributes.
 
-Three paths into browser code are no import the guard sees, so each checks on its own with the same list and message:
+Three paths into browser code are no import the guard judges, so each checks on its own with the same list and message:
 
 | Path | Checked by |
 | --- | --- |
 | The React client graph writes the content of `fs.readFileSync(path.resolve('./x'), 'utf8')` into a module | `assertInlinedFileAllowed()` |
 | The dev server compiles one module and leaves its imports external | `readBrowserImports()`; see [Dev server](/dev/dev-server) |
-| A script a Component or an HTML file names, or one delivered as written | `assertBrowserScriptAllowed()` |
+| A script or stylesheet a Component or an HTML file names, a stylesheet a module imports, or a file delivered as written | `assertBrowserScriptAllowed()` |
 
 ## Outputs of the browser build
 

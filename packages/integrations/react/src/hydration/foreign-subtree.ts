@@ -28,7 +28,7 @@ function isPlainObject(value: object): value is Record<string, unknown> {
  * Functions, symbols, React elements and class instances are left out, as `JSON.stringify` leaves out functions:
  * their identity or minified name differs between the two builds. Object keys are sorted.
  */
-function serializeStable(value: unknown): string | undefined {
+export function serializeStable(value: unknown): string | undefined {
 	if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
 	if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'null';
 	if (typeof value !== 'object') return undefined;

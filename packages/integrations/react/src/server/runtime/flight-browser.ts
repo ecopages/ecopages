@@ -7,7 +7,6 @@
  */
 
 import { withBasePath } from '@ecopages/core';
-import { getForeignSubtreeKey } from '../../hydration/foreign-subtree.ts';
 import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import {
 	Component,
@@ -37,6 +36,7 @@ import {
 	FLIGHT_KEY_ATTRIBUTE,
 	FLIGHT_LAST_ATTRIBUTE,
 } from './flight-data.ts';
+import { getServerPartKey } from './part-key.ts';
 import { LazyTrigger } from './lazy-trigger-browser.ts';
 import { LAZY_TRIGGER_MODULE_ID, PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
 import { describeForeignAnswer, readFailure } from './read-failure.ts';
@@ -228,10 +228,6 @@ export function flightPartReference(
 	name: string,
 	refreshable: boolean,
 ): ComponentType<Record<string, unknown>> {
-	const identity = Object.assign(() => null, {
-		config: { identity: { id, file: name, integration: 'react-server' } },
-	});
-
 	function fetchTree(props: Record<string, unknown>): Tree {
 		return requestTree(props).catch((error: unknown) => {
 			if (typeof error === 'object' && error !== null) failedRequests.add(error);
@@ -258,7 +254,7 @@ export function flightPartReference(
 
 	function FlightPart({ children, ...props }: Record<string, unknown>): ReactNode {
 		const instance = useId();
-		const partKey = getForeignSubtreeKey(identity, props);
+		const partKey = getServerPartKey(id, props);
 		const [first] = useState(() => findFirstOutput(instance, partKey, () => fetchTree(props)));
 		const [shown, setShown] = useState<ShownOutput>(() => ({
 			root: first.root,

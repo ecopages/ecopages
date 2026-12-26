@@ -1,14 +1,13 @@
-import type { EcoComponent } from '@ecopages/core';
 import {
 	FOREIGN_SUBTREE_DISPLAY,
 	FOREIGN_SUBTREE_KEY_ATTRIBUTE,
 	FOREIGN_SUBTREE_TAG,
-	getForeignSubtreeKey,
 } from '../../hydration/foreign-subtree.ts';
 import { createElement, type FunctionComponent } from 'react';
 import type { DeclaredIdentity } from '../types.ts';
 import type { PartRender } from './flight-server.ts';
 import { explainServerError } from './explain-server-error.ts';
+import { getServerPartKey } from './part-key.ts';
 import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { inspectPart, markInspected } from './inspect-part.ts';
@@ -28,9 +27,6 @@ export function createServerPart(
 	identity: DeclaredIdentity,
 	render: PartRender,
 ): FunctionComponent<Record<string, unknown>> {
-	const component: EcoComponent = Object.assign(() => null, {
-		config: { identity: { id: identity.id, file: identity.file, integration: 'react-server' } },
-	});
 	const Content = markInspected(async (props: Record<string, unknown>) => {
 		const renderOwn = () => render(props, { children: undefined, signal: getPartSignal() });
 		const output = await (
@@ -48,7 +44,7 @@ export function createServerPart(
 			return createElement(
 				FOREIGN_SUBTREE_TAG,
 				{
-					[FOREIGN_SUBTREE_KEY_ATTRIBUTE]: getForeignSubtreeKey(component, props),
+					[FOREIGN_SUBTREE_KEY_ATTRIBUTE]: getServerPartKey(identity.id, props),
 					style: { display: FOREIGN_SUBTREE_DISPLAY },
 				},
 				createElement(Content, props),

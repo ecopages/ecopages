@@ -35,6 +35,10 @@ The code calls a declared server component a _part_. `walkServerModule()` follow
 | Server  | Ordinary React writes its HTML                                           | Flight renders it, and ordinary React writes HTML from that output |
 | Browser | Keeps the HTML                                                           | Hydrates it from the Flight output in the document                 |
 
+Both kinds are named in the document by `getServerPartKey()`, 128 bits of the SHA-256 of the id and the props. A visitor may choose the props of one instance, and a shorter hash would let them choose ones that show its output for another. It is written out in `part-key.ts`, since the server and the browser need it while rendering, and Web Crypto only answers later.
+
+Instances with equal props have one key, so after a client navigation each shows the first output in the document. They are not told apart by counting them: React renders an instance again and throws renders away, the browser can render a part the server did not (and leave one out), and streamed content stands at the end of a fetched document, not where it belongs.
+
 A plain part sits in the element React already uses for a Component of another Integration, whose content React leaves alone ([Foreign Children](/dev/integrations-foreign-children)).
 
 A Flight part writes its output as a chain of `<script type="application/x-eco-flight">` elements, each in a Suspense boundary.

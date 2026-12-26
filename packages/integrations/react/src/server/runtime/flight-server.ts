@@ -13,7 +13,6 @@
 import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable, Writable } from 'node:stream';
 import { runWithComponentRenderContext } from '@ecopages/core/integration';
-import { getForeignSubtreeKey } from '../../hydration/foreign-subtree.ts';
 import { Logger } from '@ecopages/logger';
 import { createElement, Fragment, Suspense, use, useId, type FunctionComponent, type ReactNode } from 'react';
 import { createFromNodeStream } from 'react-server-dom-parcel/client.node';
@@ -33,6 +32,7 @@ import { explainServerError } from './explain-server-error.ts';
 import { isInsideFlight, leaveFlight, runInsideFlight } from './inside-flight.ts';
 import { wrapInFlight } from './lazy-trigger.ts';
 import { refuseForeignComponent } from './foreign-component.ts';
+import { getServerPartKey } from './part-key.ts';
 import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
@@ -173,9 +173,6 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 	}
 
 	const createPart = (identity: DeclaredIdentity, render: PartRender): FunctionComponent<Record<string, unknown>> => {
-		const component = Object.assign(() => null, {
-			config: { identity: { id: identity.id, file: identity.file, integration: 'react-server' } },
-		});
 		const Nested = ({ children, ...props }: Record<string, unknown>) =>
 			render(props, { children: children as ReactNode, signal: getPartSignal() });
 		function FlightPart({ children, ...props }: Record<string, unknown>): ReactNode {
@@ -195,7 +192,7 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 					text,
 					root,
 					instance,
-					partKey: getForeignSubtreeKey(component, props),
+					partKey: getServerPartKey(identity.id, props),
 					index: 0,
 				}),
 			);

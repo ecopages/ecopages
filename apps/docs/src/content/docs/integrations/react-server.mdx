@@ -33,14 +33,16 @@ They are optional. A component you declare with neither works as before: it rend
 <CodeTabs
 	name="react-server-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install react@latest react-dom@latest react-server-dom-parcel@latest' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add react@latest react-dom@latest react-server-dom-parcel@latest' },
-		{ id: 'bun', label: 'bun', code: 'bun add react@latest react-dom@latest react-server-dom-parcel@latest' },
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react-router react@19 react-dom@19 react-server-dom-parcel@19 zod' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react-router react@19 react-dom@19 react-server-dom-parcel@19 zod' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react-router react@19 react-dom@19 react-server-dom-parcel@19 zod' },
 	]}
 	defaultSelectedKey="npm"
 />
 
-They are part of [`@ecopages/react`](/docs/integrations/react). `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not. An app without server components does not need it. Browser code that imports `@ecopages/react/server` while the option is off fails, in development and in the build.
+The examples check input with `zod`; any [Standard Schema](https://standardschema.dev) library works. `@ecopages/react-router` is the [router](/docs/ecosystem/react-router) of the example below. Without it, set `hydratePages: true`.
+
+Server components are part of [`@ecopages/react`](/docs/integrations/react). `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not. An app without server components does not need it. Browser code that imports `@ecopages/react/server` while the option is off fails, in development and in the build.
 
 Then turn on the option of the React plugin:
 

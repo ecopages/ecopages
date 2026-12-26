@@ -162,7 +162,7 @@ Only a declared Component can be a Foreign Child. A plain function has no identi
 
 ## Modules of an Integration's browser graph
 
-An Integration that hydrates compiles its Pages and Islands for the browser from the files the server renders. `@ecopages/core/integration/browser-graph` holds what each of them must do to such a module before its framework compiles it, whatever the framework. Only the build half of an Integration imports it, since it loads the parser. [React](/dev/react#client-graph-boundary) uses it.
+An Integration that hydrates compiles its Pages and Islands for the browser from the files the server renders. `@ecopages/core/integration/browser-graph` holds what each of them must do to such a module before its framework compiles it, whatever the framework. Only the build half of an Integration imports it, since it loads the parser. [React](/dev/react#client-graph-boundary) and [Solid](/dev/solid) use it.
 
 ### Server-only code in browser modules
 

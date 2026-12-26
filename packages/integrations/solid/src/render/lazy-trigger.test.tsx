@@ -25,7 +25,7 @@ const inSolid = async <T,>(render: () => Promise<T>) =>
 	(await runWithComponentRenderContext({ currentIntegration: 'solid', wrapContent }, render)).value;
 
 const finished = (view: () => JSX.Element) =>
-	inSolid(async () => placeLazyTriggers(await renderFinished({ view, renderId: 'r-' })));
+	inSolid(async () => placeLazyTriggers(await renderFinished({ view, renderId: 'r-', hydrates: true })));
 
 describe('a lazy script on a Solid Component', () => {
 	it.each<[string, () => JSX.Element]>([
@@ -80,7 +80,15 @@ describe('a lazy script on a Solid Component', () => {
 		const shell = inSolid(async () => {
 			const { delivery } = createDelivery({ streams: true });
 			return placeLazyTriggers(
-				(await streamView({ view: () => <Lazy />, renderId: 'r-', delivery, isDocument: false })).shell,
+				(
+					await streamView({
+						view: () => <Lazy />,
+						renderId: 'r-',
+						hydrates: true,
+						delivery,
+						isDocument: false,
+					})
+				).shell,
 			);
 		});
 
@@ -111,6 +119,7 @@ describe('a lazy script on a Solid Component', () => {
 					</main>
 				),
 				renderId: 'r-',
+				hydrates: true,
 				delivery,
 				isDocument: false,
 			});

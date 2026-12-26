@@ -3,6 +3,7 @@ import { test } from 'vitest';
 import {
 	createDistManifest,
 	findDeclarationClashes,
+	findFixtureFiles,
 	findTestRunnerImports,
 	findUnresolvedRelativeImports,
 } from './build-npm-packages.ts';
@@ -38,6 +39,26 @@ test('findTestRunnerImports ignores generated source strings', () => {
 	].join('\n');
 
 	assert.deepEqual(findTestRunnerImports('src/a.js', source), ['vitest', 'vitest/browser', 'vitest/utils']);
+});
+
+test('findFixtureFiles reports every spelling of a fixture', () => {
+	assert.deepEqual(
+		findFixtureFiles([
+			'src/adapters/host-policy.fixture.js',
+			'src/router/navigation-head.fixture.css',
+			'src/router/staged.test-fixtures.d.ts',
+			'src/fixtures/page.js',
+			'src/markup-fixtures.js',
+			'src/plugins/tsconfig-import-resolver.js',
+		]),
+		[
+			'src/adapters/host-policy.fixture.js',
+			'src/router/navigation-head.fixture.css',
+			'src/router/staged.test-fixtures.d.ts',
+			'src/fixtures/page.js',
+			'src/markup-fixtures.js',
+		],
+	);
 });
 
 test('findDeclarationClashes reports a handwritten declaration a TypeScript source would emit', () => {

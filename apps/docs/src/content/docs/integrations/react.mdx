@@ -45,14 +45,15 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `extensions` | `string[]` | `['.tsx']` | File endings React owns |
 | `router` | `ReactRouterAdapter` | none | Client-side navigation, such as [`ecoRouter()`](/docs/ecosystem/react-router). Pages then hydrate |
-| `explicitGraph` | `boolean` | `false` | Hydrate every React Page without a router |
+| `hydratePages` | `boolean` | `true` with a `router`, otherwise `false` | Hydrate every React Page. `false` with a `router` is an error |
 | `mdx` | `object` | off | Own MDX files too: see [MDX Support](#mdx-support) |
 | `renderTimeoutMs` | `number` | `10000` | How long the server waits for [Suspense](#suspense-on-the-server) |
 | `dependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses React, created with `AssetFactory` from `@ecopages/core/integration` |
+| `experimental.serverComponents` | `boolean \| object` | off | [Server components and server functions](/docs/integrations/react-server) |
 
 ## Hydration
 
-The server renders every React Page. The browser hydrates the whole Page, its layouts included, when the plugin has a router (`reactPlugin({ router: ecoRouter() })`, see [React Router](/docs/ecosystem/react-router)) or `explicitGraph: true`. Without either, a React Page is static HTML: `useState` and event handlers do nothing.
+The server renders every React Page. The browser hydrates the whole Page, its layouts included, when the plugin has a router (`reactPlugin({ router: ecoRouter() })`, see [React Router](/docs/ecosystem/react-router)) or `hydratePages: true`. Without either, a React Page is static HTML: `useState` and event handlers do nothing.
 
 Ecopages writes the scripts and the page data hydration needs, so the HTML template only has to render the document, with `<head>` and `<body>`:
 
@@ -177,7 +178,7 @@ export default eco.page({
 
 ### Islands
 
-A React Page is interactive in the browser when the plugin has a `router` or `explicitGraph`. Without one, a React Page is HTML only, and `island` makes one component of it interactive:
+A React Page is interactive in the browser when the plugin has a `router` or `hydratePages`. Without one, a React Page is HTML only, and `island` makes one component of it interactive:
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -239,7 +240,7 @@ export default eco.page({
 
 Limits:
 
-- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `explicitGraph`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
+- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `hydratePages`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
 - **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are lost. A form whose `action` is a function is submitted again once the Page hydrates.
 - **Failures.** A Page that hydrates tries a failed boundary again in the browser. A Page that does not keeps the fallback.
 - **Time limit.** Streamed Pages have the 10-second limit of Ecopages. `renderTimeoutMs` applies only when the same Page is sent as one finished document.

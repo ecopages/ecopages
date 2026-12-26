@@ -33,9 +33,9 @@ They are optional. A component you declare with neither works as before: it rend
 <CodeTabs
 	name="react-server-install"
 	tabs={[
-		{ id: 'npm', label: 'npm', code: 'npm install react-server-dom-parcel' },
-		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add react-server-dom-parcel' },
-		{ id: 'bun', label: 'bun', code: 'bun add react-server-dom-parcel' },
+		{ id: 'npm', label: 'npm', code: 'npm install react@latest react-dom@latest react-server-dom-parcel@latest' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add react@latest react-dom@latest react-server-dom-parcel@latest' },
+		{ id: 'bun', label: 'bun', code: 'bun add react@latest react-dom@latest react-server-dom-parcel@latest' },
 	]}
 	defaultSelectedKey="npm"
 />
@@ -114,6 +114,9 @@ A package with `'use client'` at the top of a file of your app works as well: ex
 `render` gets `children` from its second argument. They stay part of the Page, so they keep their state:
 
 ```tsx
+import { serverComponent } from '@ecopages/react/server';
+import { z } from 'zod';
+
 export const Frame = serverComponent({
 	input: z.object({ title: z.string() }),
 	render: ({ title }, { children }) => (
@@ -130,6 +133,14 @@ export const Frame = serverComponent({
 With `refresh`, an island inside the component can render it again on the server, and the state of the islands in it stays:
 
 ```tsx
+import { HttpError } from '@ecopages/core/errors';
+import { serverComponent } from '@ecopages/react/server';
+import { z } from 'zod';
+import { OrderLines } from '@/components/order-lines';
+import { ReloadOrder } from '@/components/reload-order';
+import { db } from '@/data/db';
+import { requireUser } from '@/guards';
+
 export const Order = serverComponent({
 	input: z.object({ id: z.string() }),
 	refresh: {
@@ -138,27 +149,48 @@ export const Order = serverComponent({
 			if ((await db.orderOwner(input.id)) !== locals.user.id) throw HttpError.NotFound();
 		},
 	},
-	render: async ({ id }) => <OrderLines lines={await db.orderLines(id)} />,
+	render: async ({ id }) => (
+		<>
+			<OrderLines lines={await db.orderLines(id)} />
+			<ReloadOrder />
+		</>
+	),
 });
 ```
 
-The island calls it with `useRefresh()` from `@ecopages/react/client`:
+An island calls it with `useRefresh()` from `@ecopages/react/client`, in a file of its own:
 
 ```tsx
-const { refresh, pending } = useRefresh();
+import { eco } from '@ecopages/core';
+import { useRefresh } from '@ecopages/react/client';
+
+function Button() {
+	const { refresh, pending } = useRefresh();
+	return (
+		<button disabled={pending} onClick={() => refresh().catch(console.error)}>
+			Reload
+		</button>
+	);
+}
+
+export const ReloadOrder = eco.component({
+	island: true,
+	render: () => <Button />,
+});
 ```
 
 A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. Neither runs when a Page renders the component, so a Page that shows `<Order id={id} />` checks the order itself. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`. Leaving either out is an error.
 
 The component shows the answer to its last request, and never one for props it no longer has. When `refresh()` fails, its promise rejects and the component keeps what it shows. When new props make the browser ask for the component and that request fails, the error goes to the nearest error boundary, and trying again sends a new request.
 
-`useRefresh()` needs a Page that hydrates, with a `router` or `explicitGraph`.
+`useRefresh()` needs a Page that hydrates, with a `router` or `hydratePages`.
 
 ## A server function
 
 ```ts
 import { serverFunction } from '@ecopages/react/server';
 import { z } from 'zod';
+import { db } from '@/data/db';
 import { requireEditor } from '@/guards';
 
 export const renameProduct = serverFunction({

@@ -52,7 +52,7 @@ To start a new app, use the [`solid` or `blog-solid` template](/docs/ecosystem/e
 
 ## Creating a Page
 
-Every Page hydrates, so its components need no wrapper to be interactive.
+By default every Page hydrates, so its components need no wrapper to be interactive.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -162,7 +162,7 @@ The server renders that component, and its own Integration runs it in the browse
 
 ## Development
 
-In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page.
+In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page, and so does an edit on a Page that does not hydrate.
 
 ## Differences from React
 

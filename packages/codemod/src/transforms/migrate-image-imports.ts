@@ -16,7 +16,7 @@
  * that could mean two files, and every use it cannot be sure of, is reported and left as it is.
  */
 
-import type { API, FileInfo, JSCodeshift } from 'jscodeshift';
+import type { API, FileInfo, ImportDeclaration, JSCodeshift } from 'jscodeshift';
 import {
 	findPluginCalls,
 	propertyValue,
@@ -24,6 +24,7 @@ import {
 	relativeSpecifier,
 	type ImageCatalog,
 } from './image-catalog.ts';
+import { findImagesImports, IMAGES_MODULE } from './images-imports.ts';
 import { readMdxProgram } from './mdx-code.ts';
 import { isShadowed } from './shadowed-names.ts';
 import {
@@ -42,7 +43,6 @@ import {
 
 export const parser = 'tsx';
 
-const IMAGES_MODULE = 'ecopages:images';
 const COMPONENT_MODULE = /^@ecopages\/image-processor\/component\//;
 const REMOVED_PROPS = ['layout', 'aspectRatio', 'unstyled', 'staticVariant'];
 const SOURCE_FIELDS = new Set(['src', 'width', 'height', 'srcset']);
@@ -158,30 +158,33 @@ function readComponents({ j, root }: Code): Set<string> {
  */
 function migrateImports(code: Code, file: string, catalog: ImageCatalog, images: Images): void {
 	const { j, root, pos, source, edits, report } = code;
-	root.find(j.ImportDeclaration, { source: { value: IMAGES_MODULE } }).forEach(({ node }) => {
-		const declaration = node as unknown as NodeLike;
+	const declarations = findImagesImports(j, root).filter(({ type }) => type === 'ImportDeclaration');
+	declarations.forEach((declaration) => {
+		const node = declaration as unknown as ImportDeclaration;
 		const quote = source.slice(pos.start(declaration), pos.end(declaration)).includes('"') ? '"' : "'";
 		const imports: string[] = [];
 		const left: string[] = [];
-		const add = (name: string, local: string): boolean => {
+		const find = (name: string): string | undefined => {
 			const found = catalog.lookup(name);
-			if ('problem' in found) {
-				report(`${name} is left: ${found.problem}.`, lineOf(declaration));
-				return false;
-			}
-			const specifier = relativeSpecifier(file, found.file).replaceAll(quote, `\\${quote}`);
+			if ('file' in found) return found.file;
+			report(`${name} is left: ${found.problem}.`, lineOf(declaration));
+			return undefined;
+		};
+		const add = (local: string, target: string): void => {
+			const specifier = relativeSpecifier(file, target).replaceAll(quote, `\\${quote}`);
 			imports.push(`import ${local} from ${quote}${specifier}${quote};`);
 			images.names.add(local);
-			return true;
 		};
 		for (const specifier of node.specifiers ?? []) {
 			const local = String(specifier.local?.name);
 			if (specifier.type === 'ImportSpecifier') {
 				const name = String(specifier.imported.name);
-				if (!add(name, local)) left.push(name === local ? name : `${name} as ${local}`);
+				const target = find(name);
+				if (target) add(local, target);
+				else left.push(name === local ? name : `${name} as ${local}`);
 				continue;
 			}
-			const members = migrateNamespace(code, local, add);
+			const members = migrateNamespace(code, local, find, add);
 			if (members) images.namespaces.set(local, members);
 			else left.push(`* as ${local}`);
 		}
@@ -204,13 +207,14 @@ function migrateImports(code: Code, file: string, catalog: ImageCatalog, images:
 }
 
 /**
- * Gives each member read of a namespace import a name of its own, and returns the names by member; `undefined` when the
- * namespace is used in a way that does not show which images it needs.
+ * Gives each member read of a namespace import a name of its own, and returns the names by member; `undefined`, with
+ * nothing added, when the namespace is used in a way that does not show which images it needs or one has no file.
  */
 function migrateNamespace(
 	{ j, root, report }: Code,
 	namespace: string,
-	add: (name: string, local: string) => boolean,
+	find: (name: string) => string | undefined,
+	add: (local: string, target: string) => void,
 ): Map<string, string> | undefined {
 	const members = new Set<string>();
 	let isClear = true;
@@ -230,12 +234,17 @@ function migrateNamespace(
 		report(`${namespace} is left: import each image this needs by its file.`, lineOf(node));
 	});
 	if (!isClear) return undefined;
+	const targets = [...members].flatMap((member) => {
+		const target = find(member);
+		return target === undefined ? [] : [[member, target] as const];
+	});
+	if (targets.length < members.size) return undefined;
 	const taken = readNames(j, root);
 	const locals = new Map<string, string>();
-	for (const member of members) {
+	for (const [member, target] of targets) {
 		let local = member;
 		for (let suffix = 2; taken.has(local); suffix += 1) local = `${member}${suffix}`;
-		if (!add(member, local)) return undefined;
+		add(local, target);
 		taken.add(local);
 		locals.set(member, local);
 	}
@@ -285,7 +294,7 @@ function migrateUses(code: Code, images: Images): void {
 				};
 			}),
 			writeSrc: (image) => `src={${image}}`,
-			remove: (attribute) => removeWithSpace(code.source, pos, attribute),
+			remove: (first, last) => [removeWithSpace(code.source, pos, first, pos.end(last))],
 		});
 	});
 
@@ -303,7 +312,7 @@ function migrateUses(code: Code, images: Images): void {
 				value: property.value,
 			})),
 			writeSrc: (image) => `src: ${image}`,
-			remove: (property) => removeProperty(code.source, pos, property),
+			remove: (first, last) => removeProperty(code.source, pos, first, last),
 		});
 	});
 
@@ -334,12 +343,24 @@ interface ImageUse {
 	line: number | undefined;
 	props: ReadonlyArray<{ node: NodeLike; name?: string; spread?: unknown; value: unknown }>;
 	writeSrc: (image: string) => string;
-	remove: (node: NodeLike) => Edit;
+	/** Removes the attributes or properties from `first` to `last`. */
+	remove: (first: NodeLike, last: NodeLike) => Edit[];
+}
+
+/** Groups nodes, given in source order, that only space and commas part, so that each group is removed as one. */
+function adjacentRuns(source: string, pos: Offsets, nodes: readonly NodeLike[]): Array<[NodeLike, NodeLike]> {
+	const runs: Array<[NodeLike, NodeLike]> = [];
+	for (const node of nodes) {
+		const run = runs.at(-1);
+		if (run && /^[\s,]*$/.test(source.slice(pos.end(run[1]), pos.start(node)))) run[1] = node;
+		else runs.push([node, node]);
+	}
+	return runs;
 }
 
 /** Gives an `EcoImage` its image as `src`, removes the props that are gone, and reports what is left to a person. */
 function migrateProps(
-	{ pos, edits, report }: Code,
+	{ source, pos, edits, report }: Code,
 	images: Images,
 	handled: Set<unknown>,
 	{ line, props, writeSrc, remove }: ImageUse,
@@ -356,7 +377,6 @@ function migrateProps(
 		handled.add(imageProp.spread);
 		const text = writeSrc(imageOf(imageProp.spread, images)!);
 		edits.push({ start: pos.start(imageProp.node), end: pos.end(imageProp.node), text });
-		edits.push(...sources.map(({ node }) => remove(node)));
 	} else if (sources.length === 0) {
 		report('pass the image to EcoImage as src={...} in place of the spread.', line);
 	}
@@ -367,7 +387,10 @@ function migrateProps(
 		);
 	}
 	const values = new Map(props.flatMap(({ name, value }) => (name === undefined ? [] : [[name, value] as const])));
-	edits.push(...props.filter(({ name }) => name && REMOVED_PROPS.includes(name)).map(({ node }) => remove(node)));
+	const isReplaced = imageProp !== undefined && !isOverridden;
+	const isGone = (name = '') => REMOVED_PROPS.includes(name) || (isReplaced && name === 'src');
+	const gone = props.filter(({ name }) => isGone(name)).map(({ node }) => node);
+	edits.push(...adjacentRuns(source, pos, gone).flatMap(([first, last]) => remove(first, last)));
 	if (!values.has('alt') && spreads.length <= 1) {
 		report('EcoImage needs alt; write alt="" for an image that is only decoration.', line);
 	}
@@ -493,19 +516,42 @@ function numberValue(node: unknown): number | undefined {
 	return isNode(node) && node.type === 'NumericLiteral' ? (node.value as number) : undefined;
 }
 
-/** Removes an attribute with the space before it. */
-function removeWithSpace(source: string, pos: Offsets, node: NodeLike): Edit {
-	const end = pos.end(node);
+/**
+ * Removes the text from an attribute or property to `end`, with the space around it that nothing else needs.
+ *
+ * @param end - Where the removed text ends: past the last node of the run, and a comma that goes with it.
+ * @remarks
+ * A line break before it stays when code follows on its line, since that line may come after a `//` comment.
+ */
+function removeWithSpace(source: string, pos: Offsets, node: NodeLike, end = pos.end(node)): Edit {
 	const start = pos.start(node);
-	const space = /\s*$/.exec(source.slice(0, start))?.[0].length ?? 0;
-	return { start: start - space, end, text: '' };
+	const space = /\s*$/.exec(source.slice(0, start))?.[0] ?? '';
+	const after = /^[ \t]*/.exec(source.slice(end))?.[0].length ?? 0;
+	const isFollowed = !/^(?:\r?\n|\/\/|$)/.test(source.slice(end + after));
+	if (space.includes('\n') && isFollowed) return { start, end: end + after, text: '' };
+	return { start: start - space.length, end, text: '' };
 }
 
-/** Removes a property of an object with the comma after it. */
-function removeProperty(source: string, pos: Offsets, node: NodeLike): Edit {
-	const { start, end } = removeWithSpace(source, pos, node);
-	const comma = /^\s*,/.exec(source.slice(end))?.[0].length ?? 0;
-	return { start, end: end + comma, text: '' };
+/** A token of the parsed source; comments are among them. */
+type Token = NodeLike & { value?: unknown };
+
+/**
+ * Removes the properties of an object from `first` to `last`, with the comma after them.
+ *
+ * @remarks
+ * A comment between them and the comma stays, so the comma is found among the tokens and removed on its own.
+ */
+function removeProperty(source: string, pos: Offsets, first: NodeLike, last: NodeLike): Edit[] {
+	const { tokens, end } = last.loc as unknown as { tokens: Token[]; end: { token: number } };
+	let index = end.token;
+	while (String(tokens[index]?.type).startsWith('Comment')) index += 1;
+	const comma = tokens[index]?.value === ',' ? tokens[index] : undefined;
+	if (!comma) return [removeWithSpace(source, pos, first, pos.end(last))];
+	if (index === end.token) return [removeWithSpace(source, pos, first, pos.end(comma))];
+	return [
+		removeWithSpace(source, pos, first, pos.end(last)),
+		{ start: pos.start(comma), end: pos.end(comma), text: '' },
+	];
 }
 
 /** Migrates the front matter and the code of a Markdown or MDX file; its code blocks are reported with the leftovers. */
@@ -545,10 +591,10 @@ function migrateMarkdown(
 
 /** The local names a program imports from `ecopages:images`. */
 function readImportedNames({ j, root }: Code): string[] {
-	return root
-		.find(j.ImportDeclaration, { source: { value: IMAGES_MODULE } })
-		.nodes()
-		.flatMap((node) => (node.specifiers ?? []).map((specifier) => String(specifier.local?.name)));
+	return findImagesImports(j, root)
+		.filter(({ type }) => type === 'ImportDeclaration')
+		.flatMap((node) => (node as unknown as ImportDeclaration).specifiers ?? [])
+		.map((specifier) => String(specifier.local?.name));
 }
 
 /** The pattern of the names `ecopages:images` gave. */

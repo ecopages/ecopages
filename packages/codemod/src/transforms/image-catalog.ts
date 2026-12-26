@@ -14,7 +14,7 @@ import { isNode, keyName, stringValue, type NodeLike } from './source-edits.ts';
 /** The folder the image Processor read when its options named none. */
 const DEFAULT_SOURCE_DIR = 'src/public/assets/images';
 
-const APP_CONFIG_FILE = /^eco\.config\.[cm]?[jt]s$/;
+const APP_CONFIG_FILES = ['js', 'ts', 'cjs', 'mjs', 'cts', 'mts'].map((extension) => `eco.config.${extension}`);
 const CONFIG_FILE = /\.[cm]?[jt]s$/;
 const IMAGE_FILE = /\.(?:avif|gif|jpe?g|png|tiff|webp)$/i;
 
@@ -47,11 +47,20 @@ export function oldImageName(fileName: string): string {
 	return name;
 }
 
-/** The folder of the nearest `eco.config` file above `file`. */
+/** Whether `folder` holds an `eco.config` file, and so is the root of an app. */
+export function isAppRoot(folder: string): boolean {
+	return APP_CONFIG_FILES.some((name) => existsSync(path.join(folder, name)));
+}
+
+/**
+ * The folder of the nearest `eco.config` file above `file`.
+ *
+ * @remarks
+ * It asks for the files by name, so a folder above `file` may itself be a file, as when a run is given a file path.
+ */
 export function findAppRoot(file: string): string | undefined {
 	for (let directory = path.dirname(path.resolve(file)); ; directory = path.dirname(directory)) {
-		if (existsSync(directory) && readdirSync(directory).some((name) => APP_CONFIG_FILE.test(name)))
-			return directory;
+		if (isAppRoot(directory)) return directory;
 		if (path.dirname(directory) === directory) return undefined;
 	}
 }

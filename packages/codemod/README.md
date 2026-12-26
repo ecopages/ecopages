@@ -48,7 +48,9 @@ npx @ecopages/codemod migrate-image-imports
 
 Run it in the app's folder, before you change `eco.config.ts` by hand: it reads the image folder there. If that folder is not a literal path, name it with `--images=src/images`.
 
-It rewrites `.js`, `.jsx`, `.ts`, `.tsx`, `.md` and `.mdx` files:
+The config is rewritten only once no module of the app imports `ecopages:images`. Until then the command names the modules that do, or a folder it cannot read. A dry run writes no file, so while a module still imports it, the dry run does not show the config change.
+
+It rewrites `.js`, `.jsx`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.md` and `.mdx` files:
 
 - each `ecopages:images` name to a relative import of its file, with the name kept;
 - `{...plantJpg}` on `EcoImage` to `src={plantJpg}`, in place of a `src` before it;

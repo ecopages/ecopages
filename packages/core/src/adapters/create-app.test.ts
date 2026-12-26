@@ -112,15 +112,17 @@ describe('createApp', () => {
 			app.group('/admin', (routes) => routes.get('/*', open), { middleware: [guard] });
 			app.get('/account', open, { middleware: [guard] }).get('/account/*', open, { middleware: [guard] });
 			app.get('/files', open).get('/files/*', open);
+			app.get('/help', open, { middleware: [] }).get('/help/*', open, { middleware: [guard] });
 			app.group('/reports', (routes) =>
-				routes.get('/', open, { middleware: [] }).get('/[...path]', open, { middleware: [guard] }),
+				routes.get('/', open, { middleware: [anyone] }).get('/[...path]', open, { middleware: [guard] }),
 			);
 
 			expect(await (await app.fetch(new Request('http://localhost:3000/admin'))).text()).toBe('open');
 			await app.fetch(new Request('http://localhost:3000/admin'));
 
 			expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
-				expect.stringMatching(/GET \/admin has no middleware.*GET \/admin\/\*.*middleware: \[\]/u),
+				expect.stringMatching(/GET \/admin has no middleware.*GET \/admin\/\*.*`anyone`/u),
+				expect.stringMatching(/GET \/help has no middleware.*GET \/help\/\*.*`anyone`/u),
 			]);
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });
@@ -140,7 +142,6 @@ describe('createApp', () => {
 			});
 			app.get('/account', open, { middleware: [log, guard] }).get('/account/*', open, { middleware: [guard] });
 			app.get('/help', open, { middleware: [log, anyone] }).get('/help/*', open, { middleware: [guard] });
-			app.get('/reports', open, { middleware: [] }).get('/reports/*', open, { middleware: [guard] });
 			app.get('/docs', open).get('/docs/*', open, { middleware: [anyone] });
 			app.get('/files', open, { middleware: [log] }).get('/files/*', open, { middleware: [log] });
 

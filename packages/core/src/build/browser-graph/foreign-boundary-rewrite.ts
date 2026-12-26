@@ -52,6 +52,9 @@ function moduleName(node: any): string {
 const RE_EXPORT = /\bexport\s*(?:\*|\{[^}]*\})\s*(?:as\s+\w+\s*)?from\b/;
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 
+/** What a walk of imports returns when it found a foreign Component. */
+const REACHES_FOREIGN = -1;
+
 /**
  * Follows the `export { a as b } from` and `export * from` chains of project modules to the file that declares
  * an export, so a barrel that re-exports a foreign Component counts as foreign for that name.
@@ -139,26 +142,51 @@ class ForeignExports {
 	}
 
 	/** Whether `filePath` imports a foreign Component, directly or through a module that does. */
-	importsForeign(filePath: string, seen = new Set<string>()): boolean {
-		const known = this.importing.get(filePath);
-		if (known !== undefined) return known;
-		if (seen.has(filePath)) return false;
-		seen.add(filePath);
-		let result = false;
+	importsForeign(filePath: string): boolean {
+		if (!this.importing.has(filePath)) {
+			const open: string[] = [];
+			if (this.walkImports(filePath, open) === REACHES_FOREIGN) {
+				for (const file of open) this.importing.set(file, true);
+			}
+		}
+		return this.importing.get(filePath) === true;
+	}
+
+	/**
+	 * Follows the imports of `filePath` until one is a foreign Component, and records `false` for each module that
+	 * reaches none.
+	 *
+	 * @remarks
+	 * A module of an import cycle has no answer before the whole cycle has one. `open` holds the modules without an
+	 * answer, in the order they were met: each reaches the module being walked, so all of them reach what it finds.
+	 *
+	 * @returns The lowest index in `open` that `filePath` leads back to, its own when it closes its cycle, or
+	 * {@link REACHES_FOREIGN}.
+	 */
+	private walkImports(filePath: string, open: string[]): number {
+		const own = open.push(filePath) - 1;
+		let lowest = own;
 		for (const node of this.getImports(filePath)) {
 			const target = this.resolve(filePath, node.source.value as string);
 			if (!target) continue;
-			if (node.type === 'ImportDeclaration' ? this.valueImportOf(node, target) : this.staticModule(target)) {
-				result = true;
-				break;
-			}
-			if (!this.options.isForeignFile(target) && this.importsForeign(target, seen)) {
-				result = true;
-				break;
-			}
+			const reached = this.importReaches(node, target, open);
+			if (reached === REACHES_FOREIGN) return REACHES_FOREIGN;
+			lowest = Math.min(lowest, reached);
 		}
-		this.importing.set(filePath, result);
-		return result;
+		if (lowest === own) for (const file of open.splice(own)) this.importing.set(file, false);
+		return lowest;
+	}
+
+	/** {@link walkImports} for one import: `Infinity` when `target` leads to nothing that is still open. */
+	private importReaches(node: any, target: string, open: string[]): number {
+		if (node.type === 'ImportDeclaration' ? this.valueImportOf(node, target) : this.staticModule(target)) {
+			return REACHES_FOREIGN;
+		}
+		if (this.options.isForeignFile(target)) return Infinity;
+		const known = this.importing.get(target);
+		if (known !== undefined) return known ? REACHES_FOREIGN : Infinity;
+		const index = open.indexOf(target);
+		return index === -1 ? this.walkImports(target, open) : index;
 	}
 
 	/** Whether an import declaration binds at least one value that `target` declares as foreign. */

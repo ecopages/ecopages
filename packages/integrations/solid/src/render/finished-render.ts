@@ -19,11 +19,6 @@ export type SolidRenderInput = {
 export type SolidView = Parameters<typeof renderToStream>[0];
 export type SolidOnError = NonNullable<NonNullable<Parameters<typeof renderToStream>[1]>['onError']>;
 
-/** Whether the browser renders content the server failed to: Solid then sends no error content for it. */
-export function retriesInBrowser({ hydrates }: SolidRenderInput, handling: string): boolean {
-	return hydrates && handling === 'client';
-}
-
 /**
  * Renders what is ready now, with the fallback of each `<Loading>` whose content is not. The browser renders that
  * content of a view it hydrates.
@@ -55,6 +50,9 @@ export function renderFallbacks({ view, renderId, hydrates, delivery }: SolidRen
  * Solid gives an aborted render no HTML. At the time limit the view renders a second time without waiting, so the
  * Page still answers. For a visitor who left, nothing renders again.
  *
+ * The browser never makes up for content that failed: it gets the error, shows the nearest `<Errored>`, and without
+ * one stops the whole Page. So core must not store the result.
+ *
  * @throws What failed outside every boundary, or the reason of the disconnect.
  */
 export async function renderFinished(input: SolidRenderInput): Promise<string> {
@@ -64,7 +62,7 @@ export async function renderFinished(input: SolidRenderInput): Promise<string> {
 	let failure: { error: unknown } | undefined;
 	const onError = ((error: unknown, { handling }: { handling: string }) => {
 		if (handling === 'failed' || !delivery) failure ??= { error };
-		else delivery.onError(error, { retriesInBrowser: retriesInBrowser(input, handling) });
+		else delivery.onError(error, { retriesInBrowser: false });
 	}) as SolidOnError;
 	const guarded = guardView(view, (error) => {
 		failure ??= { error };

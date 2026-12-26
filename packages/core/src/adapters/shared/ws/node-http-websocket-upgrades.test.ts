@@ -13,6 +13,7 @@ import type { EcopagesSocket, EcopagesWebSocketHandler } from '../../../types/co
 import { createHostPolicy } from '../http/host-policy.ts';
 import { anyHostPolicy } from '../../node/host-policy.fixture.ts';
 import { attachNodeHttpWebSocketUpgrades } from './node-http-websocket-upgrades.ts';
+import { HEARTBEAT_INTERVAL_MS } from './websocket-heartbeat.ts';
 import { HELD_MESSAGES_LIMIT } from './websocket-lifecycle.ts';
 
 const handshake = {
@@ -659,6 +660,42 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		);
 
 		await vi.waitFor(() => expect(socket.destroy).toHaveBeenCalledOnce());
+	});
+
+	it('terminates a connection that answers no ping and runs its onClose, and keeps one that answers', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		onTestFinished(() => void vi.useRealTimers());
+		const onClose = vi.fn();
+		const { server, port } = await serve({ onClose });
+		const connect = async (autoPong: boolean) => {
+			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { autoPong });
+			onTestFinished(() => client.terminate());
+			await once(client, 'open');
+			return client;
+		};
+		const silent = await connect(false);
+		const answering = await connect(true);
+		const pinged = Promise.all([once(silent, 'ping'), once(answering, 'ping')]);
+		const closed = once(silent, 'close');
+
+		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+		await pinged;
+		const answered = once(answering, 'pong');
+		answering.ping();
+		await answered;
+		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+
+		await closed;
+		await vi.waitFor(() =>
+			expect(onClose).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ code: 1006 })),
+		);
+		expect(onClose).toHaveBeenCalledOnce();
+		expect(answering.readyState).toBe(WebSocket.OPEN);
+		const stopped = once(server, 'close');
+		server.close();
+		answering.close();
+		await stopped;
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it('calls no other hook after a failed onConnect', async () => {

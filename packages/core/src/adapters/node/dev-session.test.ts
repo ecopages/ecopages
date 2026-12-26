@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { EcoPagesAppConfig, IHmrManager } from '../../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import { HEARTBEAT_INTERVAL_MS } from '../shared/ws/websocket-heartbeat.ts';
 import type { NodeHttpWebSocketUpgradePreflight } from '../shared/ws/node-http-websocket-upgrades.ts';
 import { installFakeFileSystemWatch } from '../../watchers/project-watcher.test-helpers.ts';
 import { DevSession, disposeDevWebSocketServer, type DevSessionOptions } from './dev-session.ts';
@@ -147,6 +148,22 @@ describe('the hot-update socket', () => {
 		client.send(new Uint8Array(64 * 1024 + 1));
 
 		expect((await closed)[0]).toBe(1009);
+	});
+
+	it('terminates a client that answers no ping, and stops pinging once disposed', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		onTestFinished(() => void vi.useRealTimers());
+		const { client, session } = await connect({ autoPong: false });
+		const closed = once(client, 'close');
+		const pinged = once(client, 'ping');
+
+		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+		await pinged;
+		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+
+		expect((await closed)[0]).toBe(1006);
+		await session.dispose();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
 

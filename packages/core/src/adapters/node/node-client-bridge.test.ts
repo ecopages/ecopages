@@ -9,7 +9,6 @@ function createMockWs(readyState = 1 /* OPEN */) {
 	return {
 		readyState,
 		send: vi.fn(),
-		ping: vi.fn(),
 	};
 }
 
@@ -20,13 +19,11 @@ describe('NodeClientBridge', () => {
 	let bridge: NodeClientBridge;
 
 	beforeEach(() => {
-		vi.useFakeTimers();
 		bridge = new NodeClientBridge({ srcDir: '/app/src', distDir: '/app/dist/client', basePath: '' });
 	});
 
 	afterEach(() => {
 		bridge.destroy();
-		vi.useRealTimers();
 	});
 
 	// ── subscribe / unsubscribe ─────────────────────────────────────────────
@@ -145,65 +142,9 @@ describe('NodeClientBridge', () => {
 		});
 	});
 
-	// ── heartbeat sweep ────────────────────────────────────────────────────
-
-	describe('heartbeat sweep (every 30 s)', () => {
-		it('pings OPEN subscribers on each sweep', () => {
-			const ws = createMockWs(1);
-			bridge.subscribe(ws as never);
-
-			vi.advanceTimersByTime(30_000);
-
-			expect(ws.ping).toHaveBeenCalledTimes(1);
-		});
-
-		it('removes zombie sockets (non-OPEN) from the subscriber set', () => {
-			const liveWs = createMockWs(1 /* OPEN */);
-			const deadWs = createMockWs(3 /* CLOSED */);
-			bridge.subscribe(liveWs as never);
-			bridge.subscribe(deadWs as never);
-
-			expect(bridge.subscriberCount).toBe(2);
-
-			vi.advanceTimersByTime(30_000);
-
-			expect(bridge.subscriberCount).toBe(1);
-			expect(liveWs.ping).toHaveBeenCalledTimes(1);
-			expect(deadWs.ping).not.toHaveBeenCalled();
-		});
-
-		it('accumulates cleanup across multiple sweeps', () => {
-			const ws1 = createMockWs(1);
-			bridge.subscribe(ws1 as never);
-
-			// First sweep – still alive
-			vi.advanceTimersByTime(30_000);
-			expect(bridge.subscriberCount).toBe(1);
-
-			// Socket goes away
-			ws1.readyState = 3;
-
-			// Second sweep – removed
-			vi.advanceTimersByTime(30_000);
-			expect(bridge.subscriberCount).toBe(0);
-		});
-	});
-
 	// ── destroy ────────────────────────────────────────────────────────────
 
 	describe('destroy()', () => {
-		it('stops the heartbeat timer so no further pings are sent', () => {
-			const ws = createMockWs(1);
-			bridge.subscribe(ws as never);
-
-			bridge.destroy();
-
-			// Advancing time should NOT trigger any sweep
-			vi.advanceTimersByTime(30_000 * 5);
-
-			expect(ws.ping).not.toHaveBeenCalled();
-		});
-
 		it('clears all subscribers', () => {
 			bridge.subscribe(createMockWs() as never);
 			bridge.subscribe(createMockWs() as never);

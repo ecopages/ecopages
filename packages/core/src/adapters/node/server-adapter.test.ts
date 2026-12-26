@@ -79,6 +79,7 @@ const devRuntime = vi.hoisted(() => ({
 	websocketServer: {
 		clients: new Set(),
 		close: (callback?: (error?: Error) => void) => callback?.(),
+		once: () => undefined,
 		handleUpgrade: (_req: unknown, _socket: unknown, _head: unknown, connected: (ws: unknown) => void) =>
 			connected(devRuntime.socket),
 	},

@@ -21,6 +21,7 @@ import {
 } from '../../node/request-host.ts';
 import type { HostPolicy } from '../http/host-policy.ts';
 import { requestUrlOnOrigin } from '../../node/http-request-bridge.ts';
+import { startWebSocketHeartbeat } from './websocket-heartbeat.ts';
 import { compileWebSocketRoutes, findWebSocketRoute, type WebSocketRouteMatch } from './ws-pattern-matcher.ts';
 import {
 	createEcopagesSocket,
@@ -255,6 +256,7 @@ export function attachNodeHttpWebSocketUpgrades(
 
 	const userWss = new WebSocketServer({ noServer: true });
 	const websocketRoutes = compileWebSocketRoutes(options.websocketHandlers);
+	if (websocketRoutes.length > 0) startWebSocketHeartbeat(userWss, server);
 
 	const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
 		const origin = resolveAllowedOrigin(req, options.runtimeOrigin, options.trustProxy, options.hostPolicy);

@@ -21,6 +21,7 @@ import { NodeClientBridge } from './node-client-bridge.ts';
 import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
+import { startWebSocketHeartbeat } from '../shared/ws/websocket-heartbeat.ts';
 import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-module-graph.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
@@ -78,6 +79,7 @@ export class DevSession {
 		const { srcDir, distDir } = options.appConfig.absolutePaths;
 		this.bridge = new NodeClientBridge({ srcDir, distDir, basePath: options.appConfig.basePath });
 		this.hmrManager = new HmrManager({ appConfig: options.appConfig, bridge: this.bridge });
+		startWebSocketHeartbeat(this.websocketServer, this.websocketServer);
 	}
 
 	public async start(): Promise<void> {

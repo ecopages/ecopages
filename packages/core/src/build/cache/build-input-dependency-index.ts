@@ -82,21 +82,25 @@ export class BuildInputDependencyIndex {
 
 	/**
 	 * Replaces the source paths for one cached result.
+	 *
+	 * @param readSince - As for {@link recordWatchPath}.
 	 */
-	register(binding: BuildInputBinding, sourcePaths: readonly string[]): void {
+	register(binding: BuildInputBinding, sourcePaths: readonly string[], readSince?: number): void {
 		this.unregister(binding);
 
 		if (sourcePaths.length === 0) {
 			return;
 		}
 
-		this.add(binding, sourcePaths);
+		this.add(binding, sourcePaths, readSince);
 	}
 
 	/**
 	 * Adds source paths for one cached result without dropping the previous set.
+	 *
+	 * @param readSince - As for {@link recordWatchPath}.
 	 */
-	add(binding: BuildInputBinding, sourcePaths: readonly string[]): void {
+	add(binding: BuildInputBinding, sourcePaths: readonly string[], readSince?: number): void {
 		if (sourcePaths.length === 0) {
 			return;
 		}
@@ -108,7 +112,7 @@ export class BuildInputDependencyIndex {
 		for (const sourcePath of sourcePaths) {
 			const normalized = normalizeSourcePath(sourcePath);
 			existing.add(normalized);
-			this.recordWatchPath(normalized);
+			this.recordWatchPath(normalized, readSince);
 			const bindingIds = this.sourceToBindingIds.get(normalized) ?? new Set<string>();
 			bindingIds.add(id);
 			this.sourceToBindingIds.set(normalized, bindingIds);

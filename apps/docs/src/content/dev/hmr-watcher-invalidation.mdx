@@ -59,7 +59,7 @@ It ignores `node_modules`, `.git`, the work directory and `distDir`. Recorded bu
 
 **An edit saved during startup** is not lost. Indexing records what it finds as the existing state, and on macOS the native stream may not deliver such an edit. The development session therefore passes `changesSince`, the time its process started, as the watch's `modifiedSince`, and a file saved after that is reported as a change. A file written during startup before the index reached it is reported too, once, so an app that rewrites a file its config imports, or a `.env` file, on every start restarts on every start.
 
-**Paths added later**, such as a linked package root a render first reaches, report a file modified after they were added. The files of a failed build are recorded only once it ends, so they come with the time it began, and a fix saved while it was still failing is reported too.
+**Paths added later**, such as a linked package root a render first reaches, report a file modified after they were added. The files a build reads are recorded only once it ends, so the dev server graph records those of a route, and a failed build records its own, with the time it began: a save made while the build ran is reported too.
 
 Events go into a trailing debounce of 150 ms (`changeDebounceMs` or `ECOPAGES_WATCH_CHANGE_DEBOUNCE_MS`, `0` to disable). A maximum-wait timer flushes a sustained stream within one second. Batches run one at a time, and closing the watcher drops those that have not started.
 

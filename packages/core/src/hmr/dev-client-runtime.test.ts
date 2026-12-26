@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { injectDevClientRuntimes, StaleDocumentError } from './dev-client-runtime.ts';
+import { createDevRecoveryScript } from './dev-recovery-script.ts';
 
 const isVendorOutput = (pathname: string) => pathname.startsWith('/assets/vendors/');
 const isRetiredVendorOutput = () => false;
@@ -11,7 +12,7 @@ const resolveRuntimes = async () => runtimes;
 const isCurrentSnapshot = () => true;
 
 describe('injectDevClientRuntimes', () => {
-	it('names the version, the recovery script and each runtime at the start of the head, and the version on every URL', async () => {
+	it('adds the version, the recovery script and each runtime at the start of the head, and the version on every URL', async () => {
 		const html =
 			'<html><head><title>x</title><script type="module" src="/assets/vendors/a.js?g=old.0"></script></head></html>';
 
@@ -26,7 +27,7 @@ describe('injectDevClientRuntimes', () => {
 		).text();
 
 		expect(document).toContain(
-			'<head><meta name="eco-browser-build" content="new.1" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script><script type="module" src="/assets/vendors/hmr.js?g=new.1" blocking="render" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" blocking="render" data-eco-dev></script><title>',
+			`<head><meta name="eco-browser-build" content="new.1" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script data-eco-script-id="eco-dev-recovery" data-eco-dev>${createDevRecoveryScript()}</script><script type="module" src="/assets/vendors/hmr.js?g=new.1" blocking="render" data-eco-dev></script><script type="module" src="/assets/vendors/toolbar.js?g=new.1" blocking="render" data-eco-dev></script><title>`,
 		);
 		expect(document).toContain('src="/assets/vendors/a.js?g=new.1"');
 		expect(document).not.toContain('old.0');
@@ -47,11 +48,42 @@ describe('injectDevClientRuntimes', () => {
 			})
 		).text();
 
-		const scripts = document.match(/<script[^>]*>/g)!;
+		const scripts = document.match(/<script (?:data-eco|type="module")[^>]*>/g)!;
 		expect(scripts).toHaveLength(3);
 		for (const script of scripts) expect(script).toContain(' nonce="YWJj"');
 		expect(scripts.map((script) => script.includes(' blocking="render"'))).toEqual([false, true, true]);
 	});
+
+	it.each<[string, string, Record<string, string>, boolean]>([
+		['a response policy without a nonce', '', { 'Content-Security-Policy': "script-src 'self'" }, false],
+		['a report-only policy', '', { 'Content-Security-Policy-Report-Only': "script-src 'self'" }, false],
+		[
+			'a policy of a meta element',
+			'<meta http-equiv="Content-Security-Policy" content="script-src \'self\'">',
+			{},
+			false,
+		],
+		['a policy the app configures, which the response does not carry yet', '', {}, true],
+	])(
+		'loads the recovery script from the server under %s, which would refuse it inline',
+		async (_name, head, headers, hasConfiguredPolicy) => {
+			const response = new Response(`<html><head>${head}</head></html>`, { headers });
+
+			const document = await (
+				await injectDevClientRuntimes(response, {
+					change: 0,
+					hasConfiguredPolicy,
+					resolveRuntimes,
+					isCurrentSnapshot,
+					isVendorOutput,
+					isRetiredVendorOutput,
+				})
+			).text();
+
+			expect(document).toContain('<script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script>');
+			expect(document).not.toContain('eco-dev-recovery');
+		},
+	);
 
 	it('changes a document once, however many development layers it passes through', async () => {
 		const resolve = vi.fn(resolveRuntimes);
@@ -78,7 +110,7 @@ describe('injectDevClientRuntimes', () => {
 
 		expect(twice).toBe(once);
 		expect(resolve).toHaveBeenCalledTimes(1);
-		expect(twice.match(/eco-browser-build/gu)).toHaveLength(1);
+		expect(twice.match(/<meta name="eco-browser-build"/gu)).toHaveLength(1);
 	});
 
 	it('injects into a page whose text mentions the marker attribute, which no element carries', async () => {
@@ -96,7 +128,7 @@ describe('injectDevClientRuntimes', () => {
 		).text();
 
 		expect(document).toContain('<meta name="eco-browser-build" content="new.1" data-eco-dev>');
-		expect(document).toContain('@recover.js?g=new.1');
+		expect(document).toContain('eco-dev-recovery');
 	});
 
 	it('leaves a document alone that already carries the marker on its meta element', async () => {

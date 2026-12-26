@@ -398,6 +398,9 @@ export class HmrManager implements IHmrManager {
 		return injectDevClientRuntimes(response, {
 			resolveRuntimes: () => this.resolveRuntimes(),
 			change,
+			hasConfiguredPolicy: this.appConfig.headers?.some((rule) =>
+				Object.keys(rule.headers).some((name) => name.toLowerCase().startsWith('content-security-policy')),
+			),
 			isCurrentSnapshot: (snapshot) => this.devTransformServer.isCurrentVendorSnapshot(snapshot),
 			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
 			isRetiredVendorOutput: (pathname) => this.devTransformServer.isRetiredVendorEntryUrl(pathname),

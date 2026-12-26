@@ -70,7 +70,8 @@ export type DevRecoveryEnvironment = {
  * ahead of it. It listens in the capture phase, because `error` does not bubble from a script element, for a script
  * whose URL names a graph version, and asks the server for the version a document rendered now holds. A different
  * version means the document is outdated, and the tab reloads; the same version means the failure has another cause,
- * which the console already shows, and the tab is left alone. A dev module script refused with `409` for a version
+ * which the console already shows, and the tab is left alone. A server that cannot be reached, or that is stopping
+ * for a restart, is why the script failed: the tab reloads once the next server answers. A dev module script refused with `409` for a version
  * the module no longer has is asked for again, and a `409` the second time reloads the tab as well. The HMR client
  * asks for the same reload with {@link DEV_RECOVER_EVENT} when the server says the document holds an outdated
  * build or missed a change, so every reload that recovers a page shares one budget. Reloads are counted in
@@ -90,15 +91,18 @@ export type DevRecoveryEnvironment = {
  * other answer counts, an error status included, since the CLI supervisor's error page reloads itself once a dev
  * server runs again.
  *
- * It is a classic script with no imports, so a Content Security Policy that allows `'self'` scripts allows it.
+ * It is a classic script with no imports. A document carries it inline, since a dev server that restarts right after
+ * it sent the document refuses every request the document makes, one for this script included. Under a Content
+ * Security Policy that does not allow the inline tag, the document loads it from {@link DEV_RECOVERY_SCRIPT_URL}.
  */
 export const DEV_RECOVERY_SOURCE = `function (env) {
 	var scheduled = false;
+	function isStopping(response) { return response.status === 503 && response.headers.has('Retry-After'); }
 	function reloadWhenAnswered(delay, retry) {
 		function again() { reloadWhenAnswered(retry, Math.min(retry * 2, ${DEV_RELOAD_RETRY_MAX_MS})); }
 		env.setTimeout(function () {
 			env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(function (response) {
-				if (response.status === 503 && response.headers.has('Retry-After')) again();
+				if (isStopping(response)) again();
 				else env.reload();
 			}, again);
 		}, delay);
@@ -135,15 +139,16 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 		var meta = env.document.querySelector('meta[name="${BROWSER_BUILD_META}"]');
 		var held = meta ? meta.getAttribute('content') : null;
 		if (!held) return;
-		env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(
-			function (response) { return response.ok ? response.text() : null; }
-		).then(function (current) {
-			if (current === null) return;
-			if (current.trim() !== held) return reloadOnce();
-			return env.fetch(src, { cache: 'no-store' }).then(function (response) {
-				if (response.status === 409) reloadOnce();
+		env.fetch(${JSON.stringify(DEV_BUILD_VERSION_URL)}, { cache: 'no-store' }).then(function (response) {
+			if (isStopping(response)) return reloadOnce();
+			if (!response.ok) return;
+			return response.text().then(function (current) {
+				if (current.trim() !== held) return reloadOnce();
+				return env.fetch(src, { cache: 'no-store' }).then(function (module) {
+					if (module.status === 409) reloadOnce();
+				});
 			});
-		}).then(undefined, function () {});
+		}, reloadOnce).then(undefined, function () {});
 	}
 	env.window.addEventListener('error', function (event) {
 		var target = event.target;
@@ -162,7 +167,10 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 	if (env.document.querySelector('meta[name="${DEV_STALE_DOCUMENT_META}"]')) reloadOnce();
 }`;
 
-/** The script the server answers {@link DEV_RECOVERY_SCRIPT_URL} with: {@link DEV_RECOVERY_SOURCE} applied to the page. */
+/**
+ * The recovery script of a document, inline or answered at {@link DEV_RECOVERY_SCRIPT_URL}:
+ * {@link DEV_RECOVERY_SOURCE} applied to the page.
+ */
 export function createDevRecoveryScript(): string {
 	return `(${DEV_RECOVERY_SOURCE})({
 	window: window,

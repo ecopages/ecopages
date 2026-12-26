@@ -1,5 +1,5 @@
 import { BROWSER_BUILD_META, DEV_CHANGE_META } from '../client/navigation-attributes.ts';
-import { DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
+import { createDevRecoveryScript, DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
 import type { VendorSnapshot } from '../types/dev-transform-types.ts';
@@ -51,8 +51,40 @@ function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined 
 	return head?.startTagEnd ?? (root && root.contentEnd < root.end ? root.contentEnd : undefined);
 }
 
+/** Names the inline recovery script to the routers, so a client navigation never runs it a second time. */
+const DEV_RECOVERY_SCRIPT_ID = 'eco-dev-recovery';
+
+const POLICY_HEADERS = ['Content-Security-Policy', 'Content-Security-Policy-Report-Only'];
+
 /**
- * Makes an HTML response a dev document: names the vendor graph version in it, loads the recovery script and each
+ * Whether the recovery script can be written into the document: no policy is known to refuse it.
+ *
+ * @remarks
+ * A policy of a `<meta>` cannot be told the nonce, and a policy the app configures (`hasConfiguredPolicy`) is added
+ * after the document is made and replaces the one the response carries. A report-only policy without a nonce would
+ * report the tag.
+ */
+function allowsInlineScript(
+	nodes: readonly HtmlNode[],
+	headers: Headers,
+	nonce: string | undefined,
+	hasConfiguredPolicy: boolean,
+): boolean {
+	if (hasConfiguredPolicy) return false;
+	const metaPolicies = findElements(
+		nodes,
+		(element) =>
+			element.tagName === 'meta' &&
+			element.attributes.some(
+				({ name, value }) => name === 'http-equiv' && value.toLowerCase() === 'content-security-policy',
+			),
+	);
+	if (metaPolicies.length > 0) return false;
+	return nonce !== undefined || !POLICY_HEADERS.some((name) => headers.has(name));
+}
+
+/**
+ * Makes an HTML response a dev document: names the vendor graph version in it, adds the recovery script and loads each
  * runtime with a script at the start of `<head>`, or before `</html>` when the document has no head.
  *
  * @remarks
@@ -70,8 +102,10 @@ function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined 
  * since the snapshot, or when it loads a vendor file the graph no longer holds. The runtime URLs are checked by the
  * same rule as the vendor URLs of the body, since the injector writes them apart from the positions it stamps.
  *
- * Each script names its runtime in `src`, so a Content Security Policy that allows `'self'` scripts allows it,
- * whatever URL the vendor graph gives the runtime. The recovery script is a classic script and comes first, and the
+ * Each runtime script names its runtime in `src`, so a Content Security Policy that allows `'self'` scripts allows it,
+ * whatever URL the vendor graph gives the runtime. The recovery script is inline where no policy refuses it, so it
+ * runs even when the server is gone before the document asks for anything, and is loaded from
+ * {@link DEV_RECOVERY_SCRIPT_URL} otherwise. It is a classic script and comes first, and the
  * module scripts run in document order, so in a document with a `<head>`, as every Page's Html shell has, the
  * runtimes run before the page's scripts: the HMR client asks the navigation runtime to preserve reload state before
  * a page script changes the markup the router records. In a document without one they come last, after the page's
@@ -94,6 +128,8 @@ export async function injectDevClientRuntimes(
 		 * came during the render.
 		 */
 		change: number;
+		/** Whether the app configures a Content Security Policy header, which this response does not carry yet. */
+		hasConfiguredPolicy?: boolean;
 	} & StampOptions,
 ): Promise<Response> {
 	if (response.body === null) return response;
@@ -112,10 +148,13 @@ export async function injectDevClientRuntimes(
 	const at = findDevScriptInsertion(nodes);
 	const [nonce] = readPolicyNonces(headers);
 	const scriptAttributes = nonce ? `${DEV_INJECTED_ATTRIBUTE} nonce="${nonce}"` : DEV_INJECTED_ATTRIBUTE;
+	const recovery = allowsInlineScript(nodes, headers, nonce, options.hasConfiguredPolicy === true)
+		? `<script data-eco-script-id="${DEV_RECOVERY_SCRIPT_ID}" ${scriptAttributes}>${createDevRecoveryScript()}</script>`
+		: `<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${scriptAttributes}></script>`;
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
 		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,
-		`<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${scriptAttributes}></script>`,
+		recovery,
 		...runtimes.urls.map(
 			(url) =>
 				`<script type="module" src="${withCurrentGraphVersion(url, version)}" blocking="render" ${scriptAttributes}></script>`,

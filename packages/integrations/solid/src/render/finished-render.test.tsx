@@ -166,7 +166,7 @@ describe('renderFinished', () => {
 		});
 
 		expect(html).toContain('<main');
-		expect(onError.mock.calls.map(([reported]) => reported)).toEqual([error]);
+		expect(onError.mock.calls).toEqual([[error, { retriesInBrowser: false }]]);
 	});
 
 	it('renders the content of an error boundary', async () => {

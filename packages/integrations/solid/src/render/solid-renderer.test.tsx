@@ -260,6 +260,25 @@ describe('SolidRenderer', () => {
 		await expect(execute(page)).rejects.toMatchObject({ status: 404 });
 	});
 
+	it('fails a stored Page whose late content failed without an <Errored>, which stops the Page in the browser', async () => {
+		const Failing = () => {
+			const text = createMemo(() => Promise.reject<string>(new Error('service down')));
+			return <p>{text()}</p>;
+		};
+		const page = eco.page<object, JSX.Element>({
+			identity: identity('report'),
+			integration: 'solid',
+			cache: 'static',
+			render: () => (
+				<Loading fallback={<p>Loading</p>}>
+					<Failing />
+				</Loading>
+			),
+		});
+
+		await expect(execute(page)).rejects.toThrow('service down');
+	});
+
 	describe('useHead', () => {
 		const Robots = () => {
 			useHead({ tag: 'meta', props: { name: 'robots', content: 'noindex' } });

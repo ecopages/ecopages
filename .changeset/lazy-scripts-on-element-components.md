@@ -1,7 +1,6 @@
 ---
 '@ecopages/core': minor
 '@ecopages/react': patch
-'@ecopages/solid': patch
 '@ecopages/lit': patch
 '@ecopages/ecopages-jsx': patch
 ---

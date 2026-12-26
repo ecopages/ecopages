@@ -1,16 +1,69 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { createEcopagesSocket, STREAM_BUFFER_LIMIT_BYTES } from './websocket-lifecycle.ts';
+import { appLogger } from '../../../global/app-logger.ts';
+import { createEcopagesSocket, OUTGOING_BUFFER_LIMIT_BYTES, STREAM_BUFFER_LIMIT_BYTES } from './websocket-lifecycle.ts';
 
 function createSocket() {
 	const connection = new AbortController();
-	const transport = { sent: 0, bufferedAmount: 0, closed: connection.signal, close: vi.fn(), send: vi.fn() };
+	const transport = {
+		sent: 0,
+		bufferedAmount: 0,
+		isOpen: true,
+		closed: connection.signal,
+		close: vi.fn(),
+		send: vi.fn(),
+		terminate: vi.fn(() => void (transport.isOpen = false)),
+		stopReceiving: vi.fn(),
+	};
 	transport.send.mockImplementation((data: string | Uint8Array) => {
 		transport.sent += 1;
 		transport.bufferedAmount += data.length;
 	});
 	const socket = createEcopagesSocket(transport, { kind: '/ws', params: {}, search: {}, context: undefined });
-	return { socket, transport, disconnect: () => connection.abort() };
+	const disconnect = () => {
+		transport.isOpen = false;
+		connection.abort();
+	};
+	return { socket, transport, disconnect };
 }
+
+describe('send', () => {
+	it('ends a connection with more than the limit waiting to be written, logs it once and adds no more', () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { socket, transport } = createSocket();
+
+		socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES));
+		socket.send(new Uint8Array(1));
+		expect(transport.terminate).not.toHaveBeenCalled();
+		socket.send('over');
+		socket.send('again');
+
+		expect(transport.sent).toBe(2);
+		expect(transport.terminate).toHaveBeenCalledOnce();
+		expect(transport.stopReceiving).toHaveBeenCalledOnce();
+		expect(warn).toHaveBeenCalledOnce();
+	});
+
+	it('sends a single message larger than the limit', () => {
+		const { socket, transport } = createSocket();
+
+		socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES * 2));
+
+		expect(transport.sent).toBe(1);
+		expect(transport.terminate).not.toHaveBeenCalled();
+	});
+
+	it('applies the limit to what waited behind a Blob', async () => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const { socket, transport } = createSocket();
+		transport.bufferedAmount = OUTGOING_BUFFER_LIMIT_BYTES;
+
+		socket.send(new Blob(['x']));
+		socket.send('after');
+
+		await vi.waitFor(() => expect(transport.terminate).toHaveBeenCalledOnce());
+		expect(transport.sent).toBe(1);
+	});
+});
 
 describe('sendStream', () => {
 	it('stops reading while the connection has too much to write, and goes on once it drained', async () => {
@@ -82,6 +135,57 @@ describe('sendStream', () => {
 
 		await expect(sent).resolves.toBeUndefined();
 		expect(cancel).toHaveBeenCalledOnce();
+	});
+
+	const oneChunk = () =>
+		new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array(STREAM_BUFFER_LIMIT_BYTES));
+				controller.close();
+			},
+		});
+
+	it('waits for a large message sent before it, without ending the connection', async () => {
+		vi.useFakeTimers();
+		onTestFinished(() => void vi.useRealTimers());
+		const { socket, transport } = createSocket();
+		socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES + 1));
+
+		const sent = socket.sendStream(oneChunk());
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(transport.sent).toBe(1);
+		transport.bufferedAmount = 0;
+		await vi.advanceTimersByTimeAsync(1000);
+		await sent;
+
+		expect(transport.sent).toBe(2);
+		expect(transport.terminate).not.toHaveBeenCalled();
+	});
+
+	it('never takes a stalled connection over the limit, however many streams run at once', async () => {
+		vi.useFakeTimers();
+		onTestFinished(() => void vi.useRealTimers());
+		const { socket, transport, disconnect } = createSocket();
+
+		const sent = Array.from({ length: 40 }, () => socket.sendStream(oneChunk()));
+		await vi.advanceTimersByTimeAsync(5000);
+
+		expect(transport.bufferedAmount).toBeLessThanOrEqual(STREAM_BUFFER_LIMIT_BYTES * 2);
+		expect(transport.terminate).not.toHaveBeenCalled();
+		disconnect();
+		await vi.advanceTimersByTimeAsync(1000);
+		await Promise.all(sent);
+	});
+
+	it('cancels the stream once the connection is closing', async () => {
+		const { socket, transport } = createSocket();
+		const cancel = vi.fn();
+		transport.isOpen = false;
+
+		await socket.sendStream(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(1)), cancel }));
+
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(transport.sent).toBe(0);
 	});
 
 	it('rejects when the stream fails', async () => {

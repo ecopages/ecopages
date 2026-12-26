@@ -730,9 +730,10 @@ describe.each([
 	['bun', 'bun', ['run']],
 ] as const)('attachNodeHttpWebSocketUpgrades in a %s process', (runtime, command, args) => {
 	const isInstalled = runtime === 'node' || spawnSync('bun', ['--version']).status === 0;
+	type Served = { port: number; lines(): string[]; errorLines(): string[]; isRunning(): boolean };
 
 	/** Serves `/ws` from a process of the runtime, with `handler` as the source of its hooks. */
-	async function serveIn(handler: string): Promise<number> {
+	async function serveIn(handler: string): Promise<Served> {
 		const moduleUrl = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
 		const directory = mkdtempSync(path.join(tmpdir(), 'eco-ws-'));
 		onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
@@ -752,16 +753,29 @@ describe.each([
 			});
 			server.listen(0, '127.0.0.1', () => console.log(server.address().port));`,
 		);
-		const child = spawn(command, [...args, entry], { stdio: ['ignore', 'pipe', 'inherit'] });
+		const child = spawn(command, [...args, entry], { stdio: ['ignore', 'pipe', 'pipe'] });
 		onTestFinished(() => void child.kill('SIGKILL'));
-		const [output] = await once(child.stdout, 'data');
-		return Number(String(output));
+		let errorOutput = '';
+		child.stderr.on('data', (chunk) => {
+			errorOutput += String(chunk);
+			process.stderr.write(chunk);
+		});
+		let output = '';
+		child.stdout.on('data', (chunk) => (output += String(chunk)));
+		await vi.waitFor(() => expect(output).toContain('\n'), { timeout: 4000 });
+		const port = Number(output.slice(0, output.indexOf('\n')));
+		return {
+			port,
+			lines: () => output.split('\n').slice(1, -1),
+			errorLines: () => errorOutput.split('\n'),
+			isRunning: () => child.exitCode === null,
+		};
 	}
 
 	it.skipIf(!isInstalled)(
 		'opens a connection whose context() waits, and keeps what the client sent meanwhile',
 		async () => {
-			const port = await serveIn(`{
+			const { port } = await serveIn(`{
 			context: async () => { await delay(50); return 'user'; },
 			onMessage: (socket, message) => socket.send(socket.context + ' ' + message.text),
 		}`);
@@ -780,7 +794,7 @@ describe.each([
 	);
 
 	it.skipIf(!isInstalled)('answers an upgrade on a connection that already answered a request', async () => {
-		const port = await serveIn(`{ onConnect: (socket) => socket.send('open') }`);
+		const { port } = await serveIn(`{ onConnect: (socket) => socket.send('open') }`);
 		const lines = Object.entries(handshake).map(([name, value]) => `${name}: ${value}\r\n`);
 
 		for (const [method, answer] of [
@@ -803,7 +817,7 @@ describe.each([
 
 	it.skipIf(!isInstalled)('sends a client that was slow for a while the rest of a stream', async () => {
 		const chunks = 400;
-		const port = await serveIn(`{
+		const { port } = await serveIn(`{
 			onConnect: (socket) => {
 				let sent = 0;
 				void socket.sendStream(new ReadableStream({
@@ -826,4 +840,32 @@ describe.each([
 		await once(client, 'close', { signal: AbortSignal.timeout(4000) });
 		expect(received).toBe(chunks * 65536);
 	});
+
+	it.skipIf(!isInstalled)(
+		'ends a connection whose client does not read, and runs onClose with 1006',
+		{ timeout: 20_000 },
+		async () => {
+			const { port, lines, errorLines, isRunning } = await serveIn(`{
+				onMessage: (socket, message) => socket.send(message.data),
+				onClose: (_socket, event) => console.log('closed ' + event.code),
+			}`);
+			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+			onTestFinished(() => client.terminate());
+			client.on('error', () => {});
+			await once(client, 'open');
+			client.pause();
+			const message = new Uint8Array(1024 * 1024);
+
+			for (let i = 0; i < 64; i++) client.send(message);
+
+			await vi.waitFor(
+				() => expect(lines().filter((line) => line.startsWith('closed'))).toEqual(['closed 1006']),
+				{
+					timeout: 15_000,
+				},
+			);
+			expect(errorLines().filter((line) => line.includes('does not read'))).toHaveLength(1);
+			expect(isRunning()).toBe(true);
+		},
+	);
 });

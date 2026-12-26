@@ -6,6 +6,12 @@ import type {
 	WebSocketCloseInfo,
 } from '../../../types/contracts.ts';
 
+/**
+ * How many bytes a connection may have waiting to be written when a message is sent. Past it the client is not reading,
+ * and the connection is ended.
+ */
+export const OUTGOING_BUFFER_LIMIT_BYTES = 16 * 1024 * 1024;
+
 /** How many bytes a connection may have waiting to be written before `sendStream` stops reading its stream. */
 export const STREAM_BUFFER_LIMIT_BYTES = 1024 * 1024;
 
@@ -21,6 +27,12 @@ const STREAM_BUFFER_POLL_MS = { first: 10, longest: 500 } as const;
 export interface WebSocketSendTransport {
 	send(data: string | Uint8Array): void;
 	close(code?: number, reason?: string): void;
+	/** Ends the connection without a close frame. */
+	terminate(): void;
+	/** Drops what the client sends from now on. */
+	stopReceiving(): void;
+	/** Whether a message passed to `send` can still reach the client. */
+	readonly isOpen: boolean;
 	/** The bytes passed to `send` that have not left the process yet. */
 	readonly bufferedAmount: number;
 	/** Aborts once the connection is closed. */
@@ -40,6 +52,10 @@ function toFrame(message: Exclude<OutgoingWebSocketMessage, Blob>): string | Uin
  * A `Blob` is read asynchronously, so whatever follows one, a close included, waits until it is read. Without a `Blob`
  * ahead of it a message is sent at once. A `Blob` that cannot be read, such as one backed by a deleted file, is logged
  * and left out.
+ *
+ * A message is not added to a connection that already has more than {@link OUTGOING_BUFFER_LIMIT_BYTES} waiting: the
+ * connection is terminated, since a close frame would only wait behind the rest. The limit is checked before adding, so
+ * one message of any size goes out.
  */
 class OutgoingMessages {
 	private pending: Promise<void> | undefined;
@@ -54,18 +70,18 @@ class OutgoingMessages {
 	send(message: OutgoingWebSocketMessage): void {
 		if (message instanceof Blob) {
 			this.enqueue(async () => {
-				if (this.transport.closed.aborted) return;
-				this.transport.send(new Uint8Array(await message.arrayBuffer()));
+				if (!this.transport.isOpen) return;
+				this.transmit(new Uint8Array(await message.arrayBuffer()));
 			});
 			return;
 		}
 		const frame = toFrame(message);
 		if (!this.pending) {
-			this.transport.send(frame);
+			this.transmit(frame);
 			return;
 		}
 		const copy = typeof frame === 'string' ? frame : frame.slice();
-		this.enqueue(() => this.transport.send(copy));
+		this.enqueue(() => this.transmit(copy));
 	}
 
 	close(code?: number, reason?: string): void {
@@ -73,15 +89,37 @@ class OutgoingMessages {
 		else this.transport.close(code, reason);
 	}
 
-	/** Waits until the connection can take more of a stream, or is closed. */
-	async ready(): Promise<void> {
+	get isOpen(): boolean {
+		return this.transport.isOpen;
+	}
+
+	/** Whether a stream has to wait before its next chunk. */
+	get isBacklogged(): boolean {
+		return this.isOpen && (this.pending !== undefined || this.transport.bufferedAmount > STREAM_BUFFER_LIMIT_BYTES);
+	}
+
+	/** Waits until the connection is no longer backlogged. */
+	async drain(): Promise<void> {
 		await this.pending;
-		const { transport } = this;
 		let pause: number = STREAM_BUFFER_POLL_MS.first;
-		while (!transport.closed.aborted && transport.bufferedAmount > STREAM_BUFFER_LIMIT_BYTES) {
+		while (this.isOpen && this.transport.bufferedAmount > STREAM_BUFFER_LIMIT_BYTES) {
 			await new Promise((resolve) => setTimeout(resolve, pause));
 			pause = Math.min(pause * 2, STREAM_BUFFER_POLL_MS.longest);
 		}
+	}
+
+	private transmit(frame: string | Uint8Array): void {
+		const { transport } = this;
+		if (!transport.isOpen) return;
+		if (transport.bufferedAmount <= OUTGOING_BUFFER_LIMIT_BYTES) {
+			transport.send(frame);
+			return;
+		}
+		appLogger.warn(
+			`[WS:${this.kind}] ended a connection whose client does not read: more than ${OUTGOING_BUFFER_LIMIT_BYTES} bytes were waiting to be sent.`,
+		);
+		transport.stopReceiving();
+		transport.terminate();
 	}
 
 	private enqueue(task: () => void | Promise<void>): void {
@@ -99,9 +137,9 @@ class OutgoingMessages {
  * Sends each chunk of `stream` as a binary frame.
  *
  * @remarks
- * It reads on only while less than {@link STREAM_BUFFER_LIMIT_BYTES} wait to be written, so a slow client slows the
- * stream down instead of filling the memory of the server. The buffer is polled, since `ws` has no drain event. Once
- * the connection closes the stream is cancelled, and the returned promise resolves: the client leaving is no failure of
+ * A chunk is sent, and the next one read, only while at most {@link STREAM_BUFFER_LIMIT_BYTES} wait to be written, so
+ * a slow client slows the stream down, and a stream on its own never reaches {@link OUTGOING_BUFFER_LIMIT_BYTES}. The
+ * buffer is polled, since `ws` has no drain event. Once the connection is closing or closed the stream is cancelled, and the returned promise resolves: the client leaving is no failure of
  * the caller, whose unhandled rejection would stop the process.
  */
 async function forwardStream(
@@ -122,8 +160,10 @@ async function forwardStream(
 		while (true) {
 			const { value, done } = await reader.read();
 			if (done || closed.aborted) return;
+			while (outgoing.isBacklogged) await outgoing.drain();
+			if (!outgoing.isOpen) return cancel();
 			if (value) outgoing.send(value);
-			await outgoing.ready();
+			while (outgoing.isBacklogged) await outgoing.drain();
 		}
 	} finally {
 		closed.removeEventListener('abort', cancel);

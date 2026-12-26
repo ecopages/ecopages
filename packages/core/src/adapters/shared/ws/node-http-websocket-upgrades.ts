@@ -60,11 +60,17 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	search: PageQuery,
 	context: TContext,
 	closed: AbortSignal,
+	stopReceiving: () => void,
 ): EcopagesSocket<TContext, TParams> {
 	return createEcopagesSocket(
 		{
 			send: (data) => ws.send(data),
 			close: (code, reason) => ws.close(code, reason),
+			terminate: () => ws.terminate(),
+			stopReceiving,
+			get isOpen() {
+				return ws.readyState === ws.OPEN;
+			},
 			get bufferedAmount() {
 				return ws.bufferedAmount;
 			},
@@ -170,8 +176,8 @@ async function setupNodeWebSocketConnection(
 	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
-	const socket = adaptNodeWebSocket(ws, kind, params, search, context, closed.signal);
 	const events = new HeldWebSocketEvents();
+	const socket = adaptNodeWebSocket(ws, kind, params, search, context, closed.signal, () => {});
 	let refused = false;
 
 	ws.on('message', (data, isBinary) => {

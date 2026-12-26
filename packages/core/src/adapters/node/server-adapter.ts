@@ -7,6 +7,7 @@ import {
 	setupAppRuntimePlugins,
 } from '../../build/app-build-manifest-runtime.ts';
 import { appLogger } from '../../global/app-logger.ts';
+import { resolveProductionServerEntry } from '../../build/server-bundle-deploy-manifest.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { TrustProxy } from '../../config/user-config-types.ts';
 import type {
@@ -138,6 +139,8 @@ export class NodeServerAdapter {
 	private readonly runtimeHost: RuntimeHost;
 	private previewServer: NodeHttpServer | undefined;
 	private previewRefusalLogged = false;
+	/** Whether the build preview serves has a server bundle, read from disk once. */
+	private previewHasServerBundle: boolean | undefined;
 	private previewLifecycleTail: Promise<void> = Promise.resolve();
 	private disposal: Promise<void> | undefined;
 	/** Network requests wait until startup Integration setup and watch initialization are complete. */
@@ -435,13 +438,20 @@ export class NodeServerAdapter {
 	}
 
 	/**
-	 * Says why preview refuses a request the app's server would answer, on the first one: a 405 for a method that is
+	 * Says why preview refuses a request the app's server might answer, on the first one: a 405 for a method that is
 	 * not a GET or a HEAD, or a 404 for a path one of the app's routes matches.
+	 *
+	 * @remarks
+	 * A static-only build gets no message, since `ecopages start` refuses it.
 	 */
 	private explainPreviewRefusal(request: Request, sitePathname: string, status: number): void {
 		if (this.previewRefusalLogged || (status !== 404 && status !== 405)) return;
 		const url = new URL(request.url);
 		if (status === 404 && !this.requestPipeline.matchesAppRoute(url, sitePathname, this.apiRoutes)) return;
+		const { rootDir, distDir } = this.appConfig;
+		this.previewHasServerBundle ??=
+			resolveProductionServerEntry(rootDir, path.resolve(rootDir, distDir)) !== undefined;
+		if (!this.previewHasServerBundle) return;
 		this.previewRefusalLogged = true;
 		appLogger.warn(
 			`ecopages preview only serves the files of the build, so it answered ${request.method} ${url.pathname} with ${status}. API handlers, server functions and Dynamic Pages need ecopages start.`,

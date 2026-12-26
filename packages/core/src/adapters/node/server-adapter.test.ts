@@ -436,13 +436,19 @@ describe('NodeServerAdapter', () => {
 
 	describe('what preview cannot serve', () => {
 		/** A preview under `/repo` of an app with an exported `about.html` and one route of each kind. */
-		async function startPreview() {
+		async function startPreview({ serverBundle = true } = {}) {
 			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-preview-refusal-')));
 			const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/repo', integrations: [] });
 			appConfig.templatesExt.push('.tsx');
 			const { distDir, pagesDir } = appConfig.absolutePaths;
 			fs.mkdirSync(distDir, { recursive: true });
 			fs.writeFileSync(path.join(distDir, 'about.html'), '<h1>About</h1>');
+			if (serverBundle) {
+				const serverDir = path.join(distDir, '..', 'server');
+				fs.mkdirSync(serverDir, { recursive: true });
+				fs.writeFileSync(path.join(serverDir, 'app.mjs'), '');
+				fs.writeFileSync(path.join(serverDir, 'manifest.json'), JSON.stringify({ serverEntry: 'app.mjs' }));
+			}
 			fs.mkdirSync(path.join(pagesDir, 'posts'), { recursive: true });
 			fs.writeFileSync(path.join(pagesDir, 'health.api.ts'), '');
 			fs.writeFileSync(path.join(pagesDir, 'posts', '[slug].tsx'), '');
@@ -479,6 +485,14 @@ describe('NodeServerAdapter', () => {
 			expect(await request('/repo/about')).toBe(200);
 			expect(await request('/repo/missing.png')).toBe(404);
 			expect(await request('/repo/missing')).toBe(404);
+			expect(messages()).toEqual([]);
+		});
+
+		it('says nothing when the build wrote no server bundle, which ecopages start refuses', async () => {
+			const { request, messages } = await startPreview({ serverBundle: false });
+
+			expect(await request('/repo/posts/mistyped')).toBe(404);
+			expect(await request('/repo/posts/mistyped', 'POST')).toBe(405);
 			expect(messages()).toEqual([]);
 		});
 

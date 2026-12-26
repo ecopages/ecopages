@@ -125,8 +125,9 @@ type FirstOutput = { root: Tree; hydrates?: DocumentFlight; from: Document | und
  * React throws away what a render that suspends has set and renders it again, so an output is kept here until the part
  * that shows it is committed. Without it each attempt would read or request the output again, and never end. `useId`
  * cannot name an output: a part that does not hydrate gets a new one at each attempt, and the parts of two Pages can
- * get the same one. An element belongs to one Page. A key does not, so its output goes with the next lookup after its
- * Page was left, by a navigation or by the release of the Page root.
+ * get the same one. An element belongs to one document. A key does not, so an output kept by one also records its React
+ * Page, by server document and root, and the next lookup from another Page drops it. Islands without a React Page record
+ * none, so an output they did not commit stays until a part with its key is committed.
  */
 const hydrating = new WeakMap<Element, DocumentFlight>();
 

@@ -31,6 +31,11 @@ export type BrowserModuleRef = {
 export type BrowserModule = {
 	/** The dev state generation the latest read of the module started in. */
 	startedAt: number;
+	/**
+	 * When the read that compiled the code of the module began, in milliseconds since the epoch, before it read
+	 * anything, so a save made since then can be told from the files' times.
+	 */
+	readSince: number;
 	/** The source's hash when that read started, or `undefined` when the file did not exist or was not allowed. */
 	sourceHash: string | undefined;
 	/**
@@ -105,9 +110,10 @@ export type BrowserModuleGraphOptions = {
 	packageError?: (source: BrowserGraphEntrySource) => string | undefined;
 	/**
 	 * Called with the files a compile inlined or watched, one that failed included, and with those whose creation would
-	 * resolve an import that leads nowhere, so a change of one is noticed before the module is served.
+	 * resolve an import that leads nowhere, so a change of one is noticed before the module is served. `readSince` is
+	 * that of {@link BrowserModule.readSince}.
 	 */
-	onInlinedInputs?: (files: readonly string[]) => void;
+	onInlinedInputs?: (files: readonly string[], readSince: number) => void;
 };
 
 /**
@@ -457,9 +463,10 @@ export class BrowserModuleGraph {
 
 	private async read({ path: modulePath, variant }: BrowserModuleRef): Promise<ModuleRead> {
 		const startedAt = this.options.state.generation;
+		const readSince = Date.now();
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
-		const empty = { startedAt, inputs: [own], entrySources: [], children: [], stylesheets: [] };
+		const empty = { startedAt, readSince, inputs: [own], entrySources: [], children: [], stylesheets: [] };
 		const file = this.options.access.authorize(resolved);
 		if (file === undefined) {
 			if (!fileSystem.exists(resolved)) return { ...empty, sourceHash: undefined };
@@ -478,9 +485,10 @@ export class BrowserModuleGraph {
 			const { resolutionInputs, ...edges } = this.readImports(resolved, compiled.code);
 			const { unresolved } = edges.imports;
 			const awaited = unresolved === undefined ? [] : resolutionInputs;
-			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...awaited]);
+			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...awaited], readSince);
 			return {
 				startedAt,
+				readSince,
 				sourceHash,
 				realPath,
 				inputs: [
@@ -495,7 +503,7 @@ export class BrowserModuleGraph {
 			};
 		} catch (error) {
 			const inlined = error instanceof ModuleCompileError ? error.inputs : [];
-			this.options.onInlinedInputs?.(inlined);
+			this.options.onInlinedInputs?.(inlined, readSince);
 			const inputs = [own, ...inlined.map(canonicalPath)];
 			return { ...empty, sourceHash, realPath, inputs, error: describeError(error) };
 		}

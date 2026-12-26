@@ -9,6 +9,7 @@ import { resolveWorkspacePackageWatchRoots } from './workspace-package-watch-roo
 import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import { createMockBridge, createMockHmrManager, installFakeFileSystemWatch } from './project-watcher.test-helpers.ts';
 import { startHmrManager } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
+import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
 
 /**
  * Longest a test waits for the watcher to report a change.
@@ -332,6 +333,112 @@ test('does not restart for a file of a watched linked package that was saved bef
 
 	expect(restart).not.toHaveBeenCalled();
 });
+
+/**
+ * A watched app with a linked package whose root is already watched, and a build plugin that saves `saved` while a
+ * build holds its earlier source, then waits until the watcher has handled the save.
+ */
+async function createSaveDuringBuild(prefix: string, appFiles: Record<string, string>) {
+	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), prefix))));
+	roots.push(root);
+	const rootDir = path.join(root, 'app');
+	const packageDir = path.join(root, 'ui');
+	const readEarlier = path.join(packageDir, 'src/earlier.ts');
+	const saved = path.join(packageDir, 'src/saved.ts');
+	mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
+	mkdirSync(path.join(rootDir, 'src'), { recursive: true });
+	mkdirSync(path.dirname(saved), { recursive: true });
+	writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+	for (const [file, source] of Object.entries(appFiles)) writeFileSync(path.join(rootDir, file), source);
+	writeFileSync(readEarlier, 'export const earlier = 1;');
+	writeFileSync(saved, 'export const value = 1;');
+	writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'ui', module: 'src/saved.ts' }));
+	symlinkSync(packageDir, path.join(rootDir, 'node_modules/ui'), 'dir');
+	const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+	const restart = vi.fn(async (_filePath: string) => {});
+	const watcher = new ProjectWatcher({
+		config,
+		hmrManager: createMockHmrManager(),
+		bridge: createMockBridge(),
+		refreshRouterRoutesCallback: async () => {},
+		onRestartRequest: restart,
+		changeDebounceMs: 0,
+	});
+	watchers.push(watcher);
+	const index = requireBuildRuntime(config).buildInputIndex;
+	index.recordWatchPath(readEarlier);
+	await watcher.createWatcherSubscription();
+	const applied: string[] = [];
+	index.subscribeToChanges((files) => applied.push(...files));
+
+	const saveDuringBuild = (trigger: RegExp): EcoBuildPlugin => {
+		let done = false;
+		return {
+			name: 'save-during-build',
+			setup(build) {
+				build.transform({ filter: trigger }, async (code) => {
+					if (done) return code;
+					done = true;
+					writeFileSync(saved, 'export const value = 2;');
+					await eventually(() => expect(applied).toContain(saved));
+					expect(restart).not.toHaveBeenCalled();
+					return code;
+				});
+			},
+		};
+	};
+	return { rootDir, saved, config, restart, saveDuringBuild };
+}
+
+test('restarts for a file of a linked package that was saved while the vendor build that first read it ran', async () => {
+	const { saved, config, restart, saveDuringBuild } = await createSaveDuringBuild('eco-save-during-vendor-', {});
+	const registry = new DevTransformVendorRegistry({
+		appConfig: config,
+		resolveVendorBundlePlugins: async () => [saveDuringBuild(/saved\.ts$/)],
+	});
+
+	await registry.tryHandleVendorRequest(await registry.resolveVendorUrl('ui'));
+
+	await eventually(() => expect(restart).toHaveBeenCalledWith(saved));
+}, 30_000);
+
+test.each([
+	{
+		read: 'imports',
+		source: "export { value } from '../../ui/src/saved.ts';",
+		trigger: /entry\.script\.ts$/,
+	},
+	{ read: 'inlines through a plugin', source: 'export const value = 1;', trigger: /entry\.script\.ts$/ },
+])(
+	'restarts for a linked package file that was saved while the first compile of a browser module that $read it ran',
+	async ({ read, source, trigger }) => {
+		const { rootDir, saved, config, restart, saveDuringBuild } = await createSaveDuringBuild(
+			'eco-save-during-compile-',
+			{ 'src/entry.script.ts': source },
+		);
+		const { manager } = startHmrManager(config);
+		const inlines: EcoBuildPlugin = {
+			name: 'inlines-linked-file',
+			setup(build) {
+				build.transform({ filter: trigger }, (code) => {
+					build.addWatchFile(saved);
+					return code;
+				});
+			},
+		};
+		manager.registerDevTransformContributor({
+			ownsModule: () => true,
+			getModulePlugins: async () => [...(read === 'imports' ? [] : [inlines]), saveDuringBuild(trigger)],
+		});
+		const { outputUrl } = await manager.registerScriptEntrypoint(path.join(rootDir, 'src/entry.script.ts'));
+
+		const response = await manager.tryHandleDevClientRequest(new Request(new URL(outputUrl, 'http://localhost')));
+
+		expect(response?.status).toBe(200);
+		await eventually(() => expect(restart).toHaveBeenCalledWith(saved));
+	},
+	30_000,
+);
 
 test('activates a linked package root when a build input is recorded after startup', async () => {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-late-'))));

@@ -285,7 +285,7 @@ describe('an @import of a file that is not a stylesheet', () => {
 		expect(result.css.indexOf('@charset')).toBeLessThan(result.css.indexOf('@import'));
 		expect(result.css).toContain('.base');
 		expect(result.warnings().map(({ text }) => text)).toEqual([
-			`@import ${JSON.stringify(specifier)} in ${path.join(appRoot, 'src/main.css')} names ${path.join(appRoot, real)}, which is not a stylesheet, so it is left as written.`,
+			`@import ${JSON.stringify(specifier)} in ${path.join(appRoot, 'src/main.css')} names ${path.join(appRoot, real)}, which is not a stylesheet, so it is not inlined.`,
 		]);
 		expect(
 			result.messages.filter(({ type, file }) => type === 'dependency' && String(file).endsWith('.yml')),
@@ -323,6 +323,33 @@ describe('an @import of a file that is not a stylesheet', () => {
 		});
 
 		await expect(processed).rejects.toThrow('.yarnrc.yml, which is not a stylesheet.');
+	});
+
+	test('names the file of a partial in a linked folder from the stylesheet it moves to', async () => {
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
+		mkdirSync(path.join(appRoot, 'shared/css'), { recursive: true });
+		write('shared/css/data.txt', 'data');
+		write('shared/above.txt', 'data');
+		write('shared/css/a.css', "@import './data.txt';\n@import '../above.txt';\n.a{color:red}");
+		symlinkSync('../shared/css', path.join(appRoot, 'src/vendor'));
+
+		const result = await run("@import './vendor/a.css';");
+
+		expect(result.css).toContain('../shared/css/data.txt');
+		expect(result.css).toContain('../shared/above.txt');
+	});
+
+	test('names the file of a linked partial, whose paths start at the folder that holds the link', async () => {
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
+		mkdirSync(path.join(appRoot, 'shared/css'), { recursive: true });
+		mkdirSync(path.join(appRoot, 'src/parts'));
+		write('src/parts/data.txt', 'data');
+		write('shared/css/a.css', "@import './data.txt';\n.a{color:red}");
+		symlinkSync('../../shared/css/a.css', path.join(appRoot, 'src/parts/link.css'));
+
+		const result = await run("@import './parts/link.css';");
+
+		expect(result.css).toMatch(/@import url\(["']?parts\/data\.txt["']?\)/);
 	});
 
 	test('names the file of a partial from the stylesheet it moves to', async () => {

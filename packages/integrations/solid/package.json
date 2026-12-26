@@ -53,13 +53,13 @@
 		"@ecopages/logger": "^0.3.0",
 		"@solidjs/compiler": "2.0.5",
 		"magic-string": "^1.5.2",
+		"oxc-parser": "^0.163.0",
 		"oxc-resolver": "^11.25.0"
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
 		"@ecopages/testing": "workspace:*",
 		"@solidjs/web": "~2.0.6",
-		"oxc-parser": "^0.163.0",
 		"solid-js": "~2.0.6"
 	},
 	"peerDependencies": {

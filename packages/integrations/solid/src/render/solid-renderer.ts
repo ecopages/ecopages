@@ -1,4 +1,4 @@
-import { buildIslandHostAttributes, type EcoComponent } from '@ecopages/core';
+import { buildIslandHostAttributes, type EcoComponent, getComponentOwner } from '@ecopages/core';
 import {
 	type ComponentRenderInput,
 	type ForeignChildInterceptionInput,
@@ -44,9 +44,9 @@ const BOOTSTRAPS: RootBootstraps = {
 };
 const RESULT = { canAttachAttributes: true, integrationName: SOLID_PLUGIN_NAME };
 
-function isSolid({ config }: EcoComponent): boolean {
-	return (config?.integration ?? config?.identity?.integration) === SOLID_PLUGIN_NAME;
-}
+/** Whether Solid owns a Page or a Layout of it. One without an owner, such as a plain function, is part of its Page. */
+const isSolid = (component: EcoComponent): boolean =>
+	getComponentOwner(component, SOLID_PLUGIN_NAME) === SOLID_PLUGIN_NAME;
 
 /** Tells which Layouts read their children, since the one that does not leaves the Page out. */
 function trackChildren(layouts: readonly ViewPart[]) {

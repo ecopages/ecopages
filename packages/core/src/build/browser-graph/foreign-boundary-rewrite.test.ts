@@ -473,6 +473,43 @@ describe('rewriteForeignImports module variants', () => {
 		}
 	});
 
+	it('wraps a namespace whose barrel re-exports a foreign Component after one that is not', () => {
+		const root = createProject();
+		try {
+			writeFileSync(
+				path.join(root, 'components/ui.ts'),
+				"export { default as Button } from './button.tsx';\nexport { default as Counter } from './counter.lit.tsx';",
+			);
+			writeFileSync(path.join(root, 'components/barrel.ts'), "export { Button, Counter } from './ui.ts';");
+			const output = rewrite(
+				root,
+				"import * as ui from './components/barrel.ts';\nexport default () => [ui.Button, ui.Counter];",
+			);
+			expect(output).toContain('@ecopages/react/foreign-boundary');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it.each([
+		['./icons.ts', './aliases.ts'],
+		['./aliases.ts', './icons.ts'],
+	])('wraps a namespace a barrel renames, whichever it exports first: %s', (first, second) => {
+		const root = createProject();
+		try {
+			writeFileSync(path.join(root, 'components/icons.ts'), "export * as LitIcons from './counter.lit.tsx';");
+			writeFileSync(path.join(root, 'components/aliases.ts'), "export { LitIcons as Icons } from './icons.ts';");
+			writeFileSync(
+				path.join(root, 'components/all.ts'),
+				`export * from '${first}';\nexport * from '${second}';`,
+			);
+			const output = rewrite(root, "import { Icons } from './components/all.ts';\nexport default Icons.Named;");
+			expect(output).toContain('const Icons = __ecoForeignBoundaryNamespace(');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it('keeps the plain id of a module no other graph shares', () => {
 		const root = createProject();
 		try {

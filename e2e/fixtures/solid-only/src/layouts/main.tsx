@@ -1,4 +1,12 @@
-import { eco } from '@ecopages/core';
+import type { LayoutProps } from '@ecopages/core';
 import type { JSX } from '@solidjs/web';
+import { Counter } from '../components/counter.tsx';
 
-export const Main = eco.layout<JSX.Element>({ render: (props) => <main>{props.children}</main> });
+export function Main(props: LayoutProps<JSX.Element>) {
+	return (
+		<main>
+			<Counter name="layout-count" />
+			{props.children}
+		</main>
+	);
+}

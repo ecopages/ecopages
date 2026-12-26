@@ -76,6 +76,7 @@ describe('build → start contract', () => {
 
 		const staticSiteGenerator = {
 			run: async () => {},
+			writeDefaults() {},
 		} as unknown as StaticSiteGenerator;
 
 		const builder = new ServerStaticBuilder({
@@ -158,7 +159,7 @@ describe('build → start contract', () => {
 		const builder = new ServerStaticBuilder({
 			appConfig,
 			runtime,
-			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
+			staticSiteGenerator: { run: async () => {}, writeDefaults() {} } as unknown as StaticSiteGenerator,
 			serveOptions: {},
 			entryFile: 'app.ts',
 		});
@@ -206,7 +207,7 @@ describe('build → start contract', () => {
 		const builder = new ServerStaticBuilder({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),
-			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
+			staticSiteGenerator: { run: async () => {}, writeDefaults() {} } as unknown as StaticSiteGenerator,
 			serveOptions: {},
 			entryFile: 'app.ts',
 			serverRoutes: ['GET /api/health'],
@@ -243,7 +244,7 @@ describe('build → start contract', () => {
 			{ configFilePath: configPath, globalScriptResolution: 'browser-build' },
 		);
 
-		const staticSiteGenerator = { run: async () => {} } as unknown as StaticSiteGenerator;
+		const staticSiteGenerator = { run: async () => {}, writeDefaults() {} } as unknown as StaticSiteGenerator;
 		const builder = new ServerStaticBuilder({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),
@@ -284,7 +285,7 @@ describe('build → start contract', () => {
 		const builder = new ServerStaticBuilder({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),
-			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
+			staticSiteGenerator: { run: async () => {}, writeDefaults() {} } as unknown as StaticSiteGenerator,
 			serveOptions: { hostname: '127.0.0.1', port: 3000 },
 			entryFile: 'app.ts',
 			serverRoutes: ['GET /api/health'],
@@ -323,6 +324,7 @@ describe('build → start contract', () => {
 		writeFileSync(path.join(appConfig.absolutePaths.publicDir, 'public.txt'), 'public');
 
 		const staticSiteGenerator = {
+			writeDefaults() {},
 			run: async () => {
 				writeFileSync(path.join(appConfig.absolutePaths.distDir, 'index.html'), '<html></html>');
 			},
@@ -384,6 +386,7 @@ describe('build → start contract', () => {
 			);
 			const warning = 'dist/server/app.mjs imports 1 package from outside the app folder (oxc-parser)';
 			const staticSiteGenerator = {
+				writeDefaults() {},
 				run: async () => {
 					requireAppRuntime(appConfig).serverGraphPackagesOutsideRoot.set('dist/server/app.mjs', warning);
 				},
@@ -438,7 +441,7 @@ describe('build → start contract', () => {
 		const builder = new ServerStaticBuilder({
 			appConfig,
 			runtime: requireAppRuntime(appConfig),
-			staticSiteGenerator: { run: async () => {} } as unknown as StaticSiteGenerator,
+			staticSiteGenerator: { run: async () => {}, writeDefaults() {} } as unknown as StaticSiteGenerator,
 			serveOptions: { hostname: '127.0.0.1', port: 3000 },
 			entryFile: 'app.ts',
 			serverRoutes: ['GET /api/health'],

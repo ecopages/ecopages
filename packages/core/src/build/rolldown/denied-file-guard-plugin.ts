@@ -61,7 +61,7 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 		const use = uses.get(denied) ?? { ids: new Set(), importers: new Set() };
 		uses.set(denied, use);
 		use.ids.add(id);
-		const file = importer === undefined ? undefined : fileFromRolldownModuleId(importer);
+		const file = importer === undefined ? undefined : findModuleFile(importer);
 		if (file !== undefined) use.importers.add(file);
 	};
 	const realManifest = (manifest: string): string => {
@@ -128,5 +128,5 @@ function findModuleFile(id: string): string | undefined {
 function importingFiles(context: Pick<PluginContext, 'getModuleInfo'>, id: string): string[] {
 	const info = context.getModuleInfo(id);
 	const importers = [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])];
-	return [...new Set(importers.flatMap((importer) => fileFromRolldownModuleId(importer) ?? []))];
+	return [...new Set(importers.flatMap((importer) => findModuleFile(importer) ?? []))];
 }

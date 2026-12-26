@@ -1,5 +1,5 @@
 import type { LateFrame } from '@ecopages/core/integration';
-import type { JSX } from '@solidjs/web';
+import { type JSX, NoHydration } from '@solidjs/web';
 import { createMemo, Errored, Loading } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { createDelivery } from '../test/delivery.ts';
@@ -29,7 +29,7 @@ const stream = (
 	view: () => unknown,
 	{ delivery }: Pick<ReturnType<typeof createDelivery>, 'delivery'>,
 	isDocument = false,
-) => streamView({ view, renderId: 'eco-1-', delivery, isDocument });
+) => streamView({ view, renderId: 'eco-1-', hydrates: true, delivery, isDocument });
 
 async function readAll(frames: AsyncIterable<LateFrame>): Promise<LateFrame[]> {
 	const read: LateFrame[] = [];
@@ -251,5 +251,58 @@ describe('streamView', () => {
 		if (when === 'before') await expect(rendered).rejects.toBe(reason);
 		else expect(join(await readAll((await rendered).frames))).not.toContain('content');
 		expect(delivery.onError).not.toHaveBeenCalled();
+	});
+
+	describe('of a view the browser does not hydrate', () => {
+		const streamStatic = (view: () => JSX.Element, { delivery }: ReturnType<typeof createDelivery>) =>
+			streamView({
+				view: () => <NoHydration>{view()}</NoHydration>,
+				renderId: 'eco-1-',
+				hydrates: false,
+				delivery,
+				isDocument: false,
+			});
+
+		it('sends late content without hydration data', async () => {
+			const { shell, frames } = await streamStatic(
+				() => <Late name="slow" after={contentSettles()} />,
+				createDelivery({ streams: true }),
+			);
+			const late = join(await readAll(frames));
+
+			expect(shell).toMatch(/Loading (<!--\$-->)?slow/);
+			expect(late).toContain('slow content');
+			expect(`${shell}${late}`).not.toContain('_hk');
+		});
+
+		it('sends the error content of late content that fails', async () => {
+			const target = createDelivery({ streams: true });
+			const { frames } = await streamStatic(
+				() => (
+					<Errored fallback={<b>failed</b>}>
+						<Late name="broken" after={contentSettles().then(() => Promise.reject(new Error('down')))} />
+					</Errored>
+				),
+				target,
+			);
+
+			expect(join(await readAll(frames))).toContain('<b>failed</b>');
+			expect(target.onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'down' }), {
+				retriesInBrowser: false,
+			});
+		});
+
+		it('says that nothing retries a failure without error content', async () => {
+			const target = createDelivery({ streams: true });
+			const { frames } = await streamStatic(
+				() => <Late name="broken" after={contentSettles().then(() => Promise.reject(new Error('down')))} />,
+				target,
+			);
+			await readAll(frames);
+
+			expect(target.onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'down' }), {
+				retriesInBrowser: false,
+			});
+		});
 	});
 });

@@ -7,8 +7,9 @@
 
 import {
 	rebaseStylesheetReferences,
-	resolvePackageStylesheetPath,
 	resolveProjectImportPath,
+	resolveTailwindModule,
+	resolveTailwindStylesheet,
 	type StylesheetInvalidation,
 } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
@@ -160,11 +161,6 @@ class RewrittenPartials {
 		this.transformSource = transformSource;
 	}
 
-	/** Whether `base` is the folder of a copy. */
-	holdsCopy(base: string): boolean {
-		return this.originByDirectory.has(base);
-	}
-
 	/** The folder an import is resolved from: the folder of the partial when `base` holds its copy. */
 	originOf(base: string): string {
 		return this.originByDirectory.get(base) ?? base;
@@ -196,38 +192,25 @@ class RewrittenPartials {
 }
 
 /**
- * The file Tailwind reads for an `@import`: an app stylesheet a plugin rewrites, a tsconfig alias, or `undefined` to
- * leave it to Tailwind's resolver.
+ * The file Tailwind reads for an `@import` or `@reference`: the stylesheet it names, or the copy of it a plugin
+ * rewrote. Throws when it names no file, or one that is not a stylesheet.
+ *
+ * @remarks
+ * Tailwind calls this for stylesheets only and falls back to its own resolver on `undefined`, so every name is
+ * resolved and judged here (`resolveTailwindStylesheet`), with a tsconfig alias first. Plugins rewrite the partials of
+ * the app, by a path or an alias, and not a package's.
  */
 async function resolveImport(
 	id: string,
 	base: string,
 	rootDir: string,
 	rewritten: RewrittenPartials | undefined,
-): Promise<string | undefined> {
+): Promise<string> {
 	const origin = rewritten?.originOf(base) ?? base;
-	const local = id.startsWith('.') ? path.resolve(origin, id) : undefined;
-	const aliased = local ? undefined : resolveProjectImportPath(rootDir, path.join(origin, 'index.css'), id);
-	const existing = [local, aliased].find((file) => file && fileSystem.exists(file));
-	if (existing) return resolveExisting(existing, existing === aliased, base, rewritten);
-	if (local || !rewritten?.holdsCopy(base)) return undefined;
-	try {
-		return resolvePackageStylesheetPath(path.join(origin, 'index.css'), id);
-	} catch {
-		return undefined;
-	}
-}
-
-/** The file Tailwind reads for an app stylesheet that exists: the copy a plugin rewrote, or the file when it must be named. */
-async function resolveExisting(
-	file: string,
-	aliased: boolean,
-	base: string,
-	rewritten: RewrittenPartials | undefined,
-): Promise<string | undefined> {
-	const copy = file.endsWith('.css') ? await rewritten?.copyOf(file) : undefined;
-	if (copy) return copy;
-	return aliased || rewritten?.holdsCopy(base) ? file : undefined;
+	const isPath = id.startsWith('./') || id.startsWith('../');
+	const aliased = isPath ? undefined : resolveProjectImportPath(rootDir, path.join(origin, 'index.css'), id);
+	const file = resolveTailwindStylesheet(id, origin, aliased);
+	return (isPath || aliased ? await rewritten?.copyOf(file) : undefined) ?? file;
 }
 
 /**
@@ -265,9 +248,12 @@ function createTailwindPreprocessor(options: TailwindV4PresetOptions): Lightning
 					polyfills: entry.endsWith('.module.css')
 						? TAILWIND_FLAGS.polyfillsAll ^ TAILWIND_FLAGS.polyfillsAtProperty
 						: TAILWIND_FLAGS.polyfillsAll,
-					onDependency: (dependency) =>
-						dependencies.add(path.resolve(rewritten?.fileOf(dependency) ?? dependency)),
+					onDependency: (dependency) => {
+						dependencies.add(path.resolve(rewritten?.fileOf(dependency) ?? dependency));
+					},
 					customCssResolver: (id, base) => resolveImport(id, base, context.rootDir, rewritten),
+					customJsResolver: async (id, base) =>
+						resolveTailwindModule(id, rewritten?.originOf(base) ?? base, context.rootDir),
 				});
 				state.dependencies = dependencies;
 				if (compiler.features === TAILWIND_FLAGS.featuresNone) {

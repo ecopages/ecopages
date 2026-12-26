@@ -7,7 +7,6 @@ describe('PageModuleService', () => {
 		const service = new PageModuleService({
 			mdxExtensions: ['.mdx'],
 			integrationName: 'react',
-			hasRouterAdapter: false,
 		});
 
 		expect(service.isMdxFile('/tmp/app/src/pages/guide.mdx')).toBe(true);
@@ -18,7 +17,6 @@ describe('PageModuleService', () => {
 		const service = new PageModuleService({
 			mdxExtensions: ['.mdx'],
 			integrationName: 'react',
-			hasRouterAdapter: false,
 		});
 
 		it('binds a config without identity to the page, wherever its relative script lives', () => {

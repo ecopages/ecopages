@@ -8,7 +8,7 @@ import { hydrateSolidRoots } from './hydrate-solid-roots.ts';
  * An edit can replace a module between the document and this import. The server then refuses the old version, and the
  * page reloads.
  */
-hydrateSolidRoots(async (moduleUrl) => {
+export const hydrateRoot = hydrateSolidRoots(async (moduleUrl) => {
 	const url = findVersionedUrl(moduleUrl);
 	try {
 		return await import(/* @vite-ignore */ url);

@@ -145,6 +145,21 @@ describe('ReactPlugin', () => {
 		).not.toThrow();
 	});
 
+	it.each([true, false, undefined])('rejects the removed explicitGraph: %s', (explicitGraph) => {
+		expect(() => reactPlugin({ explicitGraph } as never)).toThrow(
+			'`explicitGraph` was renamed to `hydratePages`; remove it if you set a `router`.',
+		);
+	});
+
+	it('rejects a router with hydratePages: false, and accepts it with true', () => {
+		const router = { name: 'my-router', bootstrap: '@my/router/page-bootstrap' };
+
+		expect(() => reactPlugin({ router, hydratePages: false })).toThrow(
+			'`hydratePages: false` cannot be combined with a `router`',
+		);
+		expect(() => reactPlugin({ router, hydratePages: true })).not.toThrow();
+	});
+
 	it('supports direct construction with default public options', () => {
 		const plugin = reactPlugin();
 

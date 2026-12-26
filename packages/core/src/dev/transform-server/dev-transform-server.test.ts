@@ -1840,6 +1840,29 @@ describe('DevTransformServer', () => {
 		expect((await get('settings.json'))?.status).toBe(200);
 	});
 
+	it('serves a module that declares its own require, or requires a package or an ordinary file', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-own-require')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","private":true}');
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const { srcDir } = config.absolutePaths;
+		fileSystem.write(path.join(srcDir, '.env.json'), '{"title":"secret"}');
+		fileSystem.write(path.join(srcDir, 'open.json'), '{"title":"public"}');
+		fileSystem.write(
+			path.join(srcDir, 'page.script.ts'),
+			[
+				"export const load = (require: (id: string) => unknown) => require('./.env.json');",
+				"export const later = () => [require('some-package'), require('./open.json')];",
+			].join('\n'),
+		);
+		const server = new DevTransformServer({ appConfig: config });
+
+		const response = await server.tryHandleRequest(
+			new Request(`http://localhost${DEV_TRANSFORM_URL_PREFIX}/page.script.ts`),
+		);
+
+		expect(response?.status).toBe(200);
+	});
+
 	it('never opens a barrel the deny list names that a tsconfig alias names, to resolve it or to discover its Components', async () => {
 		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-denied-barrel')));
 		const outside = path.join(rootDir, '.git');
@@ -1991,6 +2014,7 @@ describe('DevTransformServer', () => {
 			{ name: 'a relative import, with a tsconfig', tsconfig: true, code: "import env from '../.env.json';" },
 			{ name: 'a tsconfig alias', tsconfig: true, code: "import env from '@/.env.json';" },
 			{ name: 'a package import', tsconfig: false, code: "import env from '#env';" },
+			{ name: 'a require call', tsconfig: false, code: "const env = require('../.env.json');" },
 			{
 				name: 'a Worker URL, with a tsconfig',
 				tsconfig: true,

@@ -13,8 +13,10 @@ import {
 	runWithComponentRenderContext,
 	type ForeignChildInterceptionInput,
 	type ForeignChildRuntime,
+	type WrapContent,
 } from '../../../eco/component-render-context.ts';
 import { isMarkupNodeLike } from '../../../eco/component-render-output.ts';
+import { placeLazyTriggers } from '../../../eco/lazy-trigger-root.ts';
 import { assertForeignChildrenNotOpaque } from './foreign-child-output.utils.ts';
 
 export type QueuedForeignChildDecisionInput = {
@@ -98,6 +100,7 @@ export interface ForeignSubtreeExecutionRenderOptions {
 		integrationName: string,
 		rendererCache: Map<string, ForeignSubtreeExecutionOwningRenderer>,
 	): Promise<ForeignSubtreeExecutionOwningRenderer>;
+	wrapContent?: WrapContent;
 }
 
 export interface ForeignSubtreeQueuedRuntimeOptions<TContext extends QueuedForeignSubtreeResolutionContext> {
@@ -387,7 +390,10 @@ export async function resolveQueuedForeignSubtreeTokens<TContext extends QueuedF
 				{
 					component: resolution.component,
 					props: { ...resolution.props },
-					children: renderedChildren.html ?? renderedChildren.children,
+					children:
+						renderedChildren.html === undefined
+							? renderedChildren.children
+							: placeLazyTriggers(renderedChildren.html),
 					integrationContext: {
 						rendererCache: runtimeContext.rendererCache,
 						componentInstanceId: resolution.componentInstanceId,
@@ -493,6 +499,7 @@ export async function executeComponentRender(
 		const sameIntegrationExecution = await runWithComponentRenderContext(
 			{
 				currentIntegration: options.currentIntegrationName,
+				wrapContent: options.wrapContent,
 			},
 			async () => options.renderComponent(options.input),
 		);
@@ -503,6 +510,7 @@ export async function executeComponentRender(
 	const execution = await runWithComponentRenderContext(
 		{
 			currentIntegration: options.currentIntegrationName,
+			wrapContent: options.wrapContent,
 			foreignChildRuntime: options.createForeignChildRuntime({
 				renderInput: options.input,
 				rendererCache,

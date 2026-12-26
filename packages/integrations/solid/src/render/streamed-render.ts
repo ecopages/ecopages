@@ -147,7 +147,7 @@ export async function streamView(input: SolidStreamInput): Promise<StreamedRende
 			if (handling === 'failed' && !hasShell) {
 				fail(error);
 			} else {
-				delivery.onError(error, { retriesInBrowser: retriesInBrowser(handling) });
+				delivery.onError(error, { retriesInBrowser: retriesInBrowser(input, handling) });
 			}
 		}) as SolidOnError;
 		const guarded = guardView(view, (error) => {

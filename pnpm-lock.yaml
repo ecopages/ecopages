@@ -1400,6 +1400,9 @@ importers:
       '@ecopages/file-system':
         specifier: workspace:*
         version: link:../../file-system
+      '@ecopages/logger':
+        specifier: ^0.3.0
+        version: 0.3.0
       '@solidjs/compiler':
         specifier: 2.0.5
         version: 2.0.5

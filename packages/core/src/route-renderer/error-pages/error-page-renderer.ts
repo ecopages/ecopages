@@ -33,6 +33,9 @@ export type ErrorPageRenderInput = {
 
 type ErrorPageLoader = ViewLoader;
 
+/** Reads the Generated File at a Site Path, or `undefined` when none writes it. */
+export type GeneratedFileReader = (pathname: string) => Promise<string | undefined>;
+
 type CustomErrorPageSource = { kind: 'filesystem'; templatePath: string } | { kind: 'loader'; loader: ErrorPageLoader };
 
 const ERROR_PAGE_RENDER_ERRORS = {
@@ -84,8 +87,9 @@ function hasDeclared(page: unknown, option: 'props' | 'middleware'): boolean {
  * Filesystem semantic pages win over explicitly registered views. A recorded
  * production server-modules entry counts as a filesystem source when the
  * original file is gone. Without a custom source, a `<status>.html` file of
- * `public/` stands in for the framework default ({@link publicFile}), and only
- * when there is none does the built-in document render. Rendering failures are
+ * `public/` ({@link publicFile}) or a Generated File at `/<status>.html` stands
+ * in for the framework default, and only when there is none does the built-in
+ * document render. Rendering failures are
  * intentionally propagated so callers can apply their own retry or fallback
  * policy without hiding the original failure.
  */
@@ -93,19 +97,23 @@ export class ErrorPageRenderer {
 	private readonly appConfig: EcoPagesAppConfig;
 	private readonly routeRendererFactory?: StaticGenerationRendererResolver;
 	private readonly loaders: ErrorPageLoaders;
+	private readonly readGeneratedFile?: GeneratedFileReader;
 
 	constructor({
 		appConfig,
 		routeRendererFactory,
 		errorPageLoaders = {},
+		readGeneratedFile,
 	}: {
 		appConfig: EcoPagesAppConfig;
 		routeRendererFactory?: StaticGenerationRendererResolver;
 		errorPageLoaders?: ErrorPageLoaders;
+		readGeneratedFile?: GeneratedFileReader;
 	}) {
 		this.appConfig = appConfig;
 		this.routeRendererFactory = routeRendererFactory;
 		this.loaders = errorPageLoaders;
+		this.readGeneratedFile = readGeneratedFile;
 	}
 
 	async render(input: ErrorPageRenderInput): Promise<ErrorPageRenderResult> {
@@ -124,6 +132,11 @@ export class ErrorPageRenderer {
 		const publicFile = kind ? this.publicFile(kind) : undefined;
 		if (publicFile !== undefined) {
 			return { body: fileSystem.readFileSync(publicFile) };
+		}
+
+		const generated = kind ? await this.readGeneratedFile?.(`/${ERROR_PAGE_STATUS_BY_KIND[kind]}.html`) : undefined;
+		if (generated !== undefined) {
+			return { body: generated };
 		}
 
 		return this.renderBuiltIn(input);
@@ -167,7 +180,7 @@ export class ErrorPageRenderer {
 	 * Request-time callers use this after a custom 500 page itself fails so the
 	 * fallback cannot re-enter the custom source.
 	 */
-	renderBuiltIn(input: ErrorPageRenderInput): ErrorPageRenderResult {
+	renderBuiltIn(input: ErrorPageRenderInput): { body: string } {
 		const { status } = resolveRenderTarget(input);
 		const html = buildDefaultErrorHtml(status, this.getCustomPageProps(status, input.error));
 		const browserBuildId = this.appConfig.appRuntime?.processedAssets.browserBuildId;

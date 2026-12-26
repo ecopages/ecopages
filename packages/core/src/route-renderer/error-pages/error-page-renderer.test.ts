@@ -206,6 +206,17 @@ describe('ErrorPageRenderer', () => {
 			);
 		});
 
+		it('renders a Generated File in place of the built-in document, only for the status it writes', async () => {
+			const renderer = new ErrorPageRenderer({
+				appConfig: withPublicDir({}),
+				readGeneratedFile: async (pathname) =>
+					pathname === '/404.html' ? '<html>generated 404</html>' : undefined,
+			});
+
+			expect((await renderer.render({ kind: 'notFound' })).body).toBe('<html>generated 404</html>');
+			expect((await renderer.render({ kind: 'forbidden' })).body).toContain('Forbidden</h1>');
+		});
+
 		describe('at a production start', () => {
 			const startConfig = (recorded: number[], distFiles: Record<string, string>) => {
 				const dist = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-error-page-dist-')));

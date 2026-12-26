@@ -324,6 +324,7 @@ export class ServerRequestPipeline {
 			router: this.router,
 			routeRendererFactory: this.routeRendererFactory,
 			errorPageLoaders,
+			readGeneratedFile: (pathname) => this.generatedFileRouteHandler.readFile(pathname),
 			fileSystemResponseFactory,
 			watchMode: this.watchMode,
 			memoryFiles: this.runtimeBaseUrlFiles,

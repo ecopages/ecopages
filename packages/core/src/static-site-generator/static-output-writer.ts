@@ -14,8 +14,10 @@ import { renderSitemap } from './sitemap.ts';
 const ROBOTS_TXT_SOURCE = 'the robotsTxt setting';
 const ROBOTS_TXT_FILE = 'robots.txt';
 
+type RobotsPreferences = NonNullable<EcoPagesAppConfig['robotsTxt']>['preferences'];
+
 /** The preferences of the `robots.txt` an app that sets no `robotsTxt` gets: every crawler may fetch every path. */
-const DEFAULT_ROBOTS_PREFERENCES: Record<string, string[]> = { '*': [] };
+const DEFAULT_ROBOTS_PREFERENCES: RobotsPreferences = { '*': [] };
 
 /** One file a static export writes: a Page's HTML, or a semantic error page's. */
 export type StaticPageArtifact = {
@@ -59,32 +61,53 @@ export class StaticOutputWriter {
 	}
 
 	/**
-	 * Writes the robots.txt file the app config declares, or the default one when it declares none.
+	 * Writes the robots.txt file the app config declares, if it declares one.
 	 *
 	 * @remarks
-	 * Call it after the Pages and explicit routes are written: the default `robots.txt` yields to any authored one (a
-	 * Page, an `app.static()` route or a `public/` file), so it is written last and only when none of them has the
-	 * file. A disallowed path that starts with `/` is a Site Path, so it gets the Base Path; any other value is
-	 * written as it is. Crawlers read only the robots.txt at the origin root, so one written under a Base Path takes
-	 * effect only when the host serves it there.
+	 * Call it after the Pages and explicit routes are written. A disallowed path that starts with `/` is a Site Path,
+	 * so it gets the Base Path; any other value is written as it is. Crawlers read only the robots.txt at the origin
+	 * root, so one written under a Base Path takes effect only when the host serves it there.
 	 *
 	 * @throws When the app config declares `robotsTxt` and a Page, an explicit route or `public/` also has a
 	 * `robots.txt`, so the site never ships two authored ones.
 	 */
 	writeRobotsTxt(): void {
-		const { robotsTxt, basePath } = this.appConfig;
+		const { robotsTxt } = this.appConfig;
+		if (robotsTxt === undefined) return;
 		const output = path.join(this.exportDir, ROBOTS_TXT_FILE);
 		const owner = this.writtenFiles.get(output) ?? this.publicFileOf(ROBOTS_TXT_FILE);
 		if (owner !== undefined) {
-			if (robotsTxt === undefined) return;
 			throw new Error(
 				`${owner} and ${ROBOTS_TXT_SOURCE} both write ${ROBOTS_TXT_FILE}. Delete or rename it, or remove robotsTxt from the config.`,
 			);
 		}
 
-		let data = '';
-		const preferences = robotsTxt?.preferences ?? DEFAULT_ROBOTS_PREFERENCES;
+		fileSystem.ensureDir(this.exportDir);
+		fileSystem.write(output, this.renderRobotsTxt(robotsTxt.preferences));
+	}
 
+	/** Writes the `robots.txt` of an app that authors none ({@link writeDefault}). */
+	writeDefaultRobotsTxt(): void {
+		this.writeDefault(ROBOTS_TXT_FILE, this.renderRobotsTxt(DEFAULT_ROBOTS_PREFERENCES));
+	}
+
+	/**
+	 * Writes a file the framework provides, unless the export directory already has one at that path.
+	 *
+	 * @remarks
+	 * Call it after every authored file is in the export directory, Generated Files included: whatever is there was
+	 * authored, so the default yields to it.
+	 */
+	writeDefault(file: string, contents: string): void {
+		const output = path.join(this.exportDir, file);
+		if (fileSystem.exists(output)) return;
+		fileSystem.ensureDir(this.exportDir);
+		fileSystem.write(output, contents);
+	}
+
+	private renderRobotsTxt(preferences: RobotsPreferences): string {
+		const { basePath } = this.appConfig;
+		let data = '';
 		for (const userAgent in preferences) {
 			data += `user-agent: ${userAgent}\n`;
 			for (const path of preferences[userAgent]) {
@@ -92,9 +115,7 @@ export class StaticOutputWriter {
 			}
 			data += '\n';
 		}
-
-		fileSystem.ensureDir(this.exportDir);
-		fileSystem.write(output, data);
+		return data;
 	}
 
 	/**

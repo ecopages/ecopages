@@ -19,6 +19,6 @@ export function useRefresh(): PartRefresh {
 	const part = useContext(PartRefreshContext);
 	if (part) return part;
 	throw new Error(
-		'useRefresh() found no server part to refresh. Use it in an island a serverComponent({ refresh }) renders, on a Page that hydrates (with a router or explicitGraph): elsewhere each island is a tree of its own.',
+		'useRefresh() found no server part to refresh. Use it in an island a serverComponent({ refresh }) renders, on a Page that hydrates (with a router or hydratePages): elsewhere each island is a tree of its own.',
 	);
 }

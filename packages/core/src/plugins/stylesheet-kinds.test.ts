@@ -5,6 +5,7 @@ import {
 	findStylesheetProcessor,
 	getStylesheetKinds,
 	isEmittableReferenceFile,
+	isImportableStylesheet,
 	PLAIN_CSS_KINDS,
 } from './stylesheet-kinds.ts';
 import { stylesheetFileTypes } from './stylesheet-file-types.ts';
@@ -156,4 +157,17 @@ describe('CSS Module detection and generated declarations', () => {
 			expect(kinds.isCssModule('./card.module.scss')).toBe(declaresClassMap);
 		}
 	});
+});
+
+describe('isImportableStylesheet', () => {
+	it.each(['/app/a.css', '/app/a.CSS', '/app/a.pcss', '/app/a.postcss'])('accepts %s', (file) => {
+		expect(isImportableStylesheet(file)).toBe(true);
+	});
+
+	it.each(['/app/.env.css', '/app/.a.pcss', '/app/a.scss', '/app/a.json', '/app/a.css.js', '/app/css'])(
+		'refuses %s',
+		(file) => {
+			expect(isImportableStylesheet(file)).toBe(false);
+		},
+	);
 });

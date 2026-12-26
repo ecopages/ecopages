@@ -189,10 +189,7 @@ describe('a streamed React Page', () => {
 			),
 			{ layout: Layout, foreign: true },
 		);
-		const body = (await execute(
-			await createRenderer({ forceBrowserGraph: true }),
-			Page,
-		)) as ReadableStream<Uint8Array>;
+		const body = (await execute(await createRenderer({ hydratePages: true }), Page)) as ReadableStream<Uint8Array>;
 
 		expect(body).toBeInstanceOf(ReadableStream);
 		const reader = body.getReader();
@@ -213,7 +210,7 @@ describe('a streamed React Page', () => {
 		const Page = page(() => <p id={useId()} />);
 		const script = `<script id="${PAGE_ROOT_SCRIPT_ID}" type="application/json">"eco-1"</script>`;
 
-		const hydrating = await read(await execute(await createRenderer({ forceBrowserGraph: true }), Page));
+		const hydrating = await read(await execute(await createRenderer({ hydratePages: true }), Page));
 		const plain = await read(await execute(await createRenderer(), Page));
 
 		expect(hydrating).toContain('<p id="_eco-1');
@@ -272,7 +269,7 @@ describe('a streamed React Page', () => {
 	});
 
 	it('fails in a Layout of another Integration when the Page hydrates, and names the Layout', async () => {
-		const renderer = await createRenderer({ forceBrowserGraph: true });
+		const renderer = await createRenderer({ hydratePages: true });
 
 		await expect(
 			execute(

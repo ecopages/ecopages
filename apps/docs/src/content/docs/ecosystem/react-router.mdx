@@ -161,6 +161,16 @@ Going back restores the position the element had on that page.
 
 `eco:before-swap`, `eco:after-swap` and `eco:page-load` are dispatched on `document`, as in [Browser Router](/docs/ecosystem/browser-router#lifecycle-events).
 
+### Lazy scripts
+
+A [lazy script](/docs/core/components#lazy-browser-scripts) of a React Component loads on the first page of a visit only. After a client navigation React renders the new Page in the browser, where the trigger is unknown, so the script does not load; `ecopages dev` names it in the browser console. Declare the script without `lazy`, or import its code in an effect of the Component:
+
+```tsx
+useEffect(() => {
+	void import('./chart-setup');
+}, []);
+```
+
 ## API
 
 ### `ecoRouter()`

@@ -1,3 +1,4 @@
+import { NoHydration } from '@solidjs/web';
 import { createMemo, Errored, Loading } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { createDelivery } from '../test/delivery.ts';
@@ -20,6 +21,7 @@ describe('renderFinished', () => {
 		const html = await renderFinished({
 			view: () => <Boundary load={async () => 'late & <b>'} />,
 			renderId: 'eco-1-',
+			hydrates: true,
 		});
 
 		expect(html).toContain('late &amp; &lt;b>');
@@ -30,28 +32,44 @@ describe('renderFinished', () => {
 	it('starts no time limit for a render that waits for nothing', async () => {
 		const { delivery, readSignal } = createDelivery();
 
-		await renderFinished({ view: () => <h1>Now</h1>, renderId: 'eco-1-', delivery });
+		await renderFinished({ view: () => <h1>Now</h1>, renderId: 'eco-1-', hydrates: true, delivery });
 		await new Promise((resolve) => setTimeout(resolve));
 
 		expect(readSignal).not.toHaveBeenCalled();
 	});
 
-	it('answers with the fallbacks at the time limit and reports it once', async () => {
-		const { delivery, limit, readSignal, onError } = createDelivery();
-		const reason = new Error('time limit');
+	it.each([true, false])(
+		'answers with the fallbacks at the time limit and reports it once, hydrates: %s',
+		async (hydrates) => {
+			const { delivery, limit, readSignal, onError } = createDelivery();
+			const reason = new Error('time limit');
 
-		const rendered = renderFinished({ view: () => <Boundary load={never} />, renderId: 'eco-1-', delivery });
-		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
-		limit.abort(reason);
+			const rendered = renderFinished({
+				view: () =>
+					hydrates ? <Boundary load={never} /> : <NoHydration>{<Boundary load={never} />}</NoHydration>,
+				renderId: 'eco-1-',
+				hydrates,
+				delivery,
+			});
+			await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
+			limit.abort(reason);
 
-		expect(await rendered).toContain('Loading');
-		expect(onError.mock.calls).toEqual([[reason, { retriesInBrowser: true }]]);
-	});
+			const html = await rendered;
+			expect(html).toContain('Loading');
+			expect(html.includes('<script')).toBe(hydrates);
+			expect(onError.mock.calls).toEqual([[reason, { retriesInBrowser: hydrates }]]);
+		},
+	);
 
 	it('fails at the time limit when content outside every <Loading> is pending', async () => {
 		const { delivery, limit, readSignal } = createDelivery();
 
-		const rendered = renderFinished({ view: () => <Text load={never} />, renderId: 'eco-1-', delivery });
+		const rendered = renderFinished({
+			view: () => <Text load={never} />,
+			renderId: 'eco-1-',
+			hydrates: true,
+			delivery,
+		});
 		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
 		limit.abort(new Error('time limit'));
 
@@ -63,7 +81,9 @@ describe('renderFinished', () => {
 		async (_, view) => {
 			const { delivery, onError } = createDelivery();
 
-			await expect(renderFinished({ view, renderId: 'eco-1-', delivery })).rejects.toThrow('no such report');
+			await expect(renderFinished({ view, renderId: 'eco-1-', hydrates: true, delivery })).rejects.toThrow(
+				'no such report',
+			);
 			await contentSettles();
 
 			expect(onError).not.toHaveBeenCalled();
@@ -77,7 +97,7 @@ describe('renderFinished', () => {
 			return <p>{value}</p>;
 		};
 
-		await expect(renderFinished({ view: () => <Body />, renderId: 'eco-1-' })).rejects.toThrow(
+		await expect(renderFinished({ view: () => <Body />, renderId: 'eco-1-', hydrates: true })).rejects.toThrow(
 			'read it in the JSX the component returns',
 		);
 	});
@@ -87,7 +107,12 @@ describe('renderFinished', () => {
 		const reason = new Error('client left');
 		const load = vi.fn(never);
 
-		const rendered = renderFinished({ view: () => <Boundary load={load} />, renderId: 'eco-1-', delivery });
+		const rendered = renderFinished({
+			view: () => <Boundary load={load} />,
+			renderId: 'eco-1-',
+			hydrates: true,
+			delivery,
+		});
 		await vi.waitFor(() => expect(readSignal).toHaveBeenCalled());
 		client.abort(reason);
 
@@ -102,7 +127,7 @@ describe('renderFinished', () => {
 		const view = vi.fn(() => <p>never</p>);
 		client.abort(reason);
 
-		await expect(renderFinished({ view, renderId: 'eco-1-', delivery })).rejects.toBe(reason);
+		await expect(renderFinished({ view, renderId: 'eco-1-', hydrates: true, delivery })).rejects.toBe(reason);
 
 		expect(view).not.toHaveBeenCalled();
 		expect(onError).not.toHaveBeenCalled();
@@ -117,6 +142,7 @@ describe('renderFinished', () => {
 				throw error;
 			},
 			renderId: 'eco-1-',
+			hydrates: true,
 			delivery,
 		});
 
@@ -135,6 +161,7 @@ describe('renderFinished', () => {
 				</main>
 			),
 			renderId: 'eco-1-',
+			hydrates: true,
 			delivery,
 		});
 
@@ -152,9 +179,34 @@ describe('renderFinished', () => {
 				</Errored>
 			),
 			renderId: 'eco-1-',
+			hydrates: true,
 			delivery,
 		});
 
 		expect(html).toContain('Unavailable');
+	});
+
+	it.each([true, false])('sends scripts only with content the browser hydrates: %s', async (hydrates) => {
+		const { delivery, onError } = createDelivery();
+		const view = () => (
+			<main>
+				<Boundary load={async () => 'late'} />
+				<Errored fallback={<b>Unavailable</b>}>
+					<Boundary load={() => Promise.reject(new Error('service down'))} />
+				</Errored>
+			</main>
+		);
+
+		const html = await renderFinished({
+			view: () => (hydrates ? view() : <NoHydration>{view()}</NoHydration>),
+			renderId: 'eco-1-',
+			hydrates,
+			delivery,
+		});
+
+		expect(html).toContain('late');
+		expect(html).toContain('Unavailable');
+		expect(html.includes('<script')).toBe(hydrates);
+		expect(onError).toHaveBeenCalledTimes(1);
 	});
 });

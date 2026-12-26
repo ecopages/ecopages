@@ -12,6 +12,7 @@ sources:
   - packages/processors/lightningcss-processor/src/presets/tailwind-v4.ts
   - packages/processors/lightningcss-processor/src/presets/tailwind-reference.ts
   - packages/core/src/processor.ts
+  - packages/core/src/plugins/tailwind-files.ts
   - packages/core/src/assets/asset-processing-service/processors/stylesheet/css-scanner.ts
   - packages/core/src/processor-contract.ts
 ---
@@ -45,7 +46,7 @@ flowchart TD
 
 The native binding loads on the first call (`loadLightningCss`), never while config finalization constructs the Processor.
 
-`dependencies` are the partials that were read and the `.css` files an `@import` names that do not exist yet, so core rebuilds the stylesheet when one is edited or created. After the Processor, core inlines any relative `@import` left and copies the files that `url()` references name.
+`dependencies` are the partials that were read and the stylesheets an `@import` names that do not exist yet, so core rebuilds the stylesheet when one is edited or created. After the Processor, core inlines any relative `@import` left and copies the files that `url()` references name.
 
 ### Options
 
@@ -79,7 +80,7 @@ What happens to an `@import`:
 
 | It names | Result |
 | --- | --- |
-| A `.css` file | Bundled, with its `layer()`, `supports()` and media conditions |
+| A `.css`, `.pcss` or `.postcss` file | Bundled, with its `layer()`, `supports()` and media conditions |
 | A remote, root-relative or `data:` URL | Hoisted: taken out and put back, in order, at the top of the output |
 | A missing file, a dotfile or anything but a stylesheet | Hoisted, with a warning that names the importer |
 | A file that closes a cycle | Removed, with a warning |
@@ -162,7 +163,7 @@ For one stylesheet:
 
 1. **Reference.** `withReference` gives the source the app's theme (table below).
 2. **Skip.** A stylesheet with no Tailwind at-rule, or one whose compile reports no feature, continues with its source as written.
-3. **Compile.** `compile()` from `@tailwindcss/node` reads the entry and every `@import`, `@plugin` and `@config` file. Each one becomes a dependency. A `customCssResolver` handles tsconfig aliases, since Tailwind's own resolver reads packages only.
+3. **Compile.** `compile()` from `@tailwindcss/node` reads the entry and every `@import`, `@plugin` and `@config` file. Each one becomes a dependency. The preset resolves and judges every file first (see Private files below).
 4. **Scan and build.** When the stylesheet emits utilities, oxide scans the app root and the `@source` directives, and `build(candidates)` writes the CSS. The scanner is kept per stylesheet while its sources stay the same, so a rebuild does not scan the app again.
 5. **Bundle.** The result goes through the stages above. For a CSS Module, Tailwind leaves out its `@property` fallbacks, as `@tailwindcss/postcss` does.
 
@@ -174,7 +175,14 @@ For one stylesheet:
 
 The `@reference` goes after the leading comments, `@charset`, `@import` and empty `@layer` statements, since an `@import` is inlined only while nothing else precedes it. The PostCSS preset follows the same rules, without the CSS Module case, which its Processor does not support.
 
-**Partials and plugins.** Tailwind reads the partials it inlines itself, so `transformSource` would miss them. The resolver runs it over each `.css` partial of the app. A partial that changes is written to a temporary copy, which Tailwind reads instead (`RewrittenPartials`). Imports in a copy resolve from the original's folder, and `dependencies` name the original.
+**Private files.** Tailwind puts the content of any file an `@import` names into the CSS, and the error of a module that does not parse quotes it. Who asks for a file decides what it may be, so the preset passes both of Tailwind's resolvers:
+
+- `customCssResolver` (`resolveImport`) is asked for stylesheets only. It resolves every name, a tsconfig alias first and then as Tailwind would (`resolveTailwindStylesheet`): a path, a package, a `#` import, a folder with a `style`. The real path must be a stylesheet for core's `isImportableStylesheet`. Any other file fails the stylesheet, where `bundleStylesheet` leaves the `@import` external with a warning.
+- `customJsResolver` is asked for `@plugin` and `@config` modules (`resolveTailwindModule`). It refuses a [denied file](/dev/build-pipeline#denied-files-in-browser-code), such as `.env.json`, or a link to one, before Tailwind loads it.
+
+A name that resolves to nothing fails too, and never falls back to Tailwind's own resolver.
+
+**Partials and plugins.** Tailwind reads the partials it inlines itself, so `transformSource` would miss them. The resolver runs it over each partial of the app. A partial that changes is written to a temporary copy, which Tailwind reads instead (`RewrittenPartials`). Imports in a copy resolve from the original's folder, and `dependencies` name the original.
 
 **Flags.** Tailwind declares `Features` and `Polyfills` as ambient `const enum`s, which `verbatimModuleSyntax` cannot import. `TAILWIND_FLAGS` repeats the four values used, and a test pins them to the installed Tailwind.
 

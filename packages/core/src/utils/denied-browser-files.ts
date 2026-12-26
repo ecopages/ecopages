@@ -33,7 +33,7 @@ export function formatDeniedBrowserFiles(uses: readonly string[]): string {
 	return [
 		'Browser code uses files that can hold secrets, such as .env files and keys:',
 		...uses.map((use) => `  ${use}`),
-		'Read the value on the server and send the browser only what it may see. If the content of a file is public, rename the file. If a package ships the file, use that package on the server only, or ask its authors to rename it.',
+		"Read the value on the server, for example in the page's `props`, and send the browser only what it may see. If the content of a file is public, rename the file. If a package ships the file, use that package on the server only, or ask its authors to rename it.",
 	].join('\n');
 }
 

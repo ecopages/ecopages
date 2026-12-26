@@ -140,7 +140,7 @@ The stylesheet is named by the key of the resolved file, with its package versio
 - **It is not merged into the Page stylesheet,** and it is written under its own content hash.
 - **Files it names are copied.** `preparePackageStylesheet()` emits each file of a relative `url()` or `image-set()` and inlines each relative or package `@import` with its conditions. A missing file fails the build.
 
-Only fonts, images and media files are copied, never a dotfile, and an `@import` may only name a `.css` file. Any other reference stays as written, with a warning. A reference such as `url(../../.env)` therefore cannot publish a secret. The rule checks the type and not the folder, because in a monorepo a package may name a file of a sibling dependency.
+Only fonts, images and media files are copied, never a dotfile, and an `@import` may only name a `.css`, `.pcss` or `.postcss` file. Any other reference stays as written, with a warning. A reference such as `url(../../.env)` therefore cannot publish a secret. The rule checks the type and not the folder, because in a monorepo a package may name a file of a sibling dependency.
 
 A stylesheet of a linked workspace package is watched, and an edit restarts the dev server. One under `node_modules` is not. An HTML Page module script cannot import a package stylesheet, since only a declaration delivers CSS.
 

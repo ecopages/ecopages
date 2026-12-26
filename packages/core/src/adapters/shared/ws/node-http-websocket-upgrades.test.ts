@@ -15,7 +15,7 @@ import { createHostPolicy } from '../http/host-policy.ts';
 import { anyHostPolicy } from '../../node/host-policy.fixture.ts';
 import { attachNodeHttpWebSocketUpgrades } from './node-http-websocket-upgrades.ts';
 import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_JUDGED_BYTES } from './websocket-heartbeat.ts';
-import { HELD_MESSAGES_LIMIT } from './websocket-lifecycle.ts';
+import { HELD_MESSAGES_LIMIT, OUTGOING_BUFFER_LIMIT_BYTES } from './websocket-lifecycle.ts';
 
 const handshake = {
 	upgrade: 'websocket',
@@ -671,6 +671,30 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(warn.mock.calls[0][0]).toContain('[WS:/ws]');
 		expect(warn.mock.calls[0][0]).toContain(text);
 		if (size) expect(warn.mock.calls[0][0]).toContain('maxMessageSize');
+	});
+
+	it('warns once per route about clients that do not read, however many there are', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		warn.mockClear();
+		const onClose = vi.fn();
+		const { port } = await serve({
+			onConnect: (socket) => {
+				socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES + 1));
+				socket.send('one more');
+			},
+			onClose,
+		});
+
+		for (let visitor = 0; visitor < 3; visitor += 1) {
+			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+			onTestFinished(() => client.terminate());
+			client.on('error', () => {});
+			await once(client, 'close');
+		}
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(3));
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn.mock.calls[0][0]).toContain('[WS:/ws] ended a connection whose client does not read');
 	});
 
 	it.each([
@@ -1372,6 +1396,44 @@ describe.each([
 		});
 		expect(lines().filter((line) => line.startsWith('closed'))).toEqual(['closed 1009 false', 'closed 1009 false']);
 	});
+
+	/* The string limit is some hundred MiB, so the failure to convert is stubbed for one length. */
+	it.skipIf(!isInstalled)(
+		'closes with 1009 for a text message that cannot become a string, and goes on',
+		async () => {
+			const { port, lines, errorLines, isRunning } = await serveIn(`(() => {
+			const toString = Buffer.prototype.toString;
+			Buffer.prototype.toString = function (...args) {
+				if (this.length !== 1234) return toString.apply(this, args);
+				throw Object.assign(new Error('Cannot create a string'), { code: 'ERR_STRING_TOO_LONG' });
+			};
+			return {
+				maxMessageSize: Number.POSITIVE_INFINITY,
+				onMessage: (socket, message) => console.log('message ' + message.text),
+				onError: (_socket, error) => console.log('error ' + error.code),
+				onClose: (_socket, event) => console.log('closed ' + event.code),
+			};
+		})()`);
+			const hooks = () => lines().filter((line) => line !== 'released');
+
+			for (let visitor = 0; visitor < 2; visitor += 1) {
+				const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+				onTestFinished(() => client.terminate());
+				await once(client, 'open');
+				const closed = once(client, 'close', { signal: AbortSignal.timeout(4000) });
+				client.send('a'.repeat(1234));
+				client.send('a'.repeat(1234));
+				client.send('later');
+				expect((await closed)[0]).toBe(1009);
+			}
+
+			await vi.waitFor(() => expect(hooks()).toHaveLength(4), { timeout: 4000 });
+			const one = ['error ERR_STRING_TOO_LONG', 'closed 1009'];
+			expect(hooks()).toEqual([...one, ...one]);
+			expect(errorLines().filter((line) => line.includes('sent a message over'))).toHaveLength(1);
+			expect(isRunning()).toBe(true);
+		},
+	);
 
 	it.skipIf(!isInstalled)('ends a silent client with 1006', async () => {
 		const { port, lines } = await serveIn(`{

@@ -13,6 +13,7 @@ function createSocket() {
 		send: vi.fn(),
 		terminate: vi.fn(() => void (transport.isOpen = false)),
 		stopReceiving: vi.fn(),
+		warnOnce: vi.fn(),
 	};
 	transport.send.mockImplementation((data: string | Uint8Array) => {
 		transport.sent += 1;
@@ -28,7 +29,6 @@ function createSocket() {
 
 describe('send', () => {
 	it('ends a connection with more than the limit waiting to be written, logs it once and adds no more', () => {
-		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		const { socket, transport } = createSocket();
 
 		socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES));
@@ -40,7 +40,7 @@ describe('send', () => {
 		expect(transport.sent).toBe(2);
 		expect(transport.terminate).toHaveBeenCalledOnce();
 		expect(transport.stopReceiving).toHaveBeenCalledOnce();
-		expect(warn).toHaveBeenCalledOnce();
+		expect(transport.warnOnce).toHaveBeenCalledOnce();
 	});
 
 	it('sends a single message larger than the limit', () => {

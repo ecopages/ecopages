@@ -37,6 +37,8 @@ export interface WebSocketSendTransport {
 	readonly bufferedAmount: number;
 	/** Aborts once the connection is closed. */
 	readonly closed: AbortSignal;
+	/** Logs a warning a client can cause once, so that reconnecting does not fill the log. */
+	warnOnce(message: string): void;
 }
 
 function toFrame(message: Exclude<OutgoingWebSocketMessage, Blob>): string | Uint8Array {
@@ -139,8 +141,8 @@ class OutgoingMessages {
 			transport.send(frame);
 			return;
 		}
-		appLogger.warn(
-			`[WS:${this.kind}] ended a connection whose client does not read: more than ${OUTGOING_BUFFER_LIMIT_BYTES} bytes were waiting to be sent.`,
+		transport.warnOnce(
+			`[WS:${this.kind}] ended a connection whose client does not read: more than ${OUTGOING_BUFFER_LIMIT_BYTES} bytes were waiting to be sent. Logged once per route.`,
 		);
 		transport.stopReceiving();
 		transport.terminate();

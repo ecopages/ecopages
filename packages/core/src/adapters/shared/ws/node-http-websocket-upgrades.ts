@@ -60,6 +60,14 @@ export type AttachNodeHttpWebSocketUpgradesOptions = {
 
 const attachedUpgradeServers = new WeakSet<NodeHttpServer>();
 
+type ConnectionSettings = {
+	/** Takes the size of each message sent, for the heartbeat. */
+	sent: (byteLength: number) => void;
+	maxMessageSize: number;
+	/** Logs a warning a client can cause once, so that reconnecting does not fill the log. */
+	warnOnce: (message: string) => void;
+};
+
 function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	ws: WsWebSocket,
 	kind: string,
@@ -68,7 +76,7 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	context: TContext,
 	closed: AbortSignal,
 	stopReceiving: () => void,
-	sent: (byteLength: number) => void,
+	{ sent, warnOnce }: ConnectionSettings,
 ): EcopagesSocket<TContext, TParams> {
 	return createEcopagesSocket(
 		{
@@ -79,6 +87,7 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 			close: (code, reason) => ws.close(code, reason),
 			terminate: () => ws.terminate(),
 			stopReceiving,
+			warnOnce,
 			get isOpen() {
 				return ws.readyState === ws.OPEN;
 			},
@@ -182,14 +191,6 @@ function toIncomingMessage(data: RawData, isBinary: boolean): IncomingWebSocketM
 	return { kind: 'binary', data: new Uint8Array(data) };
 }
 
-type ConnectionSettings = {
-	/** Takes the size of each message sent, for the heartbeat. */
-	sent: (byteLength: number) => void;
-	maxMessageSize: number;
-	/** Logs a warning a client can cause once, so that reconnecting does not fill the log. */
-	warnOnce: (message: string) => void;
-};
-
 /**
  * Runs the hooks of one open connection.
  *
@@ -204,6 +205,9 @@ type ConnectionSettings = {
  * never finish. After a failed `onConnect` no other hook runs. Without an `onMessage` hook messages are not held or
  * counted: such a connection may send heartbeats for as long as its `onConnect` runs.
  *
+ * A text message too long to become a string is treated as one over the limit, since the conversion throws where no
+ * hook guard is, which would stop the process.
+ *
  * When a message over the limit ends the connection, `onClose` is told 1009. `ws` reports 1006 then, since it stops
  * reading and so never gets the client's answer to its close frame.
  */
@@ -212,8 +216,9 @@ async function setupNodeWebSocketConnection(
 	wsMatch: WebSocketRouteMatch,
 	search: PageQuery,
 	context: unknown,
-	{ sent, maxMessageSize, warnOnce }: ConnectionSettings,
+	settings: ConnectionSettings,
 ): Promise<void> {
+	const { maxMessageSize, warnOnce } = settings;
 	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
@@ -227,12 +232,32 @@ async function setupNodeWebSocketConnection(
 		context,
 		closed.signal,
 		() => events.refuseMessages(),
-		sent,
+		settings,
 	);
 
+	/** Logs and reports an error of the connection; `isOverLimit` when it is what ends it for a message too large. */
+	const fail = (error: Error, isOverLimit: boolean) => {
+		appLogger.debug(`[WS:${kind}] connection error: ${error.message}`);
+		if (isOverLimit && !events.isRefusing) {
+			endedByMessageLimit = true;
+			warnOnce(
+				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes, or a text too long for a string. Set maxMessageSize on the route, or maxWebSocketMessageSize in eco.config.ts, to change the limit. Logged once per route.`,
+			);
+		}
+		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
+	};
+
 	ws.on('message', (data, isBinary) => {
-		if (!handler.onMessage) return;
-		const message = toIncomingMessage(data, isBinary);
+		if (!handler.onMessage || events.isRefusing) return;
+		let message: IncomingWebSocketMessage;
+		try {
+			message = toIncomingMessage(data, isBinary);
+		} catch (error) {
+			fail(error as Error, true);
+			events.refuseMessages();
+			ws.close(1009);
+			return;
+		}
 		const byteLength = message.kind === 'text' ? Buffer.byteLength(message.text) : message.data.byteLength;
 		const taken = events.message(byteLength, () => {
 			void runWebSocketHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
@@ -250,15 +275,7 @@ async function setupNodeWebSocketConnection(
 	});
 
 	ws.on('error', (error) => {
-		appLogger.debug(`[WS:${kind}] connection error: ${error.message}`);
-		const isOverLimit = (error as NodeJS.ErrnoException).code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH';
-		if (isOverLimit && !events.isRefusing) {
-			endedByMessageLimit = true;
-			warnOnce(
-				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes. Set maxMessageSize on the route, or maxWebSocketMessageSize in eco.config.ts, to allow larger ones.`,
-			);
-		}
-		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
+		fail(error, (error as NodeJS.ErrnoException).code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH');
 	});
 
 	try {

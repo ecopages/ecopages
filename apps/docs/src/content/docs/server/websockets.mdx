@@ -175,7 +175,7 @@ Outgoing messages accept: `string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferVie
 
 ## Message Size
 
-A client may send messages of up to 1 MiB. A larger one closes the connection with code 1009: the server calls `onError`, then `onClose` with code 1009, and logs a warning, once for each route. Change the limit for the app with [`maxWebSocketMessageSize`](/docs/getting-started/configuration#websocket-message-size), or for one route with `maxMessageSize`, which wins over it:
+A client may send messages of up to 1 MiB. A larger one, or a text message too long to become a string (about 512 MiB on Node), closes the connection with code 1009: the server calls `onError`, then `onClose` with code 1009, and logs a warning, once for each route. Change the limit for the app with [`maxWebSocketMessageSize`](/docs/getting-started/configuration#websocket-message-size), or for one route with `maxMessageSize`, which wins over it:
 
 ```typescript
 export const upload = defineWebSocket({
@@ -189,7 +189,7 @@ While an async `onConnect` runs, all held messages together are limited to 1 MiB
 
 ## Slow and Silent Clients
 
-- A client that does not read is disconnected. When a message is sent to a connection that already has more than 16 MiB waiting to be written, the server ends the connection without a close frame, logs a warning, and `onClose` runs with code 1006. The message that goes past 16 MiB is still sent, so one large message is not refused, but a `send` right after it ends the connection, and so can many large sends in a row. Send large data with `sendStream()`, which waits for the client.
+- A client that does not read is disconnected. When a message is sent to a connection that already has more than 16 MiB waiting to be written, the server ends the connection without a close frame, logs a warning, once for each route, and `onClose` runs with code 1006. The message that goes past 16 MiB is still sent, so one large message is not refused, but a `send` right after it ends the connection, and so can many large sends in a row. Send large data with `sendStream()`, which waits for the client.
 - The server pings each connection every 30 seconds and ends one that has not answered by the next ping and has sent nothing since the last one, so `onClose` also runs, with code 1006, for a client that vanished. Browsers answer pings by themselves. A connection that still sends, however slowly, is kept, and so is one that was sent more than 64 KiB since it last answered, since the ping may still be on its way behind that data. If such a client vanished, the operating system ends the connection when its data stays unacknowledged, which can take some minutes.
 
 ## Broadcasting

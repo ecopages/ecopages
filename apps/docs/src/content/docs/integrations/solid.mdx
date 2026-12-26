@@ -215,7 +215,7 @@ In `ecopages dev`, an edit to a file that exports only components shows in the r
 ## Differences from React
 
 - **MDX** has no Solid form. Render it with [Ecopages JSX](/docs/integrations/ecopages-jsx) and `EcoEmbed`, as the `blog-solid` template does. The MDX content is static HTML on a Solid Page.
-- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load a component later, use `lazy` of `solid-js` in a `<Loading>`.
+- **No `ClientOnly` or `dynamic`.** For browser code, use `onSettled` of `solid-js`, which runs after hydration only. To load the code of a component later, use `lazy` of `solid-js` in a `<Loading>`, for a component that first shows after hydration, such as on a click. The server cannot render one on a Page that hydrates: the Page fails with `lazy() called but no asset manifest is set`.
 - **A Layout starts again on every navigation.** With [`browser-router`](/docs/ecosystem/browser-router), the next Page brings its own Layout, and the state inside the old one is gone. Keep what must last in the URL or in `sessionStorage`.
 - **`ctx.renderPartial` returns static HTML** for a component that no Page shows as an island.
 

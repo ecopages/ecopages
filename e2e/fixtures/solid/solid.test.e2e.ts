@@ -43,6 +43,21 @@ test.describe('Finished Solid Pages', () => {
 		expect(await response!.text()).not.toContain('service is down');
 	});
 
+	test('loads a component of lazy that first shows after hydration', async ({ page }) => {
+		const reports = collectReports(page);
+		await page.goto('/lazy/');
+		await hydrated(page);
+
+		await page.getByTestId('open').click();
+
+		await expectCounter(page, 'lazy-counter', 0);
+		expect(reports).toEqual([]);
+	});
+
+	test('fails a Page whose first render has a component of lazy', async ({ request }) => {
+		expect((await request.get('/lazy/?first')).status()).toBe(500);
+	});
+
 	test('runs under a policy that allows scripts by nonce', async ({ page }) => {
 		const reports = collectReports(page);
 		const readViolations = await watchCspViolations(page);

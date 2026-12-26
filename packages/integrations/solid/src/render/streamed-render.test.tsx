@@ -201,7 +201,7 @@ describe('streamView', () => {
 		);
 
 		expect(join(await readAll(frames))).toContain('Unavailable');
-		expect(delivery.onError.mock.calls.map(([reported]) => reported)).toEqual([error]);
+		expect(delivery.onError.mock.calls).toEqual([[error, { retriesInBrowser: false }]]);
 	});
 
 	it('ends at the time limit with the fallbacks in place', async () => {

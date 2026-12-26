@@ -10,7 +10,7 @@ import {
 	withoutDocumentTail,
 } from '../solid-internals/stream-format.ts';
 import { UnsupportedSolidError } from '../solid-internals/unsupported-solid-error.ts';
-import { renderFallbacks, retriesInBrowser, type SolidOnError, type SolidRenderInput } from './finished-render.ts';
+import { renderFallbacks, type SolidOnError, type SolidRenderInput } from './finished-render.ts';
 import { guardView } from './guard-view.ts';
 import { watchDelivery } from './watch-delivery.ts';
 
@@ -150,7 +150,7 @@ export async function streamView(input: SolidStreamInput): Promise<StreamedRende
 			if (handling === 'failed' && !hasShell) {
 				fail(error);
 			} else {
-				delivery.onError(error, { retriesInBrowser: retriesInBrowser(input, handling) });
+				delivery.onError(error, { retriesInBrowser: false });
 			}
 		}) as SolidOnError;
 		const guarded = guardView(view, (error) => {

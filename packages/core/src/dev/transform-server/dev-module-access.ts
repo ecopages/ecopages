@@ -56,11 +56,12 @@ export class AuthorizedFile {
 	}
 }
 
+/** What `read` returns, or `undefined` when the file is gone. The reads of `fileSystem` keep Node's error as the cause. */
 function unlessDeleted<T>(read: () => T): T | undefined {
 	try {
 		return read();
 	} catch (error) {
-		if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+		if ((error as { cause?: { code?: unknown } }).cause?.code === 'ENOENT') return undefined;
 		throw error;
 	}
 }

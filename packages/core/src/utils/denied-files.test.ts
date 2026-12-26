@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { createPath, path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { pathsOnTheWay, reachesDeniedFile } from './denied-files.ts';
+import { isDeniedFile, pathsOnTheWay, reachesDeniedFile } from './denied-files.ts';
 
 describe('pathsOnTheWay', () => {
 	it.each([
@@ -16,6 +16,22 @@ describe('pathsOnTheWay', () => {
 	it('starts below the root of a POSIX path', () => {
 		expect(pathsOnTheWay('/app/a.ts', createPath('posix'))).toEqual(['/app', '/app/a.ts']);
 	});
+});
+
+describe('isDeniedFile', () => {
+	it.each(['.crt', '.pem', '.key', '.p12', '.pfx', '.cer', '.der', '.PEM', '.Key'])(
+		'denies a file named %s, which is all extension',
+		(name) => {
+			expect(isDeniedFile(`/app/certs/${name}`, '/app')).toBe(true);
+		},
+	);
+
+	it.each(['pem', 'key', 'monkey', '.keys', '.keyrc', 'key.pem.ts', '.pem.md', '.key/index.ts', '.environment'])(
+		'does not deny %s',
+		(file) => {
+			expect(isDeniedFile(`/app/src/${file}`, '/app')).toBe(false);
+		},
+	);
 });
 
 describe('reachesDeniedFile', () => {

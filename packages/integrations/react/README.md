@@ -65,7 +65,7 @@ export const AddToCart = eco.component({
 });
 ```
 
-A trigger delays the code of the island and its hydration. An early click or submit is kept and replayed. Props travel as JSON, and the island takes no children and renders one root element. See [Islands](https://ecopages.app/docs/integrations/react#islands).
+A trigger delays the code of the island and its hydration. Once the island's script has run, an early click or submit is kept and replayed; an earlier one is lost, as is one on an `island: true` component before it hydrates. Props travel as JSON, and the island takes no children and renders one root element. See [Islands](https://ecopages.app/docs/integrations/react#islands).
 
 For component-level islands, Ecopages React uses this contract:
 

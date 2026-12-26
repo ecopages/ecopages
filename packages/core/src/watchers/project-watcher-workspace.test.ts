@@ -10,6 +10,8 @@ import { requireBuildRuntime } from '../utils/app-runtime.ts';
 import { createMockBridge, createMockHmrManager, installFakeFileSystemWatch } from './project-watcher.test-helpers.ts';
 import { startHmrManager } from '../adapters/shared/hmr/hmr-manager.test-helpers.ts';
 import type { EcoBuildPlugin } from '../build/contracts/build-types.ts';
+import { applyStylesheetProcessors } from '../assets/asset-processing-service/processors/stylesheet/stylesheet-processor-pipeline.ts';
+import { Processor } from '../plugins/processor.ts';
 
 /**
  * Longest a test waits for the watcher to report a change.
@@ -335,16 +337,20 @@ test('does not restart for a file of a watched linked package that was saved bef
 });
 
 /**
- * A watched app with a linked package whose root is already watched, and a build plugin that saves `saved` while a
- * build holds its earlier source, then waits until the watcher has handled the save.
+ * A watched app with a linked package whose root is already watched. `save` changes its file `saved`, which no build
+ * has read yet, and waits until the watcher has handled the change; `saveDuringBuild` is a build plugin that does so
+ * while a build holds the earlier source.
+ *
+ * The platform can report one write more than once, so `save` then writes a second file and waits for that change
+ * too: a late report of the first save would otherwise reach the watcher after `saved` is recorded.
  */
-async function createSaveDuringBuild(prefix: string, appFiles: Record<string, string>) {
+async function createSaveDuringBuild(prefix: string, appFiles: Record<string, string>, savedName = 'saved.ts') {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), prefix))));
 	roots.push(root);
 	const rootDir = path.join(root, 'app');
 	const packageDir = path.join(root, 'ui');
 	const readEarlier = path.join(packageDir, 'src/earlier.ts');
-	const saved = path.join(packageDir, 'src/saved.ts');
+	const saved = path.join(packageDir, 'src', savedName);
 	mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
 	mkdirSync(path.join(rootDir, 'src'), { recursive: true });
 	mkdirSync(path.dirname(saved), { recursive: true });
@@ -352,6 +358,8 @@ async function createSaveDuringBuild(prefix: string, appFiles: Record<string, st
 	for (const [file, source] of Object.entries(appFiles)) writeFileSync(path.join(rootDir, file), source);
 	writeFileSync(readEarlier, 'export const earlier = 1;');
 	writeFileSync(saved, 'export const value = 1;');
+	const after = path.join(packageDir, 'src/after.ts');
+	writeFileSync(after, 'export const after = 1;');
 	writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'ui', module: 'src/saved.ts' }));
 	symlinkSync(packageDir, path.join(rootDir, 'node_modules/ui'), 'dir');
 	const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
@@ -371,6 +379,14 @@ async function createSaveDuringBuild(prefix: string, appFiles: Record<string, st
 	const applied: string[] = [];
 	index.subscribeToChanges((files) => applied.push(...files));
 
+	const save = async () => {
+		writeFileSync(saved, 'export const value = 2;');
+		await eventually(() => expect(applied).toContain(saved));
+		writeFileSync(after, 'export const after = 2;');
+		await eventually(() => expect(applied).toContain(after));
+		expect(restart).not.toHaveBeenCalled();
+	};
+
 	const saveDuringBuild = (trigger: RegExp): EcoBuildPlugin => {
 		let done = false;
 		return {
@@ -379,15 +395,13 @@ async function createSaveDuringBuild(prefix: string, appFiles: Record<string, st
 				build.transform({ filter: trigger }, async (code) => {
 					if (done) return code;
 					done = true;
-					writeFileSync(saved, 'export const value = 2;');
-					await eventually(() => expect(applied).toContain(saved));
-					expect(restart).not.toHaveBeenCalled();
+					await save();
 					return code;
 				});
 			},
 		};
 	};
-	return { rootDir, saved, config, restart, saveDuringBuild };
+	return { rootDir, saved, config, index, restart, save, saveDuringBuild };
 }
 
 test('restarts for a file of a linked package that was saved while the vendor build that first read it ran', async () => {
@@ -401,6 +415,49 @@ test('restarts for a file of a linked package that was saved while the vendor bu
 
 	await eventually(() => expect(restart).toHaveBeenCalledWith(saved));
 }, 30_000);
+
+test('restarts for a linked stylesheet that was saved while the Processor that first reported it ran', async () => {
+	const { rootDir, saved, config, restart, save } = await createSaveDuringBuild(
+		'eco-save-during-stylesheet-',
+		{},
+		'theme.css',
+	);
+	let done = false;
+	class ReportingProcessor extends Processor {
+		async setup(): Promise<void> {}
+
+		/** Saves once: the watcher processes the saved stylesheet with this Processor too. */
+		override async transformStylesheet(css: string) {
+			if (done) return { css };
+			done = true;
+			await save();
+			return { css, dependencies: [saved] };
+		}
+	}
+	config.processors.set(
+		'reporting',
+		new ReportingProcessor({ name: 'reporting', capabilities: [{ kind: 'stylesheet', extensions: ['*.css'] }] }),
+	);
+
+	await applyStylesheetProcessors(config, '.a {}', path.join(rootDir, 'src/entry.css'));
+
+	await eventually(() => expect(restart).toHaveBeenCalledWith(saved));
+}, 30_000);
+
+test.each([undefined, Number.MAX_SAFE_INTEGER])(
+	'restarts for a saved linked file first recorded with the time %s, once a build that began before the save records it',
+	async (firstReadSince) => {
+		const { saved, index, restart, save } = await createSaveDuringBuild('eco-save-earlier-time-', {});
+		const buildBegan = Date.now();
+		await save();
+		index.recordWatchPath(saved, firstReadSince);
+
+		index.register({ consumer: 'entrypoint', key: saved }, [saved], buildBegan);
+
+		await eventually(() => expect(restart).toHaveBeenCalledWith(saved));
+	},
+	30_000,
+);
 
 test.each([
 	{

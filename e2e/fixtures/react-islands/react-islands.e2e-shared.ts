@@ -71,8 +71,20 @@ async function readModules(
 	};
 }
 
-/** @param options.hasReactRouter - Whether the app runs react-router, so React Pages hydrate and link in place. */
-export function registerIslandTests(test: typeof appTest, options: { hasReactRouter: boolean }): void {
+/** The scripts that hold React itself, found by a name in it that no minifier changes. */
+async function findScriptsWithReact(request: APIRequestContext, urls: string[]): Promise<string[]> {
+	const contents = await Promise.all(urls.map(async (url) => (await request.get(url)).text()));
+	return urls.filter((_url, index) => contents[index]!.includes('__CLIENT_INTERNALS_DO_NOT_USE'));
+}
+
+/**
+ * @param options.hasReactRouter - Whether the app runs react-router, so React Pages hydrate and link in place.
+ * @param options.isDevelopment - Whether `ecopages dev` serves the app, whose update scripts load React early.
+ */
+export function registerIslandTests(
+	test: typeof appTest,
+	options: { hasReactRouter: boolean; isDevelopment?: true },
+): void {
 	test('hydrates the islands inside a Component of another Integration on a React Page', async ({ page, app }) => {
 		const reports = collectReports(page);
 		await page.goto(`${app.url}/react-page/`);
@@ -98,6 +110,205 @@ export function registerIslandTests(test: typeof appTest, options: { hasReactRou
 			expect(reports).toEqual([]);
 		});
 	}
+
+	test('hydrates a declared island inside a React component that got children on a Kita Page', async ({
+		page,
+		app,
+	}) => {
+		const reports = collectReports(page);
+		await page.goto(`${app.url}/card/`);
+
+		await expect(page.locator('[data-eco-island]')).toHaveCount(2);
+		await expect(page.getByTestId('card-load')).toHaveAttribute('data-mounts', '1');
+		for (const name of ['card-load', 'card-interaction']) {
+			await page.getByTestId(name).click();
+			await expect(page.getByTestId(name)).toHaveText('1');
+			await expect(page.getByTestId(name)).toHaveAttribute('data-mounts', '1');
+		}
+		await expect(page.getByText('from Kita')).toBeVisible();
+		expect(reports).toEqual([]);
+	});
+
+	for (const { from, to, island, router } of [
+		{ from: 'plain', to: 'ids', island: 'ids-first', router: 'browser-router' },
+		...(options.hasReactRouter
+			? [{ from: 'plain-react', to: 'react-page', island: 'react-page-first', router: 'react-router' }]
+			: []),
+	]) {
+		test(`hydrates the islands of a Page that ${router} opens from one without any`, async ({ page, app }) => {
+			const reports = collectReports(page);
+			await page.goto(`${app.url}/${from}/`);
+			await expect(page.locator('script[data-eco-script-id="ecopages-react-island-bootstrap"]')).toHaveCount(0);
+			await markDocument(page);
+
+			await page.getByRole('link', { name: to, exact: true }).click();
+
+			await expect(page.getByRole('heading', { name: to, exact: true })).toBeVisible();
+			await expectIslandToWork(page, island);
+			expect(await isSameDocument(page)).toBe(true);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('loads no React for an island inside one that still waits', async ({ page, request, app }) => {
+		const reports = collectReports(page);
+		const scripts: string[] = [];
+		page.on('request', (sent) => {
+			if (sent.resourceType() === 'script') scripts.push(sent.url());
+		});
+		await page.goto(`${app.url}/waiting-card/`, { waitUntil: 'networkidle' });
+		expect(scripts).not.toEqual([]);
+		if (!options.isDevelopment) expect(await findScriptsWithReact(request, scripts)).toEqual([]);
+		await expect(page.locator('script[data-eco-script-id="ecopages-react-island-bootstrap"]')).toHaveCount(0);
+		await expect(page.getByTestId('card-in-place')).toHaveAttribute('data-mounts', '0');
+
+		await page.getByTestId('card-in-place').click();
+
+		await expect(page.getByTestId('card-in-place')).toHaveText('1');
+		await expect(page.getByTestId('card-in-place')).toHaveAttribute('data-mounts', '1');
+		expect(reports).toEqual([]);
+	});
+
+	if (options.hasReactRouter) {
+		test('hydrates declared islands with the Page around them', async ({ page, app }) => {
+			await page.goto(`${app.url}/waiting/`);
+
+			for (const name of ['interaction', 'visible']) {
+				await expect(page.getByTestId(name)).toHaveAttribute('data-mounts', '1');
+				await page.getByTestId(name).click();
+				await expect(page.getByTestId(name)).toHaveText('1');
+			}
+			await expect(page.locator('[data-eco-island]')).toHaveCount(0);
+		});
+	} else {
+		test('hydrates a declared island on a React Page that does not hydrate, and nothing around it', async ({
+			page,
+			app,
+		}) => {
+			const reports = collectReports(page);
+			await page.goto(`${app.url}/declared/`);
+
+			for (const name of ['load', 'idle']) {
+				await expect(page.getByTestId(name)).toHaveAttribute('data-mounts', '1');
+				await page.getByTestId(name).click();
+				await expect(page.getByTestId(name)).toHaveText('1');
+			}
+			await page.getByTestId('none').click();
+			await expect(page.getByTestId('none')).toHaveText('0');
+			await expect(page.getByTestId('none')).toHaveAttribute('data-mounts', '0');
+			expect(reports).toEqual([]);
+		});
+
+		test('sends the same HTML for a component with and without an island option', async ({ request, app }) => {
+			const html = await (await request.get(`${app.url}/declared/`)).text();
+			const buttons = Array.from(html.matchAll(/<button[^>]*>.*?<\/button>/gu), ([button]) =>
+				button.replace(/ data-eco-[\w-]+="[^"]*"/gu, '').replace(/data-testid="\w+"/u, ''),
+			);
+
+			expect(buttons).toHaveLength(3);
+			expect(new Set(buttons).size).toBe(1);
+		});
+
+		test('loads React and an island with a trigger when the trigger fires, and keeps the first click', async ({
+			page,
+			request,
+			app,
+		}) => {
+			const reports = collectReports(page);
+			const scripts: string[] = [];
+			page.on('request', (sent) => {
+				if (sent.resourceType() === 'script') scripts.push(sent.url());
+			});
+			await page.goto(`${app.url}/waiting/`, { waitUntil: 'networkidle' });
+			const button = page.getByTestId('interaction');
+			await expect(button).toHaveAttribute('data-mounts', '0');
+			const before = scripts.length;
+			const islands = await page
+				.locator('[data-eco-late-island-module]')
+				.evaluateAll((hosts) => hosts.map((host) => host.getAttribute('data-eco-late-island-module')!));
+			expect(islands).toHaveLength(2);
+			expect(scripts.filter((url) => islands.some((island) => url.endsWith(island)))).toEqual([]);
+			if (!options.isDevelopment) expect(await findScriptsWithReact(request, scripts)).toEqual([]);
+
+			await button.evaluate((element: HTMLElement) => {
+				element.click();
+				element.click();
+			});
+
+			await expect(button).toHaveText('2');
+			await expect(button).toHaveAttribute('data-mounts', '1');
+			expect(scripts.length).toBeGreaterThan(before);
+			await expect(page.getByTestId('visible')).toHaveAttribute('data-mounts', '0');
+
+			await page.getByTestId('visible').scrollIntoViewIfNeeded();
+			await expect(page.getByTestId('visible')).toHaveAttribute('data-mounts', '1');
+			await page.getByTestId('visible').click();
+			await expect(page.getByTestId('visible')).toHaveText('1');
+			expect(reports).toEqual([]);
+		});
+	}
+
+	for (const { name, url, heading } of [
+		{ name: 'again', url: '/late-links/?again', heading: 'late-links' },
+		{ name: 'away', url: '/ids-next/', heading: 'ids-next' },
+	]) {
+		test(`follows a link inside an island once when it is clicked before the island is ready: ${name}`, async ({
+			page,
+			app,
+		}) => {
+			const reports = collectReports(page);
+			await page.goto(`${app.url}/late-links/`);
+			const island = page.getByTestId('links');
+			const host = page.locator('[data-eco-late-island-module]', { has: island });
+			const module = new URL((await host.getAttribute('data-eco-late-island-module'))!, app.url).pathname;
+			const release = Promise.withResolvers<void>();
+			const requested = Promise.withResolvers<void>();
+			await page.route(
+				({ pathname }) => pathname === module,
+				async (route) => {
+					requested.resolve();
+					await release.promise;
+					await route.continue();
+				},
+			);
+			await page.route(`${app.url}${url}`, async (route) => {
+				await requested.promise;
+				await route.continue();
+			});
+			await markDocument(page);
+			await page.evaluate(() => {
+				Object.assign(window, { swaps: 0 });
+				document.addEventListener('eco:after-swap', () => (window as unknown as { swaps: number }).swaps++);
+			});
+
+			await page.getByRole('link', { name, exact: true }).click();
+			await expect(page).toHaveURL(`${app.url}${url}`);
+			await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+			const loaded = page.waitForResponse((response) => new URL(response.url()).pathname === module);
+			release.resolve();
+			await loaded;
+
+			if (name === 'again') await expect(island).toHaveAttribute('data-mounts', '1');
+			await page.waitForTimeout(200);
+			expect(await isSameDocument(page)).toBe(true);
+			expect(await page.evaluate(() => (window as unknown as { swaps: number }).swaps)).toBe(1);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('hydrates an island on a Page of another Integration when it comes into view', async ({ page, app }) => {
+		await page.goto(`${app.url}/late-links/`, { waitUntil: 'networkidle' });
+		const button = page.getByTestId('far');
+		const host = page.locator('eco-island', { has: button });
+		await expect(host).toHaveCSS('display', 'contents');
+		await expect(button).toHaveAttribute('data-mounts', '0');
+
+		await button.scrollIntoViewIfNeeded();
+
+		await expect(button).toHaveAttribute('data-mounts', '1');
+		await button.click();
+		await expect(button).toHaveText('1');
+	});
 
 	test('preloads the module of each island a page shows, once, and of no other island', async ({
 		page,

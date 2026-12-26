@@ -3,6 +3,9 @@ import type { IslandComponent, IslandHydrationOptions, IslandRoot } from './isla
 export type IslandRecord = {
 	root: IslandRoot;
 	hydrated: boolean;
+	/** Settles once the first commit of the root is done, or its render failed. */
+	ready: Promise<void>;
+	markReady: () => void;
 	/** Puts the lazy triggers back that hydration took off the server HTML. */
 	restoreTriggers: () => void;
 	/** Runs once, after the first commit of the root. */

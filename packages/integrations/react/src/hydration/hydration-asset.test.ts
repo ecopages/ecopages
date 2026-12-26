@@ -303,6 +303,24 @@ describe('HydrationAssetService island assets', () => {
 		});
 	});
 
+	it('links each island bootstrap only where a host of its kind is, so one in place loads no React', async () => {
+		const entries = await createService().collectAppBrowserClientBuildEntries([
+			{ file: islandA, config: { ...config('Counter', islandA), island: { 'on:visible': true } } },
+			{ file: islandB, config: { ...config('Cart', islandB), island: true } },
+		]);
+
+		expect(entries.slice(0, 2).map(({ dependency }) => dependency)).toEqual([
+			expect.objectContaining({
+				importPath: '@ecopages/react/island-bootstrap',
+				requiredElementAttribute: 'data-eco-island-module',
+			}),
+			expect.objectContaining({
+				importPath: '@ecopages/react/late-island-bootstrap',
+				requiredElementAttribute: 'data-eco-late-island-module',
+			}),
+		]);
+	});
+
 	it('collects nothing for a page without islands', async () => {
 		expect(await createService().collectAppBrowserClientBuildEntries([])).toEqual([]);
 	});

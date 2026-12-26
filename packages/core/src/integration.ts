@@ -26,6 +26,14 @@ export { findLostInJson, type LostInJson } from './utils/lost-in-json.ts';
 export { normalizeBasePath } from './utils/base-path.ts';
 export { ECO_DOCUMENT_OWNER_ATTRIBUTE } from './router/client/navigation-coordinator.ts';
 export { requireAppRuntime } from './utils/app-runtime.ts';
+/** @internal For the server components of `@ecopages/react`, whose one route runs the middleware of the function a call names. */
+export { flattenMiddleware, isGuardStage } from './middleware/create-middleware.ts';
+/** @internal See {@link flattenMiddleware}. */
+export { runMiddlewareChain } from './adapters/shared/http/run-middleware-chain.ts';
+/** @internal For the server components of `@ecopages/react`, whose calls keep the cross-site check when an app turns `csrf` off. */
+export { assertTrustedOrigins, refuseCrossSiteRequest } from './adapters/shared/http/request-origin.ts';
+/** @internal For the server components of `@ecopages/react`, which reads a body only after a function's own access check. */
+export { readSchemaBody } from './adapters/shared/http/schema-body.ts';
 export { defineServeIntegration } from './plugins/define-integration.ts';
 export type {
 	AnyIntegrationPlugin,

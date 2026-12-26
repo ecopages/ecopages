@@ -16,7 +16,7 @@ import { RolldownBuildAdapter } from '../../../../core/src/build/rolldown/rolldo
 import { getBuildEntryOutput } from '../../../../core/src/build/build-graph.ts';
 import { assertBuildSucceeded } from '../../../../core/src/build/build-log.ts';
 import { DevModuleAccess } from '../../../../core/src/dev/transform-server/dev-module-access.ts';
-import type { ClientGraphBoundaryEntry } from './boundary-plugin.ts';
+import type { ClientGraphBoundaryEntry, ReplaceBrowserModule } from './boundary-plugin.ts';
 
 const keyed = (filepath: string): ClientGraphBoundaryEntry => ({ sourceKey: filepath, filepath });
 
@@ -30,6 +30,7 @@ type OnLoadRegistration = {
 function createPluginTestHarness(
 	pluginOptions?: Parameters<typeof createClientGraphBoundaryPlugin>[0],
 	entrypoints?: Readonly<Record<string, string>>,
+	watched: string[] = [],
 ) {
 	const onLoadRegistrations: OnLoadRegistration[] = [];
 	const builder: EcoBuildPluginBuilder = {
@@ -41,7 +42,7 @@ function createPluginTestHarness(
 		module: (_specifier, _callback) => {},
 		transform: () => {},
 		onEnd: () => {},
-		addWatchFile: () => {},
+		addWatchFile: (file) => void watched.push(file),
 		resolve: async () => undefined,
 	};
 
@@ -538,6 +539,126 @@ describe('createClientGraphBoundaryPlugin', () => {
 		} finally {
 			rmSync(tempDir, { recursive: true, force: true });
 		}
+	});
+
+	describe('a module another plugin replaces', () => {
+		const STUB = [
+			"import { parse } from './format.ts';",
+			"export { trim } from './format.ts';",
+			"import './setup.ts';",
+			"export const save = () => parse('stub');",
+		].join('\n');
+		const replacing: ReplaceBrowserModule = async (_build, file) => (file.endsWith('/save.ts') ? STUB : undefined);
+		async function buildIsland(replaceModule?: ReplaceBrowserModule, more = '') {
+			const tempDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-client-graph-'))));
+			const write = (name: string, lines: string[]) => {
+				writeFileSync(path.join(tempDir, name), lines.join('\n'));
+				return path.join(tempDir, name);
+			};
+			write('format.ts', [
+				'export const format = (value) => `formatted-${value}`;',
+				'export const parse = (value) => `parsed-${value}`;',
+				'export const trim = (value) => `trimmed-${value}`;',
+				'export const unnamed = (value) => `unnamed-${value}`;',
+			]);
+			write('setup.ts', ["globalThis.ready = 'set-up';"]);
+			write('save.ts', [
+				"import { randomUUID } from 'node:crypto';",
+				"import { insert } from './db.server.ts';",
+				"const KEY = 'server-secret';",
+				'export const save = () => insert(KEY, randomUUID());',
+			]);
+			const island = write('island.tsx', [
+				"import { format } from './format.ts';",
+				"import { save, trim } from './save.ts';",
+				'export default () => format(trim(save()));',
+				more,
+			]);
+			try {
+				const result = await new RolldownBuildAdapter().build({
+					environment: 'browser',
+					entrypoints: { island },
+					outdir: path.join(tempDir, 'dist'),
+					root: tempDir,
+					target: 'browser',
+					format: 'esm',
+					splitting: true,
+					plugins: [
+						createClientGraphBoundaryPlugin({
+							absWorkingDir: tempDir,
+							projectRoot: tempDir,
+							entrypoint: keyed(island),
+							groupedEntrypoints: [island].map(keyed),
+							replaceModule,
+						}),
+					],
+				});
+				assertBuildSucceeded(result, 'Build failed');
+				return result.outputs
+					.filter((output) => output.path.endsWith('.js'))
+					.map((output) => readFileSync(output.path, 'utf8'))
+					.join('\n');
+			} finally {
+				rmSync(tempDir, { recursive: true, force: true });
+			}
+		}
+
+		it('is loaded in place of the source with the server code, and keeps the exports it imports', async () => {
+			const output = await buildIsland(replacing);
+
+			for (const kept of ['formatted-', 'parsed-', 'trimmed-', 'set-up']) expect(output).toContain(kept);
+			expect(output).not.toContain('unnamed-');
+			expect(output).not.toMatch(/server-secret|node:crypto/);
+		});
+
+		it.each([
+			['export *', "export * from './format.ts';"],
+			['a dynamic import', "export const later = () => import('./format.ts');"],
+		])('keeps every export of a module it also takes with %s', async (_name, statement) => {
+			const taking: ReplaceBrowserModule = async (...module) =>
+				(await replacing(...module)) && `${STUB}\n${statement}`;
+
+			expect(await buildIsland(taking, "export * from './save.ts';")).toContain('unnamed-');
+		});
+
+		it('fails the build with the error of its replacement, and names the file', async () => {
+			const failing: ReplaceBrowserModule = async (...module) => {
+				if (await replacing(...module)) throw new Error('refused');
+				return undefined;
+			};
+
+			await expect(buildIsland(failing)).rejects.toThrow(/save\.ts[^]*refused|refused[^]*save\.ts/);
+		});
+
+		it.each(['', '?eco-variant=react-boundary'])(
+			'is loaded for the id with "%s", with its files to watch',
+			async (variant) => {
+				await withTempDir(async (tempDir) => {
+					const file = path.join(tempDir, 'save.ts');
+					writeFileSync(file, "import 'node:crypto'; export const save = 'server-secret';", 'utf-8');
+					const watched: string[] = [];
+					const harness = createPluginTestHarness(
+						{
+							projectRoot: tempDir,
+							absWorkingDir: tempDir,
+							replaceModule: async (build, target) => {
+								build.addWatchFile(`${target}.read`);
+								return STUB;
+							},
+						},
+						undefined,
+						watched,
+					);
+
+					expect(await harness.transformFile(`${file}${variant}`)).toBe(STUB);
+					expect(watched).toEqual([`${file}.read`]);
+				});
+			},
+		);
+
+		it('is refused for its server code when nobody says it is replaced', async () => {
+			await expect(buildIsland()).rejects.toThrow(/Forbidden client import/);
+		});
 	});
 
 	it('builds a browser Page after pruning server-only middleware before resolution', async () => {

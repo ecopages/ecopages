@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { ReactRenderError } from './errors.ts';
 import { assertDocumentIsRoot } from './trigger-root-checks.ts';
 import type { ReactRuntimeModules } from './react-runtime.ts';
+import { onRenderAbort } from './render-signal.ts';
 
 export type ReactStreamOptions = Pick<RenderDelivery, 'renderId' | 'nonce' | 'signal'> & {
 	/** Whether the tree renders the `<html>` element. */
@@ -371,6 +372,6 @@ export function streamReactHtml(
 			},
 		});
 		if (signal.aborted) setImmediate(() => abort(signal.reason));
-		else signal.addEventListener('abort', () => abort(signal.reason), { once: true });
+		else onRenderAbort(signal, () => abort(signal.reason));
 	});
 }

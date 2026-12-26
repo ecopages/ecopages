@@ -4,29 +4,43 @@ import {
 	type ForeignChildInterceptionInput,
 	createIntegrationRenderer,
 	type IntegrationRendererHookFactory,
+	type IntegrationRendererOptions,
 	LayoutChildrenNotRenderedError,
 	type PageClientPlan,
+	type PageClientPlanIslandEntry,
 	selectHydrationIslandEntries,
 } from '@ecopages/core/integration';
+import { isHydratable } from 'solid-js';
 import { composeView, type ViewPart } from '../compose-view.ts';
-import { createRootAssets, type RootBootstrap } from '../root/root-assets.ts';
+import { createRootAssets, type RootBootstraps, type RootSource } from '../root/root-assets.ts';
 import { rejectHeadTags } from '../solid-internals/head-tags.ts';
 import { foreignSubtree, openForeignSubtree, wrapContent } from '../solid-internals/server-markup.ts';
 import {
 	BOOTSTRAP_PACKAGE,
 	BOOTSTRAP_SCRIPT_ID,
 	DEVELOPMENT_BOOTSTRAP_PACKAGE,
+	DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
+	LATE_BOOTSTRAP_PACKAGE,
+	LATE_BOOTSTRAP_SCRIPT_ID,
 	SOLID_PLUGIN_NAME,
 } from '../solid.constants.ts';
 import { assertDocumentHead, assertLeavesDocumentToHtml, dropDocumentElements } from './document-elements.ts';
 import { renderFinished } from './finished-render.ts';
-import { type ComposedPageRoot, prepareView } from './solid-root.ts';
+import { warnIslandInPlace } from './island-in-place.ts';
+import { type ComposedPageRoot, type HydratesPage, prepareView } from './solid-root.ts';
 import { streamView } from './streamed-render.ts';
 
-const BOOTSTRAP: RootBootstrap = {
-	importPath: BOOTSTRAP_PACKAGE,
-	developmentImportPath: DEVELOPMENT_BOOTSTRAP_PACKAGE,
-	scriptId: BOOTSTRAP_SCRIPT_ID,
+const BOOTSTRAPS: RootBootstraps = {
+	direct: {
+		importPath: BOOTSTRAP_PACKAGE,
+		developmentImportPath: DEVELOPMENT_BOOTSTRAP_PACKAGE,
+		scriptId: BOOTSTRAP_SCRIPT_ID,
+	},
+	late: {
+		importPath: LATE_BOOTSTRAP_PACKAGE,
+		developmentImportPath: DEVELOPMENT_LATE_BOOTSTRAP_PACKAGE,
+		scriptId: LATE_BOOTSTRAP_SCRIPT_ID,
+	},
 };
 const RESULT = { canAttachAttributes: true, integrationName: SOLID_PLUGIN_NAME };
 
@@ -49,28 +63,72 @@ function getPageFiles({ config }: EcoComponent): string[] {
 	);
 }
 
+/** The files of the islands of a plan. A declared one can be in children that are HTML in the browser, also on a Page that hydrates. */
+const toRootSource = ({ file, component }: PageClientPlanIslandEntry): RootSource => ({
+	file,
+	isLate: typeof component.config?.island === 'object',
+});
+
+/** @throws When an Island of a Solid tree got children, which would not be in the browser. */
+function assertNoChildren({ component, props }: ForeignChildInterceptionInput): void {
+	if (props.children === undefined) return;
+	throw new Error(
+		`[ecopages] The island in ${component.config?.identity?.file ?? 'an unknown file'} got children, and an island in a Solid tree takes none: they would not be in the browser. Render them inside the island, or make only the interactive part of it the island.`,
+	);
+}
+
+/**
+ * Whether a Solid Component is part of the tree around it, rather than an Island of its own.
+ *
+ * @remarks
+ * It is asked before anything reads the props: reading JSX in a prop creates it, and Solid counts what it creates to
+ * number the elements for hydration.
+ *
+ * @throws When an Island got children.
+ */
+function rendersInPlace(input: ForeignChildInterceptionInput, around: ComponentRenderInput): boolean {
+	const { component } = input;
+	if (!component.config?.island || component === around.component) return true;
+	if (isHydratable()) {
+		warnIslandInPlace(component, around);
+		return true;
+	}
+	assertNoChildren(input);
+	return false;
+}
+
+export type SolidRendererSettings = { hydratesPage: HydratesPage };
+
 let rendersOutsideRoutes = 0;
 
-const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver, assetProcessingIntegration }) => {
+const createHooks = (
+	{ hydratesPage }: SolidRendererSettings,
+	{ appConfig, assetResolver, assetProcessingIntegration }: Parameters<IntegrationRendererHookFactory>[0],
+): ReturnType<IntegrationRendererHookFactory> => {
 	const composedPages = new WeakMap<EcoComponent, ComposedPageRoot>();
 
 	const prepare = async (input: ComponentRenderInput) => {
 		const renderId = `${input.delivery?.renderId ?? `eco-solid-${++rendersOutsideRoutes}`}-`;
-		const prepared = await prepareView(appConfig, input, renderId, composedPages.get(input.component));
+		const prepared = await prepareView(appConfig, input, renderId, {
+			composed: composedPages.get(input.component),
+			hydratesPage,
+		});
 		const ownsHead = input.documentPart === 'html';
 		return { ...prepared, renderId, view: ownsHead ? prepared.view : rejectHeadTags(prepared.view) };
 	};
 
-	const createIslandAssets = (plan: PageClientPlan) => {
-		const files = selectHydrationIslandEntries(plan, SOLID_PLUGIN_NAME).map(({ file }) => file);
-		return createRootAssets(appConfig, files, BOOTSTRAP);
-	};
+	const createIslandAssets = (plan: PageClientPlan) =>
+		createRootAssets(
+			appConfig,
+			selectHydrationIslandEntries(plan, SOLID_PLUGIN_NAME).map(toRootSource),
+			BOOTSTRAPS,
+		);
 
 	return {
 		renderComponent: async (input) => {
-			const { view, renderId, open, close, isIsland } = await prepare(input);
+			const { view, renderId, hydrates, open, close, isIsland } = await prepare(input);
 			const componentInstanceId = input.integrationContext?.componentInstanceId;
-			const html = await renderFinished({ view, renderId, delivery: input.delivery });
+			const html = await renderFinished({ view, renderId, hydrates, delivery: input.delivery });
 			if (input.documentPart === 'page') assertLeavesDocumentToHtml(html, getPageFiles(input.component));
 			return {
 				...RESULT,
@@ -85,9 +143,9 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 			};
 		},
 		streamComponent: async (input, delivery) => {
-			const { view, renderId, open, close } = await prepare({ ...input, delivery });
+			const { view, renderId, hydrates, open, close } = await prepare({ ...input, delivery });
 			const isDocument = input.documentPart === 'html';
-			const { shell, frames } = await streamView({ view, renderId, delivery, isDocument });
+			const { shell, frames } = await streamView({ view, renderId, hydrates, delivery, isDocument });
 			const result = { ...RESULT, shell: `${open}${shell}${close}`, frames };
 			if (input.documentPart !== 'page') return result;
 			const files = getPageFiles(input.component);
@@ -116,11 +174,11 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 			};
 		},
 		collectPageBrowserGraphContribution: async ({ file, pageModule }) => {
-			const page = pageModule.default as EcoComponent | undefined;
-			return {
-				dependencies: await createRootAssets(appConfig, [page?.config?.identity?.file ?? file], BOOTSTRAP),
-			};
+			const page = pageModule.default as EcoComponent;
+			const roots = hydratesPage(page) ? [{ file: page.config?.identity?.file ?? file }] : [];
+			return { dependencies: await createRootAssets(appConfig, roots, BOOTSTRAPS) };
 		},
+		isolatesIsland: () => true,
 		buildIslandClientAssets: async (plan) => {
 			const dependencies = [...(await createIslandAssets(plan)), ...plan.lazyClientEntries];
 			if (dependencies.length === 0) return { processedAssets: [] };
@@ -133,30 +191,34 @@ const createHooks: IntegrationRendererHookFactory = ({ appConfig, assetResolver,
 	};
 };
 
-const BaseRenderer = createIntegrationRenderer(SOLID_PLUGIN_NAME, createHooks);
+const BaseRenderer = createIntegrationRenderer(SOLID_PLUGIN_NAME);
 
 /**
  * Renders Solid Pages, Layouts and Components on the server.
  *
  * @remarks
  * A Component of another Integration leaves core's token in the tree, in an element the browser claims. Its children
- * may wait for async content, so core gets them as a markup node, whose HTML it reads once the render is done.
+ * may wait for async content, so core gets them as a markup node, whose HTML it reads once the render is done. A Solid
+ * Component renders in place, unless it declares itself an Island and the tree around it does not hydrate.
  */
 export class SolidRenderer extends BaseRenderer {
+	constructor(options: IntegrationRendererOptions, settings: SolidRendererSettings = { hydratesPage: () => true }) {
+		super({ ...options, hooks: (factoryOptions) => createHooks(settings, factoryOptions) });
+	}
+
 	protected override createForeignChildRuntime(
 		options: Parameters<InstanceType<typeof BaseRenderer>['createForeignChildRuntime']>[0],
 	) {
 		const queue = super.createForeignChildRuntime(options);
 		return {
 			interceptForeignChild: (input: ForeignChildInterceptionInput) => {
-				if (!input.targetIntegration || input.targetIntegration === SOLID_PLUGIN_NAME) {
-					return { kind: 'inline' as const };
-				}
+				const isOwn = !input.targetIntegration || input.targetIntegration === SOLID_PLUGIN_NAME;
+				if (isOwn && rendersInPlace(input, options.renderInput)) return { kind: 'inline' as const };
 				const { props } = input;
 				const own = Object.fromEntries(
 					Object.keys(props).flatMap((name) => (name === 'children' ? [] : [[name, props[name]]])),
 				);
-				const subtree = 'children' in props ? openForeignSubtree(() => props.children) : undefined;
+				const subtree = !isOwn && 'children' in props ? openForeignSubtree(() => props.children) : undefined;
 				const children = subtree && {
 					nodeType: 11,
 					get outerHTML() {
@@ -167,7 +229,9 @@ export class SolidRenderer extends BaseRenderer {
 					...input,
 					props: children ? { ...own, children } : own,
 				});
-				if (!result || !('kind' in result) || result.kind !== 'resolved') return result;
+				if (!result || !('kind' in result) || result.kind !== 'resolved') {
+					return isOwn ? { kind: 'inline' as const } : result;
+				}
 				const html = result.value as string;
 				return { kind: 'resolved' as const, value: subtree ? subtree.wrap(html) : foreignSubtree(html) };
 			},

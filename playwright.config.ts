@@ -335,6 +335,55 @@ const projects: AppProject[] = [
 		},
 	},
 	{
+		name: 'react-server-dev-e2e',
+		testMatch: 'playground/react-server/e2e/*.dev.test.e2e.ts',
+		workers: 1,
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'playground/react-server', linkOutside: ['playground-react-server-shared'] },
+		},
+	},
+	{
+		name: 'react-server-start-e2e',
+		testMatch: 'playground/react-server/e2e/*.start.test.e2e.ts',
+		workers: 1,
+		timeout: 60_000,
+		use: { ...chrome, appOptions: { source: 'playground/react-server', serve: 'moved-start' } },
+	},
+	{
+		name: 'react-server-bun-start-e2e',
+		testMatch: 'playground/react-server/e2e/*.start.test.e2e.ts',
+		workers: 1,
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'playground/react-server', serve: 'moved-start', runtime: 'bun' },
+		},
+	},
+	...(['dev', 'moved-start'] as const).map((serve): AppProject => ({
+		name: `react-server-no-router-${serve === 'dev' ? 'dev' : 'start'}-e2e`,
+		testMatch: 'playground/react-server/e2e/*.plain.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'playground/react-server', serve, env: { DEMO_ROUTER: 'off' } },
+		},
+	})),
+	{
+		name: 'react-islands-html-start-e2e',
+		testMatch: 'e2e/fixtures/react-islands/react-islands.html.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/react-islands',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_REACT_ROUTER: 'true', ECOPAGES_E2E_REACT_HTML: 'true' },
+			},
+		},
+	},
+	{
 		name: 'react-streaming-dev-e2e',
 		testMatch: 'e2e/fixtures/react-streaming/react-streaming.dev.test.e2e.ts',
 		timeout: 60_000,
@@ -357,21 +406,43 @@ const projects: AppProject[] = [
 	},
 	{
 		name: 'solid-start-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.streaming}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start' } },
 	},
 	{
 		name: 'solid-start-bun-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.streaming}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.foreign,.islands,.streaming}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid', serve: 'moved-start', runtime: 'bun' } },
 	},
 	{
 		name: 'solid-dev-e2e',
-		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign}.test.e2e.ts',
+		testMatch: 'e2e/fixtures/solid/solid{,.dev,.foreign,.islands}.test.e2e.ts',
 		timeout: 60_000,
 		use: { ...chrome, appOptions: { source: 'e2e/fixtures/solid' } },
+	},
+	{
+		name: 'solid-static-start-e2e',
+		testMatch: 'e2e/fixtures/solid/solid.static.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'e2e/fixtures/solid',
+				serve: 'moved-start',
+				env: { ECOPAGES_E2E_SOLID_STATIC_PAGES: 'true' },
+			},
+		},
+	},
+	{
+		name: 'solid-static-dev-e2e',
+		testMatch: 'e2e/fixtures/solid/solid.static{,.dev}.test.e2e.ts',
+		timeout: 60_000,
+		use: {
+			...chrome,
+			appOptions: { source: 'e2e/fixtures/solid', env: { ECOPAGES_E2E_SOLID_STATIC_PAGES: 'true' } },
+		},
 	},
 	{
 		name: 'solid-only-start-e2e',

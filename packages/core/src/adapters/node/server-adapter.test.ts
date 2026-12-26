@@ -21,6 +21,8 @@ import { ServerRouteHandler } from '../shared/runtime/server-route-handler.ts';
 import { ServerRequestPipeline } from '../shared/runtime/server-request-pipeline.ts';
 import { createBuildHost, type ServerStaticBuilder } from '../shared/runtime/server-static-builder.ts';
 import { createDevHost } from '../../dev.ts';
+import { appLogger } from '../../global/app-logger.ts';
+import { RouteRendererFactory } from '../../route-renderer/route-renderer.ts';
 
 const upgrades = vi.hoisted(() => ({ attach: vi.fn() }));
 const devBridge = vi.hoisted(() => ({ reload: vi.fn() }));
@@ -270,6 +272,96 @@ describe('NodeServerAdapter', () => {
 		expect(other.headers.has('Access-Control-Allow-Origin')).toBe(false);
 	});
 
+	it('serves the routes of an Integration through the pipeline of the app, whose route wins a tie', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-routes-')));
+		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const answers = vi.fn((name: string) => new Response(name));
+		appConfig.integrations[0]!.serveIntegration.routes = ({ appConfig: given }) => {
+			expect(given).toBe(appConfig);
+			return ['/shared', '/own'].map((route) => ({
+				path: route,
+				method: 'POST',
+				handler: () => answers('integration'),
+			}));
+		};
+		const adapter = makeNodeServerAdapter({
+			appConfig,
+			options: { watch: false },
+			apiHandlers: [{ path: '/shared', method: 'POST', handler: () => answers('app') }],
+		});
+		adapter.setReadyForTest();
+		const post = (route: string, site: string) =>
+			adapter.handleRequest(
+				new Request(`http://localhost:3000${route}`, { method: 'POST', headers: { 'Sec-Fetch-Site': site } }),
+			);
+
+		expect(await (await post('/shared', 'same-origin')).text()).toBe('app');
+		expect(await (await post('/own', 'same-origin')).text()).toBe('integration');
+		expect((await post('/own', 'cross-site')).status).toBe(403);
+		expect(answers).toHaveBeenCalledTimes(2);
+	});
+
+	it('refuses, when it is created, an Integration route without a path and one two Integrations share', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-paths-')));
+		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const integration = appConfig.integrations[0]!;
+		const serveRoute = (route: string) => {
+			integration.serveIntegration.routes = () => [
+				{ path: route, method: 'POST', handler: () => new Response('own') },
+			];
+		};
+		const create = () => makeNodeServerAdapter({ appConfig, options: { watch: false } });
+
+		serveRoute('');
+		expect(create).toThrow(`Invalid route path for POST in the "${integration.name}" Integration`);
+		serveRoute('/own/:id');
+		expect(create).not.toThrow();
+		appConfig.integrations.push(integration);
+		expect(create).toThrow('answer the same requests. Give one of them another path.');
+	});
+
+	it('sets an Integration up before its route runs, also when no render did', async () => {
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-integration-ready-')));
+		onTestFinished(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+		const appConfig = await finalizeEcoPagesConfig({ rootDir });
+		const integration = appConfig.integrations[0]!;
+		const events: string[] = [];
+		vi.spyOn(integration, 'setup').mockImplementation(async () => {
+			await Promise.resolve();
+			events.push('setup');
+		});
+		vi.spyOn(integration, 'refreshResolvedIntegrationDependencies').mockResolvedValue(undefined);
+		integration.serveIntegration.routes = () => {
+			events.push('routes');
+			return [
+				{
+					path: '/own',
+					method: 'GET',
+					middleware: [
+						(_context, next) => {
+							events.push('middleware');
+							return next();
+						},
+					],
+					handler: () => {
+						events.push('handler');
+						return new Response('own');
+					},
+				},
+			];
+		};
+		const adapter = makeNodeServerAdapter({ appConfig, options: { watch: false } });
+		adapter.setReadyForTest();
+		const get = () => adapter.handleRequest(new Request('http://localhost:3000/own'));
+
+		expect(await (await get()).text()).toBe('own');
+		expect(events).toEqual(['routes', 'setup', 'middleware', 'handler']);
+		await get();
+		expect(events.filter((event) => event === 'setup')).toHaveLength(1);
+	});
+
 	it('returns 499 for an error the abort of the request caused', async () => {
 		const adapter = makeNodeServerAdapter({ options: { watch: false } });
 		adapter.setReadyForTest();
@@ -341,6 +433,88 @@ describe('NodeServerAdapter', () => {
 			await adapter.dispose();
 			fs.rmSync(rootDir, { recursive: true, force: true });
 		}
+	});
+
+	describe('what preview cannot serve', () => {
+		/** A preview under `/repo` of an app with an exported `about.html` and one route of each kind. */
+		async function startPreview({ serverBundle = true } = {}) {
+			const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-preview-refusal-')));
+			const appConfig = await finalizeEcoPagesConfig({ rootDir, basePath: '/repo', integrations: [] });
+			appConfig.templatesExt.push('.tsx');
+			const { distDir, pagesDir } = appConfig.absolutePaths;
+			fs.mkdirSync(distDir, { recursive: true });
+			fs.writeFileSync(path.join(distDir, 'about.html'), '<h1>About</h1>');
+			if (serverBundle) {
+				const serverDir = path.join(distDir, '..', 'server');
+				fs.mkdirSync(serverDir, { recursive: true });
+				fs.writeFileSync(path.join(serverDir, 'app.mjs'), '');
+				fs.writeFileSync(path.join(serverDir, 'manifest.json'), JSON.stringify({ serverEntry: 'app.mjs' }));
+			}
+			fs.mkdirSync(path.join(pagesDir, 'posts'), { recursive: true });
+			fs.writeFileSync(path.join(pagesDir, 'health.api.ts'), '');
+			fs.writeFileSync(path.join(pagesDir, 'posts', '[slug].tsx'), '');
+			const getPageRenderer = vi.spyOn(RouteRendererFactory.prototype, 'getPageRenderer');
+			const viewLoader = vi.fn();
+			const warn = vi.spyOn(appLogger, 'warn');
+			const adapter = makeNodeServerAdapter({
+				appConfig,
+				serveOptions: { hostname: '127.0.0.1', port: 0 },
+				options: { watch: false },
+				apiHandlers: [{ method: 'GET', path: '/api/hello', handler: () => new Response('hello') }],
+				staticRoutes: [{ path: '/view', loader: viewLoader }],
+			});
+			onTestFinished(async () => {
+				getPageRenderer.mockRestore();
+				warn.mockRestore();
+				await adapter.dispose();
+				fs.rmSync(rootDir, { recursive: true, force: true });
+			});
+			const origin = await adapter.servePreviewOnly();
+			return {
+				getPageRenderer,
+				viewLoader,
+				request: async (pathname: string, method = 'GET') =>
+					(await fetch(`${origin}${pathname}`, { method })).status,
+				messages: () =>
+					warn.mock.calls.map(([message]) => String(message)).filter((m) => m.includes('ecopages start')),
+			};
+		}
+
+		it('says nothing for a served file or a path no route matches', async () => {
+			const { request, messages } = await startPreview();
+
+			expect(await request('/repo/about')).toBe(200);
+			expect(await request('/repo/missing.png')).toBe(404);
+			expect(await request('/repo/missing')).toBe(404);
+			expect(messages()).toEqual([]);
+		});
+
+		it('says nothing when the build wrote no server bundle, which ecopages start refuses', async () => {
+			const { request, messages } = await startPreview({ serverBundle: false });
+
+			expect(await request('/repo/posts/mistyped')).toBe(404);
+			expect(await request('/repo/posts/mistyped', 'POST')).toBe(405);
+			expect(messages()).toEqual([]);
+		});
+
+		it.each([
+			{ kind: 'a method preview refuses', method: 'POST', pathname: '/repo/_eco/server/rename', status: 405 },
+			{ kind: 'an app handler', method: 'GET', pathname: '/repo/api/hello', status: 404 },
+			{ kind: 'an endpoint file', method: 'GET', pathname: '/repo/health', status: 404 },
+			{ kind: 'a Page', method: 'GET', pathname: '/repo/posts/unlisted', status: 404 },
+			{ kind: 'an app.static() view', method: 'GET', pathname: '/repo/view', status: 404 },
+		])('names the public path for $kind, once, loading no module', async ({ method, pathname, status }) => {
+			const { request, messages, getPageRenderer, viewLoader } = await startPreview();
+
+			expect(await request('/repo/about')).toBe(200);
+			expect(messages()).toEqual([]);
+			expect(await request(pathname, method)).toBe(status);
+			expect(await request('/repo/api/hello', 'POST')).toBe(405);
+			expect(messages()).toHaveLength(1);
+			expect(messages()[0]).toContain(`${method} ${pathname} with ${status}`);
+			expect(getPageRenderer).not.toHaveBeenCalled();
+			expect(viewLoader).not.toHaveBeenCalled();
+		});
 	});
 
 	it('previewing a finished build leaves it untouched', async () => {

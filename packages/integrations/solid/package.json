@@ -35,6 +35,8 @@
 		},
 		"./bootstrap": "./src/browser/bootstrap.ts",
 		"./development-bootstrap": "./src/browser/development-bootstrap.ts",
+		"./late-bootstrap": "./src/browser/late-bootstrap.ts",
+		"./development-late-bootstrap": "./src/browser/development-late-bootstrap.ts",
 		"./foreign-boundary": "./src/browser/foreign-boundary.ts",
 		"./refresh": "./src/browser/refresh.ts"
 	},
@@ -48,6 +50,7 @@
 	},
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
+		"@ecopages/logger": "^0.3.0",
 		"@solidjs/compiler": "2.0.5",
 		"magic-string": "^1.5.2",
 		"oxc-resolver": "^11.25.0"

@@ -43,7 +43,7 @@ export type DevSessionOptions = {
 /** The largest message the hot-update socket takes; the server reads none of them. */
 const HMR_MAX_MESSAGE_BYTES = 64 * 1024;
 
-/** What {@link disposeDevWebSocketServer} needs of a WebSocket server. */
+/** What disposal uses of the dev WebSocket server. The published types of core must not name `ws`. */
 export type DisposableWebSocketServer = {
 	readonly clients: Iterable<{ terminate(): void }>;
 	close(callback: (error?: Error) => void): void;

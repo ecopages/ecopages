@@ -32,6 +32,9 @@ import {
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_HMR_SETUP_PACKAGE,
 	ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_BOOTSTRAP_PACKAGE,
+	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
+	LATE_ISLAND_MODULE_ATTRIBUTE,
 	PAGE_BOOTSTRAP_PACKAGE,
 	PAGE_BOOTSTRAP_SCRIPT_ID,
 	PAGE_HMR_SETUP_PACKAGE,
@@ -78,6 +81,9 @@ export function getIslandComponentKey(sourceKey: string, config?: EcoComponentCo
 }
 
 type IslandInput = { file: string; config?: EcoComponentConfig };
+
+/** Whether the Island waits for a trigger, with its code. */
+const isLateIsland = ({ config }: IslandInput): boolean => typeof config?.island === 'object';
 
 /**
  * Manages the creation of client-side hydration assets for React pages and component islands.
@@ -142,14 +148,18 @@ export class HydrationAssetService {
 	 * @remarks
 	 * The tag has one src and one id on every Page, so a navigation that brings a Page with the same bootstrap
 	 * reruns it instead of loading it again, and the bootstrap reads the new Page's data.
+	 *
+	 * @param options.hostAttribute - Links the script only where the document has a host with this attribute: an Island
+	 * of the plan can render in place, inside another one that waits, and React must not load for it.
 	 */
 	private createBootstrapScript(
 		importPath: string,
 		scriptId: string,
-		extra: Record<string, string> = {},
+		{ attributes, hostAttribute }: { attributes?: Record<string, string>; hostAttribute?: string } = {},
 	): AssetDefinition {
 		return AssetFactory.createNodeModuleScript({
 			position: 'head',
+			...(hostAttribute && { requiredElementAttribute: hostAttribute }),
 			importPath,
 			name: scriptId,
 			bundle: true,
@@ -160,7 +170,7 @@ export class HydrationAssetService {
 				'data-eco-rerun': 'true',
 				'data-eco-script-id': scriptId,
 				'data-eco-persist': 'true',
-				...extra,
+				...attributes,
 			},
 		});
 	}
@@ -288,7 +298,7 @@ export class HydrationAssetService {
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('page')] : []),
 			this.createBootstrapScript(routerAdapter?.bootstrap ?? PAGE_BOOTSTRAP_PACKAGE, PAGE_BOOTSTRAP_SCRIPT_ID, {
-				'data-eco-page-bootstrap': routerAdapter?.name ?? 'react',
+				attributes: { 'data-eco-page-bootstrap': routerAdapter?.name ?? 'react' },
 			}),
 			this.createModuleScript({
 				source,
@@ -333,7 +343,7 @@ export class HydrationAssetService {
 	}
 
 	/**
-	 * One island bootstrap and one module per island file, however many components the file declares.
+	 * The bootstraps the islands need and one module per island file, however many components the file declares.
 	 *
 	 * @remarks
 	 * In development every island file of the page is registered in one call, so their closures are crawled
@@ -369,7 +379,20 @@ export class HydrationAssetService {
 		return [
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('island')] : []),
-			this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID),
+			...(uniqueIslands.some((island) => !isLateIsland(island))
+				? [
+						this.createBootstrapScript(ISLAND_BOOTSTRAP_PACKAGE, ISLAND_BOOTSTRAP_SCRIPT_ID, {
+							hostAttribute: ISLAND_MODULE_ATTRIBUTE,
+						}),
+					]
+				: []),
+			...(uniqueIslands.some(isLateIsland)
+				? [
+						this.createBootstrapScript(LATE_ISLAND_BOOTSTRAP_PACKAGE, LATE_ISLAND_BOOTSTRAP_SCRIPT_ID, {
+							hostAttribute: LATE_ISLAND_MODULE_ATTRIBUTE,
+						}),
+					]
+				: []),
 			...modules,
 		];
 	}

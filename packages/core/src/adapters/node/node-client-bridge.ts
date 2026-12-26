@@ -1,20 +1,20 @@
 import type { ClientBridgeEvent } from '../../types/contracts.ts';
 import { ClientBridge } from '../shared/hmr/client-bridge.ts';
 
-/** A browser connected to the hot-update socket. */
-export type HmrSubscriber = {
+/** What the bridge uses of a WebSocket. The published types of core must not name `ws`, which ships without types. */
+export type BridgeSocket = {
 	readonly readyState: number;
-	send(payload: string): void;
+	send(data: string): void;
 };
 
 export class NodeClientBridge extends ClientBridge {
-	private subscribers = new Set<HmrSubscriber>();
+	private subscribers = new Set<BridgeSocket>();
 
-	subscribe(ws: HmrSubscriber): void {
+	subscribe(ws: BridgeSocket): void {
 		this.subscribers.add(ws);
 	}
 
-	unsubscribe(ws: HmrSubscriber): void {
+	unsubscribe(ws: BridgeSocket): void {
 		this.subscribers.delete(ws);
 	}
 

@@ -5,6 +5,7 @@ import { findIntegrationForFile } from '@ecopages/core/serve';
 import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/compiler-plugins.ts';
 import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
 import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
+import { isRootOfDocument } from './root/root-assets.ts';
 import { createSolidOwnership } from './solid-ownership.ts';
 import { createServeIntegration, type SolidOptions } from './serve.ts';
 import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
@@ -42,7 +43,10 @@ export class SolidPlugin extends IntegrationPlugin {
 		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
 		const owns = createSolidOwnership(context.appConfig.integrations);
-		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), owns);
+		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), {
+			owns,
+			isHydrated: (file) => isRootOfDocument(context.appConfig, file),
+		});
 		manager.registerStrategy(strategy);
 		const browserPlugins = this.plugins(context.appConfig).filter(
 			({ environments }) => !environments || environments.includes('browser'),

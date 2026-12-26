@@ -8,6 +8,12 @@ type HmrContext = ReturnType<
 	NonNullable<NonNullable<IntegrationRuntimeContext['runtime']['build']>['hmr']>['getDefaultContext']
 >;
 
+type SolidFiles = {
+	owns: (file: string) => boolean;
+	/** Whether the browser hydrates the Page in the file. */
+	isHydrated: (pageFile: string) => boolean;
+};
+
 /**
  * Decides what an edit to a Solid module does in the browser.
  *
@@ -19,11 +25,13 @@ export class SolidHmrStrategy extends HmrStrategy {
 	readonly type = HmrStrategyType.INTEGRATION;
 	private readonly context: HmrContext;
 	private readonly owns: (file: string) => boolean;
+	private readonly isHydrated: (pageFile: string) => boolean;
 
-	constructor(context: HmrContext, owns: (file: string) => boolean) {
+	constructor(context: HmrContext, { owns, isHydrated }: SolidFiles) {
 		super();
 		this.context = context;
 		this.owns = owns;
+		this.isHydrated = isHydrated;
 	}
 
 	matches(filePath: string): boolean {
@@ -43,9 +51,9 @@ export class SolidHmrStrategy extends HmrStrategy {
 		);
 	}
 
-	/** A module that is not refreshable reloads every page; an update in place renders the Pages of Solid. */
+	/** A module that is not refreshable reloads every page; an update in place renders the hydrated Pages of Solid. */
 	override updatesPage(filePath: string, pageFile: string): boolean {
-		return this.owns(pageFile) || !this.isRefreshable(filePath);
+		return this.isHydrated(pageFile) || !this.isRefreshable(filePath);
 	}
 
 	override appliesInPlaceOnForeignPages(filePath: string): boolean {

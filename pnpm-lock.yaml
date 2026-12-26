@@ -18,8 +18,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@manypkg/get-packages':
         specifier: ^3.1.0
         version: 3.1.0
@@ -969,8 +969,8 @@ importers:
         specifier: ^0.3.0
         version: 0.3.0
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@jridgewell/remapping':
         specifier: ^2.3.5
         version: 2.3.5
@@ -1351,12 +1351,21 @@ importers:
       '@ecopages/testing':
         specifier: workspace:*
         version: link:../../__internals/testing
+      react-server-dom-parcel:
+        specifier: 19.3.1
+        version: 19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/integrations/solid:
     dependencies:
       '@ecopages/file-system':
         specifier: workspace:*
         version: link:../../file-system
+      '@ecopages/logger':
+        specifier: ^0.3.0
+        version: 0.3.0
       '@solidjs/compiler':
         specifier: 2.0.5
         version: 2.0.5
@@ -1721,8 +1730,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react-router
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@ecopages/solid':
         specifier: workspace:*
         version: link:../../packages/integrations/solid
@@ -1798,6 +1807,71 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  playground/react-server:
+    dependencies:
+      '@kitajs/html':
+        specifier: ^5.0.1
+        version: 5.0.1
+      playground-react-server-shared:
+        specifier: workspace:*
+        version: link:../react-server-shared
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
+      react-server-dom-parcel:
+        specifier: ^19.3.1
+        version: 19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ecopages/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ecopages/kitajs':
+        specifier: workspace:*
+        version: link:../../packages/integrations/kitajs
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../packages/integrations/react
+      '@ecopages/react-router':
+        specifier: workspace:*
+        version: link:../../packages/react-router
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      ecopages:
+        specifier: workspace:*
+        version: link:../../packages/ecopages
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+
+  playground/react-server-shared:
+    dependencies:
+      '@ecopages/react':
+        specifier: workspace:*
+        version: link:../../packages/integrations/react
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
 
   playground/tailwind-v4:
     devDependencies:
@@ -2497,8 +2571,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/integrations/mdx
       '@ecopages/scripts-injector':
-        specifier: ^0.1.6
-        version: 0.1.6
+        specifier: ^0.2.0
+        version: 0.2.0
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
@@ -3330,8 +3404,8 @@ packages:
       '@ecopages/jsx': '>=0.17.0'
       '@ecopages/signals': '>=0.17.0'
 
-  '@ecopages/scripts-injector@0.1.6':
-    resolution: {integrity: sha512-+zILb7zKxGJWxFhb8fzAbNQYRzEKJ9VFJNS0Uh5ZsKJMj+3zS7U/lAoqUHLtQ7n0AdrU95itqWIVK/gEWdz4aw==}
+  '@ecopages/scripts-injector@0.2.0':
+    resolution: {integrity: sha512-hTQ36eBseh0h+zprqAvD9BEjzjglSiBUL4E//ZUWTVf71A4w6y8jlUsTk1RG1/elbVueKd/Y2s9uBwAT+PPXLA==}
 
   '@ecopages/signals@0.17.0':
     resolution: {integrity: sha512-GjHqvaU4KbRr+4blHDLixZ0rMOR+UGfjru75eVYnh8VhpTmaRzWaVyJ5yEQowxkicWtJNMcxfzRAYKW9y9xtVw==}
@@ -7473,6 +7547,13 @@ packages:
     resolution: {integrity: sha512-5HdstYgoJBbBofjapO5qCPcovECJCBfvjLb+iTcsmqDFVMRdqy0qs7iiInBJTUXmIFc2bjoc5b2HVLp2zRtYhQ==}
     engines: {node: '>=0.10.0'}
 
+  react-server-dom-parcel@19.3.1:
+    resolution: {integrity: sha512-Kk5wK15Xdx3QUvKyJzkZA5DHk03ETNeRq3mDDGXXs56pUoCJiM06j2dlDNO7U208URRhf9bKsYKfXuKU7VgKkA==}
+    engines: {node: '>=0.10.0'}
+    peerDependencies:
+      react: ^19.3.1
+      react-dom: ^19.3.1
+
   react-stately@3.52.0:
     resolution: {integrity: sha512-Qubi31XB+08TlfpHY3H9U7SSGTOcCixvXcm2FsMhJzZdYgJDkVoEAOGPrVqgp+PX3Ohk2h3WWaTySX7HyhjW5Q==}
     peerDependencies:
@@ -8657,7 +8738,7 @@ snapshots:
       '@ecopages/jsx': 0.17.0(@ecopages/signals@0.17.0)
       '@ecopages/signals': 0.17.0
 
-  '@ecopages/scripts-injector@0.1.6': {}
+  '@ecopages/scripts-injector@0.2.0': {}
 
   '@ecopages/signals@0.17.0': {}
 
@@ -12476,6 +12557,11 @@ snapshots:
       scheduler: 0.28.0
 
   react-refresh@0.19.0: {}
+
+  react-server-dom-parcel@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   react-stately@3.52.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:

@@ -7,5 +7,6 @@ const router = process.env.ECOPAGES_E2E_REACT_ROUTER === 'true' ? ecoRouter() : 
 
 export default defineConfig({
 	rootDir: import.meta.dirname,
+	includesDir: process.env.ECOPAGES_E2E_REACT_HTML === 'true' ? 'includes-react' : 'includes',
 	integrations: [kitajsPlugin(), reactPlugin({ extensions: ['.react.tsx'], router })],
 });

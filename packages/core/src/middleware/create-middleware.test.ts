@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { runMiddlewareChain } from '../adapters/shared/http/run-middleware-chain.ts';
-import { composeMiddleware, createMiddleware, flattenMiddleware } from './create-middleware.ts';
+import { HttpError } from '../errors/http-error.ts';
+import type { GuardResult } from '../types/middleware-types.ts';
+import {
+	composeMiddleware,
+	createGuard,
+	createMiddleware,
+	flattenMiddleware,
+	isGuardStage,
+} from './create-middleware.ts';
 
 type TestContext = { readonly locals: Record<string, unknown>; readonly request: Request };
 
@@ -115,5 +123,162 @@ describe('createMiddleware and composeMiddleware', () => {
 
 	it('flattens an undefined list to no stages', () => {
 		expect(flattenMiddleware(undefined)).toEqual([]);
+	});
+});
+
+describe('createGuard', () => {
+	const requireRole = (role: string) =>
+		createGuard((ctx, next) => {
+			const user = { role: ctx.request.headers.get('x-role') };
+			if (!user.role) throw HttpError.Unauthorized();
+			if (user.role !== role) return new Response(null, { status: 403 });
+			return next({ user });
+		});
+	const as = (role?: string): TestContext => ({
+		locals: {},
+		request: new Request('http://localhost/', { headers: role ? { 'x-role': role } : {} }),
+	});
+
+	it('lets a request through with typed locals, or refuses it', async () => {
+		const listed = composeMiddleware(requireRole('editor'), (ctx, next) => {
+			const role: string | null = ctx.locals.user.role;
+			return next({ role });
+		});
+		const allowed = as('editor');
+		expect((await run([listed], allowed)).status).toBe(200);
+		expect(allowed.locals.role).toBe('editor');
+		expect((await run([listed], as('viewer'))).status).toBe(403);
+		await expect(run([listed], as())).rejects.toMatchObject({ status: 401 });
+	});
+
+	it('runs nothing behind a guard that calls next before it refuses', async () => {
+		const seen: string[] = [];
+		const hasty = createGuard(async (_ctx, next) => {
+			next({ user: 'nobody' });
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			return new Response(null, { status: 403 });
+		});
+		const after = createMiddleware((_ctx, next) => {
+			seen.push('after');
+			return next();
+		});
+		const ctx = context();
+		expect((await run([hasty, after], ctx)).status).toBe(403);
+		expect(seen).toEqual([]);
+		expect(ctx.locals).toEqual({});
+	});
+
+	it('refuses the request of a guard that returns nothing', async () => {
+		// @ts-expect-error It calls next and does not return it.
+		const forgetful = createGuard((_ctx, next) => {
+			next();
+		});
+		// @ts-expect-error The same in an async guard.
+		const forgetfulLater = createGuard(async (_ctx, next) => {
+			next();
+		});
+		await expect(run([forgetful], context())).rejects.toThrow(/A guard returned nothing/);
+		await expect(run([forgetfulLater], context())).rejects.toThrow(/A guard returned nothing/);
+	});
+
+	it('refuses the request of a guard that forgot to await what it provides', async () => {
+		const readUser = async (): Promise<{ name: string } | undefined> => undefined;
+		const hasty = createGuard((_ctx, next) => {
+			const user = readUser();
+			if (!user) throw HttpError.Unauthorized();
+			return next({ user });
+		});
+		await expect(run([hasty], context())).rejects.toThrow(/provided "user" as a promise/);
+	});
+
+	it('refuses the request of a guard that forgot to await all of its locals', async () => {
+		const requireUser = async (request: Request): Promise<{ user: string }> => {
+			throw HttpError.Unauthorized(request.url);
+		};
+		const hasty = createGuard((ctx, next) => {
+			// @ts-expect-error A promise is no locals.
+			return next(requireUser(ctx.request));
+		});
+		const unhandled = vi.fn();
+		process.on('unhandledRejection', unhandled);
+		onTestFinished(() => void process.off('unhandledRejection', unhandled));
+		await expect(run([hasty], context())).rejects.toThrow(/called next\(\) with a promise/);
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		expect(unhandled).not.toHaveBeenCalled();
+	});
+
+	it('refuses a result of next that another request, another guard or its constructor made', async () => {
+		const seen: unknown[] = [];
+		const after = createMiddleware((ctx, next) => {
+			seen.push({ ...ctx.locals });
+			return next();
+		});
+		let kept: GuardResult | undefined;
+		const keeping = createGuard((ctx, next) => (kept ??= next({ who: ctx.request.headers.get('x-role') })));
+		expect((await run([keeping, after], as('first'))).status).toBe(200);
+		const second = as('second');
+		await expect(run([keeping, after], second)).rejects.toThrow(/next\(\) of another call/);
+		expect(second.locals).toEqual({});
+
+		const borrowing = createGuard(() => kept!);
+		await expect(run([borrowing, after], as('third'))).rejects.toThrow(/next\(\) of another call/);
+		const building = createGuard((_ctx, next) => {
+			const { constructor } = next() as unknown as { constructor: new (locals: object) => GuardResult };
+			return new constructor({ who: 'anyone' });
+		});
+		await expect(run([building, after], as('fourth'))).rejects.toThrow(/next\(\) of another call/);
+		expect(seen).toEqual([{ who: 'first' }]);
+	});
+
+	it.each<[string, unknown, RegExp]>([
+		['true', true, /a value that decides nothing/],
+		['false', false, /a value that decides nothing/],
+		['null', null, /a value that decides nothing/],
+		['an object', {}, /a value that decides nothing/],
+		['an error it should throw', HttpError.Unauthorized(), /returned HttpError instead of throwing it/],
+	])('refuses the request of a guard that returns %s', async (_name, value, message) => {
+		const guard = createGuard(() => value as Response);
+		await expect(run([guard], context())).rejects.toThrow(message);
+	});
+
+	it('is refused where it is defined without a function', () => {
+		expect(() => createGuard(undefined as never)).toThrow(/needs the function that decides/);
+		expect(() => createGuard([requireRole('editor')], undefined as never)).toThrow(/needs the function/);
+	});
+
+	it('runs the guards it builds on first, with their locals typed', async () => {
+		const seen: string[] = [];
+		const requireOwn = createGuard([requireRole('editor')], async ({ locals }, next) => {
+			const role: string | null = locals.user.role;
+			seen.push(`own ${role}`);
+			return next({ own: true });
+		});
+		const listed = composeMiddleware(requireOwn, (ctx, next) => {
+			const both: [string | null, boolean] = [ctx.locals.user.role, ctx.locals.own];
+			// @ts-expect-error No guard provided it.
+			void ctx.locals.other;
+			return next({ both });
+		});
+		const allowed = as('editor');
+		expect((await run([listed], allowed)).status).toBe(200);
+		expect(allowed.locals.both).toEqual(['editor', true]);
+		expect((await run([listed], as('viewer'))).status).toBe(403);
+		expect(seen).toEqual(['own editor']);
+	});
+
+	it('says so when a list names a guard that another entry builds on', () => {
+		const editor = requireRole('editor');
+		const own = createGuard([editor], (_ctx, next) => next());
+		expect(() => flattenMiddleware([editor, own])).toThrow(/runs the same middleware stage twice/);
+	});
+
+	it('is known as a guard, also in a composition, and other middleware is not', () => {
+		const holdsGuard = (entry: Parameters<typeof flattenMiddleware>[0]) =>
+			flattenMiddleware(entry).some(isGuardStage);
+		const session = createMiddleware((_ctx, next) => next({ session: null }));
+		const guard = requireRole('editor');
+		expect(holdsGuard([guard])).toBe(true);
+		expect(holdsGuard([composeMiddleware(session, composeMiddleware(guard))])).toBe(true);
+		expect(holdsGuard([session, (_ctx: never, _next: never) => new Response()])).toBe(false);
 	});
 });

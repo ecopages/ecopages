@@ -93,6 +93,10 @@ The base contract keeps configuration reads separate from runtime work:
 - `appTypes()` returns the ambient types the app needs, such as `{ fileTypes: { '.mdx': "export default …;" } }` for the files its loaders compile, or `{ references: ['my-integration/types'] }` for a module of declarations. Core writes them into the app's types entry, `.eco/types.d.ts`.
 - `setup(ctx)` receives `{ appConfig, runtime }` after finalization. Call `super.setup(ctx)` before resolving Integration-specific runtime state. It ends by running the serve half's own `setup`, when it has one; `teardown()` runs the serve half's `teardown`.
 - The serve half's `renderer(base)` receives the core renderer options and processed Integration dependencies, and returns the renderer. Add framework-specific renderer options there, from the serve options.
+- The serve half's `routes(ctx)` returns routes the Integration answers itself, in the form of an [API handler](/docs/server/api-handlers). Core reads them before `setup`, so read what `setup` prepares inside the handler, which runs after it. Only the middleware on the route itself runs. They come before Pages, `app.static()` views and endpoint files. A path has no `basePath`, so browser code that requests it adds it. Start the path with a literal segment of your own, such as `/_orders/:id` or `/_orders/*`: a literal comes before a param, so the app's `/:org/:project/:issue` does not answer in its place. An app route with the same method and path answers in place of yours, with a warning, and two Integrations with one are an error. Only `schema.body` limits the size of a body, so a handler that reads `request` itself sets its own limit.
+- `listServerRequirements(app)` names what the app declares that only such a route can answer, such as `[{ source: file, reason: 'declares cancelOrder, which the browser calls' }]`. While it returns nothing, a site of static Pages needs no server. Core asks before the browser scripts are built, so the list goes by what is declared, whether or not a page calls it.
+- `listProductionServerModuleEntries()` names source files the production server needs besides the app's routes.
+- `browserBuilt(outputs)` runs once in a production build, when the browser scripts are written and before any Page renders. The build waits for it and fails when it does.
 - `hmr(ctx)` registers Integration-owned development behavior against `ctx.runtime.build?.hmr`, which is set only while `ecopages dev` runs.
 - `staticExport(ctx)` may start export-wide work and return an async release function.
 - `teardown()` releases runtime resources when the app stops, restarts, or finishes a static export.
@@ -213,6 +217,7 @@ Every hook is optional. Leave out the ones whose behavior core already supplies:
 | `collectPageBrowserGraphContribution` | Name what a Page adds to its Page Browser Graph: `dependencies`, `components` and `bundledScripts`. It must process nothing, since the build calls it while it plans routes. |
 | `buildIslandClientAssets` | Build the browser modules of your islands on a Page, whoever owns the Page. It returns `{ processedAssets }`. |
 | `collectAppBrowserClientBuildEntries` | Name the same modules for the app-wide production build. |
+| `isolatesIsland` | Return `true` to render a component with `island` through the queue, with a root of its own in the browser, and `false` to render it in place. Without the hook the option is an error. |
 | `renderRemote` | Answer a route from elsewhere. |
 
 A script or style tag that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.

@@ -26,6 +26,7 @@ sources:
   - packages/core/src/adapters/shared/http/api-request-pipeline.ts
   - packages/core/src/adapters/shared/http/schema-body.ts
   - packages/core/src/adapters/shared/http/endpoint-route-handler.ts
+  - packages/core/src/adapters/shared/http/integration-routes.ts
   - packages/core/src/adapters/shared/http/generated-file-route-handler.ts
   - packages/core/src/adapters/shared/http/response-headers.ts
   - packages/core/src/adapters/shared/http/base-path-mount.ts
@@ -284,11 +285,11 @@ Development behaviour inside a request also comes from the dev session, not from
 1. **Dev-internal endpoints**, which stay at the origin root (`/assets/__eco_dev__`, `/assets/vendors`, `/_hmr`).
 2. **The Base Path.** `resolveMount()` (`adapters/shared/http/base-path-mount.ts`) answers the bare prefix (`/sub`) with a 308 to `/sub/` that keeps the query, and a path outside the prefix with a plain 404, with no app page and no `headers` rules. A path inside it gives the Site Path, the pathname with the prefix sliced off.
 3. **The `RequestPath`.** `createRequestPath()` (`router/server/request-path.ts`) parses the Site Path once into a pathname and decoded segments, which every matcher takes. A malformed percent escape answers 400 here, through `handleError`.
-4. **Routes**: Explicit Routes (`apiHandlers`), then `app.static` routes, then the Route Registry match: a Page, an endpoint file or a Generated File. Endpoint files never join `apiHandlers` ([Routing](/dev/routing)).
+4. **Routes**: Explicit Routes (`apiHandlers`: the app's and those an Integration's serve half returns from `routes()`, from most to least specific and the app's first on a tie; `integration-routes.ts` refuses two Integrations with one method and pattern, and warns when an app route takes requests of an Integration's, by its method and pattern or a literal path a param would take), then `app.static` routes, then the Route Registry match: a Page, an endpoint file or a Generated File. Endpoint files never join `apiHandlers` ([Routing](/dev/routing)).
 
 The `Request` is never rewritten: handlers, middleware, `app.onError` and logs see the public URL with the prefix, and Params come from the Site Path. With no Base Path every pathname is the Site Path.
 
-Configured `headers` rules apply where responses leave the adapter, on the app server and on preview. They match the Site Path (`sitePathnameOf()`), and a matching rule replaces a same-named header and leaves the rest. Preview applies the same mount before it serves `dist/client`, which holds the export without the prefix.
+Configured `headers` rules apply where responses leave the adapter, on the app server and on preview. They match the Site Path (`sitePathnameOf()`), and a matching rule replaces a same-named header and leaves the rest. Preview applies the same mount before it serves `dist/client`, which holds the export without the prefix. It serves files only. A request that is not a `GET` or a `HEAD` gets a 405, and a `GET` with no file a 404. When the build wrote a server bundle (`resolveProductionServerEntry()`, the check `ecopages start` makes), the first 405, or the first 404 for a path an app handler, an endpoint file, a Page or an `app.static()` view matches (`ServerRequestPipeline.matchesAppRoute()`), is logged with a pointer to `ecopages start`. Preview only matches paths for this, so it loads no module.
 
 A development route refresh replaces the Route Registry only once the new one has scanned the pages directory. Until then a request, or a route handler rebuilt during the scan, keeps matching the previous routes.
 

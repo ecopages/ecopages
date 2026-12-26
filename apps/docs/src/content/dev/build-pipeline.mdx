@@ -156,8 +156,9 @@ The app needs a server if it has:
 
 - an API handler, a WebSocket handler or an Endpoint file
 - a Page or an `app.static()` view that is Dynamic, revalidating or has middleware. One without a declared `cache` uses the app's `cache.defaultStrategy`, HTML Pages included
+- something an Integration names in `listServerRequirements()`
 
-A Generated File never needs one. Each requirement names its source (a file, `GET /path`, `WebSocket /path` or `app.static("/path")`) and why. `build.output: 'static'` turns any requirement into a build failure that lists them (`assertStaticOutput()`). A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
+A Generated File never needs one, and neither does an Integration's route by itself. Each requirement names its source (a file, `GET /path`, `WebSocket /path` or `app.static("/path")`) and why. `build.output: 'static'` turns any requirement into a build failure that lists them (`assertStaticOutput()`). A static host or `ecopages preview` can serve a static-only build's `dist/client/`.
 
 ### A standalone graph
 
@@ -204,7 +205,7 @@ Every production build emits server modules (`shouldBuildPagesUnifiedGraph()`), 
 
 - every Filesystem Route: Pages, dynamic ones included, Endpoint files and Generated Files
 - the Html shell, the `app.static` views and the error pages
-- what each Processor's `listProductionServerModuleEntries()` names, such as generated content modules
+- what each Processor's and Integration's `listProductionServerModuleEntries()` names, such as generated content modules
 
 A Layout is not an entry. The Page, view or error page that passes it as `eco.page({ layout })` imports it, so it is bundled once with that module and keeps the exports the renderer reads, whether it is passed by name, through a variable, or from an MDX file's `config`. A Layout no module imports is not built.
 
@@ -342,6 +343,7 @@ Every browser build runs `createDeniedFileGuardPlugin()` first. It fails when a 
 - **The file Rolldown resolved, before links are followed, decides.** Its real path no longer tells that a `.env.json` linked to it. A browser build therefore resolves with links kept (`resolve.symlinks: false`). The guard judges that path (`findDeniedPath()`) and names every other module by its real path, as Rolldown does by default. The alias plugin keeps the name of a denied link too (`moduleFilePath()`).
 - **The content is not read.** A denied module loads as an empty one, so neither an output nor a parse error can quote it.
 - **All imports in one error.** `buildEnd` names every importer with the file it leads to, relative to the app. It reads the graph before tree shaking, so an import the bundler could drop is reported too.
+- **Only what the build loads counts.** A plugin may resolve the imports of code the browser does not get, as the walk of a server module does. The importer a resolve named is used only for a module with none in the graph, such as the script of a Worker.
 - **One verdict per file.** The guard remembers what a module id leads to for the length of one build, and judges a module again only when it loads under another id, such as one with import attributes.
 
 Three paths into browser code are no import the guard sees, so each checks on its own with the same list and message:

@@ -1,0 +1,290 @@
+---
+title: 'Server components'
+description: 'Render React components on the server only, and call server functions from the browser.'
+order: 4.5
+---
+
+import { RuiAlert, RuiAlertDescription, RuiAlertTitle } from '@ecopages/radiant-ui/alert';
+import { CodeTabs } from '@ecopages/docs-kit/code-tabs';
+
+# Server components
+
+`@ecopages/react/server` has two functions for React Pages:
+
+- `serverComponent()` declares a component that renders on the server only. The browser gets its HTML and none of its code.
+- `serverFunction()` declares a function that browser code calls and the server runs.
+
+<RuiAlert variant="warning">
+	<RuiAlertTitle>What a guard does not protect</RuiAlertTitle>
+	<RuiAlertDescription>
+		A guard on a Page does not protect the functions the Page uses: anyone can call them without opening it. And a guard on a function knows who calls, not what they ask for, so check in the handler that the record belongs to the caller. The guard and `check` of a component's `refresh` run only for a refresh: when a Page renders the component, the Page itself decides who sees it.
+	</RuiAlertDescription>
+</RuiAlert>
+
+They are optional. A component you declare with neither works as before: it renders on the server, and hydrates with its Page.
+
+<RuiAlert variant="warning">
+	<RuiAlertTitle>Experimental</RuiAlertTitle>
+	<RuiAlertDescription>The API may change in a minor version.</RuiAlertDescription>
+</RuiAlert>
+
+## Installation
+
+<CodeTabs
+	name="react-server-install"
+	tabs={[
+		{ id: 'npm', label: 'npm', code: 'npm install @ecopages/react-router react@19 react-dom@19 react-server-dom-parcel@19 zod' },
+		{ id: 'pnpm', label: 'pnpm', code: 'pnpm add @ecopages/react-router react@19 react-dom@19 react-server-dom-parcel@19 zod' },
+		{ id: 'bun', label: 'bun', code: 'bun add @ecopages/react-router react@19 react-dom@19 react-server-dom-parcel@19 zod' },
+	]}
+	defaultSelectedKey="npm"
+/>
+
+The examples check input with `zod`; any [Standard Schema](https://standardschema.dev) library works. `@ecopages/react-router` is the [router](/docs/ecosystem/react-router) of the example below. Without it, set `hydratePages: true`.
+
+Server components are part of [`@ecopages/react`](/docs/integrations/react). `react-server-dom-parcel` is React's own package for the format server components travel in. No Parcel is installed or used. It must have exactly the version of `react`, 19.3.1 or later, and the build says so when it has not. An app without server components does not need it. Browser code that imports `@ecopages/react/server` while the option is off fails, in development and in the build.
+
+Then turn on the option of the React plugin:
+
+```ts
+import { defineConfig } from '@ecopages/core/config';
+import { reactPlugin } from '@ecopages/react';
+import { ecoRouter } from '@ecopages/react-router';
+
+export default defineConfig({
+	integrations: [reactPlugin({ router: ecoRouter(), experimental: { serverComponents: true } })],
+});
+```
+
+`ecopages build` and `ecopages start` are tested on Node and Bun, and `ecopages dev` on Node.
+
+Server functions and refresh need a server: `ecopages dev`, or `ecopages start` after `ecopages build`. `ecopages preview` only serves the files of the build, so it answers both with 405. Change a `start` script that runs `ecopages preview`, as in the React template, to `ecopages start`. To run it on your computer when `baseUrl` names your production site, set `ECOPAGES_BASE_URL`, such as `ECOPAGES_BASE_URL=http://localhost:3000`.
+
+### React security updates
+
+`react` and `react-server-dom-parcel` are peer dependencies, so a fix in React does not wait for an Ecopages release. Update `react`, `react-dom` and `react-server-dom-parcel` together, then build and deploy again: the build contains the code of `react-server-dom-parcel`.
+
+The build refuses a React older than 19.3.1. Versions [19.3.0](https://github.com/advisories/GHSA-xqc2-xf4c-x3h3) and [19.2.0](https://github.com/advisories/GHSA-fv66-9v8q-g76r) have holes through which a request can run code on the server.
+
+## A server component
+
+```tsx
+import { serverComponent } from '@ecopages/react/server';
+import { z } from 'zod';
+import { db } from '@/data/db';
+
+export const Product = serverComponent({
+	input: z.object({ id: z.string() }),
+	render: async ({ id }, { signal }) => {
+		const product = await db.product(id, { signal });
+		return <h2>{product.name}</h2>;
+	},
+});
+```
+
+Use it as any component: `<Product id="1" />`. `render` may be async, and it may read a database or a secret, since the browser never gets this file. `input` is a [Standard Schema](https://standardschema.dev), and it checks and types the props. A prop is a string, a finite number, a boolean, `null`, or a plain object or array of them. Another value, such as a `Date`, is an error. `signal` aborts when the visitor leaves.
+
+A server component is the value of a top-level `export const`, and its file exports nothing else but server components, server functions and types. It is a `.ts` or `.tsx` file: an MDX page can use one, not declare it.
+
+### Interactive parts
+
+A server component has no state, effects, refs, context or event handlers. Put what needs them in an [island](/docs/integrations/react#islands), in a file of its own:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { useState } from 'react';
+
+function Button({ id }: { id: string }) {
+	const [added, setAdded] = useState(false);
+	return <button onClick={() => setAdded(true)}>{added ? `Added ${id}` : 'Add to cart'}</button>;
+}
+
+export const AddToCart = eco.component({
+	island: true,
+	render: ({ id }: { id: string }) => <Button id={id} />,
+});
+```
+
+A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build.
+
+**All props of an island reach the browser**, also those it does not show. Pass the fields it needs, never a whole database row. Binary data is an error there: send a base64 string, or an address the browser loads it from.
+
+The build cannot see everything. It reads the source and renders the static pages, so it misses a handler in spread props or in an installed package when only some requests reach it. Production then sends the page, and that button does nothing. The server log says so once, with the component, the file of the server component and what to do: make it an island. Development shows the same as an error, so open such a page there with the data that reaches the code.
+
+A package with `'use client'` at the top of a file of your app works as well: export its components from such a file.
+
+### Lazy scripts
+
+A component with a [`lazy` script](/docs/core/components#lazy-browser-scripts) works in a server component, and in the React a server function returns. Its script loads on its trigger, also for content that a refresh or a function shows for the first time, and after a client navigation.
+
+A Page loads the lazy scripts of the components its imports lead to. When a refresh or a function shows a component the Page does not reach that way, its script does not load, and the browser console says so. Add that component to `dependencies.components` of the Page.
+
+### Children
+
+`render` gets `children` from its second argument. They stay part of the Page, so they keep their state:
+
+```tsx
+import { serverComponent } from '@ecopages/react/server';
+import { z } from 'zod';
+
+export const Frame = serverComponent({
+	input: z.object({ title: z.string() }),
+	render: ({ title }, { children }) => (
+		<section>
+			<h2>{title}</h2>
+			{children}
+		</section>
+	),
+});
+```
+
+### Components of other Integrations
+
+A server component renders React components only, and so does the React a server function returns. A component of another Integration, such as a Kita one, fails there with an error that names it, also in a server component without islands.
+
+Render it outside the server component, or pass it in from the Page as [children](#children):
+
+```tsx
+<Frame title="Totals">
+	<KitaBadge />
+</Frame>
+```
+
+### Refresh
+
+With `refresh`, an island inside the component can render it again on the server, and the state of the islands in it stays:
+
+```tsx
+import { HttpError } from '@ecopages/core/errors';
+import { serverComponent } from '@ecopages/react/server';
+import { z } from 'zod';
+import { OrderLines } from '@/components/order-lines';
+import { ReloadOrder } from '@/components/reload-order';
+import { db } from '@/data/db';
+import { requireUser } from '@/guards';
+
+export const Order = serverComponent({
+	input: z.object({ id: z.string() }),
+	refresh: {
+		middleware: [requireUser],
+		check: async ({ input, locals }) => {
+			if ((await db.orderOwner(input.id)) !== locals.user.id) throw HttpError.NotFound();
+		},
+	},
+	render: async ({ id }) => (
+		<>
+			<OrderLines lines={await db.orderLines(id)} />
+			<ReloadOrder />
+		</>
+	),
+});
+```
+
+An island calls it with `useRefresh()` from `@ecopages/react/client`, in a file of its own:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { useRefresh } from '@ecopages/react/client';
+
+function Button() {
+	const { refresh, pending } = useRefresh();
+	return (
+		<button disabled={pending} onClick={() => refresh().catch(console.error)}>
+			Reload
+		</button>
+	);
+}
+
+export const ReloadOrder = eco.component({
+	island: true,
+	render: () => <Button />,
+});
+```
+
+A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. Neither runs when a Page renders the component, so a Page that shows `<Order id={id} />` checks the order itself. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`. Leaving either out is an error.
+
+The component shows the answer to its last request, and never one for props it no longer has. When the request is refused, or the `render` of the component throws, the promise of `refresh()` rejects and the component keeps what it shows.
+
+An error that a component inside it throws arrives as part of the answer. `refresh()` resolves, and the error goes to the nearest error boundary, as does the error of a request that new props make. Without a boundary the whole Page stops working, so put one around a component that refreshes:
+
+```tsx
+import { Component, type ReactNode } from 'react';
+
+export class PartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+	override state = { failed: false };
+
+	static getDerivedStateFromError() {
+		return { failed: true };
+	}
+
+	override render(): ReactNode {
+		if (!this.state.failed) return this.props.children;
+		return (
+			<button type="button" onClick={() => this.setState({ failed: false })}>
+				Something went wrong. Try again
+			</button>
+		);
+	}
+}
+```
+
+Use it on the Page, around the server component. "Try again" renders the component again. On a Page the browser loaded, that asks the server for it. After a client navigation it shows the output that came with the navigation, and `refresh()` asks for a newer one.
+
+```tsx
+<PartBoundary>
+	<Order id={id} />
+</PartBoundary>
+```
+
+`useRefresh()` needs a Page that hydrates, with a `router` or `hydratePages`.
+
+## A server function
+
+```ts
+import { serverFunction } from '@ecopages/react/server';
+import { z } from 'zod';
+import { db } from '@/data/db';
+import { requireEditor } from '@/guards';
+
+export const renameProduct = serverFunction({
+	input: z.object({ id: z.string(), name: z.string().min(1) }),
+	middleware: [requireEditor],
+	handler: async ({ input, locals }) => {
+		await db.renameOwn(locals.user.id, input.id, input.name);
+		return { name: input.name };
+	},
+});
+```
+
+Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Teapot' })`. The browser gets a reference, not the handler. Call it from an event handler or an effect, never while rendering.
+
+- **`middleware` is required** and holds a guard, made with [`createGuard()`](/docs/core/request-locals#guard-a-route), or `anyone` from `@ecopages/react/server`. It runs before the input is read.
+- **The browser chooses the input.** The handler above passes `locals.user.id` along, so a caller can rename only their own product.
+- **`input`** checks what the caller sent. Without it the function takes no input.
+- **The result** is JSON, or JSX written in the same file, which may hold islands. A `Date`, a `Map`, a function or another value JSON would change is a type error, and an error when the function answers. The second check is left out for a function with JSX in its options, which answers in React's own format.
+- **`signal`** aborts when the caller leaves or the time limit passes. It does not stop the handler: one that ignores `signal` works on after the caller got the `504`, so pass it to whatever takes long.
+- **A failed call** throws `ServerFunctionError` from `@ecopages/react/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
+
+`ecopages build` prints the functions the browser can call and who may call each. One that no script file of the app calls answers `404` in production. That includes a function only a script with `inline: true` calls, so call it from a script file or an island. `ecopages dev` answers for every function you declare.
+
+### Limits and callers
+
+In place of `true`, `experimental.serverComponents` takes these options:
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `maxBodySize` | `number` | `102400` | Most bytes a call may send. The app's `maxRequestBodySize` applies as well |
+| `timeoutMs` | `number` | `30000` | How long a call may run. Past it the call ends with status `504`, and its `signal` aborts |
+| `allowedOrigins` | `string[]` | `[]` | Other origins whose pages may call |
+
+Only pages of the app itself can call a function or refresh a component. Any other site gets a `403`, also when the app turns its own [`csrf`](/docs/server/api-handlers#same-origin-requests) check off or lists that site in `csrf.trustedOrigins`. To let another origin in, name it:
+
+```ts
+reactPlugin({ experimental: { serverComponents: { allowedOrigins: ['https://admin.example.com'] } } });
+```
+
+The browser also needs CORS headers for such a call, which the app sends itself.
+
+## No `'use server'`
+
+A function with `'use server'` would be a public endpoint with no visible check, so the build refuses it.

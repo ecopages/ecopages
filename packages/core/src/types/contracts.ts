@@ -6,7 +6,7 @@ import type { ViewReference } from './view-reference.ts';
 import type { ApiResponseBuilder } from './api-response.ts';
 import type { AssetDefinition, ProcessedAsset } from './asset-types.ts';
 import type { CacheStats, CacheStrategy } from './cache-types.ts';
-import type { InteractionEventsString as ScriptsInjectorInteractionEventsString } from '@ecopages/scripts-injector/types';
+import type { LoadTrigger } from '@ecopages/scripts-injector/triggers';
 import type { DevTransformBundleContributor } from './dev-transform-types.ts';
 import type {
 	StandardSchema,
@@ -225,10 +225,15 @@ export type WebSocketDefinition<TPath extends string = string, TContext = undefi
 > & {
 	path: TPath;
 };
-type InteractionEventsString = ScriptsInjectorInteractionEventsString;
 
-export type DependencyLazyTrigger =
-	{ 'on:idle': true } | { 'on:interaction': InteractionEventsString } | { 'on:visible': true | string };
+export type DependencyLazyTrigger = LoadTrigger;
+
+/**
+ * Whether a Component is an Island of its own: `true` hydrates it with the page, a trigger later.
+ *
+ * @see {@link EcoComponentConfig.island}
+ */
+export type ComponentIsland = true | DependencyLazyTrigger;
 
 export type DependencyAttributes = Record<string, string>;
 
@@ -751,6 +756,8 @@ export type EcoComponentConfig = {
 	/** Layout entries retained for per-tier prop factories. */
 	layoutEntries?: EcoPageLayoutEntry[];
 	dependencies?: EcoComponentDependencies;
+	/** Set by `eco.component({ island })`: the Component runs in the browser also where its surroundings do not. */
+	island?: ComponentIsland;
 };
 
 /**
@@ -1389,6 +1396,11 @@ export type PageClientPlanIslandEntry = {
 	component: EcoComponent;
 	file: string;
 	integrationName: string;
+	/**
+	 * Set when the Component is an Island by its own `island` option alone, and only the tree of the Page renders it, so
+	 * it is none where that tree hydrates.
+	 */
+	declared?: true;
 };
 
 export type PageClientPlan = {
@@ -2039,7 +2051,7 @@ export interface RouteOptions<
 }
 
 /**
- * A middleware list: middleware made by `createMiddleware` or `composeMiddleware`, and plain functions.
+ * A middleware list: middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`, and plain functions.
  *
  * @remarks
  * Declare it as a literal list or a `const` tuple, so each entry's locals are read in order. A list typed as a

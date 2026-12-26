@@ -16,6 +16,9 @@ sources:
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-strategy.ts
   - packages/integrations/ecopages-jsx/src/ecopages-jsx-hmr-ownership.ts
   - packages/integrations/ecopages-jsx/src/dev-transform/
+  - packages/integrations/ecopages-jsx/src/eco-embed.ts
+  - packages/integrations/ecopages-jsx/src/ecopages-jsx.constants.ts
+  - packages/integrations/ecopages-jsx/src/ecopages-jsx.types.ts
   - packages/integrations/ecopages-jsx/README.md
 ---
 
@@ -31,6 +34,7 @@ sources:
 | `jsxImportSource`         | `@ecopages/jsx`                                                                                               |
 | Renderer                  | `createEcopagesJsxRenderer(jsxConfig)` on `createIntegrationRenderer`, created by the `./serve` entry's `createServeIntegration()`; `jsxConfig` carries `mdxExtensions`, `radiantSsrEnabled` and, from the build half, the HMR ownership recorder |
 | `bundlesPageDependencies` | `true`                                                                                                        |
+| `acceptsParams`           | `true`                                                                                                        |
 | `serverDom`               | `{ kind: 'complete' }` installing Radiant's light DOM when `radiant` is on (default); otherwise none          |
 | Global dependency         | with Radiant, `@ecopages/radiant/client/install-hydrator` as a bundled head module script (`bundle: true`, `type="module"`), id `ecopages-jsx-radiant-hydrator`. Included when the document contains a `data-radiant-ssr` host |
 | Build plugins             | the `ecopages-jsx-mdx-loader` plugin when `mdx` is set; none otherwise                                        |
@@ -46,7 +50,11 @@ A finished render uses `renderToStringAsync` from `@ecopages/jsx/server`, so asy
 
 ### `ssr: true` scripts
 
-Components declare element registration once in `dependencies.scripts`. A `CustomElementScriptPreloader` imports entries marked `ssr: true` before render so the host can SSR without a redundant import in the component file. Core preloads the scripts it assigns to Ecopages JSX before it renders a Page, and `renderComponent` preloads those of the Component it receives. The renderer builds the preloader only when Radiant is enabled, from `createSsrScriptPreloader()`, and its state lives on the `AppRuntime`, so apps do not share preload history. With Radiant, `EcopagesJsxPlugin` declares `ssrScriptPreload: 'own'`, so core gives it the `ssr: true` scripts of Ecopages JSX Components wherever they sit in the tree, and no other preloader, Lit included, evaluates them ([Route rendering](/dev/route-rendering#custom-element-ssr-scripts)). In development a changed script entrypoint invalidates its registration (`invalidateRadiantRegisteredScriptSsrRegistration`).
+Components declare element registration once in `dependencies.scripts`. A `CustomElementScriptPreloader` imports the entries marked `ssr: true` before the render, so the server can render the host without a second import in the component file.
+
+- **Who preloads.** With Radiant the Integration declares `ssrScriptPreload: 'own'`. Core gives it the scripts of Ecopages JSX Components wherever they sit in the tree, and no other preloader, Lit included, evaluates them ([Route rendering](/dev/route-rendering#custom-element-ssr-scripts)). Without Radiant there is no preloader.
+- **When.** Core preloads the scripts of a Page before it renders, and `renderComponent` those of the Component it receives.
+- **State.** It lives on the `AppRuntime`, so apps do not share preload history. In development a changed script entrypoint drops its registration (`invalidateRadiantRegisteredScriptSsrRegistration`), since the custom-element registry skips a tag that is already defined.
 
 ```mermaid
 flowchart TD
@@ -78,15 +86,20 @@ There is no island entry generator here. The two pieces are:
 
 ## MDX
 
-`ecopages-jsx-mdx-loader.ts`, which only the plugin imports, wraps the shared `@ecopages/mdx/core/loader` and `/core/utils` helpers with `jsxImportSource: '@ecopages/jsx'`, `format: 'detect'`, `outputFormat: 'program'` and `elementAttributeNameCase: 'html'`, so the elements Markdown and rehype plugins produce carry HTML attribute names (`class`, `stroke-width`), which `@ecopages/jsx` renders as written. The renderer imports `ecopages-jsx-mdx.ts` instead, whose `normalizeMdxPageModule` adapts MDX Page modules (layouts via `ensurePageConfigLayouts`) and which loads no MDX compiler. See [MDX](/dev/mdx).
+Two files keep the compiler out of a start:
+
+- `ecopages-jsx-mdx-loader.ts`, which only the plugin imports, wraps the shared `@ecopages/mdx/core` loader for `@ecopages/jsx`. It sets `elementAttributeNameCase: 'html'`, so the elements Markdown and rehype plugins produce carry HTML attribute names (`class`, `stroke-width`), which `@ecopages/jsx` renders as written.
+- `ecopages-jsx-mdx.ts`, which the renderer imports, adapts MDX Page modules (`normalizeMdxPageModule`) and loads no compiler.
+
+See [MDX](/dev/mdx).
 
 ## HMR
 
-The strategy matches a changed file under the source directory (excluding the includes directory) when it is a Page or Layout file with a JSX template extension (see [HMR strategies](/dev/hmr-strategies) for how those are known), or a file the latest render used. It returns a `layout-update` broadcast, so the navigation runtime refreshes the current Page ([HMR strategies](/dev/hmr-strategies), [Navigation](/dev/navigation)). Registered script entrypoints are skipped; script HMR handles them.
+The strategy matches a changed file under the source directory, outside the includes directory, in two cases: it is a Page or Layout file with a JSX template extension, or the latest render used it. It sends a `layout-update`, so the navigation runtime refreshes the current Page ([Strategies](/dev/hmr-strategies), [Navigation](/dev/navigation)). Registered script entrypoints are left to the script strategy.
 
 "Used by the latest render" comes from a module-scoped ownership set recorded by `withEjsxHmrOwnershipScope` / `recordEjsxHmrOwnership`, so the watcher need not walk the component tree. The build half passes them to the serve half as `ejsxHmrOwnershipRecorder`; a production start passes none, so its renders record nothing. Only the latest top-level render is kept, so a file used only by an earlier-rendered Page does not match until that Page renders again.
 
-The dev-transform contributor claims Page and Layout entrypoints and supplies the MDX loader for `.mdx` modules.
+The dev-transform contributor claims Page and Layout entrypoints, supplies the MDX loader for `.mdx` modules and declares the `@ecopages/jsx` runtime as vendor entries.
 
 ## Mixed rendering
 

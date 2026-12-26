@@ -12,6 +12,7 @@ sources:
   - packages/core/src/eco/island-option.ts
   - packages/integrations/react/src/render/declared-island.ts
   - packages/core/src/eco/component-render-output.ts
+  - packages/core/src/eco/lazy-trigger-root.ts
   - packages/core/src/route-renderer/page-loading/lazy-entry-collection.ts
   - packages/core/src/route-renderer/page-loading/lazy-trigger-planning.ts
   - packages/core/src/route-renderer/page-loading/dependency-resolver.ts
@@ -25,7 +26,12 @@ sources:
 
 # Islands and hydration
 
-An Island is a Component that hydrates in the browser with a root of its own: inside a Page another Integration owns, or because it declares `island` on a Page that does not hydrate. The server stamps its root as an Island Host, route preparation builds a browser entry for it, and the owning Integration's bootstrap hydrates the host in place. A script can also be loaded later, on a trigger, instead of at page load. How a Component of another Integration is rendered on the server is covered in [Integrations and foreign children](/dev/integrations-foreign-children).
+An Island is a Component that hydrates with a root of its own. It happens in two cases:
+
+- it sits in a Page another Integration owns, or
+- it declares `island` where the tree around it does not hydrate.
+
+The server stamps its root as an **Island Host**, route preparation builds a browser entry for it, and the owning Integration's bootstrap hydrates the host in place. A script can also load later, on a [trigger](#lazy-triggers). The server render across Integrations is in [Integrations and foreign children](/dev/integrations-foreign-children).
 
 ```mermaid
 sequenceDiagram
@@ -35,62 +41,98 @@ sequenceDiagram
   R->>R: "plan islandEntries, build grouped entries"
   S->>B: "HTML with data-eco-island hosts"
   B->>B: "page and island entries load"
-  B->>B: "entry selects hosts by data-eco-component-key"
+  B->>B: "bootstrap reads each host's module URL"
   B->>B: "hydrateRoot on each host"
 ```
 
 ## Declaring and planning
 
-An Island is a graph edge where a Component's Integration differs from its parent's, excluding the Html shell, or a Component that [declares itself one](#declared-islands). `collectPageClientPlanFromGraph` lists these as `islandEntries`, and `selectHydrationIslandEntries` gives each hydrating Integration the islands it owns, the page owner too: an island of the page's Integration sits inside a component of another one, whose HTML the page bootstrap leaves alone. The rest of the page owner's tree is hydrated by its page bootstrap, if the Page hydrates. When a page root renders such a component anew, `fillBoundary` puts its server HTML back and runs the island bootstrap again. Core calls the `buildIslandClientAssets` hook of the page owner and of every other Integration with islands on the plan (`buildPageClientBrowserAssets`), so a React island gets a hydration script on a Kita Page and on a Page whose own Integration hydrates. Lazy entries are built once, by the first of them that includes them, or by core. Each hook returns only the assets it built, and core resolves the lazy triggers from all of them.
+`collectPageClientPlanFromGraph` lists `islandEntries`: each graph edge where a Component's Integration differs from its parent's (the Html shell excluded), and each [declared Island](#declared-islands). `selectHydrationIslandEntries` gives each hydrating Integration the Islands it owns, the Page's owner too.
 
-At render, a resolved Foreign Subtree carries a component instance id. Core stamps the root as an Island Host (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the result has one root element and the Component ships a script of its own: `componentShipsScript` reads the `ComponentDeclarations` of the Component and of its nested Components of the same Integration, excluding Foreign Children, and stops at the first one that ships a script. `finalizeIslandComponentRender`, the public form for a custom Integration, decides the same from a list of the Component's own assets. React stamps through `buildIslandHostAttributes`, adds `data-eco-component-key` and base64 `data-eco-props`, and wraps the root in `<eco-island style="display:contents">`.
+- **Page owner.** An Island of the Page's Integration inside another Integration's Component is left alone by the page bootstrap. The rest of the tree is hydrated by that bootstrap, if the Page hydrates. When a page root renders such a Component anew, `fillBoundary` puts its server HTML back and runs the island bootstrap again.
+- **Assets.** Core calls `buildIslandClientAssets` of the Page owner and of every other Integration with Islands on the plan (`buildPageClientBrowserAssets`). So a React Island gets hydration on a Kita Page and on a React Page alike.
+- **Lazy entries** are built once, by the first hook that includes them, or by core. Each hook returns only what it built.
 
-`data-eco-island` is an empty presence marker, so select hosts with `[data-eco-island]`. The attribute set does not depend on the Integration, which lets the dev toolbar find every Island; an Integration with extra host metadata should build on `buildIslandHostAttributes` rather than add its own selectors. `data-eco-props` is base64 of the UTF-8 JSON: `btoa` alone accepts Latin-1 only and throws on text such as `€`. Browser code that cannot import core (React's island bootstrap and the dev toolbar) keeps its own decoder, so a format change must update those too.
+### The Island Host
+
+Core stamps the root (`data-eco-island`, `data-eco-island-integration`, `data-eco-component-id`) with `stampIslandHost` when the result has one root element and the Component ships a script of its own.
+
+- `componentShipsScript` reads the declarations of the Component and its nested Components of the same Integration, and stops at the first that ships one. Foreign Children do not count.
+- `finalizeIslandComponentRender`, for a custom Integration, decides from a list of the Component's own assets.
+- React stamps through `buildIslandHostAttributes`, adds `data-eco-component-key` and `data-eco-props`, and wraps the root in `<eco-island style="display:contents">`.
+
+`data-eco-island` is an empty presence marker, the same for every Integration, so select hosts with `[data-eco-island]`. An Integration with extra host metadata builds on `buildIslandHostAttributes`.
+
+`data-eco-props` is base64 of the UTF-8 JSON, since `btoa` alone throws on text such as `€`. React's island bootstrap and the dev toolbar cannot import core and keep their own decoder, so a format change updates them too.
 
 ## Declared islands
 
-`eco.component({ island })` makes a Component an Island inside a tree of its own Integration. `true` hydrates it with the page, and a trigger (`on:visible`, `on:idle` or `on:interaction`) later. `readIslandOption` checks the value, and `config.island` holds it.
+`eco.component({ island })` makes a Component an Island inside a tree of its own Integration: `true` hydrates it with the page, and `on:visible`, `on:idle` or `on:interaction` later. `readIslandOption` checks the value; `config.island` holds it.
 
-- **Plan.** `collectPageClientPlanFromGraph` lists it with `declared: true` when only the tree of the Page renders it. Inside a Component or Layout another Integration's Page renders, whether that Component hydrates as a whole depends on the children it gets, so the plan always counts the Island. It counts one in the Html template too, which nothing hydrates.
-- **Server render.** The Integration decides through the `isolatesIsland` hook. React isolates the Component where the tree around it does not hydrate: core then queues it like a Foreign Child of its own Integration, so it gets an instance id, a React root and an Island Host. In a Page that hydrates, or inside another Island, it renders in place, and `selectIslands` leaves out one marked `declared`. An Integration without the hook fails the render of a Component that sets the option.
-- **Checks.** `assertIsland` fails an Island with children, with a prop JSON would drop or change, or without a single root element. `assertSingleRootAroundIsland` fails a Component that would hydrate the Island with itself and has no single root to do so. In development `warnIdleTrigger` says when a trigger does nothing.
+- **Plan.** The entry has `declared: true` when only the Page's tree renders it. Inside a Component or Layout that another Integration's Page renders, whether that Component hydrates as a whole depends on the children it gets, so the plan always counts the Island. It also counts one in the Html template, which nothing hydrates.
+- **Server render.** The Integration decides through `isolatesIsland`. An Integration without the hook fails the render of a Component that sets the option.
+- **React** isolates it where the tree around it does not hydrate: core queues it like a Foreign Child of its own Integration, so it gets an instance id, a root and a host. In a hydrating Page, or inside another Island, it renders in place and `selectIslands` leaves out a `declared` one.
+- **Solid** follows the same contract with its own roots ([Solid](/dev/solid#declared-islands)).
+- **Checks.** `assertIsland` (React) fails an Island with children, with a prop JSON would drop or change, or without a single root element. `assertSingleRootAroundIsland` fails a Component that would hydrate the Island with itself and has no single root to do so. In development `warnIdleTrigger` says when a trigger does nothing.
 
-Solid follows the same contract with its own roots ([Solid](/dev/solid#declared-islands)). `startLateIslands` of `@ecopages/core/client` binds the triggers of the hosts of both.
+### Triggers
 
-A React host with a trigger carries `data-eco-late-island-module` and `data-eco-late-island-trigger` in place of `data-eco-island-module`, so neither a preload nor the island bootstrap touches it. Its Page links `late-island-bootstrap`, which imports neither React nor the module. When the trigger fires it imports the island bootstrap, gives the host its `data-eco-island-module` and hydrates it. `bindTrigger` of `@ecopages/scripts-injector/triggers` holds `click`, `submit` and the events of `on:interaction` until the first commit of that root, or until loading has failed, and then replays them. A `click` or `submit` starts the Island whatever its trigger is. It waits for the module of its own host alone. After a failed load the host waits for the next click, which helps only where the browser fetches a module again after a failure, and a host that leaves the document is released.
+A React host with a trigger carries `data-eco-late-island-module` and `data-eco-late-island-trigger` in place of `data-eco-island-module`, so neither a preload nor the island bootstrap touches it.
+
+1. The Page links `late-island-bootstrap`, which imports neither React nor the module.
+2. When the trigger fires, it imports the island bootstrap, gives the host its `data-eco-island-module` and hydrates it.
+3. `bindTrigger` of `@ecopages/scripts-injector/triggers` holds `click`, `submit` and the `on:interaction` events until the root's first commit, or until loading fails, then replays them.
+
+- A `click` or `submit` starts the Island whatever its trigger.
+- It waits for the module of its own host alone.
+- After a failed load the host waits for the next click, which helps only where the browser fetches a module again after a failure.
+- A host that leaves the document is released.
+
+React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/client`.
 
 ## Matching a host to its entry
 
-A host is matched to its browser entry by identity, not by position. Each declaration has a component identity id, and each server render of a Component gets its own instance id, stamped as `data-eco-component-id`. It starts with the render id, so it is unique in the document, and React passes it as `identifierPrefix` on the server and in `hydrateRoot`, which keeps the `useId` values of two islands apart. React derives `data-eco-component-key` from the component file's source key (`sourceKeys.toKey`) and its identity id (`getIslandComponentKey`), so every instance of one Component shares the key and the browser assets, but each host gets its own React root. The island bootstrap reads the identity id from `data-eco-component-ref`; `resolveComponent` then picks the export of the module the host names whose `config.identity.id` equals it. That matters when one file declares several Components. Only when no export carries the id does it fall back to the default export and then the first function.
+Identity, not position:
+
+| Attribute | Holds | Used for |
+| --- | --- | --- |
+| `data-eco-component-id` | the instance id of this render; it starts with the render id | React's `identifierPrefix` on both sides, so `useId` values of two Islands differ |
+| `data-eco-component-key` | source key (`sourceKeys.toKey`) plus identity id (`getIslandComponentKey`) | one value for every instance of a Component |
+| `data-eco-component-ref` | the Component identity id | `resolveComponent` picks the export whose `config.identity.id` equals it |
+
+`resolveComponent` matters when one file declares several Components. Only when no export has the id does it fall back to the default export, then the first function.
 
 ## Bootstraps
 
-Pages and Islands hydrate through static bootstraps, and React ships them as package exports: `@ecopages/react/page-bootstrap`, `@ecopages/react/island-bootstrap` and `@ecopages/react/late-island-bootstrap`. They are the same module on every Page; nothing is generated per Page or island.
+Pages and Islands hydrate through static modules, the same on every Page; nothing is generated per Page or Island. React ships them as package exports:
 
-| Bootstrap | Used by | Behavior |
+| Bootstrap | Linked on | Behavior |
 | --- | --- | --- |
-| `page-bootstrap` | every hydrating React Page | `bootPage` reads the page data, imports the Page module it names and owns the document tree, navigation ownership, cleanup and HMR for the page root. |
-| `page-hmr-setup` | every React Page, in development | Calls `enablePageHmr` with `handlePageHmr` and the Page root failure state the refresh runtime reads, so the Page the bootstrap activates gets an HMR handler; production links no such script ([React](/dev/react#hmr)). |
-| `island-bootstrap` | every Page whose HTML has a host with `data-eco-island-module` | `bootIslands` imports the module each host names (`data-eco-island-module`) and hydrates every host that has no root yet, and `readProps` decodes `data-eco-props`. |
-| `late-island-bootstrap` | every Page whose HTML has a host with `data-eco-late-island-module` | Binds the trigger of each host with `data-eco-late-island-module` and imports `island-bootstrap` when one fires. |
-| `island-hmr-setup` | every Page with React Islands, in development | Gives the Island Browser Runtime its hot updates (`createIslandHmr`), ahead of the island bootstrap; production links no such script, so its islands load no code of `dev-client`. |
+| `page-bootstrap` | every hydrating React Page | `bootPage` reads the page data, imports the Page module and owns the document tree, navigation ownership, cleanup and HMR of the page root |
+| `page-hmr-setup` | every React Page, in development | `enablePageHmr` with `handlePageHmr` and the root failure state ([React](/dev/react#hmr)) |
+| `island-bootstrap` | a Page with a `data-eco-island-module` host | `bootIslands` imports each named module and hydrates every host without a root; `readProps` decodes the props |
+| `late-island-bootstrap` | a Page with a `data-eco-late-island-module` host | binds triggers, imports `island-bootstrap` when one fires |
+| `island-hmr-setup` | a Page with React Islands, in development | gives the Island Browser Runtime hot updates (`createIslandHmr`) |
 
-The Page and island bootstraps register their activation callbacks with `registerRerunScript()` in core. A navigation that activates a matching script id calls the registered callback in the shared Browser Runtime. [Navigation](/dev/navigation#contract-for-router-authors)
+- **Navigation.** The Page and island bootstraps register with `registerRerunScript()`, so a host a navigation brings is hydrated by a rerun of the one script ([Navigation](/dev/navigation#contract-for-router-authors)).
+- **React once.** The bootstraps import React by package name. Production builds them with every Page and island module in one build; development serves them from the vendor graph ([Dev server](/dev/dev-server), [Build pipeline](/dev/build-pipeline)). A page loads React once.
+- **No page state.** The host describes itself (`data-eco-island-module` and `data-eco-component-ref`), and the bootstrap passes React to `island-hydration` as a value.
+- **Island Browser Runtime** (`island-runtime.ts`). Holds the roots by instance id, the latest components by module and reference, and one `MutationObserver` that releases the root of a removed host. A host gets `data-eco-hydrated` after its first commit.
 
-The bootstraps import React and React DOM by package name, like any other module. In production the bootstraps and every Page and island module are entries of the app-wide browser build, so React is a content-hashed chunk shared by all of them; in development a bootstrap is served at the URL an import of its package gets from the vendor graph. A page therefore loads React once, whether it has a Page, islands or both. The host describes itself: React stamps its module URL (`data-eco-island-module`, the dev transform URL or the output the build recorded) and the component id (`data-eco-component-ref`) beside `data-eco-component-key`, so the bootstrap holds no page-level state and a host a navigation brings is hydrated by the rerun of the one bootstrap tag. The island bootstrap passes React to `island-hydration` as a value (`hydrateRoot`, `createElement`, `useEffect`). All Island Hosts share the Island Browser Runtime (`island-runtime.ts`). It holds the React roots by SSR instance ID, the latest components by module and component reference, and one `MutationObserver` that releases a disconnected host's root. The host gets `data-eco-hydrated` after its first commit, and in development one HMR handler per module URL (`island-hydration-hmr.ts`) re-renders every host with a hot-updated module; see [HMR client](/dev/hmr-client). A host names its module without a version, because the browser router replaces a host whose markup changed, state included. In development the island runtime therefore imports the module at the versioned URL its preload link names, the URL other modules import it at, so the module evaluates once. Each root connects to React's DevTools hook, so React Fast Refresh updates a component module in every island that renders it ([React](/dev/react#fast-refresh)); an island module itself declares an `eco.component`, which React Refresh registers, and this handler renders the new version. React islands render on pages another Integration owns, where an edit to a module that page's server render reads reloads the page, unless the module exports only components and no page reading it shows React as static HTML, the Html template included: then React Refresh and this handler apply it in place and the island keeps its state ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)). A module that no longer exports a host's component id makes this handler throw, so the page reloads. The vendor graph and the app-wide build are described in [Dev server](/dev/dev-server) and [Build pipeline](/dev/build-pipeline).
+### Island updates in development
+
+- **No version in the host.** The browser router replaces a host whose markup changed, state included. So a host names its module without a version, and the runtime imports the versioned URL of its preload link, which other modules use, and the module evaluates once.
+- **Component modules.** Each root connects to React's DevTools hook, so Fast Refresh updates every Island that renders the module ([React](/dev/react#fast-refresh)).
+- **Island modules.** One HMR handler per module URL (`island-hydration-hmr.ts`) re-renders every host ([HMR client](/dev/hmr-client)). A module that no longer exports a host's id makes it throw, so the page reloads.
+- **On another Integration's Page**, an edit to a module the server render reads reloads the page. It applies in place only when the module exports only components and no page reading it shows React as static HTML, the Html template included ([Watcher and invalidation](/dev/hmr-watcher-invalidation#invalidation-classifying-a-change)).
 
 ## Foreign Subtrees in a hydrated tree
 
-A React Page or Island hydrates the whole tree it rendered on the server, so the browser calls every Component in it again. A Component another Integration owns cannot render there: the server handed it to its owner as a Foreign Subtree, and in the browser its `render` returns that Integration's output, such as a Lit `TemplateResult`, which React rejects. Both sides therefore use one boundary element, defined in `hydration/foreign-subtree.ts`:
+A React Page or Island hydrates the whole tree the server rendered, so the browser calls every Component in it again. A Component another Integration owns returns output React rejects, such as a Lit `TemplateResult`. Both sides therefore use one **Foreign Boundary** element, `<eco-foreign-subtree>` (`hydration/foreign-subtree.ts`).
 
-- On the server, `wrapForeignSubtreeTokens` puts each Foreign Subtree token React rendered inside `<eco-foreign-subtree data-eco-foreign-key="…" style="display:contents">` before the tokens resolve, so the owner's HTML lands inside it. It does so only in a tree the browser hydrates: an Island root (a React Component rendered with a component instance id, no resolved children and a single root element, so it gets an Island Host), or a Page that hydrates and its Layouts (`hydratesPageTree`, the renderer's `hydratePages`, decided once from the Page for the whole route render). A tree that never hydrates keeps the foreign element where the React Component put it, so a foreign `<tr>`, `<td>` or `<option>` stays in its table or select and child-combinator CSS sees no extra element. The Html template never hydrates, so its Foreign Subtrees stay unwrapped, also around a Page that does: React hydrates the Page into `<body>` and finds its first boundary there by tag alone, so one of the template would be taken for it. A token before `<body` stays unwrapped in any render, since a custom element ends the document head: a view rendered with `partial` can render the whole document itself, and nothing names it as the Html template. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
-- In the browser, the React build gives each React module the boundary of a foreign Eco Component. When Ecopages builds a React module for the browser (the production browser build and the development transform alike), core's `createForeignBoundaryPlugin` ([Integrations and foreign children](/dev/integrations-foreign-children#foreign-components-in-browser-modules)) rewrites its imports of a Component another Integration owns, by the owner of the file that declares it: `import X from`, named and aliased imports and namespace imports (wrapped in a proxy). It wraps only a binding the module reads as a value (found with `build/browser-graph/scope-walk.ts`); a type imported without the `type` keyword and an unused import keep their plain import, so the bundler drops them as it would without the rewrite. It follows `export { a as b } from` and `export * from` chains, so a barrel that re-exports a foreign Component counts as foreign for that name at each React import site; the barrel's own re-exports are rewritten as the next point describes. An `export *` from a foreign file counts only for the names that file declares (never `default`), so a React-only name of a mixed barrel is left byte-identical, and a name the barrel exports explicitly (a local declaration or `export { x } from`) wins over a star-exported one. A namespace a barrel exports with `export * as ns from` a foreign file is wrapped in the same namespace proxy. An import that is wrapped and also reaches a shared module that imports a foreign Component takes the module's variant id in the same rewrite. Each binding goes through `foreignBoundary()` (`hydration/browser/foreign-boundary.ts`), which returns a component type that renders `<eco-foreign-subtree>` with the server HTML as `dangerouslySetInnerHTML`, so hydration keeps the server DOM: a Lit element keeps its declarative shadow root and hydrates itself. A value that is not a foreign Eco Component, such as a constant, comes back unchanged. The rewrite runs on a module's source after it loads, so MDX, which compiles to `react/jsx-runtime` calls of its imported components, is covered by the same rule. Dynamic `import()` of a foreign module is not rewritten.
-- React's browser graph never loads a foreign file for its static Components. A static Component is an export that is an `eco.*()` call whose options are an object literal (`export const X = eco.component({...})`, `export default eco.component({...})`, or a top-level `const` holding the call that the module exports). `createForeignModuleReader` classifies a foreign file, parsing it again only when its source changed, into its static Components, with the identity core's attribution binds to each call (`readExportedComponentIdentities`), its other value exports, and whether it has an `export *`. In every module of React's graph, an import or re-export of a foreign file with static Components points them at the file's **stub module**, `ecopages-react-foreign-stub:<root-relative path>`, which the foreign boundary plugin resolves to a `\0` virtual module holding one `foreignBoundaryReference(identity)` per static Component and importing nothing of the app; the real file is its watch file. Other values still come from the file behind the runtime wrap, and a binding that is neither read nor a static Component is dropped. A barrel is rewritten the same way (`export { Card } from` takes the stub; `export * from` re-exports the stub's Components by name, plus the file's other values, and keeps the file's own `export *` when it has one, since an explicit name wins over a star-exported one), so a mixed barrel, `export *`, a namespace import of a file that exports static Components alone, and the Component imports the MDX loader adds by absolute path all reach the stub, whatever path leads there. A barrel another graph shares imports a foreign file, so React imports its variant and only the variant is rewritten. The Component's module and everything it imports, such as a Radiant controller it renders, stay out of React's bundle and are never compiled with React's JSX runtime; the Component's browser scripts reach the Page through its own `dependencies`, like on any other Page, so `lazy` applies inside a React island too. A static Component a barrel re-exports already holds a boundary, so the importer does not wrap it. The reach scans behind the foreign-JSX override and the module variants read React's modules as rewritten and do not follow a stub specifier. A file a React module reads a non-static value from, such as a Component a function returns, is still loaded, as is a namespace import of a file with other values. Core's attribution leaves plain-module Component imports out of browser builds, where nothing reads them.
+### On the server
 
-- The rewrite touches only a module that imports such a module. A React module that imports React components or React-owned Eco Components compiles to the same output as before, and a React-only Page or Island ships no boundary code; the tests compare both builds. A module that another graph also uses and that imports a foreign Component has two compiled forms, since a module has one compiled form per id: React's graph imports it under `<path>?eco-variant=react-boundary`, which gets the rewrite (and so do that variant's own imports of such modules), and the other entries keep the plain id, which is never rewritten. In production the build's entries tell which modules are shared; in development, where each module is served on its own URL, any module that React does not own by extension counts as shared, and the dev transform server compiles the variant URL through the React contributor (`ownsModule(path, variant)`). The two forms are two module instances, so state a shared module holds is held twice.
-- The browser `eco` factories always call the Component's `render`, whoever calls it, so on a Lit, Kita or Ecopages JSX Page with one React Island their own `eco.component` calls return their own output. The React browser build rewrites the imports that need a Foreign Subtree boundary.
-
-The server side decides per tree whether a Foreign Subtree gets the boundary element:
+`wrapForeignSubtreeTokens` puts each Foreign Subtree token inside `<eco-foreign-subtree data-eco-foreign-key="…" style="display:contents">` before the tokens resolve.
 
 ```mermaid
 flowchart TD
@@ -101,22 +143,38 @@ flowchart TD
   W --> R["Owner HTML replaces the token inside the wrapper"]
 ```
 
-The build side rewrites only what a React module reads as a foreign value:
+Why some trees stay unwrapped:
 
-```mermaid
-flowchart TD
-  M["React module in a browser build, production or dev transform"] --> F{"Reads a Component another Integration owns as a value?"}
-  BR["Barrel with export-from or export-star chains"] -. "its foreign re-exports point at the stub module" .-> F
-  F -- "no: React-only module, type-only or unused import" --> S["Compiled exactly as before, no boundary code"]
-  F -- "yes" --> N{"Name a static Component of the foreign file?"}
-  N -- "yes" --> R["Imported or re-exported from the stub module: the file never loads"]
-  N -- "no" --> W["Binding wrapped in foreignBoundary, namespace import in a proxy"]
-  W --> V{"Imported module shared with another graph and importing a foreign Component?"}
-  V -- "no" --> P["Plain module id"]
-  V -- "yes" --> Q["React imports it as path?eco-variant=react-boundary, a second compiled form that gets the rewrite"]
-```
+- **A tree that never hydrates** keeps the foreign element where the Component put it, so a `<tr>` or `<option>` stays in its table or select and child-combinator CSS sees no extra element.
+- **The Html template** never hydrates. React finds the Page's first boundary in `<body>` by tag alone, so one of the template would be taken for it.
+- **A token before `<body`** stays unwrapped: a custom element ends the head, and a `partial` view can render the whole document.
 
-The browser keeps the server HTML, on a first hydration, a client navigation and a direct HMR update:
+Whether a Page hydrates is decided once per route render, from the renderer's `hydratePages`. A React Component whose root is a Foreign Child gets its root attributes on the boundary.
+
+### In the build
+
+Core's `createForeignBoundaryPlugin` rewrites a React module's imports of a Component another Integration owns, in production and development ([rules](/dev/integrations-foreign-children#foreign-components-in-browser-modules)). The owner is that of the file declaring the Component.
+
+| What the module imports | Result |
+| --- | --- |
+| A static Component (an exported `eco.*()` call with an object literal) | from a stub module `ecopages-react-foreign-stub:<path>`; the real file, its imports and controllers never enter React's bundle |
+| Another value of a foreign file (a Component a function returns) | wrapped in `foreignBoundary()`; the file is loaded |
+| `import * as` of a file with other values, or `export * as ns` | wrapped in a proxy |
+| A type, or an unused import | unchanged, so the bundler drops it |
+| React-only Components | unchanged, no boundary code |
+| Dynamic `import()` of a foreign module | not rewritten |
+
+- **Barrels.** `export { x } from` and `export *` chains are followed and rewritten. An `export *` counts only for the names the foreign file declares, never `default`, and an explicit export wins.
+- **Reading a binding.** Only a value the module reads is wrapped (`build/browser-graph/scope-walk.ts`).
+- **Second compiled form.** A module another graph also uses, and that imports a foreign Component, is imported by React as `<path>?eco-variant=react-boundary`. Production knows shared modules from the build's entries; development counts any module React does not own by extension. The two forms are two instances, so shared state is held twice.
+- **MDX** is covered, since the rewrite runs on the loaded source.
+- **Assets.** The Component's browser scripts reach the Page through its own `dependencies`, so `lazy` applies inside a React Island too.
+
+The browser `eco` factories call `render` for any caller, so a Lit, Kita or Ecopages JSX Page with a React Island renders its own `eco.component` calls as usual.
+
+### In the browser
+
+`foreignBoundary()` (`hydration/browser/foreign-boundary.ts`) renders `<eco-foreign-subtree>` with the server HTML as `dangerouslySetInnerHTML`, so hydration keeps the server DOM and a Lit element hydrates its own shadow root. A value that is no foreign Eco Component comes back unchanged.
 
 ```mermaid
 sequenceDiagram
@@ -129,7 +187,7 @@ sequenceDiagram
   N->>D: "publish fetched document"
   N->>B: "import Page module and render"
   H->>H: "import new module, fetch current URL, apply its head"
-  H->>D: "publish document, read props (and the module URL when present) from its __ECO_PAGE_DATA__"
+  H->>D: "publish document, read props from its __ECO_PAGE_DATA__"
   H->>B: "re-render with the new props"
   B->>D: "read server HTML by key, then the live document"
   alt "server HTML found"
@@ -140,13 +198,13 @@ sequenceDiagram
   end
 ```
 
-The key hashes the Component's identity id and its JSON-safe props, so the server and the browser compute the same one. Functions and React elements are left out, so two Foreign Subtrees that differ only in, say, React `children` share a key. Every mount reads the server HTML by key, first in the document a client navigation fetched (react-router publishes it as `page.document`), then in the live document; a direct HMR update, which has no router to refetch, fetches the current URL itself and publishes it as `page.document` before it re-renders, so a boundary whose props the edit changed, and a hydrated custom element whose live shadow root is no longer a declarative one, both find their server HTML; hydration keeps the existing DOM whatever it read. The boundary is keyed by that key, so new props re-mount it. React creates a boundary empty, because the boundary passes the same empty `dangerouslySetInnerHTML` object and the same `ref` on every render (React compares a custom element's props by reference, and a new object would rewrite the live DOM). The `ref` fills a boundary that has no children with `setHTMLUnsafe()`, not `innerHTML`, so a declarative shadow root is parsed and its custom element upgrades with the shadow root the server rendered. A Lit element then hydrates it, on a client navigation too, because the router has already loaded the next document's global scripts, Lit's hydration support among them, before it imports the Page module ([React router](/dev/react-router)). A browser without `setHTMLUnsafe()` falls back to `innerHTML`, and the element renders itself.
+- **Key.** A hash of the Component's identity id and JSON-safe props, so both sides compute the same. Functions and React elements are left out, so subtrees differing only in `children` share a key. New props mount the boundary again.
+- **Stable element.** The boundary passes the same empty `dangerouslySetInnerHTML` object and `ref` on every render, since a new object would rewrite the live DOM of a custom element.
+- **Filling.** `setHTMLUnsafe()`, not `innerHTML`, so a declarative shadow root is parsed. Without it, `innerHTML` is used and the element renders itself. On navigation the router has already loaded the next document's global scripts, Lit's hydration support among them ([React router](/dev/react-router)).
+- **No server HTML.** The boundary stays empty. Only a Foreign Subtree the server rendered inside the hydrating tree, rendered again with the same props, is supported; not one that first appears in the browser.
+- **HMR.** Changed props reach both the React tree and the boundary keys. Hydration publishes the active URL with `setActivePageModule(url)` and as `page.module`.
 
-A boundary that finds no server HTML stays empty: the boundary cannot render the Component itself, since its `render` returns output React cannot render. Outside production it logs one warning per key that names the Component file. The supported path is a Foreign Subtree the server rendered inside the hydrating tree, rendered again with the same props. A foreign Component that first appears on the client, or whose props change on the client only, has no server HTML to keep.
-
-A direct HMR update reads the props of the Page, and its module URL when the envelope carries one, from the `__ECO_PAGE_DATA__` of the document it fetched. Changed props reach both the React tree and the boundary keys. Hydration publishes the active URL with `setActivePageModule(url)` for the HMR client as well as `page.module` for React Router.
-
-A Foreign Child is only rendered by the server, so React children of a Foreign Child are part of its server HTML and are not hydrated.
+React children of a Foreign Child are part of its server HTML and are not hydrated.
 
 ## Lazy triggers
 
@@ -158,8 +216,30 @@ A script entry of a Component can declare when it loads with `lazy`:
 | `{ 'on:interaction': 'mouseenter,focusin,click' }` | when one of the listed events fires; only those are held and replayed, so a first `click` is lost unless it is listed |
 | `{ 'on:visible': true }` or a margin string such as `'100px'` | when the Component enters the viewport, with an optional margin |
 
-Collection turns each lazy script into a hidden entry: it is excluded from the HTML, joins the app-wide client bundle and carries a `data-eco-lazy-key`. Scripts of one Component that share a trigger form a group, and each group resolves to a `ResolvedLazyTrigger` whose `triggerId` is a hash of the component file and its sorted script URLs, so it does not depend on declaration order. The Component root receives `data-eco-trigger`, whichever Component renders it: `addTriggerAttribute` (`eco/component-render-output.ts`) stamps the first element of the output, and for an Ecopages JSX root that is a registered custom element, which `@ecopages/jsx` renders on the server from its JSX props rather than from its template strings, it adds the attribute to those props too. The Page Package carries one global injector map (a script of type `ecopages/global-injector-map`) plus one package script, `@ecopages/core/global-injector-bootstrap`, the same file on every page, which calls `startGlobalInjector()` from the Browser Runtime module `client/global-injector-runtime.ts`. That module holds the injector, boots `@ecopages/scripts-injector/global` to load the scripts for each trigger and refreshes it after each client navigation, so the script itself holds no state. In development it is served at the URL an import of that package gets from the vendor graph. `lazy` controls browser delivery only: a script with `ssr: true` is still imported on the server.
+Collection turns each lazy script into a hidden entry: it is excluded from the HTML, joins the app-wide client bundle and carries a `data-eco-lazy-key`. Scripts of one Component that share a trigger form a group, and each group resolves to a `ResolvedLazyTrigger` whose `triggerId` is a hash of the component file and its sorted script URLs, so it does not depend on declaration order. The Page Package carries one global injector map (a script of type `ecopages/global-injector-map`) plus one package script, `@ecopages/core/global-injector-bootstrap`, the same file on every page, which calls `startGlobalInjector()` from the Browser Runtime module `client/global-injector-runtime.ts`. That module holds the injector, boots `@ecopages/scripts-injector/global` to load the scripts for each trigger and refreshes it after each client navigation, so the script itself holds no state. In development it is served at the URL an import of that package gets from the vendor graph. `lazy` controls browser delivery only: a script with `ssr: true` is still imported on the server.
+
+### The element that holds the trigger
+
+The first element a Component renders receives `data-eco-trigger`. `finalizeComponentRender()` (`eco/component-render-context.ts`) runs on what `render` returned, before the framework turns it into HTML:
+
+1. No content (`null`, `undefined`, a boolean, an empty string) stays as it is.
+2. `stampContent()` (`eco/component-render-output.ts`) puts the attribute on content core can read: the markup strings of Kita, templates of Ecopages JSX and Lit, markup nodes and lists of these. For an Ecopages JSX root that is a registered custom element, which `@ecopages/jsx` renders on the server from its JSX props rather than from its template strings, it adds the attribute to those props too.
+3. Any other content, such as a React element or a Solid node, goes to the `wrapContent` hook of the Integration, which returns it inside the element core describes. Its tag, `TRIGGER_ROOT_TAG`, is random for each process, so an attribute or a script cannot hold text that passes for it. Without the hook the render fails, naming the file.
+
+Once a render is HTML, `placeLazyTriggers()` (`eco/lazy-trigger-root.ts`) takes each of these elements out and puts its trigger on the first element inside. It runs on a finished render, the shell and each late frame of a streamed one, and the children of a Foreign Child, always after the Foreign Subtrees are in place. HTML without the element is returned as it is.
+
+React streams late content for the place it stands in, such as a row in a table, and writes a document only when `<html>` is the root of the tree. An element around the content would hide that place, so `addToFirstElement()` (`render/first-element.ts`) adds the attribute to the first element of the content itself where it can see one, in lists and fragments too, and the hook wraps only the rest: a component or a `<Suspense>`. A late row behind one of those is lost, and an Html template that renders `<html>` through another component fails, naming its file.
+
+- `findTriggerElement()` looks for the element, in `stampContent()` and `placeLazyTriggers()` alike. An element with `display: contents`, such as the host of an Island, never intersects the viewport, so the search goes on inside it. It goes past elements that show nothing: `<style>`, `<script>`, `<link>`, `<meta>`, `<base>`, `<title>` and `<template>`.
+- Text without an element has no trigger, and the server warns once for its file.
+- An empty `<template>` with an attribute, which frameworks leave where content is still to come, fails the render. React also refuses a `<Suspense>` as the root on a Page with `stream: true`, ready or not, so development shows the error too.
+- Two Components with the same root element share it: the inner trigger stays, and the server warns about the other.
+- A Component no `eco` factory made, such as an MDX Page, gets its trigger from `finalizeComponentMarkup()` on its HTML, or from a wrapper around it when its Integration composes it with its Layouts.
+
+React would report the attribute as a mismatch, since its browser render has none. `liftLazyTriggers()` (`hydration/browser/lazy-triggers.ts`) takes it off the elements a Page or Island is about to hydrate and puts it back after the first commit; the injector unbinds and binds again as the attribute changes. A click between the two does not start the script. After a mismatch React creates the elements again, without their triggers, and development warns, naming the scripts. A `<Suspense>` that hydrates later than that can still report it in development.
+
+After a client navigation React Router renders the Page in the browser, where no Component knows its trigger, so its lazy scripts do not load. In development `lazy-trigger-notice.ts` compares the page with the server document and warns, naming the scripts.
 
 ## Across Integrations
 
-An Island is exactly a graph edge whose Integration differs from its parent, so the same mechanism covers a React Island on a Kita or Lit Page: core collects the island assets of every Integration with islands on the plan. The server side of that edge, the Foreign Subtree handoff, is in [Integrations and foreign children](/dev/integrations-foreign-children). Each Integration page under Packages says what it contributes: [React](/dev/react), [Lit](/dev/lit), [Kita](/dev/kita), [Ecopages JSX](/dev/ecopages-jsx).
+An undeclared Island is a graph edge whose Integration differs from its parent, so the same mechanism covers a React Island on a Kita or Lit Page: core collects the island assets of every Integration with islands on the plan. The server side of that edge, the Foreign Subtree handoff, is in [Integrations and foreign children](/dev/integrations-foreign-children). Each Integration page under Packages says what it contributes: [React](/dev/react), [Lit](/dev/lit), [Kita](/dev/kita), [Ecopages JSX](/dev/ecopages-jsx).

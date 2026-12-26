@@ -865,8 +865,8 @@ describe('StaticSiteGenerator', () => {
 			);
 		});
 
-		test('should emit built-in semantic error pages when no custom pages are configured', async () => {
-			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig() });
+		test('writes no framework default, which only writeDefaults() does', async () => {
+			const ssg = new StaticSiteGenerator({ appConfig: createMockConfig({ robotsTxt: undefined }) });
 
 			await ssg.run({
 				router: {
@@ -874,7 +874,11 @@ describe('StaticSiteGenerator', () => {
 				} satisfies StaticGenerationRunnerInput['router'],
 				baseUrl: 'http://localhost:3000',
 			});
+			expect(writeMock).not.toHaveBeenCalled();
 
+			ssg.writeDefaults();
+
+			expect(writeMock).toHaveBeenCalledWith('/test/project/dist/client/robots.txt', 'user-agent: *\n\n');
 			expect(writeMock).toHaveBeenCalledWith(
 				'/test/project/dist/client/404.html',
 				expect.stringContaining('Not Found'),

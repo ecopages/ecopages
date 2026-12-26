@@ -70,6 +70,6 @@ export default defineConfig({
 });
 ```
 
-A `postcss.config.{js,cjs,mjs,ts}` in the app root replaces the plugins of the options. It must export plugin instances too.
+A `postcss.config.{js,cjs,mjs,ts}` in the app root replaces the plugins of the options.
 
 The [PostCSS Processor docs](https://ecopages.app/docs/ecosystem/postcss-processor) cover the other options, adding a plugin to a preset, browser support, package stylesheets, errors and processing CSS from your own code.

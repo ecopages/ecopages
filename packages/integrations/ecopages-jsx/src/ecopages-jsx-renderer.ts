@@ -7,6 +7,7 @@ import {
 	type IntegrationRendererOptions,
 } from '@ecopages/core/integration';
 import { createMarkupNodeLike, isKeyedJsxValue, type JsxRenderable } from '@ecopages/jsx';
+import { jsx } from '@ecopages/jsx/jsx-runtime';
 import {
 	renderReveal,
 	renderToStream,
@@ -172,6 +173,8 @@ export function createEcopagesJsxRendererHookFactory(
 				const html = typeof children === 'string' ? children : await renderJsx(children as JsxRenderable);
 				return { html: await resolveTokens(html) };
 			},
+			wrapContent: (content, { tag, attributes }) =>
+				jsx(tag, { ...attributes, children: content as JsxRenderable }),
 			normalizeForeignChildProps: (input) => normalizeForeignChildProps(input),
 			renderRoute: async (options, render): Promise<RouteRendererBody> =>
 				await inOwnershipScope(async () => {

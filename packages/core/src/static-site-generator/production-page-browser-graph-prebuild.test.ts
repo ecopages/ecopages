@@ -157,7 +157,6 @@ test('prebuildProductionPageBrowserGraphs deduplicates, sorts, and groups route 
 		{ routeFile: litRouteFile, params: litRouteParams },
 	]);
 	assert.deepEqual(events, ['build', 'resolve', 'prepare a', 'prepare b']);
-	assert.equal(existsSync(path.join(path.dirname(ledgerPath(appConfig)), 'browser-client-manifest.json')), false);
 });
 
 test('prebuildProductionPageBrowserGraphs writes the ledger once every planned route is prepared', async () => {
@@ -517,15 +516,6 @@ test('a ledger file written by an earlier version asks for a new build', async (
 	const runtimeAppConfig = await createAppConfig(appConfig.rootDir);
 
 	await expect(restoreProductionBrowserBuild(runtimeAppConfig, { seal: true })).rejects.toThrow(
-		/Run `ecopages build` again\./,
-	);
-});
-
-test('restoreProductionBrowserBuild asks for a new build when dist has only a browser client manifest', async () => {
-	const appConfig = await createAppConfig();
-	writeFile(path.join(path.dirname(ledgerPath(appConfig)), 'browser-client-manifest.json'), '{"version":2}');
-
-	await expect(restoreProductionBrowserBuild(appConfig, { seal: true })).rejects.toThrow(
 		/Run `ecopages build` again\./,
 	);
 });

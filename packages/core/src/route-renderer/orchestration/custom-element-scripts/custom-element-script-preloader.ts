@@ -1,6 +1,6 @@
 import { getComponentIdentity, getComponentOwner } from '../../../eco/component-identity.ts';
 import type { EcoComponent, EcoComponentConfig } from '../../../types/contracts.ts';
-import { isEcopagesEnvEnabled } from '../../../env.ts';
+import { isEcopagesEnvEnabled } from '../../../environment.ts';
 import { DevServerRestartError } from '../../../errors/dev-server-restart-error.ts';
 import {
 	getCustomElementScriptPreloadScopeState,

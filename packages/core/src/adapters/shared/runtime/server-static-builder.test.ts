@@ -50,6 +50,7 @@ function createMockDependencies() {
 	};
 
 	const StaticSiteGenerator = {
+		writeDefaults() {},
 		run: async (options: unknown) => {
 			calls.staticSiteGeneratorRun.push(options);
 		},

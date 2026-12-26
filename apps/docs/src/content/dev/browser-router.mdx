@@ -7,15 +7,18 @@ sources:
   - packages/browser-router/src/
   - packages/core/src/router/client/
   - packages/core/src/client/scroll.ts
+  - packages/core/src/page-cache/revalidate-header.ts
 ---
 
 # Browser router
 
-`@ecopages/browser-router` is the client navigation runtime for MPA-style pages (server-rendered HTML, Lit, vanilla JS, React islands). It intercepts same-origin links and GET form submissions, fetches the next document and morphs its body into the live one. It does not own the pipeline: fetching, head reconciliation, script activation, view transitions and lifecycle events live in `packages/core/src/router/client/` and are shared with [React router](/dev/react-router). Browser-router supplies the page swap (`morphBody`), the prefetch cache policy and the document-level options. Ownership, handoff and transactions are covered in [Navigation](/dev/navigation); this page covers what the router does with them.
+`@ecopages/browser-router` is the client navigation runtime for MPA-style pages (server-rendered HTML, Lit, vanilla JS, React islands). It intercepts same-origin links and GET form submissions, fetches the next document and morphs its body into the live one.
+
+It does not own the pipeline: fetching and its HTML cache, head reconciliation, script activation, view transitions and lifecycle events live in `packages/core/src/router/client/` and are shared with [React router](/dev/react-router). Browser-router supplies the page swap (`morphBody`), the prefetching and the document-level options. Ownership, handoff and transactions are covered in [Navigation](/dev/navigation); this page covers what the router does with them.
 
 `createRouter()` starts one `EcoRouter` per document. The internal Browser Runtime module `client/active-router.ts` holds the instance, so each Layout's Browser Script shares it, including when navigation re-runs a script with `?__eco_rerun=N`. Later calls ignore new options. `stop()` on the active router clears the instance so the next call can start a new one.
 
-`start()` records the server head (`recordServerHead`) so navigation keeps the elements that scripts insert at runtime. It then registers the router with the navigation coordinator as owner `browser-router`, with `navigate`, `handoffNavigation`, `reloadCurrentPage`, `cleanupBeforeHandoff`, `enableReloadStatePreservation` and its `persistAttribute`. See [Navigation](/dev/navigation).
+`start()` records the server head (`recordServerHead`) so navigation keeps the elements that scripts insert at runtime. It then registers the router with the navigation coordinator as owner `browser-router`.
 
 ```mermaid
 flowchart TD
@@ -32,59 +35,145 @@ flowchart TD
 
 ## Link interception
 
-Link listeners are capture-phase `pointerdown` and `click` on `document`, plus `popstate`; forms have their own listener, described under [Form submission](#form-submission). `getLinkNavigationDecision()` in core is the one policy: it declines modified clicks, non-left clicks, a `target` other than `_self`, `data-eco-reload`, `download`, `#` and `javascript:` hrefs, cross-origin URLs, URLs outside the app's `basePath` (`isWithinBasePath()`), static-asset URLs, and same-page hash links. `navigate()` loads a cross-origin URL or one outside the `basePath` as a full document, and the prefetch manager neither prefetches nor marks such a URL. The anchor is found through `composedPath()`, so links inside shadow roots work.
+Link listeners are capture-phase `pointerdown` and `click` on `document`; forms have their own listener, described under [Form submission](#form-submission). The anchor is found through `composedPath()`, so links inside shadow roots work.
 
-The browser fires `popstate` for a followed fragment link as well as for back and forward. `isFragmentPopState()` in core recognizes a move within the shown page, and both routers leave it to the browser, which has already moved scroll and focus; loading the page again would replace the element that got the focus. It matches when the URL differs from that of the shown page only in its fragment, or when the `popstate` comes from a click on a fragment link that no script cancelled. Two equal URLs without such a click load the page, since a script may have pushed an entry of its own and changed the page. While a navigation is in flight, the page is loaded too.
+`getLinkNavigationDecision()` in core is the one policy for both routers. It leaves these to the browser:
 
-`pointerdown` records the intended href with a timestamp. If a navigation is already in flight, the click is queued: the router cancels the running transaction and, once it settles, replays the queued href through `decideQueuedNavigationReplay()` (skipped when it is the same page with the same hash). The recorded intent also recovers the href when the DOM changed between press and click, for up to one second.
+- modified clicks, non-left clicks and a `target` other than `_self`
+- links with `data-eco-reload` or `download`
+- `#` and `javascript:` hrefs, and links to a fragment of the current page
+- cross-origin URLs, URLs outside the app's `basePath`, and static assets
+
+`navigate()` loads a cross-origin URL, one outside the `basePath` and a static asset as a full document, and the prefetch manager makes no request for them.
+
+`pointerdown` records the intended href with a timestamp. If a navigation is already in flight, the click is queued: the router cancels the running transaction and, once it settles, replays the queued href (`decideQueuedNavigationReplay()`), unless that is the page with the same hash it just committed. The recorded intent also recovers the href when the DOM changed between press and click, for up to one second.
 
 When another runtime owns the document (`isAnotherNavigationRuntimeActive()`), the click is stopped and routed through `requestNavigation()`, so a page shell with both routers has one navigating at a time.
 
+### Back, forward and fragments
+
+The browser fires `popstate` for a followed fragment link as well as for back and forward. A move within the shown page is left to the browser, which has already moved scroll and focus; loading the page again would replace the element that got the focus. `isFragmentPopState()` in core recognizes one:
+
+- The URL differs from that of the shown page only in its fragment.
+- Or the `popstate` comes from a click on a fragment link that no script cancelled.
+
+Two equal URLs without such a click load the page, since a script may have pushed an entry of its own and changed the page. While a navigation is in flight, the page is loaded too, or its document would appear under this URL.
+
 ### Form submission
 
-A bubble-phase `submit` listener on `document` handles forms. `getFormNavigationDecision()` in core is the form policy and `getNavigableHrefFromSubmit()` returns its href. It declines a submission that is already `defaultPrevented`, a method other than GET (the submitter's `formmethod`, then the form's `method`, then GET), a `target` or `formtarget` other than `_self` (the `<base target>` when the form names none), `data-eco-reload` (the `reloadAttribute`) on the form or the submitter, a cross-origin action, an action outside the `basePath`, a static-asset action and an action path that starts with `//`, which a bare path cannot carry. It reads attributes by name, since a control named `action` or `method` shadows the form's properties. Otherwise it resolves the action (the submitter's `formaction`, then the form's `action`, then the current URL) against the document base, replaces its query with `new FormData(form, submitter)` serialized by `URLSearchParams` (a file as its name), keeps the fragment, and returns the same-origin path, query and hash.
+A GET submission to a page of the app is a navigation. `getFormNavigationDecision()` in core returns the URL the browser would load, or leaves the form to the browser:
 
-The listener is in the bubble phase on purpose: the form's own `submit` listeners run first, so a component that took the submission over with `preventDefault()` keeps it and the router never navigates twice. The browser checks validity before it fires `submit`, so an invalid form never reaches the router. Past the policy a submission takes the click path: `interceptNavigation()` queues it behind a running navigation (cancelling that one) or calls `performNavigation()`, and another runtime that owns the document gets `requestNavigation()`. A shadow-root form is out of reach, since `submit` does not cross the root.
+- a submission a listener already cancelled
+- `post` and `dialog` forms, and a target other than `_self`, the `<base target>` included
+- `data-eco-reload` on the form or the submitter
+- an action the link policy would decline, or one whose path starts with `//`, which a bare path cannot carry
+
+The submitter's `formmethod`, `formaction` and `formtarget` win over the form's. Attributes are read by name, since a control named `action` or `method` shadows the form's own property. The fields replace the action's query, serialized as a browser does, and the fragment stays.
+
+The `submit` listener is in the bubble phase on purpose: the form's own listeners run first, so a component that took the submission over with `preventDefault()` keeps it and the router never navigates twice. The browser checks validity before it fires `submit`, so an invalid form never reaches the router. Past the policy, a submission takes the same path as a click. A shadow-root form is out of reach, since `submit` does not cross the root.
 
 ## Fetch, cache and prefetch
 
-`fetchNavigationPage()` (core) fetches with `Accept: text/html` and `cache: 'no-store'`, accepts only `text/html` or `application/xhtml+xml` responses, keeps the requested fragment across redirects, and parses with `DOMParser`, adding an `<base data-eco-injected>` for the final URL when the page has none. The HTML cache is a module-level map in core shared by both runtimes. The response's `Cache-Control` decides whether a page enters it: `no-store` or an unqualified `no-cache` keeps the page out and drops any copy held for its URLs, so the next navigation to it, a back or forward step included, fetches it. `max-age=0` and `must-revalidate` alone do not keep a page out, since a static Page is sent that way and is meant to be reused. Each cached copy carries its fetch time and the reuse time of its response, the positive `max-age` or else the `x-ecopages-revalidate` header (`REVALIDATE_HEADER`), so a page sent with `{ revalidate: N }` (`public, max-age=0, s-maxage=N, must-revalidate` and `x-ecopages-revalidate: N`) expires after N seconds: `getCachedNavigationHtml()` reports an older copy as missing and drops it with its redirect aliases, and the next navigation fetches it. The router ignores `stale-while-revalidate` and never serves an expired copy, and a response with neither never expires. It ignores `s-maxage`, which is for shared caches: a CDN may remove it, and a timed Page would then look like a Static Page, which the router keeps for the session. The `Age` header of a shared cache in front of the server counts against that time, and a page that arrives with none left is not stored. A prefetch still downloads a `no-store` page once, because the header is known only from the response, so hovering the link to a dynamic Page costs one render. That response is never kept, so the click fetches the page again: a `no-store` page is never shown from a prefetch. `PrefetchManager` passes `prefetch: true` to `fetchNavigationPage()`. A hover or focus prefetch keeps the default fetch priority, because a click may follow at once, and is registered as pending for its URL: a navigation fetch of the same URL that starts while it is in flight waits for its response headers (`PendingPrefetch.reusable`), then, when they allow reuse, for its body, and reads the cache, so a hover and the click that follows request a reusable page once; when the headers forbid reuse it requests the page at once, without waiting for the prefetch's body. A viewport, eager or `router.prefetch()` prefetch is sent with `priority: 'low'` and is not registered, so a click never waits behind a low-priority request; a fetch that bypasses the cache does not wait either. An invalidation of the URL disowns a prefetch still in flight, and a prefetch that a newer fetch of the URL (or of the page it redirected to) overtook stores nothing, so an older response never replaces a newer one, and a navigation aborted while it waits stops waiting at once, so the next one is not held up. React-router fetches with `bypassCache`, so it never waits for a prefetch. In development every HTML response is `no-store`, so the router fetches every navigation. `fetchNavigationPage()` returns `null` for a non-HTML response or an error status, such as the 403 of a guard, and the router calls `reloadDocument` without logging an error, since the browser then shows what the server answers. A request that fails rejects: the router logs `[ecopages] Navigation failed` and calls `reloadDocument`.
+`fetchNavigationPage()` in core fetches a page and parses it with `DOMParser`. It keeps the requested fragment across redirects, and adds a `<base data-eco-injected>` for the final URL when the page has none, so relative asset URLs still resolve. Every request asks for a finished document (`FINISHED_HTML_HEADER`), since the router reads the whole response before a swap and runs no reveal script of a streamed Page.
 
-`PrefetchManager` fills the cache ahead of clicks: an `IntersectionObserver` for viewport links and delegated hover/focus listeners for intent (`strategy: 'intent'` prefetches on hover and focus after a 65 ms delay; the observer acts only on links whose strategy, from `data-eco-prefetch` or the option, is `viewport`), `requestIdleCallback` scheduling, `respectDataSaver`, and per-link `data-eco-prefetch`, `data-eco-prefetch-delay` and `data-eco-no-prefetch`. It also warms new stylesheets with low-priority fetches, and the page's critical images through `warmPriorityImage()`.
+| Answer | What the router does |
+| --- | --- |
+| HTML of this app | Swaps it in |
+| An error status such as the 403 of a guard, a response that is not HTML, a redirect to another origin or outside the `basePath`, or a CSP nonce the live document cannot take over | `reloadDocument`, with no error logged: the browser then shows what the server answers |
+| A request that fails | Logs `[ecopages] Navigation failed` and calls `reloadDocument` |
 
-`discoverPriorityImages()` (`dom/image-discovery.ts`) picks the critical images of the prefetched document: `<link rel="preload" as="image">` in the head, then `<img fetchpriority="high">` in the body, skipping lazy images and images inside `<noscript>`, at most two (`MAX_PREFETCH_IMAGES`: a hero plus a head preload that names another image). Every URL in `src`, `srcset`, the `<source>` elements before the image in its `<picture>` and `imagesrcset` is resolved against the incoming document, because the live document's base may differ. A preload that names `media` or `type` becomes a picture source with no fallback, so the browser skips it as it skips the preload. `warmPriorityImage()` loads each one into a detached `Image` with `fetchPriority = 'low'`, keeping `srcset`, `sizes`, the cross-origin mode and the picture sources so the browser chooses the candidate for the device. A detached image, not `<link rel="preload">`: a preload the current page does not use makes the browser warn that it was preloaded but not used, which the stylesheet path above avoids too. Images are warmed inside `prefetch()`, so they follow a page prefetch from every path (hover, focus, viewport, eager links, `router.prefetch()`); `prefetch()` checks `respectDataSaver` first (Save-Data or a 2g connection), so every one of those paths, `router.prefetch()` and eager links found after a navigation included, makes no request on a saving connection, and the image step needs no check of its own. Each image is requested once (`prefetchedImages`), unless its load fails, which makes a later prefetch that names it try again.
+### The HTML cache
 
-Warming is on by default, with `prefetch.images: false` as the opt-out, and the reasons are these. The page's author already named these images as the ones the first paint waits for, so the warm targets the paint the visitor is about to wait for. The cap holds the cost to two low-priority requests per prefetched page. Under the default `intent` strategy a link prefetches on hover or focus only (the viewport observer acts on links whose strategy is `viewport`, and eager links prefetch at once), so the images belong to a link the visitor is pointing at. The exposure is the `viewport` strategy and `data-eco-prefetch="eager"` links, which prefetch many pages at once and bring their images too; `images: false` is for them.
+The HTML cache is a module-level map in core that prefetches and navigations share. The response decides whether and how long a copy is used:
 
-`markVisited()` records a page the router navigated to so its link is not prefetched again. `PrefetchManager` forgets a prefetched or visited page whose copy went into the cache once that copy is gone, expired or invalidated (`isPrefetched()` checks the cache), so the next hover or viewport entry warms it again; a `no-store` page never enters the cache, so it stays remembered and a hover does not render it again. The page's HTML is already in the cache, stored by the fetch that loaded it when its response allowed, and the copy is never refreshed in the background: the page on screen was just fetched, so refetching it would add a request without a stale copy to fix. The document the router started on is never stored: a script cannot read the response headers of its own document, so that copy could not be told from a `no-store` page, and the first return to it fetches it. With `prefetch: false` the router sets `bypassCache` on every fetch, because the shared cache would otherwise serve the first copy of a Static Page for the whole session.
+| Response | Copy |
+| --- | --- |
+| `no-store`, or `no-cache` without a field name | None, and any copy held for its URLs is dropped. Every navigation to it, back and forward included, fetches it. Development sends every page this way |
+| A positive `max-age`, or else `x-ecopages-revalidate`, which a Page with `{ revalidate: N }` sends | Used for that many seconds, less the `Age` a shared cache reports |
+| Neither | Used for the session. A Static Page is sent with `max-age=0, must-revalidate` and is meant to be reused, so those two directives do not count |
+
+- `s-maxage` is ignored: it is for shared caches, and a CDN may remove it, so a timed Page would then look like a Static Page. That is why `x-ecopages-revalidate` exists.
+- An expired copy is never shown, and copies are not refreshed in the background.
+- The document the router started on is not stored. A script cannot read the response headers of its own document, so that copy could not be told from a `no-store` page.
+- With `prefetch: false` the router bypasses the cache on every fetch. The first copy of a Static Page would otherwise serve the whole session.
+
+### Prefetch and click
+
+A hover and the click that follows should make one request, and a prefetch must never slow a click down:
+
+- **Hover or focus.** The request keeps the default priority, because a click may follow at once. A click that comes while it is in flight waits for its response headers. When they allow reuse it waits for the body and reads the cache; when they forbid it, it requests the page at once.
+- **Viewport, eager and `router.prefetch()`.** The request has low priority, and a click never waits for it.
+- **A `no-store` page** is downloaded once by a prefetch, since the header is only known from the response. That copy is never shown, so the click fetches the page again.
+- **Older answers lose.** A prefetch that a newer fetch or an invalidation of the URL overtook stores nothing. A navigation aborted while it waits stops waiting at once.
+
+`PrefetchManager` fills the cache ahead of clicks. An `IntersectionObserver` handles the `viewport` strategy, in `requestIdleCallback`. Delegated hover and focus listeners handle `hover` and `intent`, after a 65 ms delay. An `eager` link is fetched without waiting. Both are set up whatever the option says, since a link can choose another strategy with `data-eco-prefetch`. Prefetching stops under the data saver (`respectDataSaver`); `data-eco-prefetch-delay` and `data-eco-no-prefetch` also apply per link.
+
+It also warms new stylesheets with low-priority fetches, and the page's critical images through `warmPriorityImage()`.
+
+A prefetched or visited page is not prefetched again until its copy is gone, expired or invalidated. A `no-store` page never enters the cache, so it stays remembered: forgetting it would render it again on every hover. On a data-saving or 2g connection `prefetch()` makes no request at all (`respectDataSaver`), `router.prefetch()` included.
+
+### Critical images
+
+A prefetch also warms the images the page's first paint waits for, at most two (`MAX_PREFETCH_IMAGES`: a hero plus a head preload that names another image). `discoverPriorityImages()` (`dom/image-discovery.ts`) takes `<link rel="preload" as="image">` in the head, then `<img fetchpriority="high">` in the body, and skips lazy images and images inside `<noscript>`. URLs resolve against the incoming document, because the live document's base may differ.
+
+`warmPriorityImage()` loads each one into a detached `Image` at low priority, with its `srcset`, `sizes`, cross-origin mode and picture sources, so the browser chooses the candidate for the device. It is not a `<link rel="preload">`, because the browser warns about a preload the current page does not use. Stylesheets are warmed with plain fetches for the same reason.
+
+Warming is on by default because the page's author named these images, and the cap holds the cost to two requests per page. The exposure is the `viewport` strategy and `data-eco-prefetch="eager"` links, which prefetch many pages at once; `prefetch.images: false` is for them.
 
 ## The commit
 
 `NavigationCommit.commit()` calls core's `commitNavigationPage()`, which runs in a fixed order and checks for staleness after every await:
 
-1. Dispatch `eco:before-swap` on `document`. A listener calling `event.detail.reload()` aborts the swap and the router calls `reloadDocument`.
-2. `prepareNavigationHead()` diffs the incoming `<head>` against the live one and stages new stylesheets as unattached `<link>` elements until they load, so the swap never paints unstyled. It requests a full document load when a stylesheet fails or its cascade order cannot be kept, or when a persisted head element would be reordered. The head is keyed by tag and identity (meta name, link rel and href, script identity, style id); elements marked persisted are never removed.
-3. Inside `runNavigationViewTransition()`, after a last check for staleness and for a head that needs a document load: update history (`pushState` for `forward` when `updateHistory` is on, `replaceState` for `replace`), release the runtime that owns the live document when it is not browser-router (`releaseOutgoingPage`), commit the head, sync allowed `<html>` attributes (default `lang`, `dir`, `data-eco-document-owner`) and run `morphBody()`.
-4. Adopt the incoming document owner, activate scripts (new head scripts, then `data-eco-rerun` scripts, then body scripts, in order), run `manageWindowScroll()`.
-5. Dispatch `eco:after-swap`, then schedule `eco:page-load` on the next animation frame unless a newer navigation superseded this one. The router schedules it once at `start()` too.
-
-The release reads the owner at that point, also when the incoming document names the same one. A visitor can leave a React Page while it hydrates, before react-router can navigate, and the Page may start while the next document loads or the browser captures the page. The morph would replace the elements its root holds, so the root is unmounted first and the incoming Page's bootstrap mounts its own. The release and the swap are one synchronous step (`releaseOutgoingPage` returns nothing to wait for), so nothing starts between them and a navigation that is stale or refused leaves the current page working. A document load needs no release.
+1. Compare the browser build of the two documents. A page from another build gets a full document load, since swapping it in could load a second instance of a Browser Runtime.
+2. Dispatch `eco:before-swap` on `document`. A listener calling `event.detail.reload()` aborts the swap and the router calls `reloadDocument`.
+3. `prepareNavigationHead()` diffs the incoming `<head>` against the live one and stages new stylesheets, as described under [The head](#the-head).
+4. Inside `runNavigationViewTransition()`, after a last check for staleness and for a head that needs a document load: update history (`pushState` for `forward` when `updateHistory` is on, `replaceState` for `replace`), release the runtime that owns the live document when it is not browser-router (`releaseOutgoingPage`), commit the head, sync allowed `<html>` attributes (default `lang`, `dir`, `data-eco-document-owner`) and run `morphBody()`.
+5. Adopt the incoming document owner, activate scripts (new head scripts, then `data-eco-rerun` scripts, then body scripts, in order), run `manageWindowScroll()`.
+6. Dispatch `eco:after-swap`, then schedule `eco:page-load` on the next animation frame unless a newer navigation superseded this one. The router schedules it once at `start()` too.
 
 `isSuperseded` differs from `!isCurrent` on purpose: a navigation that completed normally still owes its `eco:page-load`; only a newer navigation cancels it.
 
+### Releasing the outgoing page
+
+The release reads the owner directly before the swap, not when the navigation starts. A visitor can leave a React Page while it hydrates, and the Page may take the document while the next one loads or the browser captures the page. The morph would replace the elements its root holds, so the root is unmounted first, also when the incoming document names the same owner.
+
+The release and the swap are one synchronous step, so nothing starts between them, and a navigation that is stale or refused leaves the current page working. A document load needs no release.
+
+### The head
+
+Head elements are keyed by tag and identity: the meta name, the link's rel and href, the script identity, the style id or text. Three rules decide what a commit changes:
+
+- **New stylesheets load first.** Each waits in the live head at its cascade position as a `<link media="not all">`, which the browser loads but does not apply, for up to 5 seconds. The commit gives it its own `media`, so the swap does not paint unstyled. One that fails to load does not stop the swap.
+- **Order wins over speed.** When the order of retained stylesheets changes, they are staged again in the new order. If one of those fails, or a persisted stylesheet would have to move, the page gets a full document load.
+- **Only what a server rendered is removed.** Elements a script inserted at runtime, such as CSS-in-JS styles, stay: the library remembers it inserted them and would never do so again. Persisted elements stay too.
+
 ### View transitions
 
-`runNavigationViewTransition()` only calls `document.startViewTransition` when the option is on, the browser supports it, and the current or incoming document has `data-view-transition` elements. When the option is on it first ensures the root styles that opt the document out of the UA root group (no lighter flash on dark themes); without a transition it swaps directly. The transition wraps the morph; it never decides whether persisted elements survive.
+`runNavigationViewTransition()` calls `document.startViewTransition` only when the option is on, the browser supports it, and the current or incoming document has an element with `data-view-transition` or `data-eco-transition`. Otherwise it swaps directly. When the option is on it first adds root styles that opt the document out of the browser's root group, which would flash light on a dark theme.
+
+The transition wraps the morph; it never decides whether persisted elements survive.
 
 ### Body morph
 
-`morphBody()` runs morphdom with a custom node key: only elements carrying the persist attribute have a key, so repeated `id`s elsewhere never cause mismatches. A persisted element returns `false` from `onBeforeElUpdated` and is never touched when its ancestors stay compatible. Hydrated or light-DOM custom elements are replaced after morphdom finishes (replacing during traversal makes morphdom skip siblings) so the browser runs the full `disconnectedCallback` and `connectedCallback` cycle. The replacement is the incoming element itself, and added elements are inserted unchanged, so properties set on them in an `eco:before-swap` listener and the identity of their descendants reach the live document; the browser upgrades them when they connect. Elements the morph keeps in place (persisted elements, retained rerun-path elements, plain elements it morphs by attributes) keep their live properties and ignore those of the incoming node. A property set before an element upgrades shadows a class accessor of the same name and is reset by a class field of that name, so a component that expects such a property reads and clears the own value in its constructor or `connectedCallback`. Declarative shadow DOM templates are attached by hand afterwards, because browsers process them only during the initial parse.
+`morphBody()` runs morphdom and decides per element:
 
-When the incoming page has a `data-eco-rerun` script (and this is not a reload), unpersisted elements are refreshed instead, except the body, the persisted path and the custom-element descendants on it. Why: a rerun script re-attaches handlers, and retained nodes would stack them; a persisted element's ancestors must stay, so those nodes remain attached and the script must register idempotently.
+| Live element | On navigation |
+| --- | --- |
+| Carries the persist attribute | Never touched, as long as its ancestors stay compatible |
+| Custom element | Replaced by the incoming one, so the browser runs the full `disconnectedCallback` and `connectedCallback` cycle |
+| Plain element | Morphed in place |
+
+- Only persisted elements have a morph key, so repeated `id`s elsewhere never cause mismatches.
+- Replacements run after morphdom finishes, because replacing during its traversal makes it skip siblings.
+- Declarative shadow DOM templates are attached by hand afterwards, because browsers process them only during the initial parse.
+
+Replaced and added elements are the parsed nodes themselves, so properties an `eco:before-swap` listener sets on them reach the live document. Elements the morph keeps ignore the properties of the incoming node. A property set before an element upgrades shadows a class accessor of the same name and is reset by a class field of that name, so a component that expects one reads and clears the own value in its constructor or `connectedCallback`.
+
+When the incoming page has a `data-eco-rerun` script (and this is not a reload), unpersisted elements are refreshed instead, except the body, the persisted path and the custom-element descendants on it. A rerun script attaches its handlers again, and retained nodes would stack them. A persisted element's ancestors must stay, so on those nodes the script must register idempotently.
 
 ## Soft reload
 
-A soft reload refetches the current URL and commits it into the live document instead of reloading it. Browser-router and the HMR client use `getEcoNavigationRuntime()` to reach the same coordinator. The HMR client calls `reloadCurrentPage()`, which forwards it to the registered runtime of the active owner (browser-router or react-router). See [HMR client](/dev/hmr-client).
+A soft reload refetches the current URL and commits it into the live document instead of reloading it. The [HMR client](/dev/hmr-client) calls `reloadCurrentPage()` on the navigation coordinator, which forwards it to the runtime that owns the document (browser-router or react-router).
 
 ```mermaid
 sequenceDiagram
@@ -102,7 +191,10 @@ sequenceDiagram
   R-->>H: handled
 ```
 
-In browser-router, `reloadCurrentPage` returns `false` while a navigation is pending, which makes the client fall back to a full reload. With `clearCache` it evicts the page from its prefetch cache and bypasses the cache on fetch. It navigates with direction `replace`, `reload: true`, and no full-document fallback, so a failed soft reload reports unhandled instead of navigating away. The commit runs the same pipeline as a link navigation, so `eco:before-swap`, `eco:after-swap` and `eco:page-load` fire on every soft reload; code that must run after each HMR refresh can listen for `eco:page-load`.
+- While a navigation is pending, `reloadCurrentPage` returns `false`, which makes the client fall back to a full reload.
+- With `clearCache` it drops the page's cached copy and bypasses the cache.
+- It has no full-document fallback of its own, so a failed soft reload reports unhandled instead of navigating away.
+- The commit is the one of a link navigation, so `eco:before-swap`, `eco:after-swap` and `eco:page-load` fire on every soft reload. Code that must run after each HMR refresh can listen for `eco:page-load`.
 
 Dev-transform local imports carry a content-hash `?v=` query, so after invalidation a re-imported page or layout resolves to a new ESM module-map key and the soft reload picks up the new code.
 
@@ -112,7 +204,7 @@ Two mechanisms keep state across a soft reload in browser-router.
 
 **`data-eco-persist`.** An element carrying the persist attribute (or the configured `persistAttribute`) is never updated by the morph and is keyed by its persist value, so it survives every navigation and every soft reload when its ancestor structure stays compatible.
 
-**Server-markup comparison.** When the HMR client starts it calls `enableReloadStatePreservation()`, and browser-router starts recording, for each live body element, a detached copy of the server markup it came from. On a reload of the same URL, `morphBody()` compares each element's previous server markup with its incoming server markup, not with the live element:
+**Server-markup comparison.** When the HMR client starts it calls `enableReloadStatePreservation()`, and browser-router starts recording, for each live body element, a copy of the server markup it came from. On a reload of the same URL, `morphBody()` compares that copy with the incoming markup, not the live element, which always differs once a component has touched it:
 
 - Unchanged markup: the element is kept as it is, with its state, children, shadow root and runtime attributes.
 - Changed custom element: replaced, so the browser runs its full lifecycle.
@@ -120,4 +212,10 @@ Two mechanisms keep state across a soft reload in browser-router.
 
 Tracking is off until development HMR asks for it, so production navigation does no copying.
 
-Rerun scripts do not refresh elements on a reload, since replacing an ancestor would drop the unchanged elements inside it; a `data-eco-rerun` script must register handlers idempotently. Known limits: the first save after a full load compares against the body as the router found it at start, so a component that rendered before then is replaced once; and state follows tree position, so identical sibling hosts can trade state when an earlier sibling is inserted or removed. react-router implements `reloadCurrentPage` but not server-markup tracking.
+Rerun scripts do not refresh elements on a reload, since replacing an ancestor would drop the unchanged elements inside it. A `data-eco-rerun` script must therefore register its handlers idempotently.
+
+Known limits:
+
+- The first save after a full load compares against the body as the router found it at start, so a component that rendered before then is replaced once.
+- State follows tree position, so identical sibling hosts can trade state when an earlier sibling is inserted or removed.
+- React-router implements `reloadCurrentPage` but not server-markup tracking.

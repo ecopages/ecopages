@@ -29,6 +29,7 @@ import {
 	getComponentRenderContext,
 	interceptForeignChild,
 } from './component-render-context.ts';
+import { markFactoryComponent } from './component-internal-state.ts';
 import { isThenable } from './component-render-output.ts';
 import { readIslandOption } from './island-option.ts';
 import { applyPageLayoutConfig, mergeLayoutDependencies, normalizePageLayouts } from './page-layout-normalization.ts';
@@ -102,6 +103,7 @@ function createComponentFactory<P, E>(options: ComponentOptions<P, E>): EcoCompo
 		dependencies: options.dependencies,
 	};
 	attachDiscoveredDependencies(comp.config);
+	markFactoryComponent(comp);
 
 	return comp;
 }

@@ -21,6 +21,7 @@ import {
 	type EndpointRouteHandlerOptions,
 } from '../http/endpoint-route-handler.ts';
 import { findAppRoutesOnIntegrationRoutes } from '../http/integration-routes.ts';
+import { findRoutesWithoutWildcardMiddleware } from '../http/lost-guards.ts';
 import { GeneratedFileRouteHandler } from '../http/generated-file-route-handler.ts';
 import { renderRuntimeBaseUrlFiles } from './runtime-base-url-files.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -172,8 +173,10 @@ export class ServerRequestPipeline {
 	}
 
 	private warnSharedRoutes(apiHandlers: readonly ServedRoute[]): void {
+		const appRoutes = apiHandlers.filter(({ integration }) => integration === undefined);
 		const warnings = [
 			...findAppRoutesOnIntegrationRoutes(apiHandlers),
+			...findRoutesWithoutWildcardMiddleware(appRoutes),
 			...findExplicitRoutesOnEndpoints(apiHandlers, this.router.templateRoutes),
 		];
 		for (const warning of warnings) {
@@ -321,6 +324,7 @@ export class ServerRequestPipeline {
 			router: this.router,
 			routeRendererFactory: this.routeRendererFactory,
 			errorPageLoaders,
+			readGeneratedFile: (pathname) => this.generatedFileRouteHandler.readFile(pathname),
 			fileSystemResponseFactory,
 			watchMode: this.watchMode,
 			memoryFiles: this.runtimeBaseUrlFiles,

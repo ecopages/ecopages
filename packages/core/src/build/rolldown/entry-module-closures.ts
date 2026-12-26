@@ -4,7 +4,7 @@ import type { BuildDependencyGraph } from '../build-adapter.ts';
 import { resolveBuildEntryPath } from '../build-graph.ts';
 import { moduleVariantFile } from '../module-variant.ts';
 import type { BuildModuleRecords } from './rolldown-plugin-bridge.ts';
-import { fromRolldownModuleId, isRootRelativeUrlId } from './rolldown-module-id.ts';
+import { fileFromRolldownModuleId, fromRolldownModuleId, isRootRelativeUrlId } from './rolldown-module-id.ts';
 
 /**
  * The path an entry's closure lists a module id of the build under.
@@ -33,6 +33,8 @@ export function normalizeClosureModuleId(
  * of every entry that holds that module. An entry whose module Rolldown detected
  * as CommonJS is also listed in `commonJsEntrypoints`. Each module of a closure that
  * a plugin provides, by `module()` or `onResolve`, is listed in `pluginModules`.
+ *
+ * A build that fails has no closures, so each file it read joins `watchFiles`.
  */
 export function createEntryModuleClosuresPlugin(
 	graph: BuildDependencyGraph,
@@ -41,6 +43,14 @@ export function createEntryModuleClosuresPlugin(
 ): RolldownPlugin {
 	return {
 		name: 'ecopages-entry-module-closures',
+		buildEnd(error) {
+			if (!error) return;
+			for (const id of this.getModuleIds()) {
+				const file = fileFromRolldownModuleId(id);
+				if (!file || file.includes('/node_modules/')) continue;
+				watchFiles.set(file, new Set([...(watchFiles.get(file) ?? []), file]));
+			}
+		},
 		generateBundle() {
 			const ids = new Set(this.getModuleIds());
 			const infoById = new Map([...ids].map((id) => [id, this.getModuleInfo(id)]));

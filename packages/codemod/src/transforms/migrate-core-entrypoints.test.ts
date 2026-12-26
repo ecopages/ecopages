@@ -1,14 +1,113 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import jscodeshift from 'jscodeshift';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import transform from './migrate-core-entrypoints.ts';
 
 const j = jscodeshift.withParser('tsx');
 
-function runTransform(source: string): string | null {
-	return transform({ path: 'fixture.tsx', source }, { j, jscodeshift: j, stats: () => {}, report: () => {} }, {});
+function runTransform(source: string, filePath = 'fixture.tsx'): string | null {
+	return transform({ path: filePath, source }, { j, jscodeshift: j, stats: () => {}, report: () => {} }, {});
+}
+
+/** An app outside the repository, with the given files of the published `@ecopages/core` installed. */
+function createApp(coreFiles: Record<string, string>): string {
+	const root = mkdtempSync(path.join(tmpdir(), 'eco-codemod-core-'));
+	onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+	for (const [name, content] of Object.entries(coreFiles)) {
+		const file = path.join(root, 'node_modules/@ecopages/core', name);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, content);
+	}
+	return path.join(root, 'src/plugins/fixture.ts');
+}
+
+/**
+ * Entries of this repository's `@ecopages/core` as the published package holds them.
+ *
+ * @remarks
+ * An entry becomes a declaration that names its siblings with `.js`, beside an empty declaration of each sibling.
+ */
+function publishedEntries(...entries: string[]): Record<string, string> {
+	const files: Record<string, string> = {};
+	for (const entry of entries) {
+		const source = readFileSync(new URL(`../../../core/src/${entry}.ts`, import.meta.url), 'utf8');
+		files[`src/${entry}.d.ts`] = source.replace(/(from '\.[^']+)\.ts'/g, "$1.js'");
+		for (const [, sibling] of source.matchAll(/from '(\.[^']+)\.ts'/g)) {
+			files[path.join('src', path.dirname(entry), `${sibling}.d.ts`)] = 'export {};\n';
+			files[path.join('src', path.dirname(entry), `${sibling}.js`)] = 'export {};\n';
+		}
+	}
+	return files;
 }
 
 describe('migrate-core-entrypoints', () => {
+	it('checks the imports of an app against the declarations of the core it has installed', () => {
+		const file = createApp(publishedEntries('client', 'integration', 'integration/build'));
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		expect(
+			runTransform(
+				[
+					"import { IntegrationPlugin, type IntegrationPluginConfig } from '@ecopages/core/plugins/integration-plugin';",
+					"import type { AnyIntegrationPlugin } from '@ecopages/core/plugins/integration-plugin';",
+					"import { defineIntegration } from '@ecopages/core/plugins/define-integration';",
+					"import { INTEGRATION_PLUGIN_ERRORS } from '@ecopages/core/plugins/integration-plugin';",
+				].join('\n'),
+				file,
+			),
+		).toBe(
+			[
+				"import { IntegrationPlugin, type IntegrationPluginConfig } from '@ecopages/core/integration/build';",
+				"import type { AnyIntegrationPlugin } from '@ecopages/core/integration';",
+				"import { defineIntegration } from '@ecopages/core/integration/build';",
+				"import { INTEGRATION_PLUGIN_ERRORS } from '@ecopages/core/plugins/integration-plugin';",
+			].join('\n'),
+		);
+		expect(warning).toHaveBeenCalledTimes(1);
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining("'INTEGRATION_PLUGIN_ERRORS' is not exported"));
+	});
+
+	it('splits an import whose names went to two entries', () => {
+		const source = [
+			'/** The strategy. */',
+			"import { HmrStrategy, HmrStrategyType, type HmrAction as Action } from '@ecopages/core/hmr/hmr-strategy';",
+			"export { AssetFactory, AssetProcessingService } from '@ecopages/core/services/asset-processing-service';",
+			'export class Strategy extends HmrStrategy {}',
+			'',
+		].join('\n');
+
+		expect(runTransform(source)).toBe(
+			[
+				'/** The strategy. */',
+				"import { HmrStrategy, HmrStrategyType } from '@ecopages/core/integration/build';",
+				"import { type HmrAction as Action } from '@ecopages/core/integration';",
+				"export { AssetFactory } from '@ecopages/core/integration';",
+				"export { AssetProcessingService } from '@ecopages/core/integration/build';",
+				'export class Strategy extends HmrStrategy {}',
+				'',
+			].join('\n'),
+		);
+	});
+
+	it('leaves a resolution call of a subpath that was split', () => {
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		expect(runTransform("import.meta.resolve('@ecopages/core/hmr/hmr-strategy');")).toBeNull();
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining('split over these entries'));
+	});
+
+	it('leaves imports unchanged and asks for the new core when the installed one has no role entries', () => {
+		const file = createApp({ 'src/index.d.ts': 'export {};\n' });
+		const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		expect(
+			runTransform("import { IntegrationPlugin } from '@ecopages/core/plugins/integration-plugin';", file),
+		).toBeNull();
+		expect(warning).toHaveBeenCalledWith(expect.stringContaining('install the version you upgrade to first'));
+	});
+
 	it('maps deep Integration imports and re-exports to their role entry', () => {
 		const source = [
 			"import { createIntegrationRenderer, type IntegrationRenderer } from '@ecopages/core/route-renderer/orchestration/integration-renderer';",

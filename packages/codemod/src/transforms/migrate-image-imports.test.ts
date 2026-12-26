@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+	chmodSync,
 	cpSync,
 	mkdirSync,
 	mkdtempSync,
@@ -7,6 +8,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +18,7 @@ import jscodeshift from 'jscodeshift';
 import { afterEach, describe, expect, it } from 'vitest';
 import transform, { type ImageImportOptions } from './migrate-image-imports.ts';
 import { oldImageName } from './image-catalog.ts';
+import { findModulesImportingImages } from './images-imports.ts';
 
 const fixturesDir = fileURLToPath(new URL('./__fixtures__/migrate-image-imports', import.meta.url));
 const cli = fileURLToPath(new URL('../cli.ts', import.meta.url));
@@ -60,6 +63,16 @@ function migrate(root: string, file: string, options: ImageImportOptions = {}) {
 
 const migrateSource = (source: string, images?: string[], file = 'src/pages/index.tsx') =>
 	migrate(createApp({ [file]: source }, images), file);
+
+/** Whether the file can be read, as it still can after `chmod` for an administrator or on Windows. */
+function isReadable(file: string): boolean {
+	try {
+		readFileSync(file);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 afterEach(() => {
 	for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
@@ -289,6 +302,318 @@ export const Card = ({ mode }) => <EcoImage {...plantJpg} alt="" ${props} />;
 
 		expect(reports.join('\n')).toContain(message);
 	});
+
+	it.each([
+		[
+			'a prop before another on its line',
+			'jsx',
+			'<EcoImage\n\t{...plantJpg}\n\t// wide on desktop\n\tlayout="fixed" alt="A plant"\n/>',
+			'<EcoImage\n\tsrc={plantJpg}\n\t// wide on desktop\n\talt="A plant"\n/>',
+		],
+		[
+			'the last prop before the end of the element',
+			'jsx',
+			'<EcoImage\n\t{...plantJpg}\n\talt="" // decorative\n\tlayout="fixed" />',
+			'<EcoImage\n\tsrc={plantJpg}\n\talt="" // decorative\n\t/>',
+		],
+		[
+			'two props on lines of their own',
+			'jsx',
+			'<EcoImage\n\t{...plantJpg}\n\talt="" // decorative\n\tlayout="fixed"\n\tunstyled />',
+			'<EcoImage\n\tsrc={plantJpg}\n\talt="" // decorative\n\t/>',
+		],
+		[
+			'props that share a line',
+			'jsx',
+			'<EcoImage\n\t{...plantJpg}\n\t// wide\n\tlayout="fixed" unstyled aspectRatio="1" alt=""\n/>',
+			'<EcoImage\n\tsrc={plantJpg}\n\t// wide\n\talt=""\n/>',
+		],
+		[
+			'properties that share a line',
+			'html',
+			"EcoImage({\n\t...plantJpg,\n\t// wide\n\tlayout: 'fixed', unstyled: true, alt: 'x',\n})",
+			"EcoImage({\n\tsrc: plantJpg,\n\t// wide\n\talt: 'x',\n})",
+		],
+		[
+			'a property before another on its line',
+			'html',
+			"EcoImage({\n\t...plantJpg,\n\t// wide\n\tlayout: 'fixed', alt: 'x',\n})",
+			"EcoImage({\n\tsrc: plantJpg,\n\t// wide\n\talt: 'x',\n})",
+		],
+		[
+			'the last property before the end of the object',
+			'html',
+			"EcoImage({\n\t...plantJpg,\n\talt: 'x', // text\n\tlayout: 'fixed' })",
+			"EcoImage({\n\tsrc: plantJpg,\n\talt: 'x', // text\n\t})",
+		],
+	])('keeps code out of a line comment when it removes %s', (_case, component, before, after) => {
+		const source = (imports: string, use: string) =>
+			`import { EcoImage } from '@ecopages/image-processor/component/${component}';\n${imports}\nexport const image = ${use};\n`;
+
+		const { output } = migrateSource(source("import { plantJpg } from 'ecopages:images';", before));
+
+		expect(output).toBe(source("import plantJpg from '../images/plant.jpg';", after));
+	});
+
+	it.each([
+		[
+			'a block comment before the comma',
+			"EcoImage({ ...plantJpg, layout: 'fixed' /* why */, alt: 'x' })",
+			"EcoImage({ src: plantJpg, /* why */ alt: 'x' })",
+		],
+		[
+			'a line comment and the comma on the next line',
+			"EcoImage({\n\t...plantJpg,\n\tlayout: 'fixed' // why\n\t, alt: 'x',\n})",
+			"EcoImage({\n\tsrc: plantJpg, // why\n\t alt: 'x',\n})",
+		],
+		[
+			'a comment before the trailing comma of the last property',
+			"EcoImage({\n\t...plantJpg,\n\talt: 'x',\n\tlayout: 'fixed' /* why */,\n})",
+			"EcoImage({\n\tsrc: plantJpg,\n\talt: 'x',\n\t/* why */\n})",
+		],
+		[
+			'a comment between two properties that are removed',
+			"EcoImage({\n\t...plantJpg,\n\tlayout: 'fixed' // why\n\t, unstyled: true, alt: 'x',\n})",
+			"EcoImage({\n\tsrc: plantJpg, // why\n\t alt: 'x',\n})",
+		],
+	])('removes the comma of a property with %s', (_case, before, after) => {
+		const source = (imports: string, use: string) =>
+			`import { EcoImage } from '@ecopages/image-processor/component/html';\n${imports}\nexport const image = ${use};\n`;
+
+		const { output } = migrateSource(source("import { plantJpg } from 'ecopages:images';", before));
+
+		expect(() => j(output)).not.toThrow();
+		expect(output).toBe(source("import plantJpg from '../images/plant.jpg';", after));
+	});
+
+	it('leaves the whole of a namespace that reads a name without a file', () => {
+		const source = `${JSX_COMPONENT}
+import * as images from 'ecopages:images';
+export const Card = () => <EcoImage {...images.plantJpg} alt="" />;
+export const gone = images.gonePng;
+export const lost = images.lostPng;
+export const own = () => plantJpg.attributes.src;
+`;
+
+		const { output, reports } = migrateSource(source);
+
+		expect(output).toBe(source);
+		expect(reports.join('\n')).toContain('gonePng is left');
+		expect(reports.join('\n')).toContain('lostPng is left');
+	});
+
+	const runCommand = (root: string, ...args: string[]) =>
+		spawnSync(process.execPath, [cli, 'migrate-image-imports', ...args, '--run-in-band'], {
+			cwd: root,
+			encoding: 'utf-8',
+		});
+
+	const PAGE = "import { plantJpg } from 'ecopages:images';\n";
+	const pages = { 'src/pages/index.ts': PAGE, 'src/other.ts': PAGE };
+	const readConfig = (root: string) => readFileSync(path.join(root, 'eco.config.ts'), 'utf-8');
+
+	it.each([
+		['a path that does not exist', pages, ['src/nope'], '2 modules import', 'src/other.ts'],
+		['one file of two', pages, ['src/pages/index.ts'], '1 module imports', 'src/other.ts'],
+		['a subfolder', pages, ['src/pages'], '1 module imports', 'src/other.ts'],
+		['a pattern that is ignored', pages, ['--ignore-pattern=**/other.ts'], '1 module imports', 'src/other.ts'],
+		['the config alone', pages, ['eco.config.ts'], '2 modules import', 'src/other.ts'],
+		[
+			'an image name without a file',
+			{ 'src/a.ts': PAGE.replace('plantJpg', 'goneJpg') },
+			[],
+			'1 module',
+			'src/a.ts',
+		],
+		['a module outside the source folder', { 'seed.ts': PAGE }, [], '1 module imports', 'seed.ts'],
+		[
+			'more modules than are listed',
+			{ 'a.ts': PAGE, 'b.ts': PAGE, 'c.ts': PAGE, 'd.ts': PAGE },
+			[],
+			'4 modules',
+			'and 1 more',
+		],
+	])(
+		'leaves the config while a module still needs it, after %s',
+		(_case, files: Record<string, string>, args, count, listed) => {
+			const root = createApp(files);
+
+			const run = runCommand(root, ...args);
+
+			expect(run.status, run.stderr).toBe(0);
+			expect(readConfig(root)).toBe(CONFIG);
+			expect(run.stderr).toContain('The config is left as it was');
+			expect(run.stderr).toContain(count);
+			expect(run.stderr).toContain(listed);
+		},
+		COMMAND_TIMEOUT_MS,
+	);
+
+	it.each([
+		['the source folder', pages, ['src']],
+		["the app's root", pages, ['.']],
+		['a file, the only module', { 'src/a.ts': PAGE }, ['src/a.ts']],
+		['a module with another extension', { 'src/a.mts': PAGE }, []],
+		[
+			'modules that only name ecopages:images',
+			{
+				'src/a.ts': "// import { plantJpg } from 'ecopages:images';\nexport const note = 'ecopages:images';\n",
+				'src/b.mdx': "# Images\n\n```ts\nimport { plantJpg } from 'ecopages:images';\n```\n",
+				'node_modules/kit/a.ts': PAGE,
+				'dist/a.js': PAGE,
+				'.eco/a.ts': PAGE,
+			},
+			[],
+		],
+	])(
+		'migrates the config after %s',
+		(_case, files: Record<string, string>, args) => {
+			const root = createApp(files);
+
+			const run = runCommand(root, ...args);
+
+			expect(run.status, run.stderr).toBe(0);
+			expect(readConfig(root)).not.toContain('sourceDir');
+			expect(run.stderr).not.toContain('The config is left');
+		},
+		COMMAND_TIMEOUT_MS,
+	);
+
+	it(
+		'migrates the config in the run that finishes the last module',
+		() => {
+			const root = createApp(pages);
+
+			runCommand(root, 'src/pages/index.ts');
+			expect(readConfig(root)).toBe(CONFIG);
+			const run = runCommand(root, 'src/other.ts');
+
+			expect(run.status, run.stderr).toBe(0);
+			expect(readConfig(root)).not.toContain('sourceDir');
+		},
+		COMMAND_TIMEOUT_MS,
+	);
+
+	it(
+		'says in a dry run that the config change does not show',
+		() => {
+			const root = createApp(pages);
+
+			const run = runCommand(root, '--dry');
+
+			expect(run.status, run.stderr).toBe(0);
+			expect(run.stderr).toContain('it does not show whether the config would change');
+			expect(readConfig(root)).toBe(CONFIG);
+		},
+		COMMAND_TIMEOUT_MS,
+	);
+
+	it('finds a module in a folder named dist inside the source, and behind a symlink, once', () => {
+		const root = createApp({ 'src/dist/a.ts': PAGE, 'dist/built.js': PAGE });
+		const shared = createApp({ 'b.ts': PAGE });
+		rmSync(path.join(shared, 'eco.config.ts'));
+		symlinkSync(shared, path.join(root, 'src/shared'));
+		symlinkSync(root, path.join(root, 'src/loop'));
+
+		expect(findModulesImportingImages(j, root).importing).toEqual(
+			['src/dist/a.ts', 'src/shared/b.ts'].map((file) => path.join(root, file)),
+		);
+	});
+
+	it(
+		'does not count the modules of an app below the root, which has images of its own',
+		() => {
+			const root = createApp({ 'src/a.ts': PAGE, 'docs/eco.config.ts': CONFIG, 'docs/src/a.ts': PAGE });
+
+			const run = runCommand(root);
+
+			expect(run.status, run.stderr).toBe(0);
+			expect(readConfig(root)).not.toContain('sourceDir');
+			expect(run.stderr).not.toContain('The config is left');
+		},
+		COMMAND_TIMEOUT_MS,
+	);
+
+	it(
+		'skips a symlink to itself, which holds no module',
+		() => {
+			const root = createApp({ 'src/a.ts': PAGE });
+			symlinkSync('loop', path.join(root, 'loop'));
+
+			const run = runCommand(root);
+
+			expect(run.status, run.stderr).toBe(0);
+			expect(readConfig(root)).not.toContain('sourceDir');
+		},
+		COMMAND_TIMEOUT_MS,
+	);
+
+	it.for([
+		['cannot be listed', 0o000],
+		['can be listed but not entered', 0o444],
+	] as const)(
+		'leaves the config and names a folder that %s',
+		{ timeout: COMMAND_TIMEOUT_MS },
+		([, mode], { skip }) => {
+			const root = createApp({ 'src/a.ts': PAGE, 'data/b.ts': PAGE });
+			const locked = path.join(root, 'data');
+			chmodSync(locked, mode);
+			try {
+				skip(isReadable(path.join(locked, 'b.ts')), 'chmod has no effect here');
+
+				const run = runCommand(root);
+
+				expect(run.status, run.stderr).toBe(0);
+				expect(readConfig(root)).toBe(CONFIG);
+				expect(run.stderr).toContain('The config is left as it was: data could not be read');
+				expect(run.stderr).not.toContain('    at ');
+			} finally {
+				chmodSync(locked, 0o755);
+			}
+		},
+	);
+
+	it.each([
+		['an import', 'a.ts', PAGE, true],
+		['a re-export', 'a.ts', "export { plantJpg } from 'ecopages:images';\n", true],
+		['a re-export of all', 'a.ts', "export * from 'ecopages:images';\n", true],
+		['a dynamic import', 'a.ts', "export const load = () => import('ecopages:images');\n", true],
+		['an import in MDX', 'a.mdx', `# Title\n\n${PAGE}\n{plantJpg.src}\n`, true],
+		['a module that does not parse', 'a.ts', `${PAGE}export const = ;\n`, true],
+		['an import in MDX with a heading right after it', 'a.mdx', `${PAGE}## Heading\n`, true],
+		[
+			'an import in MDX with a syntax error',
+			'a.mdx',
+			"import { plantJpg from 'ecopages:images';\n\n# Title\n",
+			true,
+		],
+		['a comment in MDX beside a code block', 'a.mdx', `{/* note */}\n\n\`\`\`ts\n${PAGE}\`\`\`\n`, false],
+		['text in braces beside a code block', 'README.md', `Use {your folder}.\n\n\`\`\`ts\n${PAGE}\`\`\`\n`, false],
+		['a comment', 'a.ts', `/* ${PAGE} */\n`, false],
+	])('tells whether %s needs ecopages:images', (_case, file, source, needs) => {
+		const root = createApp({ [file]: source });
+
+		expect(findModulesImportingImages(j, root)).toEqual({
+			importing: needs ? [path.join(root, file)] : [],
+			unread: [],
+		});
+	});
+
+	it(
+		'leaves the config when a file could not be transformed',
+		() => {
+			const root = createApp({
+				'src/pages/index.ts': "import { plantJpg } from 'ecopages:images';\nexport const broken = ;\n",
+			});
+
+			const run = runCommand(root);
+
+			expect(run.status).toBe(1);
+			expect(readFileSync(path.join(root, 'eco.config.ts'), 'utf-8')).toBe(CONFIG);
+			expect(run.stderr).toContain('since a file could not be transformed');
+		},
+		COMMAND_TIMEOUT_MS,
+	);
 
 	it('leaves a code block of an MDX file and reports it', () => {
 		const block = "```tsx\nimport { plantJpg } from 'ecopages:images';\n```\n";

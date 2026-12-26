@@ -184,7 +184,14 @@ export interface ExplicitViewResponseOptions {
  * Request data an explicit view render forwards to the route pipeline.
  */
 export type ExplicitViewRenderContext = ExplicitViewResponseOptions &
-	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file' | 'request'>>;
+	Partial<Pick<RouteRendererOptions, 'params' | 'query' | 'locals' | 'file' | 'request'>> & {
+		/**
+		 * Whether the response has the cache headers of the view's own Cache Strategy, as that of an `app.static()` route
+		 * does. A browser or a proxy may keep it then, so a failed part fails the render, unless the strategy is
+		 * `'dynamic'`.
+		 */
+		usesCacheStrategy?: boolean;
+	};
 
 export type HtmlDocumentContributionContext<C = EcoPagesElement> = {
 	renderOptions?: IntegrationRendererRenderOptions<C>;
@@ -1352,13 +1359,13 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * @param options Route renderer options.
 	 * @param planned The preparation `planProductionRoutes` returned for this route, which static export passes so
 	 * the route's data hooks run once per build. A remote render ignores it.
-	 * @param isExplicitView Whether `options` renders an explicit view, which is never cached.
+	 * @param explicitView Set when `options` renders an explicit view, which the page cache never stores.
 	 * @returns Rendered route body plus effective cache strategy.
 	 */
 	public async execute(
 		options: RouteRendererOptions,
 		planned?: PlannedRoutePreparation,
-		isExplicitView = false,
+		explicitView?: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'>,
 	): Promise<RouteRenderResult> {
 		await this.ensureIntegrationRuntimeActivated();
 		const remoteResult = await this.renderRemote(options);
@@ -1374,7 +1381,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				renderState.pageClientPlan = renderOptions.pageClientPlan;
 				renderState.preparedGraphComponents = renderOptions.preparedGraphComponents;
 			}
-			const delivery = this.createRouteDelivery(options, renderOptions, isExplicitView);
+			const delivery = this.createRouteDelivery(options, renderOptions, explicitView);
 			session.delivery = delivery;
 			try {
 				const result = await this.routeRenderOrchestrator.executePrepared(renderOptions, this);
@@ -1394,40 +1401,45 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * Decides how one route render delivers content that is not ready with its markup.
 	 *
 	 * @remarks
-	 * A Page streams only to a request that can take it: not to a `HEAD`, whose body nobody reads, not to one with
-	 * {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the whole
-	 * document. A failed boundary fails a build and a render whose result is cached; any other render logs it and
-	 * serves the fallback. A disconnect aborts only a render that is made for one client: another request can wait for
-	 * the result of a cached one.
+	 * A failed boundary fails a build and a render whose result is cached, here or by whoever receives it;
+	 * any other render logs it and serves the fallback. A disconnect aborts only a render that is made for one client:
+	 * another request can wait for the result of a cached one.
 	 *
 	 * @throws When a Page whose HTML is stored is given a nonce, or the nonce is not valid.
 	 */
 	private createRouteDelivery(
 		options: RouteRendererOptions,
 		renderOptions: InternalIntegrationRendererRenderOptions<C>,
-		isExplicitView: boolean,
+		explicitView: Pick<ExplicitViewRenderContext, 'usesCacheStrategy'> | undefined,
 	): RouteDelivery {
 		const { staticGenerationActive } = requireAppRuntime(this.appConfig);
 		const cacheStrategy = renderOptions.cacheStrategy ?? this.appConfig.cache?.defaultStrategy ?? 'static';
 		const pageName = toRootRelativePath(this.appConfig.rootDir, options.file);
-		const isStored = staticGenerationActive || (!isExplicitView && !isDynamicPage(renderOptions.Page));
+		const isStored = staticGenerationActive || (!explicitView && !isDynamicPage(renderOptions.Page));
 		if (options.nonce !== undefined && isStored) {
 			throw new Error(
 				`[ecopages] ${pageName} was given a CSP nonce, but its HTML is stored and would repeat the nonce. Set no nonce, or serve it per request: a Page with cache: 'dynamic', a view from a route handler.`,
 			);
 		}
-		const isShared = staticGenerationActive || (!isExplicitView && cacheStrategy !== 'dynamic');
+		const isCacheable = cacheStrategy !== 'dynamic';
+		const isShared = staticGenerationActive || (isCacheable && !explicitView);
 		return new RouteDelivery({
 			pageName,
-			documentId: createDocumentId(pageName, options, isExplicitView),
+			documentId: createDocumentId(pageName, options, explicitView !== undefined),
 			nonce: options.nonce,
-			streams:
-				(renderOptions.Page as Partial<EcoPageComponent<unknown>>).stream === true &&
-				canTakeStream(options.request) &&
-				this.getActiveHmrManager()?.isEnabled() !== true,
-			rejectsFailedBoundaries: isShared,
+			streams: this.streamsPage(renderOptions.Page, options.request),
+			rejectsFailedBoundaries: isShared || (isCacheable && explicitView?.usesCacheStrategy === true),
 			clientSignal: isShared ? undefined : options.signal,
 		});
+	}
+
+	/**
+	 * Whether a Page is sent in parts to a request that can take it: not to a `HEAD`, whose body nobody reads, not to
+	 * one with {@link FINISHED_HTML_HEADER}, and not while the development server runs, which checks and stamps the
+	 * whole document.
+	 */
+	private streamsPage(Page: Partial<EcoPageComponent<unknown>>, request: Request | undefined): boolean {
+		return Page.stream === true && canTakeStream(request) && this.getActiveHmrManager()?.isEnabled() !== true;
 	}
 
 	/** Whether renders collect the Components they show as static HTML: only while HMR runs, which reads them. */
@@ -1469,8 +1481,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * A partial render stays on `renderComponentWithForeignChildren` and builds no browser
 	 * assets, because a fragment response carries none. A full render
 	 * goes through {@link IntegrationRenderer.executeExplicitView}, so it receives the
-	 * same layouts, metadata, and client plan as a filesystem Page, and its Cache Strategy
-	 * sets `Cache-Control` unless `ctx.headers` does.
+	 * same layouts, metadata, and client plan as a filesystem Page.
 	 */
 	async renderExplicitView<P>(view: EcoComponent<P>, props: P, ctx: ExplicitViewRenderContext): Promise<Response> {
 		if (ctx.partial) {
@@ -1518,7 +1529,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 
 		const result = await this.executeExplicitView(view, props, ctx);
 		const response = this.createHtmlResponse(result.body as BodyInit, ctx);
-		if (!response.headers.has('Cache-Control')) {
+		if (ctx.usesCacheStrategy) {
 			const { enabled, defaultStrategy = 'static' } = this.appConfig.cache ?? {};
 			const strategy = enabled === false ? 'disabled' : (result.cacheStrategy ?? defaultStrategy);
 			for (const [name, value] of Object.entries(getPageCacheHeaders(strategy)))
@@ -1570,7 +1581,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 				skipPropsHook: true,
 			},
 			undefined,
-			true,
+			{ usesCacheStrategy: ctx.usesCacheStrategy },
 		);
 	}
 

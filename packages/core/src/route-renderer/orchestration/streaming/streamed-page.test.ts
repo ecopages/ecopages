@@ -575,6 +575,27 @@ describe('finished HTML', () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ cache: 'static' as const, fails: true },
+		{ cache: { revalidate: 60 }, fails: true },
+		{ cache: 'dynamic' as const, fails: false },
+	])(
+		'fails a view sent with its own strategy $cache when a part failed for good: $fails',
+		async ({ cache, fails }) => {
+			spyOnLogger();
+			const view = page(({ boundary }) => boundary(() => Promise.reject(new Error('database down'))), {
+				stream: undefined,
+				cache,
+			}) as EcoComponent<object>;
+			const response = createStreamingApp()
+				.renderer()
+				.renderExplicitView(view, {}, { request: request(), usesCacheStrategy: true });
+
+			if (fails) await expect(response).rejects.toThrow('database down');
+			else expect(await (await response).text()).toContain('Loading');
+		},
+	);
+
 	it('does not fail a build for a boundary the browser retries', async () => {
 		spyOnLogger();
 		const app = createStreamingApp();

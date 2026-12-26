@@ -136,6 +136,8 @@ const installedFacts = new Map<string, Promise<ModuleFacts>>();
 /** The installed modules found to need no copy, which reach installed modules only. */
 const installedWithoutCopy = new Set<string>();
 
+const isInPackage = (file: string): boolean => file.includes('/node_modules/');
+
 /**
  * Decides which modules server components get their own copy of, in one build.
  *
@@ -150,7 +152,7 @@ const installedWithoutCopy = new Set<string>();
  */
 function createServerEnvironment(resolve: ModuleResolver, documents: Documents) {
 	const isRead = (file: string): boolean => SCRIPT.test(file) || documents.has(file);
-	const isInstalled = (file: string): boolean => file.includes('/node_modules/') && !documents.has(file);
+	const isInstalled = (file: string): boolean => isInPackage(file) && !documents.has(file);
 	const appFacts = new Map<string, Promise<ModuleFacts>>();
 	const copied = new Map<string, boolean>();
 
@@ -367,7 +369,7 @@ function referToIslands(target: ReferenceTarget, file: string, source: string): 
 		clientRootCallees: [],
 	});
 	for (const { start, end, replacement } of unused) code.update(start, end, replacement || ' ');
-	assertLoadsOnServer(file, source, program, [...calls, ...unused]);
+	if (!isInPackage(file)) assertLoadsOnServer(file, source, program, [...calls, ...unused]);
 	code.append(`\n${declareReferences(target)}\n`);
 	return {
 		contents: code.toString(),
@@ -442,7 +444,7 @@ export function createServerEnvironmentPlugin(app: AppConfig, documents: Documen
 				const { isClient, hasIslands, isCommonJs, isCompiledEsModule } = await environment.factsOf(file);
 				const refer = () => {
 					const key = requireAppRuntime(app).sourceKeys.key(file);
-					return { id: createClientModuleId(key), key, hasConfigs: !file.includes('/node_modules/') };
+					return { id: createClientModuleId(key), key, hasConfigs: !isInPackage(file) };
 				};
 				if (isClient) {
 					const read = new Set<string>();
@@ -458,7 +460,7 @@ export function createServerEnvironmentPlugin(app: AppConfig, documents: Documen
 				const loader = path.extname(file).replace(/^\.[cm]?/, '') as 'js' | 'jsx' | 'ts' | 'tsx';
 				const source = fileSystem.readFileSync(file);
 				if (hasIslands) return { ...referToIslands(refer(), file, source), loader };
-				if (!file.includes('/node_modules/') && source.includes('react')) {
+				if (!isInPackage(file) && source.includes('react')) {
 					assertLoadsOnServer(file, source, parseModuleSource(file, source).program as unknown as AstNode);
 				}
 				return { contents: source, loader };

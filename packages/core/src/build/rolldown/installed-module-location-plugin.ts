@@ -33,11 +33,12 @@ export { dirname as dir, filename as path };
  * build can point it at the copy of the package, and CommonJS can load it with a `require()`, as it has no
  * `import.meta`.
  *
- * It runs before the other transforms, on the module's own source.
+ * It runs before the other transforms, on the module's own source, but after the one that makes an entry of each server
+ * Worker, which finds the file of a Worker by the `import.meta.url` beside it.
  *
- * @param refer - Names an installed file by its path from the graph's folder, and records that the graph needs it.
+ * @param locate - Names an installed file by its path from the graph's folder, and records that the graph needs it.
  */
-export function createInstalledModuleLocationPlugin(refer: (file: string) => string): RolldownPlugin {
+export function createInstalledModuleLocationPlugin(locate: (file: string) => string): RolldownPlugin {
 	return {
 		name: 'ecopages-installed-module-location',
 		resolveId: {
@@ -64,7 +65,7 @@ export function createInstalledModuleLocationPlugin(refer: (file: string) => str
 					return null;
 				}
 				const source = new MagicString(code);
-				const location = JSON.stringify(`${LOCATION_MODULE}${refer(file)}${LOCATION_SUFFIX}`);
+				const location = JSON.stringify(`${LOCATION_MODULE}${locate(file)}${LOCATION_SUFFIX}`);
 				let binding = '__ecoModuleLocation';
 				while (code.includes(binding)) binding = `_${binding}`;
 				for (const { start, end, property } of reads) source.overwrite(start, end, `${binding}.${property}`);

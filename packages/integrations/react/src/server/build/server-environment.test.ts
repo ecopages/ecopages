@@ -303,6 +303,18 @@ describe('server environment', () => {
 		);
 	});
 
+	it('loads an island of a package beside code that asks whether React can make a context', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		write(
+			'node_modules/kit/server.js',
+			`import * as React from 'react';\nimport { eco } from '@ecopages/core';\nexport const build = 'server';\nexport const context = React.createContext ? React.createContext('') : undefined;\nexport const Panel = eco.component({ island: true, render: () => null });\n`,
+		);
+		const graph = await attachDevServerGraph(await createConfig());
+
+		const { feed } = await graph.importModule<Graph>(path.join(appDir, 'src/pages/index.ts'));
+		expect(feed.build).toBe('server');
+	});
+
 	it('refers to a client module another plugin resolves an import to', async () => {
 		vi.stubEnv('NODE_ENV', 'development');
 		write('src/registry.ts', `export { Button as load } from 'content:button';\n`);

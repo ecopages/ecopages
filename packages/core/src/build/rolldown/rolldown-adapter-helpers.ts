@@ -358,6 +358,14 @@ type InstalledFiles = {
 	outsideRoot: ReadonlySet<string>;
 	/** Records that `importer` needs `file`, which it asked for as `specifier`, and returns its path from the output. */
 	refer(specifier: string, importer: string | undefined, file: string): string;
+	/**
+	 * Records that the output reads the location of `file`, and returns its path from the output.
+	 *
+	 * @remarks
+	 * The path starts with a `./` that no import has: a standalone build renames an import of the same file to the name
+	 * of its package, which is no location.
+	 */
+	locate(file: string): string;
 };
 
 function createInstalledFiles(
@@ -368,20 +376,23 @@ function createInstalledFiles(
 	const outsideRoot = new Set<string>();
 	let realOutdir: string | undefined;
 	let realContextRoot: string | undefined;
+	const record = (specifier: string, importer: string | undefined, file: string, prefix = ''): string => {
+		realOutdir ??= realpathOfDirectory(outdir);
+		realContextRoot ??= realpathOfDirectory(contextRoot);
+		if (!isPathInside(file, realContextRoot)) {
+			outsideRoot.add(
+				path.isAbsolute(specifier) ? installedNameOf(specifier) : toPackageRootSpecifier(specifier),
+			);
+		}
+		const id = toInstalledPackageExternalId(file, realOutdir);
+		const emittedAs = id.startsWith('../') ? `${prefix}${id}` : id;
+		onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs });
+		return emittedAs;
+	};
 	return {
 		outsideRoot,
-		refer(specifier, importer, file) {
-			realOutdir ??= realpathOfDirectory(outdir);
-			realContextRoot ??= realpathOfDirectory(contextRoot);
-			if (!isPathInside(file, realContextRoot)) {
-				outsideRoot.add(
-					path.isAbsolute(specifier) ? installedNameOf(specifier) : toPackageRootSpecifier(specifier),
-				);
-			}
-			const emittedAs = toInstalledPackageExternalId(file, realOutdir);
-			onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs });
-			return emittedAs;
-		},
+		refer: (specifier, importer, file) => record(specifier, importer, file),
+		locate: (file) => record(file, undefined, file, './'),
 	};
 }
 
@@ -797,9 +808,13 @@ function buildRolldownTransformOptions(options: BuildOptions): Record<string, un
 }
 
 /** The plugins that keep package imports external and report them, as `externalPackages` and `serverGraph` ask. */
-function createPackageImportPlugins(options: BuildOptions, contextRoot: string, outdir: string): RolldownPlugin[] {
-	const { onPackageImport, scanEntryGraph } = options.serverGraph ?? {};
-	const installedFiles = createInstalledFiles(contextRoot, outdir, onPackageImport);
+function createPackageImportPlugins(
+	options: BuildOptions,
+	contextRoot: string,
+	outdir: string,
+	installedFiles: InstalledFiles,
+): RolldownPlugin[] {
+	const onPackageImport = options.serverGraph?.onPackageImport;
 	const needsBuild = getBuildReach(options.conditions ?? runtimeResolveConditions(), buildLoadedExtensions(options));
 	const external =
 		options.externalPackages === true
@@ -815,10 +830,17 @@ function createPackageImportPlugins(options: BuildOptions, contextRoot: string, 
 					),
 				]
 			: [];
-	if (options.externalPackages === true && options.preserveModules && !scanEntryGraph) {
-		external.push(createInstalledModuleLocationPlugin((file) => installedFiles.refer(file, undefined, file)));
-	}
 	return onPackageImport ? [...external, createPackageImportReportPlugin(onPackageImport)] : external;
+}
+
+/** The plugins of the server graph, and the one that tells each installed module it compiles where its file is. */
+function createServerModulePlugins(options: BuildOptions, installedFiles: InstalledFiles): RolldownPlugin[] {
+	const { serverGraph } = options;
+	const plugins = serverGraph ? createServerGraphPlugins(serverGraph) : [];
+	if (options.externalPackages === true && options.preserveModules && !serverGraph?.scanEntryGraph) {
+		plugins.push(createInstalledModuleLocationPlugin(installedFiles.locate));
+	}
+	return plugins;
 }
 
 async function buildRolldownInputPlugins(
@@ -837,9 +859,10 @@ async function buildRolldownInputPlugins(
 		{ entrypoints, ...records },
 	);
 	const assetModules = createAssetModulePlugins(contextRoot, options.assets, records.watchFiles);
+	const installedFiles = createInstalledFiles(contextRoot, outdir, options.serverGraph?.onPackageImport);
 	return [
 		...(options.environment === 'browser' ? [createDeniedFileGuardPlugin(contextRoot, records.pluginModules)] : []),
-		...createPackageImportPlugins(options, contextRoot, outdir),
+		...createPackageImportPlugins(options, contextRoot, outdir, installedFiles),
 		createFileRoleGrammarPlugin(),
 		...(rolldownPlatform === 'browser' ? [createBrowserServerOnlyGuardPlugin()] : []),
 		...(options.environment === 'browser' && options.packageChunks ? [createOneEcopagesPackagePlugin()] : []),
@@ -864,7 +887,7 @@ async function buildRolldownInputPlugins(
 					),
 				]
 			: []),
-		...(options.serverGraph ? createServerGraphPlugins(options.serverGraph) : []),
+		...createServerModulePlugins(options, installedFiles),
 	];
 }
 

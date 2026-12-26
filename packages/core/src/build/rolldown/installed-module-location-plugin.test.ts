@@ -39,8 +39,8 @@ const __ecoModuleLocation = 'taken';
 export default [import.meta.url, import.meta.dirname, import.meta.filename, import.meta.dir, import.meta.path, import.meta.file, __ecoModuleLocation];
 `,
 		);
-		const folder = path.dirname(file);
-		expect(values).toEqual([path.toFileUrl(file).href, folder, file, folder, file, name, 'taken']);
+		const [native, folder] = [path.toNative(file), path.toNative(path.dirname(file))];
+		expect(values).toEqual([path.toFileUrl(file).href, folder, native, folder, native, name, 'taken']);
 	},
 );
 
@@ -53,8 +53,8 @@ var __dirname = __dirname || 'none';
 module.exports = [__dirname, __filename, { __dirname }];
 `,
 	);
-	const folder = path.dirname(file);
-	expect(values).toEqual([folder, file, { __dirname: folder }]);
+	const folder = path.toNative(path.dirname(file));
+	expect(values).toEqual([folder, path.toNative(file), { __dirname: folder }]);
 });
 
 it('asks for no location of a module that reads none', async () => {

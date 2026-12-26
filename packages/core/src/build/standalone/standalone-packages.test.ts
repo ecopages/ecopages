@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import {
 	cpSync,
@@ -8,17 +9,22 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import type { Worker } from 'node:worker_threads';
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping';
 import MagicString from 'magic-string';
 import { path } from '@ecopages/file-system/path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
+import { assertBuildSucceeded } from '../build-log.ts';
 import { defaultResolveConditions } from '../rolldown/resolve-conditions.ts';
+import { RolldownBuildAdapter } from '../rolldown/rolldown-build-adapter.ts';
+import type { ServerGraphPackageImport } from '../rolldown/server-graph-plugins.ts';
 import { copyStandalonePackages } from './copy-standalone-packages.ts';
 import { planStandalonePackages, type StandalonePlacement } from './plan-standalone-packages.ts';
 import { assertStandalonePlatform } from '../../deployment/standalone-manifest.ts';
@@ -793,27 +799,74 @@ describe('writeStandaloneServer', () => {
 		expect(standalone?.packages).toEqual([{ name: '@scope/kit', version: '1.0.0', path: '@scope/kit' }]);
 	});
 
-	it('points the location of a compiled package at its copy, whose files the package reads', async () => {
+	it('runs a package the graph compiles from its copy: it reads its own files, and starts its own worker', async () => {
 		const app = write(tempDir(), {
-			...pkg('kit', '1.0.0', {}, { 'mail.html': 'mail' }),
-			'dist/server/app.mjs':
-				'export const url = new URL("../../node_modules/kit/index.js", import.meta.url).href;\n',
+			'package.json': { name: 'app', type: 'module', dependencies: { kit: '1.0.0' } },
+			'node_modules/kit/package.json': { name: 'kit', version: '1.0.0', type: 'module', exports: './index.ts' },
+			'node_modules/kit/index.ts': `import { readFileSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
+export const read = (): string => readFileSync(new URL('./mail.html', import.meta.url), 'utf8');
+export const start = (): Worker => new Worker(new URL('./worker.ts', import.meta.url));
+`,
+			'node_modules/kit/worker.ts': `import { parentPort } from 'node:worker_threads';
+parentPort!.postMessage('ready' as string);
+`,
+			'node_modules/kit/mail.html': 'mail',
+			'app.ts': `export { read, start } from 'kit';
+export const file: string = import.meta.resolve('kit');
+`,
 		});
 		const serverDir = path.join(app, 'dist/server');
+		const imports: ServerGraphPackageImport[] = [];
+		const built = await new RolldownBuildAdapter().build({
+			environment: 'server',
+			entrypoints: { app: path.join(app, 'app.ts') },
+			outdir: serverDir,
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			preserveModules: true,
+			root: app,
+			serverGraph: {
+				entryPath: path.join(app, 'app.ts'),
+				appRoot: app,
+				cwd: '.',
+				integrations: [],
+				onPackageImport: (packageImport) => imports.push(packageImport),
+			},
+		});
+		assertBuildSucceeded(built, 'Build failed');
+
+		await writeStandaloneServer(appConfigWith(app, imports), serverDir);
+		renameSync(path.join(app, 'node_modules'), path.join(app, 'not_deployed'));
+
+		const entry = built.outputs.find(({ path: output }) => path.basename(output).startsWith('app'))!;
+		const kit = (await import(path.toFileUrl(entry.path).href)) as { read(): string; start(): Worker };
+		expect(kit.read()).toBe('mail');
+		const worker = kit.start();
+		onTestFinished(async () => void (await worker.terminate()));
+		expect(await once(worker, 'message')).toEqual(['ready']);
+	});
+
+	it('points a location at the copied file, also when the graph imports the same file by the name of its package', async () => {
+		const app = write(tempDir(), {
+			...pkg('kit', '1.0.0'),
+			'dist/server/app.mjs':
+				'import "../../node_modules/kit/index.js";\nexport const url = new URL("./../../node_modules/kit/index.js", import.meta.url).href;\n',
+		});
+		const serverDir = path.join(app, 'dist/server');
+		const file = path.join(app, 'node_modules/kit/index.js');
 
 		await writeStandaloneServer(
 			appConfigWith(app, [
-				{
-					specifier: path.join(app, 'node_modules/kit/index.js'),
-					emittedAs: '../../node_modules/kit/index.js',
-				},
+				{ specifier: 'kit', importer: path.join(app, 'app.ts'), emittedAs: '../../node_modules/kit/index.js' },
+				{ specifier: file, emittedAs: './../../node_modules/kit/index.js' },
 			]),
 			serverDir,
 		);
 
 		const { url } = (await import(path.toFileUrl(path.join(serverDir, 'app.mjs')).href)) as { url: string };
 		expect(url).toBe(path.toFileUrl(path.join(serverDir, 'node_modules/kit/index.js')).href);
-		expect(readFileSync(new URL('./mail.html', url), 'utf8')).toBe('mail');
 	});
 
 	it('holds a second version of a package beside the first when the graph names a file of it by its path', async () => {

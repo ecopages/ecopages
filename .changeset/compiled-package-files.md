@@ -2,4 +2,4 @@
 '@ecopages/core': patch
 ---
 
-An installed package that the build compiles into the server, such as one that imports its own CSS, can read the files beside its code again, by `import.meta.url`, `import.meta.dirname` or `__dirname`. The built server looked for them in `dist/server`.
+In a built app, an installed package that the build compiles into the server, such as one published as TypeScript, can read the files beside its code by `import.meta.url`, `import.meta.dirname` or `__dirname`. The server looked for them in `dist/server`.

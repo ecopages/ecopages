@@ -416,7 +416,13 @@ export const own = () => plantJpg.attributes.src;
 		['a path that does not exist', pages, ['src/nope'], '2 modules import', 'src/other.ts'],
 		['one file of two', pages, ['src/pages/index.ts'], '1 module imports', 'src/other.ts'],
 		['a subfolder', pages, ['src/pages'], '1 module imports', 'src/other.ts'],
-		['a pattern that is ignored', pages, ['--ignore-pattern=**/other.ts'], '1 module imports', 'src/other.ts'],
+		[
+			'a file type left out',
+			{ 'src/pages/index.tsx': PAGE, 'src/other.ts': PAGE },
+			['--extensions=tsx'],
+			'1 module imports',
+			'src/other.ts',
+		],
 		['the config alone', pages, ['eco.config.ts'], '2 modules import', 'src/other.ts'],
 		[
 			'an image name without a file',
@@ -444,7 +450,7 @@ export const own = () => plantJpg.attributes.src;
 			expect(readConfig(root)).toBe(CONFIG);
 			expect(run.stderr).toContain('The config is left as it was');
 			expect(run.stderr).toContain(count);
-			expect(run.stderr).toContain(listed);
+			expect(run.stderr).toContain(path.normalize(listed));
 		},
 		COMMAND_TIMEOUT_MS,
 	);

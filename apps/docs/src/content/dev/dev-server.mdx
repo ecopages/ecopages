@@ -255,7 +255,7 @@ A page of an earlier version is found at three moments: when its HMR socket conn
 
 ### The recovery script
 
-A refused module script fires `error` on its element. The HMR client may be the script that was refused, so it cannot be what recovers the page. A classic script without imports runs ahead of it. It is inline, because a dev server that restarts right after it sent a document refuses every request the document makes, and a script the document had to ask for would be refused with the rest. It stays inline only when every policy of the response, enforced and report-only, names the dev scripts' nonce in the directive that governs script elements. Otherwise, and under a policy in the app's `headers` config or, in a document without a `<head>`, a `<meta>` policy, the document loads it from `/assets/__eco_dev__/@recover.js` instead, and such a page stays without recovery when the server is gone before it asks.
+A refused module script fires `error` on its element. The HMR client may be the script that was refused, so it cannot be what recovers the page. A classic script without imports runs ahead of it. It is inline, because a dev server that restarts right after it sent a document refuses every request the document makes, and a script the document had to ask for would be refused with the rest. It stays inline only when every policy of the response, enforced and report-only, that has a directive governing script elements names the dev scripts' nonce in it. Otherwise, and under a policy in the app's `headers` config or, in a document without a `<head>`, a `<meta>` policy, the document loads it from `/assets/__eco_dev__/@recover.js` instead, and such a page stays without recovery when the server is gone before it asks.
 
 ```mermaid
 flowchart TD

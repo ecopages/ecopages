@@ -596,6 +596,24 @@ describe('finished HTML', () => {
 		},
 	);
 
+	it.each([false, true])('takes an error the render logged itself (cached: %s)', (cached) => {
+		const { error } = spyOnLogger();
+		const delivery = new RouteDelivery({
+			pageName: 'page',
+			documentId: 'test',
+			streams: !cached,
+			rejectsFailedBoundaries: cached,
+		});
+		const failure = new Error('no such order');
+		delivery.createRenderDelivery().onError(failure, { retriesInBrowser: false, isLogged: true });
+		const check = () => delivery.assertNoFailedBoundaries();
+
+		if (cached) expect(check).toThrow('no such order');
+		else expect(check).not.toThrow();
+		expect(error).not.toHaveBeenCalled();
+		delivery.finish();
+	});
+
 	it('does not fail a build for a boundary the browser retries', async () => {
 		spyOnLogger();
 		const app = createStreamingApp();

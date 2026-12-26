@@ -14,20 +14,24 @@ import type { ContentWrapper } from '@ecopages/core/integration';
 import * as react from 'react';
 import { createElement, type ReactNode } from 'react';
 import { addLazyTrigger } from '../../render/first-element.ts';
-import { markClientReference } from './client-reference.ts';
+import { createClientReference } from './client-reference.ts';
 import { isInsideFlight } from './inside-flight.ts';
 import { LAZY_TRIGGER_MODULE_ID } from './part-context.ts';
 
 /** The wrapper of each trigger a Flight render has met, which the Flight output does not carry: it names a file. */
 const wrappers = new Map<string, ContentWrapper>();
 
-function LazyTriggerHtml({ triggerId, children }: { triggerId: string; children?: ReactNode }): ReactNode {
+/** What the HTML of a part renders for the reference. */
+export function LazyTriggerHtml({ triggerId, children }: { triggerId: string; children?: ReactNode }): ReactNode {
 	const wrapper = wrappers.get(triggerId);
 	if (!wrapper) throw new Error(`[ecopages] This process has no lazy trigger "${triggerId}" of a Flight render.`);
 	return addLazyTrigger(react, children, wrapper);
 }
 
-const LazyTriggerReference = markClientReference(LazyTriggerHtml, LAZY_TRIGGER_MODULE_ID, 'LazyTrigger');
+const LazyTriggerReference = createClientReference<{ triggerId: string; children?: ReactNode }>(
+	LAZY_TRIGGER_MODULE_ID,
+	'LazyTrigger',
+);
 
 /** How content gets its lazy trigger in a Flight render. */
 export function wrapInFlight(content: ReactNode, wrapper: ContentWrapper): ReactNode {

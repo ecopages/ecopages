@@ -71,6 +71,8 @@ export class PageRequestCacheCoordinator {
 	 * bypass cache lookup entirely and still receive the same response header
 	 * contract as cached pages.
 	 *
+	 * @throws What the render threw. Visitors who wait for one cached render share it, so each gets a copy of a `Response`.
+	 *
 	 * @param options Cache coordination inputs for one page request.
 	 * @returns HTTP response with cache headers applied.
 	 */
@@ -85,10 +87,14 @@ export class PageRequestCacheCoordinator {
 			return this.createCachedResponse(html, strategy, 'disabled', options.ifNoneMatch);
 		}
 
-		const result = await this.cacheService.getOrCreate(options.cacheKey, async () => {
-			const rendered = await options.renderFn();
-			return { ...rendered, html: await this.bodyToString(rendered.html) };
-		});
+		const result = await this.cacheService
+			.getOrCreate(options.cacheKey, async () => {
+				const rendered = await options.renderFn();
+				return { ...rendered, html: await this.bodyToString(rendered.html) };
+			})
+			.catch((error: unknown) => {
+				throw error instanceof Response ? error.clone() : error;
+			});
 
 		return this.createCachedResponse(result.html, result.strategy, result.status, options.ifNoneMatch);
 	}

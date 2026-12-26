@@ -230,15 +230,15 @@ function startLifetime(
  * Fails a result JSON would change without a word, such as a `Date`, a `Map` or a class instance.
  *
  * @remarks
- * A function with JSX in its file answers with Flight instead, which keeps a `Date` and a `Map` and refuses a class
- * instance itself.
+ * A function whose code makes React elements answers with Flight instead, which keeps a `Date` and a `Map` and refuses a
+ * class instance itself.
  */
 function assertJsonResult({ identity }: ServerFunctionDefinition, value: unknown): void {
 	const problem = findUnsendable(value, 'the result');
 	if (!problem) return;
 	const hint =
 		problem.what === 'a React element'
-			? ' Write its JSX in the file that calls serverFunction(), so the build can see it.'
+			? ' The build did not find the code that makes it: reach it from the handler through static imports, not through a computed import() or a value set elsewhere.'
 			: '';
 	throw new TypeError(
 		`${identity.name} (${identity.file}) returned a value the browser would not get as it is: ${problem.path} is ${problem.what}.${hint} Return strings, finite numbers, booleans, null, and plain objects or arrays of them.`,

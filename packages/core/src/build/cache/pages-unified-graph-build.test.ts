@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
 	mkdirSync,
 	symlinkSync,
@@ -288,6 +289,75 @@ describe('production server-module graph', () => {
 		assert.equal(readFileSync(note, 'utf8'), 'the note');
 	});
 
+	it('reads the names of a CommonJS module that app.ts or an earlier added view brought into the graph', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		vi.stubEnv('NODE_ENV', 'production');
+		const write = (name: string, code: string) => {
+			writeFileSync(path.join(appDir, 'src', name), code);
+			return path.join(appDir, 'src', name);
+		};
+		write('held.cjs', "exports.held = 'by app.ts';\n");
+		write('added.cjs', "exports.added = 'by a view';\n");
+		const serverEntryPath = write('graph-app.ts', "export { held } from './held.cjs';\n");
+		const first = write(
+			'first-view.ts',
+			"export { held } from './held.cjs';\nexport { added } from './added.cjs';\n",
+		);
+		const second = write('second-view.ts', "export { added } from './added.cjs';\n");
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [] },
+			serverEntry: { entryPath: serverEntryPath },
+		});
+		const read = async (view: string) => {
+			await emitMissingServerModules(appConfig, [view], serverEntryPath);
+			const emitted = path.join(manifest.outdir, manifest.modules[path.relative(appDir, view)]!);
+			return { ...((await import(path.toFileUrl(emitted).href)) as Record<string, string>) };
+		};
+
+		assert.deepEqual(await read(first), { held: 'by app.ts', added: 'by a view' });
+		assert.deepEqual(await read(second), { added: 'by a view' });
+	});
+
+	/** Runs in Node: Vitest evaluates an import itself and leaves a require to Node, which gives two instances. */
+	it('reads the names and the default of a CommonJS module it reuses, on the one instance', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		const write = (name: string, code: string) => {
+			writeFileSync(path.join(appDir, 'src', name), code);
+			return path.join(appDir, 'src', name);
+		};
+		writeFileSync(path.join(appDir, 'src/package.json'), JSON.stringify({ type: 'commonjs' }));
+		write('counter.js', 'exports.state = { reads: 0 };\nexports.read = () => ++exports.state.reads;\n');
+		write('typed.cts', "exports.typed = 'typed' as string;\n");
+		write('setup.mjs', 'await Promise.resolve();\n');
+		const outdir = path.join(appDir, 'graph');
+		type Emitted = Pick<Awaited<ReturnType<typeof buildServerGraphEntries>>, 'chunks' | 'commonJsFiles'>;
+		const build = async (entry: string, { chunks: reuseModules, commonJsFiles }: Emitted) => {
+			const output = await buildServerGraphEntries(appConfig, {
+				entryPaths: [entry],
+				outdir,
+				serverEntryPath: path.join(appDir, 'app.ts'),
+				reuseModules,
+				commonJsFiles,
+			});
+			const file = output.chunks.get(path.fromNative(realpathSync(entry)))!;
+			return { ...output, url: path.toFileUrl(path.join(outdir, file)).href };
+		};
+		const source =
+			"import './setup.mjs';\nimport counter, { read, state } from './counter.js';\nimport { typed } from './typed.cts';\nexport { counter, read, state, typed };\n";
+		const first = await build(write('first-reader.ts', source), {
+			chunks: new Map(),
+			commonJsFiles: new Set(),
+		});
+		const second = await build(write('second-reader.ts', source), first);
+
+		const check = `const first = await import(${JSON.stringify(first.url)});
+			const second = await import(${JSON.stringify(second.url)});
+			console.log(JSON.stringify([first.read(), second.read(), second.state === first.state, second.counter.state === first.state, second.typed]));`;
+		const output = execFileSync(process.execPath, ['--input-type=module', '--eval', check], { encoding: 'utf8' });
+		assert.deepEqual(JSON.parse(output), [1, 2, true, true, 'typed']);
+	});
+
 	it('records what a failed build of a new entry read, so a fix in any of the files is noticed', async () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
 		const write = (name: string, code: string) => {
@@ -308,6 +378,7 @@ describe('production server-module graph', () => {
 			outdir: path.join(appDir, 'graph'),
 			serverEntryPath: path.join(appDir, 'app.ts'),
 			reuseModules: new Map(),
+			commonJsFiles: new Set(),
 		});
 		const begunAt = Date.now();
 		await assert.rejects(failing, /broken\.ts/u);
@@ -405,5 +476,89 @@ describe('production server-module graph', () => {
 			emitProductionServerModules({ appConfig, router: { templateRoutes: [{ filePath: page }] } }),
 			(error: Error) => error.message.includes(`The Integration "${owner.name}" compiles`),
 		);
+	});
+
+	describe("a linked package's own stylesheet", () => {
+		function linkPackage(): void {
+			const workspace = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-graph-css-'))));
+			onTestFinished(() => rmSync(workspace, { recursive: true, force: true }));
+			writeFileSync(path.join(workspace, 'package.json'), JSON.stringify({ name: '@acme/ui', type: 'module' }));
+			writeFileSync(
+				path.join(workspace, 'index.ts'),
+				"import './tokens.css';\nexport const formatPrice = (value: number) => `${value} EUR`;\n",
+			);
+			writeFileSync(path.join(workspace, 'tokens.css'), ':root { --price: red; }\n');
+			const manifestPath = path.join(appDir, 'package.json');
+			const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies: object };
+			writeFileSync(
+				manifestPath,
+				JSON.stringify({ ...manifest, dependencies: { ...manifest.dependencies, '@acme/ui': 'workspace:*' } }),
+			);
+			const modules = path.join(appDir, 'node_modules');
+			const shared = realpathSync(modules);
+			rmSync(modules);
+			mkdirSync(path.join(modules, '@acme'), { recursive: true });
+			for (const name of readdirSync(shared)) symlinkSync(path.join(shared, name), path.join(modules, name));
+			symlinkSync(workspace, path.join(appDir, 'node_modules/@acme/ui'), 'dir');
+		}
+
+		const write = (file: string, source: string): string => {
+			const target = path.join(appDir, file);
+			mkdirSync(path.dirname(target), { recursive: true });
+			writeFileSync(target, source);
+			return target;
+		};
+
+		/** The stylesheet imports the server graph leaves for the build to fail on unless a Page delivers them. */
+		async function buildGraph(
+			routes: Record<string, string>,
+			entry: string,
+			modules: Record<string, string> = {},
+		): Promise<string[]> {
+			vi.stubEnv('NODE_ENV', 'production');
+			linkPackage();
+			for (const [file, source] of Object.entries(modules)) write(file, source);
+			const templateRoutes = Object.entries(routes).map(([file, source]) => ({ filePath: write(file, source) }));
+			const entryPath = write('app.ts', entry);
+			const appConfig = await createFixtureAppConfig({
+				rootDir: appDir,
+				globalScriptResolution: 'browser-build',
+			});
+			await emitProductionServerModules({
+				appConfig,
+				router: { templateRoutes },
+				serverEntry: { entryPath },
+			});
+			return [...requireAppRuntime(appConfig).undeliverableStylesheets.values()]
+				.filter(({ stylesheet }) => !stylesheet.reachesPage())
+				.map(({ stylesheet }) => path.basename(stylesheet.importer));
+		}
+
+		const USE = "import { formatPrice } from '@acme/ui';\nexport const price = formatPrice(1);\n";
+
+		it('is no error when only endpoint files and the server entry import the package', async () => {
+			const undelivered = await buildGraph(
+				{
+					'src/pages/api/price.api.ts': "export { price } from '../../price.ts';\n",
+					'src/pages/api/total.api.ts': USE,
+				},
+				USE,
+				{ 'src/price.ts': USE },
+			);
+
+			assert.deepEqual(undelivered, []);
+		});
+
+		const LOAD = "export const load = () => import('@acme/ui');\n";
+
+		it.each([
+			['a Page', { 'src/pages/api/price.api.ts': USE, 'src/pages/shop.ts': LOAD }],
+			[
+				'a Page an endpoint imports',
+				{ 'src/pages/shop.ts': LOAD, 'src/pages/api/price.api.ts': "export * from '../shop.ts';\n" },
+			],
+		])('is an error when %s also reaches the import', async (_name, routes) => {
+			assert.deepEqual(await buildGraph(routes, USE), ['index.ts']);
+		});
 	});
 });

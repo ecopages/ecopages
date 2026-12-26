@@ -1,3 +1,4 @@
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -262,6 +263,16 @@ test('resolveBuildPluginOrder lists every plugin of a server request in hook ord
 	);
 });
 
+test('resolveBuildPluginOrder puts a plugin that runs first before the alias resolver', () => {
+	const appConfig = createOrderedAppConfig();
+	const manifest = requireBuildRuntime(appConfig).buildManifest;
+	manifest.server.push({ name: 'variants', runsFirst: true, setup() {} });
+
+	const order = resolveBuildPluginOrder(appConfig, 'server', {}).map((plugin) => plugin.name);
+
+	assert.deepEqual(order.slice(0, 3), ['variants', 'ecopages-alias-resolver', 'shared']);
+});
+
 test('resolveBuildPluginOrder lists every plugin of a browser request in hook order', () => {
 	const order = resolveBuildPluginOrder(createOrderedAppConfig(), 'browser', {
 		callerPlugins: [{ name: 'caller', setup() {} }],
@@ -365,6 +376,36 @@ test.each([
 		}
 	},
 );
+
+test('a browser build holds no variable of the environment but those Ecopages defines', async () => {
+	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-browser-env-')));
+	vi.stubEnv('KIT_SETTING', 'server-only');
+	vi.stubEnv('NODE_ENV', 'production');
+	try {
+		writeFileSync(
+			path.join(dir, 'entry.ts'),
+			"const { OTHER, NODE_ENV } = process.env;\nexport const settings = [process.env.KIT_SETTING, process.env['KIT_SETTING'], OTHER];\nexport const mode = NODE_ENV;\n",
+		);
+		const request = createBrowserBuildRequest(createOrderedAppConfig(), {
+			entrypoints: [path.join(dir, 'entry.ts')],
+			outdir: path.join(dir, 'dist'),
+			root: dir,
+			plugins: [],
+		});
+
+		const result = await new RolldownBuildAdapter().build({ ...request, plugins: [] });
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		assert.doesNotMatch(code, /process|server-only/u);
+		const { settings, mode } = await import(path.toFileUrl(result.outputs[0]!.path).href);
+		assert.deepEqual(settings, [undefined, undefined, undefined]);
+		assert.equal(mode, 'production');
+	} finally {
+		vi.unstubAllEnvs();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test('server and browser builds of one file give each declaration the same component id', async () => {
 	const dir = path.fromNative(mkdtempSync(path.join(tmpdir(), 'ecopages-identity-parity-')));

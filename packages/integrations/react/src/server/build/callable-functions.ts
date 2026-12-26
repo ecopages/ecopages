@@ -54,27 +54,27 @@ export function assertNoServerCode(outputs: readonly string[]): void {
  * It looks for each id in the written scripts, so a function that tree shaking dropped is not callable. Only the value of
  * a middleware tells whether it is a guard, and the build evaluates no module to find out: the modules the Pages import
  * have run by now, and a function without a guard has failed there. A start checks the others before it listens.
+ *
+ * @returns The callable ones, which alone need a server.
  */
-export function writeCallableFunctions(app: AppConfig, outputs: readonly string[]): void {
+export function writeCallableFunctions(app: AppConfig, outputs: readonly string[]): RegisteredFunction[] {
 	const declared = findServerFunctions(app);
-	if (declared.length === 0) return;
+	if (declared.length === 0) return [];
 	const scripts = readScripts(outputs);
 	const isCalled = ({ id }: RegisteredFunction) => scripts.some(({ code }) => code.includes(id));
-	const functions = declared
-		.filter(isCalled)
-		.map(({ id, exportName, sourceKey, kind, middleware, checksInput }): CallableFunction => {
-			const callers = getEvaluatedCallers(id);
-			return {
-				id,
-				name: exportName,
-				kind,
-				file: sourceKey,
-				callers:
-					callers === 'anyone' ? callers : (callers?.map((position) => middleware[position]) ?? middleware),
-				checksInput,
-				checked: callers !== undefined,
-			};
-		});
+	const callable = declared.filter(isCalled);
+	const functions = callable.map(({ id, exportName, sourceKey, kind, middleware, checksInput }): CallableFunction => {
+		const callers = getEvaluatedCallers(id);
+		return {
+			id,
+			name: exportName,
+			kind,
+			file: sourceKey,
+			callers: callers === 'anyone' ? callers : (callers?.map((position) => middleware[position]) ?? middleware),
+			checksInput,
+			checked: callers !== undefined,
+		};
+	});
 	fileSystem.write(
 		callableFunctionsPath(app),
 		`${JSON.stringify({ version: 1, functions } satisfies CallableFunctionsFile, null, '\t')}\n`,
@@ -82,9 +82,10 @@ export function writeCallableFunctions(app: AppConfig, outputs: readonly string[
 	buildLogger.info(
 		describeCallableFunctions(
 			functions,
-			declared.filter((entry) => !isCalled(entry)),
+			declared.filter((entry) => !callable.includes(entry)),
 		),
 	);
+	return callable;
 }
 
 /** The text a build prints, for a person who reviews what the app exposes. */

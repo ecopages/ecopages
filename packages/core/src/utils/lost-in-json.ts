@@ -14,11 +14,12 @@ function describeLostValue(value: unknown): string | undefined {
 }
 
 /**
- * Finds the first value that a browser would not get back as the server sent it, because JSON drops or changes it.
+ * Finds the first value that does not arrive as it was sent, because JSON drops or changes it.
  *
  * @remarks
- * For the props of a root an Integration hydrates: with other props than the server had, the browser renders something
- * else. A property that is `undefined` reads the same once JSON left it out, so it counts as kept.
+ * For values that cross between server and browser, such as the props of a root an Integration hydrates: with other props
+ * than the server had, the browser renders something else. A property that is `undefined` reads the same once JSON left
+ * it out, so it counts as kept.
  *
  * @param path - Names `value` in the result, such as `props`.
  * @returns `undefined` when JSON keeps everything.

@@ -1,20 +1,25 @@
 /**
- * The client components a server part can hold, by the id the build gives their module.
+ * The client components React finds behind the references in Flight output, by the id the build gives their module.
  *
  * @remarks
- * On the server the same function has two readings: ordinary React calls it to make HTML, and the Flight renderer sees
- * the mark and writes a reference. So an app has one server graph, and every module in it one instance. The names of the
- * marks, and the global through which React asks for a module, are those of `react-server-dom-parcel`.
+ * Each side registers the components it renders with: those of the browser, and those that make HTML on the server. The
+ * fields of a reference, and the global through which React asks for a module, are those of `react-server-dom-parcel`.
  *
  * @module
  */
 
-import { createElement, type ComponentType } from 'react';
-import { assertTextProps } from './text-props.ts';
+import type { FunctionComponent } from 'react';
 
-const CLIENT_REFERENCE = Symbol.for('react.client.reference');
+type ClientExports = Record<string, unknown>;
 
-const modules = new Map<string, Record<string, unknown>>();
+/**
+ * The client modules by id: all exports of a `'use client'` module, or the islands parts named of any other.
+ *
+ * @remarks
+ * A file is in one of them. An edit in development can move it to the other.
+ */
+const modules = new Map<string, ClientExports>();
+const islands = new Map<string, ClientExports>();
 
 type ModuleRequire = ((id: string) => unknown) & { load: (url: string) => Promise<never>; meta: { publicUrl: string } };
 
@@ -22,7 +27,7 @@ type ModuleRequire = ((id: string) => unknown) & { load: (url: string) => Promis
 export function installModuleRequire(): void {
 	const requireModule: ModuleRequire = Object.assign(
 		(id: string) => {
-			const module = modules.get(id);
+			const module = readClientModule(id);
 			if (!module) throw new Error(`[ecopages] No client module is registered as "${id}".`);
 			return module;
 		},
@@ -34,61 +39,56 @@ export function installModuleRequire(): void {
 	(globalThis as { parcelRequire?: ModuleRequire }).parcelRequire = requireModule;
 }
 
-/** The browser half: the stub of a part registers what it imports, and two parts may use other islands of one file. */
-export function registerClientModule(id: string, module: Record<string, unknown>): void {
-	modules.set(id, { ...modules.get(id), ...module });
+/**
+ * Registers the exports of a `'use client'` module that the stub or the stand-in of a part imports.
+ *
+ * @remarks
+ * They are read when a reference renders: the module may import the function that renders it, and then has not run yet.
+ */
+export function registerClientModule(id: string, exports: ClientExports): void {
+	modules.set(id, exports);
+	islands.delete(id);
+}
+
+/** Registers islands of one module, as getters for the same reason. Two parts may use other islands of it. */
+export function registerIslands(id: string, exports: ClientExports): void {
+	modules.delete(id);
+	const known = islands.get(id) ?? {};
+	islands.set(id, Object.defineProperties(known, Object.getOwnPropertyDescriptors(exports)));
 }
 
 /**
- * The server half: marks an export of a client module as a reference and registers it.
+ * The exports of a client module, as React reads them.
  *
  * @remarks
- * A `memo()` or `forwardRef()` result already uses the property React reads the mark from, and a component of a library
- * may carry the mark of another module, so both are wrapped.
+ * The default of a CommonJS module is its `exports` or, when that says it was an ES module, the `default` in it. A
+ * bundler and a runtime tell the two apart by other rules, and both may miss some of its names, such as a part that
+ * hangs on the component a module's `exports` is.
  */
-export function markClientReference<T>(value: T, id: string, name: string): T {
-	const isComponentObject = typeof value === 'object' && value !== null && '$$typeof' in value;
-	if (typeof value !== 'function' && !isComponentObject) return value;
-	const reference = isMarkedAs(value, id, name) ? value : mark(value as ComponentType, id, name);
-	const module = modules.get(id) ?? {};
-	module[name] = checkProps(reference as object, name);
-	modules.set(id, module);
-	return reference as T;
+function readClientModule(id: string): ClientExports | undefined {
+	const exports = modules.get(id);
+	if (!exports) return islands.get(id);
+	const main = exports.default as (ClientExports & { __esModule?: boolean }) | undefined;
+	return { ...main, ...exports, default: main?.__esModule ? main.default : main };
 }
 
 /**
- * What the HTML of a part renders for the reference: the component itself, once its props are checked.
+ * The config of a client Component, which its reference carries.
  *
  * @remarks
- * Props are read here because this is the first place that has them by name after Flight wrote them. A module may
- * export functions that are no components, and those take any argument.
- *
- * Only the registry holds the proxy, one for each export, and only a server render reads it. What app code imports, and
- * the component the browser hydrates, are the author's own, so their identity and static members stay as they are.
+ * The Dependencies of an island belong to the Page like those of any Component, and collection finds them through the
+ * server components that hold its reference.
  */
-function checkProps(reference: object, name: string): object {
-	const isComponent = typeof reference === 'function' && (name === 'default' || /^[A-Z]/.test(name));
-	if (!isComponent) return reference;
-	return new Proxy(reference as (...values: unknown[]) => unknown, {
-		apply(component, self, values) {
-			assertTextProps(name, values[0]);
-			return Reflect.apply(component, self, values);
-		},
-		construct(component, values, target) {
-			assertTextProps(name, values[0]);
-			return Reflect.construct(component, values, target);
-		},
-	});
-}
+export const getClientConfig = (id: string, name: string): unknown =>
+	(readClientModule(id)?.[name] as { config?: unknown } | undefined)?.config;
 
-const isMarkedAs = (value: object, id: string, name: string): boolean =>
-	(value as { $$id?: string }).$$id === id && (value as { $$name?: string }).$$name === name;
-
-function mark(component: ComponentType, id: string, name: string): object {
-	const isTaken = typeof component !== 'function' || '$$id' in component;
-	const reference = isTaken ? (props: object) => createElement(component, props) : component;
+/** What Flight output names in place of the component `name` of a module this package registers itself. */
+export function createClientReference<TProps>(id: string, name: string): FunctionComponent<TProps> {
+	const reference = () => {
+		throw new Error(`[ecopages] ${name} renders in the browser, not in a server component.`);
+	};
 	return Object.defineProperties(reference, {
-		$$typeof: { value: CLIENT_REFERENCE },
+		$$typeof: { value: Symbol.for('react.client.reference') },
 		$$id: { value: id },
 		$$name: { value: name },
 		$$bundles: { value: [] },

@@ -332,6 +332,8 @@ export type ComponentIdentityAttributionOptions = {
 	jsxImportSource?: string;
 	/** Resolves the Integration that owns any file, for the cross-Integration check of discovery. */
 	integrationOf?: DiscoveryOptions['integrationOf'];
+	/** The query the imports of a plain module are loaded under, for discovery. */
+	importQuery?: DiscoveryOptions['importQuery'];
 	/** Receives each side-effect stylesheet import removed from a module without `eco.*()` calls. */
 	onStrippedStylesheet?: (source: string) => void;
 	/**
@@ -467,6 +469,7 @@ export function attributeComponentIdentity(
 
 	const discovered = discoverComponentImports(program, filePath, projectRoot, {
 		integrationOf: options.integrationOf,
+		importQuery: options.importQuery,
 		ownerSource: contents,
 		cache: options.discoveryCache,
 		stylesheets: options.stylesheets,
@@ -746,6 +749,8 @@ export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptio
 	const { integrations, rootDir } = options.config;
 	const { sourceKeys } = requireAppRuntime(options.config);
 	const integrationOf = (file: string) => findIntegrationForFile(integrations, file);
+	const importQuery = (file: string, source: string, query: string) =>
+		integrations.reduce((current, integration) => integration.importQuery(file, source, current), query);
 	const stylesheets = getStylesheetKinds(options.config);
 	const mentionsStylesheet = createStylesheetMentionTest(stylesheets);
 	return {
@@ -772,6 +777,7 @@ export function createEcoComponentMetaPlugin(options: EcoComponentDirPluginOptio
 					plainModuleComponentImports: options.environment !== 'browser',
 					jsxImportSource: integration?.jsxImportSource,
 					integrationOf,
+					importQuery,
 					stripPlainModuleStylesheets,
 					discoveryCache,
 					readSource: options.readSource,

@@ -8,7 +8,8 @@ vi.mock('@ecopages/core/integration', async (original) => ({
 	requireAppRuntime: () => ({ sourceKeys: { key: (file: string) => path.basename(file) } }),
 }));
 
-import { createBrowserStubPlugin } from './transform-plugin.ts';
+import { mdxDocuments } from './documents.test-helpers.ts';
+import { createBrowserStubPlugin, createServerIdentityPlugin } from './transform-plugin.ts';
 
 let root: string;
 
@@ -24,14 +25,21 @@ const PLAIN_PART = `import { serverComponent } from '@ecopages/react/server'; ex
 type Result = { code: string; map: unknown };
 
 /** Runs the plugin on `name`, whose `code` other plugins may have changed. */
-async function run(name: string, source: string, code = source): Promise<Result | undefined> {
+async function run(
+	name: string,
+	source: string,
+	code = source,
+	createPlugin: typeof createBrowserStubPlugin = createBrowserStubPlugin,
+): Promise<Result | undefined> {
 	const file = path.join(root, name);
 	mkdirSync(path.dirname(file), { recursive: true });
 	writeFileSync(file, source);
 	writeFileSync(path.join(root, 'package.json'), '{}');
-	const app = { rootDir: root, absolutePaths: { srcDir: path.join(root, 'src') } } as unknown as Parameters<
-		typeof createBrowserStubPlugin
-	>[0];
+	const app = {
+		rootDir: root,
+		integrations: [],
+		absolutePaths: { srcDir: path.join(root, 'src') },
+	} as unknown as Parameters<typeof createBrowserStubPlugin>[0];
 	let result: Result | undefined;
 	const build = {
 		resolve: async () => undefined,
@@ -45,7 +53,7 @@ async function run(name: string, source: string, code = source): Promise<Result 
 		},
 	};
 	let running: Promise<void> | undefined;
-	createBrowserStubPlugin(app).setup({
+	createPlugin(app, mdxDocuments).setup({
 		...build,
 		transform: (...args: Parameters<typeof build.transform>) => (running = build.transform(...args)),
 	} as never);
@@ -66,6 +74,18 @@ it('reads what the author wrote when another plugin already took the server impo
 	const stub = await run('src/save.ts', FUNCTION, pruned);
 	expect(stub?.code).toContain('serverFunctionReference(');
 	expect(stub?.code).not.toContain('SERVER_CODE');
+});
+
+it('reads React elements only from a function whose code makes them, as the stand-in of a Page sends them', async () => {
+	const source = `import { serverFunction } from '@ecopages/react/server'; const list = () => <ul />;
+		export const show = serverFunction({ middleware: [guard], handler: () => list() });
+		export const count = serverFunction({ middleware: [guard], handler: () => 1 });`;
+	const stub = await transform('src/list.tsx', source);
+	expect(stub).toMatch(/show = .*"show", readFlightResponse\)/);
+	expect(stub).toMatch(/count = .*"count"\)/);
+	const standIn = await run('src/list.tsx', source, source, createServerIdentityPlugin);
+	expect(standIn?.code).toContain('show = flight.answer(server.show)');
+	expect(standIn?.code).toContain('count = server.count;');
 });
 
 it('has a source map of its own, so that of the server module does not stay', async () => {

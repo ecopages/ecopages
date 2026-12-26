@@ -2,10 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Writable } from 'node:stream';
 
 const flightRender = new AsyncLocalStorage<string>();
-const htmlPartRender = new AsyncLocalStorage<string>();
 
 /**
- * Runs `render` so that the parts inside it know they are part of a Flight render and add no boundary of their own.
+ * Runs `render` so that what it renders knows that it is part of a Flight render.
  *
  * @param subject The server component or server function that renders, as errors name it.
  */
@@ -37,8 +36,5 @@ export function leaveFlight(destination: Writable): Writable {
 
 export const isInsideFlight = (): boolean => flightRender.getStore() !== undefined;
 
-/** {@link runInsideFlight} for a server component that React renders to HTML, with no Flight output. */
-export const runInsideHtmlPart = <T>(subject: string, render: () => T): T => htmlPartRender.run(subject, render);
-
 /** The server component or server function that is rendering here, if any. */
-export const getServerRenderSubject = (): string | undefined => flightRender.getStore() ?? htmlPartRender.getStore();
+export const getServerRenderSubject = (): string | undefined => flightRender.getStore();

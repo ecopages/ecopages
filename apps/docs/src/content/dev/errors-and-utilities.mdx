@@ -58,6 +58,8 @@ flowchart TD
   S -- "the page throws" --> BI["Log it too, built-in document at the same status"]
 ```
 
+A `Response` that an error page throws is the answer too. Visitors who wait for one cached render share what it throws, so `PageRequestCacheCoordinator` gives each a copy of a `Response`. A revalidation that ends in a redirect or a 4xx removes the stored HTML, and one that fails keeps it. A static build has no request to answer, so it fails with the status and the target.
+
 A server failure is logged with `formatErrorChain`. A Generated File that fails in development, for a bad `paths` list or a throwing `content`, takes this path too: it renders and logs the app's server error.
 
 ### An Endpoint

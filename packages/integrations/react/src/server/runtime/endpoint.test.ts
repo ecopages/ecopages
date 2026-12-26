@@ -12,7 +12,8 @@ import { anyone, serverFunction } from '../index.ts';
 import type { ServerFunctionOptions } from '../types.ts';
 import { createServerFunctionRoute, type CallLifetime } from './endpoint.ts';
 import type { ServerFunctionsOptions } from './function-limits.ts';
-import { getServerFunctionDefinition } from './server-function.ts';
+import type { FlightRuntime } from './flight-server.ts';
+import { getServerFunctionDefinition, setFlightRuntime } from './server-function.ts';
 
 const identity = { id: 'known', name: 'save', file: 'src/save.ts' };
 const input = z.object({ name: z.string().min(1) });
@@ -156,8 +157,8 @@ describe('the server function route', () => {
 		const reference = serverFunction(
 			{ middleware: [anyone], handler: (context) => void (signal = context.signal) },
 			identity,
-			flight,
 		);
+		setFlightRuntime(reference, flight as unknown as FlightRuntime);
 		const route = createServerFunctionRoute({
 			appMaxBodySize: 1024,
 			find: async () => getServerFunctionDefinition(reference),

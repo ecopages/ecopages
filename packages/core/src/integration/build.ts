@@ -6,6 +6,7 @@
  * processing. A production start never loads it; `@ecopages/core/integration` holds the renderer contract.
  */
 export { AssetProcessingService } from '../assets/asset-processing-service/asset-processing.service.ts';
+export { runtimeResolveConditions } from '../build/rolldown/resolve-conditions.ts';
 export { requireBuildRuntime } from '../utils/app-runtime.ts';
 export { assertInlinedFileAllowed } from '../utils/denied-browser-files.ts';
 export {

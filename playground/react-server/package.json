@@ -22,6 +22,7 @@
 	},
 	"dependencies": {
 		"@kitajs/html": "^5.0.1",
+		"playground-react-server-kit": "workspace:*",
 		"playground-react-server-shared": "workspace:*",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",

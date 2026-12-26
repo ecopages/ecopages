@@ -5,7 +5,7 @@ import { path } from '@ecopages/file-system/path';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { findPackageRoot, readPackageIdentity } from '../../utils/package-path.ts';
 import { isGeneratedFileModule } from '../../utils/file-roles.ts';
-import { ECOPAGES_PACKAGE_SCOPE, NATIVE_MODULE_PATTERN } from './ecopages-packages.ts';
+import { ECOPAGES_PACKAGE_SCOPE, NATIVE_MODULE_PATTERN } from '../../utils/ecopages-packages.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { moduleSourceFile, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 

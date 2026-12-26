@@ -4,6 +4,8 @@
 export type EcoBuildOnResolveArgs = {
 	path: string;
 	importer?: string;
+	/** Set for a `require()`, for which a package may name another file than for an `import`. */
+	isRequire?: boolean;
 	attributes?: Readonly<Record<string, string>>;
 };
 
@@ -117,7 +119,7 @@ export interface EcoBuildPluginBuilder {
 	 */
 	onEnd(callback: () => void | Promise<void>): void;
 	/**
-	 * Declares a file the running `onLoad` or `transform` callback read, so an edit to it rebuilds that module.
+	 * Declares a file the running `onResolve`, `onLoad` or `transform` callback read, so an edit to it rebuilds that module.
 	 *
 	 * @remarks
 	 * The file joins the dependencies of every entry whose graph holds the module, which is what caches
@@ -128,7 +130,8 @@ export interface EcoBuildPluginBuilder {
 	 * Resolves `specifier` from `importer` the way the build does, through the other plugins and the bundler.
 	 *
 	 * @remarks
-	 * Returns `undefined` when nothing resolves it. A call outside an `onLoad` or `transform` callback throws.
+	 * Returns `undefined` when nothing resolves it. An `onResolve` callback may call it too, and is not asked again for
+	 * the same import. A call outside these callbacks throws.
 	 */
 	resolve(specifier: string, importer: string): Promise<EcoBuildResolvedId | undefined>;
 }
@@ -140,6 +143,14 @@ export type EcoBuildPlugin = {
 	name: string;
 	/** Omitted environments apply to both server and browser builds. */
 	environments?: Array<'server' | 'browser'>;
+	/**
+	 * Runs the plugin's hooks before those of every other app plugin, the resolver of tsconfig paths included.
+	 *
+	 * @remarks
+	 * For a plugin that decides which variant of a module an import gets, whatever resolves it: the first answer to a
+	 * resolve wins, and such a plugin asks the others with `build.resolve()`.
+	 */
+	runsFirst?: boolean;
 	setup: (build: EcoBuildPluginBuilder) => void | Promise<void>;
 	/**
 	 * Distinguishes two plugins of one name that a factory built from different options.

@@ -158,8 +158,9 @@ export function createPreserveImportMetaPlugin(
 	return createCoreTransformPlugin({
 		name: 'preserve-import-meta-for-server-output',
 		cacheKey: `${toRootRelativePath(rootDir, runtimeDir)}${scopeKey}`,
-		filter: /\.(?:[cm]?[jt]s|[jt]sx)$/,
-		transform(code, id) {
+		filter: /\.(?:[cm]?[jt]s|[jt]sx)(?:\?.*)?$/,
+		transform(code, moduleId) {
+			const id = moduleId.replace(/\?.*$/, '');
 			if (!code.includes('import.meta') || !selects(id)) {
 				return undefined;
 			}

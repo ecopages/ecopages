@@ -1,4 +1,14 @@
 /**
+ * The path of an installed package's file from its package name on, such as `kit/dist/panel.js`, or `undefined` for a file
+ * in no `node_modules` folder.
+ */
+export function toInstalledModuleSpecifier(file: string): string | undefined {
+	const folder = '/node_modules/';
+	const start = file.lastIndexOf(folder);
+	return start === -1 ? undefined : file.slice(start + folder.length);
+}
+
+/**
  * Normalizes bare npm import specifiers to their package root.
  *
  * @example

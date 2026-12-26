@@ -28,6 +28,7 @@ import { installModuleRequire, registerClientModule } from './client-reference.t
 import { postToServer } from './call-server.ts';
 import {
 	decodeFlightText,
+	FLIGHT_BASE64_ATTRIBUTE,
 	FLIGHT_CONTENT_TYPE,
 	FLIGHT_DATA_TYPE,
 	FLIGHT_INDEX_ATTRIBUTE,
@@ -41,13 +42,13 @@ import { describeForeignAnswer, readFailure } from './read-failure.ts';
 import { nextRequest, showRefreshed, type ShownOutput } from './shown-output.ts';
 import { getServerPartKey } from './part-key.ts';
 
-export { registerClientModule } from './client-reference.ts';
+export { registerClientModule, registerIslands } from './client-reference.ts';
 
 installModuleRequire();
 registerClientModule(SLOT_MODULE_ID, { Slot });
 registerClientModule(LAZY_TRIGGER_MODULE_ID, { LazyTrigger });
 
-type Tree = Promise<ReactNode>;
+type Tree = PromiseLike<ReactNode>;
 
 /** The Flight output of one part, read from the document piece by piece. */
 class DocumentFlight {
@@ -84,7 +85,12 @@ class DocumentFlight {
 			);
 			return piece;
 		}
-		this.controller.enqueue(new TextEncoder().encode(decodeFlightText(element.textContent ?? '')));
+		const text = decodeFlightText(element.textContent ?? '');
+		this.controller.enqueue(
+			element.hasAttribute(FLIGHT_BASE64_ATTRIBUTE)
+				? Uint8Array.from(atob(text), (byte) => byte.charCodeAt(0))
+				: new TextEncoder().encode(text),
+		);
 		if (piece.last) this.controller.close();
 		return piece;
 	}
@@ -175,7 +181,7 @@ function decodeResponse(response: Response): Tree {
 }
 
 /** Reads the React output of a server function, or `undefined` when it returned data. */
-export function readFlightResponse(response: Response): Promise<unknown> | undefined {
+export function readFlightResponse(response: Response): PromiseLike<unknown> | undefined {
 	return response.headers.get('content-type')?.startsWith(FLIGHT_CONTENT_TYPE) ? decodeResponse(response) : undefined;
 }
 

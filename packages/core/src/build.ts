@@ -80,3 +80,5 @@ export {
 export { resolveWorkspacePackageWatchRoots } from './watchers/workspace-package-watch-roots.ts';
 /** @internal For the server components of `@ecopages/react`, which follows a server part's imports into linked packages. */
 export { resolveBarePackageBrowserEntry } from './plugins/tsconfig-import-resolver.ts';
+/** @internal For the server components of `@ecopages/react`, which follow what a server module uses. */
+export { walkScopedReferences } from './build/browser-graph/scope-walk.ts';

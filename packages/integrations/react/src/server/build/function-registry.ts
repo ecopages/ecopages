@@ -1,4 +1,4 @@
-import { resolveWorkspacePackageWatchRoots } from '@ecopages/core/build';
+import { isPathInside, resolveWorkspacePackageWatchRoots } from '@ecopages/core/build';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
@@ -24,27 +24,60 @@ export type RegisteredFunction = {
 	checksInput: boolean;
 };
 
-const SKIPPED_FOLDERS = new Set(['node_modules', 'dist']);
+/** A folder the build looks for functions in, and the folders inside it that it leaves out. */
+export type FunctionRoot = { folder: string; skipped: ReadonlySet<string> };
 
-/** The folders the build looks for functions in: the app's sources and each package linked to it, such as a workspace's. */
-export function functionRoots(app: AppConfig): string[] {
-	const linked = resolveWorkspacePackageWatchRoots(app.rootDir).filter((root) => !isEcopagesPackage(root));
-	return [app.absolutePaths.srcDir, ...linked.sort()];
+const SOURCES_ONLY: ReadonlySet<string> = new Set(['node_modules', 'dist']);
+const BUILT_PACKAGE: ReadonlySet<string> = new Set(['node_modules']);
+
+/** A path into a `dist` folder, in the JSON of a manifest's entry points. */
+const DIST_PATH = /["/]dist\//;
+
+/**
+ * The folders the build looks for functions in: the app's sources and each package linked to it, such as a workspace's.
+ *
+ * @remarks
+ * A `dist` folder is build output and left out, unless the `exports`, `main` or `module` of its package point into it,
+ * since that is the code the app then runs. A `types` condition does not count.
+ */
+export function functionRoots(app: AppConfig): FunctionRoot[] {
+	const linked = resolveWorkspacePackageWatchRoots(app.rootDir)
+		.sort()
+		.flatMap((folder) => {
+			const { name, exports, main, module } = JSON.parse(
+				fileSystem.readFileSync(path.join(folder, 'package.json')),
+			) as Record<string, unknown>;
+			if (typeof name === 'string' && name.startsWith('@ecopages/')) return [];
+			const entryPoints = JSON.stringify([exports, main, module], (key, value: unknown) =>
+				key === 'types' ? undefined : value,
+			);
+			return [{ folder, skipped: DIST_PATH.test(entryPoints) ? BUILT_PACKAGE : SOURCES_ONLY }];
+		});
+	return [{ folder: app.absolutePaths.srcDir, skipped: SOURCES_ONLY }, ...linked];
 }
 
-function isEcopagesPackage(root: string): boolean {
-	const { name } = JSON.parse(fileSystem.readFileSync(path.join(root, 'package.json'))) as { name?: string };
-	return name?.startsWith('@ecopages/') === true;
+const isSearchedFolder = (name: string, { skipped }: FunctionRoot): boolean =>
+	!name.startsWith('.') && !skipped.has(name);
+
+const isSearchedName = (name: string): boolean => /\.[cm]?[jt]sx?$/.test(name) && !/\.(?:test|spec)\./.test(name);
+
+/** Whether the build looks for functions in `file`: the one rule for what it lists and what may declare one. */
+function isSearched(file: string, root: FunctionRoot): boolean {
+	if (!isPathInside(file, root.folder)) return false;
+	const folders = path.relative(root.folder, file).split('/');
+	const name = folders.pop()!;
+	return isSearchedName(name) && folders.every((folder) => isSearchedFolder(folder, root));
 }
 
-function listSourceFiles(folder: string): string[] {
+export const isSearchedByBuild = (file: string, roots: readonly FunctionRoot[]): boolean =>
+	roots.some((root) => isSearched(file, root));
+
+function listSourceFiles(root: FunctionRoot, folder = root.folder): string[] {
 	return fileSystem.readdir(folder).flatMap(({ name, isDirectory, isFile }) => {
 		if (isDirectory) {
-			return name.startsWith('.') || SKIPPED_FOLDERS.has(name) ? [] : listSourceFiles(path.join(folder, name));
+			return isSearchedFolder(name, root) ? listSourceFiles(root, path.join(folder, name)) : [];
 		}
-		return isFile && /\.[cm]?[jt]sx?$/.test(name) && !/\.(?:test|spec)\./.test(name)
-			? [path.join(folder, name)]
-			: [];
+		return isFile && isSearchedName(name) ? [path.join(folder, name)] : [];
 	});
 }
 
@@ -52,7 +85,7 @@ function listSourceFiles(folder: string): string[] {
 export function findServerFunctions(app: AppConfig): RegisteredFunction[] {
 	const { sourceKeys } = requireAppRuntime(app);
 	return functionRoots(app)
-		.flatMap(listSourceFiles)
+		.flatMap((root) => listSourceFiles(root))
 		.sort()
 		.flatMap((file) => {
 			const source = fileSystem.readFileSync(file);

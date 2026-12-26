@@ -268,11 +268,10 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * Lists what the app declares that only a route of this Integration can answer, so the app needs a server.
 	 *
 	 * @remarks
-	 * A production build asks once, possibly before {@link setup} and always before it knows the browser scripts. While
-	 * the list is empty, an app of static Pages stays static, whatever {@link ServeIntegration.routes} returns. With
-	 * `build.output: 'static'`, the build fails and prints each entry with the name of the Integration.
-	 *
-	 * It can only go by what is declared: something no browser script calls, in a linked package for example, counts too.
+	 * A production build asks once, after {@link browserBuilt} and the static export, so the answer can go by what the
+	 * browser scripts call. While the list is empty, an app of static Pages stays static, whatever
+	 * {@link ServeIntegration.routes} returns. With `build.output: 'static'`, the build fails and prints each entry with
+	 * the name of the Integration.
 	 */
 	listServerRequirements(_app: EcoPagesAppConfig): ServerRequirement[] {
 		return [];
@@ -327,6 +326,18 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	 * reads does not invalidate it.
 	 */
 	compilePageModule?(filePath: string, appConfig: EcoPagesAppConfig): EcoPageFile | Promise<EcoPageFile>;
+
+	/**
+	 * The query the build loads the imports of `file` under. `query` is the one `file` itself is loaded under: return it
+	 * to change nothing, another to give the imports a variant this Integration builds, or an empty string to leave one.
+	 *
+	 * @remarks
+	 * A Page names the Components its plain modules import, to collect their Dependencies. Those must be the ones that
+	 * render, and a variant is a module of its own.
+	 */
+	importQuery(_file: string, _source: string, query: string): string {
+		return query;
+	}
 
 	/**
 	 * Records a {@link compilePageModule} result so production can import it without compiling: the serve half

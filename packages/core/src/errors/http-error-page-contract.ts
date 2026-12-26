@@ -123,6 +123,12 @@ export function classifyPageFailure(error: unknown): PageFailureClassification {
 	};
 }
 
+/**
+ * Whether what a Page threw is a failure of the server.
+ *
+ * @remarks
+ * Anything else, such as a redirect or a 404, is the answer to the request.
+ */
 export function shouldLogPageFailure(error: unknown): boolean {
 	return classifyPageFailure(error).logAsServerError;
 }

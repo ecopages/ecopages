@@ -1,22 +1,23 @@
+import * as React from 'react';
 import { explainBrowserCode } from './browser-code-message.ts';
 
-const HOOK =
-	/Cannot read properties of null \(reading '(use\w*)'\)|null is not an object \(evaluating '[^']*\.(use\w*)'\)/;
+/** What calling one of React's own functions gives that its build for server components has not. */
+const MISSING_FUNCTION = /\b(use[A-Z]\w*|createContext)\)? is not a function/;
 const EVENT_HANDLER = /^Event handlers cannot be passed to Client Component props\.\s*<?(\w*)[^]*?\b(on[A-Z]\w*)=/;
 
 /**
  * Rewrites the two errors React's Flight renderer gives for browser code, which name neither the component nor the fix.
  *
  * @remarks
- * React reads the message after this ran, so the error the page shows in development has the new one. A hook of the
- * app's React finds no render around it, and the component is the first frame of the stack outside React.
+ * React reads the message after this ran, so the error the page shows in development has the new one. The component is
+ * the first frame of the stack outside React.
  */
 export function explainServerError(error: unknown, part: string | undefined): void {
 	if (!(error instanceof Error)) return;
-	const hook = HOOK.exec(error.message);
+	const missing = MISSING_FUNCTION.exec(error.message)?.[1];
 	const handler = EVENT_HANDLER.exec(error.message);
-	if (hook) {
-		error.message = explainBrowserCode(findCaller(error.stack) ?? part ?? 'A component', `${hook[1] ?? hook[2]}()`);
+	if (missing && missing in React) {
+		error.message = explainBrowserCode(findCaller(error.stack) ?? part ?? 'A component', `${missing}()`);
 	} else if (handler) {
 		const element = handler[1] ? ` on <${handler[1]}>` : '';
 		error.message = explainBrowserCode(part ? `A component in ${part}` : 'A component', `${handler[2]}${element}`);

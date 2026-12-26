@@ -21,3 +21,5 @@ export const requireAdmin = createGuard([requireEditor], ({ locals }, next) => {
 	return next();
 });
 ```
+
+`anyone` says that everyone may go on. List it where Ecopages reports a missing guard and there should be none: on a server function, or on a route beside a guarded wildcard. It checks nothing, and it is no guard.

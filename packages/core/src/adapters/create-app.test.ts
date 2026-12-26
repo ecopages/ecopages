@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
+import { anyone, composeMiddleware, createGuard, createMiddleware } from '../middleware/create-middleware.ts';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { finalizeEcoPagesConfig } from '../config/assembly/finalize-config.ts';
 import { eco } from '../eco/eco.ts';
@@ -120,6 +121,33 @@ describe('createApp', () => {
 
 			expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
 				expect.stringMatching(/GET \/admin has no middleware.*GET \/admin\/\*.*middleware: \[\]/u),
+			]);
+		} finally {
+			fs.rmSync(rootDir, { recursive: true, force: true });
+		}
+	});
+
+	it('warns when a route with middleware but no guard takes a URL from a guarded wildcard', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const rootDir = path.fromNative(fs.mkdtempSync(path.join(os.tmpdir(), 'ecopages-lost-guard-')));
+		const guard = createGuard(() => new Response('refused', { status: 401 }));
+		const log = createMiddleware((_context, next) => next());
+		const open = () => new Response('open');
+		try {
+			await using app = await createApp({ userConfig: { rootDir } });
+			app.get('/admin', open, { middleware: [log] }).get('/admin/*', open, {
+				middleware: [composeMiddleware(log, guard)],
+			});
+			app.get('/account', open, { middleware: [log, guard] }).get('/account/*', open, { middleware: [guard] });
+			app.get('/help', open, { middleware: [log, anyone] }).get('/help/*', open, { middleware: [guard] });
+			app.get('/reports', open, { middleware: [] }).get('/reports/*', open, { middleware: [guard] });
+			app.get('/docs', open).get('/docs/*', open, { middleware: [anyone] });
+			app.get('/files', open, { middleware: [log] }).get('/files/*', open, { middleware: [log] });
+
+			expect(await (await app.fetch(new Request('http://localhost:3000/admin'))).text()).toBe('open');
+
+			expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+				expect.stringMatching(/GET \/admin has middleware but no guard.*guard of GET \/admin\/\*.*`anyone`/u),
 			]);
 		} finally {
 			fs.rmSync(rootDir, { recursive: true, force: true });

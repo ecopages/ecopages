@@ -1,11 +1,6 @@
-import { createMiddleware, type ApiHandlerContext, type MiddlewareList } from '@ecopages/core';
-import { flattenMiddleware, isGuardStage } from '@ecopages/core/integration';
+import type { ApiHandlerContext, MiddlewareList } from '@ecopages/core';
+import { flattenMiddleware, isAnyoneStage, isGuardStage } from '@ecopages/core/integration';
 import { explainMissingGuard } from './missing-guard.ts';
-
-/** Marks a server function or refresh as public, so a review can search for every one. It runs nothing. */
-export const anyone = createMiddleware((_context, next) => next());
-
-const [anyoneStage] = flattenMiddleware([anyone]);
 
 /** Who may call a function: `anyone`, or the positions in its middleware list that hold a guard. */
 export type Callers = 'anyone' | readonly number[];
@@ -22,7 +17,7 @@ export type CallerCheck = {
  */
 export function readCallerCheck(name: string, label: string, middleware: MiddlewareList | undefined): CallerCheck {
 	const stages = flattenMiddleware<ApiHandlerContext>(middleware, label);
-	const isPublic = stages.some((stage) => stage === anyoneStage);
+	const isPublic = stages.some(isAnyoneStage);
 	const guards = (middleware ?? []).flatMap((entry, position) =>
 		flattenMiddleware([entry]).some(isGuardStage) ? [position] : [],
 	);
@@ -32,5 +27,5 @@ export function readCallerCheck(name: string, label: string, middleware: Middlew
 		);
 	}
 	if (!isPublic && guards.length === 0) throw new TypeError(`${label}: ${explainMissingGuard(name)}`);
-	return { stages: stages.filter((stage) => stage !== anyoneStage), callers: isPublic ? 'anyone' : guards };
+	return { stages: stages.filter((stage) => !isAnyoneStage(stage)), callers: isPublic ? 'anyone' : guards };
 }

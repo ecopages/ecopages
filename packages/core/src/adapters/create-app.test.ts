@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { Server as NodeHttpServer } from 'node:http';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, vi } from 'vitest';
@@ -307,10 +307,7 @@ describe('createApp', () => {
 				if (Number(serveOptions.port) === 3000) {
 					throw collision;
 				}
-				return {
-					on: vi.fn(),
-					off: vi.fn(),
-				} as unknown as NodeHttpServer;
+				return createServer();
 			}),
 			stop: vi.fn(async () => {}),
 			getOrigin: vi.fn((_server, serveOptions) => {

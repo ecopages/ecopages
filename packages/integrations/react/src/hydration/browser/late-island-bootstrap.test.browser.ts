@@ -1,9 +1,9 @@
 import {
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
-	replayEarlyClicks,
-	takeEarlyClicks,
-} from '../../../../../core/src/client/early-clicks.ts';
+	replayEarlyEvents,
+	takeEarlyEvents,
+} from '../../../../../core/src/client/early-events.ts';
 import { getRegisteredRerunScript } from '../../../../../core/src/client/navigation-scripts/registry.ts';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
@@ -152,7 +152,7 @@ it('drops the clicks made before a load failed', async () => {
 	await new Promise((resolve) => setTimeout(resolve, 100));
 
 	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
-	await replayEarlyClicks(host, takeEarlyClicks(host), FOREIGN_SUBTREE_TAG);
+	await replayEarlyEvents(host, takeEarlyEvents(host), FOREIGN_SUBTREE_TAG);
 	expect(onClick).toHaveBeenCalledTimes(1);
 	vi.restoreAllMocks();
 });

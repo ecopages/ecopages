@@ -7,7 +7,7 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
-import { registerRerunScript, replayEarlyClicks, takeEarlyClicks } from '@ecopages/core/client';
+import { registerRerunScript, replayEarlyEvents, takeEarlyEvents } from '@ecopages/core/client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -114,14 +114,14 @@ type IslandLifecycleProps = {
  * remounting this lifecycle boundary on every render.
  *
  * @remarks
- * The recording of early clicks ends in a layout effect, inside the commit: React answers a click from then on, and one
+ * The recording of early events ends in a layout effect, inside the commit: React answers an event from then on, and one
  * made before a passive effect ran would be recorded and answered twice. They are dispatched again after the effects of
  * the component, which its handlers can need.
  */
 function IslandLifecycle({ target, runtimeState, runtime, Component, props }: IslandLifecycleProps): unknown {
 	runtime.useLayoutEffect(() => {
 		const record = runtimeState.hosts.get(target);
-		if (record) record.earlyClicks = takeEarlyClicks(target);
+		if (record) record.earlyEvents = takeEarlyEvents(target);
 	}, [target, runtimeState]);
 	runtime.useEffect(() => {
 		const record = runtimeState.hosts.get(target);
@@ -129,7 +129,7 @@ function IslandLifecycle({ target, runtimeState, runtime, Component, props }: Is
 		record.restoreTriggers();
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
-		void replayEarlyClicks(target, record.earlyClicks, FOREIGN_SUBTREE_TAG).then(record.markReady);
+		void replayEarlyEvents(target, record.earlyEvents, FOREIGN_SUBTREE_TAG).then(record.markReady);
 		record.onHydrated?.();
 		record.onHydrated = undefined;
 	}, [target, runtimeState, runtime]);
@@ -239,12 +239,12 @@ export function hydrateTarget(
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
 		onUncaughtError: (error) => {
-			takeEarlyClicks(target);
+			takeEarlyEvents(target);
 			markReady();
 			reportError(error);
 		},
 	});
-	runtimeState.hosts.set(target, { root, hydrated: false, ready, earlyClicks: [], markReady, restoreTriggers });
+	runtimeState.hosts.set(target, { root, hydrated: false, ready, earlyEvents: [], markReady, restoreTriggers });
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */
@@ -288,7 +288,7 @@ async function hydrateHostsOfModule(
  * Hydrates every pending host in the document, importing each module they name once.
  *
  * @remarks
- * A rerun after navigation hydrates only the hosts that arrived. Nothing answers the clicks on a host whose module
+ * A rerun after navigation hydrates only the hosts that arrived. Nothing answers the events on a host whose module
  * failed, so they are not recorded any more.
  */
 export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
@@ -299,7 +299,7 @@ export async function hydrateIslandHosts(options: IslandHydrationOptions): Promi
 			try {
 				await hydrateHostsOfModule(moduleUrl, hosts, options);
 			} finally {
-				for (const host of hosts) if (!options.runtimeState.hosts.has(host)) takeEarlyClicks(host);
+				for (const host of hosts) if (!options.runtimeState.hosts.has(host)) takeEarlyEvents(host);
 			}
 		}),
 	);

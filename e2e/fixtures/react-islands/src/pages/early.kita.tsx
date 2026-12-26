@@ -3,10 +3,11 @@ import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { LoadedActions, WaitingActions } from '../components/actions.react.tsx';
 import { InteractionIsland } from '../components/interaction-island.react.tsx';
 import { Island } from '../components/island.react.tsx';
+import { SearchIsland } from '../components/search-island.react.tsx';
 
 /** Islands to click before their scripts run. */
 export default eco.page({
-	dependencies: { components: [InteractionIsland, Island, LoadedActions, WaitingActions] },
+	dependencies: { components: [InteractionIsland, Island, LoadedActions, SearchIsland, WaitingActions] },
 	metadata: () => ({ title: 'early', description: 'early' }),
 	render: () => (
 		<main>
@@ -16,6 +17,7 @@ export default eco.page({
 			<EcoEmbed component={Island} props={{ name: 'early-loaded' }} />
 			<EcoEmbed component={WaitingActions} props={{ name: 'waiting-actions' }} />
 			<EcoEmbed component={LoadedActions} props={{ name: 'loaded-actions' }} />
+			<EcoEmbed component={SearchIsland} props={{ name: 'early-search' }} />
 		</main>
 	),
 });

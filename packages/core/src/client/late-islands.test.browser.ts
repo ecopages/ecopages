@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { EARLY_CLICK_RECORDER, EARLY_CLICKS_ATTRIBUTE, replayEarlyClicks, takeEarlyClicks } from './early-clicks.ts';
+import {
+	EARLY_CLICK_RECORDER,
+	EARLY_CLICKS_ATTRIBUTE,
+	recordEarlyEvents,
+	replayEarlyEvents,
+	takeEarlyEvents,
+} from './early-events.ts';
 import { type LateIslandsOptions, startLateIslands } from './late-islands.ts';
 
 const LATE = 'data-late';
@@ -15,7 +21,7 @@ let started = 0;
 /** Starts one island with a button that counts its clicks. */
 function start(
 	trigger: object,
-	options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed' | 'recordsWhileLoading' | 'onLoadFailed'>,
+	options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed' | 'recordWhileLoading' | 'onLoadFailed'>,
 ) {
 	const host = document.createElement('div');
 	host.setAttribute(LATE, '/island.js');
@@ -103,17 +109,17 @@ it('starts a host that was used before at once, also in a busy browser, and keep
 	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(1));
 });
 
-it('leaves the clicks on a used host to the recorder of the Integration, so they run in order', async () => {
+it('leaves the clicks and the events of its trigger on a used host to the Integration, so they run in order', async () => {
 	const script = document.createElement('script');
 	script.textContent = EARLY_CLICK_RECORDER;
 	document.head.append(script);
 	const load = Promise.withResolvers<(host: HTMLElement) => Promise<void>>();
 	const answered: string[] = [];
 	const { host } = start(
-		{ 'on:interaction': 'keydown' },
+		{ 'on:interaction': 'keydown, input' },
 		{
 			loadHydration: () => load.promise,
-			recordsWhileLoading: true,
+			recordWhileLoading: recordEarlyEvents,
 			wasUsed: (used) => {
 				used.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
 				const first = used.querySelector('button')!;
@@ -123,24 +129,30 @@ it('leaves the clicks on a used host to the recorder of the Integration, so they
 			},
 		},
 	);
-	const second = document.createElement('button');
-	second.id = 'while loading';
-	host.append(second);
-	second.click();
+	host.insertAdjacentHTML('beforeend', '<label>name<input id="typed"></label><button id="while loading"></button>');
+	const field = host.querySelector('input')!;
+	field.dispatchEvent(new InputEvent('input', { data: 's', bubbles: true }));
+	host.querySelector<HTMLElement>('[id="while loading"]')!.click();
+	field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
 	load.resolve(async (ready) => {
-		ready.addEventListener('click', (event) => answered.push((event.target as Element).id));
-		await replayEarlyClicks(ready, takeEarlyClicks(ready), 'x-foreign');
+		const answer = (event: Event) => {
+			const { data, key } = event as InputEvent & KeyboardEvent;
+			answered.push([(event.target as Element).id, data ?? key].filter(Boolean).join(' '));
+		};
+		for (const type of ['click', 'input', 'keydown']) ready.addEventListener(type, answer, { capture: true });
+		await replayEarlyEvents(ready, takeEarlyEvents(ready), 'x-foreign');
+		field.dispatchEvent(new InputEvent('input', { data: 'h', bubbles: true }));
 	});
 
-	await vi.waitFor(() => expect(answered).toEqual(['before', 'while loading']));
+	await vi.waitFor(() => expect(answered).toEqual(['before', 'typed s', 'while loading', 'typed Escape', 'typed h']));
 });
 
 it('holds a submit on a used host until it is ready, and submits once with the same button', async () => {
 	const load = Promise.withResolvers<() => Promise<void>>();
 	const { host } = start(
 		{ 'on:interaction': 'keydown' },
-		{ loadHydration: () => load.promise, recordsWhileLoading: true, wasUsed: () => true },
+		{ loadHydration: () => load.promise, recordWhileLoading: () => {}, wasUsed: () => true },
 	);
 	host.insertAdjacentHTML('beforeend', '<form><button name="pay">pay</button></form>');
 	const submitted: unknown[] = [];
@@ -166,7 +178,7 @@ it('submits a held form when the island fails to load, and lets the next click t
 	const loadHydration = vi.fn(() => load.promise);
 	const { host, button } = start(
 		{ 'on:interaction': 'keydown' },
-		{ loadHydration, recordsWhileLoading: true, wasUsed: () => true },
+		{ loadHydration, recordWhileLoading: () => {}, wasUsed: () => true },
 	);
 	host.insertAdjacentHTML('beforeend', '<form><button name="pay">pay</button></form>');
 	const onSubmit = vi.fn((event: Event) => event.preventDefault());

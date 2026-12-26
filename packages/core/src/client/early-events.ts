@@ -1,10 +1,11 @@
 /**
- * The clicks a visitor makes on an Island Host before anything can answer them.
+ * What a visitor does on an Island Host before anything can answer it: the clicks, and the events its trigger names
+ * while its code loads.
  *
  * @remarks
  * For an Integration whose framework records none itself. The server stamps {@link EARLY_CLICKS_ATTRIBUTE} on a host and
- * links {@link EARLY_CLICK_RECORDER} where the HTML has one. The browser calls {@link takeEarlyClicks} when the host
- * hydrates, and then {@link replayEarlyClicks}.
+ * links {@link EARLY_CLICK_RECORDER} where the HTML has one. The browser calls {@link takeEarlyEvents} when the host
+ * hydrates, and then {@link replayEarlyEvents}.
  *
  * @module
  */
@@ -26,11 +27,11 @@ export const EARLY_CLICKS_ATTRIBUTE = 'data-eco-early-clicks';
  * It has to run once per document. A head script with a script id does: a client router keeps it in the head and never
  * runs it again.
  */
-export const EARLY_CLICK_RECORDER = `addEventListener("click",e=>{for(let h=e.target;h=h?.closest?.("[${EARLY_CLICKS_ATTRIBUTE}]");h=h.parentElement)h.ecoEarlyClicks!==null&&(h.ecoEarlyClicks||=[]).push([e.target,e.composedPath(),e])})`;
+export const EARLY_CLICK_RECORDER = `addEventListener("click",e=>{for(let h=e.target;h=h?.closest?.("[${EARLY_CLICKS_ATTRIBUTE}]");h=h.parentElement)h.ecoEarlyEvents!==null&&(h.ecoEarlyEvents||=[]).push([e.target,e.composedPath(),e])})`;
 
-export type RecordedClick = [target: Element, path: EventTarget[], event: Event];
+export type RecordedEvent = [target: Element, path: EventTarget[], event: Event];
 
-type RecordedHost = HTMLElement & { ecoEarlyClicks?: RecordedClick[] | null };
+type RecordedHost = HTMLElement & { ecoEarlyEvents?: RecordedEvent[] | null };
 
 /** Matches an element whose click does something without a script, whatever its form. */
 const ACTS_ON_CLICK =
@@ -46,43 +47,57 @@ function hasDefaultAction(node: EventTarget): boolean {
 	return node.matches(ACTS_ON_CLICK);
 }
 
-/** Whether `host` has recorded clicks that wait for it to hydrate. */
-export function hasEarlyClicks(host: HTMLElement): boolean {
-	return Boolean((host as RecordedHost).ecoEarlyClicks?.length);
+/** Whether `host` has recorded events that wait for it to hydrate. */
+export function hasEarlyEvents(host: HTMLElement): boolean {
+	return Boolean((host as RecordedHost).ecoEarlyEvents?.length);
 }
 
-/** Ends the recording of `host` and returns its clicks, in order. Call it as soon as the framework answers clicks. */
-export function takeEarlyClicks(host: HTMLElement): RecordedClick[] {
-	const recorded = (host as RecordedHost).ecoEarlyClicks ?? [];
-	(host as RecordedHost).ecoEarlyClicks = null;
+/**
+ * Records the events of `types` on `host` after the clicks it has, until {@link takeEarlyEvents} or `signal` ends it.
+ *
+ * @remarks
+ * An event goes on to the other listeners, as a recorded click does. The host hears it in the capture phase, so one that
+ * does not bubble is recorded too.
+ */
+export function recordEarlyEvents(host: HTMLElement, types: readonly string[], signal: AbortSignal): void {
+	const record = (event: Event): void => {
+		(host as RecordedHost).ecoEarlyEvents?.push([event.target as Element, event.composedPath(), event]);
+	};
+	for (const type of types) host.addEventListener(type, record, { capture: true, signal });
+}
+
+/** Ends the recording of `host` and returns its events, in order. Call it as soon as the framework answers events. */
+export function takeEarlyEvents(host: HTMLElement): RecordedEvent[] {
+	const recorded = (host as RecordedHost).ecoEarlyEvents ?? [];
+	(host as RecordedHost).ecoEarlyEvents = null;
 	return recorded;
 }
 
 /**
- * Dispatches the clicks {@link takeEarlyClicks} returned for `host` again, in order. Call it once the components in the
+ * Dispatches the events {@link takeEarlyEvents} returned for `host` again, in order. Call it once the components in the
  * host are ready, their effects included.
  *
  * @remarks
- * Each click is dispatched in a microtask of its own, so a framework that applies
- * state in a microtask has applied that of one click before the next.
+ * Each event is dispatched in a microtask of its own, so a framework that applies
+ * state in a microtask has applied that of one event before the next.
  *
  * The framework had no listener for the first dispatch, and other listeners did. So the second one goes to the element
  * the framework rendered, not into the foreign content inside it, and ends at the host. A listener on the way there
- * hears the click twice: one in the capture phase above the host, or one a script added to an element of the framework.
+ * hears the event twice: one in the capture phase above the host, or one a script added to an element of the framework.
  *
  * A click whose default action the browser ran, such as one on a link, a submit button or a checkbox, is left out,
  * since dispatching it would run the action again. So is one on an element that left the page.
  *
  * @param foreign - A selector for the elements in the host whose content another framework renders.
  */
-export async function replayEarlyClicks(
+export async function replayEarlyEvents(
 	host: HTMLElement,
-	clicks: readonly RecordedClick[],
+	events: readonly RecordedEvent[],
 	foreign: string,
 ): Promise<void> {
 	const endAtHost = (event: Event) => event.stopPropagation();
-	for (const [target, path, event] of clicks) {
-		if (path.some(hasDefaultAction)) continue;
+	for (const [target, path, event] of events) {
+		if (event.type === 'click' && path.some(hasDefaultAction)) continue;
 		await null;
 		let receiver = target;
 		for (let element = target.closest(foreign); element && host.contains(element);) {

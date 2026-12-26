@@ -21,7 +21,7 @@ sources:
   - packages/core/src/client/global-injector-runtime.ts
   - packages/core/src/client/global-injector-bootstrap.ts
   - packages/core/src/client/late-islands.ts
-  - packages/core/src/client/early-clicks.ts
+  - packages/core/src/client/early-events.ts
   - packages/integrations/react/src/hydration/
 ---
 
@@ -91,15 +91,15 @@ A React host with a trigger carries `data-eco-late-island-module` and `data-eco-
 
 React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/client`.
 
-### Early clicks
+### Early events
 
-Bootstraps are module scripts, so nothing listens until the document is parsed, and on a streamed Page until the stream ends. `client/early-clicks.ts` covers that window for an Integration whose framework records nothing itself. React uses it; Solid has a recorder of its own ([Solid](/dev/solid#declared-islands)).
+Bootstraps are module scripts, so nothing listens until the document is parsed, and on a streamed Page until the stream ends. `client/early-events.ts` covers that window for an Integration whose framework records nothing itself. React uses it; Solid has a recorder of its own ([Solid](/dev/solid#declared-islands)).
 
 1. The server stamps `data-eco-early-clicks` on each React host that has a module.
 2. A Page with such a host gets one inline classic script, with the nonce of the request. It listens for `click` in the bubble phase of `window` and keeps each click on the host, and on every host around it, since each has a root of its own. The [React page](/docs/integrations/react#islands) gives its hash for a policy without a nonce, and an end-to-end test compares the two.
 3. A click a trigger holds stops at the host, so it never reaches the recorder: the trigger alone replays it.
-4. The late bootstrap starts a host with recorded clicks at once (`wasUsed`). It binds no trigger for it (`recordsWhileLoading`): a bound trigger catches every click until the host is ready, the ones dispatched again too, and would run those after the clicks made while the host loads. The recorder goes on instead, and `holdSubmits()` keeps the submits. Clicks are dropped when the code fails to load (`onLoadFailed`), and the next click tries again.
-5. `takeEarlyClicks` ends the recording in a layout effect, inside the first commit of the root: React answers a click from then on, so one recorded after it would be answered twice. `replayEarlyClicks` dispatches the clicks again once the effects of the component ran, in order, each in a microtask of its own. A held submit follows.
+4. The late bootstrap starts a host with recorded clicks at once (`wasUsed`). It binds no trigger for it: a bound trigger catches every event until the host is ready, the ones dispatched again too, and would run those after the ones made while the host loads. The recorder goes on instead, `recordEarlyEvents` (`recordWhileLoading`) puts the events the trigger names into the same queue, and `holdSubmits()` keeps the submits. They are dropped when the code fails to load (`onLoadFailed`), and the next click tries again.
+5. `takeEarlyEvents` ends the recording in a layout effect, inside the first commit of the root: React answers an event from then on, so one recorded after it would be answered twice. `replayEarlyEvents` dispatches the events again once the effects of the component ran, in order, each in a microtask of its own. A held submit follows. An event made between `hydrateRoot()` and that moment is answered before the recorded ones: React hears it on the host itself, and holding it there would hide it from the content of other Integrations.
 6. React had no listener for the first dispatch, and others did. So the second goes to the element React rendered, which is the outermost `eco-foreign-subtree` for a click in a Foreign Subtree and the element itself for one in its shadow tree, and it ends at the host. Listeners inside the Foreign Subtree and bubble listeners above the host hear the click once. A capture listener above the host hears it twice, and so does one that a script or a custom element adds to an element React rendered.
 
 A click whose default action the browser ran (on a link, a submit button, a checkbox, a `<summary>` and the like) is not dispatched again. It only starts the Island.

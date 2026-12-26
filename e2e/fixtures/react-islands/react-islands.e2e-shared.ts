@@ -52,14 +52,15 @@ async function expectPolicyPageToWork(page: Page, name: 'policy' | 'policy-next'
 }
 
 /**
- * Holds back the scripts whose URL matches `held` from now on, until the returned function is called.
+ * Holds back the scripts whose URL matches or contains `held` from now on, until the returned function is called.
  */
-async function holdScripts(page: Page, held: RegExp): Promise<() => void> {
+async function holdScripts(page: Page, held: RegExp | string): Promise<() => void> {
 	const release = Promise.withResolvers<void>();
+	const isHeld = (url: string) => (typeof held === 'string' ? url.includes(held) : held.test(url));
 	await page.route('**/*', async (route) => {
 		const sent = route.request();
-		if (sent.resourceType() === 'script' && held.test(sent.url())) await release.promise;
-		await route.continue();
+		if (sent.resourceType() === 'script' && isHeld(sent.url())) await release.promise;
+		await route.fallback();
 	});
 	return release.resolve;
 }
@@ -125,6 +126,33 @@ export function registerIslandTests(
 		await expect(page.getByTestId('early-loaded')).toHaveText('2');
 		await expect(page.getByTestId('early-untouched')).toHaveAttribute('data-mounts', '0');
 		await expect(page.getByTestId('waiting-actions')).toHaveAttribute('data-mounts', '0');
+		expect(reports).toEqual([]);
+	});
+
+	test('keeps what is typed into an island while its code loads, after a click before any script started it', async ({
+		page,
+		app,
+	}) => {
+		const reports = collectReports(page);
+		const releaseScripts = await holdScripts(page, heldScripts);
+		await page.goto(`${app.url}/early/`, { waitUntil: 'commit' });
+		const field = page.getByRole('textbox', { name: 'early-search' });
+		const module = await field.evaluate((element) =>
+			element.closest('[data-eco-late-island-module]')!.getAttribute('data-eco-late-island-module'),
+		);
+		const releaseIsland = await holdScripts(page, module!);
+		await field.click();
+		const loading = page.waitForRequest((sent) => sent.url().includes(module!));
+		releaseScripts();
+		await loading;
+
+		await field.pressSequentially('shoes');
+		await field.press('Enter');
+		await expect(page.getByTestId('early-search')).toBeEmpty();
+		releaseIsland();
+
+		await expect(page.getByTestId('early-search')).toHaveText('shoes');
+		await expect(field).toHaveValue('shoes');
 		expect(reports).toEqual([]);
 	});
 
@@ -194,7 +222,7 @@ export function registerIslandTests(
 				document.body.append(host);
 				host.click();
 				host.remove();
-				return (host as { ecoEarlyClicks?: unknown[] }).ecoEarlyClicks?.length ?? 0;
+				return (host as { ecoEarlyEvents?: unknown[] }).ecoEarlyEvents?.length ?? 0;
 			});
 		await page.goto(`${app.url}/plain/`, { waitUntil: 'networkidle' });
 		await markDocument(page);

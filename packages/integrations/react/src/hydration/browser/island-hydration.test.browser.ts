@@ -1,8 +1,8 @@
 import {
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
-	hasEarlyClicks,
-} from '../../../../../core/src/client/early-clicks.ts';
+	hasEarlyEvents,
+} from '../../../../../core/src/client/early-events.ts';
 import { createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -125,12 +125,12 @@ it('records no clicks any more on an island whose module failed to load', async 
 	vi.spyOn(console, 'error').mockImplementation(() => undefined);
 	const { host, button } = addRecordedCounter('/missing.js');
 	button.click();
-	expect(hasEarlyClicks(host)).toBe(true);
+	expect(hasEarlyEvents(host)).toBe(true);
 
 	bootIslands({ runtime, importModule: () => Promise.reject(new Error('offline')) });
 
-	await expect.poll(() => hasEarlyClicks(host)).toBe(false);
+	await expect.poll(() => hasEarlyEvents(host)).toBe(false);
 	button.click();
-	expect(hasEarlyClicks(host)).toBe(false);
+	expect(hasEarlyEvents(host)).toBe(false);
 	vi.restoreAllMocks();
 });

@@ -9,7 +9,7 @@
  *
  * @module
  */
-import { takeEarlyClicks, hasEarlyClicks, startLateIslands } from '@ecopages/core/client';
+import { hasEarlyEvents, recordEarlyEvents, startLateIslands, takeEarlyEvents } from '@ecopages/core/client';
 import type * as names from '../../bundling/bootstrap-package-paths.ts';
 
 const SCRIPT_ID: typeof names.LATE_ISLAND_BOOTSTRAP_SCRIPT_ID = 'ecopages-react-late-island-bootstrap';
@@ -22,8 +22,8 @@ startLateIslands({
 	lateModuleAttribute: LATE_MODULE,
 	triggerAttribute: LATE_TRIGGER,
 	moduleAttribute: ISLAND_MODULE,
-	wasUsed: hasEarlyClicks,
-	recordsWhileLoading: true,
-	onLoadFailed: takeEarlyClicks,
+	wasUsed: hasEarlyEvents,
+	recordWhileLoading: recordEarlyEvents,
+	onLoadFailed: takeEarlyEvents,
 	loadHydration: async () => (await import('./island-bootstrap.ts')).hydrateIslandHost,
 });

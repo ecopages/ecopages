@@ -2,10 +2,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
-	hasEarlyClicks,
-	replayEarlyClicks,
-	takeEarlyClicks,
-} from './early-clicks.ts';
+	hasEarlyEvents,
+	replayEarlyEvents,
+	takeEarlyEvents,
+} from './early-events.ts';
 
 /** A recorded host with `content`, and every click its elements get, by the `id` of the target. */
 function addHost(content: string) {
@@ -19,7 +19,7 @@ function addHost(content: string) {
 	return { host, clicks, click };
 }
 
-const replay = (host: HTMLElement) => replayEarlyClicks(host, takeEarlyClicks(host), 'x-foreign');
+const replay = (host: HTMLElement) => replayEarlyEvents(host, takeEarlyEvents(host), 'x-foreign');
 
 beforeAll(() => {
 	const script = document.createElement('script');
@@ -38,13 +38,13 @@ describe('early clicks', () => {
 		click('b');
 		click('a');
 		clicks.length = 0;
-		expect(hasEarlyClicks(host)).toBe(true);
+		expect(hasEarlyEvents(host)).toBe(true);
 
 		await replay(host);
 		expect(clicks).toEqual(['a', 'b', 'a']);
 
 		click('a');
-		expect(hasEarlyClicks(host)).toBe(false);
+		expect(hasEarlyEvents(host)).toBe(false);
 		await replay(host);
 		expect(clicks).toEqual(['a', 'b', 'a', 'a']);
 	});
@@ -53,11 +53,11 @@ describe('early clicks', () => {
 		const { host, click } = addHost('<button id="a"></button>');
 		host.querySelector('button')!.addEventListener('click', (event) => event.stopPropagation(), { once: true });
 		click('a');
-		expect(hasEarlyClicks(host)).toBe(false);
+		expect(hasEarlyEvents(host)).toBe(false);
 
 		host.removeAttribute(EARLY_CLICKS_ATTRIBUTE);
 		click('a');
-		expect(hasEarlyClicks(host)).toBe(false);
+		expect(hasEarlyEvents(host)).toBe(false);
 	});
 
 	it('leaves alone what the click does in the browser', () => {
@@ -86,7 +86,7 @@ describe('early clicks', () => {
 		const { host, clicks, click } = addHost(content);
 		click('hit');
 		const first = [...clicks];
-		expect(hasEarlyClicks(host)).toBe(true);
+		expect(hasEarlyEvents(host)).toBe(true);
 
 		await replay(host);
 
@@ -187,9 +187,9 @@ describe('early clicks', () => {
 	it('records none after they were taken', () => {
 		const { host, click } = addHost('<button id="a"></button>');
 		click('a');
-		takeEarlyClicks(host);
+		takeEarlyEvents(host);
 		click('a');
 
-		expect(hasEarlyClicks(host)).toBe(false);
+		expect(hasEarlyEvents(host)).toBe(false);
 	});
 });

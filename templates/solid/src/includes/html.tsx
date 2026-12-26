@@ -10,8 +10,8 @@ const HtmlTemplate = eco.html<JSX.Element>({
 	},
 
 	render: (props: HtmlTemplateProps<JSX.Element>) => (
-		<html lang={props.language ?? 'en'}>
-			<Head metadata={props.metadata}>{props.headContent}</Head>
+		<html lang="en">
+			<Head metadata={props.metadata} />
 			<body>{props.children}</body>
 		</html>
 	),

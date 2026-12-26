@@ -1,5 +1,5 @@
 ---
-'@ecopages/core': patch
+'@ecopages/core': minor
 ---
 
 A file whose whole name is one of the denied extensions, such as `.pem` or `.key`, is now denied like `server.pem`: the development server no longer serves it, a build fails when browser code imports it, and a build no longer copies it for server code that names it with `new URL()`. List it in `serverFiles` if the server must have it.

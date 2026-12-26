@@ -229,7 +229,7 @@ What a route file may export is in [Pages](/docs/core/pages#what-a-route-file-ex
 
 ### `eco.html()`
 
-Declares the document shell, `src/includes/html.*`, rendered once per page around the Layouts. It takes the [options of `eco.component()`](#ecocomponent), and its `render` receives `HtmlTemplateProps`: `children`, `metadata`, `headContent` and `pageProps`.
+Declares the document shell, `src/includes/html.*`, rendered once per page around the Layouts. It takes the [options of `eco.component()`](#ecocomponent), and its `render` receives `HtmlTemplateProps`: `children`, `metadata` and `pageProps`, the props of the Page. Write what every page needs in `<head>`, and the language, in the template itself.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -239,11 +239,10 @@ export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./document.css'],
 	},
-	render: ({ children, metadata, headContent }) => (
+	render: ({ children, metadata }) => (
 		<html lang="en">
 			<head>
 				<title>{metadata.title}</title>
-				{headContent}
 			</head>
 			<body>{children}</body>
 		</html>
@@ -500,7 +499,7 @@ export default eco.page({
 
 ### `eco.file()`
 
-Declares a [Generated File](/docs/core/generated-files) as the default export of `src/pages/<name>.<ext>.file.ts`. It runs only at build and in dev, so the browser `eco` throws when a module calls it.
+Declares a [Generated File](/docs/core/generated-files) as the default export of `src/pages/<name>.<ext>.file.ts`. It runs only on the server: at build, in dev, and in `ecopages start` when its `ECOPAGES_BASE_URL` is not the one of the build. The browser `eco` throws when a module calls it.
 
 | Option | Description |
 | :--- | :--- |

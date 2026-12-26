@@ -30,11 +30,10 @@ import { eco } from '@ecopages/core';
 import type { ReactNode } from 'react';
 
 export default eco.html<ReactNode>({
-	render: ({ children, metadata, headContent, language = 'en' }) => (
-		<html lang={language}>
+	render: ({ children, metadata }) => (
+		<html lang="en">
 			<head>
 				<title>{metadata.title}</title>
-				{headContent}
 			</head>
 			<body>{children}</body>
 		</html>

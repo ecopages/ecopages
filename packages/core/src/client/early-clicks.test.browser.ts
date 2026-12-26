@@ -1,18 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-	dropEarlyClicks,
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
 	hasEarlyClicks,
 	replayEarlyClicks,
+	takeEarlyClicks,
 } from './early-clicks.ts';
-
-const record = () => {
-	const script = document.createElement('script');
-	script.textContent = EARLY_CLICK_RECORDER;
-	document.head.append(script);
-	script.remove();
-};
 
 /** A recorded host with `content`, and every click its elements get, by the `id` of the target. */
 function addHost(content: string) {
@@ -26,9 +19,12 @@ function addHost(content: string) {
 	return { host, clicks, click };
 }
 
+const replay = (host: HTMLElement) => replayEarlyClicks(host, takeEarlyClicks(host), 'x-foreign');
+
 beforeAll(() => {
-	record();
-	record();
+	const script = document.createElement('script');
+	script.textContent = EARLY_CLICK_RECORDER;
+	document.head.append(script);
 });
 
 afterEach(() => {
@@ -44,12 +40,12 @@ describe('early clicks', () => {
 		clicks.length = 0;
 		expect(hasEarlyClicks(host)).toBe(true);
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 		expect(clicks).toEqual(['a', 'b', 'a']);
 
 		click('a');
 		expect(hasEarlyClicks(host)).toBe(false);
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 		expect(clicks).toEqual(['a', 'b', 'a', 'a']);
 	});
 
@@ -92,7 +88,7 @@ describe('early clicks', () => {
 		const first = [...clicks];
 		expect(hasEarlyClicks(host)).toBe(true);
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 
 		expect(clicks).toEqual(first);
 		history.replaceState(null, '', location.pathname + location.search);
@@ -107,7 +103,7 @@ describe('early clicks', () => {
 		const { host, clicks, click } = addHost(content);
 		click('hit');
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 
 		expect(clicks).toEqual(['hit', 'hit']);
 	});
@@ -120,7 +116,7 @@ describe('early clicks', () => {
 		click('a');
 		button.remove();
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 
 		expect(onClick).toHaveBeenCalledTimes(1);
 	});
@@ -137,7 +133,7 @@ describe('early clicks', () => {
 		expect(heard).toHaveBeenCalledTimes(2);
 		clicks.length = 0;
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 
 		expect(clicks).toEqual(['foreign']);
 		expect(heard).toHaveBeenCalledTimes(2);
@@ -155,7 +151,7 @@ describe('early clicks', () => {
 		inner.click();
 		clicks.length = 0;
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 
 		expect(clicks).toEqual(['like']);
 		expect(heard).toHaveBeenCalledTimes(1);
@@ -169,15 +165,29 @@ describe('early clicks', () => {
 		click('a');
 		clicks.length = 0;
 
-		await replayEarlyClicks(host, 'x-foreign');
+		await replay(host);
 
 		expect(clicks).toEqual(['a']);
 	});
 
-	it('records none after they were dropped', () => {
+	it('dispatches a click in a host inside another one for both, each up to its own host', async () => {
+		const outer = addHost('<x-foreign id="outer-foreign"></x-foreign>');
+		const inner = addHost('<x-foreign id="inner-foreign"><button id="a"></button></x-foreign>');
+		outer.host.firstElementChild!.append(inner.host);
+		inner.click('a');
+		for (const { clicks } of [outer, inner]) clicks.length = 0;
+
+		await replay(inner.host);
+		expect([inner.clicks, outer.clicks]).toEqual([['inner-foreign'], []]);
+
+		await replay(outer.host);
+		expect([inner.clicks, outer.clicks]).toEqual([['inner-foreign'], ['outer-foreign']]);
+	});
+
+	it('records none after they were taken', () => {
 		const { host, click } = addHost('<button id="a"></button>');
 		click('a');
-		dropEarlyClicks(host);
+		takeEarlyClicks(host);
 		click('a');
 
 		expect(hasEarlyClicks(host)).toBe(false);

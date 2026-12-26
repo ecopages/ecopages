@@ -7,7 +7,7 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
-import { dropEarlyClicks, registerRerunScript, replayEarlyClicks } from '@ecopages/core/client';
+import { registerRerunScript, replayEarlyClicks, takeEarlyClicks } from '@ecopages/core/client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -34,6 +34,7 @@ export type IslandReactRuntime = {
 	) => IslandRoot;
 	createElement: (type: unknown, props: Record<string, unknown>) => unknown;
 	useEffect: (effect: () => void, dependencies: unknown[]) => void;
+	useLayoutEffect: (effect: () => void, dependencies: unknown[]) => void;
 };
 
 export type IslandRoot = {
@@ -111,15 +112,24 @@ type IslandLifecycleProps = {
  * Adds the initial-commit marker while keeping one stable React component type
  * around the application component. A stable type lets HMR update props without
  * remounting this lifecycle boundary on every render.
+ *
+ * @remarks
+ * The recording of early clicks ends in a layout effect, inside the commit: React answers a click from then on, and one
+ * made before a passive effect ran would be recorded and answered twice. They are dispatched again after the effects of
+ * the component, which its handlers can need.
  */
 function IslandLifecycle({ target, runtimeState, runtime, Component, props }: IslandLifecycleProps): unknown {
+	runtime.useLayoutEffect(() => {
+		const record = runtimeState.hosts.get(target);
+		if (record) record.earlyClicks = takeEarlyClicks(target);
+	}, [target, runtimeState]);
 	runtime.useEffect(() => {
 		const record = runtimeState.hosts.get(target);
 		if (!record) return;
 		record.restoreTriggers();
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
-		void replayEarlyClicks(target, FOREIGN_SUBTREE_TAG).then(record.markReady);
+		void replayEarlyClicks(target, record.earlyClicks, FOREIGN_SUBTREE_TAG).then(record.markReady);
 		record.onHydrated?.();
 		record.onHydrated = undefined;
 	}, [target, runtimeState, runtime]);
@@ -229,12 +239,12 @@ export function hydrateTarget(
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
 		onUncaughtError: (error) => {
-			dropEarlyClicks(target);
+			takeEarlyClicks(target);
 			markReady();
 			reportError(error);
 		},
 	});
-	runtimeState.hosts.set(target, { root, hydrated: false, ready, markReady, restoreTriggers });
+	runtimeState.hosts.set(target, { root, hydrated: false, ready, earlyClicks: [], markReady, restoreTriggers });
 }
 
 /** The React Island Hosts of the document that name a module and are not hydrated yet, grouped by module URL. */
@@ -289,7 +299,7 @@ export async function hydrateIslandHosts(options: IslandHydrationOptions): Promi
 			try {
 				await hydrateHostsOfModule(moduleUrl, hosts, options);
 			} finally {
-				for (const host of hosts) if (!options.runtimeState.hosts.has(host)) dropEarlyClicks(host);
+				for (const host of hosts) if (!options.runtimeState.hosts.has(host)) takeEarlyClicks(host);
 			}
 		}),
 	);

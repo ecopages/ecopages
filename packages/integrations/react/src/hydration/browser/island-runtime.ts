@@ -1,3 +1,4 @@
+import type { RecordedClick } from '@ecopages/core/client';
 import type { IslandComponent, IslandHydrationOptions, IslandRoot } from './island-hydration.ts';
 
 export type IslandRecord = {
@@ -5,6 +6,8 @@ export type IslandRecord = {
 	hydrated: boolean;
 	/** Settles once the root took the clicks made before its first commit, or its render failed. */
 	ready: Promise<void>;
+	/** The clicks made before the first commit of the root. */
+	earlyClicks: RecordedClick[];
 	markReady: () => void;
 	/** Puts the lazy triggers back that hydration took off the server HTML. */
 	restoreTriggers: () => void;

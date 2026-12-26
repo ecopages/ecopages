@@ -178,16 +178,34 @@ export function registerIslandTests(
 		expect(docs).toContain(`'sha256-${createHash('sha256').update(script).digest('base64')}'`);
 	});
 
-	test('records clicks on a Page a link opens in place from one without islands', async ({ page, app }) => {
+	test('records each click once after links open Pages with and without islands in place', async ({ page, app }) => {
+		const open = async (name: string) => {
+			await page.evaluate(
+				(path) => document.body.insertAdjacentHTML('beforeend', `<a href="/${path}/">open ${path}</a>`),
+				name,
+			);
+			await page.getByRole('link', { name: `open ${name}` }).click();
+			await expect(page.getByRole('heading', { name })).toBeVisible();
+		};
+		const countRecorded = () =>
+			page.evaluate(() => {
+				const host = document.createElement('div');
+				host.setAttribute('data-eco-early-clicks', '');
+				document.body.append(host);
+				host.click();
+				host.remove();
+				return (host as { ecoEarlyClicks?: unknown[] }).ecoEarlyClicks?.length ?? 0;
+			});
 		await page.goto(`${app.url}/plain/`, { waitUntil: 'networkidle' });
 		await markDocument(page);
-		await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<a href="/early/">early</a>'));
+		expect(await countRecorded()).toBe(0);
 
-		await page.getByRole('link', { name: 'early', exact: true }).click();
+		for (const name of ['early', 'plain', 'early']) {
+			await open(name);
+			expect(await countRecorded()).toBe(1);
+		}
 
-		await expect(page.getByRole('heading', { name: 'early' })).toBeVisible();
 		expect(await isSameDocument(page)).toBe(true);
-		expect(await page.evaluate(() => 'ecoRecordsClicks' in window)).toBe(true);
 		await page.getByTestId('early-loaded').click();
 		await expect(page.getByTestId('early-loaded')).toHaveText('1');
 	});

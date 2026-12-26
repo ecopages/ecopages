@@ -8,7 +8,7 @@ export { FINISHED_HTML_HEADER } from './route-renderer/orchestration/streaming/f
 /** @internal Lets Integration packages and the Dev Toolbar put the CSP nonce of the document on tags they add. */
 export { adoptDocumentNonce, applyDocumentNonce } from './client/document-nonce.ts';
 /** @internal Replays the clicks made on an Island Host before it hydrated. */
-export { dropEarlyClicks, hasEarlyClicks, replayEarlyClicks } from './client/early-clicks.ts';
+export { hasEarlyClicks, type RecordedClick, replayEarlyClicks, takeEarlyClicks } from './client/early-clicks.ts';
 /** @internal Starts the Islands of an Integration that have a trigger. */
 export { type LateIslandsOptions, startLateIslands } from './client/late-islands.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';

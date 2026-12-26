@@ -3,13 +3,13 @@ import {
 	EARLY_CLICKS_ATTRIBUTE,
 	hasEarlyClicks,
 } from '../../../../../core/src/client/early-clicks.ts';
-import { createElement, useEffect, useState } from 'react';
+import { createElement, useEffect, useLayoutEffect, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { ECO_HYDRATED_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../../bundling/bootstrap-package-paths.ts';
 import { bootIslands, type IslandReactRuntime } from './island-hydration.ts';
 
-const runtime = { hydrateRoot, createElement, useEffect } as unknown as IslandReactRuntime;
+const runtime = { hydrateRoot, createElement, useEffect, useLayoutEffect } as unknown as IslandReactRuntime;
 const island = { Island: () => createElement('button', { type: 'button' }, 'like') };
 
 function addHost(moduleUrl: string): HTMLElement {
@@ -61,12 +61,13 @@ function Counter() {
 	return createElement('button', { type: 'button', onClick: () => setCount(count + 1) }, count);
 }
 
+beforeAll(() => {
+	const script = document.createElement('script');
+	script.textContent = EARLY_CLICK_RECORDER;
+	document.head.append(script);
+});
+
 function addRecordedCounter(moduleUrl: string) {
-	if (!('ecoRecordsClicks' in window)) {
-		const script = document.createElement('script');
-		script.textContent = EARLY_CLICK_RECORDER;
-		document.head.append(script);
-	}
 	const host = addHost(moduleUrl);
 	host.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
 	host.innerHTML = '<button type="button">0</button>';
@@ -102,6 +103,22 @@ it('counts a click made while React hydrates the island once', async () => {
 	await new Promise((resolve) => setTimeout(resolve, 50));
 
 	expect(button.textContent).toBe('1');
+});
+
+it('answers a click between the first commit and its passive effects once', async () => {
+	const onClick = vi.fn();
+	const { host, button } = addRecordedCounter('/effects.js');
+	const Counter = () => {
+		useLayoutEffect(() => queueMicrotask(() => button.click()), []);
+		return createElement('button', { type: 'button', onClick }, 0);
+	};
+	const hydrateIslandHost = bootIslands({ runtime, importModule: async () => ({ Counter }) });
+
+	await hydrateIslandHost(host);
+	await expect.poll(() => host.getAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe('true');
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	expect(onClick).toHaveBeenCalledTimes(1);
 });
 
 it('records no clicks any more on an island whose module failed to load', async () => {

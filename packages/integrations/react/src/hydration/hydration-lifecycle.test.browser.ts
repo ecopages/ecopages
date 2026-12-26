@@ -10,6 +10,7 @@ import {
 	lazy,
 	Suspense,
 	useEffect,
+	useLayoutEffect,
 	useState,
 	type ComponentType,
 	type ElementType,
@@ -977,6 +978,7 @@ describe('React Island Host lifecycle', () => {
 			},
 			createElement: (type: unknown, props: Record<string, unknown>) => ({ type, props }),
 			useEffect: (effect: () => void) => queueMicrotask(effect),
+			useLayoutEffect: (effect: () => void) => queueMicrotask(effect),
 			useState,
 		};
 		const Component = () => null;
@@ -1023,7 +1025,7 @@ describe('React Island Host lifecycle', () => {
 		host.innerHTML = '<p>server</p>';
 		document.body.appendChild(host);
 		const options = createOptions(
-			{ hydrateRoot, createElement, useEffect },
+			{ hydrateRoot, createElement, useEffect, useLayoutEffect },
 			{ '/assets/island.js': { default: () => createElement('p', null, 'browser') } },
 		);
 
@@ -1059,6 +1061,7 @@ describe('React Island Host lifecycle', () => {
 					return { type, props: elementProps };
 				},
 				useEffect: () => {},
+				useLayoutEffect: () => {},
 			} as never,
 			{ '/assets/island.js': { default: Component } },
 		);
@@ -1101,6 +1104,7 @@ describe('React Island Host lifecycle', () => {
 				useEffect: (effect: () => void) => {
 					useEffect(effect);
 				},
+				useLayoutEffect,
 				useState,
 			} as never,
 			{ '/assets/island.js': { default: Component } },
@@ -1366,6 +1370,7 @@ function createRecordingIslandRuntime() {
 		},
 		createElement: (type: unknown, props: Record<string, unknown>) => ({ type, props }),
 		useEffect: (effect: () => void) => queueMicrotask(effect),
+		useLayoutEffect: (effect: () => void) => queueMicrotask(effect),
 		useState,
 	};
 	return { reactRuntime, renderedComponents };

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { EARLY_CLICK_RECORDER, EARLY_CLICKS_ATTRIBUTE, replayEarlyClicks } from './early-clicks.ts';
+import { EARLY_CLICK_RECORDER, EARLY_CLICKS_ATTRIBUTE, replayEarlyClicks, takeEarlyClicks } from './early-clicks.ts';
 import { type LateIslandsOptions, startLateIslands } from './late-islands.ts';
 
 const LATE = 'data-late';
@@ -130,7 +130,7 @@ it('leaves the clicks on a used host to the recorder of the Integration, so they
 
 	load.resolve(async (ready) => {
 		ready.addEventListener('click', (event) => answered.push((event.target as Element).id));
-		await replayEarlyClicks(ready, 'x-foreign');
+		await replayEarlyClicks(ready, takeEarlyClicks(ready), 'x-foreign');
 	});
 
 	await vi.waitFor(() => expect(answered).toEqual(['before', 'while loading']));

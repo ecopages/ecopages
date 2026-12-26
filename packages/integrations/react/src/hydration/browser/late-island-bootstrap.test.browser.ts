@@ -2,9 +2,10 @@ import {
 	EARLY_CLICK_RECORDER,
 	EARLY_CLICKS_ATTRIBUTE,
 	replayEarlyClicks,
+	takeEarlyClicks,
 } from '../../../../../core/src/client/early-clicks.ts';
 import { getRegisteredRerunScript } from '../../../../../core/src/client/navigation-scripts/registry.ts';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
 	ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
@@ -111,13 +112,14 @@ it('releases the listeners of a host that left the page, and loads nothing for i
 	expect(hydrateIslandHost).not.toHaveBeenCalled();
 });
 
+beforeAll(() => {
+	const script = document.createElement('script');
+	script.textContent = EARLY_CLICK_RECORDER;
+	document.head.append(script);
+});
+
 /** A host whose clicks are recorded, as React stamps it, with a count of the clicks its button gets. */
 function addRecordedHost(trigger: object) {
-	if (!('ecoRecordsClicks' in window)) {
-		const script = document.createElement('script');
-		script.textContent = EARLY_CLICK_RECORDER;
-		document.head.append(script);
-	}
 	const host = addHost(trigger);
 	host.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
 	const button = host.querySelector('button')!;
@@ -150,7 +152,7 @@ it('drops the clicks made before a load failed', async () => {
 	await new Promise((resolve) => setTimeout(resolve, 100));
 
 	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
-	await replayEarlyClicks(host, FOREIGN_SUBTREE_TAG);
+	await replayEarlyClicks(host, takeEarlyClicks(host), FOREIGN_SUBTREE_TAG);
 	expect(onClick).toHaveBeenCalledTimes(1);
 	vi.restoreAllMocks();
 });

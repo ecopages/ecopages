@@ -3,8 +3,8 @@
  *
  * @remarks
  * For an Integration whose framework records none itself. The server stamps {@link EARLY_CLICKS_ATTRIBUTE} on a host and
- * links {@link EARLY_CLICK_RECORDER} where the HTML has one. The browser calls {@link replayEarlyClicks} once the host
- * has hydrated.
+ * links {@link EARLY_CLICK_RECORDER} where the HTML has one. The browser calls {@link takeEarlyClicks} when the host
+ * hydrates, and then {@link replayEarlyClicks}.
  *
  * @module
  */
@@ -20,12 +20,15 @@ export const EARLY_CLICKS_ATTRIBUTE = 'data-eco-early-clicks';
  * never gets there, so the trigger alone replays it. It never calls `preventDefault()`, so links and forms keep working.
  *
  * It keeps the target and the path of the event, which are gone once the dispatch is over. The target is the one the
- * document sees, so a click inside a custom element belongs to that element. A host whose queue is `null` is not
- * recorded any more.
+ * document sees, so a click inside a custom element belongs to that element. Each host around it keeps the click, since
+ * each has a framework root of its own. A host whose queue is `null` is not recorded any more.
+ *
+ * It has to run once per document. A head script with a script id does: a client router keeps it in the head and never
+ * runs it again.
  */
-export const EARLY_CLICK_RECORDER = `window.ecoRecordsClicks||(window.ecoRecordsClicks=!0,addEventListener("click",e=>{const h=e.target.closest?.("[${EARLY_CLICKS_ATTRIBUTE}]");h&&h.ecoEarlyClicks!==null&&(h.ecoEarlyClicks||=[]).push([e.target,e.composedPath(),e])}))`;
+export const EARLY_CLICK_RECORDER = `addEventListener("click",e=>{for(let h=e.target;h=h?.closest?.("[${EARLY_CLICKS_ATTRIBUTE}]");h=h.parentElement)h.ecoEarlyClicks!==null&&(h.ecoEarlyClicks||=[]).push([e.target,e.composedPath(),e])})`;
 
-type RecordedClick = [target: Element, path: EventTarget[], event: Event];
+export type RecordedClick = [target: Element, path: EventTarget[], event: Event];
 
 type RecordedHost = HTMLElement & { ecoEarlyClicks?: RecordedClick[] | null };
 
@@ -48,36 +51,44 @@ export function hasEarlyClicks(host: HTMLElement): boolean {
 	return Boolean((host as RecordedHost).ecoEarlyClicks?.length);
 }
 
-/** Ends the recording of `host` and forgets its clicks, for one whose code failed to load or to render. */
-export function dropEarlyClicks(host: HTMLElement): void {
+/** Ends the recording of `host` and returns its clicks, in order. Call it as soon as the framework answers clicks. */
+export function takeEarlyClicks(host: HTMLElement): RecordedClick[] {
+	const recorded = (host as RecordedHost).ecoEarlyClicks ?? [];
 	(host as RecordedHost).ecoEarlyClicks = null;
+	return recorded;
 }
 
 /**
- * Ends the recording of `host` and dispatches its recorded clicks again, in order. Call it once the host can take
- * events.
+ * Dispatches the clicks {@link takeEarlyClicks} returned for `host` again, in order. Call it once the components in the
+ * host are ready, their effects included.
  *
  * @remarks
- * Recording ends before this returns. Each click is dispatched in a microtask of its own, so a framework that applies
+ * Each click is dispatched in a microtask of its own, so a framework that applies
  * state in a microtask has applied that of one click before the next.
  *
- * The first dispatch of a click reached every listener but those of the framework, which had none yet. So the second
- * one goes to the element the framework rendered, not into what is inside it, and ends at the host.
+ * The framework had no listener for the first dispatch, and other listeners did. So the second one goes to the element
+ * the framework rendered, not into the foreign content inside it, and ends at the host. A listener on the way there
+ * hears the click twice: one in the capture phase above the host, or one a script added to an element of the framework.
  *
  * A click whose default action the browser ran, such as one on a link, a submit button or a checkbox, is left out,
  * since dispatching it would run the action again. So is one on an element that left the page.
  *
  * @param foreign - A selector for the elements in the host whose content another framework renders.
  */
-export async function replayEarlyClicks(host: HTMLElement, foreign: string): Promise<void> {
-	const recorded = (host as RecordedHost).ecoEarlyClicks ?? [];
-	dropEarlyClicks(host);
+export async function replayEarlyClicks(
+	host: HTMLElement,
+	clicks: readonly RecordedClick[],
+	foreign: string,
+): Promise<void> {
 	const endAtHost = (event: Event) => event.stopPropagation();
-	for (const [target, path, event] of recorded) {
+	for (const [target, path, event] of clicks) {
 		if (path.some(hasDefaultAction)) continue;
 		await null;
-		const boundary = target.closest(foreign);
-		const receiver = boundary && host.contains(boundary) ? boundary : target;
+		let receiver = target;
+		for (let element = target.closest(foreign); element && host.contains(element);) {
+			receiver = element;
+			element = element.parentElement?.closest(foreign) ?? null;
+		}
 		if (!receiver.isConnected) continue;
 		host.addEventListener(event.type, endAtHost);
 		receiver.dispatchEvent(new (event.constructor as typeof MouseEvent)(event.type, event));

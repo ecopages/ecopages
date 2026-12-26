@@ -22,8 +22,9 @@ export type LateIslandsOptions = {
 	 * bound.
 	 *
 	 * @remarks
-	 * Such a host gets no trigger, which would hold the clicks made while it loads in a second queue, and run them in
-	 * the wrong order. Only its submits are held.
+	 * Such a host gets no trigger. A bound trigger catches every click on the host until it is ready, the recorded ones
+	 * the Integration dispatches again too, and would run those after the clicks made while it loads. Only its submits
+	 * are held.
 	 */
 	recordsWhileLoading?: boolean;
 	/**

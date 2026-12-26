@@ -1,13 +1,17 @@
+/** @internal For `@ecopages/react`; another Integration uses `createForeignBoundaryPlugin` of `@ecopages/core/integration/browser-graph`. */
 export {
 	type ForeignBoundaryRewriteOptions,
 	rewriteForeignImports,
 } from './build/browser-graph/foreign-boundary-rewrite.ts';
+/** @internal For the browser graph of `@ecopages/react`. */
 export { resolveLocalModulePath } from './build/browser-graph/local-module-path.ts';
+/** @internal For `@ecopages/react`; another Integration uses `removeServerOnlyCode` of `@ecopages/core/integration/browser-graph`. */
 export {
 	analyzeReachability,
 	type AnalyzeReachabilityOptions,
 	type ReachabilityResult,
 } from './build/browser-graph/reachability-analyzer.ts';
+/** @internal For the browser graph of `@ecopages/react`. */
 export { isServerOnlySpecifier } from './build/browser-graph/server-only-specifier.ts';
 export { findJsxExtensionOwner, getHostScopedJsxOwnershipPlugins } from './build/browser/jsx-ownership-plugins.ts';
 export { isLitStaticRenderWorkerThread } from './build/browser/lit-static-render-worker-context.ts';

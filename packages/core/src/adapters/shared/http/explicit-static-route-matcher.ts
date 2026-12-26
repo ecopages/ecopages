@@ -93,7 +93,11 @@ export class ExplicitStaticRouteMatcher {
 				errors: EXPLICIT_STATIC_ROUTE_MATCHER_ERRORS,
 			});
 
-			return renderer.renderExplicitView(renderableView, props, { params, request });
+			return renderer.renderExplicitView(renderableView, props, {
+				params,
+				request,
+				usesCacheStrategy: true,
+			});
 		} catch (error) {
 			if (shouldLogPageFailure(error)) {
 				appLogger.error(`Error rendering explicit static route ${route.path}:`, formatErrorChain(error));

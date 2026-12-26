@@ -139,11 +139,11 @@ A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`, 
 API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`.
 
 - **The first segment that differs decides**, from left to right: a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs.
-- **A pattern that ends** ranks before the same one with a wildcard after it, `/admin` before `/admin/*`. When only the wildcard has middleware, `findRoutesWithoutWildcardMiddleware()` lists a startup warning. An empty `middleware` list on the plain route, which `app.group()` keeps too, turns it off. When both have middleware, it compares them by the stages `createGuard()` marked: a guard on the wildcard alone gives a warning, which any guard on the plain route turns off, and so does `anyone`.
+- **A pattern that ends** ranks before the same one with a wildcard after it, `/admin` before `/admin/*`. When only the wildcard has middleware, `findRoutesWithoutWildcardMiddleware()` lists a startup warning. When both have middleware, it compares them by the stages `createGuard()` marked: a guard on the wildcard alone gives a warning, which any guard on the plain route turns off. `anyone` on the plain route turns off both.
 - **Patterns of one shape** keep registration order.
 - **No split by kind**, unlike the registry. Among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
 
-WebSocket routes are compiled when the upgrade handler is attached and ordered by a score of their own (`scoreWebSocketPattern()`), which counts literal segments wherever they are; `app.static` routes keep declaration order.
+WebSocket routes are compiled when the upgrade handler is attached (`compileWebSocketRoutes()`) and sorted by the same comparison; `app.static` routes keep declaration order.
 
 ### From Params to a path
 

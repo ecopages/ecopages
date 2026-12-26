@@ -134,6 +134,16 @@ export const Counter = eco.component({
 });
 ```
 
+Its stylesheet is beside it, in `src/components/counter.css`:
+
+```css
+.counter {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+```
+
 ### Plain React Components
 
 You can also write standard React components directly when they only need React runtime behavior. A plain component can import its own stylesheet (`import './counter.css'`): Ecopages hands it to the nearest declared component, layout or page that imports the component.
@@ -157,6 +167,17 @@ export function SimpleCounter() {
 ```
 
 ### Using in Pages
+
+A [Layout](/docs/core/layouts) wraps the content of a Page. Here it is `src/layouts/base-layout.tsx`:
+
+```tsx
+import type { LayoutProps } from '@ecopages/core';
+import type { ReactNode } from 'react';
+
+export function BaseLayout({ children }: LayoutProps<ReactNode>) {
+	return <main>{children}</main>;
+}
+```
 
 Import the component and assign the layout on `eco.page()`. Ecopages discovers local component imports automatically.
 

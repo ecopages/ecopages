@@ -3,7 +3,7 @@
  * @module
  */
 import type { EcoComponent, EcoFunctionComponent, EcoPagesElement, PageParams } from '@ecopages/core';
-import type { RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
+import type { ContentWrapper, RouteRenderResult, RouteRendererOptions } from '@ecopages/core/integration';
 import {
 	awaitForeignChildren,
 	createIntegrationRenderer,
@@ -12,6 +12,7 @@ import {
 	waitForContent,
 } from '@ecopages/core/integration';
 import { CUSTOM_ELEMENT_SSR_PRELOAD_CACHE_SCOPES } from '@ecopages/core/integration';
+import { html as staticHtml, unsafeStatic } from 'lit/static-html.js';
 import type { LitStaticRenderSession } from './lit-static-render-session.ts';
 import { LIT_PLUGIN_NAME } from './lit.constants.ts';
 import {
@@ -70,10 +71,16 @@ export const LitRenderer = createIntegrationRenderer<EcoPagesElement>(
 					integrationName: LIT_PLUGIN_NAME,
 				};
 			},
+			wrapContent: wrapLitContent,
 			normalizeForeignChildProps: awaitForeignChildren,
 		};
 	},
 );
+
+function wrapLitContent(content: unknown, { tag, attributes }: ContentWrapper): unknown {
+	const written = Object.entries(attributes).map(([name, value]) => ` ${name}="${value}"`);
+	return staticHtml`<${unsafeStatic(`${tag}${written.join('')}`)}>${content}</${unsafeStatic(tag)}>`;
+}
 
 export type LitRenderer = InstanceType<typeof LitRenderer>;
 

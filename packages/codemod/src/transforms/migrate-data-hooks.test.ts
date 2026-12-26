@@ -60,6 +60,42 @@ describe('migrate-data-hooks', () => {
 		expect(await runTransform(readFixture('foreign-types', 'input'))).toBeNull();
 	});
 
+	it('keeps the indentation of a file that uses spaces', () => {
+		const source = [
+			"import { eco } from '@ecopages/core';",
+			'',
+			'export default eco.page({',
+			'  staticProps: async ({ pathname }) => {',
+			'    return {',
+			'      props: {',
+			'        slug: pathname.params.slug,',
+			'      },',
+			'    };',
+			'  },',
+			'  render: ({ slug }) => slug,',
+			'});',
+			'',
+		].join('\n');
+
+		expect(
+			transform({ path: 'fixture.tsx', source }, { j, jscodeshift: j, stats: () => {}, report: () => {} }, {}),
+		).toBe(
+			[
+				"import { eco } from '@ecopages/core';",
+				'',
+				'export default eco.page({',
+				'  props: async ({ params }) => {',
+				'    return {',
+				'      slug: params.slug,',
+				'    };',
+				'  },',
+				'  render: ({ slug }) => slug,',
+				'});',
+				'',
+			].join('\n'),
+		);
+	});
+
 	it('is idempotent', async () => {
 		const once = await runTransform(readFixture('envelopes', 'input'));
 		expect(once).not.toBeNull();

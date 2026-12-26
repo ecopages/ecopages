@@ -6,14 +6,15 @@
  */
 
 import tailwindcss from '@tailwindcss/postcss';
-import autoprefixer from 'autoprefixer';
-import browserslist from 'browserslist';
 import cssnano from 'cssnano';
 import { path } from '@ecopages/file-system/path';
 import postcss from 'postcss';
 import postcssNested from 'postcss-nested';
 import { createAppAwarePostcssImport, resolveAppRootFromPath } from '../postcss-import-app-aware.ts';
+import { createPresetPlugins } from '../plugin-list.ts';
+import { checkTailwindV4Files } from '../tailwind-file-checks.ts';
 import type { PluginFactoryRecord, PostCssProcessorPluginConfig } from '../plugin.ts';
+import { createAutoprefixer } from './browser-targets.ts';
 
 /**
  * Options for Tailwind v4 preset
@@ -83,33 +84,24 @@ export function tailwindV4Preset(options: TailwindV4PresetOptions): PostCssProce
 	const { referencePath } = options;
 	const appRoot = resolveAppRootFromPath(referencePath);
 
-	// Check if browserslist config exists
-	const browserslistConfig = browserslist.loadConfig({ path: path.cwd() });
-	const autoprefixerOptions = browserslistConfig
-		? {}
-		: {
-				overrideBrowserslist: ['>0.3%', 'not ie 11', 'not dead', 'not op_mini all'],
-			};
-
 	const createTailwindPlugin = (): postcss.AcceptedPlugin => {
-		return tailwindcss({ optimize: false }) as unknown as postcss.AcceptedPlugin;
+		return postcss([
+			checkTailwindV4Files(appRoot),
+			tailwindcss({ optimize: false }) as unknown as postcss.AcceptedPlugin,
+		]);
 	};
 
 	const pluginFactories: PluginFactoryRecord = {
 		'postcss-import': () => createAppAwarePostcssImport(appRoot),
 		'postcss-nested': () => postcssNested(),
 		'@tailwindcss/postcss': createTailwindPlugin,
-		autoprefixer: () => autoprefixer(autoprefixerOptions),
+		autoprefixer: createAutoprefixer,
 		cssnano: () => cssnano(),
 	};
 
 	return {
 		dependencyEntryPaths: [referencePath],
-		/**
-		 * Instantiate the initial plugin list for the active processor instance.
-		 * Fresh instances can later be recreated from `pluginFactories`.
-		 */
-		plugins: Object.fromEntries(Object.entries(pluginFactories).map(([name, factory]) => [name, factory()])),
+		plugins: createPresetPlugins(pluginFactories),
 		pluginFactories,
 		transformInput: async (contents: string | Buffer, filePath: string): Promise<string> => {
 			const css = contents instanceof Buffer ? contents.toString('utf-8') : (contents as string);

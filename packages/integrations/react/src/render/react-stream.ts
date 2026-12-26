@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import { ReactRenderError } from './errors.ts';
+import { assertDocumentIsRoot } from './trigger-root-checks.ts';
 import type { ReactRuntimeModules } from './react-runtime.ts';
 import { onRenderAbort } from './render-signal.ts';
 
@@ -231,6 +232,7 @@ class ReactOutput extends Writable {
 		this.text = '';
 		this.shellTaken = true;
 		if (this.isDocument && !written.startsWith(DOCTYPE)) {
+			assertDocumentIsRoot(written);
 			throw new ReactRenderError(
 				'The Html template of a streamed Page must render <html> outside every Suspense boundary.',
 			);

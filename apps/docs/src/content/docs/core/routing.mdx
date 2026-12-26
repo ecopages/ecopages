@@ -142,6 +142,16 @@ Filesystem Routes express the same thing with file names. A request for `/x` who
 2. **Filesystem Routes**, the Pages, endpoint files and Generated Files in `src/pages`; a URL that ends in a known static extension is answered only by a route that claims that extension, an endpoint such as `feed.xml.api.ts`, a Generated File such as `llms.txt.file.ts` or a Param with a suffix such as `[slug].md`, so `/feed.xml` reaches `feed.xml.api.ts` and stays an asset otherwise
 3. **Static files** from `public` and the build output
 
+When several `app.ts` routes with the same method match a URL, they are compared segment by segment from the left, and the first difference decides: a literal wins over a Param, and a Param over a wildcard or catch-all. The order you register them in matters only for routes of the same shape, such as `/users/:id` and `/users/:name`. Routes in an `app.group()` follow the same order.
+
+```typescript
+app.get('/:org/:project/:issue', showIssue);
+app.group('/admin', (r) => r.get('/*', showAdmin), { middleware: [authMiddleware] });
+// GET /admin/files/7 goes to showAdmin, after authMiddleware
+```
+
+A group's middleware runs only for the group's own routes. A more specific route outside the group, such as `app.get('/admin/files/:id')`, answers without it. That includes `/admin` itself, which `/admin/*` also matches: startup warns when such a route has no middleware and the wildcard has some, and `middleware: []` on the route says it is meant to be open.
+
 An `app.ts` route registered on an endpoint file's URL keeps the methods it registers, and the file answers the rest. `:slug` and `[slug]` name the same URL.
 
 ```typescript
@@ -189,9 +199,10 @@ The page receives the status and the error's message as props, in production too
 1. **`src/pages/<status>.*`** (`404.*`, `500.*`, ...) — highest priority when the file exists.
 2. **`app.notFound()` / `app.serverError()`** — imported views for explicit-route apps without a `pages/` error file.
 3. **`public/<status>.html`** (`public/404.html`, `public/500.html`, ...) — a plain file you ship stands in for the built-in default. Development, `ecopages preview` and `ecopages start` answer with it and the build keeps it as `dist/client/<status>.html`. The file is sent as it is: it gets no layout and no error props.
-4. **Built-in HTML defaults** — basic pages shipped by the framework when none of the above exists. They include inline CSS and `eco-error-page*` class hooks; they do not load your app stylesheets.
+4. **`src/pages/<status>.html.file.ts`** — a [Generated File](/docs/core/generated-files) at `/404.html`, `/500.html`, ... stands in for the built-in default the same way.
+5. **Built-in HTML defaults** — basic pages shipped by the framework when none of the above exists. They include inline CSS and `eco-error-page*` class hooks; they do not load your app stylesheets.
 
-A `public/<status>.html` replaces only the built-in default. When you also have a custom page for that status (`src/pages/<status>.*` or an `app.notFound()`-style view), the build fails naming both: delete the public file or the custom page.
+A `public/<status>.html` or a Generated File replaces only the built-in default. When a status has two sources of your own, such as a public file and a custom page (`src/pages/<status>.*` or an `app.notFound()`-style view), the build fails: delete one of them.
 
 Custom error pages (filesystem or `app.notFound()` / `app.serverError()`) use your layout and assets. Typical class names are `error404`, `error500`, and `error500__stack` with optional `dependencies.stylesheets`.
 

@@ -30,21 +30,21 @@ let leaving: Promise<unknown> | undefined;
 /** Starts the next save, or says that the last one failed. */
 let timer: ReturnType<typeof setTimeout> | undefined;
 let refreshing = false;
-/** The query of the notice for the next load of the cart page, until a page with it is shown. */
-let notice = '';
-/** Whether a save brought a notice that no page has shown. */
-let unread = false;
+/** The query of the notice that saves brought and no page has shown. */
+let unread = '';
+/** The variants set since the cart page loaded: a shortage of theirs that the page shows no longer holds. */
+const changedSinceLoad = new Set<string>();
 
 function forgetNotice(): void {
-	notice = '';
-	unread = false;
+	unread = '';
+	changedSinceLoad.clear();
 }
 
-/** The query of the shortages the page says now. */
-function shownShortages(): string {
-	return location.pathname === storePaths.cart() && isShortage(new URLSearchParams(location.search))
-		? location.search
-		: '';
+/** The cart page, with the shortages it shows that still hold and the notice nobody has read. */
+function cartUrl(): string {
+	const shown = isShortage(new URLSearchParams(location.search)) ? location.search : '';
+	const notice = carryNotice(shown, changedSinceLoad, unread);
+	return notice ? `${storePaths.cart()}?${notice}` : storePaths.cart();
 }
 
 /**
@@ -83,8 +83,8 @@ async function saveChanges(): Promise<boolean> {
 		changed = true;
 		const brought = new URL(saved.cartUrl, location.href).search;
 		const variantIds = sent.map(([variantId]) => variantId);
-		notice = carryNotice(notice || shownShortages(), variantIds, brought);
-		unread = notice !== '' && (unread || brought !== '');
+		for (const variantId of variantIds) changedSinceLoad.add(variantId);
+		unread = carryNotice(unread, variantIds, brought);
 		window.dispatchEvent(new CustomEvent<CartTotals>(CART_CHANGE_EVENT, { detail: saved }));
 	}
 	return changed;
@@ -201,13 +201,13 @@ export class CartEditor extends RadiantElement {
 	private async refresh(): Promise<void> {
 		if (refreshing) return;
 		refreshing = true;
-		const search = notice && `?${notice}`;
+		const url = cartUrl();
 		await createRouter()
-			.navigate(`${storePaths.cart()}${search}`, { replace: true })
+			.navigate(url, { replace: true })
 			.finally(() => {
 				refreshing = false;
 			});
-		if (location.search === search) forgetNotice();
+		if (`${location.pathname}${location.search}` === url) forgetNotice();
 	}
 }
 

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildDefaultErrorHtml, DEFAULT_ERROR_PAGE_CLASS_NAMES } from './default-error-pages.ts';
 
-vi.mock('../../env.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../../env.ts')>()),
+vi.mock('../../environment.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../environment.ts')>()),
 	isDevelopmentRuntime: () => true,
 }));
 

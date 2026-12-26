@@ -1,6 +1,6 @@
 import { writeStandaloneServer } from '../../../build/standalone/write-standalone-server.ts';
 import { path } from '@ecopages/file-system/path';
-import { isEcopagesEnvEnabled } from '../../../env.ts';
+import { isEcopagesEnvEnabled } from '../../../environment.ts';
 import { fileSystem } from '@ecopages/file-system';
 import { DEFAULT_ECOPAGES_HOSTNAME, DEFAULT_ECOPAGES_PORT, RESOLVED_ASSETS_DIR } from '../../../constants.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -317,7 +317,8 @@ export class ServerStaticBuilder {
 	 * emitted modules and never compiles. Static generation resolves each Integration's global scripts after the
 	 * app-wide browser build, so none is bundled on its own into `dist/`. Generated Files are written after the
 	 * Pages, while the server graph they load from still exists, and before the deploy manifest, so a Generated File
-	 * that fails leaves no build `ecopages start` would take for finished.
+	 * that fails leaves no build `ecopages start` would take for finished. The framework defaults (built-in error pages,
+	 * default `robots.txt`) come after every authored file, so each one yields to an authored file at its path.
 	 */
 	async build(options: StaticBuildOptions | undefined, dependencies: StaticBuildDependencies): Promise<void> {
 		const { baseUrl: explicitBaseUrl, force = false } = options ?? {};
@@ -413,6 +414,7 @@ export class ServerStaticBuilder {
 			keepGoing,
 		});
 		await dependencies.writeGeneratedFiles(baseUrl);
+		this.staticSiteGenerator.writeDefaults();
 
 		await this.writeAssetLedger(buildsServerBundle);
 		if (buildsServerBundle) await this.writeServerGraphDeployManifest(preview);

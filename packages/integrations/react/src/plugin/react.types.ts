@@ -1,8 +1,10 @@
-import type { AssetDefinition } from '@ecopages/core/integration';
+import type { EcoComponent } from '@ecopages/core';
+import type { AssetDefinition, ContentWrapper } from '@ecopages/core/integration';
+import type { ReactNode } from 'react';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
-import type { ReactServerComponents } from '../contracts/server-components.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
+import type { ServerFunctionsOptions } from '../server/runtime/function-limits.ts';
 
 export type ReactMdxOptions = MdxCompilerOptionsInput;
 
@@ -48,15 +50,22 @@ export type ReactPluginOptions = {
 	 * ```
 	 */
 	mdx?: ReactMdxOptions;
-	/**
-	 * Server parts and server functions.
-	 * @example
-	 * ```ts
-	 * import { serverComponents } from '@ecopages/react-server/plugin';
-	 * reactPlugin({ router: ecoRouter(), serverComponents: serverComponents() })
-	 * ```
-	 */
-	serverComponents?: ReactServerComponents;
+	/** Features whose API may change in a minor version. */
+	experimental?: {
+		/**
+		 * Turns on `serverComponent()` and `serverFunction()` of `@ecopages/react/server`. An object also sets what holds for
+		 * every call to a function and every refresh of a component.
+		 *
+		 * @remarks
+		 * It needs `react-server-dom-parcel` at the exact version of `react`, 19.3.1 or later.
+		 *
+		 * @example
+		 * ```ts
+		 * reactPlugin({ router: ecoRouter(), experimental: { serverComponents: { timeoutMs: 5000 } } })
+		 * ```
+		 */
+		serverComponents?: true | ServerFunctionsOptions;
+	};
 	/**
 	 * How long server rendering waits for Suspense before serving unfinished
 	 * boundaries as their fallback.
@@ -88,4 +97,13 @@ export type ReactRendererConfig = {
 	 * boundaries are served as their fallback when the limit fires.
 	 */
 	renderTimeoutMs?: number;
+	/** What the server components option adds to a render. */
+	serverComponents?: ServerComponentRenderHooks;
+};
+
+export type ServerComponentRenderHooks = {
+	/** Puts the lazy trigger on content that React Flight renders, or returns `undefined` for any other content. */
+	wrapFlightContent(content: ReactNode, wrapper: ContentWrapper): ReactNode | undefined;
+	/** Throws for a Component of another Integration that a server component renders. */
+	refuseForeignComponent(input: { component: EcoComponent; targetIntegration?: string }): void;
 };

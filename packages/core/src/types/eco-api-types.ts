@@ -129,7 +129,7 @@ export interface EcoComponentOptions<P, E = EcoPagesElement> extends ComponentOp
 	 * On a Page that hydrates as a whole the option changes nothing, since the Component hydrates with the Page. Its
 	 * props travel as JSON, so they hold no functions, and it takes no children and renders one root element.
 	 *
-	 * Only React Components have it; one of another Integration that sets it fails to render.
+	 * Only React and Solid Components have it; one of another Integration that sets it fails to render.
 	 */
 	island?: ComponentIsland;
 }

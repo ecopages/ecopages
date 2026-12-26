@@ -60,7 +60,8 @@ export default eco.file({
 
 - A path `paths` does not list answers 404, in development and in production.
 - Each listed path must be one this route matches, listed once, with no segment that holds `/` or `\` or is `.` or `..`.
-- A path a Page, a `public/` file or another Generated File already wrote fails the build, naming both.
+- A path a Page, a `public/` file or another Generated File already wrote fails the build, naming the Generated File and the path that is taken. So does `robots.txt` when the config sets `robotsTxt`.
+- A Generated File replaces a file the framework writes by default: `robots.txt.file.ts` the default `robots.txt`, and `404.html.file.ts` the built-in not-found page, which requests get too. The other error pages (`400`, `401`, `403`, `409`, `500`) work the same way. For requests the file must be named after the status: a dynamic `[name].html.file.ts` does not replace an error page.
 
 ## Development, build and deploy
 

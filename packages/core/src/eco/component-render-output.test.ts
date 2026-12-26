@@ -62,6 +62,23 @@ describe('addTriggerAttribute', () => {
 			expect(result).toBe(`<!-- a --><!-- b --><span data-eco-trigger="${TRIGGER_ID}">text</span>`);
 		});
 
+		test.each([
+			['<style>a > b {}</style>', '<p></p>'],
+			['<script>"<i>"</script>', '<p></p>'],
+			['<link rel="x"><meta name="y">', '<p></p>'],
+			['<template><i></i></template>', '<p></p>'],
+			['<x-host style="display:contents">', '<p></p></x-host>'],
+		])('skips %s, which never becomes visible', (hidden, rest) => {
+			expect(addTriggerAttribute(`${hidden}${rest}`, TRIGGER_ID)).toBe(
+				`${hidden}${rest.replace('<p', `<p data-eco-trigger="${TRIGGER_ID}"`)}`,
+			);
+		});
+
+		test('leaves markup whose first content is still to come', () => {
+			const html = '<template id="pl-1"></template><p>wait</p>';
+			expect(addTriggerAttribute(html, TRIGGER_ID)).toBe(html);
+		});
+
 		test('skips a leading doctype declaration', () => {
 			const result = addTriggerAttribute('<!DOCTYPE html><html lang="en"></html>', TRIGGER_ID);
 			expect(result).toBe(`<!DOCTYPE html><html data-eco-trigger="${TRIGGER_ID}" lang="en"></html>`);
@@ -266,16 +283,12 @@ describe('addTriggerAttribute', () => {
 		});
 	});
 
-	describe('non-string input coercion', () => {
-		test('coerces a number to string before injecting', () => {
-			const result = addTriggerAttribute(42, TRIGGER_ID);
-			expect(result).toBe('42');
-		});
-
-		test('coerces null to the string "null"', () => {
-			expect(addTriggerAttribute(null, TRIGGER_ID)).toBe('null');
-		});
-	});
+	test.each([42, null, { type: 'section' }])(
+		'leaves %s, which holds no markup core can read, as it is',
+		(content) => {
+			expect(addTriggerAttribute(content, TRIGGER_ID)).toBe(content);
+		},
+	);
 });
 
 describe('isThenable', () => {

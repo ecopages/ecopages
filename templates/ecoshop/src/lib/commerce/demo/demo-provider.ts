@@ -235,7 +235,7 @@ export function createDemoProvider(): CommerceProvider {
 			wanted,
 		);
 		if (previous !== undefined && held <= previous) throw new CartInputError(content);
-		messages.push({ type: 'warning', code: 'quantity_reduced', content, variantId: variant.id, wanted });
+		messages.push({ type: 'warning', code: 'quantity_reduced', content, variantId: variant.id, wanted, held });
 		return held;
 	}
 

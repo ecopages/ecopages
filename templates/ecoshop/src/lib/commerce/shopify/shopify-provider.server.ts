@@ -363,6 +363,7 @@ export function createShopifyProvider(options: StorefrontClientOptions): Commerc
 					content: describeShortage(describeLine(first), available, target),
 					variantId,
 					wanted: target,
+					held: available,
 				},
 			];
 		});

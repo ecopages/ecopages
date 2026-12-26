@@ -6,6 +6,7 @@ import { createServerOnlyCodePlugin, createSolidCompilerPlugin } from './build/c
 import { createSolidDevTransformContributor } from './dev/dev-transform-contributor.ts';
 import { SolidHmrStrategy } from './dev/solid-hmr-strategy.ts';
 import { isRootOfDocument } from './root/root-assets.ts';
+import { createSolidOwnership } from './solid-ownership.ts';
 import { createServeIntegration, type SolidOptions } from './serve.ts';
 import { FOREIGN_BOUNDARY_PACKAGE, SOLID_PLUGIN_NAME } from './solid.constants.ts';
 
@@ -22,13 +23,13 @@ export class SolidPlugin extends IntegrationPlugin {
 
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
 		const ownerOf = (file: string) => findIntegrationForFile(app.integrations, file)?.name;
-		const owns = (file: string) => ownerOf(file) === SOLID_PLUGIN_NAME;
+		const owns = createSolidOwnership(app.integrations);
 		return [
 			createServerOnlyCodePlugin({ owns }),
 			createForeignBoundaryPlugin({
 				boundary: { integration: SOLID_PLUGIN_NAME, module: FOREIGN_BOUNDARY_PACKAGE },
 				projectRoot: app.rootDir,
-				isForeignFile: (file) => ownerOf(file) !== undefined && !owns(file),
+				isForeignFile: (file) => ![undefined, SOLID_PLUGIN_NAME].includes(ownerOf(file)),
 				foreignModuleOf: createForeignModuleReader({ rootDir: app.rootDir, integrationOf: ownerOf }),
 				graphOf: () => ({ owns, shares: (file) => !owns(file) }),
 			}),
@@ -41,8 +42,7 @@ export class SolidPlugin extends IntegrationPlugin {
 		super.hmr(context);
 		const manager = context.runtime.build?.hmr;
 		if (!manager) return;
-		const { integrations } = context.appConfig;
-		const owns = (file: string) => findIntegrationForFile(integrations, file)?.name === SOLID_PLUGIN_NAME;
+		const owns = createSolidOwnership(context.appConfig.integrations);
 		const strategy = new SolidHmrStrategy(manager.getDefaultContext(), {
 			owns,
 			isHydrated: (file) => isRootOfDocument(context.appConfig, file),

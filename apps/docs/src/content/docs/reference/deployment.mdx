@@ -23,8 +23,8 @@ This command will:
 1. Set `NODE_ENV=production`.
 2. Clean the `dist` output directory.
 3. Generate static HTML for every static or revalidating Page and `app.static()` view.
-4. Write `robots.txt` (and optional `sitemap.xml` when enabled — see [Sitemap](/docs/core/sitemap)).
-5. Write every [Generated File](/docs/core/generated-files) (`*.<ext>.file.ts`) into `dist/client/`.
+4. Write the `robots.txt` the config sets (and optional `sitemap.xml` when enabled — see [Sitemap](/docs/core/sitemap)).
+5. Write every [Generated File](/docs/core/generated-files) (`*.<ext>.file.ts`) into `dist/client/`, then the default `robots.txt` and error pages where you wrote none.
 6. Process images and CSS.
 7. Bundle the server into `dist/server/` when the app registers API or WebSocket handlers, has endpoint files (`*.api.ts`, `.api.tsx`, `.api.js` or `.api.jsx`) in its pages directory, or has a Page or `app.static()` view with `cache: 'dynamic'`, a revalidating `cache` or middleware (one with no `cache` counts when `cache.defaultStrategy` is dynamic or revalidating), or when an Integration says that something it found needs one, such as a server function. Generated Files never need a server. A static-only app has no server bundle. The build first checks each endpoint file's exports and fails, naming the file, on a broken one; see [Endpoint Files](/docs/server/endpoint-files#errors).
 

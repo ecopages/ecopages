@@ -1,6 +1,6 @@
 import type { BuildEnvironment, BuildOptions, BuildTranspileOptions } from '../contracts/build-contracts.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
-import { getNodeEnvironment } from '../../env.ts';
+import { getNodeEnvironment } from '../../environment.ts';
 import { BASE_PATH_ENV, BASE_URL_ENV } from '../../utils/base-path.ts';
 
 export function resolveTranspileOptions(environment: BuildEnvironment): BuildTranspileOptions {

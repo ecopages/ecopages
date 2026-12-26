@@ -3,6 +3,8 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { Processor, ProcessorExtensionPattern } from './processor.ts';
 
 const CSS_EXTENSION = '.css';
+
+const IMPORTABLE_EXTENSIONS = new Set([CSS_EXTENSION, '.pcss', '.postcss']);
 const CSS_MODULE_INFIX = '.module';
 
 /**
@@ -188,4 +190,28 @@ const EMITTABLE_REFERENCE_EXTENSIONS = new Set([
 export function isEmittableReferenceFile(file: string): boolean {
 	const name = path.basename(file);
 	return !name.startsWith('.') && EMITTABLE_REFERENCE_EXTENSIONS.has(path.extname(name).toLowerCase());
+}
+
+/**
+ * Whether an `@import` may put the content of the file at `realFile` into a stylesheet: a `.css`, `.pcss` or
+ * `.postcss` file, never a dotfile.
+ *
+ * @remarks
+ * Takes the real path, since a link named `theme.css` can lead to any file. As with
+ * {@link isEmittableReferenceFile}, the kind of file decides, not where it lives. `.pcss` and `.postcss` are the names
+ * PostCSS projects give the same CSS, as in Vite. Sass and Less files are other languages, which only their Processor reads.
+ */
+export function isImportableStylesheet(realFile: string): boolean {
+	const name = path.basename(realFile);
+	return !name.startsWith('.') && IMPORTABLE_EXTENSIONS.has(path.extname(name).toLowerCase());
+}
+
+/** Says that an `@import` in `importer` names `realFile`, which {@link isImportableStylesheet} refuses. */
+export function describeRefusedImport(specifier: string, importer: string, realFile: string): string {
+	return `@import ${JSON.stringify(specifier)} in ${importer} names ${realFile}, which is not a stylesheet`;
+}
+
+/** The warning for a refused `@import` that stays in the CSS; see {@link describeRefusedImport}. */
+export function formatRefusedImport(specifier: string, importer: string, realFile: string): string {
+	return `${describeRefusedImport(specifier, importer, realFile)}, so it is left as written.`;
 }

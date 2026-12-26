@@ -1,6 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { parseModuleSource } from '../cache/module-parse-cache.ts';
+import { readJsxImportSourcePragma } from './jsx-import-source.utils.ts';
 import { CSS_MODULE_PROCESSOR_FIX, PLAIN_CSS_KINDS, type StylesheetKinds } from './stylesheet-kinds.ts';
 import { contentHash } from '../utils/content-hash.ts';
 import { findPackageRoot } from '../utils/package-path.ts';
@@ -304,7 +305,7 @@ function indexModule(file: string, state: Pick<DiscoveryState, 'cache' | 'readSo
 	const indexed: ModuleIndex = {
 		hash,
 		declaresEcoFactory: mayCallEcoFactory(source) && declaresEcoFactory(program),
-		jsxImportSource: jsxPragmaOf(source),
+		jsxImportSource: readJsxImportSourcePragma(source),
 		renderedNames: collectRenderedNames(program),
 		factories,
 		namedReexports,
@@ -325,11 +326,6 @@ function unreadableModuleIndex(): ModuleIndex {
 		namedReexports: new Map(),
 		imports: [],
 	};
-}
-
-/** The leading `@jsxImportSource` pragma of a module, ignoring mentions further down. */
-function jsxPragmaOf(source: string): string | undefined {
-	return /^\s*\/\*[\s\S]*?@jsxImportSource\s+(\S+)[\s\S]*?\*\//.exec(source)?.[1];
 }
 
 /**
@@ -814,7 +810,7 @@ function jsxRuntimeOf(file: string, state: DiscoveryState): { integration: strin
 	if (!integration) return undefined;
 	const pragma =
 		file === state.ownerFile && state.ownerSource !== undefined
-			? jsxPragmaOf(state.ownerSource)
+			? readJsxImportSourcePragma(state.ownerSource)
 			: indexModule(file, state).jsxImportSource;
 	return { integration: integration.name, runtime: pragma ?? integration.jsxImportSource };
 }

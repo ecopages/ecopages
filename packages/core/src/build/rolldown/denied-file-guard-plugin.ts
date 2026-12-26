@@ -33,15 +33,19 @@ export const DENIED_FILE_GUARD_RESOLVE_OPTIONS = { symlinks: false } as const sa
  *
  * The content is never read: a denied module loads as an empty one, so no output and no parse error can quote it. The
  * check runs on the whole graph, before tree shaking, so an import is reported whether or not the bundler could remove
- * it. The error has no stack: it is about the app's code, and the dev server sends it to the browser.
+ * it. Only a module the build loads counts: a plugin may resolve an import of code the browser does not get, as the walk
+ * of a server module does. Its resolve names the importer only of a module with no importer in the graph, such as the
+ * script of a Worker. The error has no stack: it is about the app's code, and the dev server sends it to the browser.
  *
  * @param pluginModules - The ids `onResolve` callbacks chose, filled while the build resolves (`BuildModuleRecords`).
  */
 export function createDeniedFileGuardPlugin(root: string, pluginModules: ReadonlyMap<string, string>): RolldownPlugin {
 	/** What each module id leads to, judged once in a build: its denied name, or the id of its real path. */
 	const verdicts = new Map<string, Verdict>();
-	/** The uses of each denied file, by its name: the module ids it loads as, and the files that import it. */
-	const uses = new Map<string, { ids: Set<string>; importers: Set<string> }>();
+	/** The module ids each denied file loads as, by its name. */
+	const loaded = new Map<string, Set<string>>();
+	/** The files that resolved each denied module id, whether or not the build then loaded it. */
+	const resolvers = new Map<string, Set<string>>();
 	const realManifests = new Map<string, string>();
 
 	const judge = (id: string): Verdict => {
@@ -57,12 +61,9 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 		if (verdict.denied === undefined) verdicts.set(verdict.realId, { realId: verdict.realId });
 		return verdict;
 	};
-	const recordUse = (denied: string, id: string, importer?: string): void => {
-		const use = uses.get(denied) ?? { ids: new Set(), importers: new Set() };
-		uses.set(denied, use);
-		use.ids.add(id);
-		const file = importer === undefined ? undefined : fileFromRolldownModuleId(importer);
-		if (file !== undefined) use.importers.add(file);
+	const rememberResolver = (id: string, importer: string | undefined): void => {
+		const file = importer === undefined ? undefined : findModuleFile(importer);
+		if (file !== undefined) resolvers.set(id, (resolvers.get(id) ?? new Set()).add(file));
 	};
 	const realManifest = (manifest: string): string => {
 		const real = realManifests.get(manifest) ?? toRolldownModuleId(realpathIfPresent(path.fromNative(manifest)));
@@ -74,7 +75,8 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 		name: 'ecopages-denied-file-guard',
 		buildStart() {
 			verdicts.clear();
-			uses.clear();
+			loaded.clear();
+			resolvers.clear();
 			realManifests.clear();
 		},
 		async resolveId(specifier, importer, options) {
@@ -86,7 +88,7 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 			}
 			if (!resolved || resolved.external) return resolved;
 			const { denied, realId } = judge(resolved.id);
-			if (denied !== undefined) recordUse(denied, resolved.id, importer);
+			if (denied !== undefined) rememberResolver(resolved.id, importer);
 			if (denied !== undefined || pluginModules.has(resolved.id)) return resolved;
 			return {
 				...resolved,
@@ -97,13 +99,18 @@ export function createDeniedFileGuardPlugin(root: string, pluginModules: Readonl
 		load(id) {
 			const { denied } = judge(id);
 			if (denied === undefined) return null;
-			recordUse(denied, id);
+			loaded.set(denied, (loaded.get(denied) ?? new Set()).add(id));
 			return { code: '', moduleType: 'js' };
 		},
 		buildEnd() {
-			if (uses.size === 0) return;
-			const lines = [...uses].flatMap(([denied, { ids, importers }]) => {
-				const files = new Set([...importers, ...[...ids].flatMap((id) => importingFiles(this, id))]);
+			if (loaded.size === 0) return;
+			const lines = [...loaded].flatMap(([denied, ids]) => {
+				const files = new Set(
+					[...ids].flatMap((id) => {
+						const importers = importingFiles(this, id);
+						return importers.length > 0 ? importers : [...(resolvers.get(id) ?? [])];
+					}),
+				);
 				return files.size > 0
 					? [...files].map((file) => `${displayAppFile(root, file)} imports ${denied}`)
 					: [describeDeniedScript(denied)];
@@ -128,5 +135,5 @@ function findModuleFile(id: string): string | undefined {
 function importingFiles(context: Pick<PluginContext, 'getModuleInfo'>, id: string): string[] {
 	const info = context.getModuleInfo(id);
 	const importers = [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])];
-	return [...new Set(importers.flatMap((importer) => fileFromRolldownModuleId(importer) ?? []))];
+	return [...new Set(importers.flatMap((importer) => findModuleFile(importer) ?? []))];
 }

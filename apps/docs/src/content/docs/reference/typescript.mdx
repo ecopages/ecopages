@@ -106,13 +106,13 @@ A script entry is either `{ src, attributes?, lazy?, ssr? }`, a file, or `{ cont
 
 `StaticPageContext` contains optional route `params` and query values. `PageProps<T>` combines user props with it. `PageRequestContext<TLocals>` is what a Dynamic Page's `props` hook receives: the request, Params, Query and `locals`. `PageBuildContext` is what a static or revalidating Page's `props` receives, with no request and no `locals`.
 
-A Page's `locals` are exactly what its `middleware` list provides, built with `createMiddleware` and `composeMiddleware`; a Dynamic Page without a list has no locals keys. There is no global locals interface to augment. A non-dynamic Page has no `locals` in its types, and one with middleware throws `LocalsAccessError`.
+A Page's `locals` are exactly what its `middleware` list provides, built with `createMiddleware`, `createGuard` and `composeMiddleware`; a Dynamic Page without a list has no locals keys. There is no global locals interface to augment. A non-dynamic Page has no `locals` in its types, and one with middleware throws `LocalsAccessError`.
 
 A plain middleware function receives `ApiMiddlewareContext` (`FileRouteMiddlewareContext` on a Page), whose `locals` is the request's untyped `Record<string, unknown>` store: it may write any key, and no later stage, Page or handler sees that key in its types.
 
 ## Route handlers
 
-`ApiHandlerContext` is the request context for explicit handlers and endpoint files. `ApiHandler`, `RouteOptions`, `RouteSchema`, and `RouteHandlerContext` describe handlers and validated route input. `EcoMiddleware<TLocals>` is the brand type of what `createMiddleware` and `composeMiddleware` return, and `TLocals` is what the middleware provides to later stages and to the handler or Page. The two functions are exported from `@ecopages/core` as values. See [Server API](/docs/server/server-api), [Define Handlers](/docs/server/define-handlers), and [Endpoint Files](/docs/server/endpoint-files) for their usage.
+`ApiHandlerContext` is the request context for explicit handlers and endpoint files. `ApiHandler`, `RouteOptions`, `RouteSchema`, and `RouteHandlerContext` describe handlers and validated route input. `EcoMiddleware<TLocals>` is the brand type of what `createMiddleware`, `createGuard` and `composeMiddleware` return, and `TLocals` is what the middleware provides to later stages and to the handler or Page. The three functions are exported from `@ecopages/core` as values. See [Server API](/docs/server/server-api), [Define Handlers](/docs/server/define-handlers), and [Endpoint Files](/docs/server/endpoint-files) for their usage.
 
 ## Configuration and extensions
 

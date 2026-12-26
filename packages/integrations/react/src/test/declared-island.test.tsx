@@ -5,7 +5,7 @@ import { eco, type ComponentIsland, type EcoComponent } from '@ecopages/core';
 import { createTestAppConfig } from '@ecopages/testing';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { pageTreeHydration } from '../render/page-tree-hydration.ts';
+import { renderedPage } from '../render/rendered-page.ts';
 import { ReactRenderer } from '../render/react-renderer.ts';
 
 const distDir = path.fromNative(mkdtempSync(path.join(os.tmpdir(), 'declared-island-')));
@@ -50,7 +50,7 @@ async function renderAround(node: () => ReactNode, components: EcoComponent[], h
 		render: () => <main>{node()}</main>,
 	});
 	const renderer = createRenderer(hydrates);
-	const { html } = await pageTreeHydration.run(hydrates, () =>
+	const { html } = await renderedPage.run({ hydrates, streams: false }, () =>
 		renderer.renderComponentWithForeignChildren({ component, props: {} }),
 	);
 	return html;
@@ -119,7 +119,7 @@ describe('eco.component({ island })', () => {
 			),
 		});
 
-		const { html } = await pageTreeHydration.run(true, () =>
+		const { html } = await renderedPage.run({ hydrates: true, streams: false }, () =>
 			createRenderer(true).renderComponentWithForeignChildren({
 				component: Html,
 				props: {},

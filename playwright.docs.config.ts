@@ -6,8 +6,9 @@ configurePlaywrightColorEnv(process.env);
 
 /**
  * @remarks
- * Every docs page loads an analytics script from another host, and a page has loaded only once that host answered. No
- * name but `localhost` resolves here, so a slow host cannot fail a test. A `page.route()` still answers such a request.
+ * Every docs page loads an analytics script from another host, and `toHaveURL()` with a function waits for the `load`
+ * event, which waits for that host. No name but `localhost` resolves here, so a slow host cannot fail a test. A
+ * `page.route()` still answers such a request.
  */
 export default defineConfig({
 	testDir: './e2e/fixtures/docs',

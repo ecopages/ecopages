@@ -69,7 +69,7 @@ export default defineConfig({
 Every app needs an [HTML template](/docs/core/includes#html-template) in `src/includes/`. In an app with MDX only, write it as `src/includes/html.mdx`, with the `<html>` element as markup:
 
 ```mdx
-<html lang={props.language ?? 'en'}>
+<html lang="en">
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -101,8 +101,8 @@ Then create `src/includes/html.kita.tsx` instead of `html.mdx`:
 import { eco } from '@ecopages/core';
 
 export default eco.html<JSX.Element>({
-	render: ({ children, metadata, language = 'en' }) => (
-		<html lang={language}>
+	render: ({ children, metadata }) => (
+		<html lang="en">
 			<head>
 				<meta charset="UTF-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />

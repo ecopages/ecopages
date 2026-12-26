@@ -11,9 +11,10 @@ import { docs } from '@/docs.config';
  * it. The browser router keeps a head script whose `src` is already in the document, so it loads once per visit.
  * `data-domains` limits counting to the production domain, so local runs and preview deployments send nothing.
  */
+/** `async`, since the scripts of the site come after it: a deferred one holds them up until its host answers. */
 const ANALYTICS = (
 	<script
-		defer
+		async
 		src="https://analytics.andeeplus.com/script.js"
 		data-website-id="3ba45ea2-4821-4572-a091-93bc0db091c3"
 		data-domains="ecopages.app"

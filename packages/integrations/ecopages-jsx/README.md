@@ -29,8 +29,8 @@ import { eco } from '@ecopages/core';
 import type { JsxRenderable } from '@ecopages/jsx';
 
 export default eco.html<JsxRenderable>({
-	render: ({ children, metadata, language = 'en' }) => (
-		<html lang={language}>
+	render: ({ children, metadata }) => (
+		<html lang="en">
 			<head>
 				<title>{metadata.title}</title>
 			</head>

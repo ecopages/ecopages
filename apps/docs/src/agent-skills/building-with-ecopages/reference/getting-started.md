@@ -109,13 +109,12 @@ import type { JsxRenderable } from '@ecopages/jsx';
 import '../styles/app.css';
 
 export default eco.html<JsxRenderable>({
-	render: ({ children, metadata, headContent, language = 'en' }) => (
-		<html lang={language}>
+	render: ({ children, metadata }) => (
+		<html lang="en">
 			<head>
 				<meta charset="UTF-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />
 				<title>{metadata.title}</title>
-				{headContent}
 			</head>
 			<body>{children}</body>
 		</html>

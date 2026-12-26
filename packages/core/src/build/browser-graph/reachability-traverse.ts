@@ -81,7 +81,7 @@ function createTraversalContext(
 function visitExportNamed(node: any, ctx: TraversalContext): boolean {
 	if (typeof node.source?.value === 'string') {
 		for (const specifier of node.specifiers ?? []) {
-			const importedName = getReexportedImportName(specifier);
+			const importedName = specifier.exportKind === 'type' ? undefined : getReexportedImportName(specifier);
 			if (importedName) {
 				markImportReachable(ctx.reachableImports, node.source.value as string, importedName);
 			}

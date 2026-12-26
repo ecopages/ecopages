@@ -343,6 +343,16 @@ describe('removeServerOnlyCode', () => {
 		},
 	);
 
+	it('drops a re-export that names only types of a server-only module, also when every export is requested', () => {
+		const source = `export { type User } from './user.server';\nexport const Card = () => null;`;
+		const requestedExports = new Map([['/app/card', '*' as const]]);
+
+		const { transformed } = transform(source, '/app/card.tsx', { requestedExports });
+
+		expect(transformed).not.toContain('user.server');
+		expect(transformed).toContain('export const Card');
+	});
+
 	it('strips unreachable forbidden imports without throwing', () => {
 		const source = [
 			"import fs from 'node:fs';",

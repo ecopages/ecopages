@@ -77,6 +77,8 @@ describe('the server-only export guard', () => {
 			"import { formatPost } from './barrel.ts';\nimport('./barrel.ts').then((posts) => console.log(posts, formatPost));\n",
 		],
 		['is an entry that passes it on', "export * from './barrel.ts';\n"],
+		['is an entry that passes it on by name', "export { readPosts } from './posts.ts';\n"],
+		['loads a barrel that passes it on', "import('./barrel.ts').then(console.log);\n"],
 		[
 			'is the entry that exports it',
 			"import { hostname } from 'node:os';\nexport const host = () => hostname();\n",

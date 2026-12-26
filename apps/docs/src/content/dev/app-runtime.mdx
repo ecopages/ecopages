@@ -33,6 +33,7 @@ sources:
   - packages/core/src/adapters/shared/http/request-origin.ts
   - packages/core/src/adapters/shared/ws/node-http-websocket-upgrades.ts
   - packages/core/src/adapters/shared/ws/websocket-lifecycle.ts
+  - packages/core/src/adapters/shared/ws/websocket-heartbeat.ts
   - packages/core/src/adapters/shared/ws/define-websocket.ts
   - packages/core/src/diagnostics/
   - packages/core/src/validation/
@@ -319,11 +320,13 @@ A refused request is answered 400 with `Connection: close`, and a refused upgrad
 2. The `Origin` check (`isUpgradeOriginAllowed()`): it must equal the checked origin, or be absent, as from a client that is not a browser; anything else answers 403. This stops cross-site WebSocket hijacking of the HMR socket and app sockets alike.
 3. `/_hmr` at the origin root, in dev only.
 4. The app's routes, matched on the Site Path. No match, or a path outside the Base Path, destroys the socket.
-5. The route's `context()`, before the upgrade completes. A rejection answers 403, or the status of a thrown `HttpError`, and the client never sees `open`.
+5. The route's `context()`, before the upgrade completes. A rejection answers 403, or the status of a thrown `HttpError`, and the client never sees `open`. An `HttpError` below 500 is logged at debug level, any other failure as an error.
 
 An upgrade that is not a `GET` gets 405, and one without a valid WebSocket handshake 400, before `context()`. `refuseUpgrade()` destroys the socket once its answer is written. While `context()` runs the socket is read, so that a client that leaves is noticed and its socket released; what it sends meanwhile, up to 1 MiB, goes to `ws` with the handshake. An `error` listener stays on every upgraded socket.
 
-An open connection gets its listeners before `onConnect` runs, and `HeldWebSocketEvents` holds what they report until it has finished, up to `HELD_MESSAGES_LIMIT`, past which the connection closes with 1008. Held messages are dropped then, and when the client leaves; without an `onMessage` hook none are held. `onClose` therefore runs exactly once for each connection whose `onConnect` succeeded, and after a failed one, which closes with 1011, no other hook runs. `runWebSocketHook()` logs what a hook throws or rejects with. `createEcopagesSocket()` keeps the order of outgoing messages around a `Blob`, which it has to read first, and `sendStream()` waits while more than `STREAM_BUFFER_LIMIT_BYTES` are unwritten, polling `bufferedAmount` at a growing interval, since `ws` has no drain event.
+An open connection gets its listeners before `onConnect` runs, and `HeldWebSocketEvents` holds what they report until it has finished, up to `HELD_MESSAGES_LIMIT`, past which the connection closes with 1008. Held messages are dropped then, and when the client leaves; without an `onMessage` hook none are held. `onClose` therefore runs exactly once for each connection whose `onConnect` succeeded, and after a failed one, which closes with 1011, no other hook runs. Once the app calls `close()`, or the server ends the connection, `HeldWebSocketEvents` passes on no further message, also while the close waits for a `Blob`. `runWebSocketHook()` logs what a hook throws or rejects with. `createEcopagesSocket()` keeps the order of outgoing messages around a `Blob`, which it has to read first, and `sendStream()` waits while more than `STREAM_BUFFER_LIMIT_BYTES` are unwritten, polling `bufferedAmount` at a growing interval, since `ws` has no drain event. It waits before a chunk as well as after it, so a stream on its own stays far below the next limit: a message is not added to a connection with more than `OUTGOING_BUFFER_LIMIT_BYTES` unwritten, which is terminated instead.
+
+`startWebSocketHeartbeat()` runs one unref'd interval for the user sockets, until the HTTP server closes, and one for the `/_hmr` sockets, until the dev session closes their `WebSocketServer`. Each beat pings every connection and terminates one that has not answered the ping before. The `/_hmr` server takes messages up to 64 KiB, since it reads none.
 
 Core imports the `ws` package under the npm alias `npm-ws`. Bun replaces an import of `ws` with a module of its own, which completes an upgrade only in the turn of the event loop that received it and does not send the rest to a client that was slow for a while. Everything here is therefore one code path for both runtimes, over `node:http`.
 

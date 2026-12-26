@@ -339,6 +339,19 @@ describe('an @import of a file that is not a stylesheet', () => {
 		expect(result.css).toContain('../shared/above.txt');
 	});
 
+	test('names the file of a linked partial, whose paths start at the folder that holds the link', async () => {
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
+		mkdirSync(path.join(appRoot, 'shared/css'), { recursive: true });
+		mkdirSync(path.join(appRoot, 'src/parts'));
+		write('src/parts/data.txt', 'data');
+		write('shared/css/a.css', "@import './data.txt';\n.a{color:red}");
+		symlinkSync('../../shared/css/a.css', path.join(appRoot, 'src/parts/link.css'));
+
+		const result = await run("@import './parts/link.css';");
+
+		expect(result.css).toMatch(/@import url\(["']?parts\/data\.txt["']?\)/);
+	});
+
 	test('names the file of a partial from the stylesheet it moves to', async () => {
 		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
 		for (const folder of ['one', 'two']) {

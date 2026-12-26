@@ -238,12 +238,13 @@ function toUrlImport(params: string): string {
  *
  * @remarks
  * A specifier that is not a path from `file` to the real path `target`, such as a package name, stays as written. The
- * path starts at the real directory of `file`, as it does for `postcss-import`.
+ * path starts at the real path of the directory `file` is in, as it does for `postcss-import`: a linked file keeps the
+ * directory of its link.
  */
 function hoistedParams(node: postcss.AtRule, file: string, target: string, entryFile: string): string {
 	const params = toUrlImport(node.params);
 	if (file === entryFile) return params;
-	const named = path.resolve(path.dirname(fileSystem.realpath(file)), importSpecifier(node) ?? '');
+	const named = path.resolve(fileSystem.realpath(path.dirname(file)), importSpecifier(node) ?? '');
 	const isPath = fileSystem.exists(named) && fileSystem.realpath(named) === target;
 	return isPath ? rebaseStylesheetReferences(params, file, entryFile) : params;
 }

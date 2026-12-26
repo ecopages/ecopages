@@ -26,6 +26,39 @@ describe('DevModuleAccess', () => {
 		expect(access.authorize(realFile)?.realPath).toBe(realFile);
 	});
 
+	it.each(['read', 'hash'] as const)(
+		'answers undefined from %s for a file deleted since it was authorized',
+		(method) => {
+			const root = path.fromNative(
+				fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-module-deleted-'))),
+			);
+			roots.push(root);
+			const file = path.join(root, 'page.ts');
+			fs.writeFileSync(file, 'export const page = 1;\n');
+			const authorized = new DevModuleAccess({ srcDir: root, workspaceRoot: root }).authorize(file)!;
+			fs.rmSync(file);
+
+			expect(authorized[method]()).toBeUndefined();
+		},
+	);
+
+	it.each(['read', 'hash'] as const)(
+		'throws from %s for a file it cannot read, which is not a deleted one',
+		(method) => {
+			const root = path.fromNative(
+				fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-module-unreadable-'))),
+			);
+			roots.push(root);
+			const file = path.join(root, 'page.ts');
+			fs.writeFileSync(file, 'export const page = 1;\n');
+			const authorized = new DevModuleAccess({ srcDir: root, workspaceRoot: root }).authorize(file)!;
+			fs.rmSync(file);
+			fs.mkdirSync(file);
+
+			expect(() => authorized[method]()).toThrow();
+		},
+	);
+
 	describe('a file of a name Vite denies by default, inside srcDir', () => {
 		function rootAccess(files: string[]) {
 			const root = path.fromNative(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dev-module-deny-'))));
@@ -50,6 +83,8 @@ describe('DevModuleAccess', () => {
 			'certs/server.cer',
 			'certs/server.der',
 			'certs/Server.PEM',
+			'certs/.pem',
+			'certs/.key',
 			'.npmrc',
 			'.yarnrc.yml',
 			'.git/config',

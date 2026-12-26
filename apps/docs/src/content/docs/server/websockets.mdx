@@ -175,7 +175,7 @@ Outgoing messages accept: `string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferVie
 
 ## Message Size
 
-A client may send messages of up to 1 MiB. A larger one, or a text message too long to become a string (about 512 MiB on Node), closes the connection with code 1009: the server calls `onError`, then `onClose` with code 1009, and logs a warning, once for each route. Change the limit for the app with [`maxWebSocketMessageSize`](/docs/getting-started/configuration#websocket-message-size), or for one route with `maxMessageSize`, which wins over it:
+A route takes messages of up to 1 MiB (1048576 bytes). A larger one closes the connection with code 1009: the server calls `onError`, then `onClose` with code 1009, and logs a warning, once for each route. A route that needs larger messages sets `maxMessageSize`, a whole number of bytes from 1 to 536870888:
 
 ```typescript
 export const upload = defineWebSocket({
@@ -184,6 +184,8 @@ export const upload = defineWebSocket({
 	onMessage(socket, message) {},
 });
 ```
+
+The limit counts bytes, not characters, of the whole message, its fragments together. It bounds one message, not the number of connections or what they hold together. A client that sends the same message again after reconnecting is closed again. Send large files over HTTP.
 
 While an async `onConnect` runs, all held messages together are limited to 1 MiB, or to the route's limit if that is larger.
 

@@ -113,16 +113,6 @@ describe('createServeConfigData and createServeConfigSource', () => {
 		expect(source).toContain('"maxRequestBodySize": Infinity,');
 	});
 
-	it('records maxWebSocketMessageSize, Infinity included', () => {
-		const record = (maxWebSocketMessageSize: number) =>
-			createServeConfigSource(
-				createServeConfigData(appConfigWith({}, { maxWebSocketMessageSize }), '/app/dist/server'),
-			);
-
-		expect(record(2048)).toContain('"maxWebSocketMessageSize": 2048,');
-		expect(record(Infinity)).toContain('"maxWebSocketMessageSize": Infinity,');
-	});
-
 	it('loads a __proto__ key in serve options and serve fields back as an own property', async () => {
 		const withProtoKey = () =>
 			JSON.parse('{"__proto__": {"polluted": true}, "kept": 1}') as Record<string, unknown>;

@@ -47,6 +47,15 @@ export const DEFAULT_MAX_REQUEST_BODY_SIZE = 10 * 1024 * 1024;
  */
 export const DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE = 1024 * 1024;
 
+/**
+ * The highest `maxMessageSize` a WebSocket route may set, in bytes.
+ *
+ * @remarks
+ * Node's longest string, so that every text message within a limit can become one. Bun takes longer strings; both
+ * runtimes have this maximum so that a route behaves the same on either.
+ */
+export const MAX_WEBSOCKET_MESSAGE_SIZE = 536_870_888;
+
 export const DEFAULT_ECOPAGES_PORT = 3000;
 
 export const DEFAULT_ECOPAGES_HOSTNAME = 'localhost';

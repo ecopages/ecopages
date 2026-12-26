@@ -889,7 +889,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(failures).toEqual([expect.any(RangeError)]);
 	});
 
-	it('closes a message over the limit of its route, or else of the app, with 1009', async () => {
+	it('closes a message over the limit of its route, 1 MiB by default, with 1009', async () => {
 		const debug = vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
 		const error = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 		error.mockClear();
@@ -905,13 +905,10 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 			runtimeOrigin: 'http://localhost',
 			hostPolicy: anyHostPolicy,
 			basePath: '',
-			maxMessageSize: 16,
 			websocketHandlers: new Map([
-				['/app', handler],
+				['/default', handler],
 				['/smaller', { ...handler, maxMessageSize: 8 }],
-				['/larger', { ...handler, maxMessageSize: 32 }],
-				['/unlimited', { ...handler, maxMessageSize: Number.POSITIVE_INFINITY }],
-				['/past-32-bits', { ...handler, maxMessageSize: 2 ** 32 + 1 }],
+				['/larger', { ...handler, maxMessageSize: 2 * 1024 * 1024 }],
 			]),
 		});
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -932,17 +929,15 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		};
 
 		for (const [route, limit] of [
-			['/app', 16],
+			['/default', 1024 * 1024],
 			['/smaller', 8],
-			['/larger', 32],
+			['/larger', 2 * 1024 * 1024],
 		] as const) {
 			expect(await send(route, limit)).toBe(String(limit));
 			expect(await send(route, limit + 1)).toBe(1009);
 		}
-		expect(await send('/unlimited', 1024)).toBe('1024');
-		expect(await send('/past-32-bits', 1024)).toBe('1024');
 
-		await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(8));
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(6));
 		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Max payload size exceeded'));
 		expect(error).not.toHaveBeenCalled();
 	});
@@ -1408,7 +1403,6 @@ describe.each([
 				throw Object.assign(new Error('Cannot create a string'), { code: 'ERR_STRING_TOO_LONG' });
 			};
 			return {
-				maxMessageSize: Number.POSITIVE_INFINITY,
 				onMessage: (socket, message) => console.log('message ' + message.text),
 				onError: (_socket, error) => console.log('error ' + error.code),
 				onClose: (_socket, event) => console.log('closed ' + event.code),

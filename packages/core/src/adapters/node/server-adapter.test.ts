@@ -153,7 +153,6 @@ function makeNodeServerAdapter(
 			distDir: '.ecopages',
 			absolutePaths: { srcDir: '/tmp/app/src', distDir: '/tmp/app/.ecopages/client' },
 			integrations: [],
-			maxWebSocketMessageSize: 4096,
 		} as unknown as EcoPagesAppConfig);
 	const runtime =
 		options?.runtime ??
@@ -783,7 +782,6 @@ describe('NodeServerAdapter', () => {
 				}),
 			);
 			expect(upgrades.attach.mock.calls[0]?.[1]).not.toHaveProperty('preflight');
-			expect(upgrades.attach.mock.calls[0]?.[1]).toMatchObject({ maxMessageSize: 4096 });
 		});
 
 		it('attaches the HMR preflight in watch mode', async () => {

@@ -166,7 +166,11 @@ export interface EcopagesWebSocketHandler<
 	/**
 	 * The largest message, in bytes, this route takes from a client; a larger one closes the connection with code 1009,
 	 * which `onClose` is told too. The server warns about it once for the route.
-	 * It wins over the app's `maxWebSocketMessageSize`. Use `Infinity` for no limit.
+	 *
+	 * @remarks
+	 * A whole number from 1 to 536870888. It counts the bytes of the whole message, not of one fragment.
+	 *
+	 * @default 1048576 (1 MiB)
 	 */
 	maxMessageSize?: number;
 	context?(input: WebSocketContextFactoryInput<TParams>): TContext | Promise<TContext>;

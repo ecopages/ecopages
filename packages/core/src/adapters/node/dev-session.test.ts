@@ -18,14 +18,7 @@ const lifecycle = vi.hoisted(() => {
 	const graphBuilt = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	return {
-		events,
-		graphBuilt,
-		release,
-		hmr: undefined as unknown,
-		preflight: undefined as unknown,
-		maxMessageSize: undefined as unknown,
-	};
+	return { events, graphBuilt, release, hmr: undefined as unknown, preflight: undefined as unknown };
 });
 
 vi.mock('../shared/hmr/hmr-manager.ts', async () => {
@@ -61,9 +54,8 @@ vi.mock('../shared/runtime/runtime-server-lifecycle.ts', () => ({
 	},
 }));
 vi.mock('../shared/ws/node-http-websocket-upgrades.ts', () => ({
-	attachNodeHttpWebSocketUpgrades: (_server: unknown, options: { preflight: unknown; maxMessageSize: unknown }) => {
+	attachNodeHttpWebSocketUpgrades: (_server: unknown, options: { preflight: unknown }) => {
 		lifecycle.preflight = options.preflight;
-		lifecycle.maxMessageSize = options.maxMessageSize;
 	},
 }));
 vi.mock('../shared/runtime/dev-static-route-prewarm.ts', () => ({
@@ -148,12 +140,6 @@ describe('the hot-update socket', () => {
 		await once(client, 'open');
 		return { client, session };
 	}
-
-	it('hands the app routes the configured message limit', async () => {
-		await connect();
-
-		expect(lifecycle.maxMessageSize).toBe(1024 * 1024);
-	});
 
 	it('closes a client that sends more than 64 KiB with 1009', async () => {
 		const { client } = await connect();

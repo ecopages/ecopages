@@ -15,7 +15,6 @@ export const SERVE_CONFIG_FIELDS = [
 	'publicDir',
 	'workDir',
 	'maxRequestBodySize',
-	'maxWebSocketMessageSize',
 	'trustProxy',
 	'allowedHosts',
 	'csrf',
@@ -29,8 +28,8 @@ export const SERVE_CONFIG_FIELDS = [
  * with its options, and the stylesheet kinds of its Processors.
  *
  * @remarks
- * Every value is JSON, except a size limit of `Infinity`. Directories are relative to the app root, as the config sets
- * them; `distDir` is the folder that holds the graph.
+ * Every value is JSON, except a `maxRequestBodySize` of `Infinity`. Directories are relative to the app root, as the
+ * config sets them; `distDir` is the folder that holds the graph.
  */
 export type ServeConfigData = Pick<EcoPagesUserConfig, (typeof SERVE_CONFIG_FIELDS)[number]> & {
 	/** The app root, relative to the graph's folder. */

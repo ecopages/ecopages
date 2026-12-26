@@ -51,11 +51,6 @@ export type AttachNodeHttpWebSocketUpgradesOptions = {
 	basePath: string;
 	websocketHandlers: Map<string, EcopagesWebSocketHandler<unknown, Record<string, string>>>;
 	preflight?: NodeHttpWebSocketUpgradePreflight;
-	/**
-	 * The largest message of a route without a `maxMessageSize`, {@link DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE} when
-	 * omitted.
-	 */
-	maxMessageSize?: number;
 };
 
 const attachedUpgradeServers = new WeakSet<NodeHttpServer>();
@@ -98,17 +93,6 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 		},
 		{ kind, params, search, context },
 	);
-}
-
-/**
- * The `maxPayload` of `ws` for a limit in bytes.
- *
- * @remarks
- * `ws` reads it as a 32-bit integer in which 0 means no limit, so a fraction or a larger number would wrap around.
- */
-function toMaxPayload(limit: number): number {
-	if (limit === Number.POSITIVE_INFINITY) return 0;
-	return Math.min(Math.max(Math.floor(limit), 1), 2 ** 31 - 1);
 }
 
 function toUpgradeRequest(upgradeUrl: URL, req: IncomingMessage): Request {
@@ -205,8 +189,9 @@ function toIncomingMessage(data: RawData, isBinary: boolean): IncomingWebSocketM
  * never finish. After a failed `onConnect` no other hook runs. Without an `onMessage` hook messages are not held or
  * counted: such a connection may send heartbeats for as long as its `onConnect` runs.
  *
- * A text message too long to become a string is treated as one over the limit, since the conversion throws where no
- * hook guard is, which would stop the process.
+ * A text message that cannot become a string is treated as one over the limit, since the conversion throws where no
+ * hook guard is, which would stop the process. A route's limit is at most `MAX_WEBSOCKET_MESSAGE_SIZE`, so this
+ * is not expected to happen.
  *
  * When a message over the limit ends the connection, `onClose` is told 1009. `ws` reports 1006 then, since it stops
  * reading and so never gets the client's answer to its close frame.
@@ -241,7 +226,7 @@ async function setupNodeWebSocketConnection(
 		if (isOverLimit && !events.isRefusing) {
 			endedByMessageLimit = true;
 			warnOnce(
-				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes, or a text too long for a string. Set maxMessageSize on the route, or maxWebSocketMessageSize in eco.config.ts, to change the limit. Logged once per route.`,
+				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes, or a text too long for a string. Set maxMessageSize on the route to change the limit. Logged once per route.`,
 			);
 		}
 		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
@@ -333,8 +318,7 @@ export function attachNodeHttpWebSocketUpgrades(
 
 	const serversByLimit = new Map<number, WebSocketServer>();
 	/** `ws` takes `maxPayload` per server, so each distinct limit has one. */
-	const serverFor = (limit: number): WebSocketServer => {
-		const maxPayload = toMaxPayload(limit);
+	const serverFor = (maxPayload: number): WebSocketServer => {
 		let webSocketServer = serversByLimit.get(maxPayload);
 		if (!webSocketServer) {
 			webSocketServer = new WebSocketServer({ noServer: true, maxPayload });
@@ -395,7 +379,7 @@ export function attachNodeHttpWebSocketUpgrades(
 		const search = parseSearchParams(url.searchParams);
 		const handler = match.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 
-		const maxMessageSize = handler.maxMessageSize ?? options.maxMessageSize ?? DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE;
+		const maxMessageSize = handler.maxMessageSize ?? DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE;
 		const webSocketServer = serverFor(maxMessageSize);
 		const stopReading = readDuringHandshake(socket, head);
 

@@ -76,7 +76,7 @@ export function createServeConfigData(appConfig: EcoPagesAppConfig, graphDir: st
 	for (const field of SERVE_CONFIG_FIELDS) {
 		const value = appConfig[field];
 		if (value === undefined) continue;
-		if (field !== 'maxRequestBodySize' && field !== 'maxWebSocketMessageSize') {
+		if (field !== 'maxRequestBodySize') {
 			assertJsonValue(value, field, (keyPath, problem) => {
 				throw new Error(
 					`The config option ${keyPath} ${problem}. A production start reads it from eco.serve.mjs, so it must be JSON.`,

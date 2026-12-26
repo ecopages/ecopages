@@ -143,8 +143,6 @@ export type EcoPagesAppConfig = {
 	headers?: ResponseHeaderRule[];
 	/** The user's `maxRequestBodySize` in bytes, validated at finalization, or the default. */
 	maxRequestBodySize: number;
-	/** The user's `maxWebSocketMessageSize` in bytes, validated at finalization, or the default. */
-	maxWebSocketMessageSize: number;
 	trustProxy?: TrustProxy;
 	/** The user's `allowedHosts`, validated at finalization. */
 	allowedHosts?: AllowedHosts;

@@ -2,6 +2,7 @@
 '@ecopages/react-router': minor
 '@ecopages/core': minor
 '@ecopages/react': patch
+'@ecopages/browser-router': patch
 ---
 
 React router keeps the last 50 pages it fetched, as the browser router does, so a link or a step back to one shows it without a request. A static page is kept until the visitor leaves the site, and a `cache: { revalidate: N }` page for at most N seconds. A `cache: 'dynamic'` page is still fetched on every visit, and so is a view that a handler renders with `ctx.render()`: it is now sent with `Cache-Control: no-store` unless the handler sets that header. Before, the browser router kept such a view until the visitor left the site.

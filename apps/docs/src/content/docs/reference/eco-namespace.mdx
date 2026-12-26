@@ -227,7 +227,7 @@ What a route file may export is in [Pages](/docs/core/pages#what-a-route-file-ex
 
 ### `eco.html()`
 
-Declares the document shell, `src/includes/html.*`, rendered once per page around the Layouts. It takes the [options of `eco.component()`](#ecocomponent), and its `render` receives `HtmlTemplateProps`: `children`, `language`, `metadata`, `headContent` and `pageProps`.
+Declares the document shell, `src/includes/html.*`, rendered once per page around the Layouts. It takes the [options of `eco.component()`](#ecocomponent), and its `render` receives `HtmlTemplateProps`: `children`, `metadata` and `pageProps`, the props of the Page. Write what every page needs in `<head>`, and the language, in the template itself.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -237,11 +237,10 @@ export default eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./document.css'],
 	},
-	render: ({ children, metadata, headContent }) => (
+	render: ({ children, metadata }) => (
 		<html lang="en">
 			<head>
 				<title>{metadata.title}</title>
-				{headContent}
 			</head>
 			<body>{children}</body>
 		</html>

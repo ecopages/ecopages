@@ -201,7 +201,38 @@ export const ReloadOrder = eco.component({
 
 A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. Neither runs when a Page renders the component, so a Page that shows `<Order id={id} />` checks the order itself. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`. Leaving either out is an error.
 
-The component shows the answer to its last request, and never one for props it no longer has. When `refresh()` fails, its promise rejects and the component keeps what it shows. When new props make the browser ask for the component and that request fails, the error goes to the nearest error boundary, and trying again sends a new request.
+The component shows the answer to its last request, and never one for props it no longer has. When the request is refused, or the `render` of the component throws, the promise of `refresh()` rejects and the component keeps what it shows.
+
+An error that a component inside it throws arrives as part of the answer. `refresh()` resolves, and the error goes to the nearest error boundary, as does the error of a request that new props make. Without a boundary the whole Page stops working, so put one around a component that refreshes:
+
+```tsx
+import { Component, type ReactNode } from 'react';
+
+export class PartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+	override state = { failed: false };
+
+	static getDerivedStateFromError() {
+		return { failed: true };
+	}
+
+	override render(): ReactNode {
+		if (!this.state.failed) return this.props.children;
+		return (
+			<button type="button" onClick={() => this.setState({ failed: false })}>
+				Something went wrong. Try again
+			</button>
+		);
+	}
+}
+```
+
+Use it on the Page, around the server component. "Try again" asks the server for it once more:
+
+```tsx
+<PartBoundary>
+	<Order id={id} />
+</PartBoundary>
+```
 
 `useRefresh()` needs a Page that hydrates, with a `router` or `hydratePages`.
 

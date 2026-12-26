@@ -108,12 +108,14 @@ The second check reads the hooks of React from an internal field. A test fails w
 
 `POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when it declares a function or a part with `refresh` (`serverRequirements`). The order is fixed, and nothing the caller sent is read before the guard allows it:
 
-1. Core refuses another method, and the route a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
+1. Only a `POST` reaches the route, which refuses a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
 2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.
 4. The body is read and `input` validated.
 5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
 
 One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent. When the caller drops a streamed answer, the signal aborts too.
+
+**Where an error ends up.** A refused request and an error of the part's own `render` are the root of the Flight output, so `refresh()` rejects and the part keeps what it shows. An error of a component inside it, a nested server component too, is a later row of an answer with status `200`. `refresh()` resolves, and React throws the error as it renders that row. The part has no error boundary of its own, so without one of the app's around it the Page loses its React root.
 
 A function without a guard throws when its module is evaluated, so it fails the build. A module that no Page imports statically was not evaluated by then, and `checkUnseenFunctions()` loads it before the server listens.

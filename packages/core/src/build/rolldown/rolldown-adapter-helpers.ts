@@ -82,8 +82,6 @@ const PRESERVED_MODULE_NAME_HASH_LENGTH = 16;
 
 let corePackageNames: Set<string> | undefined;
 
-const CORE_RUNTIME_BUNDLED_PACKAGES = new Set<string>(['ws']);
-
 /**
  * Returns the set of packages declared as direct dependencies in core's own
  * `package.json` (all dependency fields combined).
@@ -296,10 +294,7 @@ function describePackagesOutsideAppRoot(outputLabel: string, packageNames: Itera
 
 function isUndeclaredPackageImport(id: string, contextRoot: string): boolean {
 	return (
-		!isNodeBuiltinSpecifier(id) &&
-		!CORE_RUNTIME_BUNDLED_PACKAGES.has(toPackageRootSpecifier(id)) &&
-		isPackageImport(id, contextRoot) &&
-		!isDeclaredAppPackageImport(id, contextRoot)
+		!isNodeBuiltinSpecifier(id) && isPackageImport(id, contextRoot) && !isDeclaredAppPackageImport(id, contextRoot)
 	);
 }
 
@@ -364,10 +359,9 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * directory.
  *
  * Packages the app declares stay bare specifiers through the `external`
- * option, which Rolldown checks before this hook. Packages in
- * `CORE_RUNTIME_BUNDLED_PACKAGES`, workspace and source packages other than
- * the Ecopages packages, anything
- * that does not resolve are bundled. On Windows a package on another drive than
+ * option, which Rolldown checks before this hook. Workspace and source packages
+ * other than the Ecopages packages, and anything that does not resolve, are
+ * bundled. On Windows a package on another drive than
  * `outdir` stays external as a `file:` URL.
  */
 export function createInstalledPackageExternalPlugin(

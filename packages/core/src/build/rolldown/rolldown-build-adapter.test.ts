@@ -2335,36 +2335,6 @@ describe('RolldownBuildAdapter', () => {
 		expect(result.logs.map((log) => log.message).join('\n')).toContain('nested/entry');
 	});
 
-	test('externalPackages bundles Core runtime dependencies with CommonJS named exports', async () => {
-		const entrypoint = writeFixture(
-			'entry.ts',
-			"import { WebSocketServer } from 'ws';\nexport { WebSocketServer };\n",
-		);
-		const adapter = new RolldownBuildAdapter();
-		const outdir = path.join(workDir, 'dist');
-		const localRequire = createRequire(import.meta.url);
-		const nodeModulesDir = path.join(workDir, 'node_modules');
-		mkdirSync(nodeModulesDir, { recursive: true });
-		symlinkSync(path.dirname(localRequire.resolve('npm-ws')), path.join(nodeModulesDir, 'ws'), 'dir');
-		const result = await adapter.build({
-			environment: 'server' as const,
-			entrypoints: [entrypoint],
-			outdir,
-			target: 'node',
-			format: 'esm',
-			externalPackages: true,
-			root: workDir,
-		});
-
-		assertBuildSucceeded(result, 'Build failed');
-		assert.ok(result.outputs.length > 0, 'at least one output file');
-		const firstOutput = result.outputs[0]!;
-		const code = readFileSync(firstOutput.path, 'utf-8');
-		expect(code).not.toMatch(/from ['"]ws['"]/);
-		expect(code).not.toMatch(/from ['"][^'"]*\/ws\/index\.js['"]/);
-		expect(code).toContain('WebSocketServer');
-	});
-
 	test('externalPackages does not externalize plugin-owned virtual modules', async () => {
 		const entrypoint = writeFixture(
 			'virtual-entry.ts',

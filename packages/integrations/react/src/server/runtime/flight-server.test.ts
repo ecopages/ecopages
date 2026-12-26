@@ -1,15 +1,20 @@
 import { eco } from '@ecopages/core';
+import { HttpError } from '@ecopages/core/errors';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { Writable } from 'node:stream';
 import { path } from '@ecopages/file-system/path';
 import * as react from 'react';
-import { createElement, Fragment, useState, type ComponentType, type ReactNode } from 'react';
-import { renderToPipeableStream } from 'react-dom/server';
+import { createElement, Fragment, Suspense, useState, type ComponentType, type ReactNode } from 'react';
+import * as reactDomServer from 'react-dom/server';
+import * as reactDomServerNode from 'react-dom/server.node';
+import * as reactDomStatic from 'react-dom/static';
 import { build } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { setResolvedLazyTriggers } from '../../../../../core/src/eco/component-internal-state.ts';
+import { renderReactHtml, type ReactRuntimeModules } from '../../render/react-runtime.ts';
+import { streamReactHtml } from '../../render/react-stream.ts';
 import { runWithRenderSignal } from '../../render/render-signal.ts';
 import { serverComponent } from '../index.ts';
 import { createClientReference, registerClientModule } from './client-reference.ts';
@@ -51,23 +56,26 @@ function renderHtml(
 ): Promise<string> {
 	return new Promise((resolve, reject) => {
 		let html = '';
-		const stream = renderToPipeableStream(createElement('main', null, createElement(component, props)), {
-			onAllReady: () =>
-				stream.pipe(
-					new Writable({
-						write: (chunk, _encoding, done) => {
-							html += String(chunk);
-							done();
-						},
-						final: (done) => {
-							done();
-							resolve(html);
-						},
-					}),
-				),
-			onShellError: reject,
-			onError: () => undefined,
-		});
+		const stream = reactDomServer.renderToPipeableStream(
+			createElement('main', null, createElement(component, props)),
+			{
+				onAllReady: () =>
+					stream.pipe(
+						new Writable({
+							write: (chunk, _encoding, done) => {
+								html += String(chunk);
+								done();
+							},
+							final: (done) => {
+								done();
+								resolve(html);
+							},
+						}),
+					),
+				onShellError: reject,
+				onError: () => undefined,
+			},
+		);
 	});
 }
 
@@ -315,6 +323,114 @@ describe('a Component of another Integration', () => {
 		const children = createElement(Fragment, null, createElement(Probe), createElement(Badge));
 		expect(await renderPage(part, children)).toContain('<section>queued-badge</section>');
 		expect(subjects).toEqual([undefined]);
+	});
+});
+
+describe('what a Page throws', () => {
+	const runtime = { react, reactDomServer, reactDomServerNode, reactDomStatic } as ReactRuntimeModules;
+	const renderFinished = (element: ReactNode) =>
+		renderReactHtml(runtime, element, { timeoutMs: 5000, label: 'Page' });
+	const onError = vi.fn();
+	const renderStreamed = (element: ReactNode) =>
+		streamReactHtml(runtime, element, { renderId: 'eco-1', signal: new AbortController().signal, onError });
+	const pages = [
+		['HTML only', 'finished', plain, renderFinished],
+		['HTML only', 'streamed', plain, renderStreamed],
+		['Flight', 'finished', withFlight, renderFinished],
+		['Flight', 'streamed', withFlight, renderStreamed],
+	] as const;
+	const later = () => new Promise((resolve) => setImmediate(resolve));
+
+	it.each(pages)('answers the request, in a part sent as %s on a %s Page', async (_sent, _page, create, render) => {
+		const logged = vi.spyOn(console, 'error').mockClear();
+		onError.mockClear();
+		for (const answer of [HttpError.NotFound('No such order'), Response.redirect('https://example.com/new')]) {
+			const refuse = async () => {
+				await later();
+				throw answer;
+			};
+			const own = create(refuse);
+			const nested = create(async () => createElement('section', null, createElement(refuse)));
+			for (const Part of [own, nested]) {
+				const twice = createElement('main', null, createElement(Part), createElement(Part));
+				await expect(render(twice)).rejects.toBe(answer);
+			}
+		}
+		expect(logged).not.toHaveBeenCalled();
+		expect(onError).not.toHaveBeenCalled();
+	});
+
+	it.each(pages)(
+		'fails as it was thrown, in a part sent as %s on a %s Page',
+		async (_sent, _page, create, render) => {
+			const logged = vi.spyOn(console, 'error').mockClear();
+			const failure = new RangeError('The database is gone');
+			const Part = create(async () => {
+				throw failure;
+			});
+			await expect(render(createElement('main', null, createElement(Part)))).rejects.toBe(failure);
+			expect(logged.mock.calls.flat().join(' ')).toMatch(/digest \w{8}/);
+		},
+	);
+
+	it('is logged once, with its digest, when a boundary of the Page catches it', async () => {
+		const missing = HttpError.NotFound('No such order');
+		const failure = new RangeError('The database is gone');
+		for (const [thrown, level] of [
+			[missing, 'log'],
+			[failure, 'error'],
+		] as const) {
+			const logged = { log: vi.spyOn(console, 'log'), error: vi.spyOn(console, 'error') };
+			logged.log.mockReset();
+			logged.error.mockReset();
+			const Part = plain(async () => {
+				await later();
+				throw thrown;
+			});
+			const page = createElement(
+				'main',
+				null,
+				createElement(Suspense, { fallback: createElement('i', null, 'none') }, createElement(Part)),
+			);
+			expect(await renderFinished(page)).toContain('<i>none</i>');
+			expect(logged[level]).toHaveBeenCalledOnce();
+			expect(logged[level].mock.calls.flat().join(' ')).toMatch(/digest \w{8}/);
+			expect(logged[level === 'log' ? 'error' : 'log']).not.toHaveBeenCalled();
+
+			onError.mockClear();
+			const { frames } = await renderStreamed(page);
+			for await (const _frame of frames);
+			expect(onError).toHaveBeenCalledExactlyOnceWith(thrown, true);
+		}
+	});
+
+	it('is logged without the target of a redirect, whose query can hold a token', async () => {
+		const logged = vi.spyOn(console, 'log').mockReset();
+		const redirect = Response.redirect('https://id.example.com/?token=SECRET');
+		const Part = plain(() => Promise.reject(redirect));
+		await expect(renderFinished(createElement('main', null, createElement(Part)))).rejects.toBe(redirect);
+		expect(logged.mock.calls.flat().join(' ')).toMatch(/digest \w{8}\): 302$/);
+	});
+
+	it('leaves only a failure to report beside it', async () => {
+		const logged = vi.spyOn(console, 'error').mockClear();
+		onError.mockClear();
+		const failure = new RangeError('The menu is gone');
+		const fail = (error: Error) => async () => {
+			throw error;
+		};
+		const page = createElement(
+			'main',
+			null,
+			createElement(fail(HttpError.NotFound('first'))),
+			createElement(fail(HttpError.NotFound('second'))),
+			createElement(fail(failure)),
+		);
+		await expect(renderFinished(page)).rejects.toThrow('first');
+		await expect(renderStreamed(page)).rejects.toThrow('first');
+		await later();
+		expect(logged).toHaveBeenCalledExactlyOnceWith(failure);
+		expect(onError).toHaveBeenCalledExactlyOnceWith(failure, false);
 	});
 });
 

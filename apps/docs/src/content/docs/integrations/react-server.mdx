@@ -115,6 +115,8 @@ The build cannot see everything. It reads the source and renders the static page
 
 A `'use client'` file marks browser components too, in your app and in an installed package. Import such a component into a server component and render it. Server code can render what such a file exports or pass it on, not call it or look into it: export `DialogRoot`, not `Dialog.Root`. A package that imports its own CSS files is not supported yet.
 
+To answer with a 404 or a redirect, a server component, or a component inside it, throws as a Page does: `throw HttpError.NotFound()`, or a `Response` for a [redirect](/docs/core/routing#redirects). The same rules hold: not inside a `<Suspense>` boundary, and not in a refresh, whose answer has another way to [report an error](#refresh).
+
 React's `cache()` works in server components: a server component and those it renders share one answer for the same arguments. Two server components that the page renders do not.
 
 A file that imports React or a client component, directly or through other files, is loaded once for pages and once for server components. Keep a database connection in a file that does neither.

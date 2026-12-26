@@ -19,6 +19,7 @@ const CASES = [
 	['/strict-policy/', 'Strict policy'],
 	['/lazy-scripts/', 'Lazy scripts'],
 	['/late/', 'Late lines'],
+	['/orders/old-7/', 'A moved order'],
 	['/timed-out/', 'Timed out'],
 	['/timed-out-streamed/', 'Timed out, streamed'],
 ] as const;

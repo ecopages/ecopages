@@ -13,7 +13,7 @@
 import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable } from 'node:stream';
-import { runWithComponentRenderContext } from '@ecopages/core/integration';
+import { runWithComponentRenderContext, shouldLogPageFailure } from '@ecopages/core/integration';
 import { Logger } from '@ecopages/logger';
 import {
 	createElement,
@@ -32,6 +32,7 @@ import {
 	FOREIGN_SUBTREE_TAG,
 } from '../../hydration/foreign-subtree.ts';
 import { runWithRenderSignal } from '../../render/render-signal.ts';
+import { keepThrownError } from '../../render/thrown-errors.ts';
 import type { DeclaredIdentity } from '../types.ts';
 import type { CallLifetime } from './endpoint.ts';
 import { installModuleRequire, registerClientModule } from './client-reference.ts';
@@ -139,15 +140,21 @@ class FlightBytes {
 }
 
 /**
- * Logs an error of a part and gives the browser its digest.
+ * Logs what a part threw and gives the browser its digest.
  *
  * @remarks
- * React's production build sends the digest and not the message.
+ * React's production build sends the digest and not the message. A redirect or a 404 is logged too, as information: the
+ * browser can meet its digest later, in an element a client component did not show at first. The target of a redirect
+ * stays out, since its query can hold a token.
  */
 function reportError(error: unknown, part: string | undefined): string {
 	const digest = randomUUID().slice(0, 8);
 	explainServerError(error, part);
-	appLogger.error(`A server part failed (digest ${digest})`, error as Error);
+	if (!shouldLogPageFailure(error))
+		appLogger.info(
+			`A server part answered (digest ${digest}): ${error instanceof Response ? error.status : String(error)}`,
+		);
+	else appLogger.error(`A server part failed (digest ${digest})`, error as Error);
 	return digest;
 }
 
@@ -158,12 +165,19 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 			signal,
 			identity,
 			hasLeft = () => signal.aborted,
-		}: { signal: AbortSignal; identity: DeclaredIdentity; hasLeft?: () => boolean },
+			onError = (error) => reportError(error, identity.name),
+		}: {
+			signal: AbortSignal;
+			identity: DeclaredIdentity;
+			hasLeft?: () => boolean;
+			/** Returns the digest the browser gets. */
+			onError?: (error: unknown) => string;
+		},
 	): FlightRender => {
 		const render = runWithRenderSignal(signal, () =>
 			runInsideFlight(describePart(identity), () =>
 				renderer.renderToPipeableStream(model, {
-					onError: (error) => (hasLeft() ? undefined : reportError(error, identity.name)),
+					onError: (error) => (hasLeft() ? undefined : onError(error)),
 				}),
 			),
 		);
@@ -192,9 +206,16 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 			? { children: renderer.createElement(SlotReference, { name: 'children' }) }
 			: undefined;
 		const output = new PassThrough();
-		start(renderer.createElement(part, { ...props, ...slot }), { signal: getPartSignal(), identity }).pipe(
-			leaveFlight(output),
-		);
+		const signal = getPartSignal();
+		start(renderer.createElement(part, { ...props, ...slot }), {
+			signal,
+			identity,
+			onError(error) {
+				const digest = reportError(error, identity.name);
+				keepThrownError(signal, digest, error);
+				return digest;
+			},
+		}).pipe(leaveFlight(output));
 		return output;
 	};
 

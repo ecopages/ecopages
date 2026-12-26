@@ -320,7 +320,7 @@ export type IntegrationRendererHooks = {
 	/**
 	 * Optional wrapper around the route render, for scoping such as HMR ownership.
 	 * @remarks Core already wraps whatever this throws with `createRenderError('Error rendering page')`,
-	 * keeping the original error as `cause` and passing an `HttpError` through. Do not catch and re-wrap.
+	 * keeping the original error as `cause` and passing an `HttpError` or a `Response` through. Do not catch and re-wrap.
 	 */
 	renderRoute?: <C>(
 		renderOptions: IntegrationRendererRenderOptions<C>,
@@ -771,16 +771,15 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Create an HttpError for unexpected render failures.
+	 * What a failed render throws: an HttpError for an unexpected failure.
 	 * @param message - Error message
 	 * @param cause - Original error if available
-	 * @returns The original HttpError when the cause is already one, otherwise a 500 HttpError that keeps the
-	 * original failure as `cause`
-	 * @remarks HttpError from pages (for example NotFound from content lookup) must keep its
-	 * status so the request matcher can serve a 404 instead of a 500.
+	 * @returns The cause itself when it answers the request, otherwise a 500 HttpError that keeps it as `cause`
+	 * @remarks An HttpError from a Page (for example NotFound from content lookup) must keep its status so the request
+	 * matcher can serve a 404 instead of a 500, and a Response, such as a redirect, is the answer.
 	 */
-	protected createRenderError(message: string, cause?: unknown): HttpError {
-		if (cause instanceof HttpError) {
+	protected createRenderError(message: string, cause?: unknown): HttpError | Response {
+		if (cause instanceof HttpError || cause instanceof Response) {
 			return cause;
 		}
 		const errorMessage = cause instanceof Error ? `${message}: ${cause.message}` : message;
@@ -1617,7 +1616,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	}
 
 	/**
-	 * Renders the route, wrapping whatever it throws as `Error rendering page`.
+	 * Renders the route, wrapping a failure as `Error rendering page`.
 	 * Integrations can add preparation and final HTML hooks around core composition.
 	 */
 	async render(options: IntegrationRendererRenderOptions<C>): Promise<RouteRendererBody> {

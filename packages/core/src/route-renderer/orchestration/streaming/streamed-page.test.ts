@@ -795,7 +795,7 @@ describe('a CSP nonce', () => {
 			expect(response.headers.get('Cache-Control')).toBe('no-store, must-revalidate');
 			const chosen = await render({ nonce: 'abc123', headers: { 'Cache-Control': 'private' } });
 			expect(chosen.headers.get('Cache-Control')).toBe('private');
-			expect((await render({})).headers.has('Cache-Control')).toBe(false);
+			expect((await render({})).headers.get('Cache-Control')).toBe('no-store, must-revalidate');
 		},
 	);
 });

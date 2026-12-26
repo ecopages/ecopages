@@ -198,3 +198,26 @@ test('a refresh is for a signed-in person, and only for their own order', async 
 	await expect(other.getByTestId('refresh-problem')).toContainText('No such order');
 	await expect(other.getByTestId('packed')).toHaveText(before ?? '');
 });
+
+test('a call drops the pages the router kept, so none hides what it changed', async ({ page }) => {
+	await page.goto('/server-function/');
+	await hydrate(page);
+	const starts: string[] = [];
+	page.on('request', (request) => {
+		if (new URL(request.url()).pathname === '/') starts.push(request.method());
+	});
+	const visitStartAndReturn = async () => {
+		await page.getByRole('link', { name: 'Start', exact: true }).click();
+		await page.waitForURL((url) => url.pathname === '/');
+		await page.getByRole('link', { name: 'Server function', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Server time' })).toBeVisible();
+	};
+	await visitStartAndReturn();
+	await visitStartAndReturn();
+	expect(starts).toEqual(['GET']);
+
+	await page.getByRole('button', { name: 'Server time' }).click();
+	await expect(page.getByTestId('answer')).toContainText('"now":"20');
+	await visitStartAndReturn();
+	expect(starts).toEqual(['GET', 'GET']);
+});

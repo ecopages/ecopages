@@ -124,13 +124,19 @@ Every request, a prefetch included, sends `x-ecopages-finished-html` (`FINISHED_
 
 ### HTML cache
 
-Browser-router prefetches into the shared cache and reads it on click. React-router fetches with `bypassCache` and only writes to it.
+Both routers read and fill one cache. Browser-router also prefetches into it. React-router passes `bypassCache` for a reload and for the page that is shown.
+
+- **How many.** It keeps 50 pages by the URL they ended on, and drops the one used longest ago. A requested URL that differs only by its trailing slash points to the page.
+- **Redirects.** A page another URL redirected to is kept under its own URL only, and the next navigation to that other URL asks the server again. A guard may redirect one visit and not the next, and a script cannot read whether a redirect may be reused.
 
 - **What is stored.** `Cache-Control: no-store` or an unqualified `no-cache` keeps a page out and drops any copy held for its URLs. `max-age=0` and `must-revalidate` do not, because a static page is sent that way and is meant to be reused.
 - **How long.** A copy expires after the positive `max-age` of its response, or else after the seconds in `x-ecopages-revalidate` (`REVALIDATE_HEADER`), which the server sends with a `{ revalidate }` Page. The response's `Age` counts against that time. With neither, the copy lasts until it is invalidated.
+- **Dynamic pages.** `keepDynamicFor` keeps a page that forbids reuse for that many seconds. Only react-router passes it, from `keepDynamicPages`, and only in production: in development every page is sent `no-store`, so that an edit shows. Browser-router never gets such a copy.
+- **Explicit views.** A view a handler renders with `ctx.render()` is sent `no-store` unless the handler sets `Cache-Control`, so neither router keeps it.
+- **After a server function.** `callServerFunction()` in `@ecopages/react` calls `clearNavigationHtmlCache()` when a call starts and when it ends, whatever the answer. A refresh of a server component does not: a render changes nothing.
 - **Prefetch.** `prefetch: true` follows the same rules, so a prefetched page that forbids reuse is fetched again by the click.
 - **A click during its prefetch.** The navigation waits for the prefetch's response headers. If they allow reuse it waits for the body and reads the cache, so a hover and its click are one request. If not, it requests the page at once. It never waits for a prefetch sent with `priority: 'low'`.
-- **Older responses.** A prefetch that a newer fetch or an invalidation has overtaken stores nothing.
+- **Older responses.** A fetch that a newer one or an invalidation has overtaken stores nothing. Its page may have been rendered before the change.
 
 ### CSP nonce
 

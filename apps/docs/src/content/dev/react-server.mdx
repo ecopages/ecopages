@@ -115,6 +115,8 @@ The second check reads the hooks of React from an internal field. A test fails w
 
 `POST <basePath>/_eco/server/<id>` is one route, which the serve half adds through `routes()`. The app needs a server for it when it declares a function or a part with `refresh` (`serverRequirements`). The order is fixed, and nothing the caller sent is read before the guard allows it:
 
+In the browser, `callServerFunction()` (`runtime/call-server.ts`) also drops the pages the routers keep ([HTML cache](/dev/navigation#html-cache)). A refresh posts with `postToServer()`, which does not.
+
 1. Only a `POST` reaches the route, which refuses a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
 2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.

@@ -131,6 +131,37 @@ Forms are submitted by the browser. Links are not prefetched.
 
 When the next page cannot be shown in place, the router loads it in full. That covers an error status, a page module that fails to load, a new deploy, and an error no error boundary catches while the next page renders.
 
+### Kept pages
+
+The router keeps the last 50 pages it fetched in memory, so a link or a step back to one shows it without a request. How long depends on the page's [Cache Strategy](/docs/server/caching):
+
+| Page | Kept |
+| :--- | :--- |
+| Static | Until the visitor leaves the site |
+| `cache: { revalidate: N }` | At most N seconds. An invalidation on the server does not reach the copy before then |
+| `cache: 'dynamic'`, or a view a handler renders with `ctx.render()` | Not kept, unless you set `keepDynamicPages` |
+
+A handler that sets its own `Cache-Control` decides itself: a positive `max-age` keeps the page that long.
+
+The router always asks the server for the page that is already shown, so `navigate(location.href, { replace: true })` loads it again. The page the visitor lands on is not kept either: the first return to it fetches it. A link that redirects to another page asks the server on every visit.
+
+`keepDynamicPages` is the number of seconds a dynamic page may be shown again. A step back to a list then takes no request, and the list can be up to that old:
+
+```typescript
+reactPlugin({ router: ecoRouter({ keepDynamicPages: 30 }) });
+```
+
+Every call of a [server function](/docs/integrations/react-server#a-server-function) drops all kept pages, since it may have changed any of them. After a change you make another way, such as a `fetch` to your own route, drop them yourself. Do the same when the user signs in or out without a full page load:
+
+```typescript
+import { clearNavigationHtmlCache } from '@ecopages/core/client';
+
+await fetch('/api/orders', { method: 'POST', body });
+clearNavigationHtmlCache();
+```
+
+In development every page is fetched on every visit, so you always see your last edit.
+
 ### View transitions
 
 Add `data-view-transition` with the same name to one element on each page to animate it between them:
@@ -191,6 +222,7 @@ reactPlugin({ router: ecoRouter({ scrollBehavior: 'auto' }) });
 | `scrollBehavior` | `'top' \| 'preserve' \| 'auto'` | `'top'` | `top` scrolls to the top after every navigation, back and forward included. `auto` does so only when the path changes, `preserve` never |
 | `smoothScroll` | `boolean` | `false` | Scroll smoothly |
 | `persistLayouts` | `boolean` | `true` | Keep a layout mounted when the next page uses it too |
+| `keepDynamicPages` | `number` | `0` | Seconds a page rendered on every request may be shown again without one. See [Kept pages](#kept-pages) |
 | `debug` | `boolean` | `false` | Log each link the router intercepts or leaves alone |
 
 ### `useRouter()`
@@ -256,5 +288,6 @@ bootPage<MyRouterOptions>({
 | Layout Persistence | Via React component tree | Via `data-eco-persist`     |
 | View transitions   | Yes                      | Yes                        |
 | Prefetching        | No                       | Yes                        |
+| Kept pages         | Yes, dynamic ones opt in | Yes, never dynamic ones    |
 | GET forms          | No                       | Yes                        |
 | State Preservation | React state in layout    | DOM element state          |

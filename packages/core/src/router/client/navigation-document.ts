@@ -14,6 +14,15 @@ export type FetchedNavigationPage = {
 export type FetchNavigationPageOptions = {
 	signal?: AbortSignal;
 	bypassCache?: boolean;
+	/**
+	 * Seconds a page whose response forbids reuse, such as one with `cache: 'dynamic'`, may be shown again without a
+	 * request. With none, such a page is not kept.
+	 *
+	 * @remarks
+	 * It overrides `no-store`, so only an app that accepts a page this old may ask for it. The copy stays in the memory
+	 * of the open document.
+	 */
+	keepDynamicFor?: number;
 	priority?: 'high' | 'low' | 'auto';
 	/**
 	 * Marks the fetch as a prefetch, ahead of a click that may never come.
@@ -35,9 +44,16 @@ type CachedNavigationHtml = {
 	fetchedAt: number;
 	/** Milliseconds the copy may be reused for, or `null` when the response set no limit. */
 	maxAgeMs: number | null;
+	/** Whether the response forbade reuse, so only a reader that passes `keepDynamicFor` gets the copy. */
+	isDynamic: boolean;
 };
 
+/** How many pages are kept. The one used longest ago makes room for the next. */
+const MAX_KEPT_PAGES = 50;
+
+/** The kept pages by the URL each ended on, the one used longest ago first. */
 const navigationHtmlCache = new Map<string, CachedNavigationHtml>();
+/** The URL each requested URL of a kept page ended on. */
 const finalUrlByRequest = new Map<string, string>();
 /** A prefetch in flight: whether its response may be reused, known once its headers arrive, and its end. */
 type PendingPrefetch = {
@@ -61,28 +77,37 @@ function getCacheKey(href: string | URL): string {
  *
  * @remarks
  * An expired copy is dropped with its redirect aliases, so the caller fetches the page again.
+ *
+ * @param options.dynamic - Also returns a page whose response forbade reuse, kept by
+ * {@link FetchNavigationPageOptions.keepDynamicFor}.
  */
-export function getCachedNavigationHtml(href: string | URL): string | null {
+export function getCachedNavigationHtml(href: string | URL, options: { dynamic?: boolean } = {}): string | null {
 	const key = getCacheKey(href);
-	const entry = navigationHtmlCache.get(key);
+	const finalKey = finalUrlByRequest.get(key) ?? key;
+	const entry = navigationHtmlCache.get(finalKey);
 	if (!entry) return null;
 	if (entry.maxAgeMs !== null && Date.now() - entry.fetchedAt > entry.maxAgeMs) {
 		invalidateNavigationHtml(key);
 		return null;
 	}
+	if (entry.isDynamic && !options.dynamic) return null;
+	navigationHtmlCache.delete(finalKey);
+	navigationHtmlCache.set(finalKey, entry);
 	return entry.html;
 }
 
 /**
- * Stores a fetched document under its requested and final URLs.
+ * Stores a fetched document under its requested and final URLs, and drops the one used longest ago when too many are
+ * kept.
  *
  * @param options.maxAge - Seconds the copy may be reused for, counted from now; no limit when omitted
+ * @param options.isDynamic - Whether the response forbade reuse, so only a caller that asks for such pages gets it
  */
 export function cacheNavigationHtml(
 	href: string | URL,
 	html: string,
 	finalHref: string | URL = href,
-	options: { maxAge?: number } = {},
+	options: { maxAge?: number; isDynamic?: boolean } = {},
 ): void {
 	const requestedKey = getCacheKey(href);
 	const finalKey = getCacheKey(finalHref);
@@ -90,11 +115,22 @@ export function cacheNavigationHtml(
 		html,
 		fetchedAt: Date.now(),
 		maxAgeMs: options.maxAge === undefined ? null : options.maxAge * 1000,
+		isDynamic: options.isDynamic === true,
 	};
-	navigationHtmlCache.set(requestedKey, entry);
+	navigationHtmlCache.delete(finalKey);
 	navigationHtmlCache.set(finalKey, entry);
 	finalUrlByRequest.set(requestedKey, finalKey);
 	finalUrlByRequest.set(finalKey, finalKey);
+	const [oldestKey] = navigationHtmlCache.keys();
+	if (navigationHtmlCache.size > MAX_KEPT_PAGES && oldestKey !== undefined) dropPage(oldestKey);
+}
+
+/** Drops the kept page that ended on `finalKey`. Returns the requested URLs that led to it. */
+function dropPage(finalKey: string): string[] {
+	navigationHtmlCache.delete(finalKey);
+	const requestKeys = [...finalUrlByRequest].flatMap(([requestKey, key]) => (key === finalKey ? [requestKey] : []));
+	for (const requestKey of requestKeys) finalUrlByRequest.delete(requestKey);
+	return requestKeys;
 }
 
 /**
@@ -102,35 +138,25 @@ export function cacheNavigationHtml(
  * requested URL that redirected to the same target.
  *
  * @remarks
- * A prefetch of the URL still in flight is disowned: it stores nothing, and a navigation does not wait for it,
+ * A fetch of the URL still in flight is disowned: it stores nothing, and a navigation does not wait for a prefetch,
  * so the next navigation fetches a page newer than the invalidation.
  */
 export function invalidateNavigationHtml(href: string | URL): void {
 	const key = getCacheKey(href);
 	const finalKey = finalUrlByRequest.get(key) ?? key;
-	for (const [requestKey, mappedFinalKey] of finalUrlByRequest) {
-		if (mappedFinalKey === finalKey) {
-			navigationHtmlCache.delete(requestKey);
-			finalUrlByRequest.delete(requestKey);
-			latestNetworkFetch.set(requestKey, ++networkFetchSequence);
-			pendingPrefetches.delete(requestKey);
-		}
-	}
-	navigationHtmlCache.delete(key);
-	navigationHtmlCache.delete(finalKey);
-	for (const urlKey of new Set([key, finalKey])) {
+	for (const urlKey of new Set([key, finalKey, ...dropPage(finalKey)])) {
 		latestNetworkFetch.set(urlKey, ++networkFetchSequence);
 		pendingPrefetches.delete(urlKey);
 	}
 }
 
-type NavigationCacheControl = {
-	/** Whether the body may not be served again without asking the server. */
-	forbidsReuse: boolean;
-	/** Seconds the body may be reused for, or `undefined` when the response sets no limit. */
-	maxAge: number | undefined;
-	/** Whether a shared cache's `Age` had already used up `maxAge` when the body arrived. */
-	staleOnArrival: boolean;
+type PageReuse = {
+	/** Whether the page may be shown again without asking the server. */
+	reusable: boolean;
+	/** Seconds the page may be reused for, or `undefined` when nothing sets a limit. */
+	maxAge?: number;
+	/** Whether the response forbids what `reusable` allows. */
+	isDynamic?: boolean;
 };
 
 /**
@@ -143,9 +169,11 @@ type NavigationCacheControl = {
  * `max-age`, or else the page's `revalidate` time in {@link REVALIDATE_HEADER}, limits reuse. A qualified
  * `no-cache="field"` only covers the named header fields and leaves the body reusable. A shared cache in front of the
  * server reports the time it already held the body in `Age`, which counts against that time; a body that arrives with
- * none of it left is stale on arrival. `s-maxage` is for shared caches and is ignored.
+ * none of it left may not be reused. `s-maxage` is for shared caches and is ignored.
+ *
+ * @param keepDynamicFor - See {@link FetchNavigationPageOptions.keepDynamicFor}
  */
-function readCacheControl(headers: Headers): NavigationCacheControl {
+function readPageReuse(headers: Headers, keepDynamicFor = 0): PageReuse {
 	let forbidsReuse = false;
 	let maxAge = 0;
 	for (const directive of (headers.get('Cache-Control') ?? '').toLowerCase().split(',')) {
@@ -154,12 +182,14 @@ function readCacheControl(headers: Headers): NavigationCacheControl {
 		const match = /^max-age\s*=\s*"?(\d+)"?$/.exec(name);
 		if (match) maxAge = Number(match[1]);
 	}
+	if (forbidsReuse) return { reusable: keepDynamicFor > 0, maxAge: keepDynamicFor, isDynamic: true };
+
 	const reuseTime = maxAge > 0 ? maxAge : Number.parseInt(headers.get(REVALIDATE_HEADER) ?? '', 10);
-	if (Number.isNaN(reuseTime)) return { forbidsReuse, maxAge: undefined, staleOnArrival: false };
+	if (Number.isNaN(reuseTime)) return { reusable: true };
 
 	const age = Number.parseInt(headers.get('Age') ?? '', 10);
 	const remaining = reuseTime - (Number.isFinite(age) && age > 0 ? age : 0);
-	return { forbidsReuse, maxAge: remaining, staleOnArrival: remaining <= 0 };
+	return { reusable: remaining > 0, maxAge: remaining };
 }
 
 /**
@@ -185,16 +215,32 @@ export function parseNavigationDocument(html: string, finalUrl: URL): Document {
 	return doc;
 }
 
+/** Whether a request for `requestedUrl` that ended on `finalUrl` got the page it asked for, at most with another trailing slash. */
+function isRequestedPage(requestedUrl: URL, finalUrl: URL): boolean {
+	const pathOf = ({ pathname }: URL) => pathname.replace(/\/$/, '');
+	return pathOf(requestedUrl) === pathOf(finalUrl) && requestedUrl.search === finalUrl.search;
+}
+
 /**
  * Keeps a fetched document for later navigations as its `Cache-Control` allows.
  *
  * @remarks
  * A page that forbids reuse, prefetched or not, stays out of the cache and any copy held for its URLs is dropped.
+ *
+ * A redirect to another page, such as from an account to the sign-in page, is an answer to this one request, and a
+ * script cannot read whether it may be reused. So the page is kept under its own URL only, and the next navigation to
+ * the requested one asks again.
  */
-function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, headers: Headers): void {
-	const { forbidsReuse, maxAge, staleOnArrival } = readCacheControl(headers);
-	if (!forbidsReuse && !staleOnArrival) {
-		cacheNavigationHtml(requestedUrl, html, finalUrl, { maxAge });
+function storeFetchedHtml(
+	requestedUrl: URL,
+	html: string,
+	finalUrl: URL,
+	{ reusable, maxAge, isDynamic }: PageReuse,
+): void {
+	if (reusable) {
+		const isSamePage = isRequestedPage(requestedUrl, finalUrl);
+		if (!isSamePage) invalidateNavigationHtml(requestedUrl);
+		cacheNavigationHtml(isSamePage ? requestedUrl : finalUrl, html, finalUrl, { maxAge, isDynamic });
 		return;
 	}
 
@@ -212,8 +258,9 @@ function storeFetchedHtml(requestedUrl: URL, html: string, finalUrl: URL, header
  * The requested fragment is restored after redirects because fragments are not
  * sent in HTTP requests. Cached HTML is shared by browser-router prefetch and
  * both navigation runtimes. A response with `Cache-Control: no-store` or an unqualified `no-cache` is parsed
- * and returned but not cached, and any copy held for its URLs is dropped, so the next navigation to that URL
- * fetches it again, a `prefetch` included. A copy older than the reuse time of its response counts as
+ * and returned but not cached, unless `keepDynamicFor` is given, and any copy held for its URLs is dropped, so the
+ * next navigation to that URL fetches it again, a `prefetch` included. So does one to a URL that redirected to
+ * another page. A copy older than the reuse time of its response counts as
  * missing, so a page sent with `{ revalidate: N }` is fetched again once N seconds have passed. A navigation
  * fetch that finds a prefetch of its URL still in flight waits for it first, unless the prefetch has `low`
  * priority, and one that bypasses the cache does not wait. It returns `null`, a full navigation for the caller, for a
@@ -279,10 +326,11 @@ async function waitUnlessAborted<T>(pending: Promise<T>, signal: AbortSignal | u
 	}
 }
 
-/** Returns the cached copy a navigation may use without a request. */
-function readReusableHtml(requestedUrl: URL, key: string): { html: string; finalHref: string | undefined } | null {
-	const html = getCachedNavigationHtml(requestedUrl);
-	return html === null ? null : { html, finalHref: finalUrlByRequest.get(key) };
+/** Returns the kept copy a navigation may use without a request. */
+function readKeptPage(requestedUrl: URL, keepDynamicFor = 0): { html: string; finalUrl: URL } | null {
+	const html = getCachedNavigationHtml(requestedUrl, { dynamic: keepDynamicFor > 0 });
+	if (html === null) return null;
+	return { html, finalUrl: new URL(finalUrlByRequest.get(getCacheKey(requestedUrl)) ?? requestedUrl) };
 }
 
 /**
@@ -294,8 +342,7 @@ function isOvertaken(requestKey: string, finalKey: string, sequence: number): bo
 }
 
 /**
- * Records that the fetch numbered `sequence` has finished and, unless a prefetch has been overtaken, stores its
- * document.
+ * Records that the fetch numbered `sequence` has finished and, unless it has been overtaken, stores its document.
  *
  * @remarks
  * A navigation fetch marks the URL it ended on as fetched at its sequence, so a prefetch that started earlier
@@ -305,25 +352,17 @@ function settleFetchedHtml(
 	requestedUrl: URL,
 	html: string,
 	finalUrl: URL,
-	headers: Headers,
+	reuse: PageReuse,
 	prefetch: boolean,
 	sequence: number,
 ): void {
 	const requestKey = getCacheKey(requestedUrl);
 	const finalKey = getCacheKey(finalUrl);
-	if (prefetch) {
-		if (isOvertaken(requestKey, finalKey, sequence)) return;
-	} else {
+	const overtaken = isOvertaken(requestKey, finalKey, sequence);
+	if (!prefetch) {
 		latestNetworkFetch.set(finalKey, Math.max(latestNetworkFetch.get(finalKey) ?? 0, sequence));
 	}
-	storeFetchedHtml(requestedUrl, html, finalUrl, headers);
-}
-
-/** Whether a navigation response, judged by its status and headers alone, may be reused from the cache. */
-function isReusableResponse(response: Response): boolean {
-	if (!response.ok || !isHtmlPageResponse(response)) return false;
-	const { forbidsReuse, staleOnArrival } = readCacheControl(response.headers);
-	return !forbidsReuse && !staleOnArrival;
+	if (!overtaken) storeFetchedHtml(requestedUrl, html, finalUrl, reuse);
 }
 
 /**
@@ -342,48 +381,50 @@ async function readNavigationHtml(response: Response, finalUrl: URL): Promise<st
 }
 
 /**
- * @param onHeaders - Told, as soon as the response headers arrive, whether the response may be reused, so a
- * navigation waiting for this prefetch can request a page that forbids reuse without waiting for its body.
+ * Requests the page at `requestedUrl` and keeps it as its response allows.
+ *
+ * @param onHeaders - Told, as soon as the response headers arrive, whether the next navigation may use the response,
+ * so one waiting for this prefetch can request a page that forbids reuse without waiting for its body.
  */
+async function requestPage(
+	requestedUrl: URL,
+	options: FetchNavigationPageOptions,
+	onHeaders?: (reusable: boolean) => void,
+): Promise<{ html: string; finalUrl: URL } | null> {
+	const sequence = ++networkFetchSequence;
+	latestNetworkFetch.set(getCacheKey(requestedUrl), sequence);
+	const requestUrl = new URL(requestedUrl);
+	requestUrl.hash = '';
+	const fetchOptions: RequestInit & { priority?: 'high' | 'low' | 'auto' } = {
+		signal: options.signal,
+		cache: 'no-store',
+		headers: { Accept: 'text/html', [FINISHED_HTML_HEADER]: '1' },
+	};
+	if (options.priority) fetchOptions.priority = options.priority;
+	const response = await fetch(requestUrl.href, fetchOptions);
+	const reuse = readPageReuse(response.headers, options.keepDynamicFor);
+	const finalUrl = new URL(response.url || requestUrl.href, requestUrl);
+	const answersNext = reuse.reusable && isRequestedPage(requestUrl, finalUrl);
+	onHeaders?.(response.ok && isHtmlPageResponse(response) && answersNext);
+
+	const html = await readNavigationHtml(response, finalUrl);
+	if (html === null) return null;
+	settleFetchedHtml(requestedUrl, html, finalUrl, reuse, options.prefetch === true, sequence);
+	return { html, finalUrl };
+}
+
+/** Returns the kept copy of a page, or requests it. `onHeaders` is that of {@link requestPage}. */
 async function loadNavigationPage(
 	requestedUrl: URL,
 	options: FetchNavigationPageOptions,
 	onHeaders?: (reusable: boolean) => void,
 ): Promise<FetchedNavigationPage | null> {
-	const requestCacheKey = getCacheKey(requestedUrl);
-	const reusable = options.bypassCache ? null : readReusableHtml(requestedUrl, requestCacheKey);
-	let html = reusable?.html ?? null;
-	const cachedFinalHref = reusable?.finalHref;
-	let finalUrl = new URL(cachedFinalHref ?? requestedUrl.href);
-	if (requestedUrl.hash) {
-		finalUrl.hash = requestedUrl.hash;
-	}
+	const kept = options.bypassCache ? null : readKeptPage(requestedUrl, options.keepDynamicFor);
+	const page = kept ?? (await requestPage(requestedUrl, options, onHeaders));
+	if (!page) return null;
 
-	if (html === null) {
-		const sequence = ++networkFetchSequence;
-		latestNetworkFetch.set(requestCacheKey, sequence);
-		const requestUrl = new URL(requestedUrl);
-		requestUrl.hash = '';
-		const fetchOptions: RequestInit & { priority?: 'high' | 'low' | 'auto' } = {
-			signal: options.signal,
-			cache: 'no-store',
-			headers: { Accept: 'text/html', [FINISHED_HTML_HEADER]: '1' },
-		};
-		if (options.priority) fetchOptions.priority = options.priority;
-		const response = await fetch(requestUrl.href, fetchOptions);
-		onHeaders?.(isReusableResponse(response));
-
-		finalUrl = new URL(response.url || requestUrl.href, requestUrl);
-		html = await readNavigationHtml(response, finalUrl);
-		if (html === null) {
-			return null;
-		}
-		if (requestedUrl.hash) {
-			finalUrl.hash = requestedUrl.hash;
-		}
-		settleFetchedHtml(requestedUrl, html, finalUrl, response.headers, options.prefetch === true, sequence);
-	}
-
+	const { html, finalUrl } = page;
+	if (requestedUrl.hash) finalUrl.hash = requestedUrl.hash;
 	return {
 		requestedUrl,
 		finalUrl,
@@ -392,9 +433,15 @@ async function loadNavigationPage(
 	};
 }
 
-/** Clears cached navigation HTML and redirect mappings. */
+/**
+ * Drops every kept page, for a change on the server that may show on any of them.
+ *
+ * @remarks
+ * A page still being fetched may have been rendered before the change, so it is shown but not kept.
+ */
 export function clearNavigationHtmlCache(): void {
 	navigationHtmlCache.clear();
 	finalUrlByRequest.clear();
 	latestNetworkFetch.clear();
+	pendingPrefetches.clear();
 }

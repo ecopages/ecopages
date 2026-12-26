@@ -133,7 +133,7 @@ The page cache is disabled by default in `ecopages dev` and `ecopages dev:watch`
 
 You can manually invalidate cached pages locally or via an API handler using tags or specific paths. This is useful for "purging" content when data updates (e.g., from a CMS webhook).
 
-An invalidation clears the server's copy. Browsers check with the server before they reuse a page, so the next visit or reload shows the new version. A CDN or caching proxy in front of the server is not told: it can show the old page until its own copy expires, up to `revalidate` seconds later, unless you also purge it there. [Browser router](/docs/ecosystem/browser-router#caching) keeps the pages of an open tab in memory for as long. See [Headers](#headers).
+An invalidation clears the server's copy. Browsers check with the server before they reuse a page, so the next visit or reload shows the new version. A CDN or caching proxy in front of the server is not told: it can show the old page until its own copy expires, up to `revalidate` seconds later, unless you also purge it there. [Browser router](/docs/ecosystem/browser-router#caching) and [React router](/docs/ecosystem/react-router#kept-pages) keep the pages of an open tab in memory for as long. See [Headers](#headers).
 
 ### API Handler Example
 
@@ -175,9 +175,11 @@ Ecopages sets these headers for each strategy. The ISR row is for `revalidate: 6
 | **Dynamic** | `no-store, must-revalidate`                       | `DISABLED`               |
 | **ISR**     | `public, max-age=0, s-maxage=60, must-revalidate` | `HIT` / `MISS` / `STALE` |
 
+A view that a handler renders with `ctx.render()` or `ctx.renderPartial()` is sent like a dynamic page, unless the handler sets `Cache-Control`.
+
 Static and ISR pages carry an `ETag`. The browser keeps its copy but asks the server before it shows it, and an unchanged page answers `304 Not Modified` with no body. `s-maxage`, the page's `revalidate` time, is for a cache that many visitors share, such as a CDN: it may serve its copy for that long without asking.
 
-An ISR page also carries `x-ecopages-revalidate` with the same time, which tells the [browser router](/docs/ecosystem/browser-router#caching) how long to keep it. A proxy that filters response headers must let this one through, or the router keeps the page until the visitor leaves the site.
+An ISR page also carries `x-ecopages-revalidate` with the same time, which tells the [browser router](/docs/ecosystem/browser-router#caching) and the [React router](/docs/ecosystem/react-router#kept-pages) how long to keep it. A proxy that filters response headers must let this one through, or they keep the page until the visitor leaves the site.
 
 To keep a shared cache out as well, so that an invalidation reaches every visitor at once, have it ignore `s-maxage` for those pages, or purge it in the handler that invalidates.
 

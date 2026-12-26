@@ -1521,10 +1521,10 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return response;
 	}
 
-	/** A response with a nonce is made for one request, so no cache may store it unless the caller says otherwise. */
+	/** A view is rendered for one request, so no cache may store it, a client router's included, unless the caller says otherwise. */
 	private createExplicitViewResponse(body: BodyInit, ctx: ExplicitViewRenderContext): Response {
 		const response = this.createHtmlResponse(body, ctx);
-		if (ctx.nonce !== undefined && !response.headers.has('Cache-Control')) {
+		if (!response.headers.has('Cache-Control')) {
 			response.headers.set('Cache-Control', getCacheControlHeader('dynamic'));
 		}
 		return response;

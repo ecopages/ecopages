@@ -4,12 +4,11 @@
  * @module
  */
 
-import { withBasePath } from '@ecopages/core';
 import { foreignBoundaryReference } from '../../hydration/browser/foreign-boundary.ts';
 import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import { createElement, type ComponentType } from 'react';
 import type { CallOptions } from '../types.ts';
-import { SERVER_FUNCTION_PATH } from './endpoint-path.ts';
+import { callServerFunction } from './call-server.ts';
 import { getServerPartKey } from './part-key.ts';
 import { describeForeignAnswer, readFailure } from './read-failure.ts';
 
@@ -52,12 +51,7 @@ export function serverFunctionReference(
 	readFlight?: (response: Response) => Promise<unknown> | undefined,
 ) {
 	return async (input?: unknown, options?: CallOptions): Promise<unknown> => {
-		const response = await fetch(withBasePath(`${SERVER_FUNCTION_PATH}/${id}`), {
-			method: 'POST',
-			signal: options?.signal,
-			headers: { 'Content-Type': 'application/json' },
-			body: input === undefined ? undefined : JSON.stringify(input),
-		});
+		const response = await callServerFunction(id, input, options?.signal);
 		if (!response.ok) throw await readFailure(name, response);
 		const streamed = readFlight?.(response);
 		if (streamed) return await streamed;

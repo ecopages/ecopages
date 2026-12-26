@@ -52,7 +52,7 @@ Two rules concern the bootstrap script itself:
 flowchart TD
   A[navigate] --> S{"Static asset href, or outside the basePath?"}
   S -->|yes| H1["hard-navigation: assign"]
-  S -->|no| F["fetchNavigationPage, bypassCache"]
+  S -->|no| F["fetchNavigationPage, from the kept pages unless fresh"]
   F -->|"fetch error, non-HTML, non-2xx, or redirected outside the basePath"| H2["hard-navigation: location"]
   F -->|"another browser build"| H2
   F --> G["Load global scripts"]
@@ -67,7 +67,7 @@ flowchart TD
 - **A newer navigation wins.** Every step checks `isStale()` and returns `stale` instead of acting. Only the other outcomes clear `isNavigating`.
 - **A link never goes dead.** A failed fetch, script or module import becomes a full document navigation.
 - **Another browser build** loads a new document before any of its scripts or modules load ([Navigation](/dev/navigation#browser-build-identity)).
-- **Fetches pass `bypassCache`**: react-router does not read the prefetch cache that browser-router fills.
+- **A kept page needs no fetch.** The router reads the [shared cache](/dev/navigation#html-cache), also for a page browser-router fetched. A reload and a navigation to the page that is shown pass `fresh`, which asks the server.
 
 ### Global scripts first
 

@@ -6,7 +6,6 @@
  * @module
  */
 
-import { withBasePath } from '@ecopages/core';
 import { getMountGeneration, getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import {
 	Component,
@@ -26,7 +25,7 @@ import {
 } from 'react';
 import { createFromReadableStream } from 'react-server-dom-parcel/client.browser';
 import { installModuleRequire, registerClientModule } from './client-reference.ts';
-import { SERVER_FUNCTION_PATH } from './endpoint-path.ts';
+import { postToServer } from './call-server.ts';
 import {
 	decodeFlightText,
 	FLIGHT_CONTENT_TYPE,
@@ -236,11 +235,7 @@ export function flightPartReference(
 				`${name} has no server output for these props. A part without "refresh" shows only what the server rendered into a page.`,
 			);
 		}
-		const response = await fetch(withBasePath(`${SERVER_FUNCTION_PATH}/${id}`), {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(props),
-		});
+		const response = await postToServer(id, props);
 		if (!response.ok) throw await readFailure(name, response);
 		const output = readFlightResponse(response);
 		if (!output) throw describeForeignAnswer(name, response);

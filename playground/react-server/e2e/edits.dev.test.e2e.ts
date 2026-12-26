@@ -1,6 +1,6 @@
 import { pageRequest } from '../../../e2e/base-test.ts';
 import { expect, test, type App } from '../../../e2e/app-fixture.ts';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createDeclaredId } from '../../../packages/integrations/react/src/server/build/find-calls.ts';
 import { hydrate, SERVER_ONLY_TEXT, watch } from './helpers';
@@ -170,6 +170,46 @@ test('a control that imports the server package is an error that names the file'
 	await expect(page.locator('html')).toContainText(
 		/counter\.tsx brings '@ecopages\/react\/server' into browser code/,
 	);
+});
+
+test('a secrets file works in a server function, and is an error for browser code that reaches it', async ({
+	page,
+	app,
+}) => {
+	const secrets = path.join(app.dir, 'src/data/.env.json');
+	const chain = path.join(app.dir, 'src/data/token.ts');
+	writeFileSync(secrets, '{"token":"SECRET_IN_A_FILE"}');
+	writeFileSync(chain, "export { token } from './.env.json';\n");
+	try {
+		edit(
+			app,
+			'functions/product.ts',
+			"import { connection, db } from '../data/db';",
+			"import { connection, db } from '../data/db';\nimport secrets from '../data/.env.json';",
+		);
+		edit(
+			app,
+			'functions/product.ts',
+			'({ now: new Date().toISOString() })',
+			'({ now: new Date().toISOString(), length: secrets.token.length })',
+		);
+		await page.goto('/server-function/');
+		await hydrate(page);
+		await page.getByRole('button', { name: 'Server time' }).click();
+		await expect(page.getByTestId('answer')).toContainText('"length":16');
+		edit(
+			app,
+			'controls/counter.tsx',
+			"import { useState } from 'react';",
+			"import { useState } from 'react';\nimport { token } from '../data/token';\n\nexport const shown = token;",
+		);
+		await expect(page.locator('html')).toContainText('Browser code uses files that can hold secrets');
+		await expect(page.locator('html')).toContainText('src/data/token.ts imports src/data/.env.json');
+		await expect(page.locator('html')).not.toContainText('SECRET_IN_A_FILE');
+	} finally {
+		rmSync(secrets);
+		rmSync(chain);
+	}
 });
 
 /** How long an edit of a linked package may take to show, since each one restarts the dev server. */

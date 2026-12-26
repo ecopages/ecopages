@@ -1,3 +1,4 @@
+import { parseModuleSource } from '@ecopages/core/build';
 import { describe, expect, it } from 'vitest';
 import { exportsOnlyComponents, prepareRefresh } from './refreshable-module.ts';
 
@@ -60,6 +61,23 @@ describe('prepareRefresh', () => {
 		expect(prepare('const View = () => null; export const Card = eco.component({ render: View });')).toContain(
 			'eco.component({ render: (props) => __ecoCreateComponent(View, props) })',
 		);
+	});
+
+	it('names the key of a shorthand render', () => {
+		const code = prepare('const render = () => null; export const Card = eco.component({ render });');
+
+		expect(parseModuleSource(FILE, code).errors).toEqual([]);
+		expect(code).toContain('eco.component({ render: (props) => __ecoCreateComponent(render, props) })');
+	});
+
+	it.each([
+		['an async method', 'export const Card = eco.component({ async render() {} });'],
+		['a generator method', 'export const Card = eco.component({ *render() {} });'],
+		['a getter', 'export const Card = eco.component({ get render() { return null; } });'],
+		['a quoted key', "export const Card = eco.component({ 'render': () => null });"],
+		['a computed key', "export const Card = eco.component({ ['render']: () => null });"],
+	])('leaves the render of %s as it is', (_, code) => {
+		expect(prepare(code).endsWith(`\n${code}`)).toBe(true);
 	});
 
 	it('leaves other declarations as they are', () => {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LateFrame } from '@ecopages/core/integration';
 import { type JSX, NoHydration } from '@solidjs/web';
 import { createMemo, Errored, Loading } from 'solid-js';
@@ -224,6 +225,31 @@ describe('streamView', () => {
 		delivery.limit.abort(new Error('time limit'));
 
 		await expect(rendered).rejects.toThrow('outside every <Loading>');
+	});
+
+	it('renders the fallbacks of the time limit in its own context, not in that of the abort', async () => {
+		const context = new AsyncLocalStorage<string>();
+		const delivery = createDelivery({ streams: true });
+		const Held = () => {
+			const value = createMemo(() => never, { deferStream: true });
+			return <p>{value()}</p>;
+		};
+		const Fallback = () => <i>{context.getStore()}</i>;
+		const rendered = context.run('own render', () =>
+			stream(
+				() => (
+					<Loading fallback={<Fallback />}>
+						<Held />
+					</Loading>
+				),
+				delivery,
+			),
+		);
+		await vi.waitFor(() => expect(delivery.readSignal).toHaveBeenCalled());
+
+		context.run('other render', () => delivery.limit.abort(new Error('time limit')));
+
+		expect((await rendered).shell).toContain('own render');
 	});
 
 	it('rejects without a render for a visitor who left before it', async () => {

@@ -2,10 +2,11 @@ import { eco, type EcoComponent } from '@ecopages/core';
 import type { ComponentRenderInput } from '@ecopages/core/integration';
 import { createTestAppConfig } from '@ecopages/testing';
 import { createDeferredIntegrationPlugin } from '@ecopages/testing';
-import type { JSX } from '@solidjs/web';
-import { createContext, createMemo, Loading, useContext } from 'solid-js';
+import { type JSX, renderToString } from '@solidjs/web';
+import { createContext, createMemo, createUniqueId, Loading, useContext } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { EcoEmbed } from '../eco-embed.ts';
+import { foreignSubtree, openForeignSubtree } from '../solid-internals/server-markup.ts';
 import { SolidRenderer } from './solid-renderer.ts';
 
 const Box = eco.component<{ label?: string; children?: unknown }, string>({
@@ -48,7 +49,53 @@ const Slow = (props: { text: string }) => {
 	return <em>{text()}</em>;
 };
 
+const Field = () => <input id={createUniqueId()} />;
+
+const readIds = (html: string) => [...html.matchAll(/ id="?([^" >]+)/g)].map(([, id]) => id);
+
 describe('Foreign Children of a Solid Component', () => {
+	it('gives their children ids no other place of the document has', async () => {
+		const view = () => (
+			<main>
+				<EcoEmbed component={Box} props={{}}>
+					<Field />
+				</EcoEmbed>
+				<EcoEmbed component={Box} props={{}}>
+					<Field />
+				</EcoEmbed>
+				<Field />
+			</main>
+		);
+
+		const ids = [...readIds((await render(view)).html), ...readIds((await render(view)).html)];
+
+		expect(ids).toHaveLength(6);
+		expect(new Set(ids).size).toBe(6);
+	});
+
+	it('gives the children of a tree that hydrates ids of their own, and takes none from the tree', () => {
+		const renderIds = (withChildren: boolean) => {
+			const children: (() => string)[] = [];
+			const after: string[] = [];
+			const Tree = () => {
+				for (let index = 0; index < 2; index++) {
+					if (withChildren) children.push(openForeignSubtree(() => <Field />).readChildren);
+					else foreignSubtree('');
+				}
+				after.push(createUniqueId());
+				return <p />;
+			};
+			renderToString(() => <Tree />, { renderId: 'eco-1-' });
+			return { ids: children.flatMap((read) => readIds(read())), after };
+		};
+
+		const { ids, after } = renderIds(true);
+
+		expect(new Set([...ids, ...after]).size).toBe(3);
+		expect(ids.every((id) => id!.startsWith('eco-1-'))).toBe(true);
+		expect(after).toEqual(renderIds(false).after);
+	});
+
 	it('passes their props and the HTML of their Solid children to the owner', async () => {
 		const { html, props } = await render(() => (
 			<main>

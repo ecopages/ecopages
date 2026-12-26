@@ -168,7 +168,8 @@ export function prepareRefresh(file: string, code: string, refreshPackage: strin
 			if (!render) continue;
 			const { start, end } = render.value;
 			if (render.value.type === 'Identifier') {
-				source.overwrite(start, end, create(render.value.name));
+				const created = create(render.value.name);
+				source.overwrite(start, end, render.shorthand ? `render: ${created}` : created);
 				continue;
 			}
 			if (!isFunction(render.value)) continue;

@@ -1,6 +1,6 @@
 import type { ContentWrapper } from '@ecopages/core/integration';
 import { createComponent, escape, NoHydration, resolveSSRNode, ssr, ssrHydrationKey } from '@solidjs/web';
-import { createRoot, NotReadyError } from 'solid-js';
+import { createRoot, createUniqueId, NotReadyError } from 'solid-js';
 import { markChildren } from './foreign-children.ts';
 import { FOREIGN_SUBTREE_TAG } from './foreign-subtree-tag.ts';
 import { UnsupportedSolidError } from './unsupported-solid-error.ts';
@@ -75,8 +75,8 @@ export type ForeignSubtreeWithChildren = {
 
 /** Opens a {@link foreignSubtree} for a Component whose children render as part of the running render. */
 export function openForeignSubtree(children: () => unknown): ForeignSubtreeWithChildren {
-	const readHtml = renderChildren(children);
 	const key = nextHydrationKey();
+	const readHtml = renderChildren(children, key || createUniqueId());
 	return {
 		readChildren: () => markChildren(readHtml(), key),
 		wrap: (html) => {
@@ -97,9 +97,13 @@ export function openForeignSubtree(children: () => unknown): ForeignSubtreeWithC
  * `<Loading>` in them cannot wait: Solid would put its content in place in its own output, which these children are
  * not part of.
  *
+ * @param place - Unique in the document. The ids in the children start with it. The hydration key of the subtree
+ * serves where there is one, so the tree takes no id the browser would not. A tree without hydration keys is never
+ * rendered in the browser, so there it can be any id of the tree.
+ *
  * @returns Reads the HTML. It throws `NotReadyError` while the children wait for async content.
  */
-function renderChildren(readChildren: () => unknown): () => string {
+function renderChildren(readChildren: () => unknown, place: string): () => string {
 	let node = createRoot(
 		() =>
 			resolveMarkup(
@@ -109,7 +113,7 @@ function renderChildren(readChildren: () => unknown): () => string {
 					},
 				}),
 			),
-		{ id: '' },
+		{ id: `${place}-` },
 	);
 	let html: string | undefined;
 	return () => {

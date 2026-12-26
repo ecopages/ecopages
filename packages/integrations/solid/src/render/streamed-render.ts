@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
 import { renderToStream } from '@solidjs/web';
@@ -98,7 +99,9 @@ class SolidOutput {
  *
  * @remarks
  * At the time limit, a `<Loading>` that still waits keeps its fallback. A shell that is not ready by then renders
- * once more without waiting, as a finished render does.
+ * once more without waiting, as a finished render does. That render runs in the async context of this call, so its
+ * Foreign Children queue on this render: an `abort` listener would run it in the context of whoever aborted, and the
+ * time limit is one signal for all renders of a route.
  *
  * @throws What failed outside every boundary before the shell was ready, or the reason of the disconnect.
  */
@@ -142,7 +145,7 @@ export async function streamView(input: SolidStreamInput): Promise<StreamedRende
 			}
 			output.end();
 		};
-		signal.addEventListener('abort', onAbort, { once: true });
+		signal.addEventListener('abort', AsyncLocalStorage.bind(onAbort), { once: true });
 		const onError = ((error: unknown, { handling }: { handling: string }) => {
 			if (handling === 'failed' && !hasShell) {
 				fail(error);

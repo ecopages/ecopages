@@ -284,13 +284,13 @@ function PageCommit({
  * Hydrates the page, or re-renders it when a root already exists.
  *
  * @remarks
- * Starting is synchronous, so rerun scripts and DOM-ready callbacks that arrive
+ * The root is recorded at once, so rerun scripts and DOM-ready callbacks that arrive
  * together cannot call `hydrateRoot` twice for document.body: the second sees
- * the root the first created.
+ * the root of the first.
  *
- * The first render is synchronous too. `hydrateRoot` alone leaves it to a later task, and `unmount()` does not
- * cancel it: a navigation that releases the Page before then would have its new body cleared by that render. The
- * root is recorded before the render, so an effect that leaves the Page can release it.
+ * The first render ends in the same task. `hydrateRoot` alone leaves it to a later one, and `unmount()` does not
+ * cancel it: a navigation that releases the Page before then would have its new body cleared by that render. It runs
+ * in a microtask, after the one in which the script injector lets go of the elements whose triggers were lifted.
  *
  * React tears the root down after any uncaught error, such as a `React.lazy`
  * chunk that never loads with no Page-level error boundary, and would leave the
@@ -351,33 +351,41 @@ function mount<TRouter>(options: PageHydrationOptions<TRouter>): void {
 
 	const restoreTriggers = liftLazyTriggers(target, getPageHmr()?.reportReplacedLazyTriggers);
 	const withCommitMarker = (children: ReactNode) => createElement(PageCommit, { target, restoreTriggers }, children);
-	flushSync(() => {
-		const root = options.runtime.hydrateRoot(target, withCommitMarker(options.createTree(options.Page, pageData)), {
-			identifierPrefix: takePageRootId(),
-			onRecoverableError: (error) => {
-				if (!released) console.warn('[ecopages] Hydration error:', error);
-			},
-			onUncaughtError: (error, errorInfo) => {
-				reportError(error);
-				logUncaughtError(error, errorInfo.componentStack);
-				queueMicrotask(restoreServerHtml);
-			},
-		});
+	const identifierPrefix = takePageRootId();
+	let tree = options.createTree(options.Page, pageData);
+	let root: ReturnType<typeof options.runtime.hydrateRoot> | undefined;
 
-		setPageRoot({
-			render: (tree) => {
-				allowRestore = false;
-				getPageHmr()?.clearRootFailure();
-				root.render(withCommitMarker(tree));
-			},
-			unmount: () => {
-				allowRestore = false;
-				released = true;
-				unmountPageRoot(root);
-			},
-		});
+	setPageRoot({
+		render: (nextTree) => {
+			allowRestore = false;
+			getPageHmr()?.clearRootFailure();
+			tree = nextTree;
+			root?.render(withCommitMarker(tree));
+		},
+		unmount: () => {
+			allowRestore = false;
+			released = true;
+			if (root) unmountPageRoot(root);
+		},
 	});
-	recordHydrationTiming();
+
+	queueMicrotask(() => {
+		if (released) return;
+		flushSync(() => {
+			root = options.runtime.hydrateRoot(target, withCommitMarker(tree), {
+				identifierPrefix,
+				onRecoverableError: (error) => {
+					if (!released) console.warn('[ecopages] Hydration error:', error);
+				},
+				onUncaughtError: (error, errorInfo) => {
+					reportError(error);
+					logUncaughtError(error, errorInfo.componentStack);
+					queueMicrotask(restoreServerHtml);
+				},
+			});
+		});
+		recordHydrationTiming();
+	});
 }
 
 /**

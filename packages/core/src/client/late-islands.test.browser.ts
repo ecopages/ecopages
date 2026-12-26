@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { EARLY_CLICK_RECORDER, EARLY_CLICKS_ATTRIBUTE, replayEarlyClicks } from './early-clicks.ts';
 import { type LateIslandsOptions, startLateIslands } from './late-islands.ts';
 
 const LATE = 'data-late';
@@ -12,7 +13,10 @@ afterEach(() => {
 let started = 0;
 
 /** Starts one island with a button that counts its clicks. */
-function start(trigger: object, options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed' | 'onLoadFailed'>) {
+function start(
+	trigger: object,
+	options: Pick<LateIslandsOptions, 'loadHydration' | 'wasUsed' | 'recordsWhileLoading' | 'onLoadFailed'>,
+) {
 	const host = document.createElement('div');
 	host.setAttribute(LATE, '/island.js');
 	host.setAttribute('data-trigger', JSON.stringify(trigger));
@@ -97,4 +101,84 @@ it('starts a host that was used before at once, also in a busy browser, and keep
 	load.resolve(async () => {});
 
 	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(1));
+});
+
+it('leaves the clicks on a used host to the recorder of the Integration, so they run in order', async () => {
+	const script = document.createElement('script');
+	script.textContent = EARLY_CLICK_RECORDER;
+	document.head.append(script);
+	const load = Promise.withResolvers<(host: HTMLElement) => Promise<void>>();
+	const answered: string[] = [];
+	const { host } = start(
+		{ 'on:interaction': 'keydown' },
+		{
+			loadHydration: () => load.promise,
+			recordsWhileLoading: true,
+			wasUsed: (used) => {
+				used.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
+				const first = used.querySelector('button')!;
+				first.id = 'before';
+				first.click();
+				return true;
+			},
+		},
+	);
+	const second = document.createElement('button');
+	second.id = 'while loading';
+	host.append(second);
+	second.click();
+
+	load.resolve(async (ready) => {
+		ready.addEventListener('click', (event) => answered.push((event.target as Element).id));
+		await replayEarlyClicks(ready, 'x-foreign');
+	});
+
+	await vi.waitFor(() => expect(answered).toEqual(['before', 'while loading']));
+});
+
+it('holds a submit on a used host until it is ready, and submits once with the same button', async () => {
+	const load = Promise.withResolvers<() => Promise<void>>();
+	const { host } = start(
+		{ 'on:interaction': 'keydown' },
+		{ loadHydration: () => load.promise, recordsWhileLoading: true, wasUsed: () => true },
+	);
+	host.insertAdjacentHTML('beforeend', '<form><button name="pay">pay</button></form>');
+	const submitted: unknown[] = [];
+	host.querySelector('form')!.addEventListener('submit', (event) => {
+		event.preventDefault();
+		submitted.push(event.submitter);
+	});
+	const pay = host.querySelector<HTMLButtonElement>('[name=pay]')!;
+
+	pay.click();
+	await settle();
+	expect(submitted).toEqual([]);
+	load.resolve(async () => {});
+
+	await vi.waitFor(() => expect(submitted).toEqual([pay]));
+	pay.click();
+	expect(submitted).toEqual([pay, pay]);
+});
+
+it('submits a held form when the island fails to load, and lets the next click try again', async () => {
+	const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	const load = Promise.withResolvers<() => Promise<void>>();
+	const loadHydration = vi.fn(() => load.promise);
+	const { host, button } = start(
+		{ 'on:interaction': 'keydown' },
+		{ loadHydration, recordsWhileLoading: true, wasUsed: () => true },
+	);
+	host.insertAdjacentHTML('beforeend', '<form><button name="pay">pay</button></form>');
+	const onSubmit = vi.fn((event: Event) => event.preventDefault());
+	host.querySelector('form')!.addEventListener('submit', onSubmit);
+	host.querySelector<HTMLButtonElement>('[name=pay]')!.click();
+
+	load.reject(new Error('offline'));
+
+	await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+	expect(report).toHaveBeenCalledTimes(1);
+	await settle();
+	expect(loadHydration).toHaveBeenCalledTimes(1);
+	button.click();
+	await vi.waitFor(() => expect(loadHydration).toHaveBeenCalledTimes(2));
 });

@@ -225,7 +225,19 @@ The component renders on the server in every case. `island` also says when the b
 | `{ 'on:idle': true }` | when the browser is idle, after two seconds at most |
 | `{ 'on:interaction': 'mouseenter,focusin' }` | on the first of these events |
 
-It takes one trigger. Once the island's script has run on the page, a click or a submit that comes before the component is ready starts it at once, is kept, and runs when it is ready, whatever the trigger is. The events of `on:interaction` are kept too. An event that comes before the script has run is lost, as is any on an `island: true` component before it hydrates. Nothing else is kept: with `on:idle` or `on:visible`, a key press your component handles does nothing before it is ready, and React resets a field it controls to its own value. List `keydown` or `input` in `on:interaction` for such a component. If the code fails to load, the next click tries again in browsers that ask for a failed file once more. Others keep the failure until the visitor reloads the page.
+It takes one trigger. A click that comes before the component is ready is kept and runs when it is ready, whatever the trigger is, also on an `island: true` component. It starts a component with a trigger at once. A short inline script records the clicks made before the island's script has run, so this works on a slow connection and while a page [streams](#streaming). Once the script has run, a submit and the events of `on:interaction` are kept too, for a component with a trigger.
+
+A static page cannot carry a [nonce](/docs/core/streaming), so under a `Content-Security-Policy` without `'unsafe-inline'` the browser blocks that inline script: it reports it, and clicks made before the island's script has run are lost. Add its hash to `script-src` to allow it. The hash changes only when a release changes the script:
+
+```text
+script-src 'self' 'sha256-0gE1uKvTU3iWwX5pK5tGN4+/CHmWG7x90uQfD16uZ/M='
+```
+
+A click that the browser acts on by itself, such as on a link, a submit button, a checkbox or a `<summary>`, is not run a second time. Made before the island's script has run, or before an `island: true` component hydrates, it does what the browser does, so a form is submitted without your `onSubmit`, and your handlers do not run for it. The same holds for a link or a checkbox while a component loads that an earlier click started.
+
+A click on a Component of another Integration inside the island runs there at once. Your React handlers around it get the click when the component is ready, with the element that holds the other Component as its `target`.
+
+Nothing else is kept: with `on:idle` or `on:visible`, a key press your component handles does nothing before it is ready, and React resets a field it controls to its own value. List `keydown` or `input` in `on:interaction` for such a component. If the code fails to load, the next click tries again in browsers that ask for a failed file once more. Others keep the failure until the visitor reloads the page.
 
 The choice belongs to the component, not to each place that uses it. Declare a second component for another trigger.
 
@@ -262,7 +274,7 @@ export default eco.page({
 Limits:
 
 - **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `hydratePages`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
-- **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are lost. A form whose `action` is a function is submitted again once the Page hydrates.
+- **Interactivity.** A Page that hydrates does so after the last content has arrived, and clicks before that are lost. An [island](#islands) keeps them. A form whose `action` is a function is submitted again once the Page hydrates.
 - **Failures.** A Page that hydrates tries a failed boundary again in the browser. A Page that does not keeps the fallback.
 - **Time limit.** Streamed Pages have the 10-second limit of Ecopages. `renderTimeoutMs` applies only when the same Page is sent as one finished document.
 - **Layouts.** A Page that hydrates needs React Layouts: with a Layout of another Integration, `stream: true` is an error that names the Layout. A Page that does not hydrate streams in any Layout. Components of other Integrations work in both.

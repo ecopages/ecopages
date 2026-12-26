@@ -18,6 +18,15 @@ export type LateIslandsOptions = {
 	 */
 	wasUsed?(host: HTMLElement): boolean;
 	/**
+	 * Whether the Integration records the clicks on a used host until it hydrates, and not only until its trigger is
+	 * bound.
+	 *
+	 * @remarks
+	 * Such a host gets no trigger, which would hold the clicks made while it loads in a second queue, and run them in
+	 * the wrong order. Only its submits are held.
+	 */
+	recordsWhileLoading?: boolean;
+	/**
 	 * Called for a host whose code failed to load, once the events held for it are replayed and before its retry is
 	 * bound.
 	 *
@@ -40,6 +49,27 @@ const RETRY: LoadTrigger = { 'on:interaction': 'click' };
  */
 const WHILE_LOADING: LoadTrigger = { 'on:idle': true };
 
+/** How long a held submit waits for its island, as long as a trigger holds an event. */
+const SUBMIT_LIMIT_MS = 10_000;
+
+/** Holds the submits made in `host` until `ready` settles, and then submits the forms again. */
+function holdSubmits(host: HTMLElement, ready: Promise<void>): void {
+	const holding = new AbortController();
+	const limit = new Promise<void>((resolve) => setTimeout(resolve, SUBMIT_LIMIT_MS));
+	const released = Promise.race([ready.catch(() => {}), limit]).then(() => holding.abort());
+	const hold = (event: SubmitEvent) => {
+		if (event.defaultPrevented) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const form = event.target as HTMLFormElement;
+		const submitter = event.submitter as HTMLButtonElement | null;
+		void released.then(() => {
+			if (form.isConnected) form.requestSubmit(submitter?.form === form ? submitter : null);
+		});
+	};
+	host.addEventListener('submit', hold, { capture: true, signal: holding.signal });
+}
+
 /**
  * Hydrates the Island Hosts with a trigger, each when its trigger fires, now and after each client navigation.
  *
@@ -52,6 +82,7 @@ export function startLateIslands({
 	triggerAttribute,
 	moduleAttribute,
 	wasUsed = () => false,
+	recordsWhileLoading = false,
 	onLoadFailed = () => {},
 	loadHydration,
 }: LateIslandsOptions): void {
@@ -125,6 +156,15 @@ export function startLateIslands({
 		started.catch(() => {});
 	};
 
+	/** Starts a used host whose clicks the Integration goes on recording. */
+	const startRecorded = (host: HTMLElement): void => {
+		const started = start(host);
+		holdSubmits(host, started);
+		started.catch((error) => console.error('[ecopages] An island failed to start:', error));
+	};
+
+	const startUsed = recordsWhileLoading ? startRecorded : bindNow;
+
 	/**
 	 * Lets the next click try a host whose code failed to load.
 	 *
@@ -150,7 +190,7 @@ export function startLateIslands({
 			forget(host);
 		}
 		for (const host of document.querySelectorAll<HTMLElement>(`[${lateModuleAttribute}]`)) {
-			if (wasUsed(host)) bindNow(host);
+			if (wasUsed(host)) startUsed(host);
 			else bind(host, JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
 		}
 	};

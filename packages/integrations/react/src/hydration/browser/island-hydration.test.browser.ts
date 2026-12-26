@@ -1,4 +1,9 @@
-import { createElement, useEffect } from 'react';
+import {
+	EARLY_CLICK_RECORDER,
+	EARLY_CLICKS_ATTRIBUTE,
+	hasEarlyClicks,
+} from '../../../../../core/src/client/early-clicks.ts';
+import { createElement, useEffect, useState } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ECO_HYDRATED_ATTRIBUTE, ISLAND_MODULE_ATTRIBUTE } from '../../bundling/bootstrap-package-paths.ts';
@@ -48,4 +53,67 @@ it('hydrates in a browser without Promise.withResolvers', async () => {
 	await hydrateIslandHost(host);
 
 	expect(host.getAttribute(ECO_HYDRATED_ATTRIBUTE)).toBe('true');
+});
+
+/** Counts its clicks from the count of the render before, so two clicks between renders would count as one. */
+function Counter() {
+	const [count, setCount] = useState(0);
+	return createElement('button', { type: 'button', onClick: () => setCount(count + 1) }, count);
+}
+
+function addRecordedCounter(moduleUrl: string) {
+	if (!('ecoRecordsClicks' in window)) {
+		const script = document.createElement('script');
+		script.textContent = EARLY_CLICK_RECORDER;
+		document.head.append(script);
+	}
+	const host = addHost(moduleUrl);
+	host.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
+	host.innerHTML = '<button type="button">0</button>';
+	return { host, button: host.querySelector('button')! };
+}
+
+it('replays the clicks made before an island hydrated, each after the render of the one before', async () => {
+	const hydrateIslandHost = bootIslands({ runtime, importModule: async () => ({ Counter }) });
+	const { host, button } = addRecordedCounter('/counter.js');
+	button.click();
+	button.click();
+
+	await hydrateIslandHost(host);
+
+	await expect.poll(() => button.textContent).toBe('2');
+});
+
+it('counts a click made while React hydrates the island once', async () => {
+	const { host, button } = addRecordedCounter('/counter.js');
+	const hydrateIslandHost = bootIslands({
+		runtime: {
+			...runtime,
+			hydrateRoot: (...args: Parameters<IslandReactRuntime['hydrateRoot']>) => {
+				const root = runtime.hydrateRoot(...args);
+				queueMicrotask(() => button.click());
+				return root;
+			},
+		},
+		importModule: async () => ({ Counter }),
+	});
+
+	await hydrateIslandHost(host);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	expect(button.textContent).toBe('1');
+});
+
+it('records no clicks any more on an island whose module failed to load', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	const { host, button } = addRecordedCounter('/missing.js');
+	button.click();
+	expect(hasEarlyClicks(host)).toBe(true);
+
+	bootIslands({ runtime, importModule: () => Promise.reject(new Error('offline')) });
+
+	await expect.poll(() => hasEarlyClicks(host)).toBe(false);
+	button.click();
+	expect(hasEarlyClicks(host)).toBe(false);
+	vi.restoreAllMocks();
 });

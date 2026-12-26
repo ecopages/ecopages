@@ -14,6 +14,8 @@ import type { PageClientBuildEntry } from '@ecopages/core/integration';
 import {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	AssetFactory,
+	EARLY_CLICK_RECORDER,
+	EARLY_CLICKS_ATTRIBUTE,
 	locateFileAssetSource,
 	requireAppRuntime,
 	type AssetDefinition,
@@ -172,6 +174,21 @@ export class HydrationAssetService {
 				'data-eco-persist': 'true',
 				...attributes,
 			},
+		});
+	}
+
+	/**
+	 * Creates the inline script that records the clicks made on an Island Host before it hydrates.
+	 *
+	 * @remarks
+	 * React records none itself.
+	 */
+	private createClickRecorderScript(): AssetDefinition {
+		return AssetFactory.createInlineScript({
+			content: EARLY_CLICK_RECORDER,
+			requiredElementAttribute: EARLY_CLICKS_ATTRIBUTE,
+			name: 'ecopages-early-clicks',
+			attributes: { 'data-eco-script-id': 'ecopages-early-clicks', 'data-eco-persist': 'true' },
 		});
 	}
 
@@ -377,6 +394,7 @@ export class HydrationAssetService {
 			});
 		});
 		return [
+			this.createClickRecorderScript(),
 			...(hmrManager && usesReactRefresh() ? [this.createRefreshSetupScript()] : []),
 			...(hmrManager ? [this.createHmrSetupScript('island')] : []),
 			...(uniqueIslands.some((island) => !isLateIsland(island))

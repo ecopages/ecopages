@@ -21,6 +21,7 @@ sources:
   - packages/core/src/client/global-injector-runtime.ts
   - packages/core/src/client/global-injector-bootstrap.ts
   - packages/core/src/client/late-islands.ts
+  - packages/core/src/client/early-clicks.ts
   - packages/integrations/react/src/hydration/
 ---
 
@@ -89,6 +90,19 @@ A React host with a trigger carries `data-eco-late-island-module` and `data-eco-
 - A host that leaves the document is released.
 
 React and Solid both bind the triggers of their hosts with `startLateIslands` of `@ecopages/core/client`.
+
+### Early clicks
+
+Bootstraps are module scripts, so nothing listens until the document is parsed, and on a streamed Page until the stream ends. `client/early-clicks.ts` covers that window for an Integration whose framework records nothing itself. React uses it; Solid has a recorder of its own ([Solid](/dev/solid#declared-islands)).
+
+1. The server stamps `data-eco-early-clicks` on each React host that has a module.
+2. A Page with such a host gets one inline classic script, with the nonce of the request. It listens for `click` in the bubble phase of `window` and keeps each click on the host. The [React page](/docs/integrations/react#islands) gives its hash for a policy without a nonce, and an end-to-end test compares the two.
+3. A click a trigger holds stops at the host, so it never reaches the recorder: the trigger alone replays it.
+4. The late bootstrap starts a host with recorded clicks at once (`wasUsed`). It binds no trigger for it (`recordsWhileLoading`): the trigger would hold the clicks made while the host loads in a second queue, and they would run before the earlier ones. The recorder goes on instead, and `holdSubmits()` keeps the submits. Clicks are dropped when the code fails to load (`onLoadFailed`), and the next click tries again.
+5. At the first commit of the root, `replayEarlyClicks` ends the recording and dispatches the clicks again, in order, each in a microtask of its own. A held submit follows.
+6. The first dispatch reached every listener but React's. So the second goes to the element React rendered, which is the `eco-foreign-subtree` for a click in a Foreign Subtree and the element itself for one in its shadow tree, and it ends at the host.
+
+A click whose default action the browser ran (on a link, a submit button, a checkbox, a `<summary>` and the like) is not dispatched again. It only starts the Island.
 
 ## Matching a host to its entry
 

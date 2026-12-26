@@ -7,13 +7,14 @@
  * imports the modules the hosts name and hydrates each host in place. This module itself has no React import.
  */
 
-import { registerRerunScript } from '@ecopages/core/client';
+import { dropEarlyClicks, registerRerunScript, replayEarlyClicks } from '@ecopages/core/client';
 import {
 	ECO_HYDRATED_ATTRIBUTE,
 	ISLAND_BOOTSTRAP_SCRIPT_ID,
 	ISLAND_COMPONENT_REF_ATTRIBUTE,
 	ISLAND_MODULE_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
+import { FOREIGN_SUBTREE_TAG } from '../foreign-subtree.ts';
 import { liftLazyTriggers } from './lazy-triggers.ts';
 import { getIslandHydrationRuntime, type IslandHydrationRuntime } from './island-runtime.ts';
 
@@ -118,7 +119,7 @@ function IslandLifecycle({ target, runtimeState, runtime, Component, props }: Is
 		record.restoreTriggers();
 		target.setAttribute(ECO_HYDRATED_ATTRIBUTE, 'true');
 		record.hydrated = true;
-		record.markReady();
+		void replayEarlyClicks(target, FOREIGN_SUBTREE_TAG).then(record.markReady);
 		record.onHydrated?.();
 		record.onHydrated = undefined;
 	}, [target, runtimeState, runtime]);
@@ -228,6 +229,7 @@ export function hydrateTarget(
 				console.warn('[ecopages] Island hydration error', getIslandIdentity(target), error);
 		},
 		onUncaughtError: (error) => {
+			dropEarlyClicks(target);
 			markReady();
 			reportError(error);
 		},
@@ -276,12 +278,21 @@ async function hydrateHostsOfModule(
  * Hydrates every pending host in the document, importing each module they name once.
  *
  * @remarks
- * A rerun after navigation hydrates only the hosts that arrived.
+ * A rerun after navigation hydrates only the hosts that arrived. Nothing answers the clicks on a host whose module
+ * failed, so they are not recorded any more.
  */
 export async function hydrateIslandHosts(options: IslandHydrationOptions): Promise<void> {
 	ensureObserver(options.runtimeState);
 	const pending = [...collectPendingHosts(options.runtimeState)];
-	await Promise.all(pending.map(([moduleUrl, hosts]) => hydrateHostsOfModule(moduleUrl, hosts, options)));
+	await Promise.all(
+		pending.map(async ([moduleUrl, hosts]) => {
+			try {
+				await hydrateHostsOfModule(moduleUrl, hosts, options);
+			} finally {
+				for (const host of hosts) if (!options.runtimeState.hosts.has(host)) dropEarlyClicks(host);
+			}
+		}),
+	);
 }
 
 /** Hydrates one host that has its module URL now, whatever the others do, and settles when it can take events. */

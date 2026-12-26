@@ -330,6 +330,9 @@ describe('ReactRenderer', () => {
 
 			expect(islandAssets.processedAssets).toEqual([
 				expect.objectContaining({
+					attributes: expect.objectContaining({ 'data-eco-script-id': 'ecopages-early-clicks' }),
+				}),
+				expect.objectContaining({
 					attributes: expect.objectContaining({ 'data-eco-script-id': 'ecopages-react-island-bootstrap' }),
 				}),
 				expect.objectContaining({

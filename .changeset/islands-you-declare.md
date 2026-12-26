@@ -5,7 +5,7 @@
 
 A React component can be interactive on a Page that does not hydrate: `eco.component({ island: true })`. Before, a React Page without a `router` or `explicitGraph: true` (now `hydratePages`) was HTML only.
 
-`island` also takes one trigger, which delays the code of the component and its hydration. A React component with a trigger keeps a click or submit that comes too early, and replays it, once the island's script has run on the page; an earlier one is lost, and so is one on an `island: true` component before it hydrates.
+`island` also takes one trigger, which delays the code of the component and its hydration. A click that comes too early is kept and runs once the component has hydrated, with or without a trigger. A submit that comes too early is kept only with a trigger, once the island's script has run on the page.
 
 ```tsx
 export const AddToCart = eco.component({

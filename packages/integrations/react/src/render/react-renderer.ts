@@ -32,7 +32,7 @@ import {
 	type PageClientPlan,
 } from '@ecopages/core/integration';
 import type { LateFrame, RenderDelivery, StreamedRender } from '@ecopages/core/integration';
-import { ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
+import { EARLY_CLICKS_ATTRIBUTE, ECO_DOCUMENT_OWNER_ATTRIBUTE } from '@ecopages/core/integration';
 import {
 	ensurePageConfigLayouts,
 	moveMdxMetadataOntoPage,
@@ -611,6 +611,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		const componentRef = componentConfig?.identity?.id;
 		return {
 			...attributes,
+			[EARLY_CLICKS_ATTRIBUTE]: '',
 			...(typeof componentConfig?.island === 'object'
 				? {
 						[LATE_ISLAND_MODULE_ATTRIBUTE]: moduleUrl,

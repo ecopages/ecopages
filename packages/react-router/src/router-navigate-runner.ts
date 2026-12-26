@@ -1,3 +1,4 @@
+import { isProductionRuntime } from '@ecopages/core';
 import { setPageState } from '@ecopages/react/page-runtime';
 import {
 	decideQueuedNavigationReplay,
@@ -20,6 +21,8 @@ export type RouterNavigateOptions = {
 	isPopState?: boolean;
 	pushHistory?: boolean;
 	skipViewTransition?: boolean;
+	/** Asks the server also when the page is kept. A navigation to the page that is shown always does. */
+	fresh?: boolean;
 };
 
 type PendingRender = {
@@ -197,12 +200,22 @@ function finalizeRouterNavigate(input: {
 		});
 }
 
+/** Whether `url` is the page that is shown, whatever its fragment. */
+function isShownPage(url: string, shownPath: string): boolean {
+	const [target, shown] = [url, shownPath].map((href) => {
+		const page = new URL(href, window.location.href);
+		page.hash = '';
+		return page.href;
+	});
+	return target === shown;
+}
+
 export async function runRouterNavigate(
 	url: string,
 	navigationOptions: RouterNavigateOptions,
 	deps: RouterNavigateRunnerDeps,
 ): Promise<void> {
-	const { isPopState = false, pushHistory = false, skipViewTransition = false } = navigationOptions;
+	const { isPopState = false, pushHistory = false, skipViewTransition = false, fresh = false } = navigationOptions;
 	const navigationRuntime = getEcoNavigationRuntime();
 	const navigation = navigationRuntime.beginNavigationTransaction();
 	deps.activeNavigationRef.current = navigation;
@@ -220,6 +233,8 @@ export async function runRouterNavigate(
 			isStale,
 			isPopState,
 			pushHistory,
+			fresh: fresh || isShownPage(url, deps.committedPathRef.current),
+			keepDynamicFor: isProductionRuntime() ? deps.options.keepDynamicPages : 0,
 		});
 
 		await applyRouterNavigationOutcome(outcome, {

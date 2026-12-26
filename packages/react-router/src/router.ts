@@ -156,6 +156,7 @@ function useNavigationCoordinator(
 			isPopState?: boolean;
 			pushHistory?: boolean;
 			skipViewTransition?: boolean;
+			fresh?: boolean;
 		},
 	) => Promise<void>,
 	activeNavigationRef: RefObject<EcoNavigationTransaction | null>,
@@ -183,6 +184,7 @@ function useNavigationCoordinator(
 
 		await navigate(currentUrl, {
 			skipViewTransition: true,
+			fresh: true,
 		});
 		return true;
 	});

@@ -96,7 +96,7 @@ export const contentSecurityPolicy = createMiddleware(async (context, next) => {
 });
 ```
 
-List it in the `middleware` of the Page, or of a route handler that calls `ctx.render()` or `ctx.renderPartial()`. A handler can also pass `nonce` in their options. A view rendered with a nonce is sent with `Cache-Control: no-store` unless you set that header.
+List it in the `middleware` of the Page, or of a route handler that calls `ctx.render()` or `ctx.renderPartial()`. A handler can also pass `nonce` in their options.
 
 Core adds the nonce to every script, module preload, stylesheet link and `<style>` it writes, inline or not, so `'strict-dynamic'`, a policy with the nonce alone and a nonce in `style-src` work too. It does not add it to tags you write in a template, and a nonce never covers a `style` attribute: React islands have one, which a strict `style-src` reports and ignores. Only HTML made per request can take a nonce, so a nonce on a static or revalidating Page is an error.
 

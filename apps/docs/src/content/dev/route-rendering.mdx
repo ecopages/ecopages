@@ -147,7 +147,7 @@ A Page that throws before the shell is ready answers with the right status, as a
 Middleware sets `context.nonce`, or a handler passes `nonce` to `ctx.render()`. Core writes it on every script, preload and stylesheet tag and gives it to each hook. A nonce must serve one response only, so three rules protect it:
 
 - A build and any Page that is not a Dynamic Page reject a nonce, since their HTML is stored.
-- A view's response with a nonce is `no-store` unless the caller sets `Cache-Control`.
+- The response of a view a handler renders is `no-store`, with or without a nonce, unless the handler sets `Cache-Control`.
 - A value with characters outside base64 fails, so it cannot break out of the attribute or the header.
 
 ## Explicit views
@@ -161,6 +161,8 @@ An explicit view is an `eco.page()` value that code passes to core, instead of a
 | `ctx.renderPartial(view, props)` | Not run | Yes; no Layouts, assets or graph check |
 
 A render without a request cannot run middleware or a request handler. `assertViewRendersWithoutRequest()` therefore fails a view that lists `middleware`, or that is dynamic and has `props`. Without this, a guarded view would be served unguarded. The static export runs the same check, so the build fails first.
+
+A handler renders a view for one request, so its response is `no-store` unless the handler sets `Cache-Control`. A view of `app.static()` is sent with the headers of its own Cache Strategy, as a filesystem Page is, but is not stored in the page cache.
 
 The Locals of a handler reach only the `props` factories of the view's Layouts. The view gets exactly the props the handler passed.
 

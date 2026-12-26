@@ -2023,7 +2023,7 @@ export interface RouteOptions<
 }
 
 /**
- * A middleware list: middleware made by `createMiddleware` or `composeMiddleware`, and plain functions.
+ * A middleware list: middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`, and plain functions.
  *
  * @remarks
  * Declare it as a literal list or a `const` tuple, so each entry's locals are read in order. A list typed as a

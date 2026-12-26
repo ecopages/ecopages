@@ -32,8 +32,8 @@ const refuse = (status: number, error: string, extra: Record<string, unknown> = 
  * The one route that answers every call to a server function.
  *
  * @remarks
- * Core refuses another method before the handler runs. Then, in order: a caller of this site, a known id, a JSON
- * request, which a browser never sends to another origin unasked, a declared body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
+ * Only a `POST` reaches it: another method on the address is answered like any other request of the app. Then, in
+ * order: a caller of this site, a known id, a JSON request, which a browser never sends to another origin unasked, a declared body size, the function's middleware with its guard, the body, the schema, the `check` of a refresh and the handler. One
  * time limit covers all of it, so a call always ends, and no step starts after that: a write must not follow a `504`.
  * Nothing a caller sent is read before the guard allows it. An error a handler throws goes to the app's own error
  * handling, which hides its message.

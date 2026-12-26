@@ -131,8 +131,9 @@ function assertAwaited(locals: object): void {
 }
 
 /** Marks the failure of a promise as handled. Returns whether the value is one. */
-function ignoreFailure(value: any): boolean {
-	if (typeof value?.then !== 'function') return false;
+function ignoreFailure(value: unknown): boolean {
+	const holdsProperties = (typeof value === 'object' && value !== null) || typeof value === 'function';
+	if (!holdsProperties || !('then' in value) || typeof value.then !== 'function') return false;
 	Promise.resolve(value).catch(() => undefined);
 	return true;
 }
@@ -203,8 +204,8 @@ function stagesOf(entry: AnyEcoMiddleware): readonly RuntimeMiddlewareStage[] | 
  * Flattens a middleware list into the ordered functions a request pipeline runs.
  *
  * @remarks
- * A plain `(ctx, next)` function is one stage. A middleware made by `createMiddleware` or `composeMiddleware`
- * contributes its stages, in order. Every declared stage runs, so the same stage reached twice is rejected: it
+ * A plain `(ctx, next)` function is one stage. A middleware made by `createMiddleware`, `createGuard` or
+ * `composeMiddleware` contributes its stages, in order. Every declared stage runs, so the same stage reached twice is rejected: it
  * would run twice, and the locals the types promise after it would no longer match what a stage in between left
  * behind. Declare a shared guard once, in the composition that owns it. A stage is typed for the context it reads,
  * so the pipeline that runs it names that context as `TContext`; this is the one place the two are joined.

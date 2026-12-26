@@ -50,7 +50,7 @@ registerClientModule(LAZY_TRIGGER_MODULE_ID, { LazyTrigger });
 
 type Tree = Promise<ReactNode>;
 
-/** The Flight output of one part, read from the document piece by piece as React hydrates them. */
+/** The Flight output of one part, read from the document piece by piece. */
 class DocumentFlight {
 	readonly root: Tree;
 	private controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -74,6 +74,32 @@ class DocumentFlight {
 		if (element) this.controller.enqueue(new TextEncoder().encode(decodeFlightText(element.textContent ?? '')));
 		if (piece.last) this.controller.close();
 		return piece;
+	}
+
+	/**
+	 * Reads every piece once the document of the page is parsed, not only those React hydrates.
+	 *
+	 * @remarks
+	 * React hydrates the element of a piece only after what is before it in the part. A component that answered after
+	 * the `render` of its part returned is in a later piece, and hydrating the part waits for it, so without this each
+	 * would wait for the other. A parsed document has every piece, unless the response was cut off.
+	 */
+	readOnceParsed(): this {
+		if (document.readyState !== 'loading') this.readRest();
+		else document.addEventListener('DOMContentLoaded', () => this.readRest(), { once: true });
+		return this;
+	}
+
+	private readRest(): void {
+		for (let index = 0; ; index += 1) {
+			if (!this.read.has(index) && !this.find(index)) {
+				console.error(
+					'[ecopages] A server component cannot become interactive, since part of its output did not arrive with the page. Reload the page.',
+				);
+				return;
+			}
+			if (this.take(index).last) return;
+		}
 	}
 
 	takeAll(): this {
@@ -141,7 +167,9 @@ function findFirstOutput(instance: string, partKey: string, fetchPart: () => Tre
 	const from = getPageState()?.document;
 	const live = (index: number) => document.querySelector(selector(FLIGHT_INSTANCE_ATTRIBUTE, instance, index));
 	if (!live(0)) return { root: findOutput(partKey, from, fetchPart), from };
-	const { flight } = keepUntilCommitted(hydrating, instance, from, () => ({ flight: new DocumentFlight(live) }));
+	const { flight } = keepUntilCommitted(hydrating, instance, from, () => ({
+		flight: new DocumentFlight(live).readOnceParsed(),
+	}));
 	return { root: flight.root, hydrates: flight, from };
 }
 

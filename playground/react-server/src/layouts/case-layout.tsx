@@ -18,6 +18,7 @@ const CASES = [
 	['/shared-package/', 'Shared package'],
 	['/strict-policy/', 'Strict policy'],
 	['/lazy-scripts/', 'Lazy scripts'],
+	['/late/', 'Late lines'],
 ] as const;
 
 export type CaseLayoutProps = LayoutProps<ReactNode> & { look?: string };

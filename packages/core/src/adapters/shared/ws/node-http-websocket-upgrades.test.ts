@@ -727,10 +727,11 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
 		warn.mockClear();
 		const onClose = vi.fn();
+		const large = new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES + 1);
 		const { port } = await serve({
+			/* Windows takes a first send of any size off the server at once, so more than one has to wait. */
 			onConnect: (socket) => {
-				socket.send(new Uint8Array(OUTGOING_BUFFER_LIMIT_BYTES + 1));
-				socket.send('one more');
+				for (let index = 0; index < 4; index += 1) socket.send(large);
 			},
 			onClose,
 		});
@@ -957,7 +958,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		await round();
 
 		await vi.waitFor(async () => expect(await connections()).toBe(0));
-		expect(onClose).toHaveBeenCalledOnce();
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 	});
 
 	it('goes on receiving after a close() that throws for its code', async () => {

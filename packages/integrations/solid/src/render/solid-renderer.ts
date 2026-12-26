@@ -14,7 +14,7 @@ import { isHydratable } from 'solid-js';
 import { composeView, type ViewPart } from '../compose-view.ts';
 import { createRootAssets, type RootBootstraps, type RootSource } from '../root/root-assets.ts';
 import { rejectHeadTags } from '../solid-internals/head-tags.ts';
-import { foreignSubtree, openForeignSubtree } from '../solid-internals/server-markup.ts';
+import { foreignSubtree, openForeignSubtree, wrapContent } from '../solid-internals/server-markup.ts';
 import {
 	BOOTSTRAP_PACKAGE,
 	BOOTSTRAP_SCRIPT_ID,
@@ -153,6 +153,7 @@ const createHooks = (
 			const onError = (error: Error) => delivery.onError(error, { retriesInBrowser: false });
 			return { ...result, frames: dropDocumentElements(frames, files, onError) };
 		},
+		wrapContent,
 		transformDocumentHtml: assertDocumentHead,
 		composePage: ({ page, layouts }) => {
 			if (!isSolid(page.component) || !layouts.every(({ component }) => isSolid(component))) return undefined;

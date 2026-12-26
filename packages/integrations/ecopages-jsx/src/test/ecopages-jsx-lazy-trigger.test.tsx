@@ -7,6 +7,7 @@ import type { JsxCustomElementAttributes, JsxRenderable } from '@ecopages/jsx';
 import { RadiantElement, customElement } from '@ecopages/radiant';
 import { createTestAppConfig } from '@ecopages/testing';
 import { setResolvedLazyTriggers } from '../../../../core/src/eco/component-internal-state.ts';
+import { appLogger } from '../../../../core/src/global/app-logger.ts';
 import { createEcopagesJsxRenderer } from '../ecopages-jsx-renderer.ts';
 import { EcopagesJsxPlugin } from '../ecopages-jsx.plugin.ts';
 
@@ -80,7 +81,7 @@ async function renderInParent(render: () => JsxRenderable): Promise<string> {
 		resolvedIntegrationDependencies: [],
 	});
 
-	return (await renderer.renderComponent({ component: Parent, props: {} })).html;
+	return (await renderer.renderComponentWithForeignChildren({ component: Parent, props: {} })).html;
 }
 
 const stampedHost = new RegExp(`<ecopages-jsx-lazy-trigger-host\\b(?=[^>]*data-eco-trigger="${TRIGGER_ID}")[^>]*>`);
@@ -131,5 +132,16 @@ describe('Ecopages JSX lazy trigger', () => {
 		));
 
 		expect(html).toContain(`<div data-eco-trigger="${TRIGGER_ID}">`);
+	});
+
+	it('leaves a component that renders nothing empty', async () => {
+		expect(await renderInParent(() => null)).toBe('<section></section>');
+	});
+
+	it('keeps the text of a component that renders nothing else, and warns with its file', async () => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+
+		expect(await renderInParent(() => 'text')).toBe('<section>text</section>');
+		expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/lazy-trigger-form\.tsx .*only text/));
 	});
 });

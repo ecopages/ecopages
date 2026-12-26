@@ -12,6 +12,7 @@ sources:
   - packages/core/src/eco/island-option.ts
   - packages/integrations/react/src/render/declared-island.ts
   - packages/core/src/eco/component-render-output.ts
+  - packages/core/src/eco/lazy-trigger-root.ts
   - packages/core/src/route-renderer/page-loading/lazy-entry-collection.ts
   - packages/core/src/route-renderer/page-loading/lazy-trigger-planning.ts
   - packages/core/src/route-renderer/page-loading/dependency-resolver.ts
@@ -158,7 +159,29 @@ A script entry of a Component can declare when it loads with `lazy`:
 | `{ 'on:interaction': 'mouseenter,focusin,click' }` | when one of the listed events fires; only those are held and replayed, so a first `click` is lost unless it is listed |
 | `{ 'on:visible': true }` or a margin string such as `'100px'` | when the Component enters the viewport, with an optional margin |
 
-Collection turns each lazy script into a hidden entry: it is excluded from the HTML, joins the app-wide client bundle and carries a `data-eco-lazy-key`. Scripts of one Component that share a trigger form a group, and each group resolves to a `ResolvedLazyTrigger` whose `triggerId` is a hash of the component file and its sorted script URLs, so it does not depend on declaration order. The Component root receives `data-eco-trigger`, whichever Component renders it: `addTriggerAttribute` (`eco/component-render-output.ts`) stamps the first element of the output, and for an Ecopages JSX root that is a registered custom element, which `@ecopages/jsx` renders on the server from its JSX props rather than from its template strings, it adds the attribute to those props too. The Page Package carries one global injector map (a script of type `ecopages/global-injector-map`) plus one package script, `@ecopages/core/global-injector-bootstrap`, the same file on every page, which calls `startGlobalInjector()` from the Browser Runtime module `client/global-injector-runtime.ts`. That module holds the injector, boots `@ecopages/scripts-injector/global` to load the scripts for each trigger and refreshes it after each client navigation, so the script itself holds no state. In development it is served at the URL an import of that package gets from the vendor graph. `lazy` controls browser delivery only: a script with `ssr: true` is still imported on the server.
+Collection turns each lazy script into a hidden entry: it is excluded from the HTML, joins the app-wide client bundle and carries a `data-eco-lazy-key`. Scripts of one Component that share a trigger form a group, and each group resolves to a `ResolvedLazyTrigger` whose `triggerId` is a hash of the component file and its sorted script URLs, so it does not depend on declaration order. The Page Package carries one global injector map (a script of type `ecopages/global-injector-map`) plus one package script, `@ecopages/core/global-injector-bootstrap`, the same file on every page, which calls `startGlobalInjector()` from the Browser Runtime module `client/global-injector-runtime.ts`. That module holds the injector, boots `@ecopages/scripts-injector/global` to load the scripts for each trigger and refreshes it after each client navigation, so the script itself holds no state. In development it is served at the URL an import of that package gets from the vendor graph. `lazy` controls browser delivery only: a script with `ssr: true` is still imported on the server.
+
+### The element that holds the trigger
+
+The first element a Component renders receives `data-eco-trigger`. `finalizeComponentRender()` (`eco/component-render-context.ts`) runs on what `render` returned, before the framework turns it into HTML:
+
+1. No content (`null`, `undefined`, a boolean, an empty string) stays as it is.
+2. `stampContent()` (`eco/component-render-output.ts`) puts the attribute on content core can read: the markup strings of Kita, templates of Ecopages JSX and Lit, markup nodes and lists of these. For an Ecopages JSX root that is a registered custom element, which `@ecopages/jsx` renders on the server from its JSX props rather than from its template strings, it adds the attribute to those props too.
+3. Any other content, such as a React element or a Solid node, goes to the `wrapContent` hook of the Integration, which returns it inside the element core describes. Its tag, `TRIGGER_ROOT_TAG`, is random for each process, so an attribute or a script cannot hold text that passes for it. Without the hook the render fails, naming the file.
+
+Once a render is HTML, `placeLazyTriggers()` (`eco/lazy-trigger-root.ts`) takes each of these elements out and puts its trigger on the first element inside. It runs on a finished render, the shell and each late frame of a streamed one, and the children of a Foreign Child, always after the Foreign Subtrees are in place. HTML without the element is returned as it is.
+
+React streams late content for the place it stands in, such as a row in a table, and writes a document only when `<html>` is the root of the tree. An element around the content would hide that place, so `addToFirstElement()` (`render/first-element.ts`) adds the attribute to the first element of the content itself where it can see one, in lists and fragments too, and the hook wraps only the rest: a component or a `<Suspense>`. A late row behind one of those is lost, and an Html template that renders `<html>` through another component fails, naming its file.
+
+- `findTriggerElement()` looks for the element, in `stampContent()` and `placeLazyTriggers()` alike. An element with `display: contents`, such as the host of an Island, never intersects the viewport, so the search goes on inside it. It goes past elements that show nothing: `<style>`, `<script>`, `<link>`, `<meta>`, `<base>`, `<title>` and `<template>`.
+- Text without an element has no trigger, and the server warns once for its file.
+- An empty `<template>` with an attribute, which frameworks leave where content is still to come, fails the render. React also refuses a `<Suspense>` as the root on a Page with `stream: true`, ready or not, so development shows the error too.
+- Two Components with the same root element share it: the inner trigger stays, and the server warns about the other.
+- A Component no `eco` factory made, such as an MDX Page, gets its trigger from `finalizeComponentMarkup()` on its HTML, or from a wrapper around it when its Integration composes it with its Layouts.
+
+React would report the attribute as a mismatch, since its browser render has none. `liftLazyTriggers()` (`hydration/browser/lazy-triggers.ts`) takes it off the elements a Page or Island is about to hydrate and puts it back after the first commit; the injector unbinds and binds again as the attribute changes. A click between the two does not start the script. After a mismatch React creates the elements again, without their triggers, and development warns, naming the scripts. A `<Suspense>` that hydrates later than that can still report it in development.
+
+After a client navigation React Router renders the Page in the browser, where no Component knows its trigger, so its lazy scripts do not load. In development `lazy-trigger-notice.ts` compares the page with the server document and warns, naming the scripts.
 
 ## Across Integrations
 

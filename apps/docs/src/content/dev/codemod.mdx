@@ -87,7 +87,7 @@ Traps in both:
 
 | Transform | Migrates | Worth knowing before you change it |
 | --- | --- | --- |
-| `migrate-image-imports` | `ecopages:images` names, `EcoImage` props, front matter images and `imageProcessorPlugin()` options to imported image files | It rebuilds the old names from the file names in the image folder (`image-catalog.ts`). A name two files could mean is reported. |
+| `migrate-image-imports` | `ecopages:images` names, `EcoImage` props, front matter images and `imageProcessorPlugin()` options to imported image files | It rebuilds the old names from the file names in the image folder (`image-catalog.ts`). A name two files could mean is reported, and so is each key beside `options` that the new `imageProcessorPlugin()` argument drops. |
 | `migrate-react-html-template` | `EcoPropsScript` and `pageModuleUrl` out of the Html template | Comments stay, since whether one is about a removed item or its neighbour does not show. It never edits `<body>`: which component is a Page's Layout does not show in the source either. |
 | `migrate-middleware-locals` | `ctx.locals` assignments to `createMiddleware` and `next({ ... })`, and `locals` read in a Page's `render` to a `props` hook | What `props` returns reaches the browser, so each value `render` read becomes one prop, never the session or user object it came from. |
 | `migrate-radiant-bindings` | Radiant `$name` companions and the `bind` option to `this.$` (Radiant 0.10.0) | It decides which member had a companion by the rules of Radiant 0.9.0, for base classes in the same file only. |

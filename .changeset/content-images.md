@@ -11,3 +11,5 @@ posts: { contentDir: 'content/posts', schema, images: ['cover'] }
 ```yaml
 cover: ./plant.jpg
 ```
+
+In the generated types the field is an `ImageSource`, optional unless the collection's `entryType` declares it as required.

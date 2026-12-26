@@ -67,6 +67,7 @@ It reports, with the line:
 - front matter it changed: list the field in `images` of the collection;
 - an image name in a front matter list or nested field, which it leaves;
 - an `outputDir` or `acceptedFormats` it removed;
+- a key beside `options` in `imageProcessorPlugin()`, such as `watch`, which it removed;
 - a `publicPath` on another host, which has no replacement;
 - code in an MDX file that it cannot read and that names an image;
 - text, comments and types that still name the old API.

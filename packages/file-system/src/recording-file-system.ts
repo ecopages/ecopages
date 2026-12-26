@@ -181,9 +181,9 @@ export function createRecordingFileSystem(inner: FileSystem): RecordingFileSyste
 			const watcher = inner.watch(paths, options);
 			return {
 				ready: watcher.ready,
-				add: (additionalPaths) => {
+				add: (additionalPaths, modifiedSince) => {
 					for (const watchPath of additionalPaths) recordString(recorded, watchPath);
-					return watcher.add(additionalPaths);
+					return watcher.add(additionalPaths, modifiedSince);
 				},
 				close: () => watcher.close(),
 			};

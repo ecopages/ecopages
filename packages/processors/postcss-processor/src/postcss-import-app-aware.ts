@@ -234,6 +234,21 @@ function toUrlImport(params: string): string {
 }
 
 /**
+ * The `url()` form of an `@import` of `file`, written from `entryFile`, where it moves to.
+ *
+ * @remarks
+ * A specifier that is not a path from `file`, such as a package name, stays as written.
+ */
+function hoistedParams(node: postcss.AtRule, file: string, target: string, entryFile: string): string {
+	const params = toUrlImport(node.params);
+	const specifier = importSpecifier(node);
+	if (file === entryFile || !specifier || path.resolve(path.dirname(file), specifier) !== path.resolve(target)) {
+		return params;
+	}
+	return rebaseStylesheetReferences(params, file, entryFile);
+}
+
+/**
  * Finds the `@import`s, in the entry stylesheet and the partials it reaches, that must not be inlined: those of a
  * file that is not a stylesheet, and those of a stylesheet that a later `@import` imports again.
  *
@@ -298,10 +313,11 @@ async function planImports(
 	const resolveTarget = (specifier: string, file: string, node: postcss.AtRule): Promise<string | undefined> =>
 		resolve(specifier, path.dirname(file), options, node).catch(() => undefined);
 
-	const refuse = (statement: { file: string; offset: number }, node: postcss.AtRule, message: string): void => {
-		warnings.push([message, node]);
-		const params = toUrlImport(node.params);
-		refused.set(params, node.clone({ params }));
+	const refuse = (statement: { file: string; offset: number }, node: postcss.AtRule, target: string): void => {
+		const real = fileSystem.realpath(target);
+		warnings.push([formatRefusedImport(importSpecifier(node)!, statement.file, real), node]);
+		const params = hoistedParams(node, statement.file, target, entryFile);
+		refused.set(JSON.stringify([real, importConditions(node)]), node.clone({ params }));
 		editsOf(statement.file).removed.add(statement.offset);
 	};
 
@@ -324,7 +340,7 @@ async function planImports(
 			if (target === undefined || ancestors.includes(target)) continue;
 			const exists = fileSystem.exists(target);
 			if (exists && !isImportableStylesheet(fileSystem.realpath(target))) {
-				refuse({ file, offset }, node, formatRefusedImport(specifier, file, fileSystem.realpath(target)));
+				refuse({ file, offset }, node, target);
 				reachesRefused = true;
 				continue;
 			}

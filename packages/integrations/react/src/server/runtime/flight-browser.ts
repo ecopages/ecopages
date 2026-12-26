@@ -7,7 +7,7 @@
  */
 
 import { withBasePath } from '@ecopages/core';
-import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
+import { getMountGeneration, getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import {
 	Component,
 	createElement,
@@ -36,11 +36,11 @@ import {
 	FLIGHT_KEY_ATTRIBUTE,
 	FLIGHT_LAST_ATTRIBUTE,
 } from './flight-data.ts';
-import { getServerPartKey } from './part-key.ts';
 import { LazyTrigger } from './lazy-trigger-browser.ts';
 import { LAZY_TRIGGER_MODULE_ID, PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
 import { describeForeignAnswer, readFailure } from './read-failure.ts';
 import { nextRequest, showRefreshed, type ShownOutput } from './shown-output.ts';
+import { getServerPartKey } from './part-key.ts';
 
 export { registerClientModule } from './client-reference.ts';
 
@@ -117,36 +117,32 @@ const selector = (attribute: string, value: string, index: number): string =>
 /** What a part shows first: its place in the document it hydrates, or its output in the page a navigation fetched. */
 type FirstOutput = { root: Tree; hydrates?: DocumentFlight; from: Document | undefined };
 
-type Waiting<TOutput> = Map<string, TOutput & { from: Document | undefined }>;
-
 /**
- * The outputs of parts React has not committed yet: of a hydrating part by its instance, and of any other by its key.
+ * The outputs React has not committed yet: of a hydrating part by the element of its first piece, and of any other by
+ * its key.
  *
  * @remarks
  * React throws away what a render that suspends has set and renders it again, so an output is kept here until the part
  * that shows it is committed. Without it each attempt would read or request the output again, and never end. `useId`
- * cannot name a part that does not hydrate, for the same reason: it gives each attempt a new one. An output of an
- * earlier page, whose navigation was left, goes with the next lookup.
+ * cannot name an output: a part that does not hydrate gets a new one at each attempt, and the parts of two Pages can
+ * get the same one. An element belongs to one Page. A key does not, so its output goes with the next lookup after its
+ * Page was left, by a navigation or by the release of the Page root.
  */
-const hydrating: Waiting<{ flight: DocumentFlight }> = new Map();
-const showing: Waiting<{ root: Tree }> = new Map();
+const hydrating = new WeakMap<Element, DocumentFlight>();
 
-function keepUntilCommitted<TOutput>(
-	waiting: Waiting<TOutput>,
-	key: string,
-	from: Document | undefined,
-	create: () => TOutput,
-): TOutput {
-	const known = waiting.get(key);
-	if (known && known.from === from) return known;
-	for (const [other, output] of waiting) if (output.from !== from) waiting.delete(other);
-	const output = { ...create(), from };
-	waiting.set(key, output);
-	return output;
-}
+type Shown = { root: Tree; from: Document | undefined; mount: number };
+const showing = new Map<string, Shown>();
 
-function forget<TOutput>(waiting: Waiting<TOutput>, isCommitted: (output: TOutput) => boolean): void {
-	for (const [key, output] of waiting) if (isCommitted(output)) waiting.delete(key);
+function keepUntilCommitted(key: string, from: Document | undefined, read: () => Tree): Tree {
+	const mount = getMountGeneration();
+	const known = showing.get(key);
+	if (known && known.from === from && known.mount === mount) return known.root;
+	for (const [other, output] of showing) {
+		if (output.from !== from || output.mount !== mount) showing.delete(other);
+	}
+	const output = { root: read(), from, mount };
+	showing.set(key, output);
+	return output.root;
 }
 
 function readFromDocument(partKey: string, source: Document): Tree | undefined {
@@ -161,18 +157,16 @@ function readFromDocument(partKey: string, source: Document): Tree | undefined {
 
 /** The output a part shows for its props: from the document of the page, or else what `otherwise` gives. */
 function findOutput(partKey: string, from: Document | undefined, otherwise: () => Tree): Tree {
-	return keepUntilCommitted(showing, partKey, from, () => ({
-		root: readFromDocument(partKey, from ?? document) ?? otherwise(),
-	})).root;
+	return keepUntilCommitted(partKey, from, () => readFromDocument(partKey, from ?? document) ?? otherwise());
 }
 
 function findFirstOutput(instance: string, partKey: string, fetchPart: () => Tree): FirstOutput {
 	const from = getPageState()?.document;
 	const live = (index: number) => document.querySelector(selector(FLIGHT_INSTANCE_ATTRIBUTE, instance, index));
-	if (!live(0)) return { root: findOutput(partKey, from, fetchPart), from };
-	const { flight } = keepUntilCommitted(hydrating, instance, from, () => ({
-		flight: new DocumentFlight(live).readOnceParsed(),
-	}));
+	const first = live(0);
+	if (!first) return { root: findOutput(partKey, from, fetchPart), from };
+	let flight = hydrating.get(first);
+	if (!flight) hydrating.set(first, (flight = new DocumentFlight(live).readOnceParsed()));
 	return { root: flight.root, hydrates: flight, from };
 }
 
@@ -271,9 +265,8 @@ export function flightPartReference(
 		}
 
 		useEffect(() => {
-			forget(hydrating, ({ flight }) => flight === first.hydrates);
-			forget(showing, ({ root }) => root === shown.root);
-		}, [first, shown.root]);
+			for (const [key, output] of showing) if (output.root === shown.root) showing.delete(key);
+		}, [shown.root]);
 
 		const propsText = JSON.stringify(props);
 		const refresh = useCallback(

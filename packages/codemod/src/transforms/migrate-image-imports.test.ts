@@ -494,6 +494,17 @@ export default defineConfig({
 		},
 	);
 
+	it('exits with an error when a file cannot be transformed', () => {
+		const root = createApp({ 'src/pages/broken.tsx': "import { plantJpg } from 'ecopages:images';\nconst = ;\n" });
+
+		const run = spawnSync(process.execPath, [cli, 'migrate-image-imports', '--run-in-band'], {
+			cwd: root,
+			encoding: 'utf-8',
+		});
+
+		expect(run.status, run.stdout).toBe(1);
+	});
+
 	it('reports a publicPath on another host', () => {
 		const config = CONFIG.replace('options: {', "options: { publicPath: 'https://cdn.example.com/images',");
 

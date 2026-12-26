@@ -34,8 +34,8 @@ const Html = eco.html<JsxRenderable>({
 	dependencies: {
 		stylesheets: ['./html.css'],
 	},
-	render: ({ children, metadata, language = 'en' }) => (
-		<html lang={language}>
+	render: ({ children, metadata }) => (
+		<html lang="en">
 			<Head metadata={metadata} />
 			<body>{children}</body>
 		</html>

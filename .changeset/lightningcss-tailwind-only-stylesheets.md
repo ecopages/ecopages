@@ -1,5 +1,5 @@
 ---
-'@ecopages/lightningcss-processor': patch
+'@ecopages/lightningcss-processor': minor
 ---
 
 With the Tailwind v4 preset, an `@import` or `@reference` of a file that is not a `.css`, `.pcss` or `.postcss` file, or whose name starts with a dot, now fails with an error that names the file. This covers paths, packages, folders with a `style` field and the `#` imports of `package.json`. Before, the content of the file was put into the published CSS. Import a stylesheet, or remove the `@import`.

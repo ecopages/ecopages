@@ -4,6 +4,12 @@ import './e2e/playwright/strip-inherited-pwdebug.mjs';
 
 configurePlaywrightColorEnv(process.env);
 
+/**
+ * @remarks
+ * Every docs page loads an analytics script from another host, and `toHaveURL()` with a function waits for the `load`
+ * event, which waits for that host. No name but `localhost` resolves here, so a slow host cannot fail a test. A
+ * `page.route()` still answers such a request.
+ */
 export default defineConfig({
 	testDir: './e2e/fixtures/docs',
 	testMatch: '**/*.test.e2e.ts',
@@ -16,6 +22,7 @@ export default defineConfig({
 	use: {
 		headless: true,
 		trace: 'on-first-retry',
+		launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] },
 	},
 	projects: [
 		{

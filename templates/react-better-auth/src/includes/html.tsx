@@ -11,10 +11,10 @@ const HtmlTemplate = eco.html<ReactNode>({
 		scripts: [{ content: themeScript }, { content: announcementScript }],
 	},
 
-	render: ({ children, metadata, headContent, language = 'en' }) => {
+	render: ({ children, metadata }) => {
 		return (
-			<html lang={language} suppressHydrationWarning>
-				<Head metadata={metadata}>{headContent}</Head>
+			<html lang="en" suppressHydrationWarning>
+				<Head metadata={metadata} />
 				<body>{children}</body>
 			</html>
 		);

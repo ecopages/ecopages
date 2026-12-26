@@ -30,7 +30,7 @@
 		"@ecopages/core": "workspace:*",
 		"@ecopages/jsx": "^0.17.0",
 		"@solidjs/web": "~2.0.6",
-		"react": "^19.2.6",
+		"react": "^19",
 		"solid-js": "~2.0.6"
 	},
 	"peerDependenciesMeta": {

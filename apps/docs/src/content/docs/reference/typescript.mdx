@@ -41,6 +41,7 @@ The same entry point exports these functions:
 | `defineApiHandler`, `defineGroupHandler`, `defineGet`, `definePost`, `definePut`, `defineDelete`, `definePatch`, `defineOptions`, `defineHead`, `defineQuery` | Declare route handlers. See [Define Handlers](/docs/server/define-handlers). |
 | `json`, `html`, `redirect` | Build a `Response` without the handler context. See [Define Handlers](/docs/server/define-handlers#json--html--redirect). |
 | `createMiddleware`, `composeMiddleware` | Make middleware that provides typed Locals. See [Request Locals](/docs/core/request-locals). |
+| `createGuard`, `anyone` | Mark middleware that decides who may open a route, and a route that everyone may open. See [Request Locals](/docs/core/request-locals#guard-a-route). |
 | `defineWebSocket` | Declares a WebSocket route. See [WebSockets](/docs/server/websockets#definewebsocket). |
 | `getBasePath`, `getBaseUrl`, `withBasePath`, `toAbsoluteUrl` | Build URLs from `basePath` and `baseUrl`. See [Configuration](/docs/getting-started/configuration#configuration-api). |
 | `toPagePath` | Returns the canonical path of a Page, with its trailing slash. |

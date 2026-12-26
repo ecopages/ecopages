@@ -105,14 +105,34 @@ describe('getPackageReach', () => {
 		expect(reaches('node_modules/kit/a.js')).toBe(false);
 	});
 
+	it('keeps what it knows of an installed library that a linked package reached first', () => {
+		write({
+			'linked/a.js': "import '../node_modules/icons/index.js';",
+			'node_modules/icons/index.js': "import './one.js';\nimport './two.js';",
+			'node_modules/icons/one.js': "import './two.js';",
+			'node_modules/icons/two.js': '',
+		});
+		expect(reaches('linked/a.js')).toBe(false);
+		const readsOfAll = reads;
+		reads = 0;
+
+		forgetPackageReach('linked');
+
+		expect(reaches('linked/a.js')).toBe(false);
+		expect(reads).toBe(1);
+		expect(readsOfAll).toBe(4);
+	});
+
 	it('keeps an answer until a linked package changes, or for an installed one until an install', () => {
 		write({
 			'node_modules/kit/a.js': "import './b.js';",
 			'node_modules/kit/b.js': '',
 			'node_modules/kit/uses-linked.js': "import '../../linked/a.js';",
+			'node_modules/kit/uses-linked-later.js': "import './uses-linked.js';",
 			'linked/a.js': '',
 		});
-		const ask = () => ['node_modules/kit/a.js', 'node_modules/kit/uses-linked.js', 'linked/a.js'].map(reaches);
+		const ask = () =>
+			['kit/a.js', 'kit/uses-linked-later.js', '../linked/a.js'].map((file) => reaches(`node_modules/${file}`));
 		expect(ask()).toEqual([false, false, false]);
 		const afterFirst = reads;
 		write({ 'node_modules/kit/b.js': "import './b.css';", 'linked/a.js': "import './a.css';" });

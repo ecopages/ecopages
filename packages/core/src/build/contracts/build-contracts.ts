@@ -284,11 +284,13 @@ export interface UndeliverableStylesheetImport {
  * The asset files the modules of one build request may import, and how to load one.
  *
  * @remarks
- * Only `extensions` is part of the request identity: `load` is the same for every request of the app.
+ * Only `extensions` is part of the request identity: `loads` and `load` are the same for every request of the app.
  */
 export interface BuildAssets {
-	/** The lowercase, dotted extensions of the files `load` takes. */
+	/** The lowercase, dotted extensions the files `load` takes have. */
 	readonly extensions: readonly string[];
+	/** Whether {@link load} takes `file`: a Processor may take only some files of an extension. */
+	loads(file: string): boolean;
 	/** Returns the default export of the module that stands for `file`. */
 	load(file: string): Promise<JsonValue>;
 }

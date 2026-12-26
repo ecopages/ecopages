@@ -18,6 +18,7 @@ export {
 } from './assets/asset-processing-service/processors/stylesheet/css-scanner.ts';
 export { contentHash } from './utils/content-hash.ts';
 export { toPackageScopeFile } from './utils/package-path.ts';
+/** @internal For the Tailwind presets of the official stylesheet Processors. */
 export {
 	assertTailwindModuleAllowed,
 	resolveTailwindModule,

@@ -221,7 +221,8 @@ export function placeLazyTriggers(html: string): string {
 		placed += html.slice(copied, start);
 		copied = end;
 		if (attribute) placed += attribute;
-		else if (/[^>]$/.test(placed) && /^[^<]/.test(html.charAt(copied))) placed += '<!-- -->';
+		else if (!['', '>'].includes(placed.slice(-1)) && !['', '<'].includes(html.charAt(copied)))
+			placed += '<!-- -->';
 	}
 	return `${placed}${html.slice(copied)}`;
 }

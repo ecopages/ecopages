@@ -262,7 +262,7 @@ A binding import gives the importer the processed CSS, for example for a Lit com
 
 ## Imported assets
 
-`import plant from './plant.jpg'` gives the module the value a Processor returns for the file. Core holds no image code: a Processor that implements `loadAsset(file)` loads the files its `image` capability matches, and returns any JSON value. `resolveAppAssets()` collects these Processors from the config, and throws when two load the same extension. Server and browser build requests pass the result in `BuildOptions.assets`.
+`import plant from './plant.jpg'` gives the module the value a Processor returns for the file. Core holds no image code: a Processor that implements `loadAsset(file)` loads the files its `image` capability matches, and returns any JSON value. `resolveAppAssets()` collects these Processors from the config and asks `canProcessAsset('image', file)` for each file, so a capability's `filter` counts, and a file two Processors take fails. Server and browser build requests pass the result in `BuildOptions.assets`.
 
 `createAssetModulePlugins()` makes two Rolldown plugins, around the app's own:
 

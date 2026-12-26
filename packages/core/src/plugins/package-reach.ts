@@ -83,8 +83,11 @@ export type PackageReach = {
 	collect(file: string): readonly ReachingModule[];
 };
 
-/** An answer kept until an install, or until a file changes when the walk behind it passed a `linked` package. */
+/** An answer kept until an install, or until a file changes when it depends on a module of a `linked` package. */
 type Answer<T> = { value: T; linked: boolean };
+
+/** The modules of a walk, each with those that load it; the first is the one that led the walk there. */
+type Importers = Map<string, string[]>;
 
 type RegisteredReach = PackageReach & { forget(scope: 'linked' | 'all'): void };
 
@@ -109,31 +112,57 @@ function createPackageReach(follow: FollowLoad, clearLookups: () => void): Regis
 	const answers = new Map<string, Answer<boolean>>();
 	const collected = new Map<string, Answer<readonly ReachingModule[]>>();
 
+	/** Keeps `true` for `module` and what led the walk from `file` to it. */
+	const keepReaching = (file: string, module: string, importers: Importers, targetLinked: boolean): void => {
+		let linked = targetLinked;
+		for (let at = module; ; at = importers.get(at)![0]!) {
+			linked ||= !isInstalled(at);
+			answers.set(at, { value: true, linked });
+			if (at === file) return;
+		}
+	};
+
+	/** Keeps `false` for each module of a finished walk; `linked` holds those whose own answer depends on a linked package. */
+	const keepUnreaching = (importers: Importers, linked: Set<string>): void => {
+		for (const module of linked) for (const importer of importers.get(module)!) linked.add(importer);
+		for (const module of importers.keys()) answers.set(module, { value: false, linked: linked.has(module) });
+	};
+
+	/**
+	 * Follows one load of a walk.
+	 *
+	 * @returns The answer the load gives `module`: that it reaches what the walk looks for, that it does not, or
+	 * `undefined` while the walk has yet to find out.
+	 */
+	const followLoad = (module: string, load: ModuleLoad, importers: Importers): Answer<boolean> | undefined => {
+		const next = follow(module, load);
+		if (next === undefined) return undefined;
+		if (next === true) return { value: true, linked: false };
+		const known = answers.get(next);
+		if (known) return known;
+		const loadedBy = importers.get(next);
+		if (loadedBy) loadedBy.push(module);
+		else importers.set(next, [module]);
+		return undefined;
+	};
+
 	const answer = (file: string): Answer<boolean> => {
 		const known = answers.get(file);
 		if (known) return known;
-		const importers = new Map<string, string | undefined>([[file, undefined]]);
-		let linked = false;
-		const reachedBy = (module: string): void => {
-			for (let at: string | undefined = module; at !== undefined; at = importers.get(at)) {
-				answers.set(at, { value: true, linked });
-			}
-		};
+		const importers: Importers = new Map([[file, []]]);
+		const linked = new Set<string>();
 		for (const module of importers.keys()) {
-			linked ||= !isInstalled(module);
+			if (!isInstalled(module)) linked.add(module);
 			for (const load of readLoads(module)) {
-				const next = follow(module, load);
-				if (next === undefined) continue;
-				const nextAnswer = next === true ? undefined : answers.get(next);
-				linked ||= nextAnswer?.linked === true;
-				if (next === true || nextAnswer?.value) {
-					reachedBy(module);
+				const loaded = followLoad(module, load, importers);
+				if (loaded?.value) {
+					keepReaching(file, module, importers, loaded.linked);
 					return answers.get(file)!;
 				}
-				if (!nextAnswer && !importers.has(next)) importers.set(next, module);
+				if (loaded?.linked) linked.add(module);
 			}
 		}
-		for (const module of importers.keys()) answers.set(module, { value: false, linked });
+		keepUnreaching(importers, linked);
 		return answers.get(file)!;
 	};
 

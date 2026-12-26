@@ -179,7 +179,7 @@ export class IconProcessor extends Processor {
 }
 ```
 
-A module then writes `import icon from './icon.svg'`. Core calls `loadAsset()` in server and browser builds, maybe before `setup()` and more than once for a file, so share the work between calls. If it throws, the build fails with the file and the module that imports it. In development an edit to the file loads it again. Only one Processor may load an extension.
+A module then writes `import icon from './icon.svg'`. Core calls `loadAsset()` in server and browser builds, maybe before `setup()` and more than once for a file, so share the work between calls. If it throws, the build fails with the file and the module that imports it. In development an edit to the file loads it again. A capability with no `extensions`, or with `*`, stands for the common image formats. Two Processors may share an extension when their `filter`s divide its files; a file that both take fails the build.
 
 ### Types of your stylesheet extensions
 

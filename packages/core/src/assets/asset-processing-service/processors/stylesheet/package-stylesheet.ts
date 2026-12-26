@@ -90,8 +90,8 @@ function emitAppReference(
 /**
  * @remarks
  * An `@import` specifier is a URL, so `base.css` names a sibling like `./base.css`; a package resolves only when
- * no such file exists. Only a `.css` file is inlined, never a dotfile, so an `@import` cannot publish another file;
- * like a `url()`, it may name a sibling dependency's stylesheet.
+ * no such file exists. Only a stylesheet is inlined (`isImportableStylesheet`), so an `@import` cannot publish another
+ * file; like a `url()`, it may name a sibling dependency's stylesheet.
  */
 function resolveImportedStylesheet(stylesheet: string, specifier: string): string {
 	const sibling = path.resolve(path.dirname(stylesheet), specifier);

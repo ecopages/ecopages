@@ -6,7 +6,7 @@ import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts
 import { DevModuleAccess } from '../../dev/transform-server/dev-module-access.ts';
 import { DevTransformBundler, ModuleCompileError } from '../../dev/transform-server/dev-transform-bundler.ts';
 import { DevTransformVendorRegistry } from '../../dev/transform-server/dev-transform-vendor-registry.ts';
-import { Processor } from '../../plugins/processor.ts';
+import { Processor, type ProcessorAssetCapability } from '../../plugins/processor.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { BuildResult } from '../contracts/build-contracts.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
@@ -19,8 +19,8 @@ class PhotoProcessor extends Processor {
 		return { src: `/photos/${text}` };
 	});
 
-	constructor(name = 'photos') {
-		super({ name, capabilities: [{ kind: 'image', extensions: ['*.{jpg,png}'] }] });
+	constructor(name = 'photos', matching: Omit<ProcessorAssetCapability, 'kind'> = { extensions: ['*.{jpg,png}'] }) {
+		super({ name, capabilities: [{ kind: 'image', ...matching }] });
 	}
 
 	async setup(): Promise<void> {}
@@ -166,10 +166,36 @@ describe('importing an asset file', () => {
 		expect(messagesOf(await build('server', { processors: [], plugins: [plugin] }))).toEqual([]);
 	});
 
-	it('refuses two Processors that load one extension', async () => {
-		await expect(
-			build('server', { processors: [new PhotoProcessor(), new PhotoProcessor('other')] }),
-		).rejects.toThrow('Only one Processor may load .jpg files, but "photos" and "other" both do.');
+	it('refuses a file that two Processors load', async () => {
+		const [message] = messagesOf(
+			await build('server', { processors: [new PhotoProcessor(), new PhotoProcessor('other')] }),
+		);
+
+		expect(message).toContain('src/plant.jpg, imported by src/card.ts: Only one Processor may load a file');
+		expect(message).toContain('"photos" and "other"');
+	});
+
+	it.each([
+		['names no extension', {}],
+		['takes every extension', { extensions: ['*'] }],
+	] as const)('loads an image for a capability that %s', async (_case, matching) => {
+		const processor = new PhotoProcessor('photos', matching as Omit<ProcessorAssetCapability, 'kind'>);
+
+		expect(messagesOf(await build('server', { processors: [processor] }))).toEqual([]);
+		expect(processor.load).toHaveBeenCalledWith(photo);
+	});
+
+	it('gives each file to the Processor whose filter takes it, and an image no filter takes to none', async () => {
+		const plants = new PhotoProcessor('plants', { extensions: ['.jpg'], filter: /plant/ });
+		const createAnimals = () => new PhotoProcessor('animals', { extensions: ['.jpg'], filter: /animal/ });
+		const animals = createAnimals();
+
+		expect(messagesOf(await build('server', { processors: [plants, animals] }))).toEqual([]);
+		expect(plants.load).toHaveBeenCalledWith(photo);
+		expect(animals.load).not.toHaveBeenCalled();
+		expect(messagesOf(await build('server', { processors: [createAnimals()] })).join()).toContain(
+			'No Processor of this app loads it.',
+		);
 	});
 
 	describe('in the development transform', () => {

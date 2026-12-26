@@ -31,16 +31,17 @@ const removesServerOnlyCode: EcoBuildPlugin = {
 	},
 };
 
-function buildEntry(source: string, name = 'entry.ts') {
-	writeFileSync(path.join(app, name), source);
+function buildEntries(entries: Record<string, string>, options: { minify?: boolean } = {}) {
+	for (const [name, source] of Object.entries(entries)) writeFileSync(path.join(app, name), source);
 	return new RolldownBuildAdapter().build({
 		environment: 'browser',
-		entrypoints: [path.join(app, name)],
+		entrypoints: Object.keys(entries).map((name) => path.join(app, name)),
 		outdir: path.join(app, 'dist'),
 		target: 'browser',
 		format: 'esm',
 		root: app,
 		plugins: [removesServerOnlyCode],
+		...options,
 	});
 }
 
@@ -54,7 +55,7 @@ describe('the server-only export guard', () => {
 		['gets it from a barrel', "import { readPosts } from './barrel.ts';\nexport default () => readPosts();\n"],
 		['reads it from a namespace', "import * as posts from './posts.ts';\nconsole.log(posts.readPosts);\n"],
 	])('fails the build and names the export when browser code %s', async (_case, source) => {
-		const result = await buildEntry(source);
+		const result = await buildEntries({ 'entry.ts': source });
 
 		expect(errorsOf(result)).toMatch(
 			/Browser code uses 'readPosts' of .*\/posts\.ts, which needs a server-only import/,
@@ -72,12 +73,31 @@ describe('the server-only export guard', () => {
 		],
 		['loads the whole module', "import('./posts.ts').then(({ formatPost }) => console.log(formatPost));\n"],
 		[
+			'loads the whole module and uses another export of it',
+			"import { formatPost } from './barrel.ts';\nimport('./barrel.ts').then((posts) => console.log(posts, formatPost));\n",
+		],
+		['is an entry that passes it on', "export * from './barrel.ts';\n"],
+		[
 			'is the entry that exports it',
 			"import { hostname } from 'node:os';\nexport const host = () => hostname();\n",
 		],
 	])('builds when browser code %s', async (_case, source) => {
-		const result = await buildEntry(source);
+		const result = await buildEntries({ 'entry.ts': source });
 
 		expect(errorsOf(result)).toBe('');
+	});
+
+	test.each([false, true])('finds a use in another chunk than the module is in (minified: %s)', async (minify) => {
+		const entries = {
+			'one.ts': "import { readPosts } from './posts.ts';\nconsole.log(readPosts());\n",
+			'two.ts': "import { formatPost } from './posts.ts';\nconsole.log(formatPost(' b '));\n",
+		};
+
+		expect(errorsOf(await buildEntries(entries, { minify }))).toContain("Browser code uses 'readPosts' of");
+		expect(
+			errorsOf(
+				await buildEntries({ ...entries, 'one.ts': "export { readPosts } from './posts.ts';\n" }, { minify }),
+			),
+		).toBe('');
 	});
 });

@@ -55,6 +55,9 @@ const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 /** What a walk of imports returns when it found a foreign Component. */
 const REACHES_FOREIGN = -1;
 
+/** The modules of a walk that have no answer yet, in the order they were met, and the place of each in that order. */
+type OpenModules = { files: string[]; places: Map<string, number> };
+
 /**
  * Follows the `export { a as b } from` and `export * from` chains of project modules to the file that declares
  * an export, so a barrel that re-exports a foreign Component counts as foreign for that name.
@@ -144,9 +147,9 @@ class ForeignExports {
 	/** Whether `filePath` imports a foreign Component, directly or through a module that does. */
 	importsForeign(filePath: string): boolean {
 		if (!this.importing.has(filePath)) {
-			const open: string[] = [];
+			const open: OpenModules = { files: [], places: new Map() };
 			if (this.walkImports(filePath, open) === REACHES_FOREIGN) {
-				for (const file of open) this.importing.set(file, true);
+				for (const file of open.files) this.importing.set(file, true);
 			}
 		}
 		return this.importing.get(filePath) === true;
@@ -157,14 +160,15 @@ class ForeignExports {
 	 * reaches none.
 	 *
 	 * @remarks
-	 * A module of an import cycle has no answer before the whole cycle has one. `open` holds the modules without an
-	 * answer, in the order they were met: each reaches the module being walked, so all of them reach what it finds.
+	 * A module of an import cycle has no answer before the whole cycle has one. Each module in `open` reaches
+	 * the module being walked, so all of them reach what it finds.
 	 *
-	 * @returns The lowest index in `open` that `filePath` leads back to, its own when it closes its cycle, or
+	 * @returns The lowest place in `open` that `filePath` leads back to, its own when it closes its cycle, or
 	 * {@link REACHES_FOREIGN}.
 	 */
-	private walkImports(filePath: string, open: string[]): number {
-		const own = open.push(filePath) - 1;
+	private walkImports(filePath: string, open: OpenModules): number {
+		const own = open.files.push(filePath) - 1;
+		open.places.set(filePath, own);
 		let lowest = own;
 		for (const node of this.getImports(filePath)) {
 			const target = this.resolve(filePath, node.source.value as string);
@@ -173,20 +177,24 @@ class ForeignExports {
 			if (reached === REACHES_FOREIGN) return REACHES_FOREIGN;
 			lowest = Math.min(lowest, reached);
 		}
-		if (lowest === own) for (const file of open.splice(own)) this.importing.set(file, false);
+		if (lowest === own) {
+			for (const file of open.files.splice(own)) {
+				open.places.delete(file);
+				this.importing.set(file, false);
+			}
+		}
 		return lowest;
 	}
 
 	/** {@link walkImports} for one import: `Infinity` when `target` leads to nothing that is still open. */
-	private importReaches(node: any, target: string, open: string[]): number {
+	private importReaches(node: any, target: string, open: OpenModules): number {
 		if (node.type === 'ImportDeclaration' ? this.valueImportOf(node, target) : this.staticModule(target)) {
 			return REACHES_FOREIGN;
 		}
 		if (this.options.isForeignFile(target)) return Infinity;
 		const known = this.importing.get(target);
 		if (known !== undefined) return known ? REACHES_FOREIGN : Infinity;
-		const index = open.indexOf(target);
-		return index === -1 ? this.walkImports(target, open) : index;
+		return open.places.get(target) ?? this.walkImports(target, open);
 	}
 
 	/** Whether an import declaration binds at least one value that `target` declares as foreign. */
@@ -286,8 +294,9 @@ class ForeignExports {
 	 * Eco Component gets its boundary, and any other member comes back unchanged.
 	 */
 	isForeignNamespace(filePath: string, name: string, seen = new Set<string>()): boolean {
-		if (this.options.isForeignFile(filePath) || seen.has(filePath)) return false;
-		seen.add(filePath);
+		const question = `${filePath}\n${name}`;
+		if (this.options.isForeignFile(filePath) || seen.has(question)) return false;
+		seen.add(question);
 		const explicit = this.getDeclaredExports(filePath)?.names.has(name) === true;
 		for (const node of this.getReexports(filePath)) {
 			const target = this.resolve(filePath, node.source.value as string);
@@ -332,11 +341,16 @@ class ForeignExports {
 		return module;
 	}
 
-	/** Whether the export `name` of `filePath` is declared by a foreign file; `undefined` asks about any export. */
+	/**
+	 * Whether the export `name` of `filePath` is declared by a foreign file; `undefined` asks about any export.
+	 *
+	 * @param seen - The questions asked so far, each a file and a name: a file can answer differently for another name.
+	 */
 	isForeign(filePath: string, name: string | undefined, seen = new Set<string>()): boolean {
 		if (this.options.isForeignFile(filePath)) return true;
-		if (seen.has(filePath)) return false;
-		seen.add(filePath);
+		const question = `${filePath}\n${name ?? ''}`;
+		if (seen.has(question)) return false;
+		seen.add(question);
 		const explicit = name !== undefined && this.getDeclaredExports(filePath)?.names.has(name) === true;
 		for (const node of this.getReexports(filePath)) {
 			const target = this.resolve(filePath, node.source.value as string);

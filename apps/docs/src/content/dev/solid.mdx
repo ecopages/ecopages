@@ -38,7 +38,7 @@ An app chooses the extension, so each plugin asks core who owns a file (`findInt
 | `browser/` | the modules the browser loads |
 | `dev/` | HMR and the development build |
 
-Solid documents little of what `solid-internals/` reads. Each reader checks the form it gets and fails with `UnsupportedSolidError`, which names the installed version. The peer range `~2.0.6` takes patch releases only, and `@solidjs/compiler` is pinned, since its output has to match the runtime.
+Solid documents little of what `solid-internals/` reads. Each reader checks the form it gets and fails with `UnsupportedSolidError`, which names the installed version. The peer range `~2.0.6` takes patch releases only, and `@solidjs/compiler` is pinned to the last release the tests ran with, since its output has to match the runtime.
 
 ## Compiling
 
@@ -54,7 +54,7 @@ A root is an `<eco-solid-root>` with no box of its own. Its attributes name the 
 - **Which Pages.** `HydratesPage` decides from the `hydratePages` option whether a Page is a root. Otherwise it renders like a static Layout.
 - **Payload.** The Page's props and each Layout's. A Page's `render` gets no `locals`, so none can reach it. An Island carries its props without `children`, and whether it had any.
 - **JSON.** In development, `assertPropsReachBrowser` fails a prop that JSON drops or changes (`findLostInJson`) and names it. It checks Pages and Components a document of this process has as a root (`isRootOfDocument`); one only `ctx.renderPartial` renders is static in production and takes any prop.
-- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree.
+- **Same tree.** `composeView` nests the Page in its Layouts on both sides, since Solid finds each element by its place in the tree. A Layout without an owner, such as a plain function, belongs to the Page. With one of another Integration, core renders each Layout on its own, and only the Page is a root.
 - **Outside a root.** A Layout or Html template not in one render with the Page has no hydration keys.
 - **The document stays outside.** A browser drops a second `<html>`, `<head>` or `<body>` inside `<body>`, so Solid would look for a missing element. `assertLeavesDocumentToHtml` fails a Page with the files of the Page and its Layouts. In late content, `dropDocumentElements` reports it and drops the frame, since the status is sent. `assertDocumentHead` fails an Html template without `<head>`, where core writes the bootstrap.
 

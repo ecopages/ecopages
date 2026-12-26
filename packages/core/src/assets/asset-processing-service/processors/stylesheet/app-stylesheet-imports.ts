@@ -94,7 +94,7 @@ function inlineImport(statement: CssImport, importer: string, context: InlineCon
 		if (isImportableStylesheet(partial)) context.dependencies.add(partial);
 		warn(
 			context,
-			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${partial}, which does not exist, so it is left as written.`,
+			`@import ${JSON.stringify(statement.specifier)} in ${importer} names ${partial}, which does not exist, so it is not inlined.`,
 		);
 		return kept;
 	}
@@ -105,7 +105,7 @@ function inlineImport(statement: CssImport, importer: string, context: InlineCon
 	}
 	if (context.ancestors.includes(real)) return '';
 	if (statement.conditions && wrapInConditions('', statement.conditions) === undefined) {
-		warn(context, `cannot read the conditions of ${statement.statement} in ${importer}, so it is left as written.`);
+		warn(context, `cannot read the conditions of ${statement.statement} in ${importer}, so it is not inlined.`);
 		return kept;
 	}
 	context.dependencies.add(partial);
@@ -144,7 +144,7 @@ export type InlinedStylesheet = {
  * then finds nothing to do. A partial's references are rebased onto the stylesheet, so
  * `emitStylesheetReferences` finds the files they name. Its `layer`, `supports()` and media conditions wrap its
  * CSS, a partial imported more than once keeps only its last instance, as the cascade and Lightning CSS order it, and remote and root-relative `@import`s and the first `@charset` move to the top. Only a stylesheet
- * (`isImportableStylesheet`) is inlined. An `@import` that names no file is left as written with a warning; a bare specifier that
+ * (`isImportableStylesheet`) is inlined. An `@import` that names no file is not inlined, with a warning; a bare specifier that
  * names no sibling, such as a package, is left for the Processor. The returned dependencies include a missing
  * partial, so creating it rebuilds the stylesheet.
  */

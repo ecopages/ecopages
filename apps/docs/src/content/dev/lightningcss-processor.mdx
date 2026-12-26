@@ -82,7 +82,7 @@ What happens to an `@import`:
 | --- | --- |
 | A `.css`, `.pcss` or `.postcss` file | Bundled, with its `layer()`, `supports()` and media conditions |
 | A remote, root-relative or `data:` URL | Hoisted: taken out and put back, in order, at the top of the output |
-| A missing file, a dotfile or anything but a stylesheet | Hoisted, with a warning that names the importer |
+| A missing file, a dotfile or anything but a stylesheet | Hoisted, with a warning that names the importer. From a partial, core's `rebaseImport` rewrites its path to name the same file from the entry |
 | A file that closes a cycle | Removed, with a warning |
 
 Hoisting exists because Lightning CSS refuses an external `@import` after a bundled one. The cycle rule exists because it drops the CSS of every stylesheet in a cycle.

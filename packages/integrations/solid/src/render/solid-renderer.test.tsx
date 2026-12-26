@@ -121,6 +121,17 @@ describe('SolidRenderer', () => {
 		expect(html).toMatch(/<html><head>.*<\/head><body>/);
 	});
 
+	it('hydrates a Layout written as a plain function with its Page', async () => {
+		const Layout = ((props: { children?: JSX.Element }) => (
+			<main>{props.children}</main>
+		)) as unknown as EcoComponent;
+
+		const html = await readHtml(await execute(createPage({ layout: Layout, render: () => <h1>Ada</h1> })));
+
+		expect(html).toMatch(/<eco-solid-root[^>]*><main[^>]*>.*<h1[^>]*>Ada<\/h1>.*<\/main><\/eco-solid-root>/);
+		expect(readRoot(html).payload).toMatchObject({ props: { name: 'Ada' }, layouts: [{}] });
+	});
+
 	it('reports a Layout that does not render its children', async () => {
 		const Layout = eco.layout<JSX.Element>({
 			identity: identity('layout'),

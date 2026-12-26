@@ -11,7 +11,12 @@ export function unreadableHydrationState(problem: string): Error {
 
 function readHydrationState(): HydrationState {
 	const state = (globalThis as { _$HY?: Partial<HydrationState> })._$HY;
-	if (typeof state?.r !== 'object') {
+	if (state === undefined) {
+		throw new Error(
+			'[ecopages] The inline script Solid hydrates with did not run, so the page does not respond. A Content-Security-Policy that allows no inline script blocks it: give the page a nonce.',
+		);
+	}
+	if (typeof state.r !== 'object') {
 		throw unreadableHydrationState('The page has no hydration data @ecopages/solid can read.');
 	}
 	return state as HydrationState;

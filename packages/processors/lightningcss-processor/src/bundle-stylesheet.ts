@@ -136,7 +136,7 @@ class StylesheetBundle {
 	 *
 	 * @remarks
 	 * Only a stylesheet is inlined (`isImportableStylesheet`), so an `@import` cannot publish another file. An `@import` that
-	 * names nothing usable is left as written with a warning that names the importer, and a missing stylesheet is
+	 * names nothing usable is not inlined, with a warning that names the importer, and a missing stylesheet is
 	 * a dependency, so creating it rebuilds the stylesheet.
 	 */
 	private resolveImport(specifier: string, importer: string): ImportedStylesheet | undefined {
@@ -145,7 +145,7 @@ class StylesheetBundle {
 		if (!located || !fileSystem.exists(located)) {
 			if (located && isImportableStylesheet(located)) this.dependencies.add(path.resolve(located));
 			this.warn(
-				`@import ${JSON.stringify(specifier)} in ${importer} names ${located ?? 'nothing that resolves'}, which does not exist, so it is left as written.`,
+				`@import ${JSON.stringify(specifier)} in ${importer} names ${located ?? 'nothing that resolves'}, which does not exist, so it is not inlined.`,
 			);
 			return undefined;
 		}

@@ -213,5 +213,5 @@ export function describeRefusedImport(specifier: string, importer: string, realF
 
 /** The warning for a refused `@import` that stays in the CSS; see {@link describeRefusedImport}. */
 export function formatRefusedImport(specifier: string, importer: string, realFile: string): string {
-	return `${describeRefusedImport(specifier, importer, realFile)}, so it is left as written.`;
+	return `${describeRefusedImport(specifier, importer, realFile)}, so it is not inlined.`;
 }

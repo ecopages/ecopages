@@ -1,10 +1,13 @@
+import { once } from 'node:events';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { path } from '@ecopages/file-system/path';
-import type { WebSocket, WebSocketServer } from 'npm-ws';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket, type WebSocketServer } from 'npm-ws';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { EcoPagesAppConfig, IHmrManager } from '../../config/internal-types.ts';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
 import { requireAppRuntime } from '../../utils/app-runtime.ts';
+import type { NodeHttpWebSocketUpgradePreflight } from '../shared/ws/node-http-websocket-upgrades.ts';
 import { installFakeFileSystemWatch } from '../../watchers/project-watcher.test-helpers.ts';
 import { DevSession, disposeDevWebSocketServer, type DevSessionOptions } from './dev-session.ts';
 
@@ -14,7 +17,7 @@ const lifecycle = vi.hoisted(() => {
 	const graphBuilt = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	return { events, graphBuilt, release, hmr: undefined as unknown };
+	return { events, graphBuilt, release, hmr: undefined as unknown, preflight: undefined as unknown };
 });
 
 vi.mock('../shared/hmr/hmr-manager.ts', async () => {
@@ -33,6 +36,7 @@ vi.mock('../shared/hmr/hmr-manager.ts', async () => {
 					lifecycle.events.push('graph-build-finished');
 				};
 				hmr.sendPendingBuildErrors = () => {};
+				hmr.greetClient = () => {};
 				lifecycle.hmr = hmr;
 				return hmr as object;
 			}
@@ -49,7 +53,9 @@ vi.mock('../shared/runtime/runtime-server-lifecycle.ts', () => ({
 	},
 }));
 vi.mock('../shared/ws/node-http-websocket-upgrades.ts', () => ({
-	attachNodeHttpWebSocketUpgrades: () => {},
+	attachNodeHttpWebSocketUpgrades: (_server: unknown, options: { preflight: unknown }) => {
+		lifecycle.preflight = options.preflight;
+	},
 }));
 vi.mock('../shared/runtime/dev-static-route-prewarm.ts', () => ({
 	startDevStaticRoutePrewarm: async () => {},
@@ -111,6 +117,36 @@ describe('DevSession.start', () => {
 			'handlers-configured',
 		]);
 		await session.dispose();
+	});
+});
+
+describe('the hot-update socket', () => {
+	async function connect(options?: { autoPong: boolean }) {
+		installFakeFileSystemWatch();
+		const session = await createSession(await finalizeEcoPagesConfig({ rootDir: path.resolve('/test/project') }));
+		lifecycle.release();
+		await session.start();
+		const server = createServer();
+		server.on('upgrade', lifecycle.preflight as NodeHttpWebSocketUpgradePreflight);
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		const client = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/_hmr`, options);
+		client.on('error', () => {});
+		onTestFinished(async () => {
+			client.terminate();
+			await session.dispose();
+			await new Promise((resolve) => server.close(resolve));
+		});
+		await once(client, 'open');
+		return { client, session };
+	}
+
+	it('closes a client that sends more than 64 KiB with 1009', async () => {
+		const { client } = await connect();
+		const closed = once(client, 'close');
+
+		client.send(new Uint8Array(64 * 1024 + 1));
+
+		expect((await closed)[0]).toBe(1009);
 	});
 });
 

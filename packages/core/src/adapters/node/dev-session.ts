@@ -39,6 +39,9 @@ export type DevSessionOptions = {
 	createWatchRefreshCallback: () => () => Promise<void>;
 };
 
+/** The largest message the hot-update socket takes; the server reads none of them. */
+const HMR_MAX_MESSAGE_BYTES = 64 * 1024;
+
 export async function disposeDevWebSocketServer(websocketServer: WebSocketServer): Promise<void> {
 	for (const client of websocketServer.clients) {
 		client.terminate();
@@ -62,7 +65,7 @@ export async function disposeDevWebSocketServer(websocketServer: WebSocketServer
 export class DevSession {
 	private readonly bridge: NodeClientBridge;
 	private readonly hmrManager: HmrManager;
-	private readonly websocketServer = new WebSocketServer({ noServer: true });
+	private readonly websocketServer = new WebSocketServer({ noServer: true, maxPayload: HMR_MAX_MESSAGE_BYTES });
 	private readonly prewarmAbort = new AbortController();
 	private watcher: ProjectWatcher | undefined;
 	private prewarm: Promise<void> | undefined;

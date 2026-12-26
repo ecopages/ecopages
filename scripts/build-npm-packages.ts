@@ -94,13 +94,23 @@ function collectManifestPaths(value: unknown, output: Set<string>): void {
 	}
 }
 
+/** Whether `fixture` or `fixtures` is a word of a path, such as `host.fixture.ts`, `nav.fixture.css` or `fixtures/`. */
+function isFixture(relativePath: string): boolean {
+	return /(^|[./_-])fixtures?([./_-]|$)/i.test(relativePath);
+}
+
+export function findFixtureFiles(files: readonly string[]): string[] {
+	return files.filter(isFixture);
+}
+
 /**
  * Matches test-only paths that must never reach `dist`.
  *
  * @remarks
  * A file is test-only when `test` or `spec` is a dot-separated name segment, optionally with a
  * `-suffix`, such as `.test.ts`, `.test.browser.ts`, `.test-helpers.ts` or `.test-fixtures.ts`. These
- * files import `vitest`, which is not a dependency of any published package.
+ * files import `vitest`, which is not a dependency of any published package. A fixture is test-only
+ * too ({@link isFixture}).
  */
 function isTestLike(relativePath: string): boolean {
 	return (
@@ -108,6 +118,7 @@ function isTestLike(relativePath: string): boolean {
 		relativePath.includes('/__screenshots__/') ||
 		relativePath.includes('/test/') ||
 		relativePath.includes('/__tests__/') ||
+		isFixture(relativePath) ||
 		/\.(test|spec)(-[^./]+)?\.[^/]+$/i.test(relativePath)
 	);
 }
@@ -651,6 +662,18 @@ export function findUnresolvedRelativeImports(file: string, source: string, pack
 	return [...unresolved];
 }
 
+/**
+ * Fails the build when a fixture reached `dist`, as one that published code imports would.
+ */
+function validateNoFixtures(distDir: string): void {
+	const offenders = findFixtureFiles(readdirSync(distDir, { recursive: true, encoding: 'utf8' }).map(toPosix));
+	if (offenders.length > 0) {
+		throw new Error(
+			`${toPosix(path.relative(repoRoot, distDir))} would publish fixtures: ${offenders.join(', ')}.`,
+		);
+	}
+}
+
 export function findTestRunnerImports(file: string, source: string): string[] {
 	return collectModuleSpecifiers(file, source).filter(
 		(specifier) => specifier === 'vitest' || specifier.startsWith('vitest/'),
@@ -1029,6 +1052,7 @@ async function buildPackage(packageDir: string): Promise<void> {
 	writeTextFile(path.join(distDir, 'package.json'), `${JSON.stringify(distManifest, null, 2)}\n`);
 	validatePackedFiles(distDir);
 	validateNoTestRunnerImports(distDir);
+	validateNoFixtures(distDir);
 
 	console.log(`Built ${manifest.name} -> ${toPosix(path.relative(repoRoot, distDir))}`);
 }

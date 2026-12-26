@@ -13,7 +13,7 @@
 import { createElement, useState, type ComponentType } from 'react';
 import { getRegisteredRerunScript } from '@ecopages/core/client';
 import { isProductionRuntime, type ComponentIdentity, type EcoComponent } from '@ecopages/core';
-import { ISLAND_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
+import { ISLAND_BOOTSTRAP_SCRIPT_ID, LATE_ISLAND_BOOTSTRAP_SCRIPT_ID } from '../../bundling/bootstrap-package-paths.ts';
 import { REACT_PLUGIN_NAME } from '../../plugin/react.constants.ts';
 import {
 	FOREIGN_SUBTREE_DISPLAY,
@@ -63,6 +63,7 @@ function fillBoundary(boundary: Element | null, html: string): void {
 		boundary.innerHTML = html;
 	}
 	getRegisteredRerunScript(ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
+	getRegisteredRerunScript(LATE_ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
 }
 
 const BOUNDARY_STYLE = { display: FOREIGN_SUBTREE_DISPLAY };

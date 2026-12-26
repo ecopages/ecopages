@@ -21,13 +21,14 @@ import {
 	type ForeignModule,
 } from '@ecopages/core/integration/browser-graph';
 import { classifyClientGraphModule } from './module-classification.ts';
-import { transformClientGraphModule } from './boundary-plugin-transform.ts';
+import { toLoaderResult, transformClientGraphModule } from './boundary-plugin-transform.ts';
 import { inlineReadFileSyncCalls, resolveInlinedReads } from './boundary-plugin-read-file-inline.ts';
 import { scanForeignJsxReach, toRealPath, type ForeignJsxReach } from './foreign-jsx-reach.ts';
 import { REACT_PLUGIN_NAME } from '../plugin/react.constants.ts';
 import { FOREIGN_BOUNDARY_PACKAGE } from '../bundling/bootstrap-package-paths.ts';
 import {
 	createRequestedExportsPlan,
+	type ModuleReplacement,
 	type PlannedModule,
 	type RequestedExportsPlan,
 	type ResolvedImport,
@@ -86,7 +87,21 @@ type ClientGraphBoundaryOptions = {
 	 * included, which the policy does not serve.
 	 */
 	access?: DevTransformFileAccess;
+	replaceModule?: ReplaceBrowserModule;
 };
+
+/**
+ * Gives the source the browser gets in place of that of `file`, or `undefined` when it gets what the author wrote.
+ *
+ * @remarks
+ * The boundary loads the replacement itself and never the author's source, so it need not judge that. An error fails the
+ * build.
+ */
+export type ReplaceBrowserModule = (
+	build: Pick<EcoBuildPluginBuilder, 'resolve' | 'addWatchFile'>,
+	file: string,
+	source: string,
+) => Promise<string | undefined>;
 
 /**
  * A React entry: its source key names it in the cache key, and its file, once this process has located it, is
@@ -97,6 +112,7 @@ export type ClientGraphBoundaryEntry = { sourceKey: string; filepath?: string };
 type NormalizedClientGraphBoundaryOptions = {
 	absWorkingDir: string;
 	access?: DevTransformFileAccess;
+	replaceModule?: ReplaceBrowserModule;
 	projectRoot?: string;
 	entrypointFile?: string;
 	groupedEntrypointFiles: Set<string>;
@@ -133,6 +149,7 @@ function normalizeClientGraphBoundaryOptions(
 	return {
 		absWorkingDir,
 		access: options?.access,
+		replaceModule: options?.replaceModule,
 		projectRoot,
 		entrypointFile,
 		groupedEntrypointFiles,
@@ -140,20 +157,73 @@ function normalizeClientGraphBoundaryOptions(
 	};
 }
 
-function readBoundaryModule(filePath: string, absWorkingDir: string): PlannedModule | undefined {
+function parseBoundaryModule(filePath: string, source: string): PlannedModule['program'] {
+	try {
+		return parseModuleSource(filePath, source).program;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The module with what stands in place of its source, or `undefined` when the browser gets the author's.
+ *
+ * @remarks
+ * A scan reads modules before they load, so the files to watch and an error are kept for the module's own load.
+ */
+async function readReplacedModule(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	source: string,
+	replaceModule: ReplaceBrowserModule,
+): Promise<PlannedModule | undefined> {
+	const watchFiles: string[] = [];
+	const scanned = {
+		resolve: build.resolve.bind(build),
+		addWatchFile: (file: string) => void watchFiles.push(file),
+	};
+	const kept = { inlined: false, inlinedFiles: [] };
+	try {
+		const replaced = await replaceModule(scanned, filePath, source);
+		if (replaced === undefined) return undefined;
+		const program = parseBoundaryModule(filePath, replaced);
+		return { ...kept, source: replaced, program, replacement: { watchFiles } };
+	} catch (error) {
+		return { ...kept, source: '', program: undefined, replacement: { watchFiles, error } };
+	}
+}
+
+/**
+ * Loads what stands in place of a module, so the author's source is not in the build at all.
+ *
+ * @throws What the replacement failed with.
+ */
+function loadReplacement(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	source: string,
+	{ watchFiles, error }: ModuleReplacement,
+): EcoBuildOnLoadResult {
+	for (const file of watchFiles) build.addWatchFile(file);
+	if (error !== undefined) throw error;
+	return toLoaderResult(filePath, source);
+}
+
+async function readBoundaryModule(
+	build: EcoBuildPluginBuilder,
+	filePath: string,
+	{ absWorkingDir, replaceModule }: NormalizedClientGraphBoundaryOptions,
+): Promise<PlannedModule | undefined> {
 	let source: string;
 	try {
 		source = fileSystem.readFileSync(filePath);
 	} catch {
 		return undefined;
 	}
+	const replaced = replaceModule && (await readReplacedModule(build, filePath, source, replaceModule));
+	if (replaced) return replaced;
 	const inlining = inlineReadFileSyncCalls(source, filePath, absWorkingDir);
-	let program: PlannedModule['program'];
-	try {
-		program = parseModuleSource(filePath, inlining.transformed).program;
-	} catch {
-		program = undefined;
-	}
+	const program = parseBoundaryModule(filePath, inlining.transformed);
 	return { source: inlining.transformed, program, inlined: inlining.modified, inlinedFiles: inlining.inlinedFiles };
 }
 
@@ -219,16 +289,16 @@ async function takeModule(
 		state.plan = createRequestedExportsPlan({
 			seeds: state.seeds,
 			resolveImport: (specifier, importer) => resolveScanImport(build, specifier, importer, projectRoot),
-			readModule: (filePath) =>
+			readModule: async (filePath) =>
 				state.loadedEntries.has(filePath)
 					? state.loadedEntries.get(filePath)
-					: readBoundaryModule(filePath, options.absWorkingDir),
+					: await readBoundaryModule(build, filePath, options),
 			transforms: transforms(),
 		});
 		void state.plan.then(() => state.loadedEntries.clear());
 	}
 	const plan = await state.plan;
-	const module = plan?.takeModule(realPath) ?? readBoundaryModule(sourcePath, options.absWorkingDir);
+	const module = plan?.takeModule(realPath) ?? (await readBoundaryModule(build, sourcePath, options));
 	if (!plan) state.loadedEntries.set(realPath, module);
 	return { module, plan };
 }
@@ -256,6 +326,7 @@ async function loadClientGraphBoundaryModule(
 
 	const { module, plan } = await takeModule(build, state, sourcePath, options, transforms);
 	if (!module) return undefined;
+	if (module.replacement) return loadReplacement(build, args.path, module.source, module.replacement);
 
 	const result = transformClientGraphModule({
 		filePath: args.path,

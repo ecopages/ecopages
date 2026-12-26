@@ -14,6 +14,11 @@ export type TransformClientGraphModuleOptions = {
 	requestedExports: RequestedExports | undefined;
 };
 
+export function toLoaderResult(filePath: string, contents: string): EcoBuildOnLoadResult {
+	const ext = path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx';
+	return { contents, loader: ext };
+}
+
 /**
  * Applies import transforms to one client-graph module whose read-file calls are already inlined.
  *
@@ -39,8 +44,7 @@ export function transformClientGraphModule(
 
 	if (!browserCode && !module.inlined) return undefined;
 	return {
-		contents: browserCode?.code ?? module.source,
-		loader: path.extname(filePath).slice(1) as 'ts' | 'tsx' | 'js' | 'jsx',
+		...toLoaderResult(filePath, browserCode?.code ?? module.source),
 		map: module.inlined ? undefined : browserCode?.map,
 	};
 }

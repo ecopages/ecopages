@@ -72,3 +72,7 @@ export {
 	type EcopagesBooleanEnvironmentVariable,
 	type EcopagesEnvironmentVariable,
 } from './environment.ts';
+/** @internal For the server components of `@ecopages/react`, which also finds server functions in linked packages. */
+export { resolveWorkspacePackageWatchRoots } from './watchers/workspace-package-watch-roots.ts';
+/** @internal For the server components of `@ecopages/react`, which follows a server part's imports into linked packages. */
+export { resolveBarePackageBrowserEntry } from './plugins/tsconfig-import-resolver.ts';

@@ -8,7 +8,12 @@ import {
 	type BundleProfile,
 	type IntegrationRuntimeContext,
 } from '@ecopages/core/integration';
-import { IntegrationPlugin, type AppTypes, type EcoBuildPlugin } from '@ecopages/core/integration/build';
+import {
+	IntegrationPlugin,
+	type AppTypes,
+	type EcoBuildPlugin,
+	type ServerRequirement,
+} from '@ecopages/core/integration/build';
 import { findIntegrationForFile } from '@ecopages/core/serve';
 import { Logger } from '@ecopages/logger';
 import type { CompileOptions } from '@mdx-js/mdx';
@@ -21,8 +26,11 @@ import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
 import { BundleService } from '../bundling/bundle.ts';
+import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
 import { appendMdxExtensions, mdxFileTypes, resolveMdxCompilerOptions } from '@ecopages/mdx/core/utils';
 import { createServeIntegration, type ReactServeOptions } from '../serve.ts';
+import { createServerImportGuardPlugin, refuseDeclaringModule } from '../server/build/import-guard.ts';
+import { createServerComponents, type ServerComponents } from '../server/plugin.ts';
 
 export type { ReactMdxOptions, ReactPluginOptions, ReactRendererConfig } from './react.types.ts';
 export type { ReactServeOptions } from '../serve.ts';
@@ -56,6 +64,25 @@ function assertValidRouterAdapter(router: ReactRouterAdapter | undefined): void 
 	);
 }
 
+/**
+ * Fails the removed `explicitGraph` option, which a JavaScript config can still pass, and a router without hydration.
+ *
+ * @remarks
+ * Ignoring `explicitGraph` would leave every Page of an app without a router static, with no error.
+ */
+function assertValidHydration(options: ReactPluginOptions): void {
+	if ('explicitGraph' in options) {
+		throw new TypeError(
+			'reactPlugin: `explicitGraph` was renamed to `hydratePages`; remove it if you set a `router`.',
+		);
+	}
+	if (options.router !== undefined && options.hydratePages === false) {
+		throw new TypeError(
+			'reactPlugin: `hydratePages: false` cannot be combined with a `router`, which runs in the script that hydrates the Page. Remove one of the two.',
+		);
+	}
+}
+
 function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
 	if (
 		renderTimeoutMs === undefined ||
@@ -73,16 +100,17 @@ function assertValidRenderTimeout(renderTimeoutMs: number | undefined): void {
  *
  * Defaults:
  * - `extensions`: `['.tsx']`
- * - `explicitGraph`: `false`
+ * - `hydratePages`: `true` with a `router`, otherwise `false`
  * - MDX is disabled when `mdx` is omitted
  * - `mdx.extensions`: `['.mdx']`
  */
 const resolveReactPluginOptions = (
 	options: ReactPluginOptions = {},
 ): { serve: ReactServeOptions; mdxCompilerOptions?: CompileOptions } => {
-	const { extensions: userExtensions, router, mdx, explicitGraph, dependencies, renderTimeoutMs } = options;
+	const { extensions: userExtensions, router, mdx, hydratePages, dependencies, renderTimeoutMs } = options;
 	assertValidRenderTimeout(renderTimeoutMs);
 	assertValidRouterAdapter(router);
+	assertValidHydration(options);
 	const extensions = [...(userExtensions ?? ['.tsx'])];
 	const mdxExtensions = mdx?.extensions ?? ['.mdx'];
 
@@ -91,7 +119,7 @@ const resolveReactPluginOptions = (
 	}
 
 	return {
-		serve: { extensions, mdxExtensions, router, explicitGraph, renderTimeoutMs, dependencies },
+		serve: { extensions, mdxExtensions, router, hydratePages, renderTimeoutMs, dependencies },
 		mdxCompilerOptions: mdx === undefined ? undefined : resolveReactMdxCompilerOptions(mdx),
 	};
 };
@@ -107,18 +135,26 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	private readonly mdxExtensions: string[];
 	private readonly getMdxLoaderPlugin?: () => EcoBuildPlugin;
 	private readonly hmrPageMetadataCache: HmrPageMetadataCache;
+	private readonly serverComponents: ServerComponents | undefined;
 	private bundleService?: BundleService;
 
 	constructor(options?: ReactPluginOptions) {
 		const { serve, mdxCompilerOptions } = resolveReactPluginOptions(options);
 		const hmrPageMetadataCache = new HmrPageMetadataCache();
+		const option = options?.experimental?.serverComponents;
+		const serverComponents = option ? createServerComponents(option === true ? {} : option) : undefined;
 
 		super({
-			serve: { module: '@ecopages/react/serve', options: serve },
-			serveIntegration: createServeIntegration(serve, { hmrPageMetadataCache }),
+			serve: serverComponents
+				? { module: serverComponents.module, options: serverComponents.serveOptions(serve) }
+				: { module: '@ecopages/react/serve', options: serve },
+			serveIntegration: serverComponents
+				? serverComponents.createServeIntegration(serve, { hmrPageMetadataCache })
+				: createServeIntegration(serve, { hmrPageMetadataCache }),
 			jsxImportSource: 'react',
 		});
 
+		this.serverComponents = serverComponents;
 		this.routerAdapter = serve.router;
 		this.hmrPageMetadataCache = hmrPageMetadataCache;
 		this.mdxCompilerOptions = mdxCompilerOptions;
@@ -165,8 +201,15 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			sourceKeys: requireAppRuntime(appConfig).sourceKeys,
 			hostIntegrationName: this.name,
 			getMdxLoaderPlugin: this.getMdxLoaderPlugin,
+			replaceModule: this.replaceModule(appConfig),
 		});
 		return this.bundleService.createProfilePlugins(profile);
+	}
+
+	private replaceModule(appConfig: IntegrationRuntimeContext['appConfig']): ReplaceBrowserModule {
+		const { serverComponents } = this;
+		if (!serverComponents) return async (_build, file, source) => refuseDeclaringModule(file, source);
+		return (...module) => serverComponents.replaceBrowserModule(appConfig, ...module);
 	}
 
 	/** Types the imports of MDX files as React components when MDX is enabled. */
@@ -174,8 +217,21 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		return this.mdxCompilerOptions ? { fileTypes: mdxFileTypes(this.mdxExtensions, REACT_MDX_FILE_TYPE) } : {};
 	}
 
+	override listProductionServerModuleEntries(): string[] {
+		return this.appConfig ? (this.serverComponents?.serverModules(this.appConfig) ?? []) : [];
+	}
+
+	override browserBuilt(outputs: readonly string[]): void {
+		if (this.appConfig) this.serverComponents?.browserBuilt(this.appConfig, outputs);
+	}
+
+	override listServerRequirements(app: IntegrationRuntimeContext['appConfig']): ServerRequirement[] {
+		return this.serverComponents?.serverRequirements(app) ?? [];
+	}
+
 	/**
-	 * Returns the MDX loader when MDX is enabled.
+	 * Returns the MDX loader when MDX is enabled, and the plugins of server components. Without
+	 * those it is one plugin, which keeps `@ecopages/react/server` out of browser code.
 	 *
 	 * @remarks
 	 * The loader is created on the first read for an app runtime and kept, because the renderer and the HMR
@@ -183,7 +239,10 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	 */
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
 		const loader = this.mdxCompilerOptions ? this.resolveMdxLoaderPlugin(this.mdxCompilerOptions, app) : undefined;
-		return loader ? [loader] : [];
+		return [
+			...(loader ? [loader] : []),
+			...(this.serverComponents?.plugins(app) ?? [createServerImportGuardPlugin(false)]),
+		];
 	}
 
 	private resolveMdxLoaderPlugin(
@@ -222,11 +281,14 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 			ownedTemplateExtensions: this.extensions,
 			allTemplateExtensions: context.appConfig.templatesExt,
 			integrationOf: (filePath) => findIntegrationForFile(context.appConfig.integrations, filePath)?.name,
+			replaceModule: this.replaceModule(context.appConfig),
 		});
 		manager.registerStrategy(strategy);
 		manager.registerDevTransformContributor(
 			new ReactDevTransformContributor({
 				strategy: strategy as ReactHmrStrategy,
+				vendorPlugins: () =>
+					this.serverComponents?.vendorPlugins(context.appConfig) ?? [createServerImportGuardPlugin(false)],
 			}),
 		);
 	}

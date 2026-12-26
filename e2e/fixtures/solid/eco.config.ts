@@ -16,6 +16,9 @@ export default defineConfig({
 		reactPlugin({ extensions: ['.react.tsx'] }),
 		ecopagesJsxPlugin({ extensions: ['.eco.tsx'] }),
 		litPlugin(),
-		solidPlugin({ extensions: ['.solid.tsx'] }),
+		solidPlugin({
+			extensions: ['.solid.tsx'],
+			hydratePages: process.env.ECOPAGES_E2E_SOLID_STATIC_PAGES !== 'true',
+		}),
 	],
 });

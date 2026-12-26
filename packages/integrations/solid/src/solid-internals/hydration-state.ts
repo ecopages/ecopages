@@ -4,12 +4,15 @@ import { SUPPORTED_SOLID_VERSIONS } from '../solid.constants.ts';
 /** What Solid's hydration script keeps in `_$HY`: `r` holds the data of the server render by hydration id. */
 type HydrationState = { done?: boolean; r: Record<string, unknown> };
 
+/** For what Solid's hydration script keeps in `_$HY` in a form this package does not read. */
+export function unreadableHydrationState(problem: string): Error {
+	return new Error(`[ecopages] ${problem} It supports solid-js and @solidjs/web ${SUPPORTED_SOLID_VERSIONS}.`);
+}
+
 function readHydrationState(): HydrationState {
 	const state = (globalThis as { _$HY?: Partial<HydrationState> })._$HY;
 	if (typeof state?.r !== 'object') {
-		throw new Error(
-			`[ecopages] The page has no hydration data @ecopages/solid can read. It supports solid-js and @solidjs/web ${SUPPORTED_SOLID_VERSIONS}.`,
-		);
+		throw unreadableHydrationState('The page has no hydration data @ecopages/solid can read.');
 	}
 	return state as HydrationState;
 }

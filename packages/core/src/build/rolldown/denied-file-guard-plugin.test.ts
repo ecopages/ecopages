@@ -317,6 +317,49 @@ describe('a browser build that reaches a denied file', () => {
 		expect(code).toContain('public-title');
 	});
 
+	/** Puts a stub in place of `src/actions.ts`, after resolving what the module imports, as a server walk does. */
+	const stubActions = (specifier: string): NonNullable<BuildOptions['plugins']>[number] => ({
+		name: 'stub-actions',
+		setup(builder) {
+			builder.onLoad({ filter: /actions\.ts$/u }, async ({ path: file }) => {
+				await builder.resolve(specifier, file);
+				return { contents: "export const save = 'stub';", loader: 'ts' };
+			});
+		},
+	});
+
+	const ACTIONS = {
+		'src/.env.json': SECRET_JSON,
+		'src/actions.ts': "import { token } from './.env.json';\nexport const save = () => token;\n",
+	};
+
+	it('builds when a denied file is only resolved, for a module whose code the browser does not get', async () => {
+		const { code, error } = await build(
+			{ ...ACTIONS, 'src/entry.ts': "import { save } from './actions.ts';\nconsole.log(save);\n" },
+			{ plugins: [stubActions('./.env.json')] },
+		);
+
+		expect(error).toBeUndefined();
+		expect(code).toContain('stub');
+		expect(code).not.toContain(SECRET);
+	});
+
+	it('still fails for the import the browser gets through a module chain, and names no module that only resolved it', async () => {
+		const { code, error } = await build(
+			{
+				...ACTIONS,
+				'src/entry.ts':
+					"import { save } from './actions.ts';\nimport { token } from './first.ts';\nconsole.log(save, token);\n",
+				'src/first.ts': "export * from './second.ts';\n",
+				'src/second.ts': "export { token } from './.env.json';\n",
+			},
+			{ plugins: [stubActions('./.env.json')] },
+		);
+
+		expect(code).not.toContain(SECRET);
+		expect(error).toContain(`${MESSAGE_START}\n  src/second.ts imports src/.env.json\n${MESSAGE_END}`);
+	});
+
 	it('lets a server build import a denied file', async () => {
 		const { code, error } = await build(
 			{

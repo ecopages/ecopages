@@ -158,6 +158,26 @@ describe('IntegrationRenderer', () => {
 		);
 	});
 
+	it('refuses a component that declares itself an island in an Integration that has none', async () => {
+		const renderComponent = vi.fn(async () => ({
+			html: '<b>static</b>',
+			canAttachAttributes: true,
+			integrationName: 'hooked',
+		}));
+		const HookRenderer = createIntegrationRenderer('hooked', { renderComponent });
+		const renderer = new HookRenderer({ appConfig: testAppConfig, assetResolver: testAssetService });
+		const component = (() => '') as EcoComponent;
+		component.config = {
+			identity: { id: 'clock', file: path.resolve('/app/components/clock.tsx'), integration: 'hooked' },
+			island: true,
+		};
+
+		await expect(renderer.renderComponentWithForeignChildren({ component, props: {} })).rejects.toThrow(
+			/clock\.tsx declares "island", and a hooked component cannot be one/,
+		);
+		expect(renderComponent).not.toHaveBeenCalled();
+	});
+
 	it('creates renderer hooks from each app-owned renderer configuration', async () => {
 		const hookFactory = vi.fn((options) => ({
 			renderComponent: async () => ({
@@ -2147,6 +2167,7 @@ describe('IntegrationRenderer', () => {
 		const appConfig = createMockAppConfig({
 			rootDir: '/missing-html-app',
 			distDir: 'dist',
+			templatesExt: ['.tsx'],
 			absolutePaths: {
 				pagesDir: '/missing-html-app/src/pages',
 				htmlTemplatePath: '/missing-html-app/src/includes/html.tsx',
@@ -2164,6 +2185,28 @@ describe('IntegrationRenderer', () => {
 		expect(error?.message).toContain('Missing Html template');
 		expect(error?.message).toContain('src/includes/html.<ext>');
 		expect(error?.message).not.toContain('ecopages build');
+	});
+
+	it.each([
+		{ templatesExt: ['.mdx', '.tsx', '.html'], suggested: 'Add src/includes/html.tsx' },
+		{ templatesExt: ['.mdx', '.html'], suggested: 'Add src/includes/html.mdx that writes the <html> element' },
+		{ templatesExt: ['.mdx', '.html'], suggested: 'no export default' },
+		{ templatesExt: ['.md', '.html'], suggested: 'Add src/includes/html.html' },
+	])('suggests a template that renders Pages for $templatesExt', async ({ templatesExt, suggested }) => {
+		const appConfig = createMockAppConfig({
+			rootDir: '/missing-html-app',
+			distDir: 'dist',
+			templatesExt,
+			absolutePaths: {
+				pagesDir: '/missing-html-app/src/pages',
+				htmlTemplatePath: '/missing-html-app/src/includes/html.mdx',
+			},
+		} as Partial<EcoPagesAppConfig>);
+		const renderer = new TestIntegrationRenderer({ appConfig, assetResolver: testAssetService });
+		const getHtmlTemplate = (IntegrationRenderer.prototype as unknown as { getHtmlTemplate(): Promise<unknown> })
+			.getHtmlTemplate;
+
+		await expect(getHtmlTemplate.call(renderer)).rejects.toThrow(suggested);
 	});
 
 	describe('ssr script preloading', () => {

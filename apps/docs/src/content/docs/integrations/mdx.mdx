@@ -64,6 +64,72 @@ export default defineConfig({
 });
 ```
 
+### HTML template
+
+Every app needs an [HTML template](/docs/core/includes#html-template) in `src/includes/`. In an app with MDX only, write it as `src/includes/html.mdx`, with the `<html>` element as markup:
+
+```mdx
+<html lang={props.language ?? 'en'}>
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title safe>{props.metadata.title}</title>
+		<meta name="description" content={props.metadata.description} />
+	</head>
+	<body>{props.children}</body>
+</html>
+```
+
+`props.metadata` is the Page's metadata, and `props.children` is the Page. `safe` makes `@kitajs/html` escape the title. Keep written text on the same line as its tags, or MDX wraps it in a paragraph. Do not add an `export default` to this file: MDX then takes it for a layout around the content, and the pages are empty.
+
+A template with TypeScript types needs a JSX Integration. Add the [KitaJS Integration](/docs/integrations/kitajs), which uses the same JSX runtime. Install `@ecopages/kitajs`, and register it beside MDX:
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import { kitajsPlugin } from '@ecopages/kitajs';
+import { mdxPlugin } from '@ecopages/mdx';
+
+export default defineConfig({
+	baseUrl: 'https://example.com',
+	integrations: [kitajsPlugin(), mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } })],
+});
+```
+
+Then create `src/includes/html.kita.tsx` instead of `html.mdx`:
+
+```tsx
+import { eco } from '@ecopages/core';
+
+export default eco.html<JSX.Element>({
+	render: ({ children, metadata, language = 'en' }) => (
+		<html lang={language}>
+			<head>
+				<meta charset="UTF-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<title safe>{metadata.title}</title>
+				<meta name="description" content={metadata.description} />
+			</head>
+			<body>{children}</body>
+		</html>
+	),
+});
+```
+
+A [plain HTML template](/docs/core/includes#plain-html-template), `src/includes/html.html`, also works. It cannot show Page metadata: every Page has the title written in the file, and `getMetadata` changes nothing.
+
+```html
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>My site</title>
+	</head>
+	<body>
+		<!-- eco:children -->
+	</body>
+</html>
+```
+
 ### JSX runtime rules
 
 - **Required:** `compilerOptions.jsxImportSource` on standalone `mdxPlugin()`.

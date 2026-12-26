@@ -1,4 +1,5 @@
 import type { localsBrand } from './locals-brand.ts';
+import type { GuardPass } from './guard-pass.ts';
 import type { FileRouteMiddleware, FileRouteMiddlewareContext, Middleware } from './contracts.ts';
 
 declare const providedBrand: unique symbol;
@@ -59,14 +60,51 @@ export type MiddlewareStage<
 > = (context: MiddlewareContext<TIn>, next: ProvideNext) => TResult;
 
 /**
- * A middleware made by `createMiddleware` or `composeMiddleware`.
+ * The `next` a guard calls to let the request through, with the locals it provides.
+ *
+ * @remarks
+ * It starts nothing: the later stages and the handler run once the guard has returned what `next` gave it. Locals with a
+ * `then` are refused, since they are a promise the guard did not await.
+ */
+export interface GuardNext {
+	(): GuardPass<{}>;
+	<TLocals extends object & { then?: never }>(locals: TLocals): GuardPass<TLocals>;
+}
+
+/**
+ * What a guard returns: the result of `next(...)`, or a `Response` that refuses the request.
+ *
+ * @remarks
+ * `any` stands for the locals of every guard: {@link GuardPass} is invariant in them, so no other type accepts all.
+ */
+export type GuardResult = GuardPass<any> | Response;
+
+/**
+ * A stage that decides whether a request may go on.
+ *
+ * @typeParam TIn - The locals provided by the middleware the guard builds on
+ */
+export type GuardStage<
+	TResult extends GuardResult | Promise<GuardResult> = GuardResult | Promise<GuardResult>,
+	TIn extends object = {},
+> = (context: MiddlewareContext<TIn>, next: GuardNext) => TResult;
+
+/** What a guard returns with the locals it provided, or `{}` when it only refuses. */
+export type PassedBy<TResult> = [Extract<TResult, GuardPass<any>>] extends [never]
+	? {}
+	: PassedOf<Extract<TResult, GuardPass<any>>>;
+
+type PassedOf<TResult> = TResult extends GuardPass<infer TLocals> ? TLocals : never;
+
+/**
+ * A middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`.
  *
  * @typeParam TLocals - Everything available after it runs: what it provides, and what the stages composed into
  * it provide.
  *
  * @remarks
- * The brand is required and keyed by a symbol the package does not export, so only `createMiddleware` and
- * `composeMiddleware` make one. It is invariant in `TLocals`: a middleware cannot be upcast to one that proves
+ * The brand is required and keyed by a symbol the package does not export, so only `createMiddleware`,
+ * `createGuard` and `composeMiddleware` make one. It is invariant in `TLocals`: a middleware cannot be upcast to one that proves
  * fewer keys, such as `EcoMiddleware` (`{}`), and then listed where the fold would believe it provides nothing.
  * Its runtime value is an identity function that nothing calls.
  */

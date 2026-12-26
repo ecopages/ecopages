@@ -52,7 +52,7 @@ To start a new app, use the [`solid` or `blog-solid` template](/docs/ecosystem/e
 
 ## Creating a Page
 
-Every Page hydrates, so its components need no wrapper to be interactive.
+By default every Page hydrates, so its components need no wrapper to be interactive.
 
 ```tsx
 import { eco } from '@ecopages/core';
@@ -133,9 +133,57 @@ Limits:
 - **Time limit.** A render has 10 seconds. After that, a `<Loading>` that still waits keeps its fallback. In a Page that does not stream, the browser loads the content instead.
 - **Components of another Integration.** They work in late content. A `<Loading>` among the `children` you pass to one fails when it has to wait. Put it around that component.
 
+## Islands
+
+A Solid Page hydrates as a whole, and every component in it responds. To send less JavaScript, turn that off and choose the interactive components:
+
+```ts
+solidPlugin({ hydratePages: false });
+```
+
+| `hydratePages` | Default in Solid | Default in [React](/docs/integrations/react#islands) |
+| --- | --- | --- |
+| `true`: the browser hydrates the whole Page with its Layouts | yes | with a router |
+| `false`: the Page is HTML, and only its islands hydrate | no | without a router |
+
+A component with `island` is then interactive on its own:
+
+```tsx
+/** @jsxImportSource @solidjs/web */
+import { eco } from '@ecopages/core';
+import type { JSX } from '@solidjs/web';
+import { createSignal } from 'solid-js';
+
+export const AddToCart = eco.component<{ productId: string }, JSX.Element>({
+	island: { 'on:visible': true },
+	render: (props) => {
+		const [added, setAdded] = createSignal(false);
+		return <button onClick={() => setAdded(true)}>{added() ? `Added ${props.productId}` : 'Add to cart'}</button>;
+	},
+});
+```
+
+| `island` | Loads and hydrates |
+| --- | --- |
+| `true` | with the page |
+| `{ 'on:visible': true }`, or a margin such as `'200px 0px'` | when the component comes near the viewport |
+| `{ 'on:idle': true }` | when the browser is idle, after two seconds at most |
+| `{ 'on:interaction': 'mouseenter,focusin' }` | on the first of these events |
+
+It takes one trigger. A click or a submit that comes before the component is ready starts it at once, is kept, and runs when it is ready. So are the events of `on:interaction`.
+
+With `hydratePages: false`:
+
+- **A handler outside an island does nothing.** The button is there, and its `onClick` never runs.
+- **An island shares no context with the Page** or with another island. Its props travel as JSON, and a function, a `Date` or a `Map` in them is an error. It takes no children.
+- **A Page without islands loads no Solid.** Your [Browser Scripts](/docs/core/components) still load. A Page that streams gets the short inline scripts that put late content in place.
+- **Nothing retries in the browser.** A `<Loading>` whose content fails or takes too long on the server keeps what the server sent.
+
+An island works the same with either setting in a Solid Layout or Html template around a Page of another Integration, and in the `children` you pass to a component of one. On a Page that hydrates, and inside another island, the component hydrates with the tree around it. The option changes nothing there, and `ecopages dev` says so.
+
 ## Mixed rendering
 
-A Solid `eco.component()` works as an island on a Page of any other Integration, which renders it with its own `EcoEmbed`, such as that of `@ecopages/kitajs/eco-embed`. It can take children of that Integration, which it shows and hides but does not render again.
+A Solid `eco.component()` works as an island on a Page of any other Integration, which renders it with its own `EcoEmbed`, such as that of `@ecopages/kitajs/eco-embed`. It can take children of that Integration, which it shows and hides but does not render again. It needs no `island` option there, and may set one to get a trigger.
 
 In a Solid file, render a component of another Integration with `EcoEmbed`, which types its props:
 
@@ -158,11 +206,11 @@ The server renders that component, and its own Integration runs it in the browse
 
 - **Its props are fixed.** With props the server did not render, it shows nothing, and development logs a warning.
 - **A React component that Solid removes and shows again is static.** Hide it with CSS or the `hidden` attribute instead of a `<Show>`. A custom element starts again and works.
-- **Solid components in its `children` are static** until Solid renders it again.
+- **Solid components in its `children` are static** until Solid renders it again. One with [`island`](#islands) responds.
 
 ## Development
 
-In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page.
+In `ecopages dev`, an edit to a file that exports only components shows in the running page. The edited component starts again and the rest keeps its state. An edit to a Page, a Layout or any other file reloads the page, and so does an edit on a Page that does not hydrate.
 
 ## Differences from React
 

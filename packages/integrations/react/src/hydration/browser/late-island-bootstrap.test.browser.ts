@@ -1,0 +1,106 @@
+import { getRegisteredRerunScript } from '../../../../../core/src/client/navigation-scripts/registry.ts';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+	ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
+	LATE_ISLAND_MODULE_ATTRIBUTE,
+	LATE_ISLAND_TRIGGER_ATTRIBUTE,
+} from '../../bundling/bootstrap-package-paths.ts';
+import './late-island-bootstrap.ts';
+
+const { hydrateIslandHost } = vi.hoisted(() => ({ hydrateIslandHost: vi.fn<(host: HTMLElement) => Promise<void>>() }));
+vi.mock('./island-bootstrap.ts', () => ({ hydrateIslandHost }));
+
+const navigate = () => getRegisteredRerunScript(LATE_ISLAND_BOOTSTRAP_SCRIPT_ID)?.();
+
+function addHost(trigger: object): HTMLElement {
+	const host = document.createElement('eco-island');
+	host.style.display = 'contents';
+	host.setAttribute(LATE_ISLAND_MODULE_ATTRIBUTE, '/island.js');
+	host.setAttribute(LATE_ISLAND_TRIGGER_ATTRIBUTE, JSON.stringify(trigger));
+	host.innerHTML = '<button type="button">0</button>';
+	document.body.append(host);
+	return host;
+}
+
+beforeEach(() => {
+	hydrateIslandHost.mockReset().mockResolvedValue();
+});
+
+afterEach(() => {
+	document.body.replaceChildren();
+	navigate();
+});
+
+it('sees an island come into view whose content a navigation replaced', async () => {
+	const space = document.createElement('div');
+	space.style.height = '5000px';
+	document.body.append(space);
+	const host = addHost({ 'on:visible': true });
+	navigate();
+	host.innerHTML = '<button type="button">1</button>';
+	navigate();
+
+	host.firstElementChild!.scrollIntoView();
+
+	await vi.waitFor(() => expect(hydrateIslandHost).toHaveBeenCalledExactlyOnceWith(host));
+	expect(host.getAttribute(ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
+});
+
+it('hydrates an island once when a navigation keeps it while its module loads', async () => {
+	let finish = (): void => {};
+	hydrateIslandHost.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+	const host = addHost({ 'on:interaction': 'click' });
+	const button = host.querySelector('button')!;
+	const onClick = vi.fn();
+	button.addEventListener('click', onClick);
+	navigate();
+
+	button.click();
+	await Promise.resolve();
+	navigate();
+	button.click();
+	await vi.waitFor(() => expect(hydrateIslandHost).toHaveBeenCalled());
+	expect(onClick).not.toHaveBeenCalled();
+	finish();
+
+	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(2));
+	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
+});
+
+it('tries again on the next click after its code failed to load, and not by itself', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	hydrateIslandHost.mockRejectedValueOnce(new Error('offline'));
+	const host = addHost({ 'on:idle': true });
+	const button = host.querySelector('button')!;
+	const onClick = vi.fn();
+	button.addEventListener('click', onClick);
+	navigate();
+
+	button.click();
+	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(1));
+	expect(host.getAttribute(LATE_ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
+	expect(host.hasAttribute(ISLAND_MODULE_ATTRIBUTE)).toBe(false);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
+
+	button.click();
+	await vi.waitFor(() => expect(onClick).toHaveBeenCalledTimes(2));
+	expect(hydrateIslandHost).toHaveBeenCalledTimes(2);
+	expect(host.getAttribute(ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
+	vi.restoreAllMocks();
+});
+
+it('releases the listeners of a host that left the page, and loads nothing for it', async () => {
+	const host = addHost({ 'on:interaction': 'mouseenter' });
+	const release = vi.spyOn(host, 'removeEventListener');
+	navigate();
+	expect(release).not.toHaveBeenCalled();
+
+	host.remove();
+	await vi.waitFor(() => expect(release).toHaveBeenCalled());
+	expect(release.mock.calls.map(([type]) => type).sort()).toEqual(['click', 'mouseenter', 'submit']);
+	host.dispatchEvent(new MouseEvent('mouseenter'));
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(hydrateIslandHost).not.toHaveBeenCalled();
+});

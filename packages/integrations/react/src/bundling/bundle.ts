@@ -11,6 +11,7 @@
 import {
 	createClientGraphBoundaryPlugin,
 	createForeignBoundaryPlugin,
+	type ReplaceBrowserModule,
 	createForeignJsxScope,
 	createReactModuleSource,
 } from '../client-graph/boundary-plugin.ts';
@@ -31,6 +32,7 @@ export interface BundleServiceConfig {
 	sourceKeys: SourceKeys;
 	hostIntegrationName: string;
 	getMdxLoaderPlugin?: () => EcoBuildPlugin;
+	replaceModule?: ReplaceBrowserModule;
 }
 
 /**
@@ -96,6 +98,7 @@ export class BundleService {
 			absWorkingDir: this.config.rootDir,
 			entrypoint: locate(entrypoint),
 			groupedEntrypoints: groupedEntrypoints?.map(locate),
+			replaceModule: this.config.replaceModule,
 		});
 
 		const mdxPlugin = this.getMdxLoaderPlugin();

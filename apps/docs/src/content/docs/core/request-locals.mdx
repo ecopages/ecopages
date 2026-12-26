@@ -48,6 +48,39 @@ Reading `locals` in `render` is a compile error. Read them in `props` and return
 
 What `props` returns reaches the browser when the Page hydrates, so return only what the browser may see. Return the user, not the session that holds its token.
 
+## Guard a route
+
+`createGuard` makes a middleware that decides who may go on. It refuses by returning a `Response` or throwing an `HttpError`, and it lets the request through by returning `next(locals)`:
+
+```typescript
+import { createGuard } from '@ecopages/core';
+import { HttpError } from '@ecopages/core/errors';
+
+export const requireEditor = createGuard(async (ctx, next) => {
+	const user = await readUser(ctx.request);
+	if (!user) throw HttpError.Unauthorized();
+	if (user.role !== 'editor') throw HttpError.Forbidden();
+	return next({ user });
+});
+```
+
+Await what the guard looks up. A promise is always truthy, so `if (!readUser(ctx.request))` refuses nobody, and TypeScript does not report it. When the guard passes the promise on, with `next(user)` or `next({ user })`, the request fails with an error; a guard that only checks it and calls `next()` lets everyone in.
+
+Return `next()` from the call that decides. A guard that keeps the result for a later request fails that request, since it would hand over the locals of someone else.
+
+List it in `middleware` as any other. The `next` of a guard starts nothing by itself, so nothing behind the guard runs before it has decided, and a guard cannot change the response of what follows. Use `createMiddleware` for that.
+
+A guard that builds on others takes them first. They run before it, and `locals` holds what they provided:
+
+```typescript
+export const requireAdmin = createGuard([requireEditor], ({ locals }, next) => {
+	if (!locals.user.isAdmin) throw HttpError.Forbidden();
+	return next();
+});
+```
+
+`requireAdmin` includes `requireEditor`, so list only `requireAdmin`.
+
 ## Compose stages
 
 `composeMiddleware` joins middleware and inline stages in order. A later stage reads what the earlier ones provided from `ctx.locals`, typed, and the result is itself a middleware you can list or compose again:
@@ -73,7 +106,7 @@ It types up to four stages; nest compositions beyond that.
 - A later entry in a `middleware` list overrides an earlier one that provides the same key, in the types and at runtime.
 - The same stage twice in one list or composition is rejected when the route or Page is defined. Declare a shared guard once, in the composition that owns it.
 - A list typed as a plain array, such as `Middleware[]`, provides no reliable locals. Write the list inline or as a constant tuple.
-- An entry typed `AnyEcoMiddleware` may provide anything, so no key before it in the list, or in its group, is typed afterwards; a later entry types its own keys again. A middleware cannot be widened to `EcoMiddleware` or built as a plain object: only `createMiddleware` and `composeMiddleware` make one.
+- An entry typed `AnyEcoMiddleware` may provide anything, so no key before it in the list, or in its group, is typed afterwards; a later entry types its own keys again. A middleware cannot be widened to `EcoMiddleware` or built as a plain object: only `createMiddleware`, `createGuard` and `composeMiddleware` make one.
 - `next()` provides nothing and `next(locals)` provides `locals`. A value that may be `undefined` does not type-check: call `next()` on that path instead.
 - A plain `(ctx, next) => ...` function still works in a list and provides nothing. In the `options` of `app.get()` and its siblings, which come after the handler, declare it as a constant: written inline, it leaves the handler with no locals.
 - List `middleware` before `handler`, so TypeScript infers the list first.

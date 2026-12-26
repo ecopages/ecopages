@@ -55,7 +55,7 @@ import type { SourceKeys } from '../../utils/source-key.ts';
 import { HttpError } from '../../errors/http-error.ts';
 import { DependencyResolverService } from '../page-loading/dependency-resolver.ts';
 import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
-import { getComponentIdentity } from '../../eco/component-identity.ts';
+import { getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
 import { addVaryField } from '../../utils/vary-header.ts';
 import { getCacheControlHeader } from '../../page-cache/page-cache-service.ts';
@@ -249,6 +249,14 @@ export type IntegrationRendererHooks = {
 		input: ForeignChildInterceptionInput,
 	) => Record<string, unknown> | Promise<Record<string, unknown>>;
 	/**
+	 * Whether a Component that declares itself an Island renders on its own, with a root of its own in the browser.
+	 *
+	 * @remarks
+	 * Asked for a Component of this Integration inside a render of it. `false` renders it in place, where the tree
+	 * around it hydrates it. An Integration without the hook has no such Islands, and the option is an error.
+	 */
+	isolatesIsland?: (input: ForeignChildInterceptionInput, render: ComponentRenderInput) => boolean;
+	/**
 	 * Composes the Page and its Layouts into one component, so they render as one tree.
 	 *
 	 * @remarks
@@ -438,6 +446,25 @@ function intersectStylesheetsByScript(
 		}
 	}
 	return byScript;
+}
+
+/**
+ * The error for an app without an Html template, naming a file that would render its Pages.
+ *
+ * @remarks
+ * A JSX template comes first. MDX is suggested only as markup: an `html.mdx` with its own `export default` builds
+ * empty Pages. A `.md` file cannot hold the markup.
+ */
+function missingHtmlTemplateMessage(htmlTemplateKey: string, templatesExt: readonly string[]): string {
+	const base = htmlTemplateKey.replace(/html\.[^/]+$/, 'html');
+	const extension = templatesExt.find((candidate) => !/\.(mdx?|html)$/u.test(candidate));
+	let remedy = `Add ${base}.html, a plain HTML template.`;
+	if (extension) {
+		remedy = `Add ${base}${extension} with the app's Html template as its default export.`;
+	} else if (templatesExt.includes('.mdx')) {
+		remedy = `Add ${base}.mdx that writes the <html> element as MDX markup, with {props.children} in its <body> and no export default, or ${base}.html, a plain HTML template.`;
+	}
+	return `Missing Html template: expected ${base}.<ext> but no such file exists. ${remedy}`;
 }
 
 /**
@@ -1088,7 +1115,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const htmlTemplateKey = toRootRelativePath(this.appConfig.rootDir, htmlTemplatePath);
 		invariant(
 			hasServerTemplate(this.appConfig, htmlTemplatePath),
-			`Missing Html template: expected ${htmlTemplateKey.replace(/\.[^./]+$/, '.<ext>')} but no such file exists. Add that file (for example ${htmlTemplateKey}) with the app's Html template as its default export.`,
+			missingHtmlTemplateMessage(htmlTemplateKey, this.appConfig.templatesExt),
 		);
 		try {
 			const { default: HtmlTemplate } = await this.importPageFile(htmlTemplatePath);
@@ -1671,6 +1698,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			input.component,
 			getComponentRenderContext<RouteRenderContextState>()?.renderState?.preparedGraphComponents,
 		);
+		this.assertIslandSupport(input.component);
 		return await executeComponentRender({
 			currentIntegrationName: this.name,
 			wrapContent: this.integrationHooks.wrapContent,
@@ -1993,6 +2021,22 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		return { dependencies, watchPaths, ...(assets.length > 0 ? { assets } : {}) };
 	}
 
+	private isolatesIsland(input: ForeignChildInterceptionInput, render: ComponentRenderInput): boolean {
+		const { component } = input;
+		if (!component.config?.island || component === render.component) return false;
+		this.assertIslandSupport(component);
+		return this.integrationHooks.isolatesIsland?.(input, render) ?? false;
+	}
+
+	/** @throws When a Component of this Integration declares itself an Island and the Integration has none. */
+	private assertIslandSupport(component: EcoComponent): void {
+		if (!component.config?.island || this.integrationHooks.isolatesIsland) return;
+		if (getComponentOwner(component, this.name) !== this.name) return;
+		throw new Error(
+			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component with an Integration that supports islands, such as React or Solid.`,
+		);
+	}
+
 	/**
 	 * Creates the per-render foreign-child runtime adopted by the shared component
 	 * render context.
@@ -2011,6 +2055,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 			rendererCache: options.rendererCache,
 			integrationName: this.name,
 			renderId: getRouteDelivery()?.createRenderId(),
+			isolatesIsland: (input) => this.isolatesIsland(input, options.renderInput),
 		});
 		const normalizeForeignChildProps = this.integrationHooks.normalizeForeignChildProps;
 		if (!normalizeForeignChildProps) {

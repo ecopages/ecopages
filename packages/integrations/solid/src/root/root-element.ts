@@ -13,9 +13,33 @@ export const ROOT_TAG = 'eco-solid-root';
 /** On a root whose hydration started. */
 export const HYDRATED_ATTRIBUTE = 'data-eco-hydrated';
 
+/** On every root. */
+export const ROOT_KIND_ATTRIBUTE = 'data-eco-root-kind';
+
+/** The module URL of a root that hydrates with the page, or whose trigger fired. */
+export const ROOT_MODULE_ATTRIBUTE = 'data-eco-root-module';
+
+/**
+ * What a root with a trigger has in place of {@link ROOT_MODULE_ATTRIBUTE} until it fires, so nothing preloads or
+ * hydrates it before.
+ */
+export const LATE_ROOT_MODULE_ATTRIBUTE = 'data-eco-late-root-module';
+
+/** On a root the visitor used while it waited, whose events were put aside for its hydration. */
+export const USED_ROOT_ATTRIBUTE = 'data-eco-used-root';
+
+/**
+ * On a root with a trigger whose code failed to load: the time, as `performance.now()` gives it, after which the
+ * clicks on it count again.
+ */
+export const FAILED_LOAD_ATTRIBUTE = 'data-eco-failed-load';
+
+/** The trigger of a root as JSON. */
+export const LATE_ROOT_TRIGGER_ATTRIBUTE = 'data-eco-late-root-trigger';
+
 const ATTRIBUTES = {
-	kind: 'data-eco-root-kind',
-	moduleUrl: 'data-eco-root-module',
+	kind: ROOT_KIND_ATTRIBUTE,
+	moduleUrl: ROOT_MODULE_ATTRIBUTE,
 	componentId: 'data-eco-root-component',
 	renderId: 'data-eco-root-render',
 	payload: 'data-eco-root-payload',
@@ -58,11 +82,23 @@ function escapeAttribute(value: string): string {
 	return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 }
 
-/** The markup before and after the server HTML of `root`. */
-export function renderRootElement(root: Root): { open: string; close: string } {
-	const values: Record<keyof typeof ATTRIBUTES, string> = { ...root, payload: encodePayload(root.payload) };
-	const attributes = Object.entries(ATTRIBUTES)
-		.map(([field, name]) => ` ${name}="${escapeAttribute(values[field as keyof typeof ATTRIBUTES])}"`)
+/**
+ * The markup before and after the server HTML of `root`.
+ *
+ * @param trigger - What the root waits for before its code loads. Without one it hydrates with the page.
+ */
+export function renderRootElement(root: Root, trigger?: object): { open: string; close: string } {
+	const { kind, moduleUrl, componentId, renderId, payload } = root;
+	const attributes = Object.entries({
+		[ATTRIBUTES.kind]: kind,
+		...(trigger
+			? { [LATE_ROOT_MODULE_ATTRIBUTE]: moduleUrl, [LATE_ROOT_TRIGGER_ATTRIBUTE]: JSON.stringify(trigger) }
+			: { [ATTRIBUTES.moduleUrl]: moduleUrl }),
+		[ATTRIBUTES.componentId]: componentId,
+		[ATTRIBUTES.renderId]: renderId,
+		[ATTRIBUTES.payload]: encodePayload(payload),
+	})
+		.map(([name, value]) => ` ${name}="${escapeAttribute(value)}"`)
 		.join('');
 	return { open: `<${ROOT_TAG} style="display:contents"${attributes}>`, close: `</${ROOT_TAG}>` };
 }

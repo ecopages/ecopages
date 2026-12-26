@@ -60,6 +60,7 @@ function createMockDependencies() {
 		extensions: ['.tsx'],
 		plugins: [],
 		appTypes: () => ({}),
+		listServerRequirements: () => [],
 		setup: async () => {
 			calls.integrationSetup += 1;
 		},

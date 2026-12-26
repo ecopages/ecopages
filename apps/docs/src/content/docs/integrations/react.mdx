@@ -45,14 +45,15 @@ export default defineConfig({
 | --- | --- | --- | --- |
 | `extensions` | `string[]` | `['.tsx']` | File endings React owns |
 | `router` | `ReactRouterAdapter` | none | Client-side navigation, such as [`ecoRouter()`](/docs/ecosystem/react-router). Pages then hydrate |
-| `explicitGraph` | `boolean` | `false` | Hydrate every React Page without a router |
+| `hydratePages` | `boolean` | `true` with a `router`, otherwise `false` | Hydrate every React Page. `false` with a `router` is an error |
 | `mdx` | `object` | off | Own MDX files too: see [MDX Support](#mdx-support) |
 | `renderTimeoutMs` | `number` | `10000` | How long the server waits for [Suspense](#suspense-on-the-server) |
 | `dependencies` | `AssetDefinition[]` | `[]` | Extra scripts and stylesheets for every page that uses React, created with `AssetFactory` from `@ecopages/core/integration` |
+| `experimental.serverComponents` | `true \| object` | off | [Server components and server functions](/docs/integrations/react-server) |
 
 ## Hydration
 
-The server renders every React Page. The browser hydrates the whole Page, its layouts included, when the plugin has a router (`reactPlugin({ router: ecoRouter() })`, see [React Router](/docs/ecosystem/react-router)) or `explicitGraph: true`. Without either, a React Page is static HTML: `useState` and event handlers do nothing.
+The server renders every React Page. The browser hydrates the whole Page, its layouts included, when the plugin has a router (`reactPlugin({ router: ecoRouter() })`, see [React Router](/docs/ecosystem/react-router)) or `hydratePages: true`. Without either, a React Page is static HTML: `useState` and event handlers do nothing.
 
 Ecopages writes the scripts and the page data hydration needs, so the HTML template only has to render the document, with `<head>` and `<body>`:
 
@@ -133,11 +134,21 @@ export const Counter = eco.component({
 });
 ```
 
+Its stylesheet is beside it, in `src/components/counter.css`:
+
+```css
+.counter {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+```
+
 ### Plain React Components
 
 You can also write standard React components directly when they only need React runtime behavior. A plain component can import its own stylesheet (`import './counter.css'`): Ecopages hands it to the nearest declared component, layout or page that imports the component.
 
-Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, or rendering by another Integration. A layout follows the same rule ([Layout components](/docs/core/layouts#layout-components)); the document shell uses `eco.html()`. A page of another Integration cannot render a plain React component; for a Kita or Ecopages JSX page the build fails and suggests `eco.component()`, which renders it as a Foreign Child.
+Wrap a component in `eco.component()` only when it needs browser scripts, stylesheet attributes, an `integration` override, rendering by another Integration, or to be an [island](#islands) of its own. A layout follows the same rule ([Layout components](/docs/core/layouts#layout-components)); the document shell uses `eco.html()`. A page of another Integration cannot render a plain React component; for a Kita or Ecopages JSX page the build fails and suggests `eco.component()`, which renders it as a Foreign Child.
 
 ```tsx
 import { useState } from 'react';
@@ -157,6 +168,17 @@ export function SimpleCounter() {
 
 ### Using in Pages
 
+A [Layout](/docs/core/layouts) wraps the content of a Page. Here it is `src/layouts/base-layout.tsx`:
+
+```tsx
+import type { LayoutProps } from '@ecopages/core';
+import type { ReactNode } from 'react';
+
+export function BaseLayout({ children }: LayoutProps<ReactNode>) {
+	return <main>{children}</main>;
+}
+```
+
 Import the component and assign the layout on `eco.page()`. Ecopages discovers local component imports automatically.
 
 ```tsx
@@ -174,6 +196,46 @@ export default eco.page({
 	),
 });
 ```
+
+### Islands
+
+A React Page is interactive in the browser when the plugin has a `router` or `hydratePages`. Without one, a React Page is HTML only, and `island` makes one component of it interactive:
+
+```tsx
+import { eco } from '@ecopages/core';
+import { useState } from 'react';
+
+function AddToCart({ productId }: { productId: string }) {
+	const [added, setAdded] = useState(false);
+	return <button onClick={() => setAdded(true)}>{added ? `Added ${productId}` : 'Add to cart'}</button>;
+}
+
+export const AddToCartIsland = eco.component({
+	island: true,
+	render: ({ productId }: { productId: string }) => <AddToCart productId={productId} />,
+});
+```
+
+The component renders on the server in every case. `island` also says when the browser loads its code and hydrates it:
+
+| `island` | Loads and hydrates |
+| --- | --- |
+| `true` | with the page |
+| `{ 'on:visible': true }`, or a margin such as `'200px 0px'` | when the component comes near the viewport |
+| `{ 'on:idle': true }` | when the browser is idle, after two seconds at most |
+| `{ 'on:interaction': 'mouseenter,focusin' }` | on the first of these events |
+
+It takes one trigger. A click or a submit that comes before the component is ready starts it at once, is kept, and runs when it is ready, whatever the trigger is. The events of `on:interaction` are kept too. Nothing else is: with `on:idle` or `on:visible`, a key press your component handles does nothing before it is ready, and React resets a field it controls to its own value. List `keydown` or `input` in `on:interaction` for such a component. If the code fails to load, the next click tries again in browsers that ask for a failed file once more. Others keep the failure until the visitor reloads the page.
+
+The choice belongs to the component, not to each place that uses it. Declare a second component for another trigger.
+
+An island is a React tree of its own, so:
+
+- Its props travel as JSON. A function, a React element, a `Date`, a `Map` or `NaN` in them is an error.
+- It takes no children, and it renders one root element.
+- It shares no React context with the page or with another island.
+
+On a Page that hydrates, and inside another island, the component hydrates with the tree around it. `island` changes nothing there, and `ecopages dev` warns about a trigger. A React component inside a component of another Integration is an island without the option, and may set one to get a trigger. It hydrates with everything in it, unless it gets children: then only the components in it that set `island` hydrate.
 
 Hydratable React components stamp [island host attributes](/docs/core/island-hosts) on their SSR root for devtools and client hydration.
 
@@ -199,7 +261,7 @@ export default eco.page({
 
 Limits:
 
-- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `explicitGraph`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
+- **Load the data in the browser too.** Ecopages does not send the data a component loads while it renders. A Page hydrates with a router or `hydratePages`, and its components then run again in the browser, so they must be able to load the same data there. Return data both sides need from `props`, which delays the first bytes.
 - **Interactivity.** The Page hydrates after the last content has arrived. Clicks before that are lost. A form whose `action` is a function is submitted again once the Page hydrates.
 - **Failures.** A Page that hydrates tries a failed boundary again in the browser. A Page that does not keeps the fallback.
 - **Time limit.** Streamed Pages have the 10-second limit of Ecopages. `renderTimeoutMs` applies only when the same Page is sent as one finished document.

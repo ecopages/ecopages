@@ -63,7 +63,7 @@ async function createRenderer({ hydrates = false, htmlTemplate }: RenderOptions 
 				dependencies.map((dependency) => ({ ...dependency, srcUrl: '/assets/page.js' })),
 			),
 		} as never,
-		reactConfig: { forceBrowserGraph: hydrates },
+		reactConfig: { hydratePages: hydrates },
 	});
 	if (htmlTemplate) renderer.htmlTemplate = htmlTemplate;
 	vi.spyOn(renderer.hydrationAssetService, 'createPageBrowserGraphDependencies').mockResolvedValue([

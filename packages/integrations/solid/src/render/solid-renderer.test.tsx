@@ -221,18 +221,15 @@ describe('SolidRenderer', () => {
 			(moduleUrl && { srcUrl: moduleUrl }) as never,
 		);
 		const prepare = () =>
-			prepareView(
-				appConfig,
-				{ component: Comments as EcoComponent, props: { date: new Date(0) } },
-				'eco-1-',
-				undefined,
-			);
+			prepareView(appConfig, { component: Comments as EcoComponent, props: { date: new Date(0) } }, 'eco-1-', {
+				hydratesPage: () => true,
+			});
 
 		expect((await prepare()).open === '').toBe(moduleUrl === undefined);
 
 		if (!moduleUrl) return;
 		const bootstrap = { importPath: 'boot', developmentImportPath: 'boot', scriptId: 'boot' };
-		await createRootAssets(appConfig, ['/app/src/comments.tsx'], bootstrap);
+		await createRootAssets(appConfig, [{ file: '/app/src/comments.tsx' }], { direct: bootstrap, late: bootstrap });
 		await expect(prepare()).rejects.toThrow('/app/src/comments.tsx got a Date as props.date');
 	});
 

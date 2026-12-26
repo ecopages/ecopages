@@ -39,7 +39,13 @@ export type DevSessionOptions = {
 	createWatchRefreshCallback: () => () => Promise<void>;
 };
 
-export async function disposeDevWebSocketServer(websocketServer: WebSocketServer): Promise<void> {
+/** What disposal uses of the dev WebSocket server. The published types of core must not name `ws`. */
+export type DisposableWebSocketServer = {
+	readonly clients: Iterable<{ terminate(): void }>;
+	close(callback: (error?: Error) => void): void;
+};
+
+export async function disposeDevWebSocketServer(websocketServer: DisposableWebSocketServer): Promise<void> {
 	for (const client of websocketServer.clients) {
 		client.terminate();
 	}

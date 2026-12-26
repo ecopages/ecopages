@@ -79,6 +79,35 @@ function collectPendingLazyClientEntries(
 }
 
 /**
+ * The nodes the Html template or a Component of another Integration renders, itself or through Components of their own
+ * Integration.
+ *
+ * @remarks
+ * The tree of the Page does not reach them, and nothing hydrates the Html template. Whether the Component between them and the Page hydrates is known only when
+ * it renders, since one that gets children does not, so an Island among them always counts as one.
+ */
+function collectNodesOutsidePageTree(
+	graph: PreparedComponentGraph,
+	getNode: (component: object, integrationName: string) => PreparedComponentGraphNode | undefined,
+): ReadonlySet<PreparedComponentGraphNode | undefined> {
+	const outside = new Set<PreparedComponentGraphNode | undefined>();
+	const visit = (node: PreparedComponentGraphNode): void => {
+		if (outside.has(node)) return;
+		outside.add(node);
+		for (const child of node.children) {
+			if (child.integrationName === node.integrationName) visit(child);
+		}
+	};
+	for (const event of graph.events) {
+		const edge = event.type === 'component' ? event.node : event;
+		if (edge.source !== 'html-template' && edge.integrationName === edge.parentIntegrationName) continue;
+		const node = getNode(edge.component, edge.integrationName);
+		if (node) visit(node);
+	}
+	return outside;
+}
+
+/**
  * Walks the declared component graph once and returns every client entry for the page.
  *
  * @remarks
@@ -101,7 +130,7 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 	const islandEntries: PageClientPlanIslandEntry[] = [];
 	const sourceComponents: EcoComponent[] = [];
 	const nodesByComponent = new Map<object, PreparedComponentGraphNode[]>();
-	const islandIntegrationsByComponent = new Map<object, Set<string>>();
+	const islandsByComponent = new Map<object, Map<string, PageClientPlanIslandEntry>>();
 	const sourceComponentSet = new Set<object>();
 	const lazyConfigSet = new Set<EcoComponentConfig>();
 	for (const node of graph.nodes) {
@@ -109,6 +138,10 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 		nodes.push(node);
 		nodesByComponent.set(node.component, nodes);
 	}
+
+	const getNode = (component: object, integrationName: string) =>
+		nodesByComponent.get(component)?.find((node) => node.integrationName === integrationName);
+	const outsidePageTree = collectNodesOutsidePageTree(graph, getNode);
 
 	const recordIsland = (input: {
 		component: EcoComponent;
@@ -118,17 +151,18 @@ export function collectPageClientPlanFromGraph(graph: PreparedComponentGraph): P
 	}): void => {
 		const { component, parentIntegrationName, integrationName, source } = input;
 		const file = getComponentIdentity(component)?.file;
-		if (!file || integrationName === parentIntegrationName || source === 'html-template') {
+		const isForeign = integrationName !== parentIntegrationName;
+		if (!file || source === 'html-template' || (!isForeign && !component.config?.island)) {
 			return;
 		}
 
-		const integrationNames = islandIntegrationsByComponent.get(component) ?? new Set<string>();
-		if (integrationNames.has(integrationName)) {
-			return;
-		}
-		integrationNames.add(integrationName);
-		islandIntegrationsByComponent.set(component, integrationNames);
-		islandEntries.push({ component, file, integrationName });
+		const islands = islandsByComponent.get(component) ?? new Map<string, PageClientPlanIslandEntry>();
+		if (islands.has(integrationName)) return;
+		const entry: PageClientPlanIslandEntry = { component, file, integrationName };
+		if (!outsidePageTree.has(getNode(component, integrationName))) entry.declared = true;
+		islands.set(integrationName, entry);
+		islandsByComponent.set(component, islands);
+		islandEntries.push(entry);
 	};
 
 	for (const event of graph.events) {
@@ -189,8 +223,8 @@ export function uniqueIslandIntegrationNames(plan: PageClientPlan): string[] {
  * Island files that `integrationName` should hydrate as Foreign Children.
  *
  * @remarks
- * `islandEntries` lists components whose Integration differs from their parent's,
- * excluding the Html shell. This returns the ones owned by `integrationName`, also when
+ * `islandEntries` lists components whose Integration differs from their parent's, and those that declare
+ * themselves an Island (`declared`), excluding the Html shell. This returns the ones owned by `integrationName`, also when
  * it owns the page: such an island sits inside a component of another Integration, which
  * no page hydration reaches.
  */

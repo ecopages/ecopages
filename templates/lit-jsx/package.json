@@ -18,7 +18,7 @@
 		"@ecopages/lightningcss-processor": "workspace:*",
 		"@ecopages/lit": "workspace:*",
 		"@ecopages/mdx": "workspace:*",
-		"@ecopages/scripts-injector": "^0.1.6",
+		"@ecopages/scripts-injector": "^0.2.0",
 		"@kitajs/html": "^5.0.1",
 		"@tailwindcss/node": "^4.3.5",
 		"@tailwindcss/oxide": "^4.3.5",

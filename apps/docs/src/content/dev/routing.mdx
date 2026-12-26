@@ -205,9 +205,11 @@ A matched Generated File goes to `GeneratedFileRouteHandler`. Its default export
 
 ## Middleware
 
-An API route, a group and a Page each declare a `middleware` list: middleware made by `createMiddleware` or `composeMiddleware`, and plain `(ctx, next)` functions. `flattenMiddleware` turns the list into the ordered stages a pipeline runs. It rejects a list that holds the same stage twice, naming both positions, when the route or Page is defined, so the mistake fails at startup instead of on the first request.
+An API route, a group and a Page each declare a `middleware` list: middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`, and plain `(ctx, next)` functions. `flattenMiddleware` turns the list into the ordered stages a pipeline runs. It rejects a list that holds the same stage twice, naming both positions, when the route or Page is defined, so the mistake fails at startup instead of on the first request.
 
-The two factories store a middleware's stages in a non-enumerable property. A spread copy keeps the brand in its type but has no stages, so `flattenMiddleware` rejects it too.
+The three factories store a middleware's stages in a non-enumerable property. A spread copy keeps the brand in its type but has no stages, so `flattenMiddleware` rejects it too.
+
+`createGuard` makes a middleware from a stage that only decides. Its `next` returns a `GuardPass` and does not continue the chain; the stage around the guard continues it once the guard has returned a pass that this call made, so a guard that calls `next` before its check runs nothing, and one that keeps a pass cannot give a later request the locals of an earlier one. Any other value that is no `Response` is an error. The stage is recorded in a module-private `WeakSet`, which `isGuardStage` reads. A composition holds the same stage functions, so it carries the mark, and neither a name nor a minifier can change it. `createGuard([before], guard)` puts the stages of `before` in front of its own. A middleware of a second copy of core is refused by `flattenMiddleware`, as before.
 
 ### Running the chain
 
@@ -225,7 +227,7 @@ The two factories store a middleware's stages in a non-enumerable property. A sp
 
 The types follow the same order as the chain. Handlers read the result as `ctx.locals`, and `eco.page` types the `locals` of a Dynamic Page's `props` hook and inline layout factories from the list (`PageOptionsWithTypedLocals`); `render` receives none.
 
-- **The brand.** A made middleware carries the locals it leaves available in a required property keyed by a symbol the package does not export (`types/locals-brand.ts`), so only the two factories make one. It is invariant in its locals, so a middleware cannot be upcast to one that proves fewer keys.
+- **The brand.** A made middleware carries the locals it leaves available in a required property keyed by a symbol the package does not export (`types/locals-brand.ts`), so only the three factories make one. It is invariant in its locals, so a middleware cannot be upcast to one that proves fewer keys.
 - **The fold.** `ListLocals` folds a list in order with the runtime's override rule, starting from the group's locals for a group route and from `{}` otherwise. Core declares no global locals interface, so a list is the only source.
 - **A list that is no fixed tuple**, such as a spread array, may overwrite any key its elements provide, so the fold widens those keys and keeps no proof from before it.
 - **An entry of unknown locals** (`AnyEcoMiddleware`) turns every key before it into `unknown`; a later entry proves its own keys again.

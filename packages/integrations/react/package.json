@@ -29,6 +29,13 @@
 			"default": "./src/serve.ts",
 			"types": "./src/serve.ts"
 		},
+		"./server": "./src/server/index.ts",
+		"./client": "./src/client.ts",
+		"./server/serve": "./src/server/serve.ts",
+		"./server/runtime/browser": "./src/server/runtime/browser.ts",
+		"./server/runtime/flight-browser": "./src/server/runtime/flight-browser.ts",
+		"./server/runtime/flight-server": "./src/server/runtime/flight-server.ts",
+		"./server/runtime/client-reference": "./src/server/runtime/client-reference.ts",
 		"./eco-embed": {
 			"default": "./src/render/eco-embed.ts",
 			"types": "./src/render/eco-embed.ts"
@@ -43,11 +50,13 @@
 		"./layout-compose": "./src/render/layout-compose.ts",
 		"./island-hydration": "./src/hydration/browser/island-hydration.ts",
 		"./island-bootstrap": "./src/hydration/browser/island-bootstrap.ts",
+		"./late-island-bootstrap": "./src/hydration/browser/late-island-bootstrap.ts",
 		"./island-hmr-setup": "./src/hydration/browser/island-hmr-setup.ts",
 		"./page-runtime": "./src/hydration/browser/page-runtime-api.ts",
 		"./page-hydration": "./src/hydration/browser/page-hydration.ts",
 		"./page-bootstrap": "./src/hydration/browser/page-bootstrap.ts",
 		"./page-hmr-setup": "./src/hydration/browser/page-hmr-setup.ts",
+		"./foreign-subtree": "./src/hydration/foreign-subtree.ts",
 		"./foreign-boundary": "./src/hydration/browser/foreign-boundary.ts",
 		"./refresh": "./src/hmr/refresh/refresh-runtime.ts",
 		"./refresh-setup": "./src/hmr/refresh/refresh-setup.ts",
@@ -72,7 +81,13 @@
 		"@types/react": "^19",
 		"@types/react-dom": "^19",
 		"react": "^19",
-		"react-dom": "^19"
+		"react-dom": "^19",
+		"react-server-dom-parcel": "^19.3.1"
+	},
+	"peerDependenciesMeta": {
+		"react-server-dom-parcel": {
+			"optional": true
+		}
 	},
 	"dependencies": {
 		"@ecopages/file-system": "workspace:*",
@@ -86,6 +101,8 @@
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
-		"@ecopages/testing": "workspace:*"
+		"@ecopages/testing": "workspace:*",
+		"react-server-dom-parcel": "19.3.1",
+		"zod": "^4.6.7"
 	}
 }

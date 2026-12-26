@@ -2004,8 +2004,8 @@ export interface ApiHandler<TPath extends string = string, TRequest extends Requ
 	/** Controls origin checks for unsafe requests to this route. */
 	crossSite?: CrossSitePolicy;
 	/**
-	 * Middleware executed before the handler. An empty list says the route is meant to have none, so startup does not
-	 * warn that the middleware of a wildcard route, such as `/admin/*` beside `/admin`, skips it.
+	 * Middleware executed before the handler. Startup warns about a route without any that takes a URL from a wildcard
+	 * route with some, such as `/admin` beside `/admin/*`; `anyone` in the list says that everyone may open it.
 	 */
 	middleware?: MiddlewareList;
 	/** Optional validation schemas for request body, query parameters, and headers */

@@ -1,5 +1,6 @@
 import type { EcopagesWebSocketHandler } from '../../../types/contracts.ts';
 import {
+	compareSegmentPatterns,
 	compileSegmentPattern,
 	matchParsedSegmentPath,
 	parseSegmentPath,
@@ -13,7 +14,7 @@ export type WebSocketRouteMatch = {
 };
 
 /**
- * WebSocket handlers with their patterns parsed, in registration order.
+ * WebSocket handlers with their patterns parsed, from the most to the least specific one.
  *
  * @remarks Build it with {@link compileWebSocketRoutes} once the handlers are known, so an upgrade only
  * compares path segments.
@@ -21,42 +22,23 @@ export type WebSocketRouteMatch = {
 export type CompiledWebSocketRoutes = ReadonlyArray<{
 	pattern: string;
 	compiled: SegmentPattern<'websocket'>;
-	score: number;
 	handler: EcopagesWebSocketHandler<unknown, Record<string, string>>;
 }>;
 
-/**
- * The specificity of a WebSocket pattern, higher first.
- *
- * @remarks
- * It counts segments wherever they are, unlike `compareSegmentPatterns`, which orders HTTP routes from left to
- * right: `/:room/log/live` comes before `/admin/:id/:view`.
- */
-function scoreWebSocketPattern({ segments }: SegmentPattern<'websocket'>): number {
-	const literals = segments.filter((segment) => segment.kind === 'literal').length;
-	const params = segments.length - literals;
-	const suffixed = segments.filter((segment) => segment.kind === 'parameter' && segment.suffix).length;
-	return literals * 100 - params * 10 + suffixed * 5 + segments.length;
-}
-
+/** Parses and orders `handlers` as HTTP routes are ordered; patterns of the same shape keep their registration order. */
 export function compileWebSocketRoutes(
 	handlers: ReadonlyMap<string, EcopagesWebSocketHandler<unknown, Record<string, string>>>,
 ): CompiledWebSocketRoutes {
-	return [...handlers].map(([pattern, handler]) => {
-		const compiled = compileSegmentPattern(pattern, 'websocket');
-		return { pattern, compiled, score: scoreWebSocketPattern(compiled), handler };
-	});
+	return [...handlers]
+		.map(([pattern, handler]) => ({ pattern, compiled: compileSegmentPattern(pattern, 'websocket'), handler }))
+		.sort((left, right) => compareSegmentPatterns(left.compiled, right.compiled));
 }
 
 export function findWebSocketRoute(routes: CompiledWebSocketRoutes, pathname: string): WebSocketRouteMatch | null {
 	const pathSegments = parseSegmentPath(pathname);
-	let best: { score: number; match: WebSocketRouteMatch } | null = null;
-	for (const { pattern, compiled, score, handler } of routes) {
+	for (const { pattern, compiled, handler } of routes) {
 		const params = matchParsedSegmentPath(compiled, pathSegments);
-		if (params === null) continue;
-		if (best === null || score > best.score) {
-			best = { score, match: { handler, params, kind: pattern } };
-		}
+		if (params !== null) return { handler, params, kind: pattern };
 	}
-	return best?.match ?? null;
+	return null;
 }

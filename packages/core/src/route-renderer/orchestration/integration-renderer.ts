@@ -2001,7 +2001,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		if (!component.config?.island || this.integrationHooks.isolatesIsland) return;
 		if (getComponentOwner(component, this.name) !== this.name) return;
 		throw new Error(
-			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component with an Integration that supports islands, such as React.`,
+			`[ecopages] ${getComponentIdentity(component)?.file ?? 'A component'} declares "island", and a ${this.name} component cannot be one. Remove the option, or write the component with an Integration that supports islands, such as React or Solid.`,
 		);
 	}
 

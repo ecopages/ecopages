@@ -3,6 +3,7 @@ import { EcoEmbed } from '@ecopages/kitajs/eco-embed';
 import { ReactCounter } from '@/components/react-counter.react';
 import { SolidCounter } from '@/components/solid-counter.solid';
 import { SolidDisclosure } from '@/components/solid-disclosure.solid';
+import { SolidWaitingCounter } from '@/components/solid-waiting-counter.solid';
 import { getPageTestId } from '@/data/primary-links';
 import { BaseLayout } from '@/layouts/base-layout';
 
@@ -22,6 +23,8 @@ export default eco.page({
 					<EcoEmbed component={ReactCounter} props={{}} />
 				</div>
 			</EcoEmbed>
+			<p class="page-lead">The code of this counter loads when you point at it or focus it.</p>
+			<EcoEmbed component={SolidWaitingCounter} props={{}} />
 		</div>
 	),
 });

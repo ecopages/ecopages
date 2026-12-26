@@ -430,21 +430,18 @@ export class NodeServerAdapter {
 			watchMode: false,
 			resolveExportedPages: true,
 		});
-		await this.explainPreviewRefusal(request, mount.pathname, response.status);
+		this.explainPreviewRefusal(request, mount.pathname, response.status);
 		return applyResponseHeaders(response, mount.pathname, this.appConfig.headers);
 	}
 
 	/**
 	 * Says why preview refuses a request the app's server would answer, on the first one: a 405 for a method that is
-	 * not a GET or a HEAD, or a 404 for a route that only a running server can answer.
+	 * not a GET or a HEAD, or a 404 for a path one of the app's routes matches.
 	 */
-	private async explainPreviewRefusal(request: Request, sitePathname: string, status: number): Promise<void> {
+	private explainPreviewRefusal(request: Request, sitePathname: string, status: number): void {
 		if (this.previewRefusalLogged || (status !== 404 && status !== 405)) return;
 		const url = new URL(request.url);
-		if (status === 404 && !(await this.requestPipeline.answersAtRequestTime(url, sitePathname, this.apiRoutes))) {
-			return;
-		}
-		if (this.previewRefusalLogged) return;
+		if (status === 404 && !this.requestPipeline.matchesAppRoute(url, sitePathname, this.apiRoutes)) return;
 		this.previewRefusalLogged = true;
 		appLogger.warn(
 			`ecopages preview only serves the files of the build, so it answered ${request.method} ${url.pathname} with ${status}. API handlers, server functions and Dynamic Pages need ecopages start.`,

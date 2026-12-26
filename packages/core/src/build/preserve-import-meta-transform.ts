@@ -66,6 +66,20 @@ function isImportMeta(node: unknown): boolean {
 
 const DIRECTORY_PROPERTIES = new Set(['dirname', 'dir']);
 const FILE_PROPERTIES = new Set(['filename', 'path']);
+const LOCATION_PROPERTIES = new Set([...DIRECTORY_PROPERTIES, ...FILE_PROPERTIES, 'file', 'url']);
+
+/** Each place a module reads its own location from `import.meta`, by one of Node's or Bun's names for it. */
+export function findImportMetaReads(program: unknown): { start: number; end: number; property: string }[] {
+	const reads: { start: number; end: number; property: string }[] = [];
+	walkAst(program, (node) => {
+		if (node.type !== 'MemberExpression' && node.type !== 'StaticMemberExpression') return;
+		if (!isImportMeta(node.object) || !isAstNode(node.property) || node.property.type !== 'Identifier') return;
+		if (typeof node.start !== 'number' || typeof node.end !== 'number') return;
+		const property = node.property.name ?? '';
+		if (LOCATION_PROPERTIES.has(property)) reads.push({ start: node.start, end: node.end, property });
+	});
+	return reads;
+}
 
 function collectImportMetaEdits(
 	code: string,
@@ -88,36 +102,16 @@ function collectImportMetaEdits(
 	let pathBinding = '__ecoServerPath';
 	while (identifiers.has(pathBinding)) pathBinding = `_${pathBinding}`;
 
-	walkAst(program, (node) => {
-		if (node.type !== 'MemberExpression' && node.type !== 'StaticMemberExpression') return;
-		if (!isImportMeta(node.object) || !isAstNode(node.property) || node.property.type !== 'Identifier') return;
-		if (typeof node.start !== 'number' || typeof node.end !== 'number') return;
-		const property = node.property.name ?? '';
-
-		if (DIRECTORY_PROPERTIES.has(property) || FILE_PROPERTIES.has(property)) {
-			needsNodePath = true;
-			const target = DIRECTORY_PROPERTIES.has(property) ? relativeDir || '.' : relativeFile;
-			edits.push({
-				start: node.start,
-				end: node.end,
-				replacement: `${pathBinding}.resolve(import.meta.dirname, ${JSON.stringify(target)})`,
-			});
-			return;
-		}
-
-		if (property === 'file') {
-			edits.push({ start: node.start, end: node.end, replacement: JSON.stringify(path.basename(id)) });
-			return;
-		}
-
-		if (property === 'url') {
-			edits.push({
-				start: node.start,
-				end: node.end,
-				replacement: `new URL(${JSON.stringify(relativeFile)}, import.meta.url).href`,
-			});
-		}
-	});
+	const replacementOf = (property: string): string => {
+		if (property === 'file') return JSON.stringify(path.basename(id));
+		if (property === 'url') return `new URL(${JSON.stringify(relativeFile)}, import.meta.url).href`;
+		needsNodePath = true;
+		const target = DIRECTORY_PROPERTIES.has(property) ? relativeDir || '.' : relativeFile;
+		return `${pathBinding}.resolve(import.meta.dirname, ${JSON.stringify(target)})`;
+	};
+	for (const { start, end, property } of findImportMetaReads(program)) {
+		edits.push({ start, end, replacement: replacementOf(property) });
+	}
 
 	return { edits, needsNodePath, pathBinding };
 }
@@ -143,7 +137,8 @@ function collectImportMetaEdits(
  * to itself included.
  *
  * Without `scope`, as development needs, modules are rewritten only with the extensions `.ts`, `.tsx`, `.js` and
- * `.jsx`, so bundled `.mjs`, `.cjs`, `.mts` and `.cts` modules keep the `import.meta` of their output chunk.
+ * `.jsx`, so bundled `.mjs`, `.cjs`, `.mts` and `.cts` modules keep the `import.meta` of their output chunk. Those of
+ * an installed package have another plugin in the server graph (`createInstalledModuleLocationPlugin`).
  *
  * The `cacheKey` names `runtimeDir` relative to `rootDir`, as no plugin key may hold an absolute path.
  */

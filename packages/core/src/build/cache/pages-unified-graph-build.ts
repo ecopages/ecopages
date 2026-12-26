@@ -427,11 +427,16 @@ async function emitRolldownServerModules(
  * A plain helper of a linked package has no identity and is no entry, yet two folders that hold one
  * `<name>@<version>` would each give it the same key, so {@link SourceKeys.find} fails the build on the second.
  *
+ * The copy of an installed module that an Integration compiles beside it, whose id has a query, gets no key: it stands
+ * for a file that ordinary modules import from where it is installed, where two copies are no problem.
+ *
  * @throws When two compiled modules come from two copies of one package version.
  */
 function recordCompiledInputs(sourceKeys: SourceKeys, buildResult: BuildSuccess): void {
 	for (const chunk of Object.values(buildResult.outputGraph)) {
-		for (const module of chunk.modules) sourceKeys.find(module);
+		for (const module of chunk.modules) {
+			if (!(module.includes('?') && module.includes('/node_modules/'))) sourceKeys.find(module);
+		}
 	}
 }
 

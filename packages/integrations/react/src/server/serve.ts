@@ -64,11 +64,11 @@ function createProductionFinder({ appConfig }: IntegrationRuntimeContext, callab
  * Finds a function in the sources of the app and its linked packages.
  *
  * @remarks
- * It reads no file a build or an earlier start left, and a place it remembers only saves the search: an id is the hash
- * of a file and a name, so it never means another function. What was requested or edited before cannot change an answer.
+ * A place it remembers only saves the search: an id is the hash of a file and a name, so it never means another
+ * function. What was requested or edited before cannot change an answer.
  *
- * It answers for every declared function, since development has no finished browser scripts. A production process that
- * runs from the sources, such as a build, still answers only for those its scripts name.
+ * Development answers for every declared function, since it has no finished browser scripts, and reads no file a build
+ * left. A production process that runs from the sources, such as a build, answers only for those its scripts name.
  */
 function createDevelopmentFinder(
 	{ appConfig }: IntegrationRuntimeContext,

@@ -21,7 +21,7 @@ import {
 	type CallableFunctionsFile,
 } from '../runtime/callable-functions-file.ts';
 import { MISSING_IDENTITY } from '../runtime/missing-identity.ts';
-import { getEvaluatedCallers } from '../runtime/server-function.ts';
+import { getEvaluatedGates } from '../runtime/server-function.ts';
 import { findServerFunctions, type RegisteredFunction } from './function-registry.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -64,15 +64,16 @@ export function writeCallableFunctions(app: AppConfig, outputs: readonly string[
 	const isCalled = ({ id }: RegisteredFunction) => scripts.some(({ code }) => code.includes(id));
 	const callable = declared.filter(isCalled);
 	const functions = callable.map(({ id, exportName, sourceKey, kind, middleware, checksInput }): CallableFunction => {
-		const callers = getEvaluatedCallers(id);
+		const evaluated = getEvaluatedGates(id);
+		const callers = evaluated?.callers;
 		return {
 			id,
 			name: exportName,
 			kind,
 			file: sourceKey,
 			callers: callers === 'anyone' ? callers : (callers?.map((position) => middleware[position]) ?? middleware),
-			checksInput,
-			checked: callers !== undefined,
+			checksInput: evaluated?.checksInput ?? checksInput,
+			checked: evaluated !== undefined,
 		};
 	});
 	fileSystem.write(

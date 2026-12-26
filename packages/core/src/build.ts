@@ -82,3 +82,5 @@ export { resolveWorkspacePackageWatchRoots } from './watchers/workspace-package-
 export { resolveBarePackageBrowserEntry } from './plugins/tsconfig-import-resolver.ts';
 /** @internal For the server components of `@ecopages/react`, which follow what a server module uses. */
 export { walkScopedReferences } from './build/browser-graph/scope-walk.ts';
+/** @internal For the server components of `@ecopages/react`, which leave out what only an island uses. */
+export { planStrippedImportCleanup } from './build/browser-graph/stripped-import-cleanup.ts';

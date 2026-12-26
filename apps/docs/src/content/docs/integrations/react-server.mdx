@@ -84,6 +84,8 @@ export const Product = serverComponent({
 
 Use it as any component: `<Product id="1" />`. `render` may be async, and it may read a database or a secret, since the browser never gets this file. `input` is a [Standard Schema](https://standardschema.dev), and it checks and types the props. A prop is a string, a finite number, a boolean, `null`, or a plain object or array of them. Another value, such as a `Date`, is an error. `signal` aborts when the visitor leaves.
 
+When its props change in the browser, as with state of a component around it, a server component without [`refresh`](#refresh) has no output to show. It then renders empty, and the browser console says so.
+
 The props name a component's output in the page. Where the same component is used twice with equal props, both show the first one's output after a client navigation. If their output can differ, as with a random pick or the time of the render, give each a prop that tells them apart, such as `<Tip slot="sidebar" />`.
 
 A server component is the value of a top-level `export const`, and its file exports nothing else but server components, server functions and types. It is a `.ts` or `.tsx` file: an MDX page can use one, not declare it.
@@ -107,7 +109,9 @@ export const AddToCart = eco.component({
 });
 ```
 
-A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build. That includes `useRouter()`, `ClientOnly` and the other browser-only exports of Ecopages packages.
+A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build. That includes `useRouter()`, `ClientOnly`, `dynamic()` without `ssr: true` and the other browser-only exports of Ecopages packages.
+
+A context or a class component is made as its file loads. In a file that server components load, only islands may use one. Otherwise the build names the place, and the fix: put `'use client'` at the top of that file, or move the code to a file that has it.
 
 **All props of an island reach the browser**, also those it does not show. Pass the fields it needs, never a whole database row.
 
@@ -211,7 +215,7 @@ export const ReloadOrder = eco.component({
 });
 ```
 
-A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. Neither runs when a Page renders the component, so a Page that shows `<Order id={id} />` checks the order itself. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`. Leaving either out is an error.
+A refresh is a request from the browser, and the browser chooses the props. So `middleware` says who may refresh, and `check` which props that caller may ask for. `check` throws to refuse. Neither runs when a Page renders the component, so a Page that shows `<Order id={id} />` checks the order itself. When all props are harmless, write `check: 'any-props'`; when everyone may refresh, `middleware: [anyone]`, which needs no `check`. Leaving out `middleware`, or `check` beside a guard, is an error.
 
 The component shows the answer to its last request, and never one for props it no longer has. When the request is refused, or the `render` of the component throws, the promise of `refresh()` rejects and the component keeps what it shows.
 
@@ -276,7 +280,7 @@ Browser code imports it and calls it: `await renameProduct({ id: '1', name: 'Tea
 - **Kept pages are dropped.** A call makes the [React router](/docs/ecosystem/react-router#kept-pages) and the browser router forget the pages they keep, since it may have changed any of them. A refresh of a component does not.
 - **A failed call** throws `ServerFunctionError` from `@ecopages/react/client`, with `status`, and `issues` for invalid input. What the handler threw stays in the server log.
 
-Declare a function in the app or in a package linked to it, such as a workspace's, outside test files and hidden folders. A compiled package works when its `exports`, `main` or `module` point into its `dist` folder. A static site (`output: 'static'`) needs no server for a function that no script calls.
+Declare a function in the source folder of the app (`srcDir`) or in a package linked to it, such as a workspace's, outside test files and hidden folders, and not in a `'use client'` file. A compiled package works when its `exports`, `main` or `module` point into its `dist` folder, and the files there keep each `export const name = serverFunction(...)`, as TypeScript's compiler writes them. A bundler that moves the exports to the end of a file does not. A static site (`output: 'static'`) needs no server for a function that no script calls.
 
 `ecopages build` prints the functions the browser can call and who may call each. One that no script file of the app calls answers `404` in production. That includes a function only a script with `inline: true` calls, so call it from a script file or an island. `ecopages dev` answers for every function you declare.
 
@@ -287,7 +291,7 @@ In place of `true`, `experimental.serverComponents` takes these options:
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `maxBodySize` | `number` | `102400` | Most bytes a call may send. The app's `maxRequestBodySize` applies as well |
-| `timeoutMs` | `number` | `30000` | How long a call may run. Past it the call ends with status `504`, and its `signal` aborts |
+| `timeoutMs` | `number` | `30000` | How long a call may run. Past it the call ends with status `504`, and its `signal` aborts. An answer with JSX may have started by then: it keeps its status, and the error arrives in it |
 | `allowedOrigins` | `string[]` | `[]` | Other origins whose pages may call |
 
 Only pages of the app itself can call a function or refresh a component. Any other site gets a `403`, also when the app turns its own [`csrf`](/docs/server/api-handlers#same-origin-requests) check off or lists that site in `csrf.trustedOrigins`. To let another origin in, name it:

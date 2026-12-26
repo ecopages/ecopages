@@ -1,14 +1,22 @@
 import { initSync, parse as parseCommonJs } from 'cjs-module-lexer';
-import { parseModuleSource } from '@ecopages/core/build';
+import { parseModuleSource, planStrippedImportCleanup } from '@ecopages/core/build';
 import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { requireAppRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
 import { transformSync } from 'rolldown/utils';
 import MagicString from 'magic-string';
-import { isNode, readLoadedModule, walk, type AstNode } from './ast.ts';
+import { isNode, nameOf, readImports, readLoadedModule, unwrap, walk, walkLoadTime, type AstNode } from './ast.ts';
 import { readScript, type Documents, type Script } from './document-script.ts';
-import { createClientModuleId, findDeclaringImport, readModuleOutline, SERVER_PACKAGE } from './find-calls.ts';
+import {
+	createClientModuleId,
+	findDeclaringImport,
+	readIslands,
+	readModuleOutline,
+	SERVER_PACKAGE,
+	ServerComponentsError,
+	type ModuleOutline,
+} from './find-calls.ts';
 import { getModuleResolver, type ModuleRequest, type ModuleResolver } from './module-resolver.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
@@ -39,7 +47,7 @@ const REACT_FILE = /\/node_modules\/react(?:-dom|-server-dom-parcel)?\//;
 
 /** `names` are those a module exports itself, and `stars` the modules it exports all names of. */
 type ModuleFacts = {
-	/** Whether it is a `'use client'` module. */
+	/** Whether none of it is server code: it is a `'use client'` module, or exports nothing but islands. */
 	isClient: boolean;
 	/** Whether it declares islands. */
 	hasIslands: boolean;
@@ -77,19 +85,25 @@ function readFacts(script: Script): ModuleFacts {
 		const loaded = readLoadedModule(node);
 		if (loaded) requests.push(loaded);
 	});
-	const isClient = outline.directive;
 	const isCommonJs = !module.hasModuleSyntax;
+	const exports = isCommonJs ? readCommonJsExports(running) : readExports(module.staticExports);
 	return {
-		isClient,
+		isClient: outline.directive || exportsOnlyIslands(outline, exports),
 		hasIslands: outline.islands.size > 0,
 		declares: findDeclaringImport(script.name, script.source) !== undefined,
 		isCommonJs,
 		requests,
-		...(isCommonJs ? readCommonJsExports(running) : readExports(module.staticExports)),
+		...exports,
 	};
 }
 
 type Exports = Pick<ModuleFacts, 'names' | 'stars' | 'isCompiledEsModule'>;
+
+/** Whether each export is an island. One with no name of its own does not count, so that {@link referToIslands} refuses it. */
+function exportsOnlyIslands({ islands }: ModuleOutline, { names, stars }: Exports): boolean {
+	const exported = new Set([...islands].map(([name, { exportName }]) => name !== 'default' && exportName));
+	return names.length > 0 && stars.length === 0 && names.every((name) => exported.has(name));
+}
 
 function readExports(staticExports: ReturnType<typeof parseModuleSource>['module']['staticExports']): Exports {
 	const exported = staticExports.flatMap(({ entries }) => entries);
@@ -324,24 +338,82 @@ for (const name of ${JSON.stringify(names)}) Object.defineProperty(module.export
 ${isCompiledEsModule ? "Object.defineProperty(module.exports, '__esModule', { value: true });\n" : ''}`;
 }
 
-/** Puts a reference in place of each island `source` exports. The rest of the module is server code and stays. */
+/**
+ * Puts a reference in place of each island `source` exports. The rest is server code and stays, without what only the
+ * islands use, such as a context: it would run as the module loads.
+ */
 function referToIslands(target: ReferenceTarget, file: string, source: string): { contents: string; map: unknown } {
-	const { islands } = readModuleOutline(file, source);
+	const program = parseModuleSource(file, source).program as unknown as AstNode;
 	const code = new MagicString(source, { filename: file });
-	for (const [name, { exportName, start, end }] of islands) {
+	const calls = new Set<AstNode>();
+	for (const [name, { exportName, call }] of readIslands(program)) {
 		if (exportName === undefined) continue;
 		if (name === 'default') {
 			throw new Error(
 				`${file} exports an island with no name. Write "export const Name = eco.component({ island, ... })".`,
 			);
 		}
-		code.overwrite(start, end, `${REFERENCE}(${JSON.stringify(exportName)})`);
+		calls.add(call);
+		code.overwrite(call.start, call.end, `${REFERENCE}(${JSON.stringify(exportName)})`);
 	}
+	const unused = planStrippedImportCleanup({
+		program,
+		source,
+		filename: file,
+		strippedNodes: calls,
+		strippedBindings: new Map(),
+		editedImports: new Set(),
+		requestedExports: '*',
+		clientRootCallees: [],
+	});
+	for (const { start, end, replacement } of unused) code.update(start, end, replacement || ' ');
+	assertLoadsOnServer(file, source, program, [...calls, ...unused]);
 	code.append(`\n${declareReferences(target)}\n`);
 	return {
 		contents: code.toString(),
 		map: code.generateMap({ source: file, includeContent: true, hires: 'boundary' }),
 	};
+}
+
+/** What React's build for server components lacks of the names a module uses as it loads. */
+const BROWSER_REACT = new Set(['createContext', 'Component', 'PureComponent']);
+
+/**
+ * Refuses a module of the app that makes a context or a class component as it loads.
+ *
+ * @remarks
+ * React's build for server components has neither, so the module would fail with an error that names no cause, also when
+ * no server component uses the part that needs them. Installed packages are left to that error: a build may drop the
+ * module of theirs that has it, and some look for these names to tell where they run.
+ *
+ * @param removed - The places of `source` that are not in the copy.
+ */
+function assertLoadsOnServer(
+	file: string,
+	source: string,
+	program: AstNode,
+	removed: readonly { start: number; end: number }[] = [],
+): void {
+	const imports = readImports(program);
+	const readReactName = (node: unknown): string | undefined => {
+		const value = unwrap(node);
+		const isMember = value?.type === 'MemberExpression' && !value.computed;
+		const origin = imports.get(nameOf(isMember ? value.object : value) ?? '');
+		if (origin?.from !== 'react') return undefined;
+		return isMember ? nameOf(value.property) : origin.imported;
+	};
+	walkLoadTime(program, (node) => {
+		const used = node.type === 'CallExpression' ? node.callee : /^Class/.test(node.type) && node.superClass;
+		const name = readReactName(used);
+		if (!name || !BROWSER_REACT.has(name)) return;
+		if (removed.some(({ start, end }) => start <= node.start && node.end <= end)) return;
+		throw new ServerComponentsError(
+			file,
+			source,
+			node.start,
+			`This file makes a ${name === 'createContext' ? 'context' : 'class component'} as it loads, and a server component loads it. React has none for server components. Write 'use client' at the top of the file, or move this code to a file that starts with it.`,
+		);
+	});
 }
 
 const withoutQuery = (id: string): string => id.replace(/\?.*$/, '');
@@ -385,7 +457,11 @@ export function createServerEnvironmentPlugin(app: AppConfig, documents: Documen
 				}
 				const loader = path.extname(file).replace(/^\.[cm]?/, '') as 'js' | 'jsx' | 'ts' | 'tsx';
 				const source = fileSystem.readFileSync(file);
-				return { ...(hasIslands ? referToIslands(refer(), file, source) : { contents: source }), loader };
+				if (hasIslands) return { ...referToIslands(refer(), file, source), loader };
+				if (!file.includes('/node_modules/') && source.includes('react')) {
+					assertLoadsOnServer(file, source, parseModuleSource(file, source).program as unknown as AstNode);
+				}
+				return { contents: source, loader };
 			});
 		},
 	};

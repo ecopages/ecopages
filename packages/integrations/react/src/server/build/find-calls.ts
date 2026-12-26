@@ -59,8 +59,8 @@ function findDirective(program: AstNode, directive: string): AstNode | undefined
 	return found;
 }
 
-/** An island a module declares: the name it is exported by, if any, and the place of its `eco.component()` call. */
-export type DeclaredIsland = { exportName: string | undefined; start: number; end: number };
+/** An island a module declares: the name it is exported by, if any, and its `eco.component()` call. */
+export type DeclaredIsland = { exportName: string | undefined; call: AstNode };
 
 /** What of a module runs in the browser too: all of it by its directive, or the islands it declares. */
 export type ModuleOutline = {
@@ -78,16 +78,16 @@ export function readModuleOutline(filePath: string, source: string): ModuleOutli
 	return { directive, islands: directive ? new Map() : readIslands(program) };
 }
 
-function readIslands(program: AstNode): Map<string, DeclaredIsland> {
+/** The islands of {@link ModuleOutline}, for a module that has no `'use client'`. */
+export function readIslands(program: AstNode): Map<string, DeclaredIsland> {
 	const imports = readImports(program);
 	const body = program.body as AstNode[];
 	const exported = new Map(body.flatMap(readLocalExports));
 	const islands = new Map<string, DeclaredIsland>();
 	for (const statement of body) {
 		if (statement.type === 'ExportDefaultDeclaration') {
-			const { start, end } = statement.declaration as AstNode;
-			if (isIsland(unwrap(statement.declaration), imports))
-				islands.set('default', { exportName: 'default', start, end });
+			const call = statement.declaration as AstNode;
+			if (isIsland(unwrap(call), imports)) islands.set('default', { exportName: 'default', call });
 			continue;
 		}
 		const isExport = statement.type === 'ExportNamedDeclaration';
@@ -96,8 +96,7 @@ function readIslands(program: AstNode): Map<string, DeclaredIsland> {
 		for (const { id, init } of declaration.declarations as AstNode[]) {
 			const name = nameOf(id);
 			if (!name || !isIsland(unwrap(init), imports)) continue;
-			const { start, end } = init as AstNode;
-			islands.set(name, { exportName: isExport ? name : exported.get(name), start, end });
+			islands.set(name, { exportName: isExport ? name : exported.get(name), call: init as AstNode });
 		}
 	}
 	return islands;
@@ -168,8 +167,8 @@ export function assertDeclaresNothing(file: string, code: string): undefined {
  * on the source the author wrote, before any other plugin changes it.
  *
  * @throws {ServerComponentsError} For a call in another place, another value export beside a call, a
- * `serverFunction()` or `refresh` with no `middleware`, a declaring function used other than by calling its import, and
- * `'use server'`.
+ * `serverFunction()` or `refresh` with no `middleware`, a declaring function used other than by calling its import,
+ * `'use server'`, and `'use client'` in a file that declares.
  */
 export function findDeclaredCalls(filePath: string, source: string): DeclaredCall[] {
 	const { program: parsed, errors } = parseModuleSource(filePath, source);
@@ -231,6 +230,13 @@ export function findDeclaredCalls(filePath: string, source: string): DeclaredCal
 		}
 	});
 	if (calls.length === 0) return calls;
+	const useClient = findDirective(program, 'use client');
+	if (useClient) {
+		fail(
+			useClient.start,
+			`A file with 'use client' runs in the browser, and what ${calls[0].kind}() declares never does. Take the directive out, and put the browser code in a file of its own.`,
+		);
+	}
 	assertOnlyDeclaredExports(program, calls, fail);
 	return calls;
 }

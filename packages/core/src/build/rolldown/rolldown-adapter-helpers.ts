@@ -40,6 +40,7 @@ import { toInstalledModuleSpecifier, toPackageRootSpecifier } from '../../plugin
 import { isServerOnlyModuleSpecifier } from '../../utils/file-roles.ts';
 import { isNodeBuiltinSpecifier, nodeBuiltinSpecifiers } from '../../utils/node-builtin.ts';
 import { createFileRoleGrammarPlugin } from './file-role-grammar-plugin.ts';
+import { createInstalledModuleLocationPlugin } from './installed-module-location-plugin.ts';
 import { createSsrScriptEntriesPlugin, ssrScriptEntryFile } from './ssr-script-entries-plugin.ts';
 import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createAssetModulePlugins } from './asset-module-plugin.ts';
@@ -351,6 +352,39 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
 	return relativePath.startsWith('../') ? relativePath : `./${relativePath}`;
 }
 
+/** The files of installed packages the output names by path, which must be there when it runs. */
+type InstalledFiles = {
+	/** The packages of those files that lie outside the app folder. */
+	outsideRoot: ReadonlySet<string>;
+	/** Records that `importer` needs `file`, which it asked for as `specifier`, and returns its path from the output. */
+	refer(specifier: string, importer: string | undefined, file: string): string;
+};
+
+function createInstalledFiles(
+	contextRoot: string,
+	outdir: string,
+	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
+): InstalledFiles {
+	const outsideRoot = new Set<string>();
+	let realOutdir: string | undefined;
+	let realContextRoot: string | undefined;
+	return {
+		outsideRoot,
+		refer(specifier, importer, file) {
+			realOutdir ??= realpathOfDirectory(outdir);
+			realContextRoot ??= realpathOfDirectory(contextRoot);
+			if (!isPathInside(file, realContextRoot)) {
+				outsideRoot.add(
+					path.isAbsolute(specifier) ? installedNameOf(specifier) : toPackageRootSpecifier(specifier),
+				);
+			}
+			const emittedAs = toInstalledPackageExternalId(file, realOutdir);
+			onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs });
+			return emittedAs;
+		},
+	};
+}
+
 /**
  * Keeps installed compiled packages external as paths relative to the output
  * directory.
@@ -397,32 +431,20 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * bundled. On Windows a package on another drive than
  * `outdir` stays external as a `file:` URL.
  */
-export function createInstalledPackageExternalPlugin(
+function createInstalledPackageExternalPlugin(
 	contextRoot: string,
-	outdir: string,
+	installedFiles: InstalledFiles,
 	needsBuild: PackageReach,
 	report?: { dir: string; onReport: NonNullable<BuildOptions['reportPackagesOutsideRoot']> },
-	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
 	const reportDir = report?.dir;
 	const coreNames = getCorePackageNames();
 	const externalIds = new Set<string>();
-	const outsideRootPackages = new Set<string>();
-	let realOutdir: string | undefined;
-	let realContextRoot: string | undefined;
 	const staysInstalled = (file: string) => isInstalledCompiledModule(file) && !needsBuild.reaches(file);
 	const staysExternal = (id: string, resolvedPath: string) =>
 		staysInstalled(resolvedPath) || isEcopagesPackageExternal(id, resolvedPath);
 	const toExternal = (specifier: string, importer: string | undefined, resolvedPath: string) => {
-		realOutdir ??= realpathOfDirectory(outdir);
-		realContextRoot ??= realpathOfDirectory(contextRoot);
-		if (reportDir && !isPathInside(resolvedPath, realContextRoot)) {
-			outsideRootPackages.add(
-				path.isAbsolute(specifier) ? installedNameOf(specifier) : toPackageRootSpecifier(specifier),
-			);
-		}
-		const externalId = toInstalledPackageExternalId(resolvedPath, realOutdir);
-		onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs: externalId });
+		const externalId = installedFiles.refer(specifier, importer, resolvedPath);
 		if (!externalId.startsWith('file:')) externalIds.add(externalId);
 		return { id: externalId, external: true };
 	};
@@ -471,7 +493,7 @@ export function createInstalledPackageExternalPlugin(
 					entryFileNames.length === 1
 						? path.relative(contextRoot, path.join(reportDir, entryFileNames[0]!))
 						: `The server graph in ${path.relative(contextRoot, reportDir) || '.'}/`;
-				const warning = describePackagesOutsideAppRoot(outputLabel, outsideRootPackages);
+				const warning = describePackagesOutsideAppRoot(outputLabel, installedFiles.outsideRoot);
 				if (warning) report?.onReport({ output: outputLabel, warning });
 			}
 		},
@@ -776,7 +798,8 @@ function buildRolldownTransformOptions(options: BuildOptions): Record<string, un
 
 /** The plugins that keep package imports external and report them, as `externalPackages` and `serverGraph` ask. */
 function createPackageImportPlugins(options: BuildOptions, contextRoot: string, outdir: string): RolldownPlugin[] {
-	const onPackageImport = options.serverGraph?.onPackageImport;
+	const { onPackageImport, scanEntryGraph } = options.serverGraph ?? {};
+	const installedFiles = createInstalledFiles(contextRoot, outdir, onPackageImport);
 	const needsBuild = getBuildReach(options.conditions ?? runtimeResolveConditions(), buildLoadedExtensions(options));
 	const external =
 		options.externalPackages === true
@@ -784,15 +807,17 @@ function createPackageImportPlugins(options: BuildOptions, contextRoot: string, 
 					createDeclaredPackageExternalPlugin(options, contextRoot, needsBuild),
 					createInstalledPackageExternalPlugin(
 						contextRoot,
-						outdir,
+						installedFiles,
 						needsBuild,
 						options.reportPackagesOutsideRoot
 							? { dir: options.runtimeOutdir ?? outdir, onReport: options.reportPackagesOutsideRoot }
 							: undefined,
-						onPackageImport,
 					),
 				]
 			: [];
+	if (options.externalPackages === true && options.preserveModules && !scanEntryGraph) {
+		external.push(createInstalledModuleLocationPlugin((file) => installedFiles.refer(file, undefined, file)));
+	}
 	return onPackageImport ? [...external, createPackageImportReportPlugin(onPackageImport)] : external;
 }
 

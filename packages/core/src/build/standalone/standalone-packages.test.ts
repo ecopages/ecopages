@@ -793,6 +793,29 @@ describe('writeStandaloneServer', () => {
 		expect(standalone?.packages).toEqual([{ name: '@scope/kit', version: '1.0.0', path: '@scope/kit' }]);
 	});
 
+	it('points the location of a compiled package at its copy, whose files the package reads', async () => {
+		const app = write(tempDir(), {
+			...pkg('kit', '1.0.0', {}, { 'mail.html': 'mail' }),
+			'dist/server/app.mjs':
+				'export const url = new URL("../../node_modules/kit/index.js", import.meta.url).href;\n',
+		});
+		const serverDir = path.join(app, 'dist/server');
+
+		await writeStandaloneServer(
+			appConfigWith(app, [
+				{
+					specifier: path.join(app, 'node_modules/kit/index.js'),
+					emittedAs: '../../node_modules/kit/index.js',
+				},
+			]),
+			serverDir,
+		);
+
+		const { url } = (await import(path.toFileUrl(path.join(serverDir, 'app.mjs')).href)) as { url: string };
+		expect(url).toBe(path.toFileUrl(path.join(serverDir, 'node_modules/kit/index.js')).href);
+		expect(readFileSync(new URL('./mail.html', url), 'utf8')).toBe('mail');
+	});
+
 	it('holds a second version of a package beside the first when the graph names a file of it by its path', async () => {
 		const shared = (dir: string, version: string) => ({
 			[`${dir}/node_modules/shared/package.json`]: {

@@ -30,8 +30,9 @@ import {
 	FLIGHT_LAST_ATTRIBUTE,
 } from './flight-data.ts';
 import { explainServerError } from './explain-server-error.ts';
-import { isInsideFlight, runInsideFlight } from './inside-flight.ts';
+import { isInsideFlight, leaveFlight, runInsideFlight } from './inside-flight.ts';
 import { wrapInFlight } from './lazy-trigger.ts';
+import { refuseForeignComponent } from './foreign-component.ts';
 import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
@@ -59,10 +60,12 @@ export type FlightRenderer = {
 export type FlightRuntime = {
 	createPart(identity: DeclaredIdentity, render: PartRender): FunctionComponent<Record<string, unknown>>;
 	/** Streams `model` to the caller, and ends the call's lifetime with the response, or aborts it when nobody reads on. */
-	respond(model: unknown, lifetime: CallLifetime): Promise<Response>;
+	respond(model: unknown, lifetime: CallLifetime, identity: DeclaredIdentity): Promise<Response>;
 	/** The element a refresh renders: the part with slots in place of the children the Page keeps. */
 	renderPart(render: PartRender, props: Record<string, unknown>, signal: AbortSignal): ReactNode;
 };
+
+const describePart = ({ name, file }: DeclaredIdentity): string => `${name} (${file})`;
 
 export type PartRender = (props: Record<string, unknown>, context: PartContext) => Promise<ReactNode>;
 
@@ -140,13 +143,13 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 		model: unknown,
 		{
 			signal,
-			name,
+			identity,
 			hasLeft = () => signal.aborted,
-		}: { signal: AbortSignal; name?: string; hasLeft?: () => boolean },
+		}: { signal: AbortSignal; identity: DeclaredIdentity; hasLeft?: () => boolean },
 	): FlightRender => {
-		const render = runInsideFlight(() =>
+		const render = runInsideFlight(describePart(identity), () =>
 			renderer.renderToPipeableStream(model, {
-				onError: (error) => (hasLeft() ? undefined : reportError(error, name)),
+				onError: (error) => (hasLeft() ? undefined : reportError(error, identity.name)),
 			}),
 		);
 		if (signal.aborted) render.abort(signal.reason);
@@ -178,10 +181,10 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 		function FlightPart({ children, ...props }: Record<string, unknown>): ReactNode {
 			const instance = useId();
 			const signal = getPartSignal();
-			const flight = start(renderPart(render, props, signal), { signal, name: identity.name });
+			const flight = start(renderPart(render, props, signal), { signal, identity });
 			const text = new FlightText();
 			const forHtml = new PassThrough();
-			flight.pipe(forHtml);
+			flight.pipe(leaveFlight(forHtml));
 			forHtml.on('data', (chunk: Buffer) => text.write(chunk)).on('end', () => text.end());
 			const root = createFromNodeStream<ReactNode>(forHtml, {});
 			return createElement(
@@ -211,16 +214,23 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 		createPart,
 		renderPart,
 		/** @remarks No Page renders around it, so it opens the render context the lazy triggers of its Components need. */
-		async respond(model, lifetime) {
+		async respond(model, lifetime, identity) {
 			const body = new PassThrough();
 			const { value: flightRender } = await runWithComponentRenderContext(
 				{
 					currentIntegration: 'react',
+					foreignChildRuntime: {
+						interceptForeignChild: (input) => {
+							refuseForeignComponent(input);
+							return undefined;
+						},
+					},
 					wrapContent: (content, wrapper) => wrapInFlight(content as ReactNode, wrapper),
 				},
 				async () =>
 					start(model, {
 						signal: lifetime.signal,
+						identity,
 						hasLeft: () => body.destroyed || lifetime.hasLeft(),
 					}),
 			);

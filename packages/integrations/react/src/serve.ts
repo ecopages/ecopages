@@ -52,7 +52,7 @@ export type ReactBuildHooks = {
 export function createServeIntegration(
 	options: ReactServeOptions = {},
 	build?: ReactBuildHooks,
-	wrapFlightContent?: ReactRendererConfig['wrapFlightContent'],
+	serverComponents?: ReactRendererConfig['serverComponents'],
 ): ServeIntegration<React.ReactNode> {
 	const reactConfig = {
 		routerAdapter: options.router,
@@ -60,7 +60,7 @@ export function createServeIntegration(
 		hmrPageMetadataCache: build?.hmrPageMetadataCache,
 		hydratePages: options.hydratePages,
 		renderTimeoutMs: options.renderTimeoutMs,
-		wrapFlightContent,
+		serverComponents,
 	};
 	return defineServeIntegration<React.ReactNode>({
 		name: REACT_PLUGIN_NAME,

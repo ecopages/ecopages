@@ -140,7 +140,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 	/** A declared Island that each island render holds in place, by the context of that render. */
 	private readonly islandsInPlace = new WeakMap<object, EcoComponent>();
 
-	private readonly wrapFlightContent: ReactRendererConfig['wrapFlightContent'];
+	private readonly serverComponents: ReactRendererConfig['serverComponents'];
 
 	constructor(options: ReactRendererOptions) {
 		const { reactConfig, ...rendererOptions } = options;
@@ -160,7 +160,7 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		super({ ...rendererOptions, hooks });
 
 		this.runtimeStateRef = runtimeStateRef;
-		this.wrapFlightContent = reactConfig?.wrapFlightContent;
+		this.serverComponents = reactConfig?.serverComponents;
 		this.hookTargets = hookTargets;
 		this.hookTargets.buildIslandClientAssets = (plan) => this.buildPageClientBrowserAssetsHook(plan);
 		this.hookTargets.collectAppBrowserClientBuildEntries = (plan) =>
@@ -382,9 +382,24 @@ export class ReactRenderer extends ReactIntegrationRenderer {
 		return await this.renderReactManagedComponent(input, runtimeContext);
 	}
 
+	/** A Component of another Integration is refused inside a server component before its markup is queued. */
+	protected override createForeignChildRuntime(
+		options: Parameters<InstanceType<typeof ReactIntegrationRenderer>['createForeignChildRuntime']>[0],
+	): ReturnType<InstanceType<typeof ReactIntegrationRenderer>['createForeignChildRuntime']> {
+		const runtime = super.createForeignChildRuntime(options);
+		const { serverComponents } = this;
+		if (!serverComponents) return runtime;
+		return {
+			interceptForeignChild: (input) => {
+				serverComponents.refuseForeignComponent(input);
+				return runtime.interceptForeignChild(input);
+			},
+		};
+	}
+
 	private wrapContentHook(content: ReactNode, wrapper: ContentWrapper): ReactNode {
 		return (
-			this.wrapFlightContent?.(content, wrapper) ??
+			this.serverComponents?.wrapFlightContent(content, wrapper) ??
 			addLazyTrigger(this.getReactRuntimeModules().react, content, wrapper)
 		);
 	}

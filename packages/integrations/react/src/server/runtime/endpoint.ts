@@ -50,9 +50,9 @@ export function createServerFunctionRoute(options: ServerFunctionRouteOptions): 
 			if (refusal) return refusal;
 			const lifetime = startLifetime(context.request.signal, timeoutMs);
 			let streams = false;
-			const respond: Respond = async ({ flight }, value) => {
+			const respond: Respond = async ({ flight, identity }, value) => {
 				if (lifetime.hasExpired()) throw new Error('The caller already has its answer.');
-				const response = await flight?.respond(value, lifetime);
+				const response = await flight?.respond(value, lifetime, identity);
 				streams = response !== undefined;
 				return response;
 			};

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { Writable } from 'node:stream';
 import { path } from '@ecopages/file-system/path';
-import { createElement, useState, type ComponentType, type ReactNode } from 'react';
+import { createElement, Fragment, useState, type ComponentType, type ReactNode } from 'react';
 import { renderToPipeableStream } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setResolvedLazyTriggers } from '../../../../../core/src/eco/component-internal-state.ts';
@@ -12,6 +12,9 @@ import { writeFlightModule } from '../build/flight-module.ts';
 import { markClientReference } from './client-reference.ts';
 import { createFlightRuntime, type FlightRenderer, type FlightRuntime, type PartRender } from './flight-server.ts';
 import { createServerPart } from './server-part.ts';
+import { refuseForeignComponent } from './foreign-component.ts';
+import { getServerRenderSubject } from './inside-flight.ts';
+import { runWithComponentRenderContext } from '../../../../../core/src/eco/component-render-context.ts';
 
 const workDir = mkdtempSync(path.join(os.tmpdir(), 'flight-server-'));
 const identity = { id: 'part', name: 'Panel', file: 'src/panel.tsx' };
@@ -68,6 +71,28 @@ describe('a part with a client component', () => {
 		expect(html).toContain('<p><button>4</button></p>');
 		expect(html).toContain(String.raw`I[\"counter-module\",\"Counter\",[]]`);
 		expect(html).toMatch(/<script type="application\/x-eco-flight"[^>]*data-eco-flight-last="">/);
+	});
+
+	it('holds a prop and a text as text, whatever they look like', async () => {
+		const hostile = `</script><b> "quoted" '\u2028\u2029 <!-- __react_foreign_subtree__root__1__ ___`;
+		const Label = markClientReference(
+			({ label }: { label: string }) => createElement('i', { title: label }),
+			'label-module',
+			'Label',
+		);
+		const part = flight.createPart(identity, async () =>
+			createElement('p', null, createElement(Label, { label: hostile }), hostile),
+		);
+		const html = await renderHtml(part);
+		const scripts = [...html.matchAll(/<script type="application\/x-eco-flight"[^>]*>(.*?)<\/script>/gs)];
+		const written = scripts.map(([, data]) => data!);
+		expect(written.join('')).not.toMatch(/<|__/);
+		const rows = written.map((data) => JSON.parse(data) as string).join('');
+		const row = rows.split('\n').find((line) => line.startsWith('0:['));
+		const model = JSON.parse(row!.slice(2)) as [string, string, null, { children: unknown[] }];
+		const [island, text] = model[3].children as [[string, string, null, { label: string }], string];
+		expect(island[3].label).toBe(hostile);
+		expect(text).toBe(hostile);
 	});
 
 	it('cannot end its script element early', async () => {
@@ -139,18 +164,96 @@ describe('a Component with a lazy script in the output of a function or a refres
 		['another component', () => createElement(Inner)],
 		['an element', () => createElement('p', null, 'inner')],
 	])('is a client reference around it, when its root is %s', async (_name, render) => {
-		const response = await flight.respond(createElement(lazy(render)), {
-			signal: new AbortController().signal,
-			end: () => undefined,
-			leave: () => undefined,
-			hasLeft: () => false,
-		});
+		const response = await flight.respond(
+			createElement(lazy(render)),
+			{
+				signal: new AbortController().signal,
+				end: () => undefined,
+				leave: () => undefined,
+				hasLeft: () => false,
+			},
+			identity,
+		);
 		const output = await response.text();
 		expect(output).toContain('"eco-lazy-trigger"');
 		expect(output).toContain('"LazyTrigger",[]]');
 		expect(output).toContain('"triggerId":"eco-trigger-lazy"');
 		expect(output).toContain('inner');
 		expect(output).not.toMatch(/data-eco-trigger|eco-trigger-root|src.{1,3}lazy/);
+	});
+});
+
+describe('a Component of another Integration', () => {
+	const Badge = eco.component({
+		integration: 'kitajs',
+		identity: { id: 'badge', file: 'src/badge.kita.tsx', integration: 'kitajs' },
+		render: () => '<b>badge</b>',
+	}) as unknown as ComponentType;
+	const refusal =
+		'src/badge.kita.tsx, a Component of the kitajs Integration, cannot render inside Panel (src/panel.tsx)';
+
+	/** Renders as a React Page does, whose runtime queues a Foreign Component as a token. */
+	const renderPage = async (component: ComponentType<Record<string, unknown>>, children?: ReactNode) => {
+		const { value } = await runWithComponentRenderContext(
+			{
+				currentIntegration: 'react',
+				foreignChildRuntime: {
+					interceptForeignChild: (input) => {
+						refuseForeignComponent(input);
+						return input.targetIntegration === 'kitajs'
+							? { kind: 'resolved', value: 'queued-badge' }
+							: undefined;
+					},
+				},
+			},
+			() => renderHtml(component, children === undefined ? {} : { children }),
+		);
+		return value;
+	};
+
+	it.each([
+		['HTML only', (render: PartRender) => createServerPart(identity, render)],
+		['Flight', (render: PartRender) => flight.createPart(identity, render)],
+	])('fails a Page whose part, sent as %s, renders it', async (_name, create) => {
+		const Helper = () => createElement(Badge);
+		for (const Rendered of [Badge, Helper]) {
+			const part = create(async () => createElement('section', null, createElement(Rendered)));
+			await expect(renderPage(part)).rejects.toThrow(refusal);
+		}
+	});
+
+	it.each([
+		['a refresh', () => flight.renderPart(async () => createElement(Badge), {}, new AbortController().signal)],
+		['what a server function returns', () => createElement('section', null, createElement(Badge))],
+	])('fails %s', async (_name, model) => {
+		const logged = vi.spyOn(console, 'error').mockClear();
+		const lifetime = {
+			signal: new AbortController().signal,
+			end: () => undefined,
+			leave: () => undefined,
+			hasLeft: () => false,
+		};
+		const response = await flight.respond(model(), lifetime, identity);
+		expect(await response.text()).not.toContain('<b>badge</b>');
+		expect(logged.mock.calls.flat().join(' ')).toContain(refusal);
+	});
+
+	it.each([
+		['is ready', 0],
+		['takes its time', 20],
+	])('renders when the Page passes it as children to a part that %s', async (_name, delay) => {
+		const part = flight.createPart(identity, async (_props, { children }) => {
+			if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+			return createElement('section', null, children);
+		});
+		const subjects: unknown[] = [];
+		const Probe = () => {
+			subjects.push(getServerRenderSubject());
+			return null;
+		};
+		const children = createElement(Fragment, null, createElement(Probe), createElement(Badge));
+		expect(await renderPage(part, children)).toContain('<section>queued-badge</section>');
+		expect(subjects).toEqual([undefined]);
 	});
 });
 
@@ -178,12 +281,13 @@ describe('the signal of a part', () => {
 		const slow = () => createElement(async () => new Promise<ReactNode>(() => undefined));
 		for (const left of [true, false]) {
 			const limit = new AbortController();
-			const response = await flight.respond(slow(), {
+			const lifetime = {
 				signal: limit.signal,
 				end: () => undefined,
 				leave: () => undefined,
 				hasLeft: () => left,
-			});
+			};
+			const response = await flight.respond(slow(), lifetime, identity);
 			limit.abort(new Error('TOO_SLOW'));
 			await response.text();
 			expect(logged.mock.calls.flat().join(' ').includes('TOO_SLOW')).toBe(!left);
@@ -195,12 +299,12 @@ describe('the signal of a part', () => {
 		const leave = vi.fn();
 		const { signal } = new AbortController();
 		const lifetime = { signal, end, leave, hasLeft: () => false };
-		const response = await flight.respond(createElement('p', null, 'late'), lifetime);
+		const response = await flight.respond(createElement('p', null, 'late'), lifetime, identity);
 		expect(end).not.toHaveBeenCalled();
 		expect(await response.text()).toContain('late');
 		await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
 		expect(leave).not.toHaveBeenCalled();
-		const left = await flight.respond(createElement('p'), lifetime);
+		const left = await flight.respond(createElement('p'), lifetime, identity);
 		await left.body!.cancel();
 		await vi.waitFor(() => expect(end).toHaveBeenCalledTimes(2));
 		expect(leave).toHaveBeenCalledOnce();

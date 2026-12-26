@@ -11,6 +11,7 @@
 	},
 	"devDependencies": {
 		"@ecopages/core": "workspace:*",
+		"@ecopages/kitajs": "workspace:*",
 		"@ecopages/react": "workspace:*",
 		"@ecopages/react-router": "workspace:*",
 		"@types/node": "^24.19.5",
@@ -20,6 +21,7 @@
 		"typescript": "^7.1.2"
 	},
 	"dependencies": {
+		"@kitajs/html": "^5.0.1",
 		"playground-react-server-shared": "workspace:*",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",

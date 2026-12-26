@@ -63,7 +63,7 @@ describe('serverComponent({ refresh })', () => {
 		await expect(refresh({ 'x-user': 'ben' })).rejects.toMatchObject({ status: 403 });
 		expect(respond).not.toHaveBeenCalled();
 		expect(await refresh({ 'x-user': 'ana' })).toBe(200);
-		expect(respond).toHaveBeenCalledWith({ rendered: { owner: 'ana' } }, expect.anything());
+		expect(respond).toHaveBeenCalledWith({ rendered: { owner: 'ana' } }, expect.anything(), expect.anything());
 	});
 
 	const declare = (refresh: object) => {

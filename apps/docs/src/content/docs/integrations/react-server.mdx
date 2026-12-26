@@ -136,6 +136,18 @@ export const Frame = serverComponent({
 });
 ```
 
+### Components of other Integrations
+
+A server component renders React components only, and so does the React a server function returns. A component of another Integration, such as a Kita one, fails there with an error that names it, also in a server component without islands.
+
+Render it outside the server component, or pass it in from the Page as [children](#children):
+
+```tsx
+<Frame title="Totals">
+	<KitaBadge />
+</Frame>
+```
+
 ### Refresh
 
 With `refresh`, an island inside the component can render it again on the server, and the state of the islands in it stays:

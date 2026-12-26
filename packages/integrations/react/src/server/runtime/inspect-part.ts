@@ -27,6 +27,7 @@ import { jsx } from 'react/jsx-runtime';
 import type { EcoComponent } from '@ecopages/core';
 import type { DeclaredIdentity } from '../types.ts';
 import { explainBrowserCode } from './browser-code-message.ts';
+import { runInsideHtmlPart } from './inside-flight.ts';
 
 type Props = Record<string, unknown>;
 type Report = (component: string, problem: string) => void;
@@ -47,13 +48,14 @@ export function inspectServerParts(next: typeof mode): void {
 	mode = next;
 }
 
-type PartInspector = { report: Report; components: WeakMap<object, ComponentType<Props> | false> };
+type PartInspector = { subject: string; report: Report; components: WeakMap<object, ComponentType<Props> | false> };
 
 /** One inspector for each part, so the reader of a component is made once and not at every render. */
 const inspectors = new WeakMap<DeclaredIdentity, PartInspector>();
 
 function createInspector({ name, file }: DeclaredIdentity): PartInspector {
 	return {
+		subject: `${name} (${file})`,
 		components: new WeakMap(),
 		report(component, problem) {
 			const message = `${explainBrowserCode(component, problem)} (${name} in ${file})`;
@@ -109,15 +111,19 @@ const refusingHooks: Dispatcher = new Proxy(
 	},
 );
 
-/** Calls a component with {@link refusingHooks} in place, and gives React its own back before anything else runs. */
+/**
+ * Calls a component as part of the server component, with {@link refusingHooks} in place, and gives React its own back
+ * before anything else runs.
+ */
 function callComponent<TOutput>(name: string, inspector: PartInspector, call: () => TOutput): TOutput {
+	const callInPart = () => runInsideHtmlPart(inspector.subject, call);
 	const hooks = internals.H;
-	if (!hooks) return call();
+	if (!hooks) return callInPart();
 	const outer = calling;
 	calling = { name, inspector, hooks };
 	internals.H = refusingHooks;
 	try {
-		return call();
+		return callInPart();
 	} finally {
 		internals.H = hooks;
 		calling = outer;

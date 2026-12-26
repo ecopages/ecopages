@@ -161,12 +161,14 @@ test('a function no script of the app calls has no endpoint, and the build lists
 		functions: { name: string; file: string; callers: string | string[]; checksInput: boolean }[];
 	};
 	expect(functions.map(({ name }) => name).sort()).toEqual([
+		'ForeignOnRefresh',
 		'LazyPart',
 		'LiveStock',
 		'OrderPanel',
 		'SlowReport',
 		'failOnPurpose',
 		'loadCard',
+		'loadForeign',
 		'loadLazyCards',
 		'neverAnswers',
 		'orderStatus',

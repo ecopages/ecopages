@@ -1,3 +1,4 @@
+import type { EcoComponent } from '@ecopages/core';
 import type { AssetDefinition, ContentWrapper } from '@ecopages/core/integration';
 import type { ReactNode } from 'react';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
@@ -96,9 +97,13 @@ export type ReactRendererConfig = {
 	 * boundaries are served as their fallback when the limit fires.
 	 */
 	renderTimeoutMs?: number;
-	/**
-	 * Puts the lazy trigger on content that React Flight renders, or returns `undefined` for any other content.
-	 * The server components option sets it.
-	 */
-	wrapFlightContent?: (content: ReactNode, wrapper: ContentWrapper) => ReactNode | undefined;
+	/** What the server components option adds to a render. */
+	serverComponents?: ServerComponentRenderHooks;
+};
+
+export type ServerComponentRenderHooks = {
+	/** Puts the lazy trigger on content that React Flight renders, or returns `undefined` for any other content. */
+	wrapFlightContent(content: ReactNode, wrapper: ContentWrapper): ReactNode | undefined;
+	/** Throws for a Component of another Integration that a server component renders. */
+	refuseForeignComponent(input: { component: EcoComponent; targetIntegration?: string }): void;
 };

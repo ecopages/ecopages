@@ -12,7 +12,7 @@ import { explainServerError } from './explain-server-error.ts';
 import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { inspectPart, markInspected } from './inspect-part.ts';
-import { isInsideFlight } from './inside-flight.ts';
+import { isInsideFlight, runInsideHtmlPart } from './inside-flight.ts';
 
 /**
  * The server half of a part: ordinary React renders it, inside the element whose HTML the browser keeps.
@@ -32,7 +32,10 @@ export function createServerPart(
 		config: { identity: { id: identity.id, file: identity.file, integration: 'react-server' } },
 	});
 	const Content = markInspected(async (props: Record<string, unknown>) => {
-		const output = await render(props, { children: undefined, signal: getPartSignal() }).catch((error: unknown) => {
+		const renderOwn = () => render(props, { children: undefined, signal: getPartSignal() });
+		const output = await (
+			isInsideFlight() ? renderOwn() : runInsideHtmlPart(`${identity.name} (${identity.file})`, renderOwn)
+		).catch((error: unknown) => {
 			explainServerError(error, identity.name);
 			throw error;
 		});

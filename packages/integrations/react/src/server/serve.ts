@@ -23,6 +23,7 @@ import { callableFunctionsPath, type CallableFunctionsFile } from './runtime/cal
 import type { ServerFunctionsOptions } from './runtime/function-limits.ts';
 import { FUNCTION_REGISTRY_FILE } from './runtime/function-registry-file.ts';
 import { inspectServerParts } from './runtime/inspect-part.ts';
+import { refuseForeignComponent } from './runtime/foreign-component.ts';
 import { wrapInsideFlight } from './runtime/lazy-trigger.ts';
 import { getServerFunctionDefinition, type ServerFunctionDefinition } from './runtime/server-function.ts';
 
@@ -111,7 +112,10 @@ export function createServeIntegration(
 	build?: ReactServerBuildHooks,
 ): ServeIntegration<ReactNode> {
 	inspectServerParts(build ? 'refuse' : 'log');
-	const react = createReactServeIntegration(options.react, build, wrapInsideFlight);
+	const react = createReactServeIntegration(options.react, build, {
+		wrapFlightContent: wrapInsideFlight,
+		refuseForeignComponent,
+	});
 	return {
 		...react,
 		async setup(context) {

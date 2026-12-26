@@ -84,6 +84,15 @@ A Flight render puts nothing on or around the content of a Component with a [laz
 - **Elements React adds later.** The Fragment ref tells an observer of each new element, so the trigger follows the content across a refresh. The injector watches the document for it.
 - **A trigger the Page does not list.** The injector map holds the triggers the Page's dependencies reach. The browser half warns once when it places another.
 
+## Components of another Integration
+
+`refuseForeignComponent()` (`runtime/foreign-component.ts`) fails a Component of another Integration that a server render calls. Core places such a Component by putting its markup into the finished HTML of a Page. A Flight render makes no HTML, and a server function has no Page.
+
+- **What counts as a server render.** A Flight render, and the render of a part sent as HTML only, its own components included (`inside-flight.ts`). Without Flight output the Component would work, and then fail when the file of the part gets an Island.
+- **Where it is asked.** The foreign-child runtime of `ReactRenderer`, for a part a Page renders, and the render context `respond()` opens, for a refresh and a server function.
+- **Children of the Page.** They are no part of the server render, so a Component among them is placed as anywhere else. The HTML render of the Page waits for the Flight output of a part, so `leaveFlight()` writes that output from outside the Flight render; else the Page would go on, children included, as if inside it.
+- **Flight text holds no token.** `encodeFlightText()` writes no `<` and no `__`, so neither the end of the script element nor the token of a Foreign Child is in it, and nothing is put into it afterwards.
+
 ## Browser code in a server component
 
 Ordinary React renders a hook once and drops an event handler without a word, so a clock would stand still and a button would do nothing. Two checks find such code:

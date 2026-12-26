@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { WebSocket } from 'npm-ws';
+import { HttpError } from '../../../errors/http-error.ts';
 import { appLogger } from '../../../global/app-logger.ts';
 import { parseSearchParams } from '../../../router/server/parse-search-params.ts';
 import type { EcopagesSocket, EcopagesWebSocketHandler } from '../../../types/contracts.ts';
@@ -437,7 +438,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		throw new Error('boom');
 	};
 
-	/** Resolves with the errors that reached the process, which would have stopped it, until the test ends. */
+	/** Collects the errors that reach the process, until the test ends. */
 	function captureProcessErrors(): unknown[] {
 		const errors: unknown[] = [];
 		const capture = (error: unknown) => void errors.push(error);
@@ -456,7 +457,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		return errors;
 	}
 
-	it('logs what onMessage throws and keeps the connection and the process', async () => {
+	it('logs what onMessage throws and keeps the connection', async () => {
 		const errors = captureProcessErrors();
 		const log = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 		const { client, received } = await open({
@@ -723,6 +724,28 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(socket.uncork).toHaveBeenCalledTimes(2);
 	});
 
+	it.each([
+		['an HttpError below 500', HttpError.Unauthorized(), 'debug', 'error'],
+		['an HttpError of 500 or above', new HttpError(503, 'down'), 'error', 'debug'],
+		['any other error', new Error('boom'), 'error', 'debug'],
+	] as const)('logs %s from context() at %s', async (_, failure, level, silent) => {
+		const logged = vi.spyOn(appLogger, level).mockImplementation(() => appLogger);
+		const other = vi.spyOn(appLogger, silent).mockImplementation(() => appLogger);
+		onTestFinished(() => void vi.restoreAllMocks());
+		logged.mockClear();
+		other.mockClear();
+		const { read } = await openRaw({
+			context: () => {
+				throw failure;
+			},
+		});
+
+		await vi.waitFor(() => expect(read()).toMatch(/^HTTP\/1\.1 \d{3} /));
+
+		expect(logged.mock.calls.some(([message]) => String(message).includes('context()'))).toBe(true);
+		expect(other.mock.calls.some(([message]) => String(message).includes('context()'))).toBe(false);
+	});
+
 	it('calls no other hook after a failed onConnect', async () => {
 		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 		const onMessage = vi.fn();
@@ -739,9 +762,11 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	it('survives an invalid frame while onConnect is pending', async () => {
+	it('passes an invalid frame received while onConnect is pending to onError, and logs it at debug', async () => {
 		const errors = captureProcessErrors();
-		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const error = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const debug = vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
+		error.mockClear();
 		const ready = Promise.withResolvers<void>();
 		const onError = vi.fn();
 		const { socket, read } = await openRaw({ onConnect: () => ready.promise, onError });
@@ -752,10 +777,12 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		ready.resolve();
 
 		await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Invalid WebSocket frame'));
+		expect(error).not.toHaveBeenCalled();
 		expect(errors).toEqual([]);
 	});
 
-	it('survives a client that resets the connection while context() is pending', async () => {
+	it('runs no hook for a client that reset the connection while context() was pending', async () => {
 		const errors = captureProcessErrors();
 		const started = Promise.withResolvers<void>();
 		const ready = Promise.withResolvers<void>();
@@ -846,7 +873,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		},
 	);
 
-	it('survives a client that resets the connection as its Origin is refused', async () => {
+	it('releases the socket of a client that resets as its Origin is refused', async () => {
 		const errors = captureProcessErrors();
 		const { socket, connections } = await openRaw({}, { headers: { origin: 'http://evil.example' } });
 

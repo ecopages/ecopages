@@ -102,7 +102,11 @@ async function resolveNodeContext<TContext, TParams extends Record<string, strin
 	try {
 		return (await handler.context({ request, kind, params, search })) as TContext;
 	} catch (error) {
-		appLogger.error(`[WS:${kind}] context() failed; refusing upgrade.`, error as Error);
+		if (error instanceof HttpError && error.status < 500) {
+			appLogger.debug(`[WS:${kind}] context() refused the upgrade with ${error.status}: ${error.message}`);
+		} else {
+			appLogger.error(`[WS:${kind}] context() failed; refusing upgrade.`, error as Error);
+		}
 		throw error;
 	}
 }
@@ -203,7 +207,7 @@ async function setupNodeWebSocketConnection(
 	});
 
 	ws.on('error', (error) => {
-		appLogger.error(`[WS:${kind}] error:`, error);
+		appLogger.debug(`[WS:${kind}] connection error: ${error.message}`);
 		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
 	});
 
@@ -235,9 +239,8 @@ async function setupNodeWebSocketConnection(
  * On a connection that already answered a request, some Bun versions hand over the socket still corked, so nothing
  * written to it would leave; it is uncorked first. Node's never is.
  *
- * Node leaves an upgraded socket without an `error` listener, so a client that resets the connection while `context()`
- * runs would stop the process. The listener added here stays for the life of the socket; `ws` reports the errors of an
- * open connection through its own.
+ * An upgraded socket always has an `error` listener: Node adds none, and `ws` adds its own only once the handshake is
+ * answered. The one added here stays for the life of the socket.
  */
 export function attachNodeHttpWebSocketUpgrades(
 	server: NodeHttpServer,

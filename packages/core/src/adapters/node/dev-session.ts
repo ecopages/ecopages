@@ -201,7 +201,7 @@ export class DevSession {
 				change: change === null ? null : Number(change),
 			});
 			ws.on('close', () => this.bridge.unsubscribe(ws));
-			ws.on('error', (error) => appLogger.error('[HMR] WebSocket error:', error));
+			ws.on('error', (error) => appLogger.debug(`[HMR] WebSocket error: ${error.message}`));
 		});
 		return true;
 	}

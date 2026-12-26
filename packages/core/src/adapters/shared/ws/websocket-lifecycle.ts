@@ -204,8 +204,7 @@ export function toWebSocketCloseInfo(code: number, reason: string): WebSocketClo
  * Calls an app's hook and logs its failure, thrown or rejected.
  *
  * @remarks
- * The hooks run in event listeners of the socket, where an uncaught error would stop the process: one client message
- * would end the server for everyone. The connection stays open after a failure.
+ * A hook never throws into the listeners of the socket, and the connection stays open after its failure.
  */
 export async function runWebSocketHook(
 	kind: string,

@@ -109,11 +109,17 @@ export const AddToCart = eco.component({
 
 A server component renders `<AddToCart id={id} />` as any other component. An ordinary component works there too when it needs no browser. One that does is an error that names it, in development and in the build.
 
-**All props of an island reach the browser**, also those it does not show. Pass the fields it needs, never a whole database row. Binary data is an error there: send a base64 string, or an address the browser loads it from.
+**All props of an island reach the browser**, also those it does not show. Pass the fields it needs, never a whole database row.
 
-The build cannot see everything. It reads the source and renders the static pages, so it misses a handler in spread props or in an installed package when only some requests reach it. Production then sends the page, and that button does nothing. The server log says so once, with the component, the file of the server component and what to do: make it an island. Development shows the same as an error, so open such a page there with the data that reaches the code.
+The build cannot see everything. It reads the source and renders the static pages, so it misses a handler in spread props or in an installed package when only some requests reach it. Such a request fails, in development and in production, and the error says to make the component an island. It names the component that calls a hook, or the server component that holds a handler.
 
-A package with `'use client'` at the top of a file of your app works as well: export its components from such a file.
+A `'use client'` file marks browser components too, in your app and in an installed package. Import such a component into a server component and render it. Server code can render what such a file exports or pass it on, not call it or look into it: export `DialogRoot`, not `Dialog.Root`. A package that imports its own CSS files is not supported yet.
+
+React's `cache()` works in server components: a server component and those it renders share one answer for the same arguments. Two server components that the page renders do not.
+
+A file that imports React or a client component, directly or through other files, is loaded once for pages and once for server components. Keep a database connection in a file that does neither.
+
+A file with a server component or function cannot import `react-dom/server`, directly or through other files: React has no such renderer there.
 
 ### Lazy scripts
 

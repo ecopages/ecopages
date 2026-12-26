@@ -43,6 +43,36 @@ function hydrate(id: string): Root {
 	return hydrateRoot(container, createElement(Product, { id }), { onRecoverableError: () => undefined });
 }
 
+describe('binary data in the output of a part', () => {
+	it('reaches the client component as the bytes the server sent, between pieces of text', async () => {
+		const bytes = [200, 201, 255, 0, 60, 1];
+		const Chart = ({ data }: { data: Uint8Array }) => createElement('i', null, [...data].join('-'));
+		registerClientModule('flight-browser-binary-test', { Chart });
+		const pieces = [
+			{ data: `1:I["flight-browser-binary-test","Chart",[]]\n2:o6,`, attributes: '' },
+			{ data: btoa(String.fromCharCode(...bytes)), attributes: 'data-eco-flight-base64=""' },
+			{ data: `0:["$","$L1",null,{"data":"$2"}]\n`, attributes: 'data-eco-flight-last=""' },
+		];
+		const container = document.createElement('div');
+		container.innerHTML = `<i>${bytes.join('-')}</i>${pieces
+			.map(
+				({ attributes }, index) =>
+					`<script type="application/x-eco-flight" data-eco-flight="_R_0_" data-eco-flight-key="${getServerPartKey('chart', {})}" data-eco-flight-index="${index}" ${attributes}></script>`,
+			)
+			.join('')}`;
+		for (const [index, script] of container.querySelectorAll('script').entries()) {
+			script.textContent = encodeFlightText(pieces[index]!.data);
+		}
+		document.body.replaceChildren(container);
+		const problems: unknown[] = [];
+		root = hydrateRoot(container, createElement(flightPartReference('chart', 'Chart', false), {}), {
+			onRecoverableError: (error) => problems.push(error),
+		});
+		await expect.poll(() => container.querySelector('i')?.textContent).toBe(bytes.join('-'));
+		expect(problems).toEqual([]);
+	});
+});
+
 describe('a Page left while a part of it hydrates', () => {
 	it('gives the next Page no output of the part it did not commit', async () => {
 		const first = hydrate('A');

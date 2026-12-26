@@ -755,6 +755,74 @@ describe('writeStandaloneServer', () => {
 		);
 	});
 
+	it('points an installed file the graph names by its path at the copy, which no export of its package has to name', async () => {
+		const app = write(tempDir(), {
+			...pkg('@scope/kit', '1.0.0', { exports: { '.': './index.js' } }, { 'lib/store.js': '' }),
+			'dist/server/app.mjs': "import '../../node_modules/@scope/kit/lib/store.js';\nexport {};",
+		});
+		const serverDir = path.join(app, 'dist/server');
+
+		const standalone = await writeStandaloneServer(
+			appConfigWith(app, [
+				{
+					specifier: path.join(app, 'node_modules/@scope/kit/lib/store.js'),
+					importer: path.join(app, 'src/app.ts'),
+					emittedAs: '../../node_modules/@scope/kit/lib/store.js',
+				},
+			]),
+			serverDir,
+		);
+
+		expect(readFileSync(path.join(serverDir, 'app.mjs'), 'utf8')).toBe(
+			"import './node_modules/@scope/kit/lib/store.js';\nexport {};",
+		);
+		expect(standalone?.packages).toEqual([{ name: '@scope/kit', version: '1.0.0', path: '@scope/kit' }]);
+	});
+
+	it('holds a second version of a package beside the first when the graph names a file of it by its path', async () => {
+		const shared = (dir: string, version: string) => ({
+			[`${dir}/node_modules/shared/package.json`]: {
+				name: 'shared',
+				version,
+				type: 'module',
+				exports: './index.js',
+			},
+			[`${dir}/node_modules/shared/index.js`]: `import { depth } from 'depth';\nexport const version = '${version}/' + depth;`,
+			[`${dir}/node_modules/shared/node_modules/depth/package.json`]: {
+				name: 'depth',
+				version,
+				type: 'module',
+				exports: './index.js',
+			},
+			[`${dir}/node_modules/shared/node_modules/depth/index.js`]: `export const depth = '${version}';`,
+		});
+		const app = write(tempDir(), {
+			...shared('.', '1.0.0'),
+			...shared('node_modules/kit', '2.0.0'),
+			'node_modules/kit/package.json': { name: 'kit', version: '1.0.0' },
+			'dist/server/app.mjs':
+				"import { version } from 'shared';\nimport { version as nested } from '../../node_modules/kit/node_modules/shared/index.js';\nconsole.log(version, nested);",
+		});
+		const serverDir = path.join(app, 'dist/server');
+
+		await writeStandaloneServer(
+			appConfigWith(app, [
+				{ specifier: 'shared', importer: path.join(app, 'src/app.ts'), emittedAs: 'shared' },
+				{
+					specifier: path.join(app, 'node_modules/kit/node_modules/shared/index.js'),
+					importer: path.join(app, 'node_modules/kit/card.js'),
+					emittedAs: '../../node_modules/kit/node_modules/shared/index.js',
+				},
+			]),
+			serverDir,
+		);
+		rmSync(path.join(app, 'node_modules'), { recursive: true });
+
+		const { stdout, stderr } = spawnSync(process.execPath, [path.join(serverDir, 'app.mjs')], { encoding: 'utf8' });
+		expect(stderr).toBe('');
+		expect(stdout.trim()).toBe('1.0.0/1.0.0 2.0.0/2.0.0');
+	});
+
 	it('copies what a package imports on a Bun with module-sync and on one without it', async () => {
 		const app = write(tempDir(), {
 			...pkg(

@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
+import { mdxDocuments } from './documents.test-helpers.ts';
 import { createBrowserStub } from './browser-stubs.ts';
-import { findDeclaredCalls, readModuleOutline } from './find-calls.ts';
+import { findDeclaredCalls } from './find-calls.ts';
 import { walkServerModule } from './server-walk.ts';
 
 const roots: string[] = [];
@@ -21,19 +21,14 @@ function writeApp(files: Record<string, string>) {
 		writeFileSync(path.join(root, name), source);
 	}
 	const watched: string[] = [];
-	const build: Pick<EcoBuildPluginBuilder, 'resolve' | 'addWatchFile'> = {
-		resolve: async (specifier, importer) =>
-			specifier.startsWith('.')
-				? { id: path.join(path.dirname(importer), specifier), external: false }
-				: undefined,
-		addWatchFile: (file) => void watched.push(path.relative(root, file)),
+	const build = {
+		addWatchFile: (file: string) => void watched.push(path.relative(root, file)),
+		resolve: async () => undefined,
 	};
-	/** Answers as the development compile does, which marks every import external. */
-	const externalBuild = { ...build, resolve: async (id: string) => ({ id, external: true }) };
-	const find = async (entry: string, options: { external?: boolean } = {}) =>
-		(
-			await walkServerModule(options.external ? externalBuild : build, path.join(root, entry), root)
-		).clientModules.map(({ file, names }) => [path.relative(root, file), ...(names ?? [])].join(' '));
+	const find = async (entry: string) =>
+		(await walkServerModule(build, path.join(root, entry), mdxDocuments)).clientModules.map(({ file, names }) =>
+			[path.relative(root, file), ...(names ?? [])].join(' '),
+		);
 	return { find, watched };
 }
 
@@ -42,20 +37,20 @@ const part = (imports: string, jsx: string) =>
 	`${PART}${imports}\nexport const Panel = serverComponent({ input, render: () => ${jsx} });`;
 
 describe('walkServerModule', () => {
-	it('finds the same modules where the build answers that every import is external', async () => {
+	it('finds the client modules of an installed package, whose own hooks it leaves to React', async () => {
 		const { find } = writeApp({
 			'package.json': '{}',
-			'tsconfig.json': '{}',
-			'part.tsx': part(
-				`import { Button } from './ui'; import { Card } from 'kit/card';`,
-				'<><Button /><Card /></>',
-			),
-			'ui/index.ts': `export { Button } from './button';`,
-			'ui/button.tsx': `'use client'; export const Button = () => null;`,
-			'node_modules/kit/package.json': JSON.stringify({ name: 'kit', exports: { './card': './card.tsx' } }),
-			'node_modules/kit/card.tsx': `'use client'; export const Card = () => null;`,
+			'part.tsx': part(`import { Card } from 'kit';`, '<Card />'),
+			'node_modules/kit/package.json': JSON.stringify({
+				name: 'kit',
+				exports: { 'react-server': './server.js', default: './browser.js' },
+			}),
+			'node_modules/kit/server.js': `import { useState } from 'react'; import { Button } from './button.js'; const lazy = require('./legacy.cjs'); export const Card = () => { useState(0); lazy(); return Button; };`,
+			'node_modules/kit/browser.js': `'use client'; export const Card = () => null;`,
+			'node_modules/kit/button.js': `'use client'; export const Button = () => null;`,
+			'node_modules/kit/legacy.cjs': `'use client'; module.exports = () => null;`,
 		});
-		expect(await find('part.tsx', { external: true })).toEqual(['ui/button.tsx']);
+		expect(await find('part.tsx')).toEqual(['node_modules/kit/button.js', 'node_modules/kit/legacy.cjs']);
 	});
 
 	it('finds client modules behind server modules, and stops at each', async () => {
@@ -96,6 +91,23 @@ describe('walkServerModule', () => {
 		).rejects.toThrow(/button\.tsx:1:\d+: Button uses useState\(\).*island: true/);
 	});
 
+	it('names the document that does not compile, not the module that imports it', async () => {
+		const { find } = writeApp({
+			'part.tsx': part(`import Notes from './notes.mdx';`, '<Notes />'),
+			'notes.mdx': `# Notes {`,
+		});
+		await expect(find('part.tsx')).rejects.toThrow(/notes\.mdx does not compile: /);
+	});
+
+	it('finds what a document renders', async () => {
+		const { find } = writeApp({
+			'part.tsx': part(`import Notes from './notes.mdx';`, '<Notes />'),
+			'notes.mdx': `import { Menu } from './menu.tsx'\n\n# Notes\n\n<Menu />\n`,
+			'menu.tsx': `'use client'; export const Menu = () => null;`,
+		});
+		expect(await find('part.tsx')).toEqual(['menu.tsx']);
+	});
+
 	it('ends on an import cycle', async () => {
 		const { find } = writeApp({
 			'a.tsx': `import { B } from './b.tsx'; export const A = () => <B />;`,
@@ -115,7 +127,6 @@ describe('walkServerModule', () => {
 			part(`import React from 'react';`, 'React.useEffect(() => {})'),
 			/Panel uses useEffect\(\)/,
 		],
-		['use, which Flight cannot run', part(`import { use } from 'react';`, 'use(load())'), /Panel uses use\(\)/],
 		[
 			'a hook behind a custom hook',
 			part(`import { useCart } from './cart.ts';`, 'useCart()'),
@@ -138,6 +149,13 @@ describe('walkServerModule', () => {
 		);
 	});
 
+	it('leaves alone the hooks React runs in a server component', async () => {
+		const { find } = writeApp({
+			'part.tsx': part(`import { use, useId, useMemo } from 'react';`, 'useMemo(() => use(load(useId())), [])'),
+		});
+		expect(await find('part.tsx')).toEqual([]);
+	});
+
 	it('leaves alone a function a server component takes under a name that starts with on', async () => {
 		const { find } = writeApp({
 			'part.tsx': part(`import { List } from './list.tsx';`, '<List onEmpty={() => <p />} />'),
@@ -147,7 +165,7 @@ describe('walkServerModule', () => {
 	});
 });
 
-describe('islands in a server component', () => {
+describe('islands in a server component', async () => {
 	const ECO = `import { eco } from '@ecopages/core';\n`;
 	const island = (name: string) =>
 		`const ${name} = eco.component({ island: true, render: () => <button onClick={go} /> });`;
@@ -186,34 +204,27 @@ describe('islands in a server component', () => {
 
 describe('Flight', () => {
 	const flightOf = (source: string) =>
-		findDeclaredCalls('/app/part.tsx', source).map(({ needsFlight, refreshes }) => ({ needsFlight, refreshes }));
+		findDeclaredCalls('/app/part.tsx', source).map(({ needsFlight, refreshes, takesChildren }) =>
+			Object.entries({ needsFlight, refreshes, takesChildren }).flatMap(([name, holds]) => (holds ? [name] : [])),
+		)[0];
 
 	it('is needed for slots, refresh and a function that holds JSX, and for nothing else', () => {
 		const part = (options: string) => flightOf(`${PART}export const A = serverComponent({ input, ${options} });`);
-		expect(part('render: ({ id }) => <p>{id}</p>')).toEqual([{ needsFlight: false, refreshes: false }]);
-		expect(part('render: async (input, { children }) => children')).toEqual([
-			{ needsFlight: true, refreshes: false },
-		]);
-		expect(part('render(input, slots) { return slots.children; }')).toEqual([
-			{ needsFlight: true, refreshes: false },
-		]);
-		expect(part('render: (input, { signal }) => load(signal)')).toEqual([{ needsFlight: false, refreshes: false }]);
-		expect(part('render: (input, context) => load(context.signal)')).toEqual([
-			{ needsFlight: false, refreshes: false },
-		]);
-		expect(part('render: (input, context) => wrap(context)')).toEqual([{ needsFlight: true, refreshes: false }]);
-		expect(part('render: (input, { signal, ...rest }) => rest.children')).toEqual([
-			{ needsFlight: true, refreshes: false },
-		]);
-		expect(part('refresh: { middleware: [guard] }, render: () => null')).toEqual([
-			{ needsFlight: true, refreshes: true },
-		]);
+		const slots = ['needsFlight', 'takesChildren'];
+		expect(part('render: ({ id }) => <p>{id}</p>')).toEqual([]);
+		expect(part('render: async (input, { children }) => children')).toEqual(slots);
+		expect(part('render(input, slots) { return slots.children; }')).toEqual(slots);
+		expect(part('render: (input, { signal }) => load(signal)')).toEqual([]);
+		expect(part('render: (input, context) => load(context.signal)')).toEqual([]);
+		expect(part('render: (input, context) => wrap(context)')).toEqual(slots);
+		expect(part('render: (input, { signal, ...rest }) => rest.children')).toEqual(slots);
+		expect(part('refresh: { middleware: [guard] }, render: () => null')).toEqual(['needsFlight', 'refreshes']);
 		const action = (handler: string) =>
 			flightOf(
 				`import { serverFunction } from '@ecopages/react/server';\nexport const f = serverFunction({ middleware: [guard], handler: ${handler} });`,
 			);
-		expect(action('() => <p />')).toEqual([{ needsFlight: true, refreshes: false }]);
-		expect(action('() => 1')).toEqual([{ needsFlight: false, refreshes: false }]);
+		expect(action('() => <p />')).toEqual(['needsFlight']);
+		expect(action('() => 1')).toEqual([]);
 	});
 
 	it('refuses a refresh with no guard', () => {
@@ -237,29 +248,10 @@ describe('Flight', () => {
 		expect(flight).toContain(`import * as client0 from "/app/sort.tsx";`);
 		expect(flight).toContain(`registerClientModule("abc", client0);`);
 		expect(flight).toContain(`import { Item as client1_0, default as client1_1 } from "/app/menu.tsx";`);
-		expect(flight).toContain(`registerClientModule("def", { Item: client1_0, default: client1_1 });`);
+		expect(flight).toContain(
+			`registerIslands("def", { get Item() { return client1_0; }, get default() { return client1_1; } });`,
+		);
 		expect(flight).toMatch(/flightPartReference\("[0-9a-f]{16}", "A", false\)/);
 		expect(flight).not.toContain('serverPartReference');
-	});
-});
-
-describe('readModuleOutline', () => {
-	it('lists what a use client file exports', () => {
-		const source = `'use client';
-export function A() {}
-export const B = memo(A), C = 1;
-export default class D {}
-export { A as E };
-export type F = 1;
-export * from './g.tsx';`;
-		const { exports, directive } = readModuleOutline('/app/a.tsx', source);
-		expect(directive).toBe(true);
-		expect(exports.map((entry) => (entry.form === 'list' ? entry.names : `${entry.form} ${entry.name}`))).toEqual([
-			'declaration A',
-			'expression B',
-			'expression C',
-			'declaration default',
-			[{ local: 'A', name: 'E' }],
-		]);
 	});
 });

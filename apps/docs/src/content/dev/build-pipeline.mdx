@@ -146,7 +146,7 @@ A view that `app.ts` registers by its path, such as `app.notFound(createViewRefe
 
 Compiled packages stay out of the bundle because they may load files relative to themselves, such as a native binding.
 
-A declared package is judged by the file Rolldown resolves the import to, with its import kind and the conditions of the runtime that runs the build (`runtimeResolveConditions()`). A package that offers TypeScript or a stylesheet there is compiled. An import that resolves to an id with a query, a variant a build plugin names, is bundled too.
+A declared package is judged by the file Rolldown resolves the import to, with its import kind and the conditions of the runtime that runs the build (`runtimeResolveConditions()`). A package that offers TypeScript or a stylesheet there is compiled. An import that has a query, or resolves to an id with one, is a variant a build plugin names, and is bundled too. An installed compiled file stays out like its package when a module names it by its absolute path, or when a variant of a module of the package names it by a relative one. A variant of a package's module also names a dependency by its path when the package has another version of it than the app, so it gets the version the package itself loads. A standalone build copies both versions, the second as `node_modules/<name>@<version>` unless it is already nested somewhere.
 
 ### Does the app need a server
 

@@ -8,6 +8,7 @@ vi.mock('@ecopages/core/integration', async (original) => ({
 	requireAppRuntime: () => ({ sourceKeys: { key: (file: string) => path.basename(file) } }),
 }));
 
+import { mdxDocuments } from './documents.test-helpers.ts';
 import { createBrowserStubPlugin } from './transform-plugin.ts';
 
 let root: string;
@@ -29,9 +30,11 @@ async function run(name: string, source: string, code = source): Promise<Result 
 	mkdirSync(path.dirname(file), { recursive: true });
 	writeFileSync(file, source);
 	writeFileSync(path.join(root, 'package.json'), '{}');
-	const app = { rootDir: root, absolutePaths: { srcDir: path.join(root, 'src') } } as unknown as Parameters<
-		typeof createBrowserStubPlugin
-	>[0];
+	const app = {
+		rootDir: root,
+		integrations: [],
+		absolutePaths: { srcDir: path.join(root, 'src') },
+	} as unknown as Parameters<typeof createBrowserStubPlugin>[0];
 	let result: Result | undefined;
 	const build = {
 		resolve: async () => undefined,
@@ -45,7 +48,7 @@ async function run(name: string, source: string, code = source): Promise<Result 
 		},
 	};
 	let running: Promise<void> | undefined;
-	createBrowserStubPlugin(app).setup({
+	createBrowserStubPlugin(app, mdxDocuments).setup({
 		...build,
 		transform: (...args: Parameters<typeof build.transform>) => (running = build.transform(...args)),
 	} as never);

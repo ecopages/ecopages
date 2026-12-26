@@ -24,6 +24,7 @@ import { ReactHmrStrategy } from '../hmr/hmr-strategy.ts';
 import { ReactDevTransformContributor } from '../dev-transform/react-dev-transform-contributor.ts';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
+import type { MdxLoaderPlugin } from '@ecopages/mdx/core/loader';
 import { createReactMdxLoaderPlugin } from '../mdx/mdx-loader-plugin.ts';
 import { BundleService } from '../bundling/bundle.ts';
 import type { ReplaceBrowserModule } from '../client-graph/boundary-plugin.ts';
@@ -137,12 +138,20 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	private readonly hmrPageMetadataCache: HmrPageMetadataCache;
 	private readonly serverComponents: ServerComponents | undefined;
 	private bundleService?: BundleService;
+	private mdxLoader?: MdxLoaderPlugin;
 
 	constructor(options?: ReactPluginOptions) {
 		const { serve, mdxCompilerOptions } = resolveReactPluginOptions(options);
 		const hmrPageMetadataCache = new HmrPageMetadataCache();
 		const option = options?.experimental?.serverComponents;
-		const serverComponents = option ? createServerComponents(option === true ? {} : option) : undefined;
+		const serverComponents = option
+			? createServerComponents(option === true ? {} : option, {
+					has: (file) =>
+						mdxCompilerOptions !== undefined &&
+						serve.mdxExtensions!.some((extension) => file.endsWith(extension)),
+					compile: (file) => this.mdxLoader!.compile(file),
+				})
+			: undefined;
 
 		super({
 			serve: serverComponents
@@ -221,6 +230,10 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 		return this.appConfig ? (this.serverComponents?.serverModules(this.appConfig) ?? []) : [];
 	}
 
+	override importQuery(file: string, source: string, query: string): string {
+		return this.serverComponents?.importQuery(file, source, query) ?? query;
+	}
+
 	override browserBuilt(outputs: readonly string[]): void {
 		if (this.appConfig) this.serverComponents?.browserBuilt(this.appConfig, outputs);
 	}
@@ -238,9 +251,11 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	 * strategy reuse the instance the build manifest holds.
 	 */
 	override plugins(app: IntegrationRuntimeContext['appConfig']): EcoBuildPlugin[] {
-		const loader = this.mdxCompilerOptions ? this.resolveMdxLoaderPlugin(this.mdxCompilerOptions, app) : undefined;
+		this.mdxLoader = this.mdxCompilerOptions
+			? this.resolveMdxLoaderPlugin(this.mdxCompilerOptions, app)
+			: undefined;
 		return [
-			...(loader ? [loader] : []),
+			...(this.mdxLoader ? [this.mdxLoader] : []),
 			...(this.serverComponents?.plugins(app) ?? [createServerImportGuardPlugin(false)]),
 		];
 	}
@@ -248,7 +263,7 @@ export class ReactPlugin extends IntegrationPlugin<React.ReactNode> {
 	private resolveMdxLoaderPlugin(
 		compilerOptions: CompileOptions,
 		appConfig: IntegrationRuntimeContext['appConfig'],
-	): EcoBuildPlugin {
+	): MdxLoaderPlugin {
 		const requestPipelineMetrics = requireAppRuntime(appConfig).requestPipelineMetrics;
 		return createReactMdxLoaderPlugin({
 			compilerOptions,

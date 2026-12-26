@@ -36,6 +36,7 @@
 		"./server/runtime/flight-browser": "./src/server/runtime/flight-browser.ts",
 		"./server/runtime/flight-server": "./src/server/runtime/flight-server.ts",
 		"./server/runtime/client-reference": "./src/server/runtime/client-reference.ts",
+		"./server/runtime/flight-renderer": "./src/server/runtime/flight-renderer.ts",
 		"./eco-embed": {
 			"default": "./src/render/eco-embed.ts",
 			"types": "./src/render/eco-embed.ts"
@@ -93,6 +94,7 @@
 		"@ecopages/logger": "^0.3.0",
 		"@ecopages/mdx": "workspace:*",
 		"@mdx-js/mdx": "^3.1.1",
+		"cjs-module-lexer": "^2.3.0",
 		"magic-string": "^1.5.2",
 		"oxc-parser": "^0.163.0",
 		"oxc-resolver": "^11.25.0",

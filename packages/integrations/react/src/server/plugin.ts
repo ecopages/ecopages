@@ -5,11 +5,14 @@
  */
 
 import { assertTrustedOrigins, type IntegrationRuntimeContext } from '@ecopages/core/integration';
-import type { EcoBuildPlugin, ServerRequirement } from '@ecopages/core/integration/build';
+import type { EcoBuildPlugin, EcoBuildPluginBuilder, ServerRequirement } from '@ecopages/core/integration/build';
+import type { Documents } from './build/document-script.ts';
 import type { ReactBuildHooks, ReactServeOptions } from '../serve.ts';
 import { createBrowserStubPlugin, createServerIdentityPlugin, readBrowserStub } from './build/transform-plugin.ts';
 import { assertNoServerCode, writeCallableFunctions } from './build/callable-functions.ts';
-import { assertMatchingReact } from './build/flight-module.ts';
+import { assertMatchingReact } from './build/react-version.ts';
+import { createServerEnvironmentPlugin, SERVER_ENVIRONMENT } from './build/server-environment.ts';
+import { findDeclaringImport, readModuleOutline } from './build/find-calls.ts';
 import { createServerImportGuardPlugin } from './build/import-guard.ts';
 import { findServerFunctions, writeFunctionRegistry } from './build/function-registry.ts';
 import { assertFunctionLimits, type ServerFunctionsOptions } from './runtime/function-limits.ts';
@@ -20,8 +23,11 @@ type AppConfig = IntegrationRuntimeContext['appConfig'];
 /** What `reactPlugin({ experimental: { serverComponents } })` adds to the React Integration. */
 export type ServerComponents = ReturnType<typeof createServerComponents>;
 
-/** @param functions - What holds for every call to a `serverFunction()` and every refresh. */
-export function createServerComponents(functions: ServerFunctionsOptions = {}) {
+/**
+ * @param functions - What holds for every call to a `serverFunction()` and every refresh.
+ * @param documents - The documents React compiles, which a server component may render.
+ */
+export function createServerComponents(functions: ServerFunctionsOptions, documents: Documents) {
 	assertTrustedOrigins('experimental.serverComponents.allowedOrigins', functions.allowedOrigins);
 	assertFunctionLimits(functions);
 	return {
@@ -38,16 +44,34 @@ export function createServerComponents(functions: ServerFunctionsOptions = {}) {
 			),
 		plugins(app: AppConfig): EcoBuildPlugin[] {
 			assertMatchingReact();
-			return [createServerIdentityPlugin(app), createBrowserStubPlugin(app), createServerImportGuardPlugin(true)];
+			return [
+				createServerEnvironmentPlugin(app, documents),
+				createServerIdentityPlugin(app, documents),
+				createBrowserStubPlugin(app, documents),
+				createServerImportGuardPlugin(true),
+			];
+		},
+		/**
+		 * The imports of a module that declares server components or functions load as copies, and so do theirs, up to a
+		 * `'use client'` module.
+		 */
+		importQuery(file: string, source: string, query: string): string {
+			if (findDeclaringImport(file, source)) return SERVER_ENVIRONMENT;
+			return query !== '' && readModuleOutline(file, source).directive ? '' : query;
 		},
 		/**
 		 * The source the browser gets in place of a module, which React's builds load instead of the author's. `plugins`
 		 * does the same for a module that another Integration's build loads.
 		 */
-		replaceBrowserModule: readBrowserStub,
+		replaceBrowserModule: (
+			app: AppConfig,
+			build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
+			file: string,
+			source: string,
+		) => readBrowserStub(app, build, file, source, documents),
 		/** The browser plugins for the packages development bundles as vendors, a linked workspace package among them. */
 		vendorPlugins: (app: AppConfig): EcoBuildPlugin[] => [
-			createBrowserStubPlugin(app),
+			createBrowserStubPlugin(app, documents),
 			createServerImportGuardPlugin(true),
 		],
 		/** Modules the production server graph needs beyond what the routes import. */

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { anyone, serverComponent, serverFunction } from './index.ts';
 import { createServerFunctionRoute } from './runtime/endpoint.ts';
 import type { FlightRuntime } from './runtime/flight-server.ts';
-import { getServerFunctionDefinition } from './runtime/server-function.ts';
+import { getServerFunctionDefinition, setFlightRuntime } from './runtime/server-function.ts';
 
 const session = createMiddleware((context, next) => next({ role: context.request.headers.get('x-role') ?? undefined }));
 
@@ -20,7 +20,6 @@ function setup() {
 	const check = vi.fn();
 	const flight = {
 		createPart: () => () => null,
-		renderPart: (_render, props) => ({ rendered: props }) as never,
 		respond,
 	} as Partial<FlightRuntime> as FlightRuntime;
 	const Panel = serverComponent(
@@ -33,11 +32,11 @@ function setup() {
 					if (input.owner !== locals.user) throw HttpError.Forbidden();
 				},
 			},
-			render: () => null,
+			render: ({ owner }) => owner,
 		},
 		{ id: 'panel', name: 'Panel', file: 'src/panel.tsx' },
-		flight,
 	);
+	setFlightRuntime(Panel, flight);
 	const route = createServerFunctionRoute({
 		appMaxBodySize: 1000,
 		find: async () => getServerFunctionDefinition(Panel),
@@ -63,21 +62,15 @@ describe('serverComponent({ refresh })', () => {
 		await expect(refresh({ 'x-user': 'ben' })).rejects.toMatchObject({ status: 403 });
 		expect(respond).not.toHaveBeenCalled();
 		expect(await refresh({ 'x-user': 'ana' })).toBe(200);
-		expect(respond).toHaveBeenCalledWith({ rendered: { owner: 'ana' } }, expect.anything(), expect.anything());
+		const [element] = respond.mock.calls[0] as unknown as [{ type: () => Promise<unknown> }];
+		expect(await element.type()).toBe('ana');
 	});
 
-	const declare = (refresh: object) => {
-		const flight = {
-			createPart: () => () => null,
-			respond: async () => new Response('flight'),
-			renderPart: () => null as never,
-		} as Partial<FlightRuntime> as FlightRuntime;
-		return serverComponent(
+	const declare = (refresh: object) =>
+		serverComponent(
 			{ input: z.object({}), refresh: refresh as never, render: () => null },
 			{ id: 'panel', name: 'Panel', file: 'src/panel.tsx' },
-			flight,
 		);
-	};
 
 	it('refuses at declaration a refresh with no guard, and a middleware stage listed twice', () => {
 		expect(() => declare({})).toThrow(/Panel \(src\/panel\.tsx\): everyone .* could call Panel/);

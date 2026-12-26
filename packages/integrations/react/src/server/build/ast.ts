@@ -66,3 +66,19 @@ export function readImports(program: AstNode): Map<string, ImportedName> {
 	}
 	return imports;
 }
+
+/** The module an `import()` or a `require()` names, when its argument is text and not computed. */
+export function readLoadedModule(node: AstNode): { specifier: string; isRequire: boolean } | undefined {
+	const isRequire = node.type === 'CallExpression' && nameOf(node.callee) === 'require';
+	const source = isRequire ? (node.arguments as AstNode[])[0] : node.type === 'ImportExpression' && node.source;
+	const specifier = readText(source);
+	return specifier === undefined ? undefined : { specifier, isRequire };
+}
+
+/** The value of a string literal, or of a template with nothing to fill in, which minifiers write in its place. */
+function readText(node: unknown): string | undefined {
+	if (!isNode(node)) return undefined;
+	if (node.type !== 'TemplateLiteral') return typeof node.value === 'string' ? node.value : undefined;
+	const [quasi, ...others] = node.quasis as { value: { cooked?: string } }[];
+	return others.length === 0 ? quasi?.value.cooked : undefined;
+}

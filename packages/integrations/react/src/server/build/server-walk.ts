@@ -1,24 +1,35 @@
 import type { EcoBuildPluginBuilder } from '@ecopages/core/integration/build';
+import { parseModuleSource } from '@ecopages/core/build';
 import {
-	isNodeBuiltinSpecifier,
-	parseModuleSource,
-	resolveBarePackageBrowserEntry,
-	resolveProjectModulePath,
-} from '@ecopages/core/build';
-import { fileSystem } from '@ecopages/file-system';
-import { path } from '@ecopages/file-system/path';
-import { childNodes, isNode, nameOf, readImports, runtimeChildren, type AstNode, type ImportedName } from './ast.ts';
+	childNodes,
+	isNode,
+	nameOf,
+	readImports,
+	readLoadedModule,
+	runtimeChildren,
+	type AstNode,
+	type ImportedName,
+} from './ast.ts';
 import { explainBrowserCode } from '../runtime/browser-code-message.ts';
+import { readScript, type Documents, type Script } from './document-script.ts';
 import { readModuleOutline, ServerComponentsError, type ModuleOutline } from './find-calls.ts';
+import { createModuleResolver } from './module-resolver.ts';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const ALL = '*';
+
+/** The hooks React's build for server components has. */
+const SERVER_HOOKS = new Set(['useCallback', 'useDebugValue', 'useId', 'useMemo']);
+
+/** React's own packages, which hold no client module. */
+const REACT_PACKAGE = /^react(?:-dom|-server-dom-parcel)?(?:\/|$)/;
 
 type Export = { local: string } | ImportedName;
 
 /** The top level of a module: what each name stands for, and the statements that run whatever is imported. */
 type ServerModule = {
-	source: string;
+	/** The source an error gives a place in, unless it is what a document compiled to. */
+	source: string | undefined;
 	imports: ReadonlyMap<string, ImportedName>;
 	declarations: ReadonlyMap<string, AstNode>;
 	exports: ReadonlyMap<string, Export>;
@@ -30,8 +41,11 @@ type ServerModule = {
 /** A module a part renders in the browser too: the islands `names` it exports, or all of a `'use client'` module. */
 export type ClientModuleUse = { file: string; names: string[] | undefined };
 
-function readServerModule(file: string, source: string, islands: ModuleOutline['islands']): ServerModule {
-	const program = parseModuleSource(file, source).program as unknown as AstNode;
+function readServerModule(
+	{ name: fileName, source, isCompiled }: Script,
+	islands: ModuleOutline['islands'],
+): ServerModule {
+	const program = parseModuleSource(fileName, source).program as unknown as AstNode;
 	const declarations = new Map<string, AstNode>();
 	const exports = new Map<string, Export>();
 	const stars: string[] = [];
@@ -80,7 +94,15 @@ function readServerModule(file: string, source: string, islands: ModuleOutline['
 			statements.push(statement);
 		}
 	}
-	return { source, imports: readImports(program), declarations, exports, stars, statements, islands };
+	return {
+		source: isCompiled ? undefined : source,
+		imports: readImports(program),
+		declarations,
+		exports,
+		stars,
+		statements,
+		islands,
+	};
 }
 
 function boundNames(pattern: AstNode): string[] {
@@ -95,8 +117,9 @@ function boundNames(pattern: AstNode): string[] {
  * @remarks
  * It follows names, not files: from the module's own code to each import that code uses, and there to the declaration
  * behind that name. So a file or a barrel may hold both kinds of component, and only the one a part uses counts. It
- * stops at an island and a `'use client'` module, which run in the browser too, and at an installed package. Every file it reads is watched,
- * so an edit there checks the part again.
+ * stops at an island and a `'use client'` module, which run in the browser too. Every file it reads is watched, so an
+ * edit there checks the part again. An installed package is read as the app is, except that a hook
+ * or an event handler in it is left to React's error: the app cannot change that code, and may never run it.
  *
  * A hook or an event handler it reaches would do nothing: a part's code is never in the browser, and plain HTML would
  * show a dead button with no error.
@@ -104,27 +127,27 @@ function boundNames(pattern: AstNode): string[] {
  * @throws {ServerComponentsError} For a hook of React or an event handler on an HTML element.
  */
 export async function walkServerModule(
-	build: Pick<EcoBuildPluginBuilder, 'resolve' | 'addWatchFile'>,
+	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
 	entry: string,
-	rootDir: string,
+	documents: Documents,
 ): Promise<{ clientModules: ClientModuleUse[] }> {
+	const resolve = createModuleResolver(build);
 	const modules = new Map<string, ServerModule>();
 	const clientFiles = new Set<string>();
 	const usedIslands = new Map<string, Set<string>>();
 	const requested = new Set<string>();
-	const queue: { file: string; name: string }[] = [{ file: entry, name: ALL }];
+	const queue: { file: Promise<string | undefined>; name: string }[] = [{ file: Promise.resolve(entry), name: ALL }];
 
-	const request = async (importer: string, { from, imported }: ImportedName): Promise<void> => {
-		if (isNodeBuiltinSpecifier(from) || from.startsWith('@ecopages/')) return;
-		const file = await resolveSource(build, rootDir, from, importer);
-		if (!file || !SOURCE_FILE.test(file) || file.includes('/node_modules/')) return;
-		if (fileSystem.exists(file)) queue.push({ file, name: imported });
+	const request = (importer: string, { from, imported }: ImportedName, isRequire = false): void => {
+		if (REACT_PACKAGE.test(from)) return;
+		const file = resolve(importer, { specifier: from, isRequire }).then((found) => found?.file);
+		queue.push({ file, name: imported });
 	};
 
 	/** Records the island behind `name`, if it is one, which the server code around it then only refers to. */
 	const useIsland = (file: string, module: ServerModule, name: string): boolean => {
 		if (!module.islands.has(name)) return false;
-		const exported = module.islands.get(name);
+		const exported = module.islands.get(name)!.exportName;
 		if (exported === undefined || file === entry) {
 			const { start } = module.declarations.get(name)!;
 			throw new ServerComponentsError(
@@ -138,19 +161,16 @@ export async function walkServerModule(
 		return true;
 	};
 
-	const visit = async (file: string, module: ServerModule, node: AstNode, owner: string): Promise<void> => {
+	const visit = (file: string, module: ServerModule, node: AstNode, owner: string): void => {
 		const seen = new Set<string>();
 		const pending = [{ node, owner }];
 		for (let next = pending.pop(); next; next = pending.pop()) {
-			assertServerCode(file, module, next.node, next.owner);
-			if (next.node.type === 'ImportExpression' && isNode(next.node.source)) {
-				if (typeof next.node.source.value === 'string') {
-					await request(file, { from: next.node.source.value, imported: ALL });
-				}
-			}
+			if (!file.includes('/node_modules/')) assertServerCode(file, module, next.node, next.owner);
+			const loaded = readLoadedModule(next.node);
+			if (loaded) request(file, { from: loaded.specifier, imported: ALL }, loaded.isRequire);
 			const member = readNamespaceMember(module, next.node);
 			if (member) {
-				await request(file, member);
+				request(file, member);
 				continue;
 			}
 			const isReference = next.node.type === 'Identifier' || next.node.type === 'JSXIdentifier';
@@ -159,7 +179,7 @@ export async function walkServerModule(
 				seen.add(name);
 				const origin = module.imports.get(name);
 				const declaration = module.declarations.get(name);
-				if (origin) await request(file, origin);
+				if (origin) request(file, origin);
 				else if (declaration && !useIsland(file, module, name))
 					pending.push({ node: declaration, owner: name });
 			}
@@ -171,68 +191,49 @@ export async function walkServerModule(
 	const load = async (file: string): Promise<ServerModule> => {
 		const known = modules.get(file);
 		if (known) return known;
-		const source = fileSystem.readFileSync(file);
-		const { directive, islands } = readModuleOutline(file, source);
+		const script = await readScript(file, documents);
+		const { directive, islands } = readModuleOutline(script.name, script.source);
 		if (file !== entry) {
 			build.addWatchFile(file);
 			if (directive) clientFiles.add(file);
 		}
-		const module = readServerModule(file, source, islands);
+		const module = readServerModule(script, islands);
 		modules.set(file, module);
 		if (!clientFiles.has(file)) {
-			for (const statement of module.statements) await visit(file, module, statement, 'This module');
+			for (const statement of module.statements) visit(file, module, statement, 'This module');
 		}
 		return module;
 	};
 
-	const follow = async (file: string, module: ServerModule, exported: string, target?: Export): Promise<void> => {
+	const follow = (file: string, module: ServerModule, exported: string, target?: Export): void => {
 		if (!target) {
-			for (const from of module.stars) await request(file, { from, imported: exported });
+			for (const from of module.stars) request(file, { from, imported: exported });
 			return;
 		}
 		const origin = 'from' in target ? target : module.imports.get(target.local);
 		if (origin) return request(file, origin);
 		const { local } = target as { local: string };
 		const declaration = module.declarations.get(local);
-		if (declaration && !useIsland(file, module, local)) await visit(file, module, declaration, local);
+		if (declaration && !useIsland(file, module, local)) visit(file, module, declaration, local);
 	};
 
 	for (let next = queue.shift(); next; next = queue.shift()) {
-		const { file, name } = next;
+		const file = await next.file;
+		const { name } = next;
+		if (!file || !(SOURCE_FILE.test(file) || documents.has(file))) continue;
 		if (requested.has(`${file}\0${name}`)) continue;
 		requested.add(`${file}\0${name}`);
 		const module = await load(file);
 		if (clientFiles.has(file)) continue;
 		const found = name === ALL ? [...module.exports] : [[name, module.exports.get(name)] as const];
-		for (const [exported, target] of found) await follow(file, module, exported, target);
-		if (name === ALL) for (const from of module.stars) await request(file, { from, imported: ALL });
+		for (const [exported, target] of found) follow(file, module, exported, target);
+		if (name === ALL) for (const from of module.stars) request(file, { from, imported: ALL });
 	}
 	const uses: ClientModuleUse[] = [
 		...[...clientFiles].map((file) => ({ file, names: undefined })),
 		...[...usedIslands].map(([file, names]) => ({ file, names: [...names].sort() })),
 	];
 	return { clientModules: uses.sort((a, b) => (a.file < b.file ? -1 : 1)) };
-}
-
-/**
- * The file an import names, or `undefined` when it is no file of this machine.
- *
- * @remarks
- * Development compiles one module at a time and answers that every import is external, so the project's own resolver
- * finds the file there. In a production build that also covers a package that stays external, which is an installed one.
- */
-async function resolveSource(
-	build: Pick<EcoBuildPluginBuilder, 'resolve'>,
-	rootDir: string,
-	specifier: string,
-	importer: string,
-): Promise<string | undefined> {
-	const resolved = await build.resolve(specifier, importer);
-	if (!resolved?.external) return resolved?.id.replace(/[?#].*$/, '');
-	return (
-		resolveProjectModulePath(rootDir, importer, specifier, { preserveBarrel: true }) ??
-		resolveBarePackageBrowserEntry(rootDir, specifier, path.dirname(importer))?.path
-	);
 }
 
 /** `ui.Card` of `import * as ui`, so only that export counts. */
@@ -267,5 +268,5 @@ function readHook({ imports }: ServerModule, node: AstNode): string | undefined 
 	const origin = imports.get(nameOf(isMember ? callee.object : callee) ?? '');
 	if (origin?.from !== 'react') return undefined;
 	const hook = isMember ? nameOf(callee.property) : origin.imported;
-	return hook && /^use(?:[A-Z]|$)/.test(hook) ? `${hook}()` : undefined;
+	return hook && /^use[A-Z]/.test(hook) && !SERVER_HOOKS.has(hook) ? `${hook}()` : undefined;
 }

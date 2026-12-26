@@ -1,3 +1,4 @@
+import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -260,6 +261,16 @@ test('resolveBuildPluginOrder lists every plugin of a server request in hook ord
 			'core-transform',
 		],
 	);
+});
+
+test('resolveBuildPluginOrder puts a plugin that runs first before the alias resolver', () => {
+	const appConfig = createOrderedAppConfig();
+	const manifest = requireBuildRuntime(appConfig).buildManifest;
+	manifest.server.push({ name: 'variants', runsFirst: true, setup() {} });
+
+	const order = resolveBuildPluginOrder(appConfig, 'server', {}).map((plugin) => plugin.name);
+
+	assert.deepEqual(order.slice(0, 3), ['variants', 'ecopages-alias-resolver', 'shared']);
 });
 
 test('resolveBuildPluginOrder lists every plugin of a browser request in hook order', () => {

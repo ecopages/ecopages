@@ -3,22 +3,47 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { Writable } from 'node:stream';
 import { path } from '@ecopages/file-system/path';
+import * as react from 'react';
 import { createElement, Fragment, useState, type ComponentType, type ReactNode } from 'react';
 import { renderToPipeableStream } from 'react-dom/server';
+import { build } from 'rolldown';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { setResolvedLazyTriggers } from '../../../../../core/src/eco/component-internal-state.ts';
 import { runWithRenderSignal } from '../../render/render-signal.ts';
-import { writeFlightModule } from '../build/flight-module.ts';
-import { markClientReference } from './client-reference.ts';
-import { createFlightRuntime, type FlightRenderer, type FlightRuntime, type PartRender } from './flight-server.ts';
-import { createServerPart } from './server-part.ts';
+import { serverComponent } from '../index.ts';
+import { createClientReference, registerClientModule } from './client-reference.ts';
+import { createFlightRuntime, type FlightRenderer, type FlightRuntime } from './flight-server.ts';
 import { refuseForeignComponent } from './foreign-component.ts';
 import { getServerRenderSubject } from './inside-flight.ts';
 import { runWithComponentRenderContext } from '../../../../../core/src/eco/component-render-context.ts';
 
 const workDir = mkdtempSync(path.join(os.tmpdir(), 'flight-server-'));
-const identity = { id: 'part', name: 'Panel', file: 'src/panel.tsx' };
+const identity = { id: 'part', name: 'Panel', file: 'src/panel.tsx', takesChildren: true };
 let flight: FlightRuntime;
+/** The React of server components, which has no hook that needs the browser. */
+let serverReact: typeof react;
+
+type PartRender = (
+	props: Record<string, unknown>,
+	context: { children: ReactNode; signal: AbortSignal },
+) => ReactNode | Promise<ReactNode>;
+type PageComponent = ComponentType<Record<string, unknown>>;
+
+const declare = (render: PartRender) => {
+	const declareWithIdentity = serverComponent as (...input: unknown[]) => PageComponent;
+	return declareWithIdentity({ input: z.looseObject({}), render }, identity);
+};
+const createPart = (render: PartRender, sendsFlight = true) =>
+	flight.createPart(identity, declare(render), sendsFlight);
+const plain = (render: PartRender) => createPart(render, false);
+const withFlight = (render: PartRender) => createPart(render);
+
+/** Registers `component` as the module of a client component, and returns the reference server code has of it. */
+function toClient<TProps>(component: (props: TProps) => ReactNode, id: string, name: string) {
+	registerClientModule(id, { [name]: component });
+	return createClientReference<TProps>(id, name);
+}
 
 function renderHtml(
 	component: ComponentType<Record<string, unknown>>,
@@ -48,17 +73,35 @@ function renderHtml(
 
 beforeAll(async () => {
 	vi.spyOn(console, 'error').mockImplementation(() => undefined);
-	const app = { absolutePaths: { workDir } } as unknown as Parameters<typeof writeFlightModule>[0];
-	const module = await writeFlightModule(app);
-	const renderer = path.join(path.dirname(module), 'flight-renderer.js');
-	flight = createFlightRuntime((await import(/* @vite-ignore */ path.toFileUrl(renderer).href)) as FlightRenderer);
+	const entry = path.join(path.dirname(path.fromFileUrl(import.meta.url)), 'flight-renderer.ts');
+	await build({
+		input: 'entry',
+		platform: 'node',
+		resolve: { conditionNames: ['react-server', 'node', 'import', 'default'] },
+		plugins: [
+			{
+				name: 'entry',
+				resolveId: (id) => (id === 'entry' ? path.join(path.dirname(entry), 'entry.ts') : undefined),
+				load: (id) =>
+					id.endsWith('/entry.ts')
+						? `export * from ${JSON.stringify(entry)}; export * as react from 'react';`
+						: undefined,
+			},
+		],
+		output: { dir: workDir, entryFileNames: 'renderer.mjs', format: 'esm' },
+	});
+	const renderer = (await import(
+		/* @vite-ignore */ path.toFileUrl(path.join(workDir, 'renderer.mjs')).href
+	)) as FlightRenderer & { react: typeof react };
+	serverReact = renderer.react;
+	flight = createFlightRuntime(renderer);
 }, 30_000);
 
 afterAll(() => rmSync(workDir, { recursive: true, force: true }));
 
 describe('a part with a client component', () => {
 	it('is HTML with its Flight output, which names the component and holds none of its code', async () => {
-		const Counter = markClientReference(
+		const Counter = toClient(
 			function Counter() {
 				const [count] = useState(4);
 				return createElement('button', null, count);
@@ -66,7 +109,7 @@ describe('a part with a client component', () => {
 			'counter-module',
 			'Counter',
 		);
-		const part = flight.createPart(identity, async () => createElement('p', null, createElement(Counter)));
+		const part = createPart(async () => createElement('p', null, createElement(Counter)));
 		const html = await renderHtml(part);
 		expect(html).toContain('<p><button>4</button></p>');
 		expect(html).toContain(String.raw`I[\"counter-module\",\"Counter\",[]]`);
@@ -75,12 +118,12 @@ describe('a part with a client component', () => {
 
 	it('holds a prop and a text as text, whatever they look like', async () => {
 		const hostile = `</script><b> "quoted" '\u2028\u2029 <!-- __react_foreign_subtree__root__1__ ___`;
-		const Label = markClientReference(
+		const Label = toClient(
 			({ label }: { label: string }) => createElement('i', { title: label }),
 			'label-module',
 			'Label',
 		);
-		const part = flight.createPart(identity, async () =>
+		const part = createPart(async () =>
 			createElement('p', null, createElement(Label, { label: hostile }), hostile),
 		);
 		const html = await renderHtml(part);
@@ -95,40 +138,46 @@ describe('a part with a client component', () => {
 		expect(text).toBe(hostile);
 	});
 
+	it('has the output of its own render in the first piece, however long that takes', async () => {
+		const part = createPart(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			return createElement('p', null, 'late');
+		});
+		const [, first] = /data-eco-flight-index="0"[^>]*>(.*?)<\/script>/s.exec(await renderHtml(part))!;
+		expect(JSON.parse(first!)).toMatch(/^0:.*late/m);
+	});
+
 	it('cannot end its script element early', async () => {
-		const part = flight.createPart(identity, async () => createElement('p', null, '</script><b>'));
+		const part = createPart(async () => createElement('p', null, '</script><b>'));
 		const data = /<script type="application\/x-eco-flight"[^>]*>(.*?)<\/script>/s.exec(await renderHtml(part))?.[1];
 		expect(JSON.parse(data!)).toContain('</script><b>');
 	});
 });
 
-describe('props that do not reach the browser as they are', () => {
-	const island = (render: (props: Record<string, unknown>) => ReactNode) =>
-		markClientReference(render, 'binary-module', 'Chart');
-	const Chart = island(() => createElement('i'));
-
-	it.each<[string, unknown]>([
-		['a typed array', new Uint8Array([200, 201, 255, 1])],
-		['an ArrayBuffer', new ArrayBuffer(4)],
-		['a Blob', new Blob(['x'])],
-	])('names the island and the prop that got %s', async (_name, points) => {
-		const part = flight.createPart(identity, async () => createElement(Chart, { data: [{ points }] }));
-		await expect(renderHtml(part)).rejects.toThrow(/^Chart got binary data as props\.data\.0\.points/);
-	});
-
+describe('what a part is given', () => {
 	it.each([
-		['that are no text', [200, 201, 255, 1]],
-		['cut in the middle of a character at the very end', [200]],
-	])('refuses bytes %s that hide in a promise', async (_name, bytes) => {
-		const later = Promise.resolve(new Uint8Array(bytes));
-		const part = flight.createPart(identity, async () => createElement(Chart, { later }));
-		await expect(renderHtml(part)).rejects.toThrow(/sent binary data|got binary data/);
-	});
-
-	it('leaves alone the arguments of a function that is no component', () => {
-		const module: Record<string, unknown> = { size: (value: Uint8Array) => value.length };
-		const size = markClientReference(module.size, 'size-module', 'size') as (value: Uint8Array) => number;
-		expect(size(new Uint8Array(3))).toBe(3);
+		['bytes that are no text', [200, 201, 255, 1]],
+		['bytes cut in the middle of a character', [200]],
+		['bytes that are text', [65, 66]],
+	])('reaches a client component as it is, also %s behind a promise', async (_name, bytes) => {
+		const Chart = toClient(
+			({ later }: { later: Promise<Uint8Array> }) => createElement('i', null, [...react.use(later)].join('-')),
+			'chart-module',
+			'Chart',
+		);
+		const part = createPart(async () => createElement(Chart, { later: Promise.resolve(new Uint8Array(bytes)) }));
+		const html = await renderHtml(part);
+		expect(html).toContain(`<i>${bytes.join('-')}</i>`);
+		const scripts = [...html.matchAll(/<script type="application\/x-eco-flight"([^>]*)>(.*?)<\/script>/gs)];
+		const sent = Buffer.concat(
+			scripts.map(([, attributes, data]) =>
+				Buffer.from(
+					JSON.parse(data!) as string,
+					attributes!.includes('data-eco-flight-base64') ? 'base64' : 'utf8',
+				),
+			),
+		);
+		expect(sent.includes(Buffer.from(bytes))).toBe(true);
 	});
 
 	it.each<[string, unknown, RegExp]>([
@@ -138,12 +187,24 @@ describe('props that do not reach the browser as they are', () => {
 		['an element', createElement('i'), /got a React element as props\.value/],
 	])('refuses %s as a prop of both kinds of part', async (_name, value, message) => {
 		const render: PartRender = async () => 'done';
-		await expect(renderHtml(flight.createPart(identity, render), { value })).rejects.toThrow(message);
-		await expect(renderHtml(createServerPart(identity, render), { value })).rejects.toThrow(message);
+		await expect(renderHtml(withFlight(render), { value })).rejects.toThrow(message);
+		await expect(renderHtml(plain(render), { value })).rejects.toThrow(message);
+	});
+
+	it('is refused when it is children and the part takes none', async () => {
+		const closed = { ...identity, takesChildren: false };
+		const part = flight.createPart(
+			closed,
+			declare(async () => 'done'),
+			false,
+		);
+		await expect(renderHtml(part, { children: 'slot' })).rejects.toThrow(
+			/Panel \(src\/panel\.tsx\) got children, and its render does not take them/,
+		);
 	});
 
 	it('takes elements as the children of a part with slots', async () => {
-		const part = flight.createPart(identity, async (_props, { children }) => createElement('p', null, children));
+		const part = createPart(async (_props, { children }) => createElement('p', null, children));
 		expect(await renderHtml(part, { children: createElement('i', null, 'slot') })).toContain('slot');
 	});
 });
@@ -212,8 +273,8 @@ describe('a Component of another Integration', () => {
 	};
 
 	it.each([
-		['HTML only', (render: PartRender) => createServerPart(identity, render)],
-		['Flight', (render: PartRender) => flight.createPart(identity, render)],
+		['HTML only', plain],
+		['Flight', withFlight],
 	])('fails a Page whose part, sent as %s, renders it', async (_name, create) => {
 		const Helper = () => createElement(Badge);
 		for (const Rendered of [Badge, Helper]) {
@@ -223,7 +284,7 @@ describe('a Component of another Integration', () => {
 	});
 
 	it.each([
-		['a refresh', () => flight.renderPart(async () => createElement(Badge), {}, new AbortController().signal)],
+		['a refresh', () => createElement(async () => createElement(Badge))],
 		['what a server function returns', () => createElement('section', null, createElement(Badge))],
 	])('fails %s', async (_name, model) => {
 		const logged = vi.spyOn(console, 'error').mockClear();
@@ -242,7 +303,7 @@ describe('a Component of another Integration', () => {
 		['is ready', 0],
 		['takes its time', 20],
 	])('renders when the Page passes it as children to a part that %s', async (_name, delay) => {
-		const part = flight.createPart(identity, async (_props, { children }) => {
+		const part = createPart(async (_props, { children }) => {
 			if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 			return createElement('section', null, children);
 		});
@@ -259,8 +320,8 @@ describe('a Component of another Integration', () => {
 
 describe('the signal of a part', () => {
 	it.each([
-		['HTML only', (render: PartRender) => createServerPart(identity, render)],
-		['Flight', (render: PartRender) => flight.createPart(identity, render)],
+		['HTML only', plain],
+		['Flight', withFlight],
 	])('aborts with the page render, in a part sent as %s', async (_name, create) => {
 		const visitor = new AbortController();
 		let signal: AbortSignal | undefined;
@@ -276,12 +337,9 @@ describe('the signal of a part', () => {
 		expect(signal!.aborted).toBe(false);
 	});
 
-	it.each([
-		['HTML only', (render: PartRender) => createServerPart(identity, render)],
-		['Flight', (render: PartRender) => flight.createPart(identity, render)],
-	])('aborts with the call, in a part sent as %s that another renders', async (_name, create) => {
+	it('aborts with the call, in a part that another component renders', async () => {
 		let signal: AbortSignal | undefined;
-		const Nested = create(
+		const Nested = declare(
 			(_props, context) =>
 				new Promise<ReactNode>(() => {
 					({ signal } = context);
@@ -339,12 +397,11 @@ describe('the signal of a part', () => {
 
 describe('browser code in a part', () => {
 	const Dead = () => {
-		const [count, setCount] = useState(0);
+		const [count, setCount] = serverReact.useState(0);
 		return createElement('button', { onClick: () => setCount(count + 1) }, count);
 	};
+	const Themed = () => createElement('p', null, typeof serverReact.createContext('light'));
 	const Spread = () => createElement('button', { ...{ onClick: () => undefined } }, 'Buy');
-	const plain = (render: PartRender) => createServerPart(identity, render);
-	const withFlight = (render: PartRender) => flight.createPart(identity, render);
 
 	it.each([
 		['sent as HTML only', plain],
@@ -352,6 +409,7 @@ describe('browser code in a part', () => {
 	])('is an error that names the component and the fix, in a part %s', async (_name, create) => {
 		const render = (component: () => ReactNode) => renderHtml(create(async () => createElement(component)));
 		await expect(render(Dead)).rejects.toThrow(/^Dead uses useState\(\).*an island: .*island: true/);
+		await expect(render(Themed)).rejects.toThrow(/^Themed uses createContext\(\).*island: true/);
 		await expect(render(Spread)).rejects.toThrow(
 			/^(?:Spread|A component in Panel) uses onClick on <button>.*island: true/,
 		);

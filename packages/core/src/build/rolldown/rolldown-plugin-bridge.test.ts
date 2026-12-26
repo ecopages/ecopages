@@ -48,6 +48,40 @@ async function bridgeOne(plugin: EcoBuildPlugin): Promise<Plugin> {
 	return rolldownPlugin;
 }
 
+test('a plugin that resolves an import first can ask the others what it is, without being asked itself', async () => {
+	writeFileSync(path.join(root, 'real.ts'), 'export default 1;\n');
+	writeFileSync(path.join(root, 'entry.ts'), "export { default } from 'alias';\n");
+	const asked: string[] = [];
+	const plugins = await createRolldownPluginBridge(
+		[
+			{
+				name: 'first',
+				setup(build) {
+					build.onResolve({ filter: /^alias$/ }, async ({ path: specifier, importer }) => {
+						asked.push(specifier);
+						const resolved = await build.resolve(specifier, importer!);
+						return { path: `${resolved!.id}?variant` };
+					});
+					build.onLoad({ filter: /\?variant$/ }, () => ({
+						contents: "export default 'variant';",
+						loader: 'js',
+					}));
+				},
+			},
+			{
+				name: 'alias',
+				setup: (build) => build.onResolve({ filter: /^alias$/ }, () => ({ path: path.join(root, 'real.ts') })),
+			},
+		],
+		root,
+	);
+	const bundle = await rolldown({ input: path.join(root, 'entry.ts'), plugins });
+	const { output } = await bundle.generate();
+	await bundle.close();
+	assert.match(output[0].code, /variant/);
+	assert.deepEqual(asked, ['alias']);
+});
+
 let root: string;
 
 beforeEach(() => {

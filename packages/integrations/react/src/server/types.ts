@@ -8,7 +8,7 @@ import type {
 import type { ReactElement, ReactNode } from 'react';
 
 /** What the build adds to each call, so the server and the browser name a part or function the same way. */
-export type DeclaredIdentity = { id: string; name: string; file: string };
+export type DeclaredIdentity = { id: string; name: string; file: string; takesChildren: boolean };
 
 export type InputOf<TSchema> = TSchema extends StandardSchemaV1 ? StandardSchemaV1.InferInput<TSchema> : undefined;
 export type ParsedInputOf<TSchema> = TSchema extends StandardSchemaV1

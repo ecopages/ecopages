@@ -8,7 +8,7 @@ import {
 	attributeMdxComponentIdentity,
 	createEcoComponentMetaPlugin,
 } from './eco-component-meta-plugin.ts';
-import { hasDiscoveryRecord, isReachedByDiscovery } from './component-import-discovery.ts';
+import { hasDiscoveryRecord, isReachedByDiscovery, createDiscoveryCache } from './component-import-discovery.ts';
 import { createStylesheetKinds, type StylesheetKinds } from './stylesheet-kinds.ts';
 import { Processor } from './processor.ts';
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin.ts';
@@ -16,6 +16,7 @@ import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import { SourceKeys } from '../utils/source-key.ts';
 import { createPartialAppConfig } from '../__fixtures__/runtime/source-keys-runtime.ts';
 
+const LIT = { name: 'lit', extensions: ['.ts'], importQuery: (_file: string, _source: string, query: string) => query };
 const roots: string[] = [];
 const DISCOVERED_COMPONENT = /components: \(\) => \[\w/;
 function fixture() {
@@ -730,7 +731,7 @@ export const Button = eco.component({ render: () => '' });`,
 						config: {
 							rootDir: root,
 							appRuntime: { sourceKeys: new SourceKeys(root) },
-							integrations: [{ name: 'lit', extensions: ['.ts'] }],
+							integrations: [LIT],
 						} as EcoPagesAppConfig,
 					}),
 				);
@@ -760,7 +761,7 @@ export const Button = eco.component({ render: () => '' });`,
 				createEcoComponentMetaPlugin({
 					environment: 'server',
 					config: createPartialAppConfig(root, {
-						integrations: [{ name: 'lit', extensions: ['.ts'] }],
+						integrations: [LIT],
 						processors: new Map([['scoping', scoping]]),
 					}),
 				}),
@@ -776,7 +777,7 @@ export const Button = eco.component({ render: () => '' });`,
 			const { root, file } = plainFixture();
 			const plugin = createEcoComponentMetaPlugin({
 				environment: 'server',
-				config: createPartialAppConfig(root, { integrations: [{ name: 'lit', extensions: ['.ts'] }] }),
+				config: createPartialAppConfig(root, { integrations: [LIT] }),
 			});
 			const read = (name: string) => fileSystem.readFileSync(path.join(root, name));
 			const build = () => {
@@ -808,7 +809,7 @@ export const Button = eco.component({ render: () => '' });`,
 					config: {
 						rootDir: root,
 						appRuntime: { sourceKeys: new SourceKeys(root) },
-						integrations: [{ name: 'lit', extensions: ['.ts'] }],
+						integrations: [LIT],
 					} as EcoPagesAppConfig,
 				}),
 			);
@@ -907,6 +908,54 @@ export const Button = eco.component({ render: () => '' });`,
 			expect(deduplicated).toContain('components: () => [Glyph, __ecoPlainModuleComponent0]');
 			expect(deduplicated).toContain(`import __ecoPlainModuleComponent0 from "${real('icon.ts')}";`);
 		});
+		it('imports a Component in the variant the module that imports it loads', () => {
+			const { file, attribute, real } = plainFixture();
+			const component = (name: string) =>
+				`import { eco } from '@ecopages/core';\nexport const ${name} = eco.component({ render: () => '' });`;
+			file('icon.ts', component('Icon'));
+			file('menu.ts', component('Menu'));
+			file(
+				'toggle.ts',
+				`// leaves the variant\nimport { Menu } from './menu';\nexport const Toggle = () => Menu({});`,
+			);
+			file(
+				'panel.ts',
+				`// enters the variant\nimport { Icon } from './icon';\nimport { Toggle } from './toggle';\nexport const Panel = () => Icon({}) + Toggle();`,
+			);
+			file(
+				'badge.ts',
+				`import { eco } from '@ecopages/core';\nimport { Panel } from './panel';\nimport { Toggle } from './toggle';\nexport const Badge = eco.component({ render: () => Panel() + Toggle() });`,
+			);
+			const importQuery = (_file: string, source: string, query: string) =>
+				source.includes('enters') ? '?variant' : source.includes('leaves') ? '' : query;
+			const badge = attribute('badge.ts', 'lit', { importQuery });
+			expect(badge).toContain(`import { Icon as __ecoPlainModuleComponent0 } from "${real('icon.ts')}?variant";`);
+			expect(badge).toContain(`import { Menu as __ecoPlainModuleComponent1 } from "${real('menu.ts')}";`);
+			expect(badge).not.toContain('__ecoPlainModuleComponent2');
+		});
+		it('walks a plain module again for each variant it is loaded under', () => {
+			const { file, attribute, real } = plainFixture();
+			file(
+				'icon.ts',
+				`import { eco } from '@ecopages/core';\nexport const Icon = eco.component({ render: () => '' });`,
+			);
+			file('shared.ts', `import { Icon } from './icon';\nexport const Shared = () => Icon({});`);
+			file(
+				'panel.ts',
+				`// enters the variant\nimport { Shared } from './shared';\nexport const Panel = () => Shared();`,
+			);
+			file(
+				'badge.ts',
+				`import { eco } from '@ecopages/core';\nimport { Panel } from './panel';\nimport { Shared } from './shared';\nexport const Badge = eco.component({ render: () => Panel() + Shared() });`,
+			);
+			const badge = attribute('badge.ts', 'lit', {
+				discoveryCache: createDiscoveryCache(),
+				importQuery: (_file: string, source: string, query: string) =>
+					source.includes('enters') ? '?variant' : query,
+			});
+			expect(badge).toContain(`from "${real('icon.ts')}?variant";`);
+			expect(badge).toContain(`from "${real('icon.ts')}";`);
+		});
 		it('imports no plain module Component into a browser build, where nothing reads it', () => {
 			const { root, file } = plainFixture();
 			file(
@@ -917,7 +966,7 @@ export const Button = eco.component({ render: () => '' });`,
 				'card.ts',
 				`import './card.css';\nimport { Icon } from './icon';\nexport function Card() { return Icon({}); }`,
 			);
-			const config = createPartialAppConfig(root, { integrations: [{ name: 'lit', extensions: ['.ts'] }] });
+			const config = createPartialAppConfig(root, { integrations: [LIT] });
 			const badge = (environment: 'server' | 'browser') => {
 				const result = getPluginTransform(createEcoComponentMetaPlugin({ config, environment })).transform(
 					fileSystem.readFileSync(path.join(root, 'badge.ts')),

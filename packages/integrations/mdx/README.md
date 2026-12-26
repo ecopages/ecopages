@@ -104,4 +104,4 @@ Top-level imports in an MDX file are discovered as they are in a `.tsx` page, wh
 
 ## Loader for an Integration
 
-An Integration that owns its own MDX files builds its loader with `createMdxLoaderPlugin()` from `@ecopages/mdx/core/loader`, and reads options with the helpers of `@ecopages/mdx/core/utils`. `projectRoot` is required: pass the app's `rootDir`. `includeSourceMap: false` omits the source map. `@ecopages/mdx/core/base-path-links` holds the remark plugin that puts root-relative links under the app's `basePath`; the loader applies it when you pass `basePath`.
+An Integration that owns its own MDX files builds its loader with `createMdxLoaderPlugin()` from `@ecopages/mdx/core/loader`, and reads options with the helpers of `@ecopages/mdx/core/utils`. `projectRoot` is required: pass the app's `rootDir`. `includeSourceMap: false` omits the source map. `@ecopages/mdx/core/base-path-links` holds the remark plugin that puts root-relative links under the app's `basePath`; the loader applies it when you pass `basePath`. The loader's `compile(filePath)` returns the script a document compiles to, from the cache the builds share.

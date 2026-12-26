@@ -4,6 +4,7 @@ export const FLIGHT_INSTANCE_ATTRIBUTE = 'data-eco-flight';
 export const FLIGHT_KEY_ATTRIBUTE = 'data-eco-flight-key';
 export const FLIGHT_INDEX_ATTRIBUTE = 'data-eco-flight-index';
 export const FLIGHT_LAST_ATTRIBUTE = 'data-eco-flight-last';
+export const FLIGHT_BASE64_ATTRIBUTE = 'data-eco-flight-base64';
 
 export const FLIGHT_CONTENT_TYPE = 'text/x-component';
 

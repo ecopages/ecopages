@@ -71,6 +71,7 @@ The contract lives in `packages/core/src/types/build-types.ts` and is re-exporte
 export type EcoBuildPlugin = {
 	name: string;
 	environments?: Array<'server' | 'browser'>;
+	runsFirst?: boolean;
 	setup: (build: EcoBuildPluginBuilder) => void | Promise<void>;
 	cacheKey?: string;
 };
@@ -85,13 +86,17 @@ export type EcoBuildPlugin = {
 | `module(specifier, cb)` | `resolveId` + `load` | Declare a virtual module by name; it gets the id `\0<specifier>`. |
 | `transform({ filter, exclude? }, cb)` | `transform` | Rewrite source after load, optionally returning a source map. |
 | `onEnd(cb)` | `buildEnd` | Check the finished build. Skipped when the build already failed; a throw fails it. |
-| `addWatchFile(path)` | `this.addWatchFile` | Declare a file the running `onLoad` or `transform` callback read, so an edit to it rebuilds the module. |
-| `resolve(specifier, importer)` | `this.resolve` | Resolve a specifier the way the build does, from inside an `onLoad` or `transform` callback. |
+| `addWatchFile(path)` | `this.addWatchFile` | Declare a file the running `onResolve`, `onLoad` or `transform` callback read, so an edit to it rebuilds the module. |
+| `resolve(specifier, importer)` | `this.resolve` | Resolve a specifier the way the build does, from inside an `onResolve`, `onLoad` or `transform` callback. In `onResolve` it asks the other plugins, not the one that calls it. |
 | `entrypoints` | (data) | The entry names and paths of this build request, the same map for every plugin of the build. |
 
 - **Register before `setup` ends.** A later call throws, because Rolldown reads hook filters when a plugin is registered.
 - **Filters are native.** Rolldown tests `filter` and `exclude` itself, against ids with `/` separators, so `exclude: /\/node_modules\//` works on every platform.
 - **Prefer `transform` over `onLoad`** when a plugin only rewrites source. It then still runs on what another loader returned.
+
+### `runsFirst`
+
+The first plugin to answer a resolve wins. A plugin that decides which variant of a module an import gets sets `runsFirst`, so it is asked before the alias resolver and the other app plugins, and calls `build.resolve()` to learn what they would answer.
 
 ### `cacheKey`
 
@@ -134,7 +139,7 @@ Position in the list is priority. Rolldown asks `onResolve` and `onLoad` handler
 `resolveBuildPluginOrder()` in `build/runtime/build-request-policy.ts` is the one place that decides the list of a request:
 
 1. **Caller plugins** that apply to the environment. They run first so a per-request rewrite wins over the general app loaders. One with the name of an app plugin is dropped, so a caller cannot replace an app plugin silently.
-2. **App plugins**, in this order: the alias resolver, which resolves the `paths` of the project's tsconfig (`tsconfig.json`, or the `--tsconfig-override` file of a Bun process); the manifest list, which holds loaders, then Processors, then Integrations, each in config order; the [JSX ownership plugins](#scoping-by-module-ownership).
+2. **App plugins**, in this order: those of the manifest with `runsFirst`, which decide the variant of a module an import gets and ask the others with `build.resolve()`; the alias resolver, which resolves the `paths` of the project's tsconfig (`tsconfig.json`, or the `--tsconfig-override` file of a Bun process); the manifest list, which holds loaders, then Processors, then Integrations, each in config order; the [JSX ownership plugins](#scoping-by-module-ownership).
 3. **Core transforms**: component identity attribution (`eco-component-identity-attribution`), then any the request passes, such as the `import.meta` rewrite of development server requests. Nothing contributed runs after them, and a contributed plugin with one of their names throws.
 
 A browser request outside the app-wide build can drop app plugins by name with `excludeAppBuildPlugins`.

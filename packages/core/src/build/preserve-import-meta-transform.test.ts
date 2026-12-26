@@ -51,6 +51,13 @@ describe('createPreserveImportMetaPlugin', () => {
 		expect(transformed).toContain('new URL("../../eco.config.ts", import.meta.url).href');
 	});
 
+	it('points a variant of a module at the source file', () => {
+		const transform = getPluginTransform(createPreserveImportMetaPlugin('/project/dist/server', '/project'));
+		expect(transform.filter.test('/project/src/panel.tsx?variant')).toBe(true);
+		const result = transform.transform('export default import.meta.url;', '/project/src/panel.tsx?variant');
+		expect(result).toMatchObject({ code: 'export default new URL("../../src/panel.tsx", import.meta.url).href;' });
+	});
+
 	it('rewrites every module the config graph bundles whatever its extension, and only scripts without a scope', () => {
 		const source = 'export default import.meta.dirname;';
 		const development = getPluginTransform(createPreserveImportMetaPlugin('/project/dist/server', '/project'));

@@ -1,65 +1,7 @@
-import { isProductionRuntime, type IntegrationRuntimeContext } from '@ecopages/core/integration';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
-import { SERVER_PACKAGE } from './find-calls.ts';
-
-type AppConfig = IntegrationRuntimeContext['appConfig'];
-
-const RENDERER_ENTRY = 'virtual:flight-renderer';
-const written = new WeakMap<AppConfig, Promise<string>>();
-
-/**
- * Writes the module an app's Flight parts and functions import, and returns its path.
- *
- * @remarks
- * React's Flight renderer needs React's `react-server` build beside it, which has no `useState` and cannot render HTML.
- * Only that renderer is bundled with it, into one file, so the app keeps one server graph with ordinary React.
- */
-export function writeFlightModule(app: AppConfig): Promise<string> {
-	const known = written.get(app);
-	if (known) return known;
-	const writing = write(path.join(app.absolutePaths.workDir, 'react-server'));
-	written.set(app, writing);
-	writing.catch(() => written.delete(app));
-	return writing;
-}
 
 const packageDirectory = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../..');
-
-async function write(directory: string): Promise<string> {
-	const { rolldown } = await import('rolldown');
-	const mode = isProductionRuntime() ? 'production' : 'development';
-	const bundle = await rolldown({
-		input: { 'flight-renderer': RENDERER_ENTRY },
-		cwd: packageDirectory,
-		platform: 'node',
-		resolve: { conditionNames: ['react-server', 'node', 'import', 'module-sync', 'default'] },
-		transform: { define: { 'process.env.NODE_ENV': JSON.stringify(mode) } },
-		plugins: [
-			{
-				name: 'ecopages-flight-renderer-entry',
-				resolveId: (id) =>
-					id === RENDERER_ENTRY ? path.join(packageDirectory, 'flight-renderer.js') : undefined,
-				load: (id) =>
-					id === path.join(packageDirectory, 'flight-renderer.js')
-						? `export { createElement } from 'react'; export { renderToPipeableStream } from 'react-server-dom-parcel/server.node';`
-						: undefined,
-			},
-		],
-	});
-	try {
-		await bundle.write({ dir: directory, format: 'esm', entryFileNames: '[name].js' });
-	} finally {
-		await bundle.close();
-	}
-	const file = path.join(directory, 'flight.js');
-	const source = `import { createElement, renderToPipeableStream } from './flight-renderer.js';
-import { createFlightRuntime } from '${SERVER_PACKAGE}/runtime/flight-server';
-export const flight = createFlightRuntime({ createElement, renderToPipeableStream });
-`;
-	if (!fileSystem.exists(file) || fileSystem.readFileSync(file) !== source) fileSystem.write(file, source);
-	return file;
-}
 
 /**
  * The oldest supported version, which has the fixes for GHSA-xqc2-xf4c-x3h3 (19.3.0) and GHSA-fv66-9v8q-g76r (19.2.0).

@@ -1,27 +1,43 @@
 /// <reference path="../react-server-dom-parcel.d.ts" />
 
 /**
- * The server half of a Flight part: a part that holds client components, takes children or can be refreshed.
+ * Renders server components for Pages, and what a server function or a refresh sends.
  *
  * @remarks
- * The build generates the module that passes the binding in, and only for an app that has such a part, so another app
- * loads neither this module nor React's Flight packages.
+ * React's Flight renderer runs the components with the `react-server` build of React, and the React of the Page makes
+ * HTML of what it writes. Only an app that declares a server component, or a function that answers with elements, loads this.
  *
  * @module
  */
 
+import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
-import { PassThrough, Readable, Writable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { runWithComponentRenderContext } from '@ecopages/core/integration';
 import { Logger } from '@ecopages/logger';
-import { createElement, Fragment, Suspense, use, useId, type FunctionComponent, type ReactNode } from 'react';
+import {
+	createElement,
+	Fragment,
+	Suspense,
+	use,
+	useId,
+	type ComponentType,
+	type FunctionComponent,
+	type ReactNode,
+} from 'react';
 import { createFromNodeStream } from 'react-server-dom-parcel/client.node';
+import {
+	FOREIGN_SUBTREE_DISPLAY,
+	FOREIGN_SUBTREE_KEY_ATTRIBUTE,
+	FOREIGN_SUBTREE_TAG,
+} from '../../hydration/foreign-subtree.ts';
 import { runWithRenderSignal } from '../../render/render-signal.ts';
-import type { DeclaredIdentity, PartContext } from '../types.ts';
+import type { DeclaredIdentity } from '../types.ts';
 import type { CallLifetime } from './endpoint.ts';
-import { installModuleRequire, markClientReference } from './client-reference.ts';
+import { installModuleRequire, registerClientModule } from './client-reference.ts';
 import {
 	encodeFlightText,
+	FLIGHT_BASE64_ATTRIBUTE,
 	FLIGHT_CONTENT_TYPE,
 	FLIGHT_DATA_TYPE,
 	FLIGHT_INDEX_ATTRIBUTE,
@@ -30,96 +46,95 @@ import {
 	FLIGHT_LAST_ATTRIBUTE,
 } from './flight-data.ts';
 import { explainServerError } from './explain-server-error.ts';
-import { isInsideFlight, leaveFlight, runInsideFlight } from './inside-flight.ts';
-import { wrapInFlight } from './lazy-trigger.ts';
+import { leaveFlight, runInsideFlight } from './inside-flight.ts';
+import { LazyTriggerHtml, wrapInFlight } from './lazy-trigger.ts';
 import { refuseForeignComponent } from './foreign-component.ts';
 import { getServerPartKey } from './part-key.ts';
 import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
-import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
+import {
+	LAZY_TRIGGER_MODULE_ID,
+	PartRefreshContext,
+	PartSlotsContext,
+	Slot,
+	SLOT_MODULE_ID,
+	SlotReference,
+} from './part-context.ts';
+import { setFlightRuntime } from './server-function.ts';
+
+export { registerClientModule, registerIslands } from './client-reference.ts';
+
+installModuleRequire();
+registerClientModule(SLOT_MODULE_ID, { Slot });
+registerClientModule(LAZY_TRIGGER_MODULE_ID, { LazyTrigger: LazyTriggerHtml });
 
 const appLogger = new Logger('[ReactServer]');
 
 type FlightRender = { pipe<T extends NodeJS.WritableStream>(destination: T): T; abort(reason?: unknown): void };
 
-/**
- * What the bundled Flight renderer exports.
- *
- * @remarks
- * `createElement` is the one of the renderer's own React. An element made during an HTML render with the app's React
- * names a component of that render as its owner, which the renderer's development build cannot describe.
- */
+/** What `flight-renderer.ts` exports in the build of server components. */
 export type FlightRenderer = {
 	renderToPipeableStream(
 		model: unknown,
 		options?: { onError?: (error: unknown) => string | undefined },
 	): FlightRender;
+	/**
+	 * The one of the renderer's own React.
+	 *
+	 * @remarks
+	 * An element the React of the Page makes during a render names a component of that render as its owner, which the
+	 * development build of the renderer cannot describe.
+	 */
 	createElement: typeof createElement;
 };
 
-/** What the parts and functions of an app use of a Flight binding. */
+/** What the stand-in of a module does with the parts and functions it declares. */
 export type FlightRuntime = {
-	createPart(identity: DeclaredIdentity, render: PartRender): FunctionComponent<Record<string, unknown>>;
+	/**
+	 * The component a Page renders for `part`.
+	 *
+	 * @param sendsFlight - Whether the browser gets the Flight output beside the HTML, to run the client components in it.
+	 */
+	createPart(
+		identity: DeclaredIdentity,
+		part: ComponentType<Record<string, unknown>>,
+		sendsFlight: boolean,
+	): FunctionComponent<Record<string, unknown>>;
+	/** Lets `declared`, a server function, send elements to its caller, and returns it. */
+	answer<T extends object>(declared: T): T;
 	/** Streams `model` to the caller, and ends the call's lifetime with the response, or aborts it when nobody reads on. */
 	respond(model: unknown, lifetime: CallLifetime, identity: DeclaredIdentity): Promise<Response>;
-	/** The element a refresh renders: the part with slots in place of the children the Page keeps. */
-	renderPart(render: PartRender, props: Record<string, unknown>, signal: AbortSignal): ReactNode;
 };
 
 const describePart = ({ name, file }: DeclaredIdentity): string => `${name} (${file})`;
 
-export type PartRender = (props: Record<string, unknown>, context: PartContext) => Promise<ReactNode>;
-
-/**
- * The text of a Flight stream, in batches of what arrived together.
- *
- * @remarks
- * Binary data is refused where a prop holds it (`assertTextProps`). What gets past that, such as the value of a promise,
- * ends here, since bytes that are no text would reach the browser as other bytes.
- */
-class FlightText extends Writable {
-	private readonly decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-	private text = '';
-	private failure: Error | undefined;
+/** The bytes of a Flight stream, in batches of what arrived together. */
+class FlightBytes {
+	private chunks: Buffer[] = [];
 	private ended = false;
 	private wake: (() => void) | undefined;
 
-	/** Adds `chunk`, or at the end, without one, refuses a character that was cut. */
-	private decode(chunk?: Buffer): void {
-		try {
-			this.text += this.decoder.decode(chunk, { stream: chunk !== undefined });
-		} catch (cause) {
-			this.failure ??= new TypeError(
-				'A server component sent binary data, which a page cannot hold. Send a base64 string, or an address the browser loads it from.',
-				{ cause },
-			);
-		}
+	constructor(stream: Readable) {
+		stream.on('data', (chunk: Buffer) => {
+			this.chunks.push(chunk);
+			this.wake?.();
+		});
+		stream.on('end', () => {
+			this.ended = true;
+			this.wake?.();
+		});
 	}
 
-	override _write(chunk: Buffer, _encoding: BufferEncoding, callback: () => void): void {
-		this.decode(chunk);
-		this.wake?.();
-		callback();
-	}
-
-	override _final(callback: () => void): void {
-		this.decode();
-		this.ended = true;
-		this.wake?.();
-		callback();
-	}
-
-	/** Waits for text or the end, then for the rest of the same turn, so a part with no slow content is one batch. */
-	async next(): Promise<{ text: string; last: boolean }> {
-		while (!this.text && !this.ended && !this.failure) {
+	/** Waits for bytes or the end, then for the rest of the same turn, so a part with no slow content is one batch. */
+	async next(): Promise<{ bytes: Buffer; last: boolean }> {
+		while (this.chunks.length === 0 && !this.ended) {
 			await new Promise<void>((resolve) => (this.wake = resolve));
 		}
 		this.wake = undefined;
 		await new Promise((resolve) => setImmediate(resolve));
-		if (this.failure) throw this.failure;
-		const text = this.text;
-		this.text = '';
-		return { text, last: this.ended };
+		const bytes = Buffer.concat(this.chunks);
+		this.chunks = [];
+		return { bytes, last: this.ended };
 	}
 }
 
@@ -137,9 +152,6 @@ function reportError(error: unknown, part: string | undefined): string {
 }
 
 export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
-	installModuleRequire();
-	const SlotReference = markClientReference(Slot, SLOT_MODULE_ID, 'Slot');
-
 	const start = (
 		model: unknown,
 		{
@@ -160,14 +172,9 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 		return render;
 	};
 
-	const renderPart = (render: PartRender, props: Record<string, unknown>, signal: AbortSignal): ReactNode =>
-		renderer.createElement(() =>
-			render(props, { children: renderer.createElement(SlotReference, { name: 'children' }), signal }),
-		);
-
 	/** @remarks It suspends, so it creates nothing: React calls it again from the start. */
 	function PartView({ root, slots }: { root: PromiseLike<ReactNode>; slots: Record<string, ReactNode> }): ReactNode {
-		const tree = use(root as Promise<ReactNode>);
+		const tree = use(root);
 		return createElement(
 			PartRefreshContext,
 			{ value: SERVER_REFRESH },
@@ -175,44 +182,70 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 		);
 	}
 
-	const createPart = (identity: DeclaredIdentity, render: PartRender): FunctionComponent<Record<string, unknown>> => {
-		const Nested = ({ children, ...props }: Record<string, unknown>) =>
-			render(props, { children: children as ReactNode, signal: getPartSignal() });
+	/** Renders `part` once for the HTML of a Page. */
+	const renderPart = (
+		identity: DeclaredIdentity,
+		part: ComponentType<Record<string, unknown>>,
+		props: Record<string, unknown>,
+	) => {
+		const slot = identity.takesChildren
+			? { children: renderer.createElement(SlotReference, { name: 'children' }) }
+			: undefined;
+		const output = new PassThrough();
+		start(renderer.createElement(part, { ...props, ...slot }), { signal: getPartSignal(), identity }).pipe(
+			leaveFlight(output),
+		);
+		return output;
+	};
+
+	const readRoot = (output: Readable) => createFromNodeStream<ReactNode>(output, {});
+
+	const createHtmlPart =
+		(identity: DeclaredIdentity, part: ComponentType<Record<string, unknown>>) =>
+		(props: Record<string, unknown>): ReactNode =>
+			createElement(
+				FOREIGN_SUBTREE_TAG,
+				{
+					[FOREIGN_SUBTREE_KEY_ATTRIBUTE]: getServerPartKey(identity.id, props),
+					style: { display: FOREIGN_SUBTREE_DISPLAY },
+				},
+				createElement(PartView, { root: readRoot(renderPart(identity, part, props)), slots: {} }),
+			);
+
+	const createFlightPart = (identity: DeclaredIdentity, part: ComponentType<Record<string, unknown>>) =>
 		function FlightPart({ children, ...props }: Record<string, unknown>): ReactNode {
 			const instance = useId();
-			const signal = getPartSignal();
-			const flight = start(renderPart(render, props, signal), { signal, identity });
-			const text = new FlightText();
-			const forHtml = new PassThrough();
-			flight.pipe(leaveFlight(forHtml));
-			forHtml.on('data', (chunk: Buffer) => text.write(chunk)).on('end', () => text.end());
-			const root = createFromNodeStream<ReactNode>(forHtml, {});
+			const output = renderPart(identity, part, props);
+			const bytes = new FlightBytes(output);
+			const root = readRoot(output);
 			return createElement(
 				Fragment,
 				null,
 				createElement(PartView, { root, slots: { children: children as ReactNode } }),
 				createElement(FlightData, {
-					text,
+					bytes,
 					root,
 					instance,
 					partKey: getServerPartKey(identity.id, props),
 					index: 0,
 				}),
 			);
-		}
-		return Object.assign(
-			(props: Record<string, unknown>) => {
-				const { children: _children, ...sent } = props;
-				assertPartProps(identity, sent);
-				return createElement(isInsideFlight() ? Nested : FlightPart, props);
-			},
-			{ displayName: identity.name },
-		);
-	};
+		};
 
-	return {
-		createPart,
-		renderPart,
+	const runtime: FlightRuntime = {
+		createPart(identity, part, sendsFlight) {
+			const View = sendsFlight ? createFlightPart(identity, part) : createHtmlPart(identity, part);
+			const PagePart = (props: Record<string, unknown>) => {
+				assertPartProps(identity, props);
+				return createElement(View, props);
+			};
+			setFlightRuntime(part, runtime, PagePart);
+			return Object.assign(PagePart, { displayName: identity.name });
+		},
+		answer(declared) {
+			setFlightRuntime(declared, runtime);
+			return declared;
+		},
 		/** @remarks No Page renders around it, so it opens the render context the lazy triggers of its Components need. */
 		async respond(model, lifetime, identity) {
 			const body = new PassThrough();
@@ -244,6 +277,7 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 			});
 		},
 	};
+	return runtime;
 }
 
 const SERVER_REFRESH = {
@@ -252,7 +286,7 @@ const SERVER_REFRESH = {
 };
 
 type FlightDataProps = {
-	text: FlightText;
+	bytes: FlightBytes;
 	root: PromiseLike<ReactNode>;
 	instance: string;
 	partKey: string;
@@ -266,9 +300,10 @@ type FlightDataProps = {
  * The browser renders the same chain. React hydrates a boundary once the server has sent its content, so each piece is in
  * the document when the browser reads it: no inline script runs, and a strict Content Security Policy needs no exception.
  */
-async function FlightData({ text, root, instance, partKey, index }: FlightDataProps): Promise<ReactNode> {
+async function FlightData({ bytes, root, instance, partKey, index }: FlightDataProps): Promise<ReactNode> {
 	if (index === 0) await Promise.resolve(root).catch(() => undefined);
-	const piece = await text.next();
+	const piece = await bytes.next();
+	const isText = isUtf8(piece.bytes);
 	return createElement(
 		Fragment,
 		null,
@@ -278,14 +313,15 @@ async function FlightData({ text, root, instance, partKey, index }: FlightDataPr
 			[FLIGHT_KEY_ATTRIBUTE]: partKey,
 			[FLIGHT_INDEX_ATTRIBUTE]: index,
 			[FLIGHT_LAST_ATTRIBUTE]: piece.last ? '' : undefined,
-			dangerouslySetInnerHTML: { __html: encodeFlightText(piece.text) },
+			[FLIGHT_BASE64_ATTRIBUTE]: isText ? undefined : '',
+			dangerouslySetInnerHTML: { __html: encodeFlightText(piece.bytes.toString(isText ? 'utf8' : 'base64')) },
 		}),
 		piece.last
 			? null
 			: createElement(
 					Suspense,
 					{ fallback: null },
-					createElement(FlightData, { text, root, instance, partKey, index: index + 1 }),
+					createElement(FlightData, { bytes, root, instance, partKey, index: index + 1 }),
 				),
 	);
 }

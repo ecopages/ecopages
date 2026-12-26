@@ -17,7 +17,7 @@ sources:
 
 Everything core imports from the app on the server goes through one loader: Pages, Layouts, the Html template, error pages, views passed to `ctx.render` and `ssr: true` scripts. The loader compiles nothing itself. It imports a module that a server graph already emitted.
 
-One loader and one graph give each process one instance of a module. Without that, `app.ts` and a Page could each hold their own copy of the same state.
+One loader and one graph give each process one instance of a module. Without that, `app.ts` and a Page could each hold their own copy of the same state. The exception is the copy server components get of some modules ([React server components](/dev/react-server#two-environments-in-one-server-graph)).
 
 ```mermaid
 flowchart TD

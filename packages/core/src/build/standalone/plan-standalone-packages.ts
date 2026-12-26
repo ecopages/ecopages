@@ -7,6 +7,7 @@ import { fromRolldownModuleId, toRolldownModuleId } from '../rolldown/rolldown-m
 
 /** An import the server graph leaves for the runtime, and where it resolves from. */
 export type StandaloneRoot = {
+	/** What the import names: a package by its bare name, or an installed file by its absolute path. */
 	specifier: string;
 	/** The file the import resolves from: the importing module, core for a dependency of core, or a file in the app root. */
 	importer: string;
@@ -27,7 +28,7 @@ export type StandalonePlacement = InstalledPackage & { path: string };
 
 export type StandalonePlan = {
 	placements: StandalonePlacement[];
-	/** The package each root import resolves to, by specifier. */
+	/** The package each name the graph imports resolves to. */
 	roots: ReadonlyMap<string, InstalledPackage>;
 };
 
@@ -82,9 +83,10 @@ const COMPUTED_LOAD =
  *
  * The layout is npm's hoisted one: the first version of a name reached goes to the top, and another version of it
  * goes below the `node_modules` of the package that imports it, so each package resolves the version it was built
- * with.
+ * with. A package the graph names only by the path of a file is not looked up by its name, so it is placed last: where
+ * its version already is, at the top when its name is free there, and at `name@version` otherwise.
  *
- * @throws When two versions of one name are both imported by the graph itself, which only the top folder serves;
+ * @throws When two versions of one name are both imported by the graph itself, by that name, which only the top folder serves;
  * when a root import resolves to nothing; or when a reached file lies in no package or in a Plug'n'Play archive.
  */
 export async function planStandalonePackages(options: PlanStandalonePackagesOptions): Promise<StandalonePlan> {
@@ -97,6 +99,7 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 		edges.set(`${name}\0${identity(to)}`, { name, pkg: to });
 	};
 	const rootPackages = new Map<string, Map<string, InstalledPackage>>();
+	const namedByPath = new Map<string, InstalledPackage>();
 	const unresolved: StandaloneRoot[] = [];
 	const loadsByComputedName = new Map<string, boolean>();
 	if (options.roots.length > 0) {
@@ -105,7 +108,7 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 				options.roots,
 				conditionNames,
 				packages,
-				{ rootPackages, unresolved, loadsByComputedName },
+				{ rootPackages, namedByPath, unresolved, loadsByComputedName },
 				addDependency,
 			);
 		}
@@ -145,7 +148,7 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 			reach(dependency, manifestClosure);
 		}
 	};
-	for (const pkg of roots.values()) reach(pkg, false);
+	for (const pkg of [...roots.values(), ...namedByPath.values()]) reach(pkg, false);
 	const included = new Map<string, InstalledPackage>();
 	for (const name of options.include) {
 		const pkg = findInstalledPackage(name, options.rootDir, packages);
@@ -158,7 +161,7 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 		reach(pkg, true);
 	}
 
-	return { placements: place([...roots, ...included], dependencies), roots };
+	return { placements: place([...roots, ...included], [...namedByPath.values()], dependencies), roots };
 }
 
 /** A package one package loads, by the name it loads it by. */
@@ -187,6 +190,8 @@ async function scanRoots(
 	packages: PackageIndex,
 	found: {
 		rootPackages: Map<string, Map<string, InstalledPackage>>;
+		/** The packages of the files the graph names by their path, by identity. */
+		namedByPath: Map<string, InstalledPackage>;
 		unresolved: StandaloneRoot[];
 		/** Whether any module of a package the scan reached loads by a computed name, by identity. */
 		loadsByComputedName: Map<string, boolean>;
@@ -204,7 +209,11 @@ async function scanRoots(
 	const input = Object.fromEntries(importers.map((_importer, index) => [`root-${index}`, `${ROOT_PREFIX}${index}`]));
 	const rootOf = (specifier: string, file: string) => {
 		const pkg = packages.of(file);
-		const name = toPackageRootSpecifier(specifier);
+		if (path.isAbsolute(specifier)) {
+			found.namedByPath.set(identity(pkg), pkg);
+			return;
+		}
+		const name = installName(specifier, pkg);
 		const versions = found.rootPackages.get(name) ?? new Map<string, InstalledPackage>();
 		versions.set(identity(pkg), pkg);
 		found.rootPackages.set(name, versions);
@@ -312,23 +321,32 @@ function selectRootPackages(
  */
 function place(
 	roots: readonly (readonly [string, InstalledPackage])[],
+	namedByPath: readonly InstalledPackage[],
 	dependencies: ReadonlyMap<string, ReadonlyMap<string, Dependency>>,
 ): StandalonePlacement[] {
 	const placed = new Map<string, InstalledPackage>();
 	const queue: { pkg: InstalledPackage; at: string[] }[] = [];
-	for (const [name, pkg] of roots) {
-		if (placed.has(pathKey([name]))) continue;
-		placed.set(pathKey([name]), pkg);
-		queue.push({ pkg, at: [name] });
-	}
-	while (queue.length > 0) {
-		const { pkg, at } = queue.shift()!;
-		for (const dependency of dependencies.get(identity(pkg))?.values() ?? []) {
-			const target = targetOf(dependency, at, placed);
-			if (target === undefined) continue;
-			placed.set(pathKey(target), dependency.pkg);
-			queue.push({ pkg: dependency.pkg, at: target });
+	const put = (pkg: InstalledPackage, at: string[]) => {
+		placed.set(pathKey(at), pkg);
+		queue.push({ pkg, at });
+	};
+	const placeDependencies = () => {
+		while (queue.length > 0) {
+			const { pkg, at } = queue.shift()!;
+			for (const dependency of dependencies.get(identity(pkg))?.values() ?? []) {
+				const target = targetOf(dependency, at, placed);
+				if (target !== undefined) put(dependency.pkg, target);
+			}
 		}
+	};
+	for (const [name, pkg] of roots) {
+		if (!placed.has(pathKey([name]))) put(pkg, [name]);
+	}
+	placeDependencies();
+	for (const pkg of namedByPath) {
+		if ([...placed.values()].some((other) => identity(other) === identity(pkg))) continue;
+		put(pkg, [placed.has(pathKey([pkg.name])) ? identity(pkg) : pkg.name]);
+		placeDependencies();
 	}
 	return [...placed].map(([key, pkg]) => ({ ...pkg, path: key.split('\0').join('/node_modules/') }));
 }
@@ -349,6 +367,13 @@ function targetOf({ name, pkg }: Dependency, at: readonly string[], placed: Read
 
 function identity(pkg: InstalledPackage): string {
 	return `${pkg.name}@${pkg.version}`;
+}
+
+/** Where a standalone build puts the installed file `file`, which the graph imports by its path, below the graph's folder. */
+export function standalonePathOf(file: string, placements: readonly StandalonePlacement[]): string {
+	const pkg = new PackageIndex().of(file);
+	const placement = placements.find((candidate) => identity(candidate) === identity(pkg))!;
+	return `./node_modules/${placement.path}/${path.relative(pkg.dir, file)}`;
 }
 
 type PackageManifest = {

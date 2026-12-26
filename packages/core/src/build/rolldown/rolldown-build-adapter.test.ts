@@ -337,7 +337,7 @@ describe('RolldownBuildAdapter', () => {
 		expect(result.dependencyGraph.entrypoints[second]).not.toContain(data);
 	});
 
-	test('rejects addWatchFile outside an onLoad or transform callback', async () => {
+	test('rejects addWatchFile outside an onResolve, onLoad or transform callback', async () => {
 		const entrypoint = writeFixture('entry.ts', 'export const value = 1;\n');
 
 		const result = await new RolldownBuildAdapter().build({
@@ -353,7 +353,7 @@ describe('RolldownBuildAdapter', () => {
 		assertBuildFailed(result);
 		expect(result.logs[0]).toMatchObject({
 			plugin: 'eager-watch',
-			message: expect.stringContaining('outside an onLoad or transform callback'),
+			message: expect.stringContaining('outside an onResolve, onLoad or transform callback'),
 		});
 	});
 
@@ -2149,6 +2149,48 @@ describe('RolldownBuildAdapter', () => {
 		expect(code).not.toMatch(/from ['"]oxc-parser['"]/);
 		expect(code).not.toContain('file:');
 		expect(code).toContain(`from "${relativeImportPath(firstOutput.path, localRequire.resolve('oxc-parser'))}"`);
+	});
+
+	test('externalPackages leaves an installed file a module names by its path to the runtime, as its package does', async () => {
+		mkdirSync(path.join(workDir, 'node_modules/kit'), { recursive: true });
+		writeFixture('node_modules/kit/package.json', '{ "name": "kit", "version": "1.0.0", "type": "module" }');
+		writeFixture('node_modules/kit/card.js', "export { store } from './store.js';\n");
+		const store = writeFixture('node_modules/kit/store.js', 'export const store = {};\n');
+		const local = writeFixture('local.ts', 'export const local = 1;\n');
+		const entrypoint = writeFixture(
+			'entry.ts',
+			`export { store } from ${JSON.stringify(store)};\nexport { local } from ${JSON.stringify(local)};\nexport { store as again } from './node_modules/kit/card.js?variant';\n`,
+		);
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'server' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'node',
+			format: 'esm',
+			externalPackages: true,
+			root: workDir,
+			plugins: [
+				{
+					name: 'variants',
+					setup(build) {
+						build.onResolve({ filter: /\?variant$/ }, ({ path: specifier, importer }) => ({
+							path: path.resolve(path.dirname(importer!), specifier),
+						}));
+						build.onLoad({ filter: /\?variant$/ }, ({ path: id }) => ({
+							contents: readFileSync(id.replace('?variant', ''), 'utf-8'),
+							loader: 'js',
+						}));
+					},
+				},
+			],
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+		const imported = [...code.matchAll(/from ?"([^"]+)"/g)].map(([, specifier]) => specifier);
+		expect(new Set(imported)).toEqual(new Set(['../node_modules/kit/store.js']));
+		expect(code).toContain('local = 1');
 	});
 
 	test('externalPackages resolves undeclared core-owned packages with ESM conditions', async () => {

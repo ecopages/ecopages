@@ -44,7 +44,7 @@ import { createWorkerEntriesPlugin } from './worker-entries-plugin.ts';
 import { createAssetModulePlugins } from './asset-module-plugin.ts';
 import { createStylesheetModulePlugin } from './stylesheet-module-plugin.ts';
 import { realpathOfDirectory } from '../preserve-import-meta-transform.ts';
-import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
+import { fileFromRolldownModuleId, fromRolldownModuleId, toRolldownModuleId } from './rolldown-module-id.ts';
 import { createRolldownPluginBridge, type BuildModuleRecords } from './rolldown-plugin-bridge.ts';
 import { isDeclaredAppPackageImport, isWorkspacePackageImport } from './app-package-declarations.ts';
 import type {
@@ -161,6 +161,10 @@ const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
  * except the Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared compiled packages are handled by
  * {@link createInstalledPackageExternalPlugin}, because isolated installs (pnpm, Bun's isolated linker) do not
  * expose them as bare specifiers to output directories like `.eco/` or `dist/server/`.
+ *
+ * The output resolves a bare specifier as the app does. A module of an installed package that the graph bundles, as a
+ * variant of it, may have another version of the package installed beside it, and then names that file by its path
+ * ({@link namesInstalledFile}), so it gets what the package itself loads.
  */
 function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
 	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
@@ -172,24 +176,28 @@ function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot:
 		loadedExtensions.some((extension) => file.toLowerCase().endsWith(extension)) ||
 		(viewExtensions.some((extension) => file.endsWith(extension)) && declaresView(file));
 	const bindsGraph = options.serverGraph !== undefined && options.serverGraph.scanEntryGraph === undefined;
+	const namesDeclaredPackage = (id: string) =>
+		isPackageImport(id, contextRoot) &&
+		!isWorkspacePackageImport(id, contextRoot) &&
+		isDeclaredAppPackageImport(id, contextRoot) &&
+		!(bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id));
+	const appImporter = toRolldownModuleId(path.join(contextRoot, 'package.json'));
 	return {
 		name: 'ecopages-declared-package-external',
 		resolveId: {
 			filter: { id: /^[^./\\\0]/u },
 			async handler(id, importer, extraOptions) {
-				if (
-					!isPackageImport(id, contextRoot) ||
-					isWorkspacePackageImport(id, contextRoot) ||
-					!isDeclaredAppPackageImport(id, contextRoot) ||
-					(bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id))
-				) {
-					return null;
-				}
+				if (!namesDeclaredPackage(id)) return null;
 				const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
 				if (resolved === null) return { id, external: true };
 				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
 				const file = fromRolldownModuleId(resolved.id);
-				return file.includes('?') || isCompiled(file.replace(/#.*$/u, '')) ? resolved : { id, external: true };
+				if (file.includes('?') || isCompiled(file.replace(/#.*$/u, ''))) return resolved;
+				if (importer && isInstalledCompiledModule(fromRolldownModuleId(importer).replace(/\?.*$/u, ''))) {
+					const ofApp = await this.resolve(id, appImporter, { ...extraOptions, skipSelf: true });
+					if (ofApp?.id !== resolved.id) return this.resolve(resolved.id, importer, extraOptions);
+				}
+				return { id, external: true };
 			},
 		},
 	};
@@ -232,6 +240,13 @@ function isPublishedInstalledPackage(name: string, contextRoot: string): boolean
 	}
 }
 
+/**
+ * Answers which imports stay external before any plugin resolves them.
+ *
+ * @remarks
+ * `externalPackages` never makes an import with a query external: it names a variant only a plugin of the build can make,
+ * and no runtime resolves it.
+ */
 function createExternalMatcher(
 	options: BuildOptions,
 	appRootRequireCache: Map<string, NodeJS.Require>,
@@ -260,7 +275,7 @@ function createExternalMatcher(
 		if (explicitExternals.has(id)) {
 			return true;
 		}
-		if (!externalPackages || !isPackageImport(id, contextRoot)) {
+		if (!externalPackages || id.includes('?') || !isPackageImport(id, contextRoot)) {
 			return false;
 		}
 		if (bindsGraph && serverGraphBoundSpecifiers(options.serverGraph?.appRoot ?? contextRoot).has(id)) return false;
@@ -307,6 +322,17 @@ function isUndeclaredPackageImport(id: string, contextRoot: string): boolean {
  */
 function isInstalledCompiledModule(filePath: string): boolean {
 	return /\.[cm]?js$/u.test(filePath) && filePath.includes('/node_modules/') && !filePath.includes('.zip/');
+}
+
+/**
+ * Whether `id` names a file by its path from a module that is no ordinary part of that file's package: an absolute path,
+ * or a relative one in a variant of an installed compiled module, which is an id with a query.
+ */
+function namesInstalledFile(id: string, importer: string): boolean {
+	if (id.includes('?')) return false;
+	if (path.isAbsolute(id)) return true;
+	const [file, query] = fromRolldownModuleId(importer).split('?');
+	return id.startsWith('.') && query !== undefined && isInstalledCompiledModule(file!);
 }
 
 /**
@@ -358,6 +384,11 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * outside the app folder, naming the entry files by their path in that
  * directory.
  *
+ * A module of the graph may name an installed file itself, by its absolute path
+ * or, in a variant of a package's module, relative to it
+ * ({@link namesInstalledFile}). That file stays external as well: the package
+ * loads it from there, and a bundled one would be a second instance.
+ *
  * Packages the app declares stay bare specifiers through the `external`
  * option, which Rolldown checks before this hook. Workspace and source packages
  * other than the Ecopages packages, and anything that does not resolve, are
@@ -378,11 +409,29 @@ export function createInstalledPackageExternalPlugin(
 	let realContextRoot: string | undefined;
 	const staysExternal = (id: string, resolvedPath: string) =>
 		isInstalledCompiledModule(resolvedPath) || isEcopagesPackageExternal(id, resolvedPath);
+	const toExternal = (specifier: string, importer: string | undefined, resolvedPath: string) => {
+		realOutdir ??= realpathOfDirectory(outdir);
+		realContextRoot ??= realpathOfDirectory(contextRoot);
+		if (reportDir && !isPathInside(resolvedPath, realContextRoot)) {
+			outsideRootPackages.add(
+				path.isAbsolute(specifier) ? installedNameOf(specifier) : toPackageRootSpecifier(specifier),
+			);
+		}
+		const externalId = toInstalledPackageExternalId(resolvedPath, realOutdir);
+		onPackageImport?.({ specifier, importer: importerFile(importer), emittedAs: externalId });
+		if (!externalId.startsWith('file:')) externalIds.add(externalId);
+		return { id: externalId, external: true };
+	};
 	return {
 		name: 'ecopages-installed-package-external',
 		resolveId: {
-			filter: { id: /^[^./\\\0]/u },
+			filter: { id: /^[^\\\0]/u },
 			async handler(id, importer, extraOptions) {
+				if (importer && namesInstalledFile(id, importer)) {
+					const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
+					const file = resolved && !resolved.external ? fromRolldownModuleId(resolved.id) : undefined;
+					return file && isInstalledCompiledModule(file) ? toExternal(file, importer, file) : null;
+				}
 				if (!isUndeclaredPackageImport(id, contextRoot)) {
 					return null;
 				}
@@ -398,15 +447,7 @@ export function createInstalledPackageExternalPlugin(
 				if (!resolvedPath || !staysExternal(id, resolvedPath)) {
 					return null;
 				}
-				realOutdir ??= realpathOfDirectory(outdir);
-				realContextRoot ??= realpathOfDirectory(contextRoot);
-				if (reportDir && !isPathInside(resolvedPath, realContextRoot)) {
-					outsideRootPackages.add(packageName);
-				}
-				const externalId = toInstalledPackageExternalId(resolvedPath, realOutdir);
-				onPackageImport?.({ specifier: id, importer: importerFile(resolvedFrom), emittedAs: externalId });
-				if (!externalId.startsWith('file:')) externalIds.add(externalId);
-				return { id: externalId, external: true };
+				return toExternal(id, resolvedFrom, resolvedPath);
 			},
 		},
 		generateBundle(_outputOptions, bundle) {
@@ -431,6 +472,11 @@ export function createInstalledPackageExternalPlugin(
 			}
 		},
 	};
+}
+
+/** The name of the `node_modules` folder an installed file is in. */
+function installedNameOf(file: string): string {
+	return toPackageRootSpecifier(file.slice(file.lastIndexOf('/node_modules/') + '/node_modules/'.length));
 }
 
 /** The file a module id names, or `undefined` for a virtual module or no importer. */

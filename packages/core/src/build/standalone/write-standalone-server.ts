@@ -6,7 +6,7 @@ import { requireAppRuntime } from '../../utils/app-runtime.ts';
 import { defaultResolveConditions, userResolveConditions } from '../rolldown/resolve-conditions.ts';
 import { composeSourceMaps } from '../source-maps.ts';
 import { copyStandalonePackages } from './copy-standalone-packages.ts';
-import { planStandalonePackages } from './plan-standalone-packages.ts';
+import { planStandalonePackages, standalonePathOf } from './plan-standalone-packages.ts';
 import type { StandaloneManifest } from '../../deployment/standalone-manifest.ts';
 
 /**
@@ -19,7 +19,8 @@ import type { StandaloneManifest } from '../../deployment/standalone-manifest.ts
  * installed, which the build itself runs it from: core is a package the graph shares, so a copy in the graph's
  * `node_modules` would be a second core in this process. An import of a package the app does not declare names the
  * installed file by a path that leaves the graph's folder (`createInstalledPackageExternalPlugin`); here it becomes
- * the bare specifier the module wrote, which resolves in the copied `node_modules`. The scan covers Node's and Bun's
+ * the bare specifier the module wrote, which resolves in the copied `node_modules`, or the path of the copied file when
+ * the module named the file itself. The scan covers Node's and Bun's
  * conditions, Bun's both with and without `module-sync` since the copy may run on a Bun before 1.5.0, plus the
  * `--conditions` the build ran with, which the copied export maps are pinned to.
  */
@@ -48,7 +49,11 @@ export async function writeStandaloneServer(
 		whole: new Set(standalone.include),
 	});
 	const renames = new Map<string, string>();
-	for (const { specifier, emittedAs } of imports) if (emittedAs !== specifier) renames.set(emittedAs, specifier);
+	for (const { specifier, emittedAs } of imports) {
+		if (path.isAbsolute(specifier)) {
+			renames.set(emittedAs, renames.get(emittedAs) ?? standalonePathOf(specifier, plan.placements));
+		} else if (emittedAs !== specifier) renames.set(emittedAs, specifier);
+	}
 	if (renames.size > 0) renameEmittedImports(serverDir, renames);
 	return copied;
 }

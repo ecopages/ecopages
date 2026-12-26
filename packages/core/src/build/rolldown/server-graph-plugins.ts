@@ -103,7 +103,7 @@ export type ServerGraphBuildOptions = {
 
 /** An import of an installed package that a server graph module leaves for the runtime to load. */
 export type ServerGraphPackageImport = {
-	/** The specifier the source module wrote, such as `react/jsx-runtime`. */
+	/** The specifier the source module wrote, such as `react/jsx-runtime`, or the absolute path of an installed file. */
 	specifier: string;
 	/**
 	 * The file the import resolved from: the module it is in, or core for a dependency of core that module does not
@@ -606,7 +606,8 @@ function createServerWorkerEntriesPlugin(): RolldownPlugin {
  * @remarks
  * Core and the Ecopages packages stay external (`isEcopagesPackageExternal`), so the app, the config and every Worker
  * share the installed copy. An import that reaches one of their modules another way, such as a source path into a
- * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead.
+ * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead. A relative id
+ * is no such module: it names a file the graph imports and does not bundle.
  */
 function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	return {
@@ -615,7 +616,8 @@ function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 			if (error) return;
 			for (const id of this.getModuleIds()) {
 				if (id.startsWith('\0')) continue;
-				const file = path.resolve(fromRolldownModuleId(id));
+				const file = fromRolldownModuleId(id);
+				if (!path.isAbsolute(file)) continue;
 				const packageName = publishedEcopagesPackageOf(file);
 				if (!packageName) continue;
 				const importer = this.getModuleInfo(id)?.importers.find(

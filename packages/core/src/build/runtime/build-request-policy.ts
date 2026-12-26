@@ -24,16 +24,18 @@ import { compileStylesheetModule } from '../../assets/asset-processing-service/p
  *
  * @remarks
  * Rolldown asks plugins in this order and the first one that returns a result for a resolve or load wins, so
- * position is priority: the alias resolver, then the sealed manifest's plugins for the environment (for the browser,
+ * position is priority: the plugins with `runsFirst`, the alias resolver, then the sealed manifest's plugins for the environment (for the browser,
  * the plugins that also apply to the server, then the browser-only ones), then the JSX ownership plugins.
  * {@link resolveBuildPluginOrder} puts caller plugins before them and core's own transforms after. The unified pages
  * graph keys its cache by their names.
  */
 export function resolveAppBuildPlugins(appConfig: EcoPagesAppConfig, environment: BuildEnvironment): EcoBuildPlugin[] {
 	const projectDir = appConfig.absolutePaths?.projectDir;
+	const contributed = requireBuildRuntime(appConfig).buildManifest[environment];
 	return [
+		...contributed.filter(({ runsFirst }) => runsFirst),
 		...(projectDir ? [createAliasResolverPlugin(projectDir)] : []),
-		...requireBuildRuntime(appConfig).buildManifest[environment],
+		...contributed.filter(({ runsFirst }) => !runsFirst),
 		...getJsxOwnershipPlugins(appConfig),
 	];
 }

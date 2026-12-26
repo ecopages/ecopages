@@ -18,6 +18,8 @@ const DECLARING_FUNCTIONS: ReadonlyMap<string, string> = new Map([
 export type DeclaredCall = {
 	kind: typeof SERVER_COMPONENT | typeof SERVER_FUNCTION;
 	exportName: string;
+	/** Whether the `render` of a part reads the children the Page gives it. */
+	takesChildren: boolean;
 	/** Where the first argument of the call ends in the source. */
 	argumentEnd: number;
 	/** Whether the call itself asks for Flight: a part with `refresh` or slots, or a function that holds JSX. */
@@ -32,9 +34,11 @@ export type DeclaredCall = {
 
 /** An authoring mistake, with the file, line and column of the code that causes it. */
 export class ServerComponentsError extends Error {
-	constructor(filePath: string, source: string, offset: number, message: string) {
-		const before = source.slice(0, offset).split('\n');
-		super(`${filePath}:${before.length}:${before[before.length - 1].length + 1}: ${message}`);
+	/** @param source - What `offset` counts in, or `undefined` when that is not what the author wrote. */
+	constructor(filePath: string, source: string | undefined, offset: number, message: string) {
+		const before = source?.slice(0, offset).split('\n');
+		const place = before ? `:${before.length}:${before[before.length - 1].length + 1}` : '';
+		super(`${filePath}${place}: ${message}`);
 		this.name = 'ServerComponentsError';
 	}
 }
@@ -55,43 +59,35 @@ function findDirective(program: AstNode, directive: string): AstNode | undefined
 	return found;
 }
 
+/** An island a module declares: the name it is exported by, if any, and the place of its `eco.component()` call. */
+export type DeclaredIsland = { exportName: string | undefined; start: number; end: number };
+
 /** What of a module runs in the browser too: all of it by its directive, or the islands it declares. */
 export type ModuleOutline = {
 	directive: boolean;
-	/** The exports of a `'use client'` module. */
-	exports: ClientExport[];
-	/** The names of the top-level `const Name = eco.component({ island, ... })`, and the export of each, if any. */
-	islands: ReadonlyMap<string, string | undefined>;
+	/** Each top-level `const Name = eco.component({ island, ... })`, by its local name. */
+	islands: ReadonlyMap<string, DeclaredIsland>;
 };
-
-/** A value a `'use client'` module exports, with how to mark it as a reference. */
-export type ClientExport =
-	| { form: 'declaration'; local: string; name: string }
-	| { form: 'expression'; start: number; end: number; name: string }
-	| { form: 'list'; start: number; end: number; names: { local: string; name: string }[] };
 
 /** Reads {@link ModuleOutline} without checking the module, so any source file of the graph can be read. */
 export function readModuleOutline(filePath: string, source: string): ModuleOutline {
-	const { program: parsed } = parseModuleSource(filePath, source);
-	const program = parsed as unknown as AstNode;
-	const body = program.body as AstNode[];
-	const directive = body.some((node) => node.type === 'ExpressionStatement' && node.directive === 'use client');
-	return {
-		directive,
-		exports: directive ? readClientExports(body) : [],
-		islands: directive ? new Map() : readIslands(program),
-	};
+	const mayBeClient = source.includes('use client');
+	if (!mayBeClient && !source.includes('island')) return { directive: false, islands: new Map() };
+	const program = parseModuleSource(filePath, source).program as unknown as AstNode;
+	const directive = (program.body as AstNode[]).some((node) => node.directive === 'use client');
+	return { directive, islands: directive ? new Map() : readIslands(program) };
 }
 
-/** The islands a module declares, by their local name, each with the name it is exported by. */
-function readIslands(program: AstNode): Map<string, string | undefined> {
+function readIslands(program: AstNode): Map<string, DeclaredIsland> {
 	const imports = readImports(program);
 	const body = program.body as AstNode[];
 	const exported = new Map(body.flatMap(readLocalExports));
-	const islands = new Map<string, string | undefined>();
+	const islands = new Map<string, DeclaredIsland>();
 	for (const statement of body) {
 		if (statement.type === 'ExportDefaultDeclaration') {
-			if (isIsland(unwrap(statement.declaration), imports)) islands.set('default', 'default');
+			const { start, end } = statement.declaration as AstNode;
+			if (isIsland(unwrap(statement.declaration), imports))
+				islands.set('default', { exportName: 'default', start, end });
 			continue;
 		}
 		const isExport = statement.type === 'ExportNamedDeclaration';
@@ -99,7 +95,9 @@ function readIslands(program: AstNode): Map<string, string | undefined> {
 		if (!isNode(declaration) || declaration.type !== 'VariableDeclaration') continue;
 		for (const { id, init } of declaration.declarations as AstNode[]) {
 			const name = nameOf(id);
-			if (name && isIsland(unwrap(init), imports)) islands.set(name, isExport ? name : exported.get(name));
+			if (!name || !isIsland(unwrap(init), imports)) continue;
+			const { start, end } = init as AstNode;
+			islands.set(name, { exportName: isExport ? name : exported.get(name), start, end });
 		}
 	}
 	return islands;
@@ -126,33 +124,6 @@ function isIsland(node: AstNode | undefined, imports: ReadonlyMap<string, Import
 	const origin = imports.get(nameOf(object) ?? '');
 	if (nameOf(property) !== 'component' || origin?.from !== CORE_PACKAGE || origin.imported !== 'eco') return false;
 	return valueOf(unwrap((node.arguments as AstNode[])[0]), 'island') !== undefined;
-}
-
-function readClientExports(body: readonly AstNode[]): ClientExport[] {
-	return body.flatMap((statement): ClientExport[] => {
-		if (!statement.type.startsWith('Export') || isTypeOnly(statement)) return [];
-		const declaration = unwrap(statement.declaration);
-		if (statement.type === 'ExportDefaultDeclaration' && declaration) {
-			const local = nameOf(declaration.id);
-			return /Declaration$/.test(declaration.type) && local
-				? [{ form: 'declaration', local, name: 'default' }]
-				: [{ form: 'expression', start: declaration.start, end: declaration.end, name: 'default' }];
-		}
-		if (declaration?.type === 'VariableDeclaration') {
-			return (declaration.declarations as AstNode[]).flatMap((declarator): ClientExport[] => {
-				const name = nameOf(declarator.id);
-				const init = unwrap(declarator.init);
-				return name && init ? [{ form: 'expression', start: init.start, end: init.end, name }] : [];
-			});
-		}
-		const local = nameOf(declaration?.id);
-		if (local) return [{ form: 'declaration', local, name: local }];
-		if (statement.source || !Array.isArray(statement.specifiers)) return [];
-		const names = (statement.specifiers as AstNode[])
-			.filter((specifier) => specifier.exportKind !== 'type')
-			.map((specifier) => ({ local: nameOf(specifier.local)!, name: nameOf(specifier.exported)! }));
-		return [{ form: 'list', start: statement.start, end: statement.end, names }];
-	});
 }
 
 /**
@@ -333,19 +304,19 @@ const checksProps = (check: AstNode | undefined): boolean => check !== undefined
 function readFlightNeeds(
 	kind: DeclaredCall['kind'],
 	argument: AstNode,
-): Pick<DeclaredCall, 'needsFlight' | 'refreshes'> {
+): Pick<DeclaredCall, 'needsFlight' | 'refreshes' | 'takesChildren'> {
 	if (kind === SERVER_FUNCTION) {
 		let holdsJsx = false;
 		walk(argument, ({ type }) => {
 			if (type === 'JSXElement' || type === 'JSXFragment') holdsJsx = true;
 		});
-		return { needsFlight: holdsJsx, refreshes: false };
+		return { needsFlight: holdsJsx, refreshes: false, takesChildren: false };
 	}
 	const properties = (unwrap(argument)?.properties ?? []) as AstNode[];
 	const render = unwrap(properties.find((property) => nameOf(property.key) === 'render')?.value);
-	const takesSlots = render !== undefined && takesChildren(render);
+	const takesSlots = render !== undefined && readsChildren(render);
 	const refreshes = properties.some((property) => nameOf(property.key) === 'refresh');
-	return { needsFlight: takesSlots || refreshes, refreshes };
+	return { needsFlight: takesSlots || refreshes, refreshes, takesChildren: takesSlots };
 }
 
 function valueOf(options: AstNode | undefined, name: string): AstNode | undefined {
@@ -360,7 +331,7 @@ function readGuardedOptions(kind: DeclaredCall['kind'], argument: AstNode): AstN
 }
 
 /** Whether a `render` reads `children` of its second parameter, or passes that parameter on where it may be read. */
-function takesChildren(render: AstNode): boolean {
+function readsChildren(render: AstNode): boolean {
 	const context = (render.params as AstNode[] | undefined)?.[1];
 	if (!context) return false;
 	if (context.type === 'ObjectPattern') {

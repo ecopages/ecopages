@@ -615,7 +615,8 @@ export type DiscoveredImports = {
 	 * Eco Components that plain local modules import, which the declaring module has no binding for.
 	 *
 	 * @remarks
-	 * `file` is the module the plain module's import resolves to and `imported` the export it names.
+	 * `file` is the id of the module the plain module's import resolves to, with the query it is loaded under
+	 * ({@link DiscoveryOptions.importQuery}), and `imported` the export it names.
 	 */
 	plainModuleComponents: Array<{ file: string; imported: string }>;
 	watchFiles: string[];
@@ -636,6 +637,14 @@ export type DiscoveryOptions = {
 	 * Without it, discovery does not check plain components rendered across Integrations.
 	 */
 	integrationOf?: (file: string) => DiscoveryIntegration | undefined;
+	/**
+	 * The query the build loads the imports of a plain module under, or an empty string for none.
+	 *
+	 * @remarks
+	 * `query` is the one the module itself is loaded under. An Integration can give the imports of a module a variant of
+	 * their own (`IntegrationPlugin.importQuery`), and the Components found behind it are those of that variant.
+	 */
+	importQuery?: (file: string, source: string, query: string) => string;
 	/** Source of the declaring module, read for a `@jsxImportSource` pragma; defaults to the file on disk. */
 	ownerSource?: string;
 	/** The stylesheets discovery delivers; defaults to plain `.css`. */
@@ -687,6 +696,7 @@ type DiscoveryState = {
 	stylesheets: StylesheetKinds;
 	pathPrefixes: string[];
 	integrationOf?: (file: string) => DiscoveryIntegration | undefined;
+	importQuery?: DiscoveryOptions['importQuery'];
 	ownerFile: string;
 	ownerSource?: string;
 	cache?: DiscoveryCache;
@@ -945,15 +955,19 @@ function collectWalkStylesheets(
  * modules, and follows only static named, default and side-effect imports. An Eco Component it imports is
  * recorded on the walk. A walk is kept in the build cache unless it skipped a module still being walked
  * higher up a cycle, since that walk lacks what the skipped module contributes.
+ *
+ * @param query - The query the build loads `file` under.
  */
 function walkPlainModule(
 	file: string,
+	query: string,
 	state: DiscoveryState,
 	inProgress: Set<string>,
 ): { walk?: PlainModuleWalk; pending: Set<string> } {
-	const memo = state.cache?.walks.get(file);
+	const id = `${file}${query}`;
+	const memo = state.cache?.walks.get(id);
 	if (memo) return { walk: memo, pending: new Set() };
-	if (inProgress.has(file)) return { pending: new Set([file]) };
+	if (inProgress.has(id)) return { pending: new Set([id]) };
 	const index = indexModule(file, state);
 	const walk: PlainModuleWalk = {
 		stylesheets: [],
@@ -964,7 +978,8 @@ function walkPlainModule(
 	};
 	if (index.declaresEcoFactory) return { walk, pending: new Set() };
 
-	inProgress.add(file);
+	inProgress.add(id);
+	const importQuery = state.importQuery?.(file, state.readSource(file) ?? '', query) ?? query;
 	const local: DiscoveryState = { ...state, resolved: new Map(), watchFiles: walk.watchFiles };
 	walk.modules.add(file);
 	walk.watchFiles.add(file);
@@ -975,19 +990,20 @@ function walkPlainModule(
 		() => index.renderedNames,
 		local,
 		(binding, target) => {
-			const key = `${target}\0${binding.imported}`;
-			if (!walk.components.has(key)) walk.components.set(key, { file: target, imported: binding.imported });
+			const component = `${target}${importQuery}`;
+			const key = `${component}\0${binding.imported}`;
+			if (!walk.components.has(key)) walk.components.set(key, { file: component, imported: binding.imported });
 		},
 	);
 	const pending = new Set<string>();
 	for (const child of children) {
-		const result = walkPlainModule(child, state, inProgress);
+		const result = walkPlainModule(child, importQuery, state, inProgress);
 		for (const skipped of result.pending) pending.add(skipped);
 		if (result.walk) mergePlainModuleWalk(walk, result.walk);
 	}
-	inProgress.delete(file);
-	pending.delete(file);
-	if (pending.size === 0) state.cache?.walks.set(file, walk);
+	inProgress.delete(id);
+	pending.delete(id);
+	if (pending.size === 0) state.cache?.walks.set(id, walk);
 	return { walk, pending };
 }
 
@@ -1058,6 +1074,7 @@ export function discoverComponentImports(
 		stylesheets: options.stylesheets ?? PLAIN_CSS_KINDS,
 		pathPrefixes: loadTsconfigPathPrefixes(projectRoot),
 		integrationOf: options.integrationOf,
+		importQuery: options.importQuery,
 		ownerFile,
 		ownerSource: options.ownerSource,
 		cache: options.cache,
@@ -1089,7 +1106,7 @@ export function discoverComponentImports(
 	};
 	const inProgress = new Set([ownerFile]);
 	for (const file of plainModules) {
-		const { walk } = walkPlainModule(file, state, inProgress);
+		const { walk } = walkPlainModule(file, '', state, inProgress);
 		if (walk) mergePlainModuleWalk(plain, walk);
 	}
 	recordDiscoveryOwner(projectRoot, ownerFile, [...plain.modules, ...result.stylesheets, ...plain.stylesheets]);

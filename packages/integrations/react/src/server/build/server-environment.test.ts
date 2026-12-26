@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
+import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { createStringMarkupIntegration } from '@ecopages/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureUserConfig } from '../../../../../core/__fixtures__/app/fixture-user-config.ts';
@@ -8,6 +9,7 @@ import { emitProductionServerModules } from '../../../../../core/src/build/cache
 import { attachDevServerGraph } from '../../../../../core/src/build/server/dev-server-graph.test-helpers.ts';
 import { finalizeEcoPagesConfig } from '../../../../../core/src/config/assembly/finalize-config.ts';
 import { requireAppRuntime } from '../../../../../core/src/utils/app-runtime.ts';
+import { mdxDocuments } from './documents.test-helpers.ts';
 import { createServerEnvironmentPlugin } from './server-environment.ts';
 
 const PACKAGES = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../node_modules');
@@ -16,6 +18,7 @@ const SOURCES = {
 	'package.json': JSON.stringify({
 		type: 'module',
 		dependencies: {
+			'@ecopages/react': '*',
 			'@ecopages/core': '*',
 			react: '*',
 			'react-dom': '*',
@@ -41,7 +44,7 @@ const SOURCES = {
 	'node_modules/kit/index.js': `export { Dialog } from './dialog.js';\n`,
 	'node_modules/kit/dialog.js': `'use client';\nimport { createContext, useState } from 'react';\nexport const DialogContext = createContext('none');\nexport function Dialog() { return useState('dialog')[0]; }\n`,
 	'node_modules/kit/server.js': `export const build = 'server';\n`,
-	'node_modules/kit/client.js': `export const build = 'client';\n`,
+	'node_modules/kit/client.js': `export const build = 'client';\nexport const pageOnly = true;\n`,
 	'node_modules/dual/package.json': JSON.stringify({
 		name: 'dual',
 		version: '1.0.0',
@@ -61,7 +64,7 @@ const SOURCES = {
 		main: './index.js',
 	}),
 	'node_modules/.store/isolated/index.js': `'use client';\nconst Isolated = () => null;\nIsolated.Panel = () => null;\nmodule.exports = Isolated;\n`,
-	'src/stars.ts': `'use client';\nexport * from './button';\nexport * from './more-stars';\n`,
+	'src/stars.ts': `'use client';\nexport * from './button';\nexport * from './more-stars';\nexport * from 'kit/build';\nexport * from 'legacy';\n`,
 	'src/more-stars.ts': `'use client';\nexport * from './stars';\nexport * from './plain';\nexport const More = () => null;\n`,
 	'src/registry.ts': `export const load = () => import('./hero');\n`,
 	'src/hero.tsx': `import * as React from 'react';\nimport { Button } from './button';\nexport { Button, React };\n`,
@@ -151,8 +154,13 @@ describe('server environment', () => {
 	};
 	const createConfig = (globalScriptResolution?: 'browser-build') => {
 		const integration = createStringMarkupIntegration({ extensions: ['.ts'] });
-		const plugin = createServerEnvironmentPlugin();
-		integration.plugins = () => [plugin];
+		let plugin: EcoBuildPlugin | undefined;
+		const content: EcoBuildPlugin = {
+			name: 'content',
+			setup: (build) =>
+				build.onResolve({ filter: /^content:button$/ }, () => ({ path: path.join(appDir, 'src/button.tsx') })),
+		};
+		integration.plugins = (app) => [content, (plugin ??= createServerEnvironmentPlugin(app, mdxDocuments))];
 		return finalizeEcoPagesConfig(createFixtureUserConfig({ rootDir: appDir, integrations: [integration] }), {
 			globalScriptResolution,
 		});
@@ -170,7 +178,7 @@ describe('server environment', () => {
 		expect(graph.feed.kind).toBe('require');
 		expect(Object.keys(graph.feed.plain)).toEqual(['default']);
 		expect(isReference(graph.feed.plain.default)).toBe(true);
-		expect(Object.keys(graph.feed.stars).sort()).toEqual(['Button', 'More', 'Theme']);
+		expect(Object.keys(graph.feed.stars).sort()).toEqual(['Button', 'More', 'Theme', 'build', 'kind', 'pageOnly']);
 		expect(isReference(graph.feed.stars.Theme)).toBe(true);
 		expect(isReference(graph.feed.IsolatedPanel)).toBe(true);
 		expect(isReference(await graph.feed.loadIsolated())).toBe(true);
@@ -193,7 +201,12 @@ describe('server environment', () => {
 			path.join(appDir, 'node_modules/isolated'),
 			'dir',
 		);
-		for (const name of ['react', 'react-dom', 'react-server-dom-parcel']) link(name);
+		for (const name of ['react', 'react-dom', 'react-server-dom-parcel', '@ecopages/core', 'zod']) link(name);
+		symlinkSync(
+			realpathSync(path.resolve(PACKAGES, '..')),
+			path.join(appDir, 'node_modules/@ecopages/react'),
+			'dir',
+		);
 	});
 	afterEach(() => {
 		vi.unstubAllEnvs();
@@ -234,16 +247,61 @@ describe('server environment', () => {
 		graph.markDirty([path.join(appDir, 'src/plain.tsx')]);
 		const fourth = await graph.importModule<Graph>(entry);
 		expect(Object.keys(fourth.feed.plain).sort()).toEqual(['Added', 'default']);
-		expect(Object.keys(fourth.feed.stars).sort()).toEqual(['Added', 'Button', 'More', 'Theme']);
+		expect(Object.keys(fourth.feed.stars).sort()).toEqual([
+			'Added',
+			'Button',
+			'More',
+			'Theme',
+			'build',
+			'kind',
+			'pageOnly',
+		]);
 	});
 
-	it('names the export to write when it cannot read the names of a client module', async () => {
+	it.each([
+		['absent', 'is not installed'],
+		['opaque', 'makes its exports as it runs'],
+	])('names the export to write when a client module exports all of %s, which %s', async (name) => {
 		vi.stubEnv('NODE_ENV', 'development');
-		write('src/registry.ts', `${SOURCES['src/registry.ts']}export * from 'isolated';\n`);
+		write('src/stars.ts', `${SOURCES['src/stars.ts']}export * from '${name}';\n`);
+		write('node_modules/opaque/package.json', JSON.stringify({ name: 'opaque', version: '1.0.0' }));
+		write('node_modules/opaque/index.js', `module.exports = Object.fromEntries([['made', 1]]);\n`);
 		const graph = await attachDevServerGraph(await createConfig());
 
 		await expect(graph.importModule(path.join(appDir, 'src/pages/index.ts'))).rejects.toThrow(
-			"export { Name } from 'isolated'",
+			`export { Name } from '${name}'`,
+		);
+	});
+
+	it('refers to a client module another plugin resolves an import to', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		write('src/registry.ts', `export { Button as load } from 'content:button';\n`);
+		const graph = await attachDevServerGraph(await createConfig());
+
+		const { feed } = await graph.importModule<Graph>(path.join(appDir, 'src/pages/index.ts'));
+		expect(isReference(feed.load)).toBe(true);
+	});
+
+	it('names the renderer of React DOM that server code cannot import', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		write('src/registry.ts', `import 'react-dom/server';\n${SOURCES['src/registry.ts']}`);
+		const graph = await attachDevServerGraph(await createConfig());
+
+		await expect(graph.importModule(path.join(appDir, 'src/pages/index.ts'))).rejects.toThrow(
+			'imports react-dom/server, which React has not got for server components',
+		);
+	});
+
+	it('names the fix for an island with no name beside server code', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		write(
+			'src/registry.ts',
+			`import { eco } from '@ecopages/core';\n${SOURCES['src/registry.ts']}export default eco.component({ island: true, render: () => null });\n`,
+		);
+		const graph = await attachDevServerGraph(await createConfig());
+
+		await expect(graph.importModule(path.join(appDir, 'src/pages/index.ts'))).rejects.toThrow(
+			'exports an island with no name. Write "export const Name',
 		);
 	});
 });

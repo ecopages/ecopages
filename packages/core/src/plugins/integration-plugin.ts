@@ -329,6 +329,18 @@ export abstract class IntegrationPlugin<C = EcoPagesElement> {
 	compilePageModule?(filePath: string, appConfig: EcoPagesAppConfig): EcoPageFile | Promise<EcoPageFile>;
 
 	/**
+	 * The query the build loads the imports of `file` under. `query` is the one `file` itself is loaded under: return it
+	 * to change nothing, another to give the imports a variant this Integration builds, or an empty string to leave one.
+	 *
+	 * @remarks
+	 * A Page names the Components its plain modules import, to collect their Dependencies. Those must be the ones that
+	 * render, and a variant is a module of its own.
+	 */
+	importQuery(_file: string, _source: string, query: string): string {
+		return query;
+	}
+
+	/**
 	 * Records a {@link compilePageModule} result so production can import it without compiling: the serve half
 	 * restores it ({@link ServeIntegration.reviveCompiledPageModule}).
 	 */

@@ -431,6 +431,7 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 
 	const textFrame = Buffer.from([0x81, 0x81, 0, 0, 0, 0, 120]);
 	const invalidFrame = Buffer.from([0xff, 0xff, 0, 0, 0, 0]);
+	const pingFrame = Buffer.from([0x89, 0x80, 0, 0, 0, 0]);
 	const boom = () => {
 		throw new Error('boom');
 	};
@@ -551,6 +552,113 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 
 		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 		expect(onMessage).not.toHaveBeenCalled();
+	});
+
+	it('passes no message to onMessage once the app has called close(), one held for onConnect included', async () => {
+		vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
+		const ready = Promise.withResolvers<void>();
+		const onMessage = vi.fn();
+		const onError = vi.fn();
+		const { socket, read } = await openRaw({
+			onConnect: async (connection) => {
+				await ready.promise;
+				connection.close(4401);
+			},
+			onMessage,
+			onError,
+		});
+		await vi.waitFor(() => expect(read()).toContain('101'));
+		socket.write(Buffer.concat([textFrame, pingFrame]));
+		await vi.waitFor(() => expect(read()).toContain('\x8a'));
+
+		ready.resolve();
+		await vi.waitFor(() => expect(read()).toContain('\x88'));
+		socket.write(Buffer.concat([textFrame, invalidFrame]));
+
+		await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce());
+		expect(onMessage).not.toHaveBeenCalled();
+	});
+
+	it('passes no message to onMessage while a close() waits for a Blob', async () => {
+		const onMessage = vi.fn((connection: EcopagesSocket) => {
+			connection.send(new Blob(['blob']));
+			connection.close(4000);
+		});
+		const { client, received } = await open({ onMessage });
+
+		client.send('first');
+		client.send('second');
+
+		await vi.waitFor(() => expect(received).toEqual(['blob', 'close 4000']));
+		expect(onMessage).toHaveBeenCalledOnce();
+	});
+
+	it('passes on no further held message once onMessage has called close()', async () => {
+		const ready = Promise.withResolvers<void>();
+		const onMessage = vi.fn((connection: EcopagesSocket) => connection.close(4000));
+		const { client, received } = await open({ onConnect: () => ready.promise, onMessage });
+
+		client.send('first');
+		client.send('second');
+		await new Promise((resolve) => client.ping(resolve));
+		await new Promise((resolve) => client.once('pong', resolve));
+		ready.resolve();
+
+		await vi.waitFor(() => expect(received).toEqual(['close 4000']));
+		expect(onMessage).toHaveBeenCalledOnce();
+	});
+
+	it('closes a connection that sends more bytes than the limit while onConnect is pending with 1008', async () => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const ready = Promise.withResolvers<void>();
+		const onMessage = vi.fn();
+		const { client, received } = await open({ onConnect: () => ready.promise, onMessage });
+
+		client.send(new Uint8Array(HELD_MESSAGES_LIMIT.bytes + 1));
+
+		await vi.waitFor(() => expect(received).toEqual(['close 1008']));
+		ready.resolve();
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(onMessage).not.toHaveBeenCalled();
+	});
+
+	it('answers 500 when the upgrade cannot be handled', async () => {
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		const server = new EventEmitter();
+		attachNodeHttpWebSocketUpgrades(server as unknown as NodeHttpServer, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: anyHostPolicy,
+			basePath: '',
+			websocketHandlers: new Map(),
+			preflight: boom,
+		});
+
+		const socket = { on: vi.fn(), once: vi.fn(), destroy: vi.fn(), end: vi.fn() };
+		server.emit('upgrade', { url: '/ws', headers: { host: 'localhost' } }, socket, Buffer.alloc(0));
+
+		expect(socket.end).toHaveBeenCalledWith(expect.stringMatching(/^HTTP\/1\.1 500 /));
+	});
+
+	it('destroys the socket when its refusal cannot be written', async () => {
+		vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
+		const server = new EventEmitter();
+		attachNodeHttpWebSocketUpgrades(server as unknown as NodeHttpServer, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: anyHostPolicy,
+			basePath: '',
+			websocketHandlers: new Map([['/ws', { context: boom }]]),
+		});
+		const socket = { on: vi.fn(), once: vi.fn(), off: vi.fn(), destroy: vi.fn(), end: vi.fn(boom) };
+
+		server.emit(
+			'upgrade',
+			{ url: '/ws', method: 'GET', headers: { ...handshake, host: 'localhost' } },
+			socket,
+			Buffer.alloc(0),
+		);
+
+		await vi.waitFor(() => expect(socket.destroy).toHaveBeenCalledOnce());
 	});
 
 	it('calls no other hook after a failed onConnect', async () => {

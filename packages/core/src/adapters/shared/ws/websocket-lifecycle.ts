@@ -85,6 +85,7 @@ class OutgoingMessages {
 	}
 
 	close(code?: number, reason?: string): void {
+		this.transport.stopReceiving();
 		if (this.pending) this.enqueue(() => this.transport.close(code, reason));
 		else this.transport.close(code, reason);
 	}
@@ -223,28 +224,42 @@ export const HELD_MESSAGES_LIMIT = { count: 1000, bytes: 1024 * 1024 } as const;
 
 /**
  * Holds the events of a connection until its `onConnect` has finished, then passes them on: messages first, then the
- * end of the connection.
+ * end of the connection. After {@link refuseMessages} no message is passed on.
  *
  * @remarks
  * Held here rather than by pausing the socket, which would not notice then that the client left.
  */
 export class HeldWebSocketEvents {
 	private pending = true;
+	private refusing = false;
 	private messages: Array<() => void> = [];
 	private bytes = 0;
 	private events: Array<() => void> = [];
 
-	/** Runs `deliver` now or once released. Returns `false`, and drops every held message, when the limit is passed. */
+	/**
+	 * Runs `deliver` now or once released, unless messages are refused. Returns `false`, and refuses messages from then
+	 * on, when this one passes the limit.
+	 */
 	message(byteLength: number, deliver: () => void): boolean {
+		if (this.refusing) return true;
+		const unlessRefused = () => {
+			if (!this.refusing) deliver();
+		};
 		if (!this.pending) {
-			deliver();
+			unlessRefused();
 			return true;
 		}
-		this.messages.push(deliver);
+		this.messages.push(unlessRefused);
 		this.bytes += byteLength;
 		if (this.messages.length <= HELD_MESSAGES_LIMIT.count && this.bytes <= HELD_MESSAGES_LIMIT.bytes) return true;
-		this.dropMessages();
+		this.refuseMessages();
 		return false;
+	}
+
+	/** Drops the held messages and every later one. */
+	refuseMessages(): void {
+		this.refusing = true;
+		this.dropMessages();
 	}
 
 	/** Runs `deliver` now, or once released and after the messages. */

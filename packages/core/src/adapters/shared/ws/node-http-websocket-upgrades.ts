@@ -160,6 +160,9 @@ function toIncomingMessage(data: RawData, isBinary: boolean): IncomingWebSocketM
  * Runs the hooks of one open connection.
  *
  * @remarks
+ * Once the server has ended the connection, or the app has called `close()`, no message reaches `onMessage`, although
+ * the client may send on until it answers the close.
+ *
  * The listeners are attached before `onConnect` runs, and what arrives while it is pending waits for it: messages up to
  * a limit, past which the connection is closed with 1008. So the hooks of a connection always start in the order
  * `onConnect`, messages, `onClose`, and `onClose` runs exactly once for every connection whose `onConnect` succeeded,
@@ -177,18 +180,16 @@ async function setupNodeWebSocketConnection(
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
 	const events = new HeldWebSocketEvents();
-	const socket = adaptNodeWebSocket(ws, kind, params, search, context, closed.signal, () => {});
-	let refused = false;
+	const socket = adaptNodeWebSocket(ws, kind, params, search, context, closed.signal, () => events.refuseMessages());
 
 	ws.on('message', (data, isBinary) => {
-		if (refused || !handler.onMessage) return;
+		if (!handler.onMessage) return;
 		const message = toIncomingMessage(data, isBinary);
 		const byteLength = message.kind === 'text' ? Buffer.byteLength(message.text) : message.data.byteLength;
 		const taken = events.message(byteLength, () => {
 			void runWebSocketHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
 		});
 		if (taken) return;
-		refused = true;
 		appLogger.warn(`[WS:${kind}] closed a connection that sent too much before onConnect finished.`);
 		ws.close(1008, 'Too much data before the connection was ready');
 	});
@@ -209,7 +210,7 @@ async function setupNodeWebSocketConnection(
 		await handler.onConnect?.(socket);
 	} catch (error) {
 		appLogger.error(`[WS:${kind}] onConnect failed:`, error as Error);
-		refused = true;
+		events.refuseMessages();
 		ws.close(1011, 'onConnect failed');
 		return;
 	}

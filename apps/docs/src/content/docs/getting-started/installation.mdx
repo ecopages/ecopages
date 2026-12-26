@@ -200,7 +200,7 @@ The templates and the `package.json` above define these scripts. Run them with y
 - `dev:watch`: Starts the development server and restarts it on every server change. Use it when a change does not show with `dev`.
 - `build`: Builds your project into `dist/client/` and, when needed, `dist/server/`.
 - `start`: Runs `ecopages preview` in a static-only app. Change it to `ecopages start` when the app gets a server: API handlers, WebSocket handlers, endpoint files, a Dynamic, revalidating or middleware Page, or a dynamic or revalidating `cache.defaultStrategy`. `ecopages start` runs the production server from `dist/server/`, and stops with a message when there is none.
-- `preview`: Rebuilds the output and serves `dist/client/` locally for verification.
+- `preview`: Rebuilds the output and serves `dist/client/` locally for verification. It serves files only, so Dynamic Pages, API handlers and server functions need `ecopages start`.
 - `typecheck`: Writes the types entry, then checks the types.
 
 ## Project structure
@@ -233,21 +233,21 @@ my-project/
 
 ## Environment variables
 
-No environment variable is required. To override a setting, create a `.env` file in your project root and add it to `.gitignore`.
+No environment variable is required. To override a setting, create a `.env` file in your project root, add it to `.gitignore`, and uncomment only the lines you need. With `ECOPAGES_BASE_URL` set, `ecopages start` refuses every other host, `localhost` included.
 
 ```bash
 # filepath: .env
 # The site's origin when eco.config.ts sets no baseUrl; `ecopages start` uses it even when the config sets one
-ECOPAGES_BASE_URL=https://staging.your-production-domain.com
+# ECOPAGES_BASE_URL=https://staging.your-production-domain.com
 
 # Overrides the hostname the server listens on (Default: localhost)
-ECOPAGES_HOSTNAME=0.0.0.0
+# ECOPAGES_HOSTNAME=0.0.0.0
 
 # Overrides the port the server listens on (Default: 3000)
-ECOPAGES_PORT=8080
+# ECOPAGES_PORT=8080
 
 # Enable debug logging (Default: false)
-ECOPAGES_LOGGER_DEBUG=true
+# ECOPAGES_LOGGER_DEBUG=true
 ```
 
 **Configuration Precedence:**

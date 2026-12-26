@@ -237,13 +237,15 @@ function toUrlImport(params: string): string {
  * The `url()` form of an `@import` of `file`, written from `entryFile`, where it moves to.
  *
  * @remarks
- * A specifier that is not a path from `file` to the real path `target`, such as a package name, stays as written.
+ * A specifier that is not a path from `file` to the real path `target`, such as a package name, stays as written. The
+ * path starts at the real directory of `file`, as it does for `postcss-import`.
  */
 function hoistedParams(node: postcss.AtRule, file: string, target: string, entryFile: string): string {
 	const params = toUrlImport(node.params);
-	const named = path.resolve(path.dirname(file), importSpecifier(node) ?? '');
+	if (file === entryFile) return params;
+	const named = path.resolve(path.dirname(fileSystem.realpath(file)), importSpecifier(node) ?? '');
 	const isPath = fileSystem.exists(named) && fileSystem.realpath(named) === target;
-	return file === entryFile || !isPath ? params : rebaseStylesheetReferences(params, file, entryFile);
+	return isPath ? rebaseStylesheetReferences(params, file, entryFile) : params;
 }
 
 /**

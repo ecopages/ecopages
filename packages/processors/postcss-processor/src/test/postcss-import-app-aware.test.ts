@@ -327,14 +327,16 @@ describe('an @import of a file that is not a stylesheet', () => {
 
 	test('names the file of a partial in a linked folder from the stylesheet it moves to', async () => {
 		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined as never);
-		mkdirSync(path.join(appRoot, 'shared'));
-		write('shared/data.txt', 'data');
-		write('shared/a.css', "@import './data.txt';\n.a{color:red}");
-		symlinkSync('../shared', path.join(appRoot, 'src/vendor'));
+		mkdirSync(path.join(appRoot, 'shared/css'), { recursive: true });
+		write('shared/css/data.txt', 'data');
+		write('shared/above.txt', 'data');
+		write('shared/css/a.css', "@import './data.txt';\n@import '../above.txt';\n.a{color:red}");
+		symlinkSync('../shared/css', path.join(appRoot, 'src/vendor'));
 
 		const result = await run("@import './vendor/a.css';");
 
-		expect(result.css).toContain('../shared/data.txt');
+		expect(result.css).toContain('../shared/css/data.txt');
+		expect(result.css).toContain('../shared/above.txt');
 	});
 
 	test('names the file of a partial from the stylesheet it moves to', async () => {

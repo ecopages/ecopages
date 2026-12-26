@@ -491,6 +491,25 @@ describe('rewriteForeignImports module variants', () => {
 		}
 	});
 
+	it.each([
+		['./icons.ts', './aliases.ts'],
+		['./aliases.ts', './icons.ts'],
+	])('wraps a namespace a barrel renames, whichever it exports first: %s', (first, second) => {
+		const root = createProject();
+		try {
+			writeFileSync(path.join(root, 'components/icons.ts'), "export * as LitIcons from './counter.lit.tsx';");
+			writeFileSync(path.join(root, 'components/aliases.ts'), "export { LitIcons as Icons } from './icons.ts';");
+			writeFileSync(
+				path.join(root, 'components/all.ts'),
+				`export * from '${first}';\nexport * from '${second}';`,
+			);
+			const output = rewrite(root, "import { Icons } from './components/all.ts';\nexport default Icons.Named;");
+			expect(output).toContain('const Icons = __ecoForeignBoundaryNamespace(');
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it('keeps the plain id of a module no other graph shares', () => {
 		const root = createProject();
 		try {

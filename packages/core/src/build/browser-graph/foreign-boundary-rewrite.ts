@@ -294,8 +294,9 @@ class ForeignExports {
 	 * Eco Component gets its boundary, and any other member comes back unchanged.
 	 */
 	isForeignNamespace(filePath: string, name: string, seen = new Set<string>()): boolean {
-		if (this.options.isForeignFile(filePath) || seen.has(filePath)) return false;
-		seen.add(filePath);
+		const question = `${filePath}\n${name}`;
+		if (this.options.isForeignFile(filePath) || seen.has(question)) return false;
+		seen.add(question);
 		const explicit = this.getDeclaredExports(filePath)?.names.has(name) === true;
 		for (const node of this.getReexports(filePath)) {
 			const target = this.resolve(filePath, node.source.value as string);

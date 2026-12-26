@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { PassThrough, Readable, Writable } from 'node:stream';
+import { runWithComponentRenderContext } from '@ecopages/core/integration';
 import { getForeignSubtreeKey } from '../../hydration/foreign-subtree.ts';
 import { Logger } from '@ecopages/logger';
 import { createElement, Fragment, Suspense, use, useId, type FunctionComponent, type ReactNode } from 'react';
@@ -30,6 +31,7 @@ import {
 } from './flight-data.ts';
 import { explainServerError } from './explain-server-error.ts';
 import { isInsideFlight, runInsideFlight } from './inside-flight.ts';
+import { wrapInFlight } from './lazy-trigger.ts';
 import { assertPartProps } from './part-props.ts';
 import { getPartSignal } from './part-signal.ts';
 import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
@@ -57,7 +59,7 @@ export type FlightRenderer = {
 export type FlightRuntime = {
 	createPart(identity: DeclaredIdentity, render: PartRender): FunctionComponent<Record<string, unknown>>;
 	/** Streams `model` to the caller, and ends the call's lifetime with the response, or aborts it when nobody reads on. */
-	respond(model: unknown, lifetime: CallLifetime): Response;
+	respond(model: unknown, lifetime: CallLifetime): Promise<Response>;
 	/** The element a refresh renders: the part with slots in place of the children the Page keeps. */
 	renderPart(render: PartRender, props: Record<string, unknown>, signal: AbortSignal): ReactNode;
 };
@@ -208,12 +210,20 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 	return {
 		createPart,
 		renderPart,
-		respond(model, lifetime) {
+		/** @remarks No Page renders around it, so it opens the render context the lazy triggers of its Components need. */
+		async respond(model, lifetime) {
 			const body = new PassThrough();
-			const flightRender = start(model, {
-				signal: lifetime.signal,
-				hasLeft: () => body.destroyed || lifetime.hasLeft(),
-			});
+			const { value: flightRender } = await runWithComponentRenderContext(
+				{
+					currentIntegration: 'react',
+					wrapContent: (content, wrapper) => wrapInFlight(content as ReactNode, wrapper),
+				},
+				async () =>
+					start(model, {
+						signal: lifetime.signal,
+						hasLeft: () => body.destroyed || lifetime.hasLeft(),
+					}),
+			);
 			body.once('close', () => {
 				if (!body.readableEnded) lifetime.leave();
 				lifetime.end();

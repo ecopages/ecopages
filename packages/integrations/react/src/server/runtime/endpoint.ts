@@ -50,9 +50,9 @@ export function createServerFunctionRoute(options: ServerFunctionRouteOptions): 
 			if (refusal) return refusal;
 			const lifetime = startLifetime(context.request.signal, timeoutMs);
 			let streams = false;
-			const respond: Respond = ({ flight }, value) => {
+			const respond: Respond = async ({ flight }, value) => {
 				if (lifetime.hasExpired()) throw new Error('The caller already has its answer.');
-				const response = flight?.respond(value, lifetime);
+				const response = await flight?.respond(value, lifetime);
 				streams = response !== undefined;
 				return response;
 			};
@@ -105,7 +105,7 @@ function explainRedirect(response: Response, request: Request): Response {
 }
 
 /** Streams the value of a function with Flight output, or gives `undefined` for one that answers with data. */
-type Respond = (definition: ServerFunctionDefinition, value: unknown) => Response | undefined;
+type Respond = (definition: ServerFunctionDefinition, value: unknown) => Promise<Response | undefined>;
 
 async function call(
 	definition: ServerFunctionDefinition,
@@ -139,7 +139,7 @@ async function call(
 		if (signal.aborted) return refuseEnded();
 	}
 	const value = await definition.handler({ request, locals, input, signal });
-	const streamed = respond(definition, value);
+	const streamed = await respond(definition, value);
 	if (streamed) return streamed;
 	assertJsonResult(definition, value);
 	return Response.json({ value }, { headers: { 'Cache-Control': 'no-store' } });

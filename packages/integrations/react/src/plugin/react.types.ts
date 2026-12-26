@@ -1,4 +1,5 @@
-import type { AssetDefinition } from '@ecopages/core/integration';
+import type { AssetDefinition, ContentWrapper } from '@ecopages/core/integration';
+import type { ReactNode } from 'react';
 import type { MdxCompilerOptionsInput } from '@ecopages/mdx/core/utils';
 import type { ReactRouterAdapter } from '../contracts/router-adapter.ts';
 import type { HmrPageMetadataCache } from '../hmr/page-metadata-cache.ts';
@@ -95,4 +96,9 @@ export type ReactRendererConfig = {
 	 * boundaries are served as their fallback when the limit fires.
 	 */
 	renderTimeoutMs?: number;
+	/**
+	 * Puts the lazy trigger on content that React Flight renders, or returns `undefined` for any other content.
+	 * The server components option sets it.
+	 */
+	wrapFlightContent?: (content: ReactNode, wrapper: ContentWrapper) => ReactNode | undefined;
 };

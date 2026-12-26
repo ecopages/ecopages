@@ -16,7 +16,7 @@ const requireUser = createGuard((context, next) => {
 });
 
 function setup() {
-	const respond = vi.fn(() => new Response('flight'));
+	const respond = vi.fn(async () => new Response('flight'));
 	const check = vi.fn();
 	const flight = {
 		createPart: () => () => null,
@@ -69,7 +69,7 @@ describe('serverComponent({ refresh })', () => {
 	const declare = (refresh: object) => {
 		const flight = {
 			createPart: () => () => null,
-			respond: () => new Response('flight'),
+			respond: async () => new Response('flight'),
 			renderPart: () => null as never,
 		} as Partial<FlightRuntime> as FlightRuntime;
 		return serverComponent(

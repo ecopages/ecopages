@@ -1,3 +1,4 @@
+import { eco } from '@ecopages/core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import { Writable } from 'node:stream';
@@ -5,6 +6,7 @@ import { path } from '@ecopages/file-system/path';
 import { createElement, useState, type ComponentType, type ReactNode } from 'react';
 import { renderToPipeableStream } from 'react-dom/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setResolvedLazyTriggers } from '../../../../../core/src/eco/component-internal-state.ts';
 import { runWithRenderSignal } from '../../render/render-signal.ts';
 import { writeFlightModule } from '../build/flight-module.ts';
 import { markClientReference } from './client-reference.ts';
@@ -121,6 +123,37 @@ describe('props that do not reach the browser as they are', () => {
 	});
 });
 
+describe('a Component with a lazy script in the output of a function or a refresh', () => {
+	const lazy = (render: () => ReactNode) => {
+		const component = eco.component<object, ReactNode>({
+			integration: 'react',
+			identity: { id: 'lazy', file: 'src/lazy.tsx', integration: 'react' },
+			render,
+		});
+		setResolvedLazyTriggers(component.config!, [{ triggerId: 'eco-trigger-lazy', rules: [] }]);
+		return component as unknown as ComponentType;
+	};
+	const Inner = () => createElement('p', null, 'inner');
+
+	it.each([
+		['another component', () => createElement(Inner)],
+		['an element', () => createElement('p', null, 'inner')],
+	])('is a client reference around it, when its root is %s', async (_name, render) => {
+		const response = await flight.respond(createElement(lazy(render)), {
+			signal: new AbortController().signal,
+			end: () => undefined,
+			leave: () => undefined,
+			hasLeft: () => false,
+		});
+		const output = await response.text();
+		expect(output).toContain('"eco-lazy-trigger"');
+		expect(output).toContain('"LazyTrigger",[]]');
+		expect(output).toContain('"triggerId":"eco-trigger-lazy"');
+		expect(output).toContain('inner');
+		expect(output).not.toMatch(/data-eco-trigger|eco-trigger-root|src.{1,3}lazy/);
+	});
+});
+
 describe('the signal of a part', () => {
 	it.each([
 		['HTML only', (render: PartRender) => createServerPart(identity, render)],
@@ -145,7 +178,7 @@ describe('the signal of a part', () => {
 		const slow = () => createElement(async () => new Promise<ReactNode>(() => undefined));
 		for (const left of [true, false]) {
 			const limit = new AbortController();
-			const response = flight.respond(slow(), {
+			const response = await flight.respond(slow(), {
 				signal: limit.signal,
 				end: () => undefined,
 				leave: () => undefined,
@@ -162,12 +195,12 @@ describe('the signal of a part', () => {
 		const leave = vi.fn();
 		const { signal } = new AbortController();
 		const lifetime = { signal, end, leave, hasLeft: () => false };
-		const response = flight.respond(createElement('p', null, 'late'), lifetime);
+		const response = await flight.respond(createElement('p', null, 'late'), lifetime);
 		expect(end).not.toHaveBeenCalled();
 		expect(await response.text()).toContain('late');
 		await vi.waitFor(() => expect(end).toHaveBeenCalledOnce());
 		expect(leave).not.toHaveBeenCalled();
-		const left = flight.respond(createElement('p'), lifetime);
+		const left = await flight.respond(createElement('p'), lifetime);
 		await left.body!.cancel();
 		await vi.waitFor(() => expect(end).toHaveBeenCalledTimes(2));
 		expect(leave).toHaveBeenCalledOnce();

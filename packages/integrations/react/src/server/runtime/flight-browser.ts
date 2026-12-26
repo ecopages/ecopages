@@ -37,7 +37,8 @@ import {
 	FLIGHT_KEY_ATTRIBUTE,
 	FLIGHT_LAST_ATTRIBUTE,
 } from './flight-data.ts';
-import { PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
+import { LazyTrigger } from './lazy-trigger-browser.ts';
+import { LAZY_TRIGGER_MODULE_ID, PartRefreshContext, PartSlotsContext, Slot, SLOT_MODULE_ID } from './part-context.ts';
 import { describeForeignAnswer, readFailure } from './read-failure.ts';
 import { nextRequest, showRefreshed, type ShownOutput } from './shown-output.ts';
 
@@ -45,6 +46,7 @@ export { registerClientModule } from './client-reference.ts';
 
 installModuleRequire();
 registerClientModule(SLOT_MODULE_ID, { Slot });
+registerClientModule(LAZY_TRIGGER_MODULE_ID, { LazyTrigger });
 
 type Tree = Promise<ReactNode>;
 

@@ -16,3 +16,6 @@ export function Slot({ name }: { name: string }): ReactNode {
 
 /** The id and export React writes for {@link Slot}. */
 export const SLOT_MODULE_ID = 'eco-slot';
+
+/** The module id of the client reference around a Component with a lazy script (`lazy-trigger.ts`). */
+export const LAZY_TRIGGER_MODULE_ID = 'eco-lazy-trigger';

@@ -586,8 +586,8 @@ export class NodeServerAdapter {
 	 * - A `WebSocketServer` is attached to the existing HTTP server via the
 	 *   `upgrade` event (no separate port needed).
 	 * - `NodeClientBridge` tracks active WebSocket connections and handles
-	 *   broadcast + heartbeat cleanup.
-	 * - The watch-only `DevSession` owns HMR, watches the filesystem and triggers incremental
+	 *   broadcast.
+	 * - The watch-only `DevSession` owns HMR and the heartbeat, watches the filesystem and triggers incremental
 	 *   rebuilds, notifying connected clients via the bridge.
 	 * - Shared watcher bootstrapping listens for route-level file changes and
 	 *   refreshes the router and response handlers when pages are added or removed.

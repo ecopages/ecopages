@@ -159,6 +159,28 @@ describe('NodeRuntimeHost', () => {
 		expect(kept.received).toMatch(/connection: close[\s\S]*late done/iu);
 	});
 
+	it('does not count a pipelined request as open once its connection is lost', async () => {
+		const requests: Request[] = [];
+		const host = new NodeRuntimeHost(new NodeHttpRequestBridge());
+		const server = await host.start({
+			hostPolicy: anyHostPolicy,
+			hostname: '127.0.0.1',
+			port: 0,
+			handleRequest: (request) => {
+				requests.push(request);
+				return new Promise<Response>(() => {});
+			},
+		});
+		const socket = connect((server.address() as AddressInfo).port, '127.0.0.1');
+		socket.write(['/slow', '/quick'].map((path) => `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`).join(''));
+		await vi.waitFor(() => expect(requests).toHaveLength(2));
+
+		socket.destroy();
+
+		await vi.waitFor(() => expect(requests.map(({ signal }) => signal.aborted)).toEqual([true, true]));
+		await host.stop(server, { drainResponsesForMs: 60_000 });
+	});
+
 	it('preserves the configured hostname in the reported runtime origin', () => {
 		const host = new NodeRuntimeHost({} as never);
 		const server = {

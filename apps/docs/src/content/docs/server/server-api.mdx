@@ -69,7 +69,7 @@ app.onStop(async () => {
 await app.start();
 ```
 
-The callbacks run on `SIGTERM` or `SIGINT` in production, for `app.stop()`, and before `ecopages dev` restarts the server. They run one after another, in the order you added them, once no request is open and no page is being rebuilt in the background. One that throws is reported, and the others still run. The `OnStopCallback` type is exported from `@ecopages/core/create-app`.
+The callbacks run on `SIGTERM` or `SIGINT` in production, for `app.stop()`, and before `ecopages dev` restarts the server. When `start()` fails and your program goes on, call `app.stop()` to run them. They run one after another, in the order you added them, once no request is open, no page is being rendered or rebuilt, and the async work of your [WebSocket hooks](/docs/server/websockets) has ended, within the time each of them has. One that throws is reported, and the others still run. The `OnStopCallback` type is exported from `@ecopages/core/create-app`.
 
 The whole stop has 9 seconds, and 3 in a development restart. A callback that is still running then is named in the log, and the process ends without it. Do not wait for `app.stop()` inside a callback, since it waits for the callback.
 

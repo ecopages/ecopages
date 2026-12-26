@@ -118,7 +118,7 @@ The second check reads the hooks of React from an internal field. A test fails w
 1. Only a `POST` reaches the route, which refuses a cross-site caller. The route sets `crossSite: false` and runs the check itself, so the app's `csrf` option cannot switch it off; only `allowedOrigins` adds an origin.
 2. The id is looked up. A request that is not `application/json` gets a `415`, and the declared body size is compared with `maxBodySize`.
 3. `middleware` runs. It holds a guard, or `anyone`.
-4. The body is read and `input` validated.
+4. The body is read and `input` validated. Without `input`, the handler gets a request whose body fails with a `413` past `maxBodySize`, since a body sent in chunks declares no size.
 5. For a refresh, `check` runs and then the part renders. For a function, the handler runs.
 
 One time limit covers all of it, and no step starts after it has passed, so a write never follows a `504`. The signal of a call comes from a controller of its own, whose listener and timer go when the answer has been sent. When the caller drops a streamed answer, the signal aborts too.

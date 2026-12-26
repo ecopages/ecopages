@@ -331,4 +331,54 @@ describe('the server function route', () => {
 		const { reference } = setup();
 		await expect((reference as () => Promise<unknown>)()).rejects.toThrow(/called while the server rendered/);
 	});
+
+	it.each([
+		['under', 40, 'read'],
+		['over', 60, 'refused'],
+	])(
+		'counts a body sent without its length that a handler reads itself: %s the limit',
+		async (_name, size, outcome) => {
+			let seen: Request | undefined;
+			const read = serverFunction(
+				{
+					middleware: [anyone],
+					handler: async ({ request }) => {
+						seen = request;
+						return (await request.text()).length;
+					},
+				},
+				identity,
+			);
+			const route = createServerFunctionRoute({
+				maxBodySize: 50,
+				appMaxBodySize: 1024,
+				find: async () => getServerFunctionDefinition(read),
+			});
+			const caller = new AbortController();
+			const request = new Request('http://app.test/_eco/server/known?a=1', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+				body: new ReadableStream({
+					start(controller) {
+						controller.enqueue(new Uint8Array(size / 2).fill(97));
+						controller.enqueue(new Uint8Array(size / 2).fill(97));
+						controller.close();
+					},
+				}),
+				signal: caller.signal,
+				duplex: 'half',
+			} as RequestInit);
+			const answer = route.handler({
+				request,
+				params: { id: 'known' },
+				locals: {},
+			} as unknown as ApiHandlerContext);
+			if (outcome === 'refused') await expect(answer).rejects.toMatchObject({ status: 413 });
+			else expect(await ((await answer) as Response).json()).toEqual({ value: size });
+			expect(seen!.url).toBe(request.url);
+			expect([...seen!.headers]).toEqual([...request.headers]);
+			caller.abort();
+			expect(seen!.signal.aborted).toBe(true);
+		},
+	);
 });

@@ -62,10 +62,14 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 	context: TContext,
 	closed: AbortSignal,
 	stopReceiving: () => void,
+	sent: (byteLength: number) => void,
 ): EcopagesSocket<TContext, TParams> {
 	return createEcopagesSocket(
 		{
-			send: (data) => ws.send(data),
+			send: (data) => {
+				ws.send(data);
+				sent(Buffer.byteLength(data));
+			},
 			close: (code, reason) => ws.close(code, reason),
 			terminate: () => ws.terminate(),
 			stopReceiving,
@@ -180,12 +184,22 @@ async function setupNodeWebSocketConnection(
 	wsMatch: WebSocketRouteMatch,
 	search: PageQuery,
 	context: unknown,
+	sent: (byteLength: number) => void,
 ): Promise<void> {
 	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
 	const events = new HeldWebSocketEvents();
-	const socket = adaptNodeWebSocket(ws, kind, params, search, context, closed.signal, () => events.refuseMessages());
+	const socket = adaptNodeWebSocket(
+		ws,
+		kind,
+		params,
+		search,
+		context,
+		closed.signal,
+		() => events.refuseMessages(),
+		sent,
+	);
 
 	ws.on('message', (data, isBinary) => {
 		if (!handler.onMessage) return;
@@ -259,7 +273,7 @@ export function attachNodeHttpWebSocketUpgrades(
 
 	const userWss = new WebSocketServer({ noServer: true });
 	const websocketRoutes = compileWebSocketRoutes(options.websocketHandlers);
-	if (websocketRoutes.length > 0) startWebSocketHeartbeat(userWss, server);
+	const heartbeat = startWebSocketHeartbeat(server);
 
 	const handleUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
 		const origin = resolveAllowedOrigin(req, options.runtimeOrigin, options.trustProxy, options.hostPolicy);
@@ -318,7 +332,7 @@ export function attachNodeHttpWebSocketUpgrades(
 				(context) => {
 					const received = stopReading();
 					userWss.handleUpgrade(req, socket, received, (ws) => {
-						void setupNodeWebSocketConnection(ws, match, search, context);
+						void setupNodeWebSocketConnection(ws, match, search, context, heartbeat.watch(ws, socket));
 					});
 				},
 				(error) => refuseUpgrade(socket, toRefusalStatus(error)),

@@ -21,7 +21,7 @@ import { NodeClientBridge } from './node-client-bridge.ts';
 import { HmrManager } from '../shared/hmr/hmr-manager.ts';
 import { ProjectWatcher } from '../../watchers/project-watcher.ts';
 import { attachNodeHttpWebSocketUpgrades } from '../shared/ws/node-http-websocket-upgrades.ts';
-import { startWebSocketHeartbeat } from '../shared/ws/websocket-heartbeat.ts';
+import { startWebSocketHeartbeat, type WebSocketHeartbeat } from '../shared/ws/websocket-heartbeat.ts';
 import { collectBrowserGraphEntryFiles } from '../../dev/transform-server/dev-browser-module-graph.ts';
 import { requireBuildRuntime } from '../../utils/app-runtime.ts';
 
@@ -73,6 +73,7 @@ export class DevSession {
 	private readonly bridge: NodeClientBridge;
 	private readonly hmrManager: HmrManager;
 	private readonly websocketServer = new WebSocketServer({ noServer: true, maxPayload: HMR_MAX_MESSAGE_BYTES });
+	private readonly heartbeat: WebSocketHeartbeat;
 	private readonly prewarmAbort = new AbortController();
 	private watcher: ProjectWatcher | undefined;
 	private prewarm: Promise<void> | undefined;
@@ -85,7 +86,7 @@ export class DevSession {
 		const { srcDir, distDir } = options.appConfig.absolutePaths;
 		this.bridge = new NodeClientBridge({ srcDir, distDir, basePath: options.appConfig.basePath });
 		this.hmrManager = new HmrManager({ appConfig: options.appConfig, bridge: this.bridge });
-		startWebSocketHeartbeat(this.websocketServer, this.websocketServer);
+		this.heartbeat = startWebSocketHeartbeat(this.websocketServer);
 	}
 
 	public async start(): Promise<void> {
@@ -194,6 +195,7 @@ export class DevSession {
 		if (url.pathname !== '/_hmr') return false;
 
 		this.websocketServer.handleUpgrade(request, socket, head, (ws) => {
+			this.heartbeat.watch(ws, socket);
 			this.bridge.subscribe(ws);
 			const change = url.searchParams.get(DEV_CHANGE_PARAM);
 			this.hmrManager.greetClient(ws, {

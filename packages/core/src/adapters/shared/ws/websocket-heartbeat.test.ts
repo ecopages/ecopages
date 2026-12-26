@@ -1,57 +1,123 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEARTBEAT_INTERVAL_MS, startWebSocketHeartbeat } from './websocket-heartbeat.ts';
+import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_JUDGED_BYTES, startWebSocketHeartbeat } from './websocket-heartbeat.ts';
 
-function createClient({ answers }: { answers: boolean }) {
-	const client = Object.assign(new EventEmitter(), {
-		ping: vi.fn(() => {
-			if (answers) client.emit('pong');
-		}),
-		terminate: vi.fn(),
-	});
-	return client;
+/** Lets the round that the interval started judge. */
+async function judged(): Promise<void> {
+	for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+async function rounds(count: number): Promise<void> {
+	for (let round = 0; round < count; round += 1) {
+		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+		await judged();
+	}
+}
+
+function createHeartbeat() {
+	const lifetime = new EventEmitter();
+	const heartbeat = startWebSocketHeartbeat(lifetime);
+	const connect = ({ answers = false } = {}) => {
+		const socket = new EventEmitter();
+		const client = Object.assign(new EventEmitter(), {
+			ping: vi.fn(() => {
+				if (answers) client.emit('pong');
+			}),
+			terminate: vi.fn(),
+		});
+		const sent = heartbeat.watch(client, socket);
+		return { client, socket, sent };
+	};
+	return { lifetime, connect };
 }
 
 describe('startWebSocketHeartbeat', () => {
-	beforeEach(() => void vi.useFakeTimers());
+	beforeEach(() => void vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }));
 	afterEach(() => {
 		vi.restoreAllMocks();
 		vi.useRealTimers();
 	});
 
-	it('pings each connection every interval, and keeps one that answers', () => {
-		const client = createClient({ answers: true });
-		startWebSocketHeartbeat({ clients: new Set([client]) }, new EventEmitter());
+	it('pings each connection every interval, and keeps one that answers', async () => {
+		const { client } = createHeartbeat().connect({ answers: true });
 
-		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3);
+		await rounds(3);
 
 		expect(client.ping).toHaveBeenCalledTimes(3);
 		expect(client.terminate).not.toHaveBeenCalled();
-		expect(client.listenerCount('pong')).toBe(0);
 	});
 
-	it('terminates a connection that has not answered by the next ping', () => {
-		const client = createClient({ answers: false });
-		startWebSocketHeartbeat({ clients: new Set([client]) }, new EventEmitter());
+	it('terminates a silent connection on the round after the ping', async () => {
+		const { client } = createHeartbeat().connect();
 
-		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+		await rounds(1);
 		expect(client.terminate).not.toHaveBeenCalled();
-		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+		await rounds(1);
 
 		expect(client.ping).toHaveBeenCalledOnce();
 		expect(client.terminate).toHaveBeenCalledOnce();
 	});
 
-	it('runs one interval for all connections, those that come later included, until the lifetime closes', () => {
-		const clients = new Set([createClient({ answers: true })]);
-		const lifetime = new EventEmitter();
-		startWebSocketHeartbeat({ clients }, lifetime);
-		const later = createClient({ answers: true });
-		clients.add(later);
+	it('keeps a connection that bytes arrived from since the last round, and ends it once they stop', async () => {
+		const { client, socket } = createHeartbeat().connect();
+
+		await rounds(1);
+		for (let round = 0; round < 4; round += 1) {
+			socket.emit('data');
+			await rounds(1);
+		}
+		expect(client.terminate).not.toHaveBeenCalled();
+		await rounds(1);
+
+		expect(client.terminate).toHaveBeenCalledOnce();
+	});
+
+	it('does not judge a ping sent behind more than the judged bytes, and judges again once it is answered', async () => {
+		const { client, sent } = createHeartbeat().connect();
+
+		sent(HEARTBEAT_JUDGED_BYTES + 1);
+		await rounds(5);
+		expect(client.terminate).not.toHaveBeenCalled();
+		client.emit('pong');
+		await rounds(2);
+
+		expect(client.terminate).toHaveBeenCalledOnce();
+	});
+
+	it('judges a ping behind at most the judged bytes, counting only what no answered ping came after', async () => {
+		const { client, sent } = createHeartbeat().connect();
+
+		sent(HEARTBEAT_JUDGED_BYTES * 2);
+		await rounds(1);
+		sent(HEARTBEAT_JUDGED_BYTES);
+		client.emit('pong');
+		await rounds(2);
+
+		expect(client.terminate).toHaveBeenCalledOnce();
+	});
+
+	it('reads what waits in the socket before it judges, after the event loop was blocked', async () => {
+		const { client, socket } = createHeartbeat().connect();
+		await rounds(1);
 
 		vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+		socket.emit('data');
+		client.emit('pong');
+		await judged();
+
+		expect(client.terminate).not.toHaveBeenCalled();
+	});
+
+	it('runs one interval for all connections until the lifetime closes, and drops a closed one', async () => {
+		const { lifetime, connect } = createHeartbeat();
+		const gone = connect({ answers: true });
+		const staying = connect({ answers: true });
+		gone.client.emit('close');
+
+		await rounds(1);
 		expect(vi.getTimerCount()).toBe(1);
-		expect(later.ping).toHaveBeenCalledOnce();
+		expect(gone.client.ping).not.toHaveBeenCalled();
+		expect(staying.client.ping).toHaveBeenCalledOnce();
 		lifetime.emit('close');
 
 		expect(vi.getTimerCount()).toBe(0);
@@ -60,9 +126,7 @@ describe('startWebSocketHeartbeat', () => {
 	it('does not keep the process alive', () => {
 		vi.useRealTimers();
 		const interval = vi.spyOn(globalThis, 'setInterval');
-		const lifetime = new EventEmitter();
-
-		startWebSocketHeartbeat({ clients: new Set() }, lifetime);
+		const { lifetime } = createHeartbeat();
 
 		const timer = interval.mock.results[0]!.value as NodeJS.Timeout;
 		expect(timer.hasRef()).toBe(false);

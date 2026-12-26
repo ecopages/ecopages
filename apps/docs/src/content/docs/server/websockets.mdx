@@ -176,7 +176,7 @@ Outgoing messages accept: `string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferVie
 ## Slow and Silent Clients
 
 - A client that does not read is disconnected. When a message is sent to a connection that already has more than 16 MiB waiting to be written, the server ends the connection without a close frame, logs a warning, and `onClose` runs with code 1006. The message that goes past 16 MiB is still sent, so one large message is not refused, but a `send` right after it ends the connection, and so can many large sends in a row. Send large data with `sendStream()`, which waits for the client.
-- The server pings each connection every 30 seconds and ends one that has not answered by the next ping, so `onClose` also runs, with code 1006, for a client that vanished. Browsers answer pings by themselves. An answer waits behind data still in transit, so a single message that takes longer than 30 seconds to travel can end the connection.
+- The server pings each connection every 30 seconds and ends one that has not answered by the next ping and has sent nothing since the last one, so `onClose` also runs, with code 1006, for a client that vanished. Browsers answer pings by themselves. A connection that still sends, however slowly, is kept, and so is one that was sent more than 64 KiB since it last answered, since the ping may still be on its way behind that data. If such a client vanished, the operating system ends the connection when its data stays unacknowledged, which can take some minutes.
 
 ## Broadcasting
 

@@ -14,7 +14,7 @@ import type { EcopagesSocket, EcopagesWebSocketHandler } from '../../../types/co
 import { createHostPolicy } from '../http/host-policy.ts';
 import { anyHostPolicy } from '../../node/host-policy.fixture.ts';
 import { attachNodeHttpWebSocketUpgrades } from './node-http-websocket-upgrades.ts';
-import { HEARTBEAT_INTERVAL_MS } from './websocket-heartbeat.ts';
+import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_JUDGED_BYTES } from './websocket-heartbeat.ts';
 import { HELD_MESSAGES_LIMIT } from './websocket-lifecycle.ts';
 
 const handshake = {
@@ -699,6 +699,53 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('keeps a silent connection while what was sent to it may still be on the way', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		onTestFinished(() => void vi.useRealTimers());
+		const { port } = await serve({
+			onConnect: (socket) => socket.send(new Uint8Array(HEARTBEAT_JUDGED_BYTES + 1)),
+		});
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`, { autoPong: false });
+		onTestFinished(() => client.terminate());
+		await once(client, 'message');
+
+		for (let round = 0; round < 3; round += 1) {
+			const turns = new Promise((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
+			vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+			await turns;
+		}
+		const answered = once(client, 'pong', { signal: AbortSignal.timeout(2000) });
+		client.ping();
+
+		await answered;
+	});
+
+	it('keeps a connection while a frame of it is still arriving, and ends it once nothing does', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		onTestFinished(() => void vi.useRealTimers());
+		const onClose = vi.fn();
+		const { socket, connections } = await openRaw({ onClose, onMessage: () => {} });
+		await once(socket, 'data');
+		const round = async () => {
+			const turns = new Promise((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
+			vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
+			await turns;
+		};
+		const startOfFrame = Buffer.from([0x82, 0xfe, 0x03, 0xe8, 0, 0, 0, 0]);
+
+		socket.write(startOfFrame);
+		for (let part = 0; part < 4; part += 1) {
+			await round();
+			socket.write(Buffer.alloc(10));
+		}
+		await round();
+		expect(await connections()).toBe(1);
+		await round();
+
+		await vi.waitFor(async () => expect(await connections()).toBe(0));
+		expect(onClose).toHaveBeenCalledOnce();
+	});
+
 	it('uncorks a socket as often as it says it is corked, also when the count does not go down', () => {
 		const server = new EventEmitter();
 		attachNodeHttpWebSocketUpgrades(server as unknown as NodeHttpServer, {
@@ -939,6 +986,8 @@ describe.each([
 			entry,
 			`import { createServer } from 'node:http';
 			import { setTimeout as delay } from 'node:timers/promises';
+			let round;
+			globalThis.setInterval = (beat) => { round = beat; return { unref() {} }; };
 			import { attachNodeHttpWebSocketUpgrades } from ${moduleUrl('./node-http-websocket-upgrades.ts')};
 			import { anyHostPolicy } from ${moduleUrl('../../node/host-policy.fixture.ts')};
 			const server = createServer((_request, response) => response.end('page'));
@@ -1119,5 +1168,32 @@ describe.each([
 		await roundTrip('second');
 
 		expect(isRunning()).toBe(true);
+	});
+
+	it.skipIf(!isInstalled)('counts a pong that waited unread while the event loop was blocked', async () => {
+		const { port, lines } = await serveIn(`{
+			onConnect: () => {
+				const block = () => { const end = Date.now() + 1000; while (Date.now() < end); };
+				const turns = (count, then) => (count ? setImmediate(() => turns(count - 1, then)) : then());
+				setImmediate(() => {
+					round();
+					turns(2, () => {
+						block();
+						round();
+						turns(5, () => console.log('judged'));
+					});
+				});
+			},
+			onClose: () => console.log('closed'),
+		}`);
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		onTestFinished(() => client.terminate());
+
+		await vi.waitFor(() => expect(lines()).toContain('judged'), { timeout: 4000 });
+		const answered = once(client, 'pong', { signal: AbortSignal.timeout(2000) });
+		client.ping();
+
+		await answered;
+		expect(lines()).not.toContain('closed');
 	});
 });

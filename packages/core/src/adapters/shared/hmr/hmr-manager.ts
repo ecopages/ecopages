@@ -160,13 +160,12 @@ export class HmrManager implements IHmrManager {
 		this.buildInputIndex = build.buildInputIndex;
 		this.devTransformServer = new DevTransformServer({
 			appConfig: this.appConfig,
-			onModuleDependencies: (modulePath, dependencies, readSince) => {
+			onModuleDependencies: (modulePath, dependencies) => {
 				const entrypointPath = path.resolve(modulePath);
-				this.buildInputIndex.register(
-					{ consumer: 'entrypoint', key: entrypointPath },
-					[entrypointPath, ...dependencies],
-					readSince,
-				);
+				this.buildInputIndex.register({ consumer: 'entrypoint', key: entrypointPath }, [
+					entrypointPath,
+					...dependencies,
+				]);
 			},
 			onInlinedInputs: (files, readSince) => {
 				for (const file of files) this.buildInputIndex.recordWatchPath(file, readSince);

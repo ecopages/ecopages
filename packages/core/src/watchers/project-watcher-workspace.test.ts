@@ -342,7 +342,8 @@ test('does not restart for a file of a watched linked package that was saved bef
  * while a build holds the earlier source.
  *
  * The platform can report one write more than once, so `save` then writes a second file and waits for that change
- * too: a late report of the first save would otherwise reach the watcher after `saved` is recorded.
+ * too: a late report of the first save would otherwise reach the watcher after `saved` is recorded. `settle` is that
+ * second write alone.
  */
 async function createSaveDuringBuild(prefix: string, appFiles: Record<string, string>, savedName = 'saved.ts') {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), prefix))));
@@ -379,11 +380,17 @@ async function createSaveDuringBuild(prefix: string, appFiles: Record<string, st
 	const applied: string[] = [];
 	index.subscribeToChanges((files) => applied.push(...files));
 
+	let settlements = 0;
+	/** Waits until the watcher has handled every change made before the call. */
+	const settle = async () => {
+		applied.length = 0;
+		writeFileSync(after, `export const after = ${++settlements + 1};`);
+		await eventually(() => expect(applied).toContain(after));
+	};
 	const save = async () => {
 		writeFileSync(saved, 'export const value = 2;');
 		await eventually(() => expect(applied).toContain(saved));
-		writeFileSync(after, 'export const after = 2;');
-		await eventually(() => expect(applied).toContain(after));
+		await settle();
 		expect(restart).not.toHaveBeenCalled();
 	};
 
@@ -401,7 +408,7 @@ async function createSaveDuringBuild(prefix: string, appFiles: Record<string, st
 			},
 		};
 	};
-	return { rootDir, saved, config, index, restart, save, saveDuringBuild };
+	return { rootDir, saved, config, index, restart, save, settle, saveDuringBuild };
 }
 
 test('restarts for a file of a linked package that was saved while the vendor build that first read it ran', async () => {
@@ -462,7 +469,7 @@ test.each([undefined, Number.MAX_SAFE_INTEGER])(
 test.each([
 	{
 		read: 'imports',
-		source: "export { value } from '../../ui/src/saved.ts';",
+		source: "export { value } from '../../ui/src/saved';",
 		trigger: /entry\.script\.ts$/,
 	},
 	{ read: 'inlines through a plugin', source: 'export const value = 1;', trigger: /entry\.script\.ts$/ },
@@ -496,6 +503,26 @@ test.each([
 	},
 	30_000,
 );
+
+test('restarts at the save of a file a crawled module imports, and not again when the module is first requested', async () => {
+	const { rootDir, saved, config, restart, settle } = await createSaveDuringBuild('eco-save-after-crawl-', {
+		'src/entry.script.ts': "export { value } from '../../ui/src/saved';",
+	});
+	const { manager } = startHmrManager(config);
+	const entry = path.join(rootDir, 'src/entry.script.ts');
+	await manager.warmupBrowserGraph([entry]);
+
+	writeFileSync(saved, 'export const value = 2;');
+	await eventually(() => expect(restart).toHaveBeenCalledWith(saved));
+	await settle();
+	restart.mockClear();
+	const { outputUrl } = await manager.registerScriptEntrypoint(entry);
+	const response = await manager.tryHandleDevClientRequest(new Request(new URL(outputUrl, 'http://localhost')));
+	expect(response?.status).toBe(200);
+	await settle();
+
+	expect(restart).not.toHaveBeenCalled();
+}, 40_000);
 
 test('activates a linked package root when a build input is recorded after startup', async () => {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-late-'))));

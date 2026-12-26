@@ -47,9 +47,8 @@ import type { VendorSnapshot } from '../../types/dev-transform-types.ts';
 export type DevTransformServerOptions = {
 	appConfig: EcoPagesAppConfig;
 	contributors?: readonly DevTransformBundleContributor[];
-	/** Called for a served module with the files it depends on; `readSince` is that of `BrowserModule.readSince`. */
-	onModuleDependencies?: (modulePath: string, dependencies: string[], readSince: number) => void;
-	/** Called with the files a compile inlined or watched, as soon as it is crawled; see `BrowserModuleGraph`. */
+	onModuleDependencies?: (modulePath: string, dependencies: string[]) => void;
+	/** Called with the files a compile read or imports, as soon as it is crawled; see `BrowserModuleGraph`. */
 	onInlinedInputs?: (files: readonly string[], readSince: number) => void;
 	/** Called with the error message when a requested module or package fails, before the response is returned. */
 	onTransformError?: (message: string) => void;
@@ -64,7 +63,7 @@ export type DevTransformServerOptions = {
  * error of its source when that is its last good code, an error with no code to serve, or a source that no longer exists.
  */
 type ModuleOutcome =
-	| { kind: 'served'; code: string; dependencies?: string[]; readSince: number; error?: string }
+	| { kind: 'served'; code: string; dependencies?: string[]; error?: string }
 	| { kind: 'failed'; message: string }
 	| { kind: 'missing'; message: string };
 
@@ -84,7 +83,7 @@ export class DevTransformServer {
 	private readonly bundler: DevTransformBundler;
 	private readonly vendorRegistry: DevTransformVendorRegistry;
 	private readonly contributors: DevTransformBundleContributor[] = [];
-	private readonly onModuleDependencies?: DevTransformServerOptions['onModuleDependencies'];
+	private readonly onModuleDependencies?: (modulePath: string, dependencies: string[]) => void;
 	private readonly onTransformError?: (message: string) => void;
 	private readonly failedSources = new Map<string, string>();
 	private readonly urlToSource = new Map<string, string>();
@@ -653,7 +652,7 @@ export class DevTransformServer {
 		}
 		if (outcome.error === undefined) this.failedSources.delete(source);
 		else this.recordFailure(source, outcome.error);
-		if (outcome.dependencies) this.onModuleDependencies?.(source, outcome.dependencies, outcome.readSince);
+		if (outcome.dependencies) this.onModuleDependencies?.(source, outcome.dependencies);
 		if (isEcopagesEnvEnabled('ECOPAGES_STARTUP_TRACE')) {
 			appLogger.debug(
 				`[dev-transform] materialize path=${request.pathname} bytes=${outcome.code.length} durationMs=${Math.round(performance.now() - request.startedAt)}`,
@@ -806,7 +805,7 @@ export class DevTransformServer {
 					module.imports === undefined
 						? { code: module.compiled.code }
 						: await this.rewrite(normalized, module.compiled, module.imports, graphVersion);
-				if (isCurrent()) return { kind: 'served', ...result, readSince: module.readSince, error: module.error };
+				if (isCurrent()) return { kind: 'served', ...result, error: module.error };
 			} else if (module.error !== undefined && isCurrent()) {
 				return { kind: 'failed', message: module.error };
 			}

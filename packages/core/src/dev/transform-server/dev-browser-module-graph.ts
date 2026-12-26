@@ -31,11 +31,6 @@ export type BrowserModuleRef = {
 export type BrowserModule = {
 	/** The dev state generation the latest read of the module started in. */
 	startedAt: number;
-	/**
-	 * When the read that compiled the code of the module began, in milliseconds since the epoch, before it read
-	 * anything, so a save made since then can be told from the files' times.
-	 */
-	readSince: number;
 	/** The source's hash when that read started, or `undefined` when the file did not exist or was not allowed. */
 	sourceHash: string | undefined;
 	/**
@@ -109,9 +104,10 @@ export type BrowserModuleGraphOptions = {
 	/** Why a package cannot be served now, or `undefined` when it can or no build has decided; without it, all can. */
 	packageError?: (source: BrowserGraphEntrySource) => string | undefined;
 	/**
-	 * Called with the files a compile inlined or watched, one that failed included, and with those whose creation would
-	 * resolve an import that leads nowhere, so a change of one is noticed before the module is served. `readSince` is
-	 * that of {@link BrowserModule.readSince}.
+	 * Called with the files a compile inlined or watched, one that failed included, the modules and stylesheets the
+	 * module imports, and those whose creation would resolve an import that leads nowhere, so a change of one is noticed
+	 * before it is served. `readSince` is when the compile began, in milliseconds since the epoch, before it read
+	 * anything.
 	 */
 	onInlinedInputs?: (files: readonly string[], readSince: number) => void;
 };
@@ -466,7 +462,7 @@ export class BrowserModuleGraph {
 		const readSince = Date.now();
 		const resolved = path.resolve(modulePath);
 		const own = canonicalPath(resolved);
-		const empty = { startedAt, readSince, inputs: [own], entrySources: [], children: [], stylesheets: [] };
+		const empty = { startedAt, inputs: [own], entrySources: [], children: [], stylesheets: [] };
 		const file = this.options.access.authorize(resolved);
 		if (file === undefined) {
 			if (!fileSystem.exists(resolved)) return { ...empty, sourceHash: undefined };
@@ -485,10 +481,10 @@ export class BrowserModuleGraph {
 			const { resolutionInputs, ...edges } = this.readImports(resolved, compiled.code);
 			const { unresolved } = edges.imports;
 			const awaited = unresolved === undefined ? [] : resolutionInputs;
-			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...awaited], readSince);
+			const imported = [...edges.children.map((child) => child.path), ...edges.stylesheets];
+			this.options.onInlinedInputs?.([...compiled.inputs.slice(1), ...imported, ...awaited], readSince);
 			return {
 				startedAt,
-				readSince,
 				sourceHash,
 				realPath,
 				inputs: [

@@ -182,6 +182,14 @@ function toIncomingMessage(data: RawData, isBinary: boolean): IncomingWebSocketM
 	return { kind: 'binary', data: new Uint8Array(data) };
 }
 
+type ConnectionSettings = {
+	/** Takes the size of each message sent, for the heartbeat. */
+	sent: (byteLength: number) => void;
+	maxMessageSize: number;
+	/** Logs a warning a client can cause once, so that reconnecting does not fill the log. */
+	warnOnce: (message: string) => void;
+};
+
 /**
  * Runs the hooks of one open connection.
  *
@@ -195,19 +203,22 @@ function toIncomingMessage(data: RawData, isBinary: boolean): IncomingWebSocketM
  * also when the client left meanwhile. The held messages are dropped once the connection is over, since `onConnect` may
  * never finish. After a failed `onConnect` no other hook runs. Without an `onMessage` hook messages are not held or
  * counted: such a connection may send heartbeats for as long as its `onConnect` runs.
+ *
+ * When a message over the limit ends the connection, `onClose` is told 1009. `ws` reports 1006 then, since it stops
+ * reading and so never gets the client's answer to its close frame.
  */
 async function setupNodeWebSocketConnection(
 	ws: WsWebSocket,
 	wsMatch: WebSocketRouteMatch,
 	search: PageQuery,
 	context: unknown,
-	sent: (byteLength: number) => void,
-	maxMessageSize: number,
+	{ sent, maxMessageSize, warnOnce }: ConnectionSettings,
 ): Promise<void> {
 	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
 	const events = new HeldWebSocketEvents(maxMessageSize);
+	let endedByMessageLimit = false;
 	const socket = adaptNodeWebSocket(
 		ws,
 		kind,
@@ -227,19 +238,26 @@ async function setupNodeWebSocketConnection(
 			void runWebSocketHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
 		});
 		if (taken) return;
-		appLogger.warn(`[WS:${kind}] closed a connection that sent too much before onConnect finished.`);
+		warnOnce(`[WS:${kind}] closed a connection that sent too much before onConnect finished.`);
 		ws.close(1008, 'Too much data before the connection was ready');
 	});
 
 	ws.on('close', (code, reason) => {
 		closed.abort();
 		events.dropMessages();
-		const event = toWebSocketCloseInfo(code, reason.toString());
+		const event = toWebSocketCloseInfo(endedByMessageLimit ? 1009 : code, reason.toString());
 		events.event(() => void runWebSocketHook(kind, 'onClose', () => handler.onClose?.(socket, event)));
 	});
 
 	ws.on('error', (error) => {
 		appLogger.debug(`[WS:${kind}] connection error: ${error.message}`);
+		const isOverLimit = (error as NodeJS.ErrnoException).code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH';
+		if (isOverLimit && !events.isRefusing) {
+			endedByMessageLimit = true;
+			warnOnce(
+				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes. Set maxMessageSize on the route, or maxWebSocketMessageSize in eco.config.ts, to allow larger ones.`,
+			);
+		}
 		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
 	});
 
@@ -288,6 +306,13 @@ export function attachNodeHttpWebSocketUpgrades(
 	}
 
 	attachedUpgradeServers.add(server);
+
+	const warned = new Set<string>();
+	const warnOnce = (message: string): void => {
+		if (warned.has(message)) return;
+		warned.add(message);
+		appLogger.warn(message);
+	};
 
 	const serversByLimit = new Map<number, WebSocketServer>();
 	/** `ws` takes `maxPayload` per server, so each distinct limit has one. */
@@ -363,7 +388,11 @@ export function attachNodeHttpWebSocketUpgrades(
 					const received = stopReading();
 					webSocketServer.handleUpgrade(req, socket, received, (ws) => {
 						const sent = heartbeat.watch(ws, socket);
-						void setupNodeWebSocketConnection(ws, match, search, context, sent, maxMessageSize);
+						void setupNodeWebSocketConnection(ws, match, search, context, {
+							sent,
+							maxMessageSize,
+							warnOnce,
+						});
 					});
 				},
 				(error) => refuseUpgrade(socket, toRefusalStatus(error)),

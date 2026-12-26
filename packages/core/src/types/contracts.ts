@@ -150,7 +150,8 @@ export interface EcopagesSocket<TContext = unknown, TParams extends Record<strin
  *
  * The hooks of a connection start in the order `onConnect`, messages, `onClose`: what the client sends while
  * `onConnect` is pending is held, and dropped if the client leaves meanwhile. With an `onMessage` hook the connection
- * closes with 1008 past 1000 held messages or 1 MiB. `onClose` runs once for every connection whose `onConnect`
+ * closes with 1008 past 1000 held messages, or past 1 MiB or the route's message limit if that is larger.
+ * `onClose` runs once for every connection whose `onConnect`
  * succeeded. A hook that throws or rejects is logged, and the connection stays
  * open, except that a failed `onConnect` closes it with 1011 and no other hook runs.
  *
@@ -163,7 +164,8 @@ export interface EcopagesWebSocketHandler<
 	TParams extends Record<string, string> = Record<string, string>,
 > {
 	/**
-	 * The largest message, in bytes, this route takes from a client; a larger one closes the connection with code 1009.
+	 * The largest message, in bytes, this route takes from a client; a larger one closes the connection with code 1009,
+	 * which `onClose` is told too. The server warns about it once for the route.
 	 * It wins over the app's `maxWebSocketMessageSize`. Use `Infinity` for no limit.
 	 */
 	maxMessageSize?: number;

@@ -166,7 +166,7 @@ Outgoing messages accept: `string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferVie
 
 ## Order, Limits and Errors
 
-- The hooks of a connection start in the order `onConnect`, messages, `onClose`. What a client sends while an async `onConnect` is still running is held and passed on afterwards, unless the client leaves first. A client that sends more than 1000 messages in that time, or more bytes than 1 MiB or the route's message limit, whichever is larger, is closed with code 1008, and those messages are dropped. Without an `onMessage` hook messages are ignored and not counted.
+- The hooks of a connection start in the order `onConnect`, messages, `onClose`. What a client sends while an async `onConnect` is still running is held and passed on afterwards, unless the client leaves first. A client that sends more than 1000 messages in that time, or more bytes than 1 MiB or the route's message limit, whichever is larger, is closed with code 1008, and those messages are dropped. The server logs a warning, once for each route. Without an `onMessage` hook messages are ignored and not counted.
 - `onClose` runs once for every connection whose `onConnect` succeeded, also when the client left while it ran, so a count or a room that `onConnect` adds to stays correct. When `onConnect` fails, the connection closes with code 1011 and no other hook runs, so undo there what it did before the error.
 - Once your app calls `close()`, no further message reaches `onMessage`, neither one that had already arrived nor one the client sends before it answers the close.
 - An error that `onMessage`, `onClose` or `onError` throws, or rejects with, is logged. The connection and the server go on.
@@ -175,7 +175,7 @@ Outgoing messages accept: `string`, `Uint8Array`, `ArrayBuffer`, `ArrayBufferVie
 
 ## Message Size
 
-A client may send messages of up to 1 MiB. A larger one closes the connection with code 1009: the server calls `onError` and then `onClose`, and logs it at debug level. Change the limit for the app with [`maxWebSocketMessageSize`](/docs/getting-started/configuration#websocket-message-size), or for one route with `maxMessageSize`, which wins over it:
+A client may send messages of up to 1 MiB. A larger one closes the connection with code 1009: the server calls `onError`, then `onClose` with code 1009, and logs a warning, once for each route. Change the limit for the app with [`maxWebSocketMessageSize`](/docs/getting-started/configuration#websocket-message-size), or for one route with `maxMessageSize`, which wins over it:
 
 ```typescript
 export const upload = defineWebSocket({

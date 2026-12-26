@@ -614,6 +614,66 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 	});
 
 	it.each([
+		['whole', [17]],
+		['fragmented', [9, 8]],
+	])('tells onClose 1009 when the limit ended the connection, for a %s message', async (_name, fragments) => {
+		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const onClose = vi.fn();
+		const { client, received } = await open({ maxMessageSize: 16, onMessage: () => {}, onClose });
+
+		fragments.forEach((size, index) => client.send(new Uint8Array(size), { fin: index === fragments.length - 1 }));
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+		expect(onClose.mock.calls[0][1]).toEqual({ code: 1009, reason: '', wasClean: false });
+		expect(received).toEqual(['close 1009']);
+	});
+
+	it('does not tell onClose 1009 when the app had already called close()', async () => {
+		const onClose = vi.fn();
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		warn.mockClear();
+		const { client } = await open({ maxMessageSize: 16, onMessage: (socket) => socket.close(4000), onClose });
+
+		client.send('bye');
+		client.send(new Uint8Array(17));
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+		expect(onClose.mock.calls[0][1].code).not.toBe(1009);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['a message over its limit', 16, 17, () => Promise.resolve(), 'sent a message over 16 bytes'],
+		[
+			'too much before onConnect finished',
+			HELD_MESSAGES_LIMIT.bytes,
+			0,
+			() => new Promise<void>(() => {}),
+			'sent too much before onConnect finished',
+		],
+	])('warns once per route about %s, however many clients do it', async (_name, limit, size, onConnect, text) => {
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		warn.mockClear();
+		const onClose = vi.fn();
+		const { port } = await serve({ maxMessageSize: limit, onConnect, onMessage: () => {}, onClose });
+
+		for (let visitor = 0; visitor < 3; visitor += 1) {
+			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+			onTestFinished(() => client.terminate());
+			await once(client, 'open');
+			const closed = once(client, 'close');
+			const count = size ? 1 : HELD_MESSAGES_LIMIT.count + 1;
+			for (let index = 0; index < count; index += 1) client.send(new Uint8Array(size));
+			await closed;
+		}
+
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn.mock.calls[0][0]).toContain('[WS:/ws]');
+		expect(warn.mock.calls[0][0]).toContain(text);
+		if (size) expect(warn.mock.calls[0][0]).toContain('maxMessageSize');
+	});
+
+	it.each([
 		['1 MiB under a smaller message limit', 16 * 1024, HELD_MESSAGES_LIMIT.bytes],
 		['a larger message limit of its route', HELD_MESSAGES_LIMIT.bytes * 2, HELD_MESSAGES_LIMIT.bytes * 2],
 	])('holds up to %s while onConnect is pending', async (_name, maxMessageSize, held) => {
@@ -1289,6 +1349,28 @@ describe.each([
 		await roundTrip('second');
 
 		expect(isRunning()).toBe(true);
+	});
+
+	it.skipIf(!isInstalled)('tells onClose 1009 for a message over the limit, whole or fragmented', async () => {
+		const { port, lines } = await serveIn(`{
+			maxMessageSize: 16,
+			onMessage: () => {},
+			onClose: (_socket, event) => console.log('closed ' + event.code + ' ' + event.wasClean),
+		}`);
+
+		for (const fragments of [[17], [9, 8]]) {
+			const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+			onTestFinished(() => client.terminate());
+			await once(client, 'open');
+			fragments.forEach((size, index) =>
+				client.send(new Uint8Array(size), { fin: index === fragments.length - 1 }),
+			);
+		}
+
+		await vi.waitFor(() => expect(lines().filter((line) => line.startsWith('closed'))).toHaveLength(2), {
+			timeout: 4000,
+		});
+		expect(lines().filter((line) => line.startsWith('closed'))).toEqual(['closed 1009 false', 'closed 1009 false']);
 	});
 
 	it.skipIf(!isInstalled)('ends a silent client with 1006', async () => {

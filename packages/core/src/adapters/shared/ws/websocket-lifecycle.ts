@@ -284,6 +284,10 @@ export class HeldWebSocketEvents {
 		return false;
 	}
 
+	get isRefusing(): boolean {
+		return this.refusing;
+	}
+
 	/** Drops the held messages and every later one. */
 	refuseMessages(): void {
 		this.refusing = true;

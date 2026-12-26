@@ -216,6 +216,7 @@ Every hook is optional. Leave out the ones whose behavior core already supplies:
 | `collectPageBrowserGraphContribution` | Name what a Page adds to its Page Browser Graph: `dependencies`, `components` and `bundledScripts`. It must process nothing, since the build calls it while it plans routes. |
 | `buildIslandClientAssets` | Build the browser modules of your islands on a Page, whoever owns the Page. It returns `{ processedAssets }`. |
 | `collectAppBrowserClientBuildEntries` | Name the same modules for the app-wide production build. |
+| `isolatesIsland` | Return `true` to render a component with `island` through the queue, with a root of its own in the browser, and `false` to render it in place. Without the hook the option is an error. |
 | `renderRemote` | Answer a route from elsewhere. |
 
 A script or style tag that `documentContributions` or `streamComponent` writes must carry the request's nonce, when there is one: `renderOptions.nonce` in the first, `delivery.nonce` in the second.

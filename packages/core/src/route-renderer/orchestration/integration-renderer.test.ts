@@ -2167,6 +2167,7 @@ describe('IntegrationRenderer', () => {
 		const appConfig = createMockAppConfig({
 			rootDir: '/missing-html-app',
 			distDir: 'dist',
+			templatesExt: ['.tsx'],
 			absolutePaths: {
 				pagesDir: '/missing-html-app/src/pages',
 				htmlTemplatePath: '/missing-html-app/src/includes/html.tsx',
@@ -2184,6 +2185,27 @@ describe('IntegrationRenderer', () => {
 		expect(error?.message).toContain('Missing Html template');
 		expect(error?.message).toContain('src/includes/html.<ext>');
 		expect(error?.message).not.toContain('ecopages build');
+	});
+
+	it.each([
+		{ templatesExt: ['.mdx', '.tsx', '.html'], suggested: 'Add src/includes/html.tsx' },
+		{ templatesExt: ['.mdx', '.html'], suggested: 'Add src/includes/html.html' },
+	])('suggests a template that renders Pages for $templatesExt', async ({ templatesExt, suggested }) => {
+		const appConfig = createMockAppConfig({
+			rootDir: '/missing-html-app',
+			distDir: 'dist',
+			templatesExt,
+			absolutePaths: {
+				pagesDir: '/missing-html-app/src/pages',
+				htmlTemplatePath: '/missing-html-app/src/includes/html.mdx',
+			},
+		} as Partial<EcoPagesAppConfig>);
+		const renderer = new TestIntegrationRenderer({ appConfig, assetResolver: testAssetService });
+		const getHtmlTemplate = (IntegrationRenderer.prototype as unknown as { getHtmlTemplate(): Promise<unknown> })
+			.getHtmlTemplate;
+
+		await expect(getHtmlTemplate.call(renderer)).rejects.toThrow(suggested);
+		await expect(getHtmlTemplate.call(renderer)).rejects.not.toThrow('src/includes/html.mdx');
 	});
 
 	describe('ssr script preloading', () => {

@@ -64,6 +64,58 @@ export default defineConfig({
 });
 ```
 
+### HTML template
+
+Every app needs an [HTML template](/docs/core/includes#html-template) in `src/includes/`. MDX is for content and cannot write it: a template named `html.mdx` builds empty pages. With the standalone plugin you have two choices.
+
+For a title and a description on each Page, add the [KitaJS Integration](/docs/integrations/kitajs), which uses the same JSX runtime. Install `@ecopages/kitajs`, and register it beside MDX:
+
+```typescript
+import { defineConfig } from '@ecopages/core/config';
+import { kitajsPlugin } from '@ecopages/kitajs';
+import { mdxPlugin } from '@ecopages/mdx';
+
+export default defineConfig({
+	baseUrl: 'https://example.com',
+	integrations: [kitajsPlugin(), mdxPlugin({ compilerOptions: { jsxImportSource: '@kitajs/html' } })],
+});
+```
+
+Then create `src/includes/html.kita.tsx`:
+
+```tsx
+import { eco } from '@ecopages/core';
+
+export default eco.html<JSX.Element>({
+	render: ({ children, metadata, language = 'en' }) => (
+		<html lang={language}>
+			<head>
+				<meta charset="UTF-8" />
+				<meta name="viewport" content="width=device-width, initial-scale=1" />
+				<title>{metadata.title}</title>
+				<meta name="description" content={metadata.description} />
+			</head>
+			<body>{children}</body>
+		</html>
+	),
+});
+```
+
+Without another Integration, create a [plain HTML template](/docs/core/includes#plain-html-template), `src/includes/html.html`. It cannot show Page metadata: every Page has the title written in the file, and `getMetadata` changes nothing.
+
+```html
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>My site</title>
+	</head>
+	<body>
+		<!-- eco:children -->
+	</body>
+</html>
+```
+
 ### JSX runtime rules
 
 - **Required:** `compilerOptions.jsxImportSource` on standalone `mdxPlugin()`.

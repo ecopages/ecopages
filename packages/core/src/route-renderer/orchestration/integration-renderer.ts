@@ -449,6 +449,21 @@ function intersectStylesheetsByScript(
 }
 
 /**
+ * The error for an app without an Html template, naming a file that would render its Pages.
+ *
+ * @remarks
+ * A Markdown extension is never suggested: an MDX module used as the Html template builds empty Pages.
+ */
+function missingHtmlTemplateMessage(htmlTemplateKey: string, templatesExt: readonly string[]): string {
+	const base = htmlTemplateKey.replace(/html\.[^/]+$/, 'html');
+	const extension = templatesExt.find((candidate) => !/\.(mdx?|html)$/u.test(candidate));
+	const remedy = extension
+		? `Add ${base}${extension} with the app's Html template as its default export.`
+		: `Add ${base}.html, a plain HTML template, or register an Integration with JSX templates, such as kitajsPlugin(), and add ${base}.kita.tsx.`;
+	return `Missing Html template: expected ${base}.<ext> but no such file exists. ${remedy}`;
+}
+
+/**
  * The IntegrationRenderer class is an abstract class that provides a base for rendering integration-specific components in the EcoPages framework.
  * It handles the import of page files, collection of dependencies, and preparation of render options.
  * The class is designed to be extended by specific integration renderers.
@@ -1096,7 +1111,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		const htmlTemplateKey = toRootRelativePath(this.appConfig.rootDir, htmlTemplatePath);
 		invariant(
 			hasServerTemplate(this.appConfig, htmlTemplatePath),
-			`Missing Html template: expected ${htmlTemplateKey.replace(/\.[^./]+$/, '.<ext>')} but no such file exists. Add that file (for example ${htmlTemplateKey}) with the app's Html template as its default export.`,
+			missingHtmlTemplateMessage(htmlTemplateKey, this.appConfig.templatesExt),
 		);
 		try {
 			const { default: HtmlTemplate } = await this.importPageFile(htmlTemplatePath);

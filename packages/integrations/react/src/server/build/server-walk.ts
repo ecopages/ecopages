@@ -4,7 +4,7 @@ import { childNodes, isNode, nameOf, readImports, readLoadedModule, type AstNode
 import { explainBrowserCode } from '../runtime/browser-code-message.ts';
 import { readScript, type Documents, type Script } from './document-script.ts';
 import { readModuleOutline, ServerComponentsError, type ModuleOutline } from './find-calls.ts';
-import { createModuleResolver, type ModuleResolver } from './module-resolver.ts';
+import { getModuleResolver, type ModuleResolver, type ResolvedModule } from './module-resolver.ts';
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const ALL = '*';
@@ -32,8 +32,14 @@ type ServerModule = {
 	isClient: boolean;
 };
 
-/** A module a part renders in the browser too: the islands `names` it exports, or all of a `'use client'` module. */
-export type ClientModuleUse = { file: string; names: string[] | undefined };
+/**
+ * A module a part renders in the browser too: the islands `names` it exports, or all of a `'use client'` module. The
+ * browser loads `browserFile`, which is another one than `file` when its package has one for browsers.
+ */
+export type ClientModuleUse = { file: string; browserFile: string; names: string[] | undefined };
+
+/** The modules each build has read, by its resolver. */
+const modulesByBuild = new WeakMap<ModuleResolver, Map<string, Promise<ServerModule>>>();
 
 function readServerModule(
 	{ name: fileName, source, isCompiled }: Script,
@@ -121,8 +127,8 @@ const makesElement = ({ from, imported }: ImportedName): boolean =>
  * @remarks
  * It follows names, not files: from the module's own code to each import that code uses, and there to the declaration
  * behind that name. So a file or a barrel may hold both kinds of component, and only the one a part uses counts. It
- * stops at an island and a `'use client'` module, which run in the browser too. Every file it reads is watched, so an
- * edit there checks the part again. An installed package is read as the app is, except that a hook
+ * stops at an island and a `'use client'` module, which run in the browser too. Every file it follows is watched, so an
+ * edit there checks the part again. The walks of one build share what they read. An installed package is read as the app is, except that a hook
  * or an event handler in it is left to React's error: the app cannot change that code, and may never run it.
  *
  * A hook or an event handler it reaches would do nothing: a part's code is never in the browser, and plain HTML would
@@ -133,20 +139,23 @@ const makesElement = ({ from, imported }: ImportedName): boolean =>
  * @throws {ServerComponentsError} For a hook of React or an event handler on an HTML element.
  */
 export async function walkServerModule(
-	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
+	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve' | 'entrypoints'>,
 	entry: string,
 	documents: Documents,
 	functions: readonly string[] = [],
 ): Promise<{ clientModules: ClientModuleUse[]; elementFunctions: ReadonlySet<string> }> {
-	const resolve = createModuleResolver(build);
-	const modules = new Map<string, Promise<ServerModule>>();
+	const resolve = getModuleResolver(build);
+	const modules = modulesByBuild.get(resolve) ?? new Map<string, Promise<ServerModule>>();
+	modulesByBuild.set(resolve, modules);
 	const read = async (file: string): Promise<ServerModule> => {
 		const script = await readScript(file, documents);
-		if (file !== entry) build.addWatchFile(file);
 		return readServerModule(script, readModuleOutline(script.name, script.source));
 	};
+	const watched = new Set([entry]);
 	const load = async (file: string): Promise<ServerModule | undefined> => {
 		if (!SOURCE_FILE.test(file) && !documents.has(file)) return undefined;
+		if (!watched.has(file)) build.addWatchFile(file);
+		watched.add(file);
 		const module = modules.get(file) ?? read(file);
 		modules.set(file, module);
 		return module;
@@ -179,6 +188,8 @@ class ServerReach {
 	private readonly resolve: ModuleResolver;
 	private readonly load: (file: string) => Promise<ServerModule | undefined>;
 	private readonly clientFiles = new Set<string>();
+	/** How each file was first found. */
+	private readonly found = new Map<string, ResolvedModule>();
 	private readonly usedIslands = new Map<string, Set<string>>();
 	private readonly codes = new Map<string, Code>();
 	private readonly waiting: (() => void | Promise<void>)[] = [];
@@ -206,9 +217,14 @@ class ServerReach {
 	}
 
 	clientModules(): ClientModuleUse[] {
-		const uses: ClientModuleUse[] = [
-			...[...this.clientFiles].map((file) => ({ file, names: undefined })),
-			...[...this.usedIslands].map(([file, names]) => ({ file, names: [...names].sort() })),
+		const use = (file: string, names?: string[]): ClientModuleUse => ({
+			file,
+			browserFile: this.found.get(file)!.findBrowserFile(),
+			names,
+		});
+		const uses = [
+			...[...this.clientFiles].map((file) => use(file)),
+			...[...this.usedIslands].map(([file, names]) => use(file, [...names].sort())),
 		];
 		return uses.sort((a, b) => (a.file < b.file ? -1 : 1));
 	}
@@ -273,7 +289,9 @@ class ServerReach {
 		resolving.catch(() => undefined);
 		this.use(user, [importer, name.from, name.imported, isRequire].join('\0'), async (code) => {
 			const found = await resolving;
-			if (found) this.useExport(code, found.file, name.imported);
+			if (!found) return;
+			if (!this.found.has(found.file)) this.found.set(found.file, found);
+			this.useExport(code, found.file, name.imported);
 		});
 	}
 

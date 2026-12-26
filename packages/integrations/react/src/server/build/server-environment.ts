@@ -9,7 +9,7 @@ import MagicString from 'magic-string';
 import { isNode, readLoadedModule, walk, type AstNode } from './ast.ts';
 import { readScript, type Documents, type Script } from './document-script.ts';
 import { createClientModuleId, findDeclaringImport, readModuleOutline, SERVER_PACKAGE } from './find-calls.ts';
-import { createModuleResolver, type ModuleRequest, type ModuleResolver } from './module-resolver.ts';
+import { getModuleResolver, type ModuleRequest, type ModuleResolver } from './module-resolver.ts';
 
 type AppConfig = IntegrationRuntimeContext['appConfig'];
 
@@ -116,8 +116,11 @@ function readCommonJsExports(source: string): Exports {
 	};
 }
 
-/** The facts of installed packages, which do not change while the process runs. */
+/** The facts of installed packages, kept while the process runs, as the runtime keeps the modules it loads of them. */
 const installedFacts = new Map<string, Promise<ModuleFacts>>();
+
+/** The installed modules found to need no copy, which reach installed modules only. */
+const installedWithoutCopy = new Set<string>();
 
 /**
  * Decides which modules server components get their own copy of, in one build.
@@ -133,22 +136,28 @@ const installedFacts = new Map<string, Promise<ModuleFacts>>();
  */
 function createServerEnvironment(resolve: ModuleResolver, documents: Documents) {
 	const isRead = (file: string): boolean => SCRIPT.test(file) || documents.has(file);
+	const isInstalled = (file: string): boolean => file.includes('/node_modules/') && !documents.has(file);
 	const appFacts = new Map<string, Promise<ModuleFacts>>();
 	const copied = new Map<string, boolean>();
 
 	const factsOf = (file: string): Promise<ModuleFacts> => {
-		const cache = file.includes('/node_modules/') && !documents.has(file) ? installedFacts : appFacts;
+		const cache = isInstalled(file) ? installedFacts : appFacts;
 		const known = cache.get(file) ?? readScript(file, documents).then(readFacts);
 		cache.set(file, known);
 		return known;
 	};
 
+	const knownCopy = (file: string): boolean | undefined =>
+		installedWithoutCopy.has(file) ? false : copied.get(file);
+
 	/** Whether `file`, or a module it reaches, is a client module, declares server code or has a server build. */
 	const needsCopy = async (file: string): Promise<boolean> => {
-		const known = copied.get(file);
+		const known = knownCopy(file);
 		if (known !== undefined) return known;
 		const reached = new Set([file]);
+		let reachesApp = false;
 		for (const current of reached) {
+			reachesApp ||= !isInstalled(current);
 			if (!isRead(current)) continue;
 			const { isClient, hasIslands, declares, requests } = await factsOf(current);
 			const targets = await Promise.all(requests.map((request) => resolve(current, request)));
@@ -156,15 +165,21 @@ function createServerEnvironment(resolve: ModuleResolver, documents: Documents) 
 				isClient ||
 				hasIslands ||
 				declares ||
-				copied.get(current) ||
-				targets.some((target) => target?.hasServerBuild)
+				targets.some((target) => target && (target.hasServerBuild || copied.get(target.file)))
 			) {
 				copied.set(file, true);
 				return true;
 			}
-			for (const target of targets) if (target) reached.add(target.file);
+			for (const target of targets) {
+				if (!target || installedWithoutCopy.has(target.file)) continue;
+				if (copied.has(target.file)) reachesApp = true;
+				else reached.add(target.file);
+			}
 		}
-		for (const each of reached) copied.set(each, false);
+		for (const each of reached) {
+			if (reachesApp) copied.set(each, false);
+			else installedWithoutCopy.add(each);
+		}
 		return false;
 	};
 
@@ -334,7 +349,7 @@ export function createServerEnvironmentPlugin(app: AppConfig, documents: Documen
 		environments: ['server'],
 		runsFirst: true,
 		setup(build) {
-			const environment = createServerEnvironment(createModuleResolver(build), documents);
+			const environment = createServerEnvironment(getModuleResolver(build), documents);
 			build.onResolve({ filter: /.*/ }, async ({ path: specifier, importer, isRequire = false }) => {
 				if (!importer) return undefined;
 				const from = withoutQuery(importer);

@@ -44,7 +44,7 @@ export function createBrowserStub(
 	return `${[
 		...importFrom(helpers, 'browser'),
 		...importFrom(flightHelpers, 'flight-browser'),
-		...registerClientModules(clientModules),
+		...registerClientModules(clientModules.map((module) => ({ ...module, file: module.browserFile }))),
 		...exports,
 		...(fastRefresh && calls.every(({ kind }) => kind === SERVER_COMPONENT)
 			? [
@@ -60,7 +60,7 @@ const importFrom = (names: ReadonlySet<string>, module: string): string[] =>
 	names.size > 0 ? [`import { ${[...names].join(', ')} } from '${SERVER_PACKAGE}/runtime/${module}';`] : [];
 
 /** Imports each client module as the page does, and registers it under the id its references have in Flight output. */
-function registerClientModules(clientModules: readonly ClientModule[]): string[] {
+function registerClientModules(clientModules: readonly Omit<ClientModule, 'browserFile'>[]): string[] {
 	return clientModules.flatMap(({ id, file, names }, index) => {
 		const from = JSON.stringify(file);
 		const namespace = `client${index}`;

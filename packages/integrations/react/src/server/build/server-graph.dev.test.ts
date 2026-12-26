@@ -22,4 +22,8 @@ it('renders packages, documents and islands in a server component in development
 	graph.markDirty([inApp('src/row.tsx')]);
 	const { View } = await graph.importModule<{ View: View }>(entry);
 	expect(await render(View)).toContain('Edited');
+
+	write('src/notes.mdx', SOURCES['src/notes.mdx'].replace('# Notes', '# Changed notes'));
+	graph.markDirty([inApp('src/notes.mdx')]);
+	expect(await render((await graph.importModule<{ View: View }>(entry)).View)).toContain('Changed notes');
 });

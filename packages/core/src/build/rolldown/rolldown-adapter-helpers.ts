@@ -805,7 +805,7 @@ async function buildRolldownInputPlugins(
 ): Promise<RolldownPlugin[]> {
 	const entrypoints = Array.isArray(options.entrypoints)
 		? Object.fromEntries(options.entrypoints.map((entry, index) => [String(index), entry]))
-		: options.entrypoints;
+		: { ...options.entrypoints };
 	const appPlugins = await createRolldownPluginBridge(
 		(options.plugins ?? []).filter((plugin) => plugin.environments?.includes(options.environment) ?? true),
 		contextRoot,

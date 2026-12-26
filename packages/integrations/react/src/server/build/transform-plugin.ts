@@ -38,7 +38,7 @@ const NO_SOURCES = { version: 3, sources: [], names: [], mappings: '' };
  */
 async function readReach<Call extends DeclaredCall>(
 	app: AppConfig,
-	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
+	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve' | 'entrypoints'>,
 	file: string,
 	calls: readonly Call[],
 	documents: Documents,
@@ -120,7 +120,7 @@ function assertDeclaredInApp(file: string, calls: readonly DeclaredCall[], roots
  */
 export async function readBrowserStub(
 	app: AppConfig,
-	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
+	build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve' | 'entrypoints'>,
 	file: string,
 	source: string,
 	documents: Documents,

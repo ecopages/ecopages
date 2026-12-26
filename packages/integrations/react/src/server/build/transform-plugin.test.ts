@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,14 +27,15 @@ function writeApp(files: Record<string, string>, built: Record<string, string> =
 		resolve: async (specifier: string) =>
 			specifier in built ? { id: path.join(root, built[specifier]!), external: false } : undefined,
 	};
+	const walk = (entry: string) => walkServerModule(build, path.join(root, entry), mdxDocuments);
 	const find = async (entry: string) =>
-		(await walkServerModule(build, path.join(root, entry), mdxDocuments)).clientModules.map(({ file, names }) =>
+		(await walk(entry)).clientModules.map(({ file, names }) =>
 			[path.relative(root, file), ...(names ?? [])].join(' '),
 		);
 	const elements = async (entry: string, functions: string[]) => [
 		...(await walkServerModule(build, path.join(root, entry), mdxDocuments, functions)).elementFunctions,
 	];
-	return { root, find, elements, watched };
+	return { root, build, walk, find, elements, watched };
 }
 
 const PART = `import { serverComponent } from '@ecopages/react/server';\n`;
@@ -205,6 +206,66 @@ describe('walkServerModule', () => {
 		}
 	});
 
+	it("names the browser's own file of a client module, and the file of the server for its id", async () => {
+		const client = (name: string) => `'use client'; export const ${name} = () => null;`;
+		const { root, walk } = writeApp({
+			'package.json': '{}',
+			'part.tsx': part(
+				`import { Map } from 'maps'; import { Chart } from 'charts/chart'; import { Tab } from './tab';`,
+				'<Map><Chart /><Tab /></Map>',
+			),
+			'tab.tsx': client('Tab'),
+			'node_modules/maps/package.json': JSON.stringify({
+				name: 'maps',
+				exports: { browser: './browser.js', default: './server.js' },
+			}),
+			'node_modules/maps/browser.js': client('Map'),
+			'node_modules/maps/server.js': client('Map'),
+			'node_modules/charts/package.json': JSON.stringify({
+				name: 'charts',
+				browser: { './chart.js': './chart.browser.js' },
+			}),
+			'node_modules/charts/chart.js': client('Chart'),
+			'node_modules/charts/chart.browser.js': client('Chart'),
+		});
+		const { clientModules } = await walk('part.tsx');
+		const files = clientModules.map((use) => [use.file, use.browserFile].map((file) => path.relative(root, file)));
+		expect(files).toEqual([
+			['node_modules/charts/chart.js', 'node_modules/charts/chart.browser.js'],
+			['node_modules/maps/server.js', 'node_modules/maps/browser.js'],
+			['tab.tsx', 'tab.tsx'],
+		]);
+		const uses = clientModules.map((use) => ({ ...use, id: path.relative(root, use.file) }));
+		const calls = findDeclaredCalls(path.join(root, 'part.tsx'), readFileSync(path.join(root, 'part.tsx'), 'utf8'));
+		const browser = createBrowserStub('part.tsx', calls, uses);
+		expect(browser).toContain(`from "${root}/node_modules/maps/browser.js"`);
+		expect(browser).not.toContain(`${root}/node_modules/maps/server.js`);
+		expect(browser).toContain('registerClientModule("node_modules/maps/server.js"');
+	});
+
+	it('watches every file for each part of a build, and reads it once', async () => {
+		const reads: string[] = [];
+		const documents = {
+			has: (file: string) => file.endsWith('.mdx'),
+			compile: async (file: string) => {
+				reads.push(path.basename(file));
+				return `import { Tab } from './tab'; export default () => <Tab />;`;
+			},
+		};
+		const { root, watched, build } = writeApp({
+			'first.tsx': part(`import Notes from './notes.mdx';`, '<Notes />'),
+			'second.tsx': part(`import Notes from './notes.mdx';`, '<Notes />'),
+			'notes.mdx': '',
+			'tab.tsx': `'use client'; export const Tab = () => null;`,
+		});
+		const walks = await Promise.all(
+			['first.tsx', 'second.tsx'].map((entry) => walkServerModule(build, path.join(root, entry), documents)),
+		);
+		expect(walks.map(({ clientModules }) => clientModules.length)).toEqual([1, 1]);
+		expect(watched.sort()).toEqual(['notes.mdx', 'notes.mdx', 'tab.tsx', 'tab.tsx']);
+		expect(reads).toEqual(['notes.mdx']);
+	});
+
 	it('follows a chain of helpers of any length', async () => {
 		const helpers = Array.from(
 			{ length: 3000 },
@@ -351,8 +412,8 @@ describe('Flight', () => {
 		expect(plain).not.toContain('flight');
 		expect(plain).toMatch(/export const A = .*serverPartReference\("[0-9a-f]{16}", "A"\)/);
 		const flight = createBrowserStub('src/part.tsx', calls, [
-			{ id: 'abc', file: '/app/sort.tsx', names: undefined },
-			{ id: 'def', file: '/app/menu.tsx', names: ['Item', 'default'] },
+			{ id: 'abc', file: '/app/sort.tsx', browserFile: '/app/sort.tsx', names: undefined },
+			{ id: 'def', file: '/app/menu.tsx', browserFile: '/app/menu.tsx', names: ['Item', 'default'] },
 		]);
 		expect(flight).toContain(`import * as client0 from "/app/sort.tsx";`);
 		expect(flight).toContain(`registerClientModule("abc", client0);`);

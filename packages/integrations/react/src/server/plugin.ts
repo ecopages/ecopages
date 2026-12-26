@@ -65,7 +65,7 @@ export function createServerComponents(functions: ServerFunctionsOptions, docume
 		 */
 		replaceBrowserModule: (
 			app: AppConfig,
-			build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve'>,
+			build: Pick<EcoBuildPluginBuilder, 'addWatchFile' | 'resolve' | 'entrypoints'>,
 			file: string,
 			source: string,
 		) => readBrowserStub(app, build, file, source, documents),

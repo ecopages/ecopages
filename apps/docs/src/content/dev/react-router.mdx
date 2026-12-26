@@ -9,9 +9,8 @@ sources:
   - packages/core/src/router/client/navigation-coordinator.ts
   - packages/core/src/router/client/navigation-lifecycle.ts
   - packages/core/src/router/client/navigation-commit.ts
-  - packages/react-router/src/navigation-orchestrator.ts
   - packages/core/src/client/navigation-scripts/global-scripts.ts
-  - packages/integrations/react/src/hydration/hydration-page-entry-source.ts
+  - packages/integrations/react/src/hydration/hydration-asset.ts
   - packages/integrations/react/src/hydration/browser/page-hydration.ts
   - packages/integrations/react/src/hydration/browser/page-hydration-hmr.ts
   - packages/integrations/react/src/hydration/browser/page-runtime.ts
@@ -23,9 +22,13 @@ sources:
 
 ## Wiring
 
-The React plugin takes `router: ecoRouter()`, an adapter that names the package of a static bootstrap module (`bootstrap: '@ecopages/react-router/page-bootstrap'`) and carries the router options as JSON (`options`). See [React](/dev/react) for the plugin side. That bootstrap (`src/page-bootstrap.ts`) calls `bootPage()` with `hasRouter: true` and a `createTree` that builds `EcoRouter` wrapping `PageContent`, passing the page data's `router` field as the router's `options`. It is linked on every Page in place of the default bootstrap and imports the router and React statically: production builds it into the app-wide build's shared chunks and development serves it from its one vendor URL, so the router, the Layouts and every Page use one copy of React.
+The React plugin takes `router: ecoRouter()`, an adapter that names a static bootstrap module (`@ecopages/react-router/page-bootstrap`) and carries the router options as JSON. [React](/dev/react) covers the plugin side.
 
-`EcoRouter` is a component, not an object like browser-router's. It owns the current `PageState` (`Component` plus `props`), `isNavigating` (exposed through `useRouter()` with `navigate`; the server renders the Page without `EcoRouter`, so the `node` export condition selects `index-server.ts`, whose `useRouter()` returns `isNavigating: false`, the state the browser hydrates with, and a `navigate` that throws), and the capture-phase `pointerdown`, `click` and `popstate` listeners. Link interception uses the same core policy as browser-router (`getLinkNavigationDecision()`), the same pointer-intent recovery and the same queued-click replay; only the effects differ.
+The bootstrap (`src/page-bootstrap.ts`) calls `bootPage()` with `hasRouter: true` and a `createTree` that wraps `PageContent` in `EcoRouter`. It is linked on every Page in place of the default bootstrap and imports the router and React statically. The router, the Layouts and every Page therefore use one copy of React: shared chunks in production, one vendor URL in development.
+
+`EcoRouter` is a component, not an object like browser-router's. It owns the current `PageState` (`Component` and `props`), `isNavigating`, and the capture-phase `pointerdown`, `click` and `popstate` listeners. Link interception uses the core policy (`getLinkNavigationDecision()`), the pointer-intent recovery and the queued-click replay of browser-router; only the effects differ.
+
+Components read `isNavigating` and `navigate` with `useRouter()`. The server renders the Page without `EcoRouter`, so the `node` export condition selects `index-server.ts`. Its `useRouter()` returns `isNavigating: false`, the state the browser hydrates with, and a `navigate` that throws.
 
 ## How it plugs into Page hydration
 
@@ -36,7 +39,10 @@ Page hydration and `EcoRouter` call `getEcoNavigationRuntime()` from `@ecopages/
 
 `mount()` with a router and an existing `pageRoot` returns without re-rendering; the router changes Pages inside the same root through `setCurrentPage`. Without a router, a rerun calls `root.render()` itself.
 
-The bootstrap records the server head (`recordServerHead`) when it loads, before React renders, so a navigation keeps the head elements a Page inserts at runtime, such as CSS-in-JS styles ([Navigation](/dev/navigation)). The bootstrap script is emitted with `data-eco-rerun`, `data-eco-persist` and `data-eco-page-bootstrap` (the adapter's name). The shared script queue would run it again on every navigation, so the SPA commit passes `skipScriptActivation` for a script that carries `data-eco-page-bootstrap`, and `includeBodyScripts: false`; the router imports the next Page's module itself. The island bootstrap is not skipped, so a navigation reruns it and it hydrates the hosts the new page brought.
+Two rules concern the bootstrap script itself:
+
+- **It records the server head** (`recordServerHead`) before React renders, so a navigation keeps the head elements a Page inserts at runtime, such as CSS-in-JS styles ([Navigation](/dev/navigation)).
+- **A React navigation does not run it again.** The router imports the next Page's module itself, so its commit skips a script with `data-eco-page-bootstrap` and passes `includeBodyScripts: false`. The island bootstrap is not skipped: it hydrates the hosts the new page brought.
 
 ## Navigation outcomes
 
@@ -58,13 +64,28 @@ flowchart TD
   F -.->|"superseded"| ST[stale]
 ```
 
-Every step checks `isStale()` and returns `stale` instead of acting, so a newer navigation never races an older one; `isNavigating` is cleared by non-stale terminals only. A failed fetch or module import becomes a full document navigation so the link never goes dead. A fetched Page from another browser build also causes a document load, before any of its scripts or modules load. [Navigation](/dev/navigation#browser-build-identity) Fetches always pass `bypassCache`: react-router does not read the prefetch cache that browser-router fills.
+- **A newer navigation wins.** Every step checks `isStale()` and returns `stale` instead of acting. Only the other outcomes clear `isNavigating`.
+- **A link never goes dead.** A failed fetch, script or module import becomes a full document navigation.
+- **Another browser build** loads a new document before any of its scripts or modules load ([Navigation](/dev/navigation#browser-build-identity)).
+- **Fetches pass `bypassCache`**: react-router does not read the prefetch cache that browser-router fills.
 
-Before it imports the module, `resolveReactNavigation()` calls `loadNavigationGlobalScripts()` on the fetched document. The scripts the document marks `data-eco-global-script` (the global scripts of every Integration the Page uses, which core tags when it assembles the Page Package, see [From graph to HTML](/dev/graph-to-html)) and the live head lacks are inserted in document order, and the navigation waits until each has run. The shared commit starts the other head scripts only after the swap, which is too late for a hook such as Lit's hydration support, which must be in place before a Component module defines its elements and before a Foreign Subtree is inserted. A script that fails to load becomes a full document navigation. The scripts stay in the head, so the commit's head diff sees them as present.
+### Global scripts first
 
-Module discovery reads the `#__ECO_PAGE_DATA__` JSON envelope (which the React renderer writes, see [React](/dev/react)), then the active module from React's Page Browser Runtime for the current document. The bootstrap tag never names the Page: it is the same module on every Page. The envelope also carries `tiers`, the props each Layout tier renders with. Navigation reads them from the fetched document as `tierProps`, commits them with the page and composes the Layouts from them without running a Layout factory; a document without `tiers` composes through the factories. The router imports the URL as the document gives it, with no timestamp: in development a Page module is served at the versioned URL the modules that import it get, so a revisited page is one module instance, and production URLs are content-hashed. A hot update imports the edited Page module at a `t=<timestamp>` URL and the page then runs that instance, so when a later document names the same module at another version the router keeps the running URL instead of importing a second instance, which would remount the tree.
+Before it imports the module, the router calls `loadNavigationGlobalScripts()`. It inserts the scripts the fetched document marks `data-eco-global-script` and the live head lacks, in document order, and waits until each has run. These are the global scripts of every Integration the Page uses ([From graph to HTML](/dev/graph-to-html)). The shared commit starts head scripts only after the swap, which is too late for a hook such as Lit's hydration support: it must be in place before a Component module defines its elements.
 
-The SPA swap renders inside `startTransition()` and awaits a deferred that `EcoRouter`'s effect resolves once the committed page state matches, so `eco:after-swap` and the view transition snapshot happen after React has rendered. History updates before the swap (`pushState` for forward, `replaceState` for replace or a redirect to another path). Before rendering, the swap publishes the next Page's module URL for HMR with `setActivePageModule(url)` from `@ecopages/core/client`. The router also calls `setPageState()` through the internal `@ecopages/react/page-runtime` subpath to publish the Page's module, props, any tier props and fetched document. A Foreign Subtree in the new Page takes its server HTML from that document. [Islands and hydration](/dev/islands-hydration#foreign-subtrees-in-a-hydrated-tree)
+### Finding the Page module
+
+The module URL comes from the `#__ECO_PAGE_DATA__` JSON the React renderer writes, or for the current document from React's Page Browser Runtime. The bootstrap tag never names the Page, since it is the same on every one.
+
+The JSON also carries `tiers`, the props of each Layout tier. The router composes the Layouts from them without running a Layout factory; a document without `tiers` composes through the factories.
+
+The router imports the URL as the document gives it. In development that is the versioned URL other modules import, so a revisited page is one module instance. A hot update imports the edited module at a `t=<timestamp>` URL and the page runs that instance. When a later document names the same module at another version, the router keeps the running URL, because a second instance would remount the tree.
+
+### The swap
+
+The swap renders inside `startTransition()` and waits for a deferred that `EcoRouter`'s effect resolves once the page state is committed. `eco:after-swap` and the view transition snapshot thus come after React has rendered. History updates before the swap: `pushState` for forward, `replaceState` for replace or a redirect to another path.
+
+In the same transition the router publishes the next Page: its module URL for HMR (`setActivePageModule()`), and its module, props, tier props and fetched document (`setPageState()`). A Foreign Subtree in the new Page takes its server HTML from that document ([Islands and hydration](/dev/islands-hydration#foreign-subtrees-in-a-hydrated-tree)).
 
 ## Layout persistence
 
@@ -74,7 +95,9 @@ With `persistLayouts: false` (default `true`), `PageContent` wraps the tree in a
 
 ## Handoff to browser-router
 
-A fetched document with no discoverable React page module resolves to `handoff`. The router asks the coordinator to hand the already-fetched document to `browser-router` (`requestHandoff()` with `source: 'react-router'`), so there is no second request. If browser-router is not registered, or declines, it falls back to `location.assign`. Cleanup of the React root is deliberately not part of the handoff request: browser-router's commit calls `cleanupOwner('react-router')` in the step that swaps the document, so a stale or aborted handoff never blanks the current page. That calls `cleanupBeforeHandoff`, which unregisters the runtime, marks it inactive and unmounts the Page root.
+A fetched document without a React page module resolves to `handoff`. The router passes the document it already fetched to `browser-router` through the coordinator (`requestHandoff()`), so there is no second request. If browser-router is not registered, or declines, it falls back to `location.assign`.
+
+The router does not clean up the React root when it asks. Browser-router's commit does, in the step that swaps the document (`cleanupOwner('react-router')`), so a stale or aborted handoff never blanks the current page. The cleanup unregisters the runtime, marks it inactive and unmounts the root.
 
 Browser-router can also commit one React Page over another, when the visitor clicks before `EcoRouter`'s effect registers `navigate`. Its commit runs the same cleanup, so the first root is unmounted before its elements are replaced and the rerun bootstrap mounts the second Page.
 
@@ -84,10 +107,21 @@ The reverse direction needs no code here: browser-router sees that another runti
 
 Window scroll uses the shared `manageWindowScroll()` (`top`, `preserve` or `auto`; hashes scroll to the element), run from `EcoRouter`'s effect when the committed URL changes.
 
-Scroll inside elements is separate. Elements with `data-eco-persist="scroll"` and an `id` or `data-testid` are captured before the commit (`saveScrollPositions`, keyed by the leaving path, passed in because `window.location` already points at the destination on back/forward) and restored after render (`restoreScrollPositions`). Back/forward restores what was stored for the destination path; a link click carries the current snapshot to the next Page, which is what keeps a persisted layout's sidebar position. Restore retries every 50 ms, up to 20 times, until all captured keys are found.
+Scroll inside elements is separate, and needs `data-eco-persist="scroll"` and an `id` or `data-testid`:
+
+- **Saved** before the commit, under the path being left. That path is passed in, because `window.location` already points at the destination on back and forward.
+- **Restored** after the render. Back and forward restore what was stored for the destination. A link click carries the current positions to the next Page, which keeps the sidebar of a persisted layout in place.
+- **Retried** every 50 ms, up to 20 times, until all saved elements are found.
 
 ## Reload and errors
 
-`reloadCurrentPage` returns `false` while a navigation is active or `isNavigating` is set. Otherwise it navigates to the current URL, including its fragment, as a `replace` without a view transition, optionally with `moduleUrl` as the module override, so HMR keeps the hot module instance instead of the document's version of it. `clearCache` invalidates the document and its redirect target in the shared navigation cache. react-router does not register `enableReloadStatePreservation`, so no server-markup tracking exists: React reconciles the new tree and keeps state by position and type. An edit to a component module never reaches `reloadCurrentPage`: React Fast Refresh applies it to the one persistent root, and only its fallback, for a module that does not export only components, is the Page update ([React](/dev/react#fast-refresh)).
+`reloadCurrentPage` returns `false` while a navigation is active. Otherwise it navigates to the current URL as a `replace` without a view transition. HMR passes `moduleUrl`, so the page keeps the hot module instance instead of the document's version of it. `clearCache` invalidates the document and its redirect target in the shared navigation cache.
 
-`PageErrorBoundary` wraps the page content. A render error after the first committed navigation (a failed `React.lazy` chunk, a throw in the next Page) calls `window.location.reload()`: the URL is already the destination, so the server renders it. Before any navigation the error is rethrown so Page hydration can restore the server HTML; reloading then would loop for as long as the failure lasts. A Page-level error boundary of the author's own catches first, and the router does not reload. The boundary receives the error only when React's second render of the Page throws it again, so a Page must not start a new load for a failed `React.lazy` component while it renders: `createLazyCollectionComponents` keeps a failed entry until the next `eco:before-swap` or a new loader.
+An edit to a component module never gets here: React Fast Refresh applies it to the root in place. Only its fallback, for a module that does not export only components, is the Page update ([React](/dev/react#fast-refresh)). There is no server-markup tracking as in browser-router, since React reconciles the new tree and keeps state by position and type.
+
+`PageErrorBoundary` wraps the page content, and what it does with a render error depends on whether a navigation has committed:
+
+- **After one**, it calls `window.location.reload()`. The URL is already the destination, so the server renders it.
+- **Before any**, it rethrows, so Page hydration can restore the server HTML. A reload there would loop for as long as the failure lasts.
+
+A Page's own error boundary catches first, and the router does not reload. The boundary gets the error only when React's second render throws it again, so a Page must not start a new load for a failed `React.lazy` component while it renders. `createLazyCollectionComponents` keeps a failed entry until the next `eco:before-swap` for that reason.

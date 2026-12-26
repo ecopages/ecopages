@@ -14,6 +14,7 @@ sources:
   - packages/core/src/adapters/shared/http/endpoint-route-handler.ts
   - packages/core/src/adapters/shared/http/generated-file-route-handler.ts
   - packages/core/src/types/generated-file.ts
+  - packages/core/src/types/locals-brand.ts
   - packages/core/src/adapters/shared/http/markdown-negotiation.ts
   - packages/core/src/adapters/shared/http/api-request-pipeline.ts
   - packages/core/src/adapters/shared/http/lost-guards.ts
@@ -27,11 +28,13 @@ sources:
 
 # Routing
 
-`RouteRegistry` (`packages/core/src/router/server/route-registry.ts`) answers which filesystem route a request runs; [Route rendering](/dev/route-rendering) answers how it renders. The registry holds the canonical template routes of one app, each with a role (`page`, `endpoint` or `file`) and a kind (`exact`, `dynamic`, `catch-all`). Request order across Explicit Routes, `app.static` routes and the registry is in [App runtime](/dev/app-runtime#request-order); the user-facing rules are in [Routing](/docs/core/routing), [Endpoint Files](/docs/server/endpoint-files) and [Generated Files](/docs/core/generated-files).
+`RouteRegistry` (`packages/core/src/router/server/route-registry.ts`) answers which filesystem route a request runs. [Route rendering](/dev/route-rendering) answers how it renders. The registry holds the template routes of one app, each with a role (`page`, `endpoint` or `file`) and a kind (`exact`, `dynamic`, `catch-all`).
+
+[App runtime](/dev/app-runtime#request-order) gives the order across Explicit Routes, `app.static` routes and the registry. The rules users see are in [Routing](/docs/core/routing), [Endpoint Files](/docs/server/endpoint-files) and [Generated Files](/docs/core/generated-files).
 
 ## Discovery
 
-`init()` and `reload()` rebuild the route list. Development scans the pages directory for every registered template extension, every endpoint marker and every `.file.*` marker. Production `ecopages start` loads the list `ecopages build` wrote to `dist/server/routes.json` and scans nothing. Each route record carries the source key of its file, which a start keys the route's module by ([Ledger and start](/dev/ledger-and-start#templates-at-start)). Once the ledger is sealed the list is required: a missing or malformed one fails with the rebuild notice instead of falling back to a scan.
+`init()` and `reload()` rebuild the route list. Development scans the pages directory. `ecopages start` loads the list the build wrote to `dist/server/routes.json` and scans nothing; a missing or malformed list fails with the rebuild notice. Each record carries the source key of its file, which a start finds the route's module by ([Ledger and start](/dev/ledger-and-start#templates-at-start)).
 
 | File | Role | Kind | Route |
 | --- | --- | --- | --- |
@@ -41,35 +44,61 @@ sources:
 | `api/users/index.api.ts` | `endpoint` | `exact` | `/api/users` |
 | `docs/[...slug].md.file.ts` | `file` | `catch-all` | `/docs/[...slug].md` |
 
-- A route drops the longest registered extension the file ends with, so `about.kita.tsx` is `/about` and `v1.2.html` is `/v1.2`; `index` is stripped.
-- The kind comes from the path inside the pages directory, so brackets in the project path do not make routes dynamic.
-- `utils/file-roles.ts` is the one definition of file roles: `<name>.<role>.<ext>` with `api`, `file`, `server` or `script` as the role and `.ts`, `.tsx`, `.js` or `.jsx` as the extension. `ENDPOINT_FILE_EXTENSIONS` (the `api` suffixes) and `GENERATED_FILE_SUFFIXES` (the `file` suffixes) join the scan's globs, and config finalization rejects an Integration that registers any role suffix. An endpoint or a Generated File drops the whole marker, so `users.api.tsx` is the endpoint `/users` even when `.tsx` is a template extension, and `llms.txt.file.ts` is `/llms.txt`. No Integration owns a Generated File module, whatever its script extension: `findIntegrationForFile()` returns no owner for one (`isGeneratedFileModule()`), so server-module emit, the module loaders and the browser build treat it as plain app code.
-- A Generated File (`assertGeneratedFileName()`) must end in `.file.ts` or `.file.js`; `.file.tsx` and `.file.jsx` are reserved for one an Integration renders. Before the role suffix it must name a literal extension (`hasLiteralRouteExtension()` with the `file` role, read by `readLiteralRouteExtension()`), checked before the trailing `index` is stripped, so `docs/index.file.ts` fails instead of becoming `/docs`. The extension needs a content type (`findContentType()`, matched without regard to case), since a static host serves the written file by its extension alone.
-- The scan skips, before it matches a template extension, every `.server.*` and `.script.*` file and every file with a `_`-prefixed path segment under the pages directory (`isPrivatePath()`). They are never routes, so they can sit beside Pages. The client graph and the Rolldown browser build read the `.server` boundary from the same module (`isServerOnlyModuleSpecifier()`), which also counts a Generated File module as server-only, since it runs only at build.
-- The scan's globs skip dot files and dot folders, as `fs.glob` does, with one exception: `.well-known/**` globs for the endpoint and Generated File suffixes (`WELL_KNOWN_DIR`), so those roles can answer Well-Known URIs (RFC 8615). A Page under `.well-known/` is not a route.
-- The scan follows links to folders (`fileSystem.glob` with `followSymlinks`), as Node and Vite identify a file by its real path: a folder link under the pages directory contributes routes exactly as if its files were there. A route's URL and `filePath` come from the link path, the way the folder appears under the pages directory, and the build keys its module by the real path, which it records in `pathKeys` ([Ledger and start](/dev/ledger-and-start#a-moved-build)), so `routes.json`, dev routing and `ecopages start` list the same routes. The real path of each folder a link leads out of the pages directory is kept (`containsRouteSource()`), with the link that leads there (`routePathsOf()`). The glob reports each link it follows (`followSymlinks` as a function), so an empty linked folder is kept too, and the first Page added to it becomes a route: the dev watcher reports a file there by its real path, so adding, editing or removing it refreshes the routes like a file in the pages directory (`isRouteSourceFile()`, `isRouteDirectoryEvent()`), and a folder outside `srcDir` is recorded as a watch path so the watcher subscribes to it. A file added there is a route without a restart.
-- An endpoint or a Generated File has no Layout or Cache Strategy, and its dynamic segments need no `acceptsParams`. Static expansion, the sitemap and the browser-graph prebuild read `page` routes only.
+- **The path.** A route drops the longest registered extension the file ends with, so `about.kita.tsx` is `/about` and `v1.2.html` is `/v1.2`. A trailing `index` is stripped. An endpoint or a Generated File drops its whole marker: `users.api.tsx` is `/users`, `llms.txt.file.ts` is `/llms.txt`.
+- **The kind** comes from the path inside the pages directory, so brackets in the project path do not make routes dynamic.
+- **What only a Page has.** An endpoint or a Generated File has no Layout or Cache Strategy, and its dynamic segments need no `acceptsParams`. Static expansion, the sitemap and the browser-graph prebuild read `page` routes only.
+
+### File roles
+
+`utils/file-roles.ts` is the one definition of file roles: `<name>.<role>.<ext>`, with `api`, `file`, `server` or `script` as the role and `.ts`, `.tsx`, `.js` or `.jsx` as the extension. Config finalization rejects an Integration that registers a role suffix.
+
+- **`.server.*` and `.script.*` files are never routes**, and neither is a path with a segment that starts with `_` (`isPrivatePath()`), so they can sit beside Pages. The browser build reads the `.server` boundary from the same module.
+- **No Integration owns a Generated File module**, whatever its extension, so the builds treat it as plain app code. It counts as server-only, since it runs only at build.
+- **A Generated File ends in `.file.ts` or `.file.js`** (`assertGeneratedFileName()`); `.file.tsx` and `.file.jsx` are reserved for one an Integration renders. Its name needs a literal extension with a known content type, because a static host serves the written file by its extension alone. `docs/index.file.ts` therefore fails instead of becoming `/docs`.
+- **A role anywhere but directly before the script extension fails**, as in `card.server.kita.tsx`: it could be a server-only module or a Page, and the build will not pick one. The router checks every file under the pages directory but the private ones, and `createFileRoleGrammarPlugin` every module a build compiles outside `node_modules`.
+
+### Dot folders and links
+
+The scan skips dot files and dot folders, except `.well-known/`, where endpoints and Generated Files can answer Well-Known URIs (RFC 8615). A Page there is no route.
+
+A folder link under the pages directory contributes routes as if its files were there. The URL and `filePath` come from the link's path, and the build keys the module by the real path ([Ledger and start](/dev/ledger-and-start#a-moved-build)). The registry keeps where each link leads (`containsRouteSource()`, `routePathsOf()`), because the watcher reports a file by its real path. A folder outside `srcDir` is also recorded as a watch path. A file added to a linked folder, also an empty one, is then a route without a restart.
+
+### What fails
 
 Discovery fails, naming the files, when:
 
-- two files produce the same route, whatever their parameter names: `segmentPathPatternKey()` drops names and syntax, so `blog/[slug].tsx` and `blog/[id].api.ts` collide;
-- a Generated File's name is reserved, names no literal extension, or names one without a content type (see above);
-- a role segment sits anywhere but directly before a script extension (`card.server.kita.tsx`, `nav.script.lit.tsx`, `users.api.html`, `notes.file.kita.tsx`), because the file would be a server-only module or a Page of that Integration and the build will not pick one (`findMisplacedRole()`); a private file is exempt; the router checks route files, and every Rolldown build also runs `createFileRoleGrammarPlugin`, which fails any compiled module outside `node_modules` with the same rule, so `src/components/card.server.kita.tsx` fails the server and browser builds and a dev rebuild after a rename succeeds;
-- a Filesystem Route claims a path a `public/` file also holds, such as `feed.xml.api.ts` beside `public/feed.xml`; `assertNoPublicAssetClash()` checks every public file when the routes are scanned and again when a public file is added or changed in dev, and the error names both files;
-- a dynamic Page belongs to an Integration with `acceptsParams: false`, such as `[slug].html`, because HTML Pages have no `paths` source.
-- a link leads back to a folder the scan is already inside, directly or through other links, since following it would never end: ``<path> leads back to <folder>, a folder the glob is already inside, ...``;
-- one file is reached through two links, so it would serve two routes: ``<first> and <second> are one file, <real path>, reached through links, so it would serve both "<url>" and "<url>". Keep one link.`` Next fails a build on a duplicate page the same way, rather than serving both;
-- a link leads out of the pages directory to a folder or file outside the workspace root, the nearest folder at or above the app with `pnpm-workspace.yaml`, `lerna.json` or a `package.json` that declares `workspaces` (`findWorkspaceRoot`): Ecopages routes only files inside the workspace, as the dev server serves them. A linked folder is checked as the glob reports it, before the scan enters it or records it as a watch path, so an empty folder outside the workspace fails too. A private path (a segment starting with `_`, such as `_partials`) holds no route, so the scan prunes it (`ignore`) before it follows a link there or checks where the link leads.
+- two files produce the same route, whatever their parameter names: `blog/[slug].tsx` and `blog/[id].api.ts` collide (`segmentPathPatternKey()`)
+- a Generated File's name breaks a rule above, or a role segment is misplaced
+- a route claims a path a `public/` file also holds, such as `feed.xml.api.ts` beside `public/feed.xml`; development checks again when a public file is added or changed
+- a dynamic Page belongs to an Integration with `acceptsParams: false`, such as `[slug].html`, because HTML Pages have no `paths` source
+- a link leads back to a folder the scan is already inside, since following it would never end
+- one file is reached through two links, so it would serve two routes
+- a link leads outside the workspace root (`findWorkspaceRoot`), since Ecopages routes only files the dev server would also serve; private paths are skipped before any link in them is followed
 
 ## Matching
 
 The scan sorts routes once: `exact` first (`/` before the rest), then `dynamic`, then `catch-all`. Within the dynamic routes, and within the catch-alls, `compareSegmentPatterns()` compares segments from left to right and an earlier literal wins over a parameter, so `/api/[id]` answers `/api/5` before `/[section]/[slug]`. A longer pattern wins when the shared segments tie, then pathname order, so the result does not depend on discovery order. Pages, endpoints and Generated Files share this one order.
 
-`matchPath()` takes a `RequestPath`, the Site Path the request pipeline parsed once below the Base Path ([App runtime](/dev/app-runtime#request-order)), with the request's query, and returns the first route that matches, with the requested pathname, Params and query. Each pattern is compiled once when the registry loads its routes (`compileSegmentPattern()`), so a request only compares segments. A request whose last segment is a known static asset name (`isStaticAssetSegment()`) skips the route list, unless a route that claims a literal extension (`fileRouteMatchers`, the routes of the list above that claim one, in the same order) matches it first, so `/feed.xml` reaches `feed.xml.api.ts` and `/logo.png` still goes to the static fallback. A Page whose own final segment ends in a known static extension, such as `node.js.tsx`, is the Page `/node.js/` and joins that list (`namesFile`), so `/node.js` is redirected to it although `.js` is a static asset extension; a public file of the same name fails like an endpoint's, since the output cannot hold a file and a folder at one path. A dotted name with any other ending, such as `api.reference.tsx`, is no asset name: it stays out of the list and ranks like any route, so `/docs/[slug]` still answers `/docs/api.reference` before `/[section]/api.reference` does.
+`matchPath()` returns the first route that matches, with the requested pathname, Params and query. Patterns are compiled once when the routes load, so a request only compares segments.
 
-The Site Path is normalized (`normalizePathname` adds a leading slash and drops trailing ones; empty segments between repeated slashes are ignored), and `createRequestPath()` splits it on `/` and decodes each segment once, so an encoded slash stays inside its segment. A malformed percent escape throws an HTTP 400 error, subject to `app.onError`, even when no route would match. Explicit Routes, the explicit static matcher and the registry read the same decoded segments. Static expansion (`listStaticGenerationRoutes()`) renders each Page on the public URL, `joinBasePath(basePath, pathname)` with the pathname spelled by `toPagePath()`, so a render sees the URL a visitor would.
+It takes a `RequestPath`: the Site Path below the Base Path, split on `/` with each segment decoded once. An encoded slash stays inside its segment. A malformed percent escape throws an HTTP 400 error even when no route would match. Explicit Routes, the explicit static matcher and the registry read the same decoded segments.
 
-Matching ignores the trailing slash, so `/blog` and `/blog/` reach the same route. One of them is the Page's URL: `pagePathOf()` returns `routePagePath()` (`utils/page-format.ts`) of the path, which collapses repeated slashes and then applies `toPagePath()`, `/blog/`, for a `page` route whose pattern ends in no literal extension, and `undefined` for any other route. `ServerRouteHandler` answers a request for the other spelling with a 308 to that URL, keeping the query and the Base Path, after the cross-site check and before the Page middleware runs; matching skips empty segments, so `//blog` reaches the Page too and is redirected to `/blog/`, and the `Location` always starts with one `/`, never another host; an explicit static route follows the same rule unless its pattern ends in an extension (`claimsFileExtension`): a Param suffix such as `/feeds/:name.xml`, or a literal final segment with a known static extension (`hasKnownStaticExtension()`), so `app.static('/feed.xml', FeedView)` is served and written as the file `feed.xml` while `/docs/api.reference` is the Page `/docs/api.reference/`. Endpoints and Generated Files are never redirected. `ServerRouteHandler.resolvePagePath()` returns the same path without answering the request, from the explicit match or `pagePathOf()`, and the dev prewarm (`renderDevPrewarmPath`) renders a declared path there directly. A catch-all also matches its bare prefix, with an empty array.
+### File names in a request
+
+A request whose last segment looks like a static asset skips the route list, so `/logo.png` goes to the static fallback. Two kinds of route are tried first (`fileRouteMatchers`):
+
+- one that claims a literal extension, such as `feed.xml.api.ts` for `/feed.xml`
+- a Page whose own name ends in a known static extension, such as `node.js.tsx`, which is the Page `/node.js/`
+
+A dotted name with any other ending, such as `api.reference.tsx`, is no asset name and ranks like any route.
+
+### The one URL of a Page
+
+Matching ignores the trailing slash and repeated slashes, so `/blog` and `//blog/` reach one Page. `pagePathOf()` gives the Page's URL, `/blog/` (an error page such as `/404` gets no trailing slash), and `ServerRouteHandler` answers any other spelling with a 308 to it. The redirect keeps the query and the Base Path and runs after the cross-site check and before the Page middleware. Its `Location` always starts with one `/`, so `//blog` never leads to another host.
+
+A route that claims a file extension is never redirected, nor is an endpoint or a Generated File. For `app.static` only a known static extension counts: `/feed.xml` is a file, `/docs/api.reference` is the Page `/docs/api.reference/`.
+
+Static expansion renders each Page on this same URL, so a render sees the URL a visitor would. A catch-all also matches its bare prefix, with an empty array.
 
 ```mermaid
 flowchart LR
@@ -96,52 +125,117 @@ flowchart LR
 | `explicit` | `app.static` routes | `:name`, `[name]` | `:...name`, `[...name]` | segments joined with `/` |
 | `websocket` | `app.websocket` routes | `:name` | none | none |
 
-A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`. Parsing splits at the first dot of a colon param and after the first `]` of a bracket param; the suffix is decoded once, like a literal segment. A match needs the suffix and a non-empty name before it, and captures the name. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal, and a suffix that holds `:`, `[` or `]` throws when the pattern compiles. `segmentPathPatternKey()` keeps the suffix so `/blog/[slug].md` and `/blog/[slug]` are different routes, and `buildSegmentPath()` appends it. A suffixed segment ranks between a literal and a bare parameter for every route kind. A Filesystem Route takes the same grammar: `[handle].md.api.ts` serves `/products/linen-shirt.md`, and an explicit route is still tried first.
+A parameter segment can end in a literal suffix, `:handle.md` or `[handle].md`, for every route kind: `[handle].md.api.ts` serves `/products/linen-shirt.md`.
 
-API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`: from left to right, the first segment that differs decides, a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs. A pattern that ends ranks before the same one with a wildcard after it (`/admin` before `/admin/*`), and patterns of one shape keep registration order. `findRoutesWithoutWildcardMiddleware()` lists a startup warning for that pair when only the wildcard has middleware; an empty `middleware` list on the plain route, which `app.group()` keeps too, turns it off. Unlike the registry, API handlers are not split by kind first: among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
+- **Parsing** splits at the first dot of a colon param and after the first `]` of a bracket param. The suffix is decoded once, like a literal segment. A dot with nothing after it, or text after `]` that is not a dot suffix, leaves the segment a literal.
+- **Matching** needs the suffix and a non-empty name before it, and captures the name.
+- **What throws** when the pattern compiles: a suffix that holds `:`, `[` or `]`. A suffixed catch-all must be the last segment, otherwise the pattern throws too.
+- **Order.** A suffixed parameter ranks between a literal and a bare parameter.
+- **Identity.** `segmentPathPatternKey()` keeps the suffix, so `/blog/[slug].md` and `/blog/[slug]` are different routes.
+
+### Order of `app.ts` routes
+
+API handlers are compiled and sorted once, when the server adapter is created (`compileApiRoutes()`), with the comparison the registry uses, `compareSegmentPatterns()`.
+
+- **The first segment that differs decides**, from left to right: a literal before a parameter before a catch-all or wildcard. So `/admin/*` answers `/admin/files/7` before `/:org/:project/:issue`, and the middleware of an `/admin` group runs.
+- **A pattern that ends** ranks before the same one with a wildcard after it, `/admin` before `/admin/*`. When only the wildcard has middleware, `findRoutesWithoutWildcardMiddleware()` lists a startup warning. An empty `middleware` list on the plain route, which `app.group()` keeps too, turns it off.
+- **Patterns of one shape** keep registration order.
+- **No split by kind**, unlike the registry. Among Filesystem Routes every dynamic route comes before every catch-all, so `/[org]/[project]/[issue]` still answers `/admin/files/7` before `/admin/[...path]`.
 
 WebSocket routes are compiled when the upgrade handler is attached and ordered by a score of their own (`scoreWebSocketPattern()`), which counts literal segments wherever they are; `app.static` routes keep declaration order.
 
-`buildSegmentPath()` is the inverse: it fills a pattern from Params one segment at a time, so a param `id` never rewrites `:idx` and a catch-all array becomes one segment per value (a catch-all string or element is split at its slashes first). A Param is a decoded value, as a match gives it, so each value is percent-encoded into the pathname: `café` is `/blog/caf%C3%A9`, `100%` is `/blog/100%25`, and a slash in a non-catch-all Param is `%2F`, which `areFileSegments()` rejects. A value listed already encoded, `caf%C3%A9`, is a Param that holds those characters, not `café`. Static export and the registry share it, and each then renders with the Params the matcher gives the built path (`matchPath()`, `matchSegmentPath()`), never the listed ones: a catch-all listed as `'a/b'`, `['a', 'b']` or `['a/b']` all give `['a', 'b']` at build and at request time, so build and request Params are the same for every route kind. An `explicit` route keeps the joined string `'a/b'` its requests get. `parseSearchParams()` gives every route kind the same query shape: a repeated key becomes an array in order, a single value stays a string.
+### From Params to a path
+
+`buildSegmentPath()` is the inverse of matching: it fills a pattern from Params one segment at a time, so a param `id` never rewrites `:idx`. Static export and the registry share it.
+
+- **A Param is a decoded value**, as a match gives it, so each value is percent-encoded into the pathname: `café` is `/blog/caf%C3%A9`, `100%` is `/blog/100%25`. A value listed already encoded, `caf%C3%A9`, is a Param that holds those characters, not `café`.
+- **A slash** in a Param that is no catch-all becomes `%2F`, which `areFileSegments()` rejects.
+- **A catch-all array** becomes one segment per value, and a catch-all string or element is split at its slashes first.
+- **Build and request Params are the same.** Each render uses the Params the matcher gives the built path (`matchPath()`, `matchSegmentPath()`), never the listed ones: a catch-all listed as `'a/b'`, `['a', 'b']` or `['a/b']` gives `['a', 'b']`. An `explicit` route keeps the joined string `'a/b'` its requests get.
+
+`parseSearchParams()` gives every route kind the same query shape: a repeated key becomes an array in order, a single value stays a string.
 
 ## Content negotiation
 
-In a server deployment, a request for a Page path whose `Accept` header prefers `text/markdown` over `text/html` is answered by the route registered for the same path plus `.md` (`/index.md` for `/`, since `/.md` names no file), when one exists (`prefersMarkdown()` in `markdown-negotiation.ts`). Quality values decide: an exact media range overrides `text/*` and `*/*` even at `q=0`, and a tie keeps HTML. A Generated File twin answers only when it writes that path (`GeneratedFileRouteHandler.answerFile()` answers nothing otherwise: no written file in production, no listed path in development), so a Page its `paths` leaves out, such as one excluded from `llms.txt`, keeps its HTML instead of a 404. Every response for a path a twin route matches carries `Vary: Accept` (`withVaryAccept()`), so a cache never mixes the two. A path no `.md` route matches is untouched, and a static host relies on the `.md` URLs alone.
+In a server deployment, a request for a Page whose `Accept` header prefers `text/markdown` over `text/html` is answered by its Markdown twin: the route for the same path plus `.md`, or `/index.md` for `/`. Quality values decide, and a tie keeps HTML (`prefersMarkdown()`).
 
-The not-found page has a twin the same way (`negotiateNotFound()` in `server-route-handler.ts`): when a Generated File route matches `/404.md`, every 404 response of the page, Generated File and no-match branches carries `Vary: Accept`, and one to a `GET` or `HEAD` that prefers Markdown is replaced by that file's response (`answerFile()`), keeping status 404, dropping the file's `ETag` and answering `Cache-Control: no-cache`. Another method's 404 is only varied. The endpoint branch returns before it, and `handleFilesystemMatch()` negotiates only the Page's HTML answer, never a Markdown twin's, so an endpoint's own 404, a twin endpoint's included, stays its answer; a twin that answers anything but 200 leaves the HTML page in place.
+- **A twin that is a Generated File** answers only for a path it writes. A Page its `paths` leaves out keeps its HTML instead of a 404.
+- **Every response for a path with a twin** carries `Vary: Accept`, so a cache never mixes the two.
+- **A static host** does not negotiate; there the `.md` URLs stand alone.
+
+The not-found page has a twin too when a Generated File writes `/404.md` (`negotiateNotFound()`). Every 404 to a `GET` or `HEAD` then carries `Vary: Accept`, and one that prefers Markdown gets that file, with the status still 404, no `ETag` and `Cache-Control: no-cache`, since both describe the file and not the 404. An endpoint's own 404 stays its answer.
 
 ## Static expansion
 
-The registry runs no `paths()` during discovery. The static generator asks for expansions later, and the registry loads Page modules through an injected adapter:
+The registry runs no `paths()` during discovery. The static generator asks for expansions later:
 
-- `listStaticPathExpansions()` expands dynamic `page` routes whose `cache` is not `'dynamic'`. In a build, such a route must declare `paths`; `props` is optional, since the render always receives the route's `params`. `paths` lists the Params known at build and `props` receives them, from `paths` at build and from the request at run time.
-- `listDynamicPagePathExpansions()` returns the `paths` Params of Dynamic Pages (`cache: 'dynamic'`). They are not Static Path Expansions, since the HTML still renders per request; the build plans one Page Browser Graph per Params list so its scripts are in the asset ledger. A Dynamic Page without `paths` gets the parameter-free template plan.
+- `listStaticPathExpansions()` expands dynamic `page` routes whose `cache` is not `'dynamic'`. In a build such a route must declare `paths`; `props` is optional.
+- `listDynamicPagePathExpansions()` returns the `paths` Params of Dynamic Pages. Their HTML still renders per request; the build plans one Page Browser Graph per Params list, so its scripts are in the asset ledger. A Dynamic Page without `paths` gets a plan without Params.
 - `listStaticGenerationRoutes()` returns the exact `page` routes and the static path expansions, each with its request URL.
 
-`listStaticPathExpansions()` and `listDynamicPagePathExpansions()` both go through `expandStaticPaths()`, which checks each listed pathname is one the route would answer. When `matchPath()` gives it to another route, an exact route or a more specific one (`/about` listed by `/[...slug]` beside `about.tsx`), the build fails naming both files: for a static Page, rendering it would write a second file over that route's output; for a Dynamic Page, no request for it would ever reach the Page. A pathname no route matches, such as one that looks like a static asset, is not checked. A pathname with a `.` or `..` segment, or a decoded segment holding a slash or a backslash, fails too (`areFileSegments()`, the check Generated Files use), since the request URL or the output file would resolve it to another path than the one checked.
+Both `paths` readers check that each listed pathname is one the route would answer (`expandStaticPaths()`). The build fails when:
+
+- another route answers it, such as `/about` listed by `/[...slug]` beside `about.tsx`. A static Page would overwrite the other route's file, and a Dynamic Page would never get the request.
+- no route answers it, such as a path that ends in a static asset extension.
+- a segment is `.` or `..`, or holds a slash or backslash once decoded (`areFileSegments()`), since the URL or the file would resolve to another path.
 
 ## Endpoint files at request time
 
-A matched endpoint goes to `EndpointRouteHandler`, the one loader shared by requests and the build. It loads the file through the server-module loader Pages use: production imports the module `ecopages build` emitted, and a development save drops the cached module. It picks the export named after the request method and runs it with the registry's Params through `ApiRequestPipeline.execute`, so schemas, middleware and `app.onError` behave as for an Explicit Route. A method the file does not export answers 405 with `Allow` listing the exported methods in `API_HANDLER_METHODS` order. An endpoint always answers at request time: a `paths` export fails `readEndpointHandlers()` with a migration error that points to Generated Files.
+A matched endpoint goes to `EndpointRouteHandler`, the one loader requests and the build share. It loads the file through the server-module loader Pages use, picks the export named after the request method and runs it through `ApiRequestPipeline.execute`. Schemas, middleware and `app.onError` then behave as for an Explicit Route. A method the file does not export answers 405, with `Allow` listing those it does.
 
-A load error (no method export, or one that is not a handler, is built for another method, or sets `path`, or a `paths` export) fails `ServerStaticBuilder.build()` after server modules are emitted and every Page has loaded, before the server entry is bundled and published and before static generation. Requests check it again, since development edits files between requests. An Explicit Route on an endpoint's pathname logs one warning per route and file pair; every registry init, including a development route refresh, checks again without repeating a pair already reported.
+An endpoint always answers at request time, so a `paths` export fails with an error that points to Generated Files.
+
+The build loads every endpoint before it renders, so a file with no method export, with an export that is no handler or is built for another method, or with one that sets `path`, fails `ecopages build`. Requests check again, since development edits files between them.
+
+An Explicit Route on an endpoint's pathname wins for its method and logs one warning per route and file.
 
 ## Generated Files
 
-A matched Generated File goes to `GeneratedFileRouteHandler`. Its module's default export is the frozen record `eco.file()` returns, branded with `Symbol.for('ecopages.generated-file')` (`isGeneratedFile()`), so the brand holds whichever graph loaded the module. An exact route takes no `paths`; a dynamic or catch-all route needs it (`readGeneratedFile()`).
+A matched Generated File goes to `GeneratedFileRouteHandler`. Its default export is the record `eco.file()` returns, branded with `Symbol.for('ecopages.generated-file')`, so the brand holds whichever graph loaded the module. A dynamic or catch-all route needs `paths`; an exact route takes none.
 
-`writeFiles()` runs in the build after static generation, so Pages, public files, the configured `robots.txt` and the Sitemap are already in the output, and before the framework defaults, which yield to its files ([Build pipeline](/dev/build-pipeline#generated-files)). For each listed Params, `listFiles()` builds the path, checks that the registry routes it to this file and that its decoded segments hold no `/`, `\`, `.` or `..` (`areFileSegments()`), and that no entry repeats. A path already written, a path under a written file, or a path a folder holds fails naming both. A `paths` or `content` that throws fails naming the file (`naming()`). `content` receives `{ params, appConfig }` and its result becomes bytes in `toFileBytes()`: a string as UTF-8, a `Uint8Array` as it is, and on a `.json` route any other value after `assertJsonValue()`, which refuses what `JSON.stringify` would not write as it is (a `Map`, a class instance, a function, a non-finite number, a cycle), naming where it sits.
+**In the build**, `writeFiles()` runs after static generation, so Pages, public files, the configured `robots.txt` and the Sitemap are already in the output, and before the framework defaults, which yield to its files ([Build pipeline](/dev/build-pipeline#generated-files)). Each listed path must be one the registry routes to this file, made of plain file segments, listed once and not taken by a written file or folder. An error names the file.
 
-At request time only `GET` and `HEAD` are allowed. Production serves the written file through `serveDistFile` and imports the module on no request, so a deploy may hold no sources and a query string never reaches `content`. The one exception is a start whose `baseUrl` is not the build's: at startup `renderFilesForBaseUrl()` runs `content` again, once, for each written file whose bytes hold the build's origin, and production serves those bytes from memory in place of the written file ([Ledger and start](/dev/ledger-and-start#another-base-url-at-start)). Development reads `paths` and calls `content` on every request, expanding at the app's runtime origin as the build does, and answers a listed path with `createFileResponse()`, the response `serveDistFile` gives for a file: the content type of its extension, its ETag, and no body for `HEAD`. The dev request pipeline injects no dev client runtime into a file response (`isFileResponse()`). A request's decoded segments must equal a listed entry's, so every spelling of a listed path counts as it does in production, and an encoded separator never does. Any other path gets `notFound`, the route handler's `renderNotFound()`: the app's 404 page, never a file from disk, since the output can hold an earlier build's file of a path no longer listed.
+`content` receives `{ params, appConfig }`. A string is written as UTF-8 and a `Uint8Array` as it is. On a `.json` route any other JSON value is serialized. `assertJsonValue()` refuses what `JSON.stringify` would change without a word, such as a `Map` or a function.
+
+**At request time** only `GET` and `HEAD` are allowed.
+
+- **Production** serves the written file and never imports the module, so a deploy may hold no sources and a query string never reaches `content`. The one exception is a start with another `baseUrl` than the build's: at startup it renders the files that hold the build's origin again, once, and serves them from memory ([Ledger and start](/dev/ledger-and-start#another-base-url-at-start)).
+- **Development** reads `paths` and calls `content` on every request, and answers with the content type and ETag a start would send.
+- **A path not listed** gets the app's 404 page, never a file from disk, since the output can hold an earlier build's file.
 
 ## Middleware
 
-An API route, a group and a Page each declare a `middleware` list of entries: middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`, and plain `(ctx, next)` functions. `flattenMiddleware` turns the list into the ordered stages a pipeline runs, and rejects a list that holds the same stage twice, naming both positions. The routes and Pages are checked when they are defined (`eco.page`, the route registration), so the mistake fails at startup instead of on the first request.
+An API route, a group and a Page each declare a `middleware` list: middleware made by `createMiddleware`, `createGuard` or `composeMiddleware`, and plain `(ctx, next)` functions. `flattenMiddleware` turns the list into the ordered stages a pipeline runs. It rejects a list that holds the same stage twice, naming both positions, when the route or Page is defined, so the mistake fails at startup instead of on the first request.
+
+The three factories store a middleware's stages in a non-enumerable property. A spread copy keeps the brand in its type but has no stages, so `flattenMiddleware` rejects it too.
 
 `createGuard` makes a middleware from a stage that only decides. Its `next` returns a `GuardPass` and does not continue the chain; the stage around the guard continues it once the guard has returned a pass that this call made, so a guard that calls `next` before its check runs nothing, and one that keeps a pass cannot give a later request the locals of an earlier one. Any other value that is no `Response` is an error. The stage is recorded in a module-private `WeakSet`, which `isGuardStage` reads. A composition holds the same stage functions, so it carries the mark, and neither a name nor a minifier can change it. `createGuard([before], guard)` puts the stages of `before` in front of its own. A middleware of a second copy of core is refused by `flattenMiddleware`, as before.
 
-`runMiddlewareChain` runs the stages for both the API pipeline and the Page pipeline. Each stage gets a `next` that continues the chain once: a second call throws before the chain advances, also when a later stage makes it while the first is still running, since a shared cursor would let it resume past a guard that had already answered. `next` also throws once its stage has returned or thrown, so a stage that answered cannot start the rest of the chain from a timer. `next(locals)` defines each key the stage provides on `ctx.locals` before the next stage runs, a later key overriding an earlier one; keys are defined rather than assigned, so a `__proto__` key stays a plain local. When a stage continues, every key an earlier stage provided must still hold its value, so a plain function that overwrote or deleted one makes its own `next` throw instead of leaving readers with a value their types do not describe. A stage answers with what it returns: the response `next` resolved with, edited, or a response that wraps or replaces it, which an outer stage needs to add headers to an immutable `Response.redirect()`. A stage that returns or throws before the rest of the chain it started settles waits for it first, so the handler never runs after the request was answered. `next` returns a `Promise` subclass (`ContinuationPromise`) that records whether the stage looked at it: awaiting it, returning it, or calling `then`, `catch` or `finally` on it, since `await` calls `then` on a promise whose `constructor` is not `Promise`. When the rest of the chain fails, a stage that looked keeps its own result, so `try { await next() } catch { return fallback }` answers with the fallback; a stage that never looked, as in `next(); return new Response('ok')`, has dropped the failure, so the chain rethrows it after the stage returns, also when the failure comes later. The factories store a middleware's stages in a non-enumerable property, so a spread copy, which keeps the brand in its type, has none and `flattenMiddleware` rejects it when the route or Page is defined.
+### Running the chain
 
-The types follow the same order. A made middleware carries the locals it leaves available in a brand: a required property keyed by a symbol the package does not export (`types/locals-brand.ts`), so only the three factories make one, and invariant in its locals, so a middleware cannot be upcast to one that proves fewer keys. `ListLocals` folds a list in order with the runtime's override rule, starting from the group's locals for a group route. A list that is not a fixed tuple, such as a spread array, may overwrite any key its elements provide, so the fold widens those keys and keeps no proof from before it. An entry of unknown locals, typed `AnyEcoMiddleware`, in the fixed part or the rest, turns every key before it into `unknown`; a later entry proves its own keys again. A route list typed exactly `MiddlewareList` is read as no list, because that is the default an inferred list falls back to when the route declares none. `next` has two overloads, `next()` and `next(locals)`, so a stage cannot claim locals it does not pass. Handlers read the result as `ctx.locals`, and `eco.page` types the `locals` of a Dynamic Page's `props` hook and inline layout factories from the list (`PageOptionsWithTypedLocals`); `render` receives no `locals`. The typed overload infers the list as a `const` generic, so a call that names the page's props or element type explicitly gives up the inference and sees no locals keys. Nothing else types locals: core declares no global locals interface, so a list is the only source, and the base it folds onto is `{}`. A plain function's context (`ApiMiddlewareContext`, `FileRouteMiddlewareContext`) types `ctx.locals` as the untyped `Record<string, unknown>` store it shares with the pipeline: it may write any key, and the fold counts it as providing nothing.
+`runMiddlewareChain` runs the stages for both the API pipeline and the Page pipeline.
 
-The default origin policy in `request-origin.ts` runs before schema validation, route middleware and body reads. The API pipeline applies the selected handler's `crossSite` option to both Explicit Routes and Endpoints. The Page and file fallback use the app policy. The existing WebSocket upgrade check uses its own Origin policy. See [Same-origin requests](/docs/server/api-handlers#same-origin-requests) for the decision order and options.
+- **`next` continues the chain once.** A second call throws before the chain advances, also when a later stage makes it while the first is still running, since a shared cursor would let it resume past a guard that had already answered.
+- **`next` throws once its stage has returned or thrown**, so a stage that answered cannot start the rest of the chain from a timer.
+- **`next(locals)` provides locals.** Each key is defined on `ctx.locals` before the next stage runs, a later key overriding an earlier one. Keys are defined rather than assigned, so a `__proto__` key stays a plain local.
+- **A provided key keeps its value.** When a stage continues, every key an earlier stage provided must still hold it. A plain function that overwrote or deleted one makes its own `next` throw, instead of leaving readers with a value their types do not describe.
+- **A stage answers with what it returns**: the response `next` resolved with, edited, or one that wraps or replaces it, which an outer stage needs to add headers to an immutable `Response.redirect()`.
+- **A stage waits for the rest it started.** When it returns or throws earlier, its result is held until the rest settles, so the handler never runs after the request was answered.
+- **A failed rest is rethrown unless the stage looked.** `next` returns a `Promise` subclass (`ContinuationPromise`) that records whether the stage awaited it, returned it, or called `then`, `catch` or `finally` on it. A stage that looked keeps its own result, so `try { await next() } catch { return fallback }` answers with the fallback. One that never looked, as in `next(); return new Response('ok')`, dropped the failure, so the chain rethrows it.
+
+### Typing the locals
+
+The types follow the same order as the chain. Handlers read the result as `ctx.locals`, and `eco.page` types the `locals` of a Dynamic Page's `props` hook and inline layout factories from the list (`PageOptionsWithTypedLocals`); `render` receives none.
+
+- **The brand.** A made middleware carries the locals it leaves available in a required property keyed by a symbol the package does not export (`types/locals-brand.ts`), so only the three factories make one. It is invariant in its locals, so a middleware cannot be upcast to one that proves fewer keys.
+- **The fold.** `ListLocals` folds a list in order with the runtime's override rule, starting from the group's locals for a group route and from `{}` otherwise. Core declares no global locals interface, so a list is the only source.
+- **A list that is no fixed tuple**, such as a spread array, may overwrite any key its elements provide, so the fold widens those keys and keeps no proof from before it.
+- **An entry of unknown locals** (`AnyEcoMiddleware`) turns every key before it into `unknown`; a later entry proves its own keys again.
+- **A list typed exactly `MiddlewareList`** is read as no list, because an inferred list falls back to that default when the route declares none.
+- **`next` has two overloads**, `next()` and `next(locals)`, so a stage cannot claim locals it does not pass.
+- **A plain function provides nothing.** Its context (`ApiMiddlewareContext`, `FileRouteMiddlewareContext`) types `ctx.locals` as the untyped `Record<string, unknown>` store it shares with the pipeline, and it may write any key.
+- **Explicit type arguments give up the inference.** The typed overload infers the list as a `const` generic, so a call that names the page's props or element type sees no locals keys.
+
+### Origin policy
+
+The default origin policy in `request-origin.ts` runs before schema validation, route middleware and body reads. The API pipeline applies the selected handler's `crossSite` option, and Pages and the file fallback use the app policy. WebSocket upgrades have an Origin policy of their own. [Same-origin requests](/docs/server/api-handlers#same-origin-requests) gives the decision order and options.

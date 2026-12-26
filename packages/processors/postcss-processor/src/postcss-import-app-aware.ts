@@ -204,6 +204,14 @@ function importSpecifier(node: postcss.AtRule): string | undefined {
 	return specifier && !REMOTE_SPECIFIER.test(specifier) ? specifier : undefined;
 }
 
+const IMPORT_TARGET = /^\s*(?:url\(\s*(?:"[^"]*"|'[^']*'|[^\s)'"]+)\s*\)|"[^"]*"|'[^']*')/i;
+const ANONYMOUS_LAYER = /^layer(?![\w(-])/i;
+const NAMED_LAYER = /^layer\(\s*([^)]+?)\s*\)/i;
+
+/** What an `@import` says after its file: `layer(...)`, `supports(...)` and a media query, or an empty string. */
+const importConditions = (node: postcss.AtRule): string =>
+	node.params.replace(IMPORT_TARGET, '').trim().replace(/\s+/g, ' ');
+
 /** What to change in the `@import`s of one stylesheet before `postcss-import` runs, by their offset in its source. */
 type ImportEdits = { removed: Set<number>; toUrl: Set<number> };
 
@@ -234,9 +242,15 @@ function toUrlImport(params: string): string {
  * `@import` is reported to `warn` and kept as a `url()`, and so is each `@import` that leads to one: `postcss-import`
  * skips an `@import` that follows a rule, and Tailwind would read that partial itself.
  *
- * `postcss-import` inlines a stylesheet where it is first imported, but the cascade orders it at its last
- * import, as core and Lightning CSS do. Walking the imports in the order they inline, the last occurrence of each
- * resolved file is the one kept. An `@import` that closes a cycle is not an occurrence, since `postcss-import` skips it. An `@import` that does not resolve is left to `postcss-import`, which reports it.
+ * `postcss-import` inlines a stylesheet where it is first imported, but the cascade orders it at its last import, as
+ * core and Lightning CSS do. So the walk goes from the last `@import` to the first and keeps the one it meets first of
+ * each file under the same conditions, those of the `@import`s that lead to it included. It does not enter a file it
+ * drops, so what that file imports counts only where it is kept.
+ *
+ * An edit is for a file, wherever that is imported, so an `@import` goes only when no place needs it. Where one place
+ * does and another does not, `postcss-import` decides, and keeps the first. An `@import` that closes a cycle is not
+ * counted, since `postcss-import` skips it, and one inside a block counts for no other place, since it stays there. An
+ * `@import` that does not resolve is left to `postcss-import`, which reports it.
  */
 async function planImports(
 	entry: postcss.Root,
@@ -245,9 +259,14 @@ async function planImports(
 	options: PostcssImportOptions,
 	warn: (message: string, node: postcss.AtRule) => void,
 ): Promise<ImportPlan> {
-	const occurrences: { file: string; offset: number; target: string }[] = [];
 	const edits: ImportPlan['edits'] = new Map();
 	const refused = new Map<string, postcss.AtRule>();
+	const warnings: [message: string, node: postcss.AtRule][] = [];
+	const kept = new Set<string>();
+	const keptStatements = new Set<string>();
+	const dropped: { file: string; offset: number }[] = [];
+	const partials = new Map<string, postcss.Root>();
+	let anonymousLayers = 0;
 
 	const editsOf = (file: string): ImportEdits => {
 		const known = edits.get(file) ?? { removed: new Set<number>(), toUrl: new Set<number>() };
@@ -255,38 +274,67 @@ async function planImports(
 		return known;
 	};
 
+	const readPartial = async (file: string): Promise<postcss.Root> => {
+		const known = partials.get(file);
+		if (known) return known;
+		const partial = postcss.parse(await fileSystem.readFile(file), { from: file });
+		partials.set(file, partial);
+		return partial;
+	};
+
+	/** Whether an `@import` is the last of `target` under `conditions`. An anonymous layer is never the same as another. */
+	const keep = (statement: { file: string; offset: number }, target: string, conditions: string[]): boolean => {
+		const isUnique = conditions.some((condition) => ANONYMOUS_LAYER.test(condition));
+		const key = JSON.stringify([target, ...conditions, ...(isUnique ? [(anonymousLayers += 1)] : [])]);
+		if (kept.has(key)) {
+			dropped.push(statement);
+			return false;
+		}
+		kept.add(key);
+		keptStatements.add(`${statement.offset}:${statement.file}`);
+		return true;
+	};
+
+	const resolveTarget = (specifier: string, file: string, node: postcss.AtRule): Promise<string | undefined> =>
+		resolve(specifier, path.dirname(file), options, node).catch(() => undefined);
+
+	const refuse = (statement: { file: string; offset: number }, node: postcss.AtRule, message: string): void => {
+		warnings.push([message, node]);
+		const params = toUrlImport(node.params);
+		refused.set(params, node.clone({ params }));
+		editsOf(statement.file).removed.add(statement.offset);
+	};
+
 	/** Returns whether an `@import` of a file that is not a stylesheet was found in `root` or below it. */
-	const visit = async (root: postcss.Root, file: string, ancestors: string[]): Promise<boolean> => {
+	const visit = async (
+		root: postcss.Root,
+		file: string,
+		ancestors: string[],
+		conditions: string[],
+	): Promise<boolean> => {
 		const nodes: postcss.AtRule[] = [];
-		root.walkAtRules(/^import$/i, (node) => void nodes.push(node));
+		root.walkAtRules(/^import$/i, (node) => void nodes.unshift(node));
 		let reachesRefused = false;
 		for (const node of nodes) {
 			const specifier = importSpecifier(node);
 			const offset = node.source?.start?.offset;
 			if (!specifier || offset === undefined) continue;
 
-			let target: string;
-			try {
-				target = await resolve(specifier, path.dirname(file), options, node);
-			} catch {
-				continue;
-			}
-			if (ancestors.includes(target)) continue;
+			const target = await resolveTarget(specifier, file, node);
+			if (target === undefined || ancestors.includes(target)) continue;
 			const exists = fileSystem.exists(target);
-			const real = exists ? fileSystem.realpath(target) : target;
-			if (exists && !isImportableStylesheet(real)) {
-				warn(formatRefusedImport(specifier, file, real), node);
-				const params = toUrlImport(node.params);
-				refused.set(params, node.clone({ params }));
-				editsOf(file).removed.add(offset);
+			if (exists && !isImportableStylesheet(fileSystem.realpath(target))) {
+				refuse({ file, offset }, node, formatRefusedImport(specifier, file, fileSystem.realpath(target)));
 				reachesRefused = true;
 				continue;
 			}
-			if (node.parent === root) occurrences.push({ file, offset, target });
-			if (!exists) continue;
+			const isNested = node.parent !== root;
+			const all = [...conditions, isNested ? `nested at ${offset} in ${file}` : importConditions(node)].filter(
+				Boolean,
+			);
+			if (!isNested && !keep({ file, offset }, target, all)) continue;
 			try {
-				const partial = postcss.parse(await fileSystem.readFile(target), { from: target });
-				if (await visit(partial, target, [...ancestors, target])) {
+				if (await visit(await readPartial(target), target, [...ancestors, target], all)) {
 					editsOf(file).toUrl.add(offset);
 					reachesRefused = true;
 				}
@@ -297,21 +345,28 @@ async function planImports(
 		return reachesRefused;
 	};
 
-	await visit(entry, entryFile, [entryFile]);
+	await visit(entry, entryFile, [entryFile], []);
 
-	const last = new Map<string, number>();
-	occurrences.forEach(({ target }, index) => last.set(target, index));
-	occurrences.forEach(({ file, offset, target }, index) => {
-		if (last.get(target) !== index) editsOf(file).removed.add(offset);
-	});
-	return { edits, refused: [...refused.values()] };
+	for (const { file, offset } of dropped) {
+		if (!keptStatements.has(`${offset}:${file}`)) editsOf(file).removed.add(offset);
+	}
+	for (const [message, node] of warnings.reverse()) warn(message, node);
+	return { edits, refused: [...refused.values()].reverse() };
 }
 
+/**
+ * Applies the edits of one stylesheet.
+ *
+ * @remarks
+ * A removed `@import` into a named layer leaves `@layer name;`, since the first mention of a layer sets its order.
+ */
 function editImports(root: postcss.Root, { removed, toUrl }: ImportEdits): void {
 	root.walkAtRules(/^import$/i, (node) => {
 		const offset = node.source?.start?.offset;
 		if (offset === undefined) return;
-		if (removed.has(offset)) node.remove();
+		const layer = removed.has(offset) ? NAMED_LAYER.exec(importConditions(node))?.[1] : undefined;
+		if (layer) node.replaceWith(postcss.atRule({ name: 'layer', params: layer, source: node.source }));
+		else if (removed.has(offset)) node.remove();
 		else if (toUrl.has(offset)) node.params = toUrlImport(node.params);
 	});
 }

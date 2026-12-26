@@ -163,6 +163,82 @@ describe('createAppAwarePostcssImport', () => {
 	});
 });
 
+describe('a stylesheet imported more than once', () => {
+	/** Inlines `main.css` of an app that holds `files`, with one line for each statement that is left. */
+	async function inline(files: Record<string, string>): Promise<string[]> {
+		const root = mkdtempSync(path.join(tmpdir(), 'ecopages-postcss-repeated-'));
+		tempDirs.push(root);
+		writeFileSync(path.join(root, 'package.json'), '{}');
+		for (const [name, css] of Object.entries(files)) writeFileSync(path.join(root, name), css);
+		const css = await PostCssProcessor.processStringOrBuffer(files['main.css']!, {
+			filePath: path.join(root, 'main.css'),
+			plugins: [createAppAwarePostcssImport(root)],
+		});
+		return postcss.parse(css).nodes.map((node) => node.toString().replace(/\s+/g, ''));
+	}
+
+	test('keeps what it imports itself when two others import it', async () => {
+		expect(
+			await inline({
+				'main.css': "@import './a.css';\n@import './b.css';",
+				'a.css': "@import './base.css';\n.a{color:red}",
+				'b.css': "@import './base.css';\n.b{color:red}",
+				'base.css': "@import './tokens.css';\n.base{color:red}",
+				'tokens.css': ':root{--c:red}',
+			}),
+		).toEqual(['.a{color:red}', ':root{--c:red}', '.base{color:red}', '.b{color:red}']);
+	});
+
+	test('keeps it once for each condition', async () => {
+		const files = { 't.css': '.t{color:red}' };
+		expect(
+			await inline({ ...files, 'main.css': "@import './t.css' screen;\n@import url('./t.css') print;" }),
+		).toEqual(['@mediascreen{.t{color:red}}', '@mediaprint{.t{color:red}}']);
+		expect(await inline({ ...files, 'main.css': "@import './t.css';\n@import './t.css' (width > 40em);" })).toEqual(
+			['.t{color:red}', '@media(width>40em){.t{color:red}}'],
+		);
+		expect(await inline({ ...files, 'main.css': "@import './t.css' print;\n@import './t.css'  print;" })).toEqual([
+			'@mediaprint{.t{color:red}}',
+		]);
+	});
+
+	test('counts the conditions of the imports that lead to it', async () => {
+		expect(
+			await inline({
+				'main.css': "@import './a.css' screen;\n@import './b.css' print;",
+				'a.css': "@import './t.css';",
+				'b.css': "@import './t.css';",
+				't.css': '.t{color:red}',
+			}),
+		).toEqual(['@mediascreen{.t{color:red}}', '@mediaprint{.t{color:red}}']);
+	});
+
+	test('keeps the order in which layers are first named', async () => {
+		const css = await inline({
+			'main.css':
+				"@import './t.css' layer(base);\n@import './u.css' layer(utilities);\n@import './t.css' layer(base);",
+			't.css': '.t{color:red}',
+			'u.css': '.u{color:red}',
+		});
+		expect(css).toEqual(['@layerbase', '@layerutilities{.u{color:red}}', '@layerbase{.t{color:red}}']);
+	});
+
+	test('reads a deep chain of shared imports in little time', async () => {
+		const files: Record<string, string> = {
+			'main.css': "@import './a0.css';\n@import './b0.css';",
+			'end.css': '.end{color:red}',
+		};
+		for (let level = 0; level < 30; level += 1) {
+			const next =
+				level === 29
+					? "@import './end.css';"
+					: `@import './a${level + 1}.css';\n@import './b${level + 1}.css';`;
+			files[`a${level}.css`] = files[`b${level}.css`] = next;
+		}
+		expect(await inline(files)).toEqual(['.end{color:red}']);
+	});
+});
+
 describe('an @import of a file that is not a stylesheet', () => {
 	const SECRET = 'the-secret-value';
 	let appRoot: string;

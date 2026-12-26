@@ -283,7 +283,7 @@ export async function createRolldownPluginBridge(
 					name,
 					resolveId: {
 						filter: toHookFilter(filter),
-						handler: async (source, _importer, { attributes, importerRawId }) => {
+						handler: async (source, _importer, { attributes, importerRawId, kind }) => {
 							const importer =
 								importerRawId === undefined ? undefined : fromRolldownModuleId(importerRawId);
 							const resolved = toResolveResult(
@@ -291,6 +291,7 @@ export async function createRolldownPluginBridge(
 									callback({
 										path: source,
 										importer,
+										...(kind === 'require-call' ? { isRequire: true } : {}),
 										...(Object.keys(attributes).length ? { attributes } : {}),
 									}),
 								),

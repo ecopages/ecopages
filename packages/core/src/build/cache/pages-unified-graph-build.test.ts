@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
 	mkdirSync,
 	symlinkSync,
@@ -288,6 +289,75 @@ describe('production server-module graph', () => {
 		assert.equal(readFileSync(note, 'utf8'), 'the note');
 	});
 
+	it('reads the names of a CommonJS module that app.ts or an earlier added view brought into the graph', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir, globalScriptResolution: 'browser-build' });
+		vi.stubEnv('NODE_ENV', 'production');
+		const write = (name: string, code: string) => {
+			writeFileSync(path.join(appDir, 'src', name), code);
+			return path.join(appDir, 'src', name);
+		};
+		write('held.cjs', "exports.held = 'by app.ts';\n");
+		write('added.cjs', "exports.added = 'by a view';\n");
+		const serverEntryPath = write('graph-app.ts', "export { held } from './held.cjs';\n");
+		const first = write(
+			'first-view.ts',
+			"export { held } from './held.cjs';\nexport { added } from './added.cjs';\n",
+		);
+		const second = write('second-view.ts', "export { added } from './added.cjs';\n");
+		const manifest = await emitProductionServerModules({
+			appConfig,
+			router: { templateRoutes: [] },
+			serverEntry: { entryPath: serverEntryPath },
+		});
+		const read = async (view: string) => {
+			await emitMissingServerModules(appConfig, [view], serverEntryPath);
+			const emitted = path.join(manifest.outdir, manifest.modules[path.relative(appDir, view)]!);
+			return { ...((await import(path.toFileUrl(emitted).href)) as Record<string, string>) };
+		};
+
+		assert.deepEqual(await read(first), { held: 'by app.ts', added: 'by a view' });
+		assert.deepEqual(await read(second), { added: 'by a view' });
+	});
+
+	/** Runs in Node: Vitest evaluates an import itself and leaves a require to Node, which gives two instances. */
+	it('reads the names and the default of a CommonJS module it reuses, on the one instance', async () => {
+		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
+		const write = (name: string, code: string) => {
+			writeFileSync(path.join(appDir, 'src', name), code);
+			return path.join(appDir, 'src', name);
+		};
+		writeFileSync(path.join(appDir, 'src/package.json'), JSON.stringify({ type: 'commonjs' }));
+		write('counter.js', 'exports.state = { reads: 0 };\nexports.read = () => ++exports.state.reads;\n');
+		write('typed.cts', "exports.typed = 'typed' as string;\n");
+		write('setup.mjs', 'await Promise.resolve();\n');
+		const outdir = path.join(appDir, 'graph');
+		type Emitted = Pick<Awaited<ReturnType<typeof buildServerGraphEntries>>, 'chunks' | 'commonJsFiles'>;
+		const build = async (entry: string, { chunks: reuseModules, commonJsFiles }: Emitted) => {
+			const output = await buildServerGraphEntries(appConfig, {
+				entryPaths: [entry],
+				outdir,
+				serverEntryPath: path.join(appDir, 'app.ts'),
+				reuseModules,
+				commonJsFiles,
+			});
+			const file = output.chunks.get(path.fromNative(realpathSync(entry)))!;
+			return { ...output, url: path.toFileUrl(path.join(outdir, file)).href };
+		};
+		const source =
+			"import './setup.mjs';\nimport counter, { read, state } from './counter.js';\nimport { typed } from './typed.cts';\nexport { counter, read, state, typed };\n";
+		const first = await build(write('first-reader.ts', source), {
+			chunks: new Map(),
+			commonJsFiles: new Set(),
+		});
+		const second = await build(write('second-reader.ts', source), first);
+
+		const check = `const first = await import(${JSON.stringify(first.url)});
+			const second = await import(${JSON.stringify(second.url)});
+			console.log(JSON.stringify([first.read(), second.read(), second.state === first.state, second.counter.state === first.state, second.typed]));`;
+		const output = execFileSync(process.execPath, ['--input-type=module', '--eval', check], { encoding: 'utf8' });
+		assert.deepEqual(JSON.parse(output), [1, 2, true, true, 'typed']);
+	});
+
 	it('records what a failed build of a new entry read, so a fix in any of the files is noticed', async () => {
 		const appConfig = await createFixtureAppConfig({ rootDir: appDir });
 		const write = (name: string, code: string) => {
@@ -308,6 +378,7 @@ describe('production server-module graph', () => {
 			outdir: path.join(appDir, 'graph'),
 			serverEntryPath: path.join(appDir, 'app.ts'),
 			reuseModules: new Map(),
+			commonJsFiles: new Set(),
 		});
 		const begunAt = Date.now();
 		await assert.rejects(failing, /broken\.ts/u);

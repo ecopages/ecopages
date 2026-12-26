@@ -151,7 +151,7 @@ const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
  * made from Rolldown's own resolution of the import (`this.resolve`, with its import kind and the build's
  * conditions), so the file judged is the file the graph would bundle, for a `require()` as for an `import`, and with
  * the conditions of the request or of the runtime alike. The import is bundled when that file is one the build
- * compiles: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's
+ * compiles, or an id with a query, a variant of its file a plugin names: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's
  * class map), or a view of an extension a server graph's Integration owns: an `.html` or `.mdx` file, which the View
  * Reference plugin then rejects with the fixes, or a native script module (`.js`, `.mjs`, `.cjs`) whose default export
  * is a literal `eco.page(...)` call, which becomes a View Reference. A native script module that declares no view
@@ -188,8 +188,8 @@ function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot:
 				const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
 				if (resolved === null) return { id, external: true };
 				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
-				const file = fromRolldownModuleId(resolved.id).replace(/[?#].*$/u, '');
-				return isCompiled(file) ? resolved : { id, external: true };
+				const file = fromRolldownModuleId(resolved.id);
+				return file.includes('?') || isCompiled(file.replace(/#.*$/u, '')) ? resolved : { id, external: true };
 			},
 		},
 	};

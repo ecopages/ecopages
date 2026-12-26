@@ -146,7 +146,7 @@ A view that `app.ts` registers by its path, such as `app.notFound(createViewRefe
 
 Compiled packages stay out of the bundle because they may load files relative to themselves, such as a native binding.
 
-A declared package is judged by the file Rolldown resolves the import to, with its import kind and the conditions of the runtime that runs the build (`runtimeResolveConditions()`). A package that offers TypeScript or a stylesheet there is compiled.
+A declared package is judged by the file Rolldown resolves the import to, with its import kind and the conditions of the runtime that runs the build (`runtimeResolveConditions()`). A package that offers TypeScript or a stylesheet there is compiled. An import that resolves to an id with a query, a variant a build plugin names, is bundled too.
 
 ### Does the app need a server
 

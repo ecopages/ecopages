@@ -85,6 +85,8 @@ export type ServerGraphBuildOptions = {
 	 * becomes an external import of that file, so a build that adds entries to the graph emits only new modules.
 	 */
 	reuseModules?: ReadonlyMap<string, string>;
+	/** The files of `reuseModules` the graph made from CommonJS, whose names an import of the file does not give. */
+	commonJsFiles?: ReadonlySet<string>;
 	/** Called with the real source path of each module of `reuseModules` the build imports from its emitted file. */
 	onReusedModule?: (file: string) => void;
 	/**
@@ -628,9 +630,19 @@ function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	};
 }
 
-/** Imports each module of `reuseModules` from the file the graph emitted it as, instead of building it again. */
+const REUSED_COMMONJS_MODULE = '\0ecopages:reused-commonjs:';
+
+/**
+ * Imports each module of `reuseModules` from the file the graph emitted it as, instead of building it again.
+ *
+ * @remarks
+ * The emitted file of a CommonJS module has its `module.exports` as the default export and none of its names, and a
+ * build cannot read names from a file it leaves external. A CommonJS module that requires the file stands in its place,
+ * so Rolldown gives the names and the default as it does where it bundles the module.
+ */
 function createReuseModulesPlugin(
 	reuseModules: ReadonlyMap<string, string>,
+	commonJsFiles: ReadonlySet<string> | undefined,
 	onReusedModule: ((file: string) => void) | undefined,
 ): RolldownPlugin {
 	return {
@@ -638,6 +650,7 @@ function createReuseModulesPlugin(
 		resolveId: {
 			order: 'pre',
 			async handler(source, importer, extra) {
+				if (importer?.startsWith(REUSED_COMMONJS_MODULE)) return { id: source, external: true };
 				if (!importer || source.startsWith('\0')) return null;
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
 				if (!resolved || resolved.external || resolved.id.startsWith('\0')) return null;
@@ -645,7 +658,15 @@ function createReuseModulesPlugin(
 				const emitted = reuseModules.get(file);
 				if (!emitted) return null;
 				onReusedModule?.(file);
+				if (commonJsFiles?.has(emitted)) return `${REUSED_COMMONJS_MODULE}${emitted}`;
 				return { id: `./${emitted}`, external: true };
+			},
+		},
+		load: {
+			filter: { id: new RegExp(`^${REUSED_COMMONJS_MODULE}`, 'u') },
+			handler(id) {
+				const emitted = JSON.stringify(`./${id.slice(REUSED_COMMONJS_MODULE.length)}`);
+				return { code: `module.exports = require(${emitted}).default;`, moduleType: 'js' };
 			},
 		},
 	};
@@ -707,7 +728,9 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 	}
 	const emittedViews = new Set<string>();
 	return [
-		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
+		...(options.reuseModules
+			? [createReuseModulesPlugin(options.reuseModules, options.commonJsFiles, options.onReusedModule)]
+			: []),
 		createProductionModePlugin(options),
 		createOneCorePlugin(options),
 		...(options.serveConfigSource === undefined

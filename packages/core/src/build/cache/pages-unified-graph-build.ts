@@ -112,16 +112,23 @@ export type ServerGraphEntry = {
 	serveConfig?: boolean;
 };
 
-/** Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`. */
-function emittedChunksBySource(buildResult: BuildSuccess, outdir: string): Map<string, string> {
+/**
+ * Maps the real path of each module the build emitted as its own chunk to its file, relative to `outdir`, and lists the
+ * files the build made from CommonJS.
+ */
+function readEmittedChunks(buildResult: BuildSuccess, outdir: string): EmittedChunks {
 	const chunks = new Map<string, string>();
+	const commonJsFiles = new Set<string>();
+	const commonJsModules = new Set(buildResult.dependencyGraph.commonJsEntrypoints);
 	for (const [outputPath, chunk] of Object.entries(buildResult.outputGraph)) {
 		if (!chunk.isEntry || !chunk.facadeModuleId) continue;
 		const source = moduleSourceFile(chunk.facadeModuleId);
 		if (source.startsWith('\0')) continue;
-		chunks.set(realpathOf(source), toRootRelativePath(outdir, outputPath));
+		const file = toRootRelativePath(outdir, outputPath);
+		chunks.set(realpathOf(source), file);
+		if (commonJsModules.has(path.resolve(source))) commonJsFiles.add(file);
 	}
-	return chunks;
+	return { chunks, commonJsFiles };
 }
 
 function resolveNamedServerGraphEntries(serverEntry: ServerGraphEntry | undefined): Record<string, string> {
@@ -232,15 +239,21 @@ function graphRelativeLocation(
 	};
 }
 
+/** The modules of a server graph build, as a later build of new entries imports them. */
+type EmittedChunks = {
+	/** Each module emitted as its own chunk, by real source path, with its file relative to the output directory. */
+	chunks: Map<string, string>;
+	/** The files of {@link chunks} made from CommonJS; see `ServerGraphBuildOptions.commonJsFiles`. */
+	commonJsFiles: Set<string>;
+};
+
 /** What one server graph build emitted; see {@link buildServerGraph}. */
-export type ServerGraphBuildOutput = {
+export type ServerGraphBuildOutput = EmittedChunks & {
 	buildResult: BuildSuccess;
 	/** Each entry's source, relative to the app root, with its file, relative to the output directory. */
 	modules: Record<string, string>;
 	/** The views a module of the server entry's graph imports. */
 	views: Set<string>;
-	/** Each module emitted as its own chunk, by real source path, with its file relative to the output directory. */
-	chunks: Map<string, string>;
 	/**
 	 * The modules of the entry's graph a route or a View Reference's view reaches, which import real views, with one
 	 * such entry that reaches each.
@@ -369,7 +382,7 @@ export async function buildServerGraph(
 			{ reportedEntries: serverEntry ? [...views, ...ssrScripts] : undefined },
 		),
 		views,
-		chunks: emittedChunksBySource(buildResult, outdir),
+		...readEmittedChunks(buildResult, outdir),
 		sharedModules,
 		viewImporters,
 	};
@@ -401,7 +414,9 @@ async function emitRolldownServerModules(
 	if (entryPaths.length === 0 && !serverEntry) return {};
 	const graph = await buildServerGraph(appConfig, { entryPaths, outdir, serverEntry });
 	for (const view of graph.views) views.add(view);
-	if (serverEntry) requireAppRuntime(appConfig).serverGraphChunks = graph.chunks;
+	if (serverEntry) {
+		requireAppRuntime(appConfig).serverGraphChunks = { chunks: graph.chunks, commonJsFiles: graph.commonJsFiles };
+	}
 	return graph.modules;
 }
 
@@ -455,12 +470,10 @@ function collectEmittedServerModules(
 }
 
 /** What {@link buildServerGraphEntries} emitted. */
-export type ServerGraphEntriesOutput = {
+export type ServerGraphEntriesOutput = EmittedChunks & {
 	buildResult: BuildSuccess;
 	/** Each new entry's source, relative to the app root, with its file, relative to the output directory. */
 	modules: Record<string, string>;
-	/** Each module the build emitted, by real source path, with its file relative to the output directory. */
-	chunks: Map<string, string>;
 };
 
 /**
@@ -483,6 +496,7 @@ export async function buildServerGraphEntries(
 		outdir: string;
 		serverEntryPath: string;
 		reuseModules: ReadonlyMap<string, string>;
+		commonJsFiles: ReadonlySet<string>;
 		sourceConfig?: string;
 		/** Whether the `ssr: true` scripts the new entries declare join them; see `createSsrScriptEntriesPlugin`. */
 		ssrScriptEntries?: boolean;
@@ -514,6 +528,7 @@ export async function buildServerGraphEntries(
 				entryGraph: new Set(),
 				routeEntries: () => [],
 				reuseModules: input.reuseModules,
+				commonJsFiles: input.commonJsFiles,
 				moduleFiles: input.moduleFiles,
 				onReusedModule: input.onReusedModule,
 				onSsrScriptEntry: (file: string) => ssrScripts.add(file),
@@ -536,7 +551,7 @@ export async function buildServerGraphEntries(
 		modules: collectEmittedServerModules(appConfig, buildResult, input.outdir, input.entryPaths, {
 			reportedEntries: [...ssrScripts],
 		}),
-		chunks: emittedChunksBySource(buildResult, input.outdir),
+		...readEmittedChunks(buildResult, input.outdir),
 	};
 }
 
@@ -556,8 +571,8 @@ export async function emitMissingServerModules(
 ): Promise<void> {
 	const runtime = requireAppRuntime(appConfig);
 	const manifest = runtime.productionServerModules;
-	const chunks = runtime.serverGraphChunks;
-	if (!manifest || !chunks) return;
+	if (!manifest || !runtime.serverGraphChunks) return;
+	const { chunks, commonJsFiles } = runtime.serverGraphChunks;
 	const missing = uniqueEntryPaths(entryPaths).filter(
 		(entryPath) => !(runtime.sourceKeys.key(entryPath) in manifest.modules),
 	);
@@ -570,12 +585,14 @@ export async function emitMissingServerModules(
 			outdir: manifest.outdir,
 			serverEntryPath,
 			reuseModules: chunks,
+			commonJsFiles,
 			sourceConfig: runtime.serverGraph?.sourceConfig,
 			moduleFiles: await createModuleFilesOptions(appConfig, moduleFileProblems),
 		});
 		moduleFileProblems.forEach((problem) => appLogger.warn(problem));
 		Object.assign(manifest.modules, added.modules);
 		for (const [source, file] of added.chunks) chunks.set(source, file);
+		for (const file of added.commonJsFiles) commonJsFiles.add(file);
 	}
 	for (const htmlEntry of missing.filter((entryPath) => !isRolldownServerModuleEntry(entryPath, appConfig))) {
 		const emitted = await emitCompiledPageModule(appConfig, htmlEntry, manifest.outdir);

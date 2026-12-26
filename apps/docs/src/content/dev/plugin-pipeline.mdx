@@ -80,7 +80,7 @@ export type EcoBuildPlugin = {
 
 | Builder member | Maps to Rolldown | Use |
 | --- | --- | --- |
-| `onResolve({ filter, exclude? }, cb)` | `resolveId` | Redirect or externalize a specifier. The callback gets `path`, `importer` and the import's `attributes`, which it can replace; an empty object removes them. A virtual module's path starts with `\0`. |
+| `onResolve({ filter, exclude? }, cb)` | `resolveId` | Redirect or externalize a specifier. The callback gets `path`, `importer`, `isRequire` (set for a `require()`) and the import's `attributes`, which it can replace; an empty object removes them. A virtual module's path starts with `\0`. |
 | `onLoad({ filter, exclude? }, cb)` | `load` | Supply module contents as `js`, `jsx`, `ts` or `tsx`. |
 | `module(specifier, cb)` | `resolveId` + `load` | Declare a virtual module by name; it gets the id `\0<specifier>`. |
 | `transform({ filter, exclude? }, cb)` | `transform` | Rewrite source after load, optionally returning a source map. |

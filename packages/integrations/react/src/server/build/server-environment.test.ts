@@ -1,0 +1,249 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { path } from '@ecopages/file-system/path';
+import { createStringMarkupIntegration } from '@ecopages/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFixtureUserConfig } from '../../../../../core/__fixtures__/app/fixture-user-config.ts';
+import { emitProductionServerModules } from '../../../../../core/src/build/cache/pages-unified-graph-build.ts';
+import { attachDevServerGraph } from '../../../../../core/src/build/server/dev-server-graph.test-helpers.ts';
+import { finalizeEcoPagesConfig } from '../../../../../core/src/config/assembly/finalize-config.ts';
+import { requireAppRuntime } from '../../../../../core/src/utils/app-runtime.ts';
+import { createServerEnvironmentPlugin } from './server-environment.ts';
+
+const PACKAGES = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../../node_modules');
+
+const SOURCES = {
+	'package.json': JSON.stringify({
+		type: 'module',
+		dependencies: {
+			'@ecopages/core': '*',
+			react: '*',
+			'react-dom': '*',
+			driver: '*',
+			kit: '*',
+			legacy: '*',
+			isolated: '*',
+		},
+	}),
+	'node_modules/driver/package.json': JSON.stringify({
+		name: 'driver',
+		version: '1.0.0',
+		type: 'module',
+		exports: './index.js',
+	}),
+	'node_modules/driver/index.js': `export const connections = [];\nexport const connect = () => { const pool = { id: connections.length }; connections.push(pool); return pool; };\n`,
+	'node_modules/kit/package.json': JSON.stringify({
+		name: 'kit',
+		version: '1.0.0',
+		type: 'module',
+		exports: { '.': './index.js', './build': { 'react-server': './server.js', default: './client.js' } },
+	}),
+	'node_modules/kit/index.js': `export { Dialog } from './dialog.js';\n`,
+	'node_modules/kit/dialog.js': `'use client';\nimport { createContext, useState } from 'react';\nexport const DialogContext = createContext('none');\nexport function Dialog() { return useState('dialog')[0]; }\n`,
+	'node_modules/kit/server.js': `export const build = 'server';\n`,
+	'node_modules/kit/client.js': `export const build = 'client';\n`,
+	'node_modules/dual/package.json': JSON.stringify({
+		name: 'dual',
+		version: '1.0.0',
+		exports: {
+			'react-server': { browser: './ordinary.cjs', import: './import.mjs', node: { require: './require.cjs' } },
+			default: './ordinary.cjs',
+		},
+	}),
+	'node_modules/dual/import.mjs': `export const kind = 'import';\n`,
+	'node_modules/dual/require.cjs': `exports.kind = 'require';\n`,
+	'node_modules/dual/ordinary.cjs': `exports.kind = 'ordinary';\n`,
+	'node_modules/legacy/package.json': JSON.stringify({ name: 'legacy', version: '1.0.0', main: './index.cjs' }),
+	'node_modules/legacy/index.cjs': `exports.kind = require('dual').kind;\n`,
+	'node_modules/.store/isolated/package.json': JSON.stringify({
+		name: 'isolated',
+		version: '1.0.0',
+		main: './index.js',
+	}),
+	'node_modules/.store/isolated/index.js': `'use client';\nconst Isolated = () => null;\nIsolated.Panel = () => null;\nmodule.exports = Isolated;\n`,
+	'src/stars.ts': `'use client';\nexport * from './button';\nexport * from './more-stars';\n`,
+	'src/more-stars.ts': `'use client';\nexport * from './stars';\nexport * from './plain';\nexport const More = () => null;\n`,
+	'src/registry.ts': `export const load = () => import('./hero');\n`,
+	'src/hero.tsx': `import * as React from 'react';\nimport { Button } from './button';\nexport { Button, React };\n`,
+	'src/plain.tsx': `'use client';
+export type PlainProps = { onPress: () => void };
+export default function Plain({ onPress }: PlainProps) { return <i onClick={onPress} />; }
+`,
+	'src/lazy.tsx': `import { version } from 'react';\nimport { pool } from './db';\nexport { pool, version };\n`,
+	'src/db.ts': `import type { ReactNode } from 'react';\nimport { ReactElement, ReactPortal } from 'react';\nexport type Row = ReactNode | ReactElement;\nexport type { ReactPortal };\nexport { type ReactChild } from 'react';\nimport { connect, connections } from 'driver';\nexport const pool: { id: number } = connect();\nexport { connections };\n`,
+	'src/service.ts': `import { cache } from 'react';\nclass Service { constructor(readonly read = cache(() => ({}))) {} }\nexport const service = new Service();\n`,
+	'src/queries.ts': `import { cache } from 'react';\nimport { pool } from './db';\nexport const reads: number[] = [];\nexport const readUser = cache(async (id: number) => { reads.push(id); return \`user \${id} of pool \${pool.id}\`; });\n`,
+	'src/button.tsx': `'use client';\nimport { createContext, useState } from 'react';\nexport const Theme = createContext('light');\nexport function Button({ label }: { label: string }) { return <button>{useState(label)[0]}</button>; }\n`,
+	'src/feed.tsx': `import * as React from 'react';
+import { renderToPipeableStream } from 'react-server-dom-parcel/server.node';
+import { Dialog } from 'kit';
+import { build } from 'kit/build';
+import { Button, Theme } from './button';
+import { connections, pool } from './db';
+import { kind } from 'legacy';
+import * as plain from './plain';
+import Isolated, { Panel as IsolatedPanel } from 'isolated';
+import * as isolated from 'isolated';
+import { service } from './service';
+import * as stars from './stars';
+import { load } from './registry';
+import { readUser, reads } from './queries';
+export const lazy = () => import('./lazy');
+async function Name() { return <b>{await readUser(1)}</b>; }
+function Feed() { return <Theme value="dark"><Name /><Name /><Name /><Button label="Save" /><Dialog /><Isolated /><isolated.Panel /><Cached /><Cached /></Theme>; }
+const services = new Set<object>();
+function Cached() { services.add(service.read()); return null; }
+export const loadIsolated = () => import('isolated').then((module) => module.default);
+export const flight = () => renderToPipeableStream(<Feed />);
+export { Button, build, connections, IsolatedPanel, kind, load, plain, pool, React, reads, services, stars };
+`,
+	'src/pages/index.ts': `import * as React from 'react';
+import { build } from 'kit/build';
+import { Button } from '../button';
+import { connections, pool } from '../db';
+import * as feed from '../feed.tsx?react-server';
+export const label = 'first';
+export { Button, build, connections, feed, pool, React };
+`,
+};
+
+type Pool = { id: number };
+type Graph = {
+	label: string;
+	Button: unknown;
+	build: string;
+	connections: Pool[];
+	pool: Pool;
+	React: Record<string, unknown>;
+	feed: Omit<Graph, 'feed'> & {
+		reads: number[];
+		kind: string;
+		plain: Record<string, { $$typeof: symbol }>;
+		stars: Record<string, unknown>;
+		IsolatedPanel: unknown;
+		services: Set<object>;
+		loadIsolated(): Promise<unknown>;
+		lazy(): Promise<{ pool: Pool }>;
+		load(): Promise<{ Button: unknown; React: Record<string, unknown> }>;
+		flight(): { pipe(destination: NodeJS.WritableStream): void };
+	};
+};
+
+const isReference = (value: unknown): boolean =>
+	(value as { $$typeof?: symbol }).$$typeof === Symbol.for('react.client.reference');
+
+async function readFlight(graph: Graph): Promise<string> {
+	const { PassThrough } = await import('node:stream');
+	const output = new PassThrough();
+	graph.feed.flight().pipe(output);
+	return (await output.toArray()).join('');
+}
+
+describe('server environment', () => {
+	let appDir: string;
+	const write = (file: string, source: string) => {
+		mkdirSync(path.dirname(path.join(appDir, file)), { recursive: true });
+		writeFileSync(path.join(appDir, file), source);
+	};
+	const link = (name: string) => {
+		mkdirSync(path.dirname(path.join(appDir, 'node_modules', name)), { recursive: true });
+		symlinkSync(realpathSync(path.join(PACKAGES, name)), path.join(appDir, 'node_modules', name), 'dir');
+	};
+	const createConfig = (globalScriptResolution?: 'browser-build') => {
+		const integration = createStringMarkupIntegration({ extensions: ['.ts'] });
+		const plugin = createServerEnvironmentPlugin();
+		integration.plugins = () => [plugin];
+		return finalizeEcoPagesConfig(createFixtureUserConfig({ rootDir: appDir, integrations: [integration] }), {
+			globalScriptResolution,
+		});
+	};
+	const expectOneApp = async (graph: Graph) => {
+		expect(graph.feed.pool).toBe(graph.pool);
+		expect(graph.connections).toEqual([{ id: 0 }]);
+		expect(graph.feed.connections).toBe(graph.connections);
+		expect(graph.React.useState).toBeTypeOf('function');
+		expect(graph.feed.React.useState).toBeUndefined();
+		expect([graph.build, graph.feed.build]).toEqual(['client', 'server']);
+		expect(isReference(graph.feed.Button)).toBe(true);
+		expect(isReference(graph.Button)).toBe(false);
+		expect(() => (graph.feed.Button as () => void)()).toThrow('Button of');
+		expect(graph.feed.kind).toBe('require');
+		expect(Object.keys(graph.feed.plain)).toEqual(['default']);
+		expect(isReference(graph.feed.plain.default)).toBe(true);
+		expect(Object.keys(graph.feed.stars).sort()).toEqual(['Button', 'More', 'Theme']);
+		expect(isReference(graph.feed.stars.Theme)).toBe(true);
+		expect(isReference(graph.feed.IsolatedPanel)).toBe(true);
+		expect(isReference(await graph.feed.loadIsolated())).toBe(true);
+		const hero = await graph.feed.load();
+		expect(isReference(hero.Button)).toBe(true);
+		expect(hero.React.useState).toBeUndefined();
+		expect((await graph.feed.lazy()).pool).toBe(graph.pool);
+		const flight = await readFlight(graph);
+		expect(flight.match(/user 1 of pool 0/g)).toHaveLength(3);
+		expect(graph.feed.reads).toEqual([1]);
+		expect(graph.feed.services.size).toBe(1);
+		for (const name of ['Button', 'Theme', 'Dialog', 'default', 'Panel']) expect(flight).toContain(`"${name}"`);
+	};
+
+	beforeEach(() => {
+		appDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-server-environment-'))));
+		for (const [file, source] of Object.entries(SOURCES)) write(file, source);
+		symlinkSync(
+			path.join(appDir, 'node_modules/.store/isolated'),
+			path.join(appDir, 'node_modules/isolated'),
+			'dir',
+		);
+		for (const name of ['react', 'react-dom', 'react-server-dom-parcel']) link(name);
+	});
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		rmSync(appDir, { recursive: true, force: true });
+	});
+
+	it('shares one database module between a page and its server components in production', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		const appConfig = await createConfig('browser-build');
+		const entry = path.join(appDir, 'src/pages/index.ts');
+		await emitProductionServerModules({ appConfig, router: { templateRoutes: [{ filePath: entry }] } });
+		await expectOneApp(await requireAppRuntime(appConfig).moduleLoader.importModule<Graph>(entry));
+	});
+
+	it('shares it in development, also once an edit rebuilds the page or the server components', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		const graph = await attachDevServerGraph(await createConfig());
+		const entry = path.join(appDir, 'src/pages/index.ts');
+		const first = await graph.importModule<Graph>(entry);
+		await expectOneApp(first);
+
+		write('src/pages/index.ts', SOURCES['src/pages/index.ts'].replace('first', 'second'));
+		graph.markDirty([entry]);
+		const second = await graph.importModule<Graph>(entry);
+		expect(second.label).toBe('second');
+		expect(second.pool).toBe(first.pool);
+		expect(second.feed.pool).toBe(first.pool);
+		expect(second.feed.flight).toBe(first.feed.flight);
+
+		write('src/feed.tsx', SOURCES['src/feed.tsx'].replace('<b>', '<b title="new">'));
+		graph.markDirty([path.join(appDir, 'src/feed.tsx')]);
+		const third = await graph.importModule<Graph>(entry);
+		expect(await readFlight(third)).toContain('"title":"new"');
+		expect(third.feed.pool).toBe(first.pool);
+		expect(third.connections).toHaveLength(1);
+
+		write('src/plain.tsx', `${SOURCES['src/plain.tsx']}export const Added = () => <i />;\n`);
+		graph.markDirty([path.join(appDir, 'src/plain.tsx')]);
+		const fourth = await graph.importModule<Graph>(entry);
+		expect(Object.keys(fourth.feed.plain).sort()).toEqual(['Added', 'default']);
+		expect(Object.keys(fourth.feed.stars).sort()).toEqual(['Added', 'Button', 'More', 'Theme']);
+	});
+
+	it('names the export to write when it cannot read the names of a client module', async () => {
+		vi.stubEnv('NODE_ENV', 'development');
+		write('src/registry.ts', `${SOURCES['src/registry.ts']}export * from 'isolated';\n`);
+		const graph = await attachDevServerGraph(await createConfig());
+
+		await expect(graph.importModule(path.join(appDir, 'src/pages/index.ts'))).rejects.toThrow(
+			"export { Name } from 'isolated'",
+		);
+	});
+});

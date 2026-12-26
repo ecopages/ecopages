@@ -648,3 +648,28 @@ test('skips onEnd when the build already failed', async () => {
 	await assert.rejects(bundle({ 'entry.js': `export const entry = 1;` }, [plugin]), /transform failed/);
 	assert.equal(ended, 0);
 });
+
+test('tells onResolve a require() from an import', async () => {
+	const requested: Record<string, boolean | undefined> = {};
+	writeFileSync(path.join(root, 'entry.cjs'), "require('./required.cjs');\nimport('./imported.cjs');\n");
+	for (const name of ['required', 'imported']) writeFileSync(path.join(root, `${name}.cjs`), 'exports.a = 1;\n');
+	const plugins = await createRolldownPluginBridge(
+		[
+			{
+				name: 'kinds',
+				setup: (build) =>
+					build.onResolve({ filter: /^\.\// }, (args) => {
+						requested[args.path] = args.isRequire;
+						return undefined;
+					}),
+			},
+		],
+		root,
+	);
+
+	const bundle = await rolldown({ input: path.join(root, 'entry.cjs'), plugins });
+	await bundle.generate();
+	await bundle.close();
+
+	assert.deepEqual(requested, { './required.cjs': true, './imported.cjs': undefined });
+});

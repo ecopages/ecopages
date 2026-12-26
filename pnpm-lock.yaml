@@ -1332,6 +1332,9 @@ importers:
       oxc-parser:
         specifier: ^0.163.0
         version: 0.163.0
+      oxc-resolver:
+        specifier: ^11.25.0
+        version: 11.25.0
       react:
         specifier: ^19
         version: 19.3.1

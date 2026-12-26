@@ -102,7 +102,7 @@ export interface AppRuntime {
 	 * Kept for the build that emitted the graph, so a later build of a view the entry registered by path imports
 	 * those files instead of a second copy (`emitMissingServerModules`).
 	 */
-	serverGraphChunks?: Map<string, string>;
+	serverGraphChunks?: { chunks: Map<string, string>; commonJsFiles: Set<string> };
 	/**
 	 * Whether the export directory is prepared and the Processors are set up, before the build that renders the export
 	 * starts.

@@ -37,6 +37,7 @@ describe('DevServerGraph', () => {
 	let imports: Record<string, string[]>;
 	let viewImporters: Set<string>;
 	let referencedViews: Set<string>;
+	let commonJsModules: Set<string>;
 	let builds = 0;
 	let emittedByBuild: string[][];
 
@@ -92,6 +93,7 @@ describe('DevServerGraph', () => {
 				entryPaths.map((entry) => [requireAppRuntime(appConfig).sourceKeys.key(entry), fileOf(entry)]),
 			),
 			chunks: new Map(emitted.map((module) => [module, fileOf(module)])),
+			commonJsFiles: new Set(emitted.filter((module) => commonJsModules.has(module)).map(fileOf)),
 			sharedModules: new Map(input.sharedModules ?? []),
 			viewImporters,
 			views: referencedViews,
@@ -125,6 +127,7 @@ describe('DevServerGraph', () => {
 		referencedViews = new Set();
 		for (const file of Object.values(files)) writeFileSync(file, '');
 		appConfig = await finalizeEcoPagesConfig({ rootDir: root });
+		commonJsModules = new Set();
 		builds = 0;
 		emittedByBuild = [];
 		vi.mocked(buildServerGraph).mockReset();
@@ -243,6 +246,15 @@ describe('DevServerGraph', () => {
 
 		expect(rebuilds().map((input) => input.entryPaths)).toEqual([[files.a]]);
 		expect(emittedByBuild[0]).toEqual([files.a, files.layout, files.widget]);
+	});
+
+	it('tells each build which files the ones before it made from CommonJS, those of app.ts included', async () => {
+		commonJsModules = new Set([files.appLib, files.widget]);
+		const graph = await startGraph(files.a);
+
+		await graph.importModule(files.b);
+
+		expect([...rebuilds()[0]!.commonJsFiles]).toEqual(['app-lib.ts-0.mjs', 'widget.ts-1.mjs']);
 	});
 
 	it('serves a module the graph holds from its file when it is imported directly', async () => {

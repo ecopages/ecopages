@@ -4,6 +4,8 @@
 export type EcoBuildOnResolveArgs = {
 	path: string;
 	importer?: string;
+	/** Set for a `require()`, for which a package may name another file than for an `import`. */
+	isRequire?: boolean;
 	attributes?: Readonly<Record<string, string>>;
 };
 

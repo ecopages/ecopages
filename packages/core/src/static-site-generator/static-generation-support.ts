@@ -40,9 +40,16 @@ export const STATIC_SITE_GENERATOR_ERRORS = {
 		`app.static('${routePath}'): "paths" lists "${pathname}", which the route does not match, so a request for it would never reach this view. Remove it from paths.`,
 } as const;
 
+function describeThrownValue(value: unknown): string {
+	if (!(value instanceof Response)) return String(value);
+	const location = value.headers.get('Location');
+	const answer = `a ${value.status} response${location === null ? '' : ` that redirects to ${location}`}`;
+	return `It answered with ${answer}, which a static file cannot. Set cache: 'dynamic' on the Page to render it per request.`;
+}
+
 /** Logs a failed route and returns the page failure the build reports for it. */
 export function createStaticGenerationPageError(route: string, error: unknown, label = 'static page'): Error {
-	const cause = error instanceof Error ? error : new Error(String(error));
+	const cause = error instanceof Error ? error : new Error(describeThrownValue(error));
 	appLogger.error(`Error generating ${label} for ${route}:`, cause);
 	return new Error(`Failed to generate ${label} for ${route}`, { cause });
 }

@@ -6,6 +6,7 @@
  * `@ecopages/core/integration/build` holds the build half. `scripts/check-portability.ts` walks the Integrations'
  * `./serve` entries, which import this one.
  */
+export { shouldLogPageFailure } from './errors/http-error-page-contract.ts';
 export {
 	APP_BROWSER_CLIENT_BUNDLE_ID,
 	type AssetDefinition,

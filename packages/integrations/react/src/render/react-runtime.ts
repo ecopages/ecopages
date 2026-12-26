@@ -6,6 +6,7 @@
  * Falls back to the integration's React when the app package cannot resolve them.
  */
 
+import { shouldLogPageFailure } from '@ecopages/core/integration';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { path } from '@ecopages/file-system/path';
@@ -15,6 +16,7 @@ import type { ReactNode } from 'react';
 import { ReactRenderError } from './errors.ts';
 import type { ReactRuntime } from './layout-compose.ts';
 import { onRenderAbort, runWithRenderSignal } from './render-signal.ts';
+import { getThrownError } from './thrown-errors.ts';
 
 const appLogger = new Logger('[ReactSSR]');
 
@@ -145,12 +147,12 @@ function addFormReplayNonce(runtime: ReactRuntimeModules, html: string, nonce: s
  * Renders a React tree to complete HTML, waiting for every Suspense boundary to resolve.
  *
  * @remarks
- * - `onError` logs real render errors with `console.error`. An AbortError is ignored only after
- *   this render's timeout has fired, so an aborted fetch still logs. An error inside a Suspense
- *   boundary then serves that boundary's fallback for the browser to retry, as `renderToString`
- *   did, but now logged. An error outside every boundary is logged too and rejects the render, so
- *   the caller's own log of that failure repeats it. Abort from the render timeout is the warning
- *   below, not a logged error.
+ * - An error inside a Suspense boundary serves that boundary's fallback for the browser to retry, and is logged with
+ *   `console.error` when the render ends. An AbortError is ignored only after this render's timeout has fired, so an
+ *   aborted fetch still logs. Abort from the render timeout is the warning below, not a logged error.
+ * - An error outside every boundary rejects the render as it was thrown, also by a server component, and its log is the
+ *   caller's. What else was thrown is logged then only when it is a failure, and no redirect or 404.
+ * - An error of a server component is not logged here, since its own render did.
  * - An unbounded `progressiveChunkSize` keeps resolved boundaries inline. With the default,
  *   React moves a large boundary after its fallback and reveals it with an inline script.
  *   React still moves a boundary with an eager image inside a `ViewTransition` and, in 19.2 only, one with a
@@ -193,6 +195,7 @@ export async function renderReactHtml(
 		? { signal: options.signal, stop: () => {} }
 		: startWaiting(budget.deadline, clientSignal);
 	let stopListening = () => {};
+	const failures: unknown[] = [];
 
 	try {
 		const { prelude } = await runWithRenderSignal(signal, () => {
@@ -206,7 +209,7 @@ export async function renderReactHtml(
 					if (signal.aborted && (error === signal.reason || isAbortError(error))) {
 						return;
 					}
-					console.error(error);
+					if (getThrownError(signal, error) === error) failures.push(error);
 				},
 			});
 		});
@@ -238,12 +241,21 @@ export async function renderReactHtml(
 		const markup = html.startsWith(DOCTYPE) ? html.slice(DOCTYPE.length) : html;
 		assertNoOutlinedSuspenseBoundary(markup, options.label);
 		const complete = markup.replace(REVEAL_TIMING_SCRIPT, '');
+		logErrors(failures);
 		return options.nonce ? addFormReplayNonce(runtime, complete, options.nonce) : complete;
+	} catch (error) {
+		const thrown = getThrownError(signal, error);
+		logErrors(failures.filter((failure) => failure !== thrown && shouldLogPageFailure(failure)));
+		throw thrown;
 	} finally {
 		stop();
 		stopListening();
 	}
 }
+
+const logErrors = (errors: readonly unknown[]): void => {
+	for (const error of errors) console.error(error);
+};
 
 /** A signal that aborts at `deadline`, or with the reason of `clientSignal`, until `stop` is called. */
 function startWaiting(deadline: number, clientSignal?: AbortSignal): { signal: AbortSignal; stop: () => void } {

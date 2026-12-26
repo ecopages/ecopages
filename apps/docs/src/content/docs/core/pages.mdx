@@ -36,7 +36,7 @@ Key elements:
 1. **`eco.page`**: Factory for a Page, whether a route file or a view rendered from a handler.
 2. **`layout`**: The Layout that wraps `render` output, passed by reference. See [Creating Layouts](/docs/core/layouts#how-layouts-are-assigned) for what makes a module a Layout.
 3. **`metadata`**: Page title, description, and social metadata.
-4. **`dependencies`**: Page-level scripts and components discovery cannot follow (`export *` barrels, packages). Local component and CSS imports, including those of plain function components, are discovered automatically. A function form resolves them per page: on a `cache: 'dynamic'` page it receives `{ params, query }`, and on any other page it also receives the props.
+4. **`dependencies`**: Page-level scripts and components discovery cannot follow (those behind `export *` barrels or in packages). Local component and CSS imports, including those of plain function components, are discovered automatically. A function form resolves them per page: on a `cache: 'dynamic'` page it receives `{ params, query }`, and on any other page it also receives the props.
 5. **`render`**: Returns JSX for the page body (inside the layout and document shell).
 
 See [Creating Layouts](/docs/core/layouts) for single and nested layout stacks.

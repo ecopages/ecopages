@@ -411,6 +411,48 @@ describe('rewriteForeignImports module variants', () => {
 		}
 	});
 
+	it('imports every module of an import cycle that reaches a foreign Component as its variant, in any order', () => {
+		const root = createProject();
+		try {
+			mkdirSync(path.join(root, 'lib'));
+			writeFileSync(
+				path.join(root, 'lib/a.ts'),
+				"import { b } from './b.ts';\nimport Counter from '../components/counter.lit.tsx';\nexport const a = [b, Counter];",
+			);
+			writeFileSync(
+				path.join(root, 'lib/b.ts'),
+				"import { leaf } from './leaf.ts';\nimport { a } from './a.ts';\nexport const b = () => [a, leaf];",
+			);
+			writeFileSync(
+				path.join(root, 'lib/leaf.ts'),
+				"import { twin } from './twin.ts';\nexport const leaf = twin;",
+			);
+			writeFileSync(
+				path.join(root, 'lib/twin.ts'),
+				"import { leaf } from './leaf.ts';\nexport const twin = () => leaf;",
+			);
+			const variantsOf = (names: string[]) => {
+				const output = rewriteForeignImports(
+					[
+						...names.map((name) => `import { ${name} } from './lib/${name}.ts';`),
+						`export default [${names}];`,
+					].join('\n'),
+					path.join(root, 'island.tsx'),
+					{ projectRoot: root, isForeignFile, isSharedFile: shared(root) },
+				)!;
+				return [...output.matchAll(/lib\/(\w+)\.ts\?eco-variant=react-boundary/gu)]
+					.map(([, name]) => name)
+					.sort();
+			};
+
+			expect(variantsOf(['a', 'b', 'leaf', 'twin'])).toEqual(['a', 'b']);
+			expect(variantsOf(['b', 'a', 'twin', 'leaf'])).toEqual(['a', 'b']);
+			expect(variantsOf(['twin', 'leaf', 'b', 'a'])).toEqual(['a', 'b']);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it('imports the variant of a shared module whose import also wraps a foreign re-export', () => {
 		const root = createProject();
 		try {

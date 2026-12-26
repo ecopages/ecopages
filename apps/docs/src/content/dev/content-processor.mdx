@@ -60,7 +60,7 @@ A relative module under `src` is imported through the app's `@/` alias, any othe
 
 ### Images in frontmatter
 
-A collection lists the frontmatter fields that hold an image in `images`. The scan leaves their values as paths, so the app's schema validates a string. The generated entries module then imports each file and puts the imported value in place of the path, as if a module of the app had imported it ([Imported assets](/dev/build-pipeline#imported-assets)). The types give those fields `ImageSource`.
+A collection lists the frontmatter fields that hold an image in `images`. The scan leaves their values as paths, so the app's schema validates a string. The generated entries module then imports each file and puts the imported value in place of the path, as if a module of the app had imported it ([Imported assets](/dev/build-pipeline#imported-assets)). The types give those fields `ImageSource`: the names come from `images`, so a collection without an `entryType` has them too, and a field the type does not declare is optional.
 
 A path is relative to the content file and starts with `./` or `../`. The import sits in a generated file, so `createEntryImagePlugin` reports a missing image with the content file that names it.
 

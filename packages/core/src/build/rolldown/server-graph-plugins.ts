@@ -16,7 +16,7 @@ import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from
 import { parserLanguage } from './parser-language.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
-import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
+import { publishedEcopagesPackageOf } from '../../utils/ecopages-packages.ts';
 import { createModuleFilesPlugin, type ModuleFilesOptions } from './module-files-plugin.ts';
 import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
 import { SERVE_CONFIG_FILENAME } from '../../deployment/serve-config.ts';
@@ -85,6 +85,8 @@ export type ServerGraphBuildOptions = {
 	 * becomes an external import of that file, so a build that adds entries to the graph emits only new modules.
 	 */
 	reuseModules?: ReadonlyMap<string, string>;
+	/** The files of `reuseModules` the graph made from CommonJS, whose names an import of the file does not give. */
+	commonJsFiles?: ReadonlySet<string>;
 	/** Called with the real source path of each module of `reuseModules` the build imports from its emitted file. */
 	onReusedModule?: (file: string) => void;
 	/**
@@ -101,7 +103,7 @@ export type ServerGraphBuildOptions = {
 
 /** An import of an installed package that a server graph module leaves for the runtime to load. */
 export type ServerGraphPackageImport = {
-	/** The specifier the source module wrote, such as `react/jsx-runtime`. */
+	/** The specifier the source module wrote, such as `react/jsx-runtime`, or the absolute path of an installed file. */
 	specifier: string;
 	/**
 	 * The file the import resolved from: the module it is in, or core for a dependency of core that module does not
@@ -604,33 +606,52 @@ function createServerWorkerEntriesPlugin(): RolldownPlugin {
  * @remarks
  * Core and the Ecopages packages stay external (`isEcopagesPackageExternal`), so the app, the config and every Worker
  * share the installed copy. An import that reaches one of their modules another way, such as a source path into a
- * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead.
+ * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead. The module
+ * brings others of Ecopages along, so the error names the one that a file outside Ecopages imports. A relative id is no
+ * such module: it names a file the graph imports and does not bundle.
  */
 function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	return {
 		name: 'ecopages-server-graph-one-core',
 		buildEnd(error) {
 			if (error) return;
+			let bundled: { file: string; packageName: string; importer?: string } | undefined;
 			for (const id of this.getModuleIds()) {
 				if (id.startsWith('\0')) continue;
-				const file = path.resolve(fromRolldownModuleId(id));
+				const file = fromRolldownModuleId(id);
+				if (!path.isAbsolute(file)) continue;
 				const packageName = publishedEcopagesPackageOf(file);
 				if (!packageName) continue;
-				const importer = this.getModuleInfo(id)?.importers.find(
+				const info = this.getModuleInfo(id);
+				const importer = [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])].find(
 					(candidate) => !publishedEcopagesPackageOf(fromRolldownModuleId(candidate)),
 				);
-				const from = importer ? path.relative(options.appRoot, fromRolldownModuleId(importer)) : 'the graph';
-				this.error(
-					`${from} imports ${file}, a module of ${packageName}, by its path. Import it as ${packageName} or one of its exports, so the app runs on the one installed ${packageName}.`,
-				);
+				bundled = { file, packageName, importer };
+				if (importer) break;
 			}
+			if (!bundled) return;
+			const { file, packageName, importer } = bundled;
+			const from = importer ? path.relative(options.appRoot, fromRolldownModuleId(importer)) : 'the graph';
+			this.error(
+				`${from} imports ${file}, a module of ${packageName}, by its path. Import it as ${packageName} or one of its exports, so the app runs on the one installed ${packageName}.`,
+			);
 		},
 	};
 }
 
-/** Imports each module of `reuseModules` from the file the graph emitted it as, instead of building it again. */
+const REUSED_COMMONJS_MODULE = '\0ecopages:reused-commonjs:';
+
+/**
+ * Imports each module of `reuseModules` from the file the graph emitted it as, instead of building it again.
+ *
+ * @remarks
+ * The emitted file of a CommonJS module has its `module.exports` as the default export and none of its names, and a
+ * build cannot read names from a file it leaves external. A CommonJS module that requires the file stands in its place,
+ * so Rolldown gives the names and the default as it does where it bundles the module.
+ */
 function createReuseModulesPlugin(
 	reuseModules: ReadonlyMap<string, string>,
+	commonJsFiles: ReadonlySet<string> | undefined,
 	onReusedModule: ((file: string) => void) | undefined,
 ): RolldownPlugin {
 	return {
@@ -638,6 +659,7 @@ function createReuseModulesPlugin(
 		resolveId: {
 			order: 'pre',
 			async handler(source, importer, extra) {
+				if (importer?.startsWith(REUSED_COMMONJS_MODULE)) return { id: source, external: true };
 				if (!importer || source.startsWith('\0')) return null;
 				const resolved = await this.resolve(source, importer, { ...extra, skipSelf: true });
 				if (!resolved || resolved.external || resolved.id.startsWith('\0')) return null;
@@ -645,7 +667,15 @@ function createReuseModulesPlugin(
 				const emitted = reuseModules.get(file);
 				if (!emitted) return null;
 				onReusedModule?.(file);
+				if (commonJsFiles?.has(emitted)) return `${REUSED_COMMONJS_MODULE}${emitted}`;
 				return { id: `./${emitted}`, external: true };
+			},
+		},
+		load: {
+			filter: { id: new RegExp(`^${REUSED_COMMONJS_MODULE}`, 'u') },
+			handler(id) {
+				const emitted = JSON.stringify(`./${id.slice(REUSED_COMMONJS_MODULE.length)}`);
+				return { code: `module.exports = require(${emitted}).default;`, moduleType: 'js' };
 			},
 		},
 	};
@@ -707,7 +737,9 @@ export function createServerGraphPlugins(options: ServerGraphBuildOptions): Roll
 	}
 	const emittedViews = new Set<string>();
 	return [
-		...(options.reuseModules ? [createReuseModulesPlugin(options.reuseModules, options.onReusedModule)] : []),
+		...(options.reuseModules
+			? [createReuseModulesPlugin(options.reuseModules, options.commonJsFiles, options.onReusedModule)]
+			: []),
 		createProductionModePlugin(options),
 		createOneCorePlugin(options),
 		...(options.serveConfigSource === undefined

@@ -341,7 +341,11 @@ const projects: AppProject[] = [
 		timeout: 60_000,
 		use: {
 			...chrome,
-			appOptions: { source: 'playground/react-server', linkOutside: ['playground-react-server-shared'] },
+			appOptions: {
+				source: 'playground/react-server',
+				linkOutside: ['playground-react-server-shared'],
+				install: ['playground-react-server-kit'],
+			},
 		},
 	},
 	{
@@ -349,7 +353,14 @@ const projects: AppProject[] = [
 		testMatch: 'playground/react-server/e2e/*.start.test.e2e.ts',
 		workers: 1,
 		timeout: 60_000,
-		use: { ...chrome, appOptions: { source: 'playground/react-server', serve: 'moved-start' } },
+		use: {
+			...chrome,
+			appOptions: {
+				source: 'playground/react-server',
+				serve: 'moved-start',
+				install: ['playground-react-server-kit'],
+			},
+		},
 	},
 	{
 		name: 'react-server-bun-start-e2e',
@@ -358,7 +369,12 @@ const projects: AppProject[] = [
 		timeout: 60_000,
 		use: {
 			...chrome,
-			appOptions: { source: 'playground/react-server', serve: 'moved-start', runtime: 'bun' },
+			appOptions: {
+				source: 'playground/react-server',
+				serve: 'moved-start',
+				runtime: 'bun',
+				install: ['playground-react-server-kit'],
+			},
 		},
 	},
 	...(['dev', 'moved-start'] as const).map((serve): AppProject => ({

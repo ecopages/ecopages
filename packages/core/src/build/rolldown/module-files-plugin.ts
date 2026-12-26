@@ -96,7 +96,7 @@ export function createModuleFilesPlugin(appRoot: string, options: ModuleFilesOpt
 			order: 'pre',
 			filter: { code: MODULE_LOCATION_PATTERN },
 			handler(code, id, meta) {
-				const file = fromRolldownModuleId(id);
+				const file = fromRolldownModuleId(id).replace(/\?.*$/, '');
 				if (id.startsWith('\0') || !isScriptModule(file) || file.includes('/node_modules/')) return null;
 				const { program } = parseModuleSource(id, code, {
 					sourceType: 'module',

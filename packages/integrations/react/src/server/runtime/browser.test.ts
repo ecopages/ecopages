@@ -36,3 +36,24 @@ it('says that an answer is not one of a server function', async () => {
 		message: 'save: The answer is text/html, not the answer of a server function',
 	});
 });
+
+it.each([
+	[{ discount: Number.NaN }, 'NaN as input.discount'],
+	[{ rows: [undefined] }, 'undefined in an array as input.rows.0'],
+	[{ tags: new Set(['a']) }, 'a Set as input.tags'],
+])('refuses input that JSON would change, before any request: %o', async (input, found) => {
+	const request = vi.fn();
+	vi.stubGlobal('fetch', request);
+
+	await expect(serverFunctionReference('x', 'save')(input)).rejects.toThrow(`save: the call got ${found}`);
+	expect(request).not.toHaveBeenCalled();
+});
+
+it.each([undefined, null, 'a', { note: undefined, list: [1, null] }])('sends input JSON keeps: %o', async (input) => {
+	const request = vi.fn(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
+	vi.stubGlobal('fetch', request);
+
+	await serverFunctionReference('x', 'save')(input);
+
+	expect(request).toHaveBeenCalledOnce();
+});

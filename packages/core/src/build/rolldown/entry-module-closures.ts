@@ -13,7 +13,8 @@ import { fileFromRolldownModuleId, fromRolldownModuleId, isRootRelativeUrlId } f
  * A module id that Rolldown knows and that is absolute resolves against `root`, so one file has one spelling. A
  * root-relative URL such as the `/assets/vendors/` entry a plugin leaves an import at is no file: Windows takes it
  * for an absolute path and `path.resolve` would put it on the drive of `root`, so the URL could no longer be found
- * in the closure. Every variant of a module is listed under its file. `windows` defaults to the host and is a parameter for tests.
+ * in the closure. A module whose id has a query is listed under its file, so an edit of that file reaches it. `windows`
+ * defaults to the host and is a parameter for tests.
  */
 export function normalizeClosureModuleId(
 	id: string,
@@ -22,7 +23,7 @@ export function normalizeClosureModuleId(
 	if (id.startsWith('\0') || !known || !path.isAbsolute(id) || isRootRelativeUrlId(id, windows)) {
 		return moduleVariantFile(fromRolldownModuleId(id));
 	}
-	return resolveBuildEntryPath(moduleVariantFile(id), root);
+	return resolveBuildEntryPath(id.replace(/\?.*$/, ''), root);
 }
 
 /**

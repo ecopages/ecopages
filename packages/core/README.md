@@ -228,7 +228,7 @@ The app's types entry, `.eco/types.d.ts`, loads `@ecopages/core/declarations` an
 
 ### Integration Authoring
 
-Use `@ecopages/core/integration` for Integration contracts, render hooks, and shared Integration runtime helpers, and `@ecopages/core/integration/build` for its build-time helpers.
+Use `@ecopages/core/integration` for Integration contracts, render hooks, and shared Integration runtime helpers, `@ecopages/core/integration/build` for its build-time helpers, and `@ecopages/core/integration/browser-graph` for what an Integration that hydrates applies to its browser modules.
 
 ### Processor Authoring
 

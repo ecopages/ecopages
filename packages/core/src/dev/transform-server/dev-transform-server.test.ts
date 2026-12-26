@@ -9,6 +9,7 @@ import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
+import { getBuildReach } from '../../build/rolldown/build-reach.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
 import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
@@ -222,6 +223,20 @@ describe('DevTransformServer', () => {
 			expect(response?.status).toBe(200);
 			expect(await response?.text()).toBe(server.getVendorGraphVersion());
 			expect(response?.headers.get('Cache-Control')).toContain('no-store');
+		});
+
+		it('asks again what a linked package reaches once a file changes', async () => {
+			const { rootDir, server } = await createServer();
+			const panel = path.join(path.fromNative(fs.realpathSync(rootDir)), 'panel.js');
+			const reaches = getBuildReach(['node'], ['.css']).reaches;
+			fileSystem.write(panel, 'export const label = 1;');
+			expect(reaches(panel)).toBe(false);
+
+			fileSystem.write(panel, "import './panel.css';\nexport const label = 1;");
+			fileSystem.write(path.join(rootDir, 'panel.css'), '');
+			server.invalidateSource(panel);
+
+			expect(reaches(panel)).toBe(true);
 		});
 
 		it('says whether a URL names an outdated graph or module version', async () => {
@@ -2097,6 +2112,20 @@ describe('DevTransformServer', () => {
 			).toBeNull();
 		});
 
+		it('serves it as the app is served when a module names its file by path', async () => {
+			const { server, island, uiDir } = await linkedPackageApp({ workspaceMarker: false });
+			const entry = path.join(uiDir, 'entry.ts');
+			fileSystem.write(entry, `import { island } from '${island}';\nexport const entry = island;\n`);
+
+			const response = await server.tryHandleRequest(
+				new Request(`http://localhost${server.registerModule(entry)}`),
+			);
+
+			const code = await response!.text();
+			expect(code).toContain(`${DEV_TRANSFORM_URL_PREFIX}/@fs/`);
+			expect(code).not.toContain('/assets/vendors/');
+		});
+
 		it('registers and serves its module when a workspace marker above both holds it', async () => {
 			const { server, island } = await linkedPackageApp({ workspaceMarker: true });
 
@@ -2106,6 +2135,43 @@ describe('DevTransformServer', () => {
 
 			expect(response?.status).toBe(200);
 		});
+	});
+
+	it('gives one instance of an installed package to an import of its name and to one of its file', async () => {
+		const rootDir = path.fromNative(fs.realpathSync(createTempRoot('dev-transform-package-by-path')));
+		fileSystem.write(path.join(rootDir, 'package.json'), '{"name":"app","type":"module"}');
+		const kit = path.join(rootDir, 'node_modules/@acme/kit');
+		fileSystem.write(
+			path.join(kit, 'package.json'),
+			JSON.stringify({ name: '@acme/kit', version: '1.0.0', type: 'module', exports: './index.js' }),
+		);
+		fileSystem.write(path.join(kit, 'index.js'), "export { context } from './context.js';\n");
+		fileSystem.write(path.join(kit, 'context.js'), "export const context = { marker: 'one-context' };\n");
+		const script = path.join(rootDir, 'src/app.script.ts');
+		fileSystem.write(
+			script,
+			[
+				"import { context as byName } from '@acme/kit';",
+				`import { context as byFile } from '${path.join(kit, 'index.js')}';`,
+				`import { context as inner } from '${path.join(kit, 'context.js')}';`,
+				'export const contexts = [byName, byFile, inner];',
+			].join('\n'),
+		);
+		const server = new DevTransformServer({
+			appConfig: await finalizeEcoPagesConfig({ rootDir, integrations: [] }),
+		});
+		const read = async (url: string) =>
+			(await server.tryHandleRequest(new Request(`http://localhost${url}`)))!.text();
+
+		const code = await read(server.registerModule(script));
+
+		const [byName, byFile, inner] = [...code.matchAll(/from\s*["']([^"']+)["']/gu)].map((match) => match[1]!);
+		expect(byName).toMatch(/^\/assets\/vendors\/acme-kit\./);
+		expect(byFile).toBe(byName);
+		expect(inner).toMatch(/^\/assets\/vendors\/acme-kit-context\.js\./);
+		const definition = 'one-context';
+		expect((await read(inner!)).includes(definition)).toBe(true);
+		expect((await read(byName!)).includes(definition)).toBe(false);
 	});
 
 	describe('a module of an installed package', () => {

@@ -609,6 +609,25 @@ describe('createServerGraphPlugins', () => {
 		expect(views).toEqual([view]);
 	});
 
+	it('refuses to bundle a module of Ecopages by its path, and leaves an import of one to the runtime', async () => {
+		const root = createRoot();
+		const core = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../utils/source-key.ts');
+		write(root, 'app.ts', "import 'core-file';\nexport default 1;\n");
+		write(root, 'late.ts', "export default () => import('core-file');\n");
+		const build = (id: string, external: boolean, entry = 'app.ts') =>
+			buildGraph(root, { app: path.join(root, entry) }, graphOptions(root), [
+				{ name: 'core-file', resolveId: (specifier) => (specifier === 'core-file' ? { id, external } : null) },
+			]);
+
+		await expect(build(core, false)).rejects.toThrow(
+			`app.ts imports ${core}, a module of @ecopages/core, by its path`,
+		);
+		await expect(build(core, false, 'late.ts')).rejects.toThrow(
+			`late.ts imports ${core}, a module of @ecopages/core`,
+		);
+		await expect(build(path.relative(path.cwd(), core), true)).resolves.toBeDefined();
+	});
+
 	it('imports a default-exported plain component of a package as itself, by a barrel or by its file', async () => {
 		const root = createRoot();
 		write(root, 'node_modules/@acme/ui/package.json', JSON.stringify({ name: '@acme/ui', version: '1.0.0' }));
@@ -776,10 +795,11 @@ describe('createServerGraphPlugins', () => {
 			entry?: string;
 			/** Runs once the files and links are written, before the build. */
 			prepare?: (root: string) => void | Promise<void>;
+			plugins?: RolldownPlugin[];
 		};
 
 		async function buildApp(files: Record<string, string>, setup: AppSetup = {}) {
-			const { links = {}, serverFiles = [], entry = 'app.ts', prepare } = setup;
+			const { links = {}, serverFiles = [], entry = 'app.ts', prepare, plugins } = setup;
 			const root = createRoot();
 			write(root, 'package.json', '{}');
 			for (const [name, content] of Object.entries(files)) write(root, name, content);
@@ -799,6 +819,7 @@ describe('createServerGraphPlugins', () => {
 						onProblem: (problem) => warnings.push(problem),
 					},
 				}),
+				plugins,
 			);
 			const file = path.join(root, 'out', fileFor(output, 'app'));
 			return {
@@ -827,6 +848,29 @@ describe('createServerGraphPlugins', () => {
 			expect([...output.values()]).toContain('glyphs');
 			expect(readFileSync((await urls()).font!, 'utf8')).toBe('glyphs');
 			expect(app).not.toContain('./assets/my%20font.txt');
+			expect(warnings).toEqual([]);
+		});
+
+		it('copies the file a variant of a module names', async () => {
+			const variants: RolldownPlugin = {
+				name: 'variants',
+				resolveId: (source, importer) =>
+					importer && source.endsWith('?variant') ? path.resolve(path.dirname(importer), source) : null,
+				load: (id) =>
+					id.endsWith('?variant')
+						? { code: readFileSync(id.replace('?variant', ''), 'utf8'), moduleType: 'ts' }
+						: null,
+			};
+			const { urls, warnings } = await buildApp(
+				{
+					'note.txt': 'the note',
+					'panel.ts': exportUrls({ note: './note.txt' }),
+					'app.ts': `export * from './panel.ts?variant';`,
+				},
+				{ plugins: [variants] },
+			);
+
+			expect(readFileSync((await urls()).note!, 'utf8')).toBe('the note');
 			expect(warnings).toEqual([]);
 		});
 

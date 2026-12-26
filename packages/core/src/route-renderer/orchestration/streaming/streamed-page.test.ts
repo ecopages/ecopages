@@ -575,6 +575,45 @@ describe('finished HTML', () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ cache: 'static' as const, fails: true },
+		{ cache: { revalidate: 60 }, fails: true },
+		{ cache: 'dynamic' as const, fails: false },
+	])(
+		'fails a view sent with its own strategy $cache when a part failed for good: $fails',
+		async ({ cache, fails }) => {
+			spyOnLogger();
+			const view = page(({ boundary }) => boundary(() => Promise.reject(new Error('database down'))), {
+				stream: undefined,
+				cache,
+			}) as EcoComponent<object>;
+			const response = createStreamingApp()
+				.renderer()
+				.renderExplicitView(view, {}, { request: request(), usesCacheStrategy: true });
+
+			if (fails) await expect(response).rejects.toThrow('database down');
+			else expect(await (await response).text()).toContain('Loading');
+		},
+	);
+
+	it.each([false, true])('takes an error the render logged itself (cached: %s)', (cached) => {
+		const { error } = spyOnLogger();
+		const delivery = new RouteDelivery({
+			pageName: 'page',
+			documentId: 'test',
+			streams: !cached,
+			rejectsFailedBoundaries: cached,
+		});
+		const failure = new Error('no such order');
+		delivery.createRenderDelivery().onError(failure, { retriesInBrowser: false, isLogged: true });
+		const check = () => delivery.assertNoFailedBoundaries();
+
+		if (cached) expect(check).toThrow('no such order');
+		else expect(check).not.toThrow();
+		expect(error).not.toHaveBeenCalled();
+		delivery.finish();
+	});
+
 	it('does not fail a build for a boundary the browser retries', async () => {
 		spyOnLogger();
 		const app = createStreamingApp();

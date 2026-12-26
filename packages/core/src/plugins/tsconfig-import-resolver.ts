@@ -269,6 +269,7 @@ function getBrowserPackageResolver(
 export function clearProjectModuleResolverCaches(): void {
 	for (const resolver of resolverCache.values()) resolver.clearCache();
 	subpathImportResolver.clearCache();
+	packageModuleResolver.clearCache();
 }
 
 /**
@@ -280,6 +281,7 @@ export function clearProjectModuleResolverCaches(): void {
  */
 export function clearBarePackageResolverCaches(): void {
 	for (const resolver of browserPackageResolvers.values()) resolver.clearCache();
+	packageModuleResolver.clearCache();
 }
 
 /**
@@ -606,9 +608,22 @@ export function resolvePackageStylesheetPath(fromFile: string, specifier: string
 	return result.path.endsWith('.css') ? fileSystem.realpath(result.path) : undefined;
 }
 
+/**
+ * The files a specifier with a script extension names, in the order the bundler tries them: a TypeScript package names
+ * `./panel.ts` as `./panel.js`.
+ */
+export const SCRIPT_EXTENSION_ALIASES = {
+	'.js': ['.js', '.ts', '.tsx'],
+	'.jsx': ['.jsx', '.tsx'],
+	'.mjs': ['.mjs', '.mts'],
+	'.cjs': ['.cjs', '.cts'],
+};
+
 const packageModuleResolver = new ResolverFactory({
-	conditionNames: ['browser', 'import', 'default'],
+	conditionNames: ['browser', 'module', 'import', 'default'],
+	mainFields: ['browser', 'module', 'main'],
 	extensions: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'],
+	extensionAlias: SCRIPT_EXTENSION_ALIASES,
 	symlinks: false,
 });
 
@@ -618,7 +633,8 @@ const packageModuleResolver = new ResolverFactory({
  * @returns Its path by {@link moduleFilePath}, or `undefined` when nothing resolves.
  *
  * @remarks
- * Resolves as a browser script import would, so discovery reads the same module a browser bundle holds.
+ * Resolves as a browser script import would, by the same conditions and `package.json` fields, so discovery reads
+ * the module a browser bundle holds.
  */
 export function resolvePackageModulePath(projectRoot: string, fromFile: string, specifier: string): string | undefined {
 	return resolveModuleFile(projectRoot, packageModuleResolver, fromFile, specifier);

@@ -150,7 +150,7 @@ app.group('/admin', (r) => r.get('/*', showAdmin), { middleware: [authMiddleware
 // GET /admin/files/7 goes to showAdmin, after authMiddleware
 ```
 
-A group's middleware runs only for the group's own routes. A more specific route outside the group, such as `app.get('/admin/files/:id')`, answers without it. That includes `/admin` itself, which `/admin/*` also matches: startup warns when the route on `/admin` has no middleware and the wildcard has some, and `middleware: []` on that route says it is meant to be open. It also warns when that route has middleware but no guard, and the wildcard has one made with [`createGuard()`](/docs/core/request-locals#guard-a-route). If everyone may open it, add `anyone` from `@ecopages/core` to its `middleware`.
+A group's middleware runs only for the group's own routes. A more specific route outside the group, such as `app.get('/admin/files/:id')`, answers without it. That includes `/admin` itself, which `/admin/*` also matches: startup warns when the route on `/admin` has no middleware and the wildcard has some. It also warns when that route has middleware but no guard, and the wildcard has one made with [`createGuard()`](/docs/core/request-locals#guard-a-route). If everyone may open it, add `anyone` from `@ecopages/core` to its `middleware`.
 
 An `app.ts` route registered on an endpoint file's URL keeps the methods it registers, and the file answers the rest. `:slug` and `[slug]` name the same URL.
 
@@ -194,6 +194,12 @@ A Page, or its middleware, that throws `HttpError.BadRequest()`, `HttpError.Unau
 
 The page receives the status and the error's message as props, in production too, so write a message a visitor may read. Another 4xx status, such as `new HttpError(410, 'Gone')`, renders a built-in page, and another 5xx status renders the 500 page; both keep the status that was thrown.
 
+### Redirects
+
+To redirect, throw a `Response`: `throw new Response(null, { status: 307, headers: { Location: '/sign-in' } })`. A Page that needs one has `cache: 'dynamic'`, since a static file cannot redirect and its build fails. When a Page with `revalidate` starts to throw a redirect or a 4xx, its stored HTML goes with the next revalidation, and later requests get the answer.
+
+An `HttpError` or a `Response` that a React Page throws inside a `<Suspense>` boundary answers nothing: the boundary shows its fallback and the status stays `200`. Check first, outside the boundary.
+
 ### Precedence
 
 1. **`src/pages/<status>.*`** (`404.*`, `500.*`, ...) — highest priority when the file exists.
@@ -211,7 +217,7 @@ Custom error pages (filesystem or `app.notFound()` / `app.serverError()`) use yo
 Important:
 
 - Applies to page rendering (matched routes and a failing custom 404). Errors of API handlers go to [`app.onError()`](/docs/server/explicit-routing#global-error-handler) instead.
-- If the custom `500.*` template or app loader is missing or throws, the response falls back to the built-in HTML error page. The custom page is never retried.
+- If the custom `500.*` template or app loader is missing or throws, the response falls back to the built-in HTML error page. A `Response` it throws, such as a redirect, is the answer instead. The custom page is never retried.
 - In **development**, the thrown error is passed as page props (`message`, `stack`) so the custom 500 page can show the real failure. In **production**, those props are omitted so stacks are not serialized into HTML. The original error is always logged server-side.
 - Like `404.*`, the file is also a normal route at `/500`, so you can open it directly to preview the design (that direct visit is a 200 and has no error props unless you trigger a render failure).
 - Semantic error templates render outside the normal page-request middleware pipeline, so their layout factories receive empty `locals`. An error page with `middleware`, or with `cache: 'dynamic'` and a `props` hook, is an error.

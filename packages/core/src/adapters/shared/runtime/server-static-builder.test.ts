@@ -633,6 +633,34 @@ describe('ServerStaticBuilder', () => {
 				});
 			});
 
+			it('asks each Integration what needs a server once the static export has built the browser scripts', async () => {
+				const { calls, AppConfig, mockIntegration, StaticSiteGenerator, ServeOptions, Router, logger } =
+					createMockDependencies();
+				const distDir = setupBundleFixture('requirements-after-export');
+				fs.writeFileSync(path.join(tmpDir, 'app.ts'), 'await Promise.resolve();', 'utf8');
+				mockIntegration.listServerRequirements = () =>
+					calls.staticSiteGeneratorRun.length > 0
+						? [{ source: 'src/save.ts', reason: 'declares a function a script calls' }]
+						: [];
+				const appConfig = createAppConfigWithOutputDirectory(AppConfig, distDir);
+				const buildCalls = recordServerEntryBuilds();
+
+				await new ServerStaticBuilder({
+					appConfig,
+					runtime: AppConfig.appRuntime!,
+					staticSiteGenerator: StaticSiteGenerator,
+					serveOptions: ServeOptions,
+					logger,
+				}).build(undefined, {
+					router: Router,
+					routeRendererFactory: {} as StaticGenerationRendererResolver,
+					importServerModule,
+					writeGeneratedFiles,
+				});
+
+				assert.equal(buildCalls.length, 1);
+			});
+
 			it.each([['src/pages/health.api.ts'], ['src/pages/health.api.js']])(
 				'fails the build on the endpoint file %p without a method export before publishing the bundle',
 				async (filePath) => {

@@ -1,4 +1,6 @@
 import { createDeclaredId, SERVER_COMPONENT, SERVER_PACKAGE, type DeclaredCall } from './find-calls.ts';
+import type { DeclaredIdentity } from '../types.ts';
+import { SERVER_ENVIRONMENT } from './server-environment.ts';
 import type { ClientModuleUse } from './server-walk.ts';
 
 export type ClientModule = ClientModuleUse & { id: string };
@@ -38,25 +40,11 @@ export function createBrowserStub(
 		}
 		return `export const ${exportName} = /* @__PURE__ */ ${call};`;
 	});
-	if (clientModules.length > 0) flightHelpers.add('registerClientModule');
-	const importFrom = (names: ReadonlySet<string>, module: string) =>
-		names.size > 0 ? [`import { ${[...names].join(', ')} } from '${SERVER_PACKAGE}/runtime/${module}';`] : [];
+	for (const name of registrarsOf(clientModules)) flightHelpers.add(name);
 	return `${[
 		...importFrom(helpers, 'browser'),
 		...importFrom(flightHelpers, 'flight-browser'),
-		...clientModules.flatMap(({ id, file, names }, index) => {
-			const locals = names?.map((name, position) => ({ name, local: `client${index}_${position}` }));
-			const imported = locals
-				? `{ ${locals.map(({ name, local }) => `${name} as ${local}`).join(', ')} }`
-				: `* as client${index}`;
-			const module = locals
-				? `{ ${locals.map(({ name, local }) => `${name}: ${local}`).join(', ')} }`
-				: `client${index}`;
-			return [
-				`import ${imported} from ${JSON.stringify(file)};`,
-				`registerClientModule(${JSON.stringify(id)}, ${module});`,
-			];
-		}),
+		...registerClientModules(clientModules.map((module) => ({ ...module, file: module.browserFile }))),
 		...exports,
 		...(fastRefresh && calls.every(({ kind }) => kind === SERVER_COMPONENT)
 			? [
@@ -65,5 +53,66 @@ export function createBrowserStub(
 					'acceptModule(import.meta.url);',
 				]
 			: []),
+	].join('\n')}\n`;
+}
+
+const importFrom = (names: ReadonlySet<string>, module: string): string[] =>
+	names.size > 0 ? [`import { ${[...names].join(', ')} } from '${SERVER_PACKAGE}/runtime/${module}';`] : [];
+
+/** Imports each client module as the page does, and registers it under the id its references have in Flight output. */
+function registerClientModules(clientModules: readonly Omit<ClientModule, 'browserFile'>[]): string[] {
+	return clientModules.flatMap(({ id, file, names }, index) => {
+		const from = JSON.stringify(file);
+		const namespace = `client${index}`;
+		if (!names) {
+			return [
+				`import * as ${namespace} from ${from};`,
+				`registerClientModule(${JSON.stringify(id)}, ${namespace});`,
+			];
+		}
+		const islands = names.map((name, position) => ({ name, local: `${namespace}_${position}` }));
+		return [
+			`import { ${islands.map(({ name, local }) => `${name} as ${local}`).join(', ')} } from ${from};`,
+			`registerIslands(${JSON.stringify(id)}, { ${islands.map(({ name, local }) => `get ${name}() { return ${local}; }`).join(', ')} });`,
+		];
+	});
+}
+
+/** The functions {@link registerClientModules} calls for `clientModules`. */
+const registrarsOf = (clientModules: readonly ClientModule[]): string[] => [
+	...new Set(clientModules.map(({ names }) => (names ? 'registerIslands' : 'registerClientModule'))),
+];
+
+/**
+ * The module Pages get on the server in place of one that declares server parts or functions.
+ *
+ * @remarks
+ * The module itself runs once, as its copy for server components (`server-environment.ts`). This one renders what the
+ * copy exports and makes HTML of it with the React of the Page, so it imports the client modules as the browser stub does.
+ */
+export function createPageStandIn(
+	file: string,
+	calls: readonly (DeclaredCall & { identity: DeclaredIdentity })[],
+	clientModules: readonly ClientModule[],
+): string {
+	const sendsFlight = ({ needsFlight }: DeclaredCall) => needsFlight || clientModules.length > 0;
+	const exports = calls.map((call) => {
+		const { kind, exportName, identity } = call;
+		const part = `flight.createPart(${JSON.stringify(identity)}, server.${exportName}, ${sendsFlight(call)})`;
+		const callable = sendsFlight(call) ? `flight.answer(server.${exportName})` : `server.${exportName}`;
+		return `export const ${exportName} = ${kind === SERVER_COMPONENT ? part : callable};`;
+	});
+	const usesFlight = calls.some((call) => call.kind === SERVER_COMPONENT || sendsFlight(call));
+	return `${[
+		`import * as server from ${JSON.stringify(`${file}${SERVER_ENVIRONMENT}`)};`,
+		...(usesFlight
+			? [
+					`import * as renderer from '${SERVER_PACKAGE}/runtime/flight-renderer${SERVER_ENVIRONMENT}';`,
+					...importFrom(new Set(['createFlightRuntime', ...registrarsOf(clientModules)]), 'flight-server'),
+					...registerClientModules(clientModules),
+					'const flight = createFlightRuntime(renderer);',
+				]
+			: []),
+		...exports,
 	].join('\n')}\n`;
 }

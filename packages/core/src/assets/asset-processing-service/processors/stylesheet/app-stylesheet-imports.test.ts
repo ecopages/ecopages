@@ -168,6 +168,28 @@ describe('inlineStylesheetImports', () => {
 		});
 	});
 
+	it('names the file of an @import a partial leaves as written from the stylesheet its CSS moves to', () => {
+		vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
+		for (const folder of ['one', 'two']) {
+			write(`src/${folder}/data.txt`, folder);
+			write(
+				`src/${folder}/a.css`,
+				"@import './data.txt' screen;\n@import url(../missing.css);\n@import 'theme';",
+			);
+		}
+		const entry = write('src/main.css', '');
+
+		const { css } = inlineStylesheetImports("@import './one/a.css';\n@import './two/a.css';", entry);
+
+		expect(css.split('\n')).toEqual(
+			['one', 'two'].flatMap((folder) => [
+				`@import "./${folder}/data.txt" screen;`,
+				'@import "./missing.css";',
+				"@import 'theme';",
+			]),
+		);
+	});
+
 	it('leaves a bare specifier that names no sibling for the Processor, without a warning', () => {
 		const warn = vi.spyOn(appLogger, 'warn').mockReturnValue(appLogger);
 		const css = "@import 'tailwindcss';\n.main {}";

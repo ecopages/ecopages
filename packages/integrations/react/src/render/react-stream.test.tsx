@@ -630,7 +630,7 @@ describe('streamReactHtml', () => {
 			},
 		);
 
-		expect(delivery.onError).toHaveBeenCalledExactlyOnceWith(error);
+		expect(delivery.onError).toHaveBeenCalledExactlyOnceWith(error, false);
 		expect(sent).toContain('$RX("eco-7B:0"');
 		expect(sent).toContain('good');
 	});

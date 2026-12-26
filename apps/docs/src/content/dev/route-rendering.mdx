@@ -71,7 +71,7 @@ The document stays a string from the render to the page cache. Only a [streamed 
 
 ### Errors
 
-Core wraps what a render throws as `Error rendering page` and keeps the original as `cause`. An `HttpError` passes unchanged, so a Page that throws `NotFound` answers 404. A `renderRoute` hook must not catch and wrap errors itself. A renderer with its own document model overrides `renderRouteDocument()`, not `render()`, to keep this rule.
+Core wraps what a render throws as `Error rendering page` and keeps the original as `cause`. An `HttpError` or a `Response` passes unchanged, so a Page that throws `NotFound` answers 404 and one that throws a redirect redirects. A `renderRoute` hook must not catch and wrap errors itself. A renderer with its own document model overrides `renderRouteDocument()`, not `render()`, to keep this rule.
 
 ### Page shape
 
@@ -138,7 +138,7 @@ The shell gets its assets like any document. `createDocument()` sends it up to `
 - **Order.** Frames of one render keep their order, and a slow render does not hold back another. If a Layout renders its children late, the frames inside it wait for that frame, and are dropped if it never comes.
 - **Time limit.** At the limit the signal aborts, core logs one warning, accepts closing frames for a short moment and closes the document. The limit covers rendering, not the transfer.
 - **Finished HTML.** Core can only abort the signal. An Integration's `renderComponent` must stop waiting on it, or the response hangs.
-- **Failed boundary.** It keeps its fallback and is logged, since the status is already sent. When the result will be stored and the browser cannot retry the boundary, the render fails instead, so a broken Page is never cached.
+- **Failed boundary.** It keeps its fallback and is logged, since the status is already sent. When the result will be stored and the browser cannot retry the boundary, the render fails instead, so a broken Page is never cached. The same goes for a view of `app.static()` that is not dynamic: the page cache does not store it, but its headers let a browser or a proxy do so.
 
 A Page that throws before the shell is ready answers with the right status, as any other Page does.
 

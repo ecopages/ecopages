@@ -272,7 +272,7 @@ class CustomProcessor extends Processor {
 - `loader` in an `onLoad` result (`js`, `jsx`, `ts` or `tsx`) sets the language `contents` compiles as. The PostCSS Processor returns `` { contents: `export default ${JSON.stringify(css)};`, loader: 'js' } `` to hand a stylesheet's compiled CSS to the importer.
 - `onResolve`, `onLoad` and `transform` take an optional `exclude` pattern next to `filter`. Rolldown tests both before your callback runs, against ids with `/` separators.
 - `build.addWatchFile(path)`, called inside an `onLoad` or `transform` callback, declares a file the callback read, so an edit to it rebuilds the module in development and invalidates the caches that hold it.
-- `build.resolve(specifier, importer)`, called inside an `onLoad` or `transform` callback, returns the `{ id, external }` the build resolves `specifier` to from `importer`, or `undefined` when nothing resolves it.
+- `build.resolve(specifier, importer)`, called inside an `onResolve`, `onLoad` or `transform` callback, returns the `{ id, external }` the build resolves `specifier` to from `importer`, or `undefined` when nothing resolves it. Your own `onResolve` is not asked again for it.
 
 Like `onResolve`, `onLoad`, and `transform`, call `module()` before `setup` returns. A later call throws.
 

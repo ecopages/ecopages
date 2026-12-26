@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { contentHash, distPublicUrl, writeHashedBrowserAsset } from '@ecopages/core/processor';
 import { fileSystem } from '@ecopages/file-system';
 import { path } from '@ecopages/file-system/path';
@@ -148,7 +149,7 @@ export class EncodedImageCache {
 
 	/** Writes a file in one step, so a build that is stopped, or another one, never leaves or reads half of it. */
 	private write(target: string, contents: string | Buffer): void {
-		const temporary = `${target}.${process.pid}.tmp`;
+		const temporary = `${target}.${randomUUID()}.tmp`;
 		fileSystem.ensureDir(path.dirname(target));
 		fileSystem.write(temporary, contents);
 		fileSystem.rename(temporary, target);

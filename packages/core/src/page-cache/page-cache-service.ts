@@ -4,6 +4,7 @@
  * @module
  */
 
+import { shouldLogPageFailure } from '../errors/http-error-page-contract.ts';
 import { path } from '@ecopages/file-system/path';
 import { requireAppRuntime } from '../utils/app-runtime.ts';
 import { appLogger } from '../global/app-logger.ts';
@@ -201,7 +202,7 @@ export class PageCacheService {
 	private store: CacheStore;
 	private enabled: boolean;
 	private readonly dependencyIndex: BuildInputDependencyIndex;
-	private regenerationPromises = new Map<string, Promise<string>>();
+	private regenerationPromises = new Map<string, Promise<void>>();
 	private missPromises = new Map<string, { generation: number; promise: Promise<CacheResult> }>();
 	private readonly mutationGate = new PageCacheMutationGate();
 
@@ -338,6 +339,10 @@ export class PageCacheService {
 	/**
 	 * Regenerate content in the background without blocking the response.
 	 * Uses promise deduplication to prevent multiple concurrent regenerations.
+	 *
+	 * @remarks
+	 * A Page that now answers with a redirect or a 404 has no HTML to keep, so its entry goes and the next request gets
+	 * the answer. After a failure the old HTML stays.
 	 */
 	private regenerateInBackground(
 		key: string,
@@ -364,7 +369,11 @@ export class PageCacheService {
 						this.registerDependencyPaths(key, dependencyPaths, undefined);
 					},
 				);
-				return html;
+			} catch (error) {
+				if (shouldLogPageFailure(error)) throw error;
+				await this.mutationGate.write(generation, { key, tags: [], sourcePaths: [] }, async () => {
+					await this.delete(key);
+				});
 			} finally {
 				this.regenerationPromises.delete(key);
 			}

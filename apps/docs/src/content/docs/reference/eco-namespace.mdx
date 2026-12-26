@@ -78,14 +78,15 @@ A specifier takes the same options as a path: `ssr: true`, `lazy` and `attribute
 ### What discovery follows
 
 - Named barrel re-exports, such as `export { Counter } from './counter'`, for the imported name only.
-- Plain function modules. The Components they import become Components of the nearest declaration that imports them, and their side-effect CSS reaches the Page through it. The walk stops at modules that declare an Eco Component, at packages and at `.server` modules.
+- Plain function modules. The Components they import become Components of the nearest declaration that imports them, and their side-effect CSS reaches the Page through it. The walk stops at modules that declare an Eco Component and at `.server` modules, and enters a package only for the CSS the package imports.
 
-It does not follow `export * from './components'`, which would pull a whole kit into the Page, nor namespace imports (`import * as`), dynamic imports, package Components or imports with custom attributes. List those Components in `dependencies.components`. An import of a plain utility never becomes a browser script.
+It does not follow `export * from './components'`, which would pull a whole kit into the Page, nor namespace imports (`import * as`) of your own modules, dynamic imports, package Components or imports with custom attributes. List those Components in `dependencies.components`. An import of a plain utility never becomes a browser script.
 
 The build fails, naming the file and the import, when:
 
 - a supported import does not resolve;
-- a plain module of the app has a side-effect CSS import that no declaration reaches. Modules outside the app root, such as linked workspace packages, are not checked;
+- a plain module of the app has a side-effect CSS import that no declaration reaches. This check skips modules outside the app root, such as linked workspace packages;
+- a module of a package, installed or linked, imports a stylesheet that no Page links, for example when only an `import()` loads it and no declaration lists the stylesheet. A package that only endpoint files, Generated Files and `app.ts` import is no error: they render no document, and it loads without its CSS;
 - a plain component is rendered by another Integration and the two compile JSX with different runtimes, such as a plain React component in a Kita Page. Wrap it in `eco.component()`, which makes it a Foreign Child. Lit Pages and MDX are not checked.
 
 ### Stylesheets
@@ -93,6 +94,7 @@ The build fails, naming the file and the import, when:
 - **Order.** Explicit `dependencies.stylesheets` come first, then each declaration's own imported CSS, each before the CSS of the plain components it imports. A stylesheet that plain components reach from several declarations takes its last position, after the CSS of every declaration that imports it.
 - **App stylesheets** need no Processor. The build inlines their relative `@import`s, with `layer()`, `supports()` and media conditions. It copies the fonts, images and media files their relative `url()` references name, and rewrites the references. A missing file logs a warning that names the importing file and leaves the reference as written; in development, creating the file fixes it without a restart.
 - **Package stylesheets**, such as `import 'react-day-picker/style.css'`, are linked once, with the files their relative `url()` references name. A specifier that ends in `.css` resolves through the package's `exports`, preferring the `style` condition. Any other, such as `import 'swiper/css'`, counts only when the package resolves it to a `.css` file. Your stylesheet Processor does not run on it, so importing a package file the Processor handles, such as `some-lib/theme.scss`, fails the build. So does a `url()` or a relative `@import` that names a missing file.
+- **CSS a package imports itself** needs nothing from you: import the component with a static import, and the Page gets the stylesheets its modules import. CSS behind an `import()`, yours or the package's, or behind your own `export * from 'ui-kit'`, does not come along, and the build fails and names the file. Import the package statically where you use it, or import or list the stylesheet itself. A package's `index` file runs everything it exports, so it brings the CSS of all of it; import `ui-kit/button` where the package offers it to get that component's CSS alone.
 - **Copied files** are fonts, images and media only, never a dotfile. Any other file a `url()` names is left as written, with a warning.
 - **CSS Modules**, `import styles from './card.module.css'`, give the scoped class names, and their CSS reaches the Page like side-effect CSS. They need a Processor that scopes them, such as [Lightning CSS](/docs/ecosystem/lightningcss-processor); without one the build fails.
 - **Browser scripts** deliver no CSS. When a script mounts a component, such as a React app started with `createRoot()`, or imports a CSS Module, import that component or module in the file that declares the script too. An `eco.component()` can be listed in `dependencies.components` instead; a plain function there throws.

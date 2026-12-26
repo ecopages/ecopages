@@ -38,7 +38,7 @@ A request is a complete `BuildOptions` object, built by `createServerBuildReques
 
 Every request names `environment: 'server' | 'browser'`. The environment selects the platform, the default target and format, and which plugins take part. `resolveBuildEnvironmentOptions()` holds the defaults, and a request names only what differs. An explicit numeric `target` changes transpilation without changing the environment.
 
-Browser requests also define what browser code may read from the environment: `NODE_ENV`, on `import.meta.env` and `process.env`, from the Ecopages process mode, the app's Base Path, and `location.origin` as its Base URL.
+Browser requests also define what browser code may read from the environment: `NODE_ENV`, on `import.meta.env` and `process.env`, from the Ecopages process mode, the app's Base Path, and `location.origin` as its Base URL. `process.env` itself holds only `NODE_ENV`, so any other variable is `undefined`.
 
 `createBuildRequestIdentity()` identifies a request by every `BuildOptions` field except `plugins`, plus each plugin's name, environments and `cacheKey` in order. The source of `setup` is not hashed, so a plugin whose behavior depends on its options must say so in its `cacheKey`.
 
@@ -73,7 +73,7 @@ A request identical to a queued or running one shares that build, whichever lane
 Around the bridge's plugins the adapter adds a few native ones:
 
 - **Server-only guard**, on browser builds: rejects any import of a Node builtin, with or without the `node:` prefix, and of a `.server` module; see [Server-only code in a browser build](#server-only-code-in-a-browser-build).
-- **Stylesheet modules**, on every build: a binding import of a stylesheet becomes the module `BuildOptions.stylesheets.compileModule` returns, and a side-effect import an empty module, except a package module's own import in a browser build, which fails it; see [Stylesheet imports](/dev/build-pipeline#stylesheet-imports).
+- **Stylesheet modules**, on every build: a binding import of a stylesheet becomes the module `BuildOptions.stylesheets.compileModule` returns, and a side-effect import an empty module, except one in a package module whose stylesheet no Page gets, which fails the build; see [Stylesheet imports](/dev/build-pipeline#stylesheet-imports).
 - **Installed-package externalizer**, with `externalPackages`; see [Portable paths](/dev/build-pipeline#portable-paths).
 - **File role grammar**, on every build: fails a module whose name puts a role segment anywhere but directly before a script extension; see [Build pipeline](/dev/build-pipeline#server-modules).
 - **ssr script entries**, on server builds that set `ssrScriptEntries`; see [Build pipeline](/dev/build-pipeline#server-modules).

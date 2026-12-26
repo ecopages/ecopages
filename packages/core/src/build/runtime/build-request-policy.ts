@@ -1,4 +1,4 @@
-import { requireBuildRuntime } from '../../utils/app-runtime.ts';
+import { requireAppRuntime, requireBuildRuntime } from '../../utils/app-runtime.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 import type { EcoBuildPlugin } from '../contracts/build-types.ts';
 import type { BuildEnvironment, BuildOptions, BuildStylesheets } from '../contracts/build-contracts.ts';
@@ -24,16 +24,18 @@ import { compileStylesheetModule } from '../../assets/asset-processing-service/p
  *
  * @remarks
  * Rolldown asks plugins in this order and the first one that returns a result for a resolve or load wins, so
- * position is priority: the alias resolver, then the sealed manifest's plugins for the environment (for the browser,
+ * position is priority: the plugins with `runsFirst`, the alias resolver, then the sealed manifest's plugins for the environment (for the browser,
  * the plugins that also apply to the server, then the browser-only ones), then the JSX ownership plugins.
  * {@link resolveBuildPluginOrder} puts caller plugins before them and core's own transforms after. The unified pages
  * graph keys its cache by their names.
  */
 export function resolveAppBuildPlugins(appConfig: EcoPagesAppConfig, environment: BuildEnvironment): EcoBuildPlugin[] {
 	const projectDir = appConfig.absolutePaths?.projectDir;
+	const contributed = requireBuildRuntime(appConfig).buildManifest[environment];
 	return [
+		...contributed.filter(({ runsFirst }) => runsFirst),
 		...(projectDir ? [createAliasResolverPlugin(projectDir)] : []),
-		...requireBuildRuntime(appConfig).buildManifest[environment],
+		...contributed.filter(({ runsFirst }) => !runsFirst),
 		...getJsxOwnershipPlugins(appConfig),
 	];
 }
@@ -109,6 +111,15 @@ export function resolveBuildPluginOrder(
 /** Messages of undeliverable stylesheet imports already warned about, by app. */
 const warnedUndeliverableStylesheets = new WeakMap<EcoPagesAppConfig, Set<string>>();
 
+/** Warns about a stylesheet import that no Page delivers, once per import for the app. */
+export function warnUndeliverableStylesheet(appConfig: EcoPagesAppConfig, error: Error): void {
+	let warned = warnedUndeliverableStylesheets.get(appConfig);
+	if (!warned) warnedUndeliverableStylesheets.set(appConfig, (warned = new Set()));
+	if (warned.has(error.message)) return;
+	warned.add(error.message);
+	appLogger.warn(error.message);
+}
+
 /**
  * The app's stylesheets, which every build request compiles with {@link compileStylesheetModule}.
  *
@@ -116,10 +127,16 @@ const warnedUndeliverableStylesheets = new WeakMap<EcoPagesAppConfig, Set<string
  * In `ecopages dev` (see {@link keepsLastGoodOutput}), a stylesheet that fails compiles to its last good module,
  * so a Page that imports it still renders while the error shows.
  *
- * Outside production, a package module's own side-effect stylesheet import warns once per import instead of failing
- * the build, so `ecopages dev` keeps running; `ecopages build` fails on it.
+ * Outside production, a stylesheet import no Page delivers warns once instead of failing the build, so `ecopages dev`
+ * keeps running; `ecopages build` fails on it.
+ *
+ * @param report - Takes the imports no Page delivers: outside production in place of that warning, and in production in
+ * place of the failure.
  */
-function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets {
+function resolveBuildStylesheets(
+	appConfig: EcoPagesAppConfig,
+	report?: BuildStylesheets['reportUndeliverable'],
+): BuildStylesheets {
 	const kinds = getStylesheetKinds(appConfig);
 	return {
 		extensions: kinds.extensions,
@@ -138,17 +155,8 @@ function resolveBuildStylesheets(appConfig: EcoPagesAppConfig): BuildStylesheets
 				);
 			}
 		},
-		...(isProductionRuntime()
-			? {}
-			: {
-					reportUndeliverable: (error: Error) => {
-						let warned = warnedUndeliverableStylesheets.get(appConfig);
-						if (!warned) warnedUndeliverableStylesheets.set(appConfig, (warned = new Set()));
-						if (warned.has(error.message)) return;
-						warned.add(error.message);
-						appLogger.warn(error.message);
-					},
-				}),
+		reportUndeliverable:
+			report ?? (isProductionRuntime() ? undefined : (error) => warnUndeliverableStylesheet(appConfig, error)),
 	};
 }
 
@@ -161,6 +169,8 @@ export type BrowserBuildRequestInput = Partial<BuildOptions> & {
 	excludeAppBuildPlugins?: string[];
 	/** How the component identity attribution reads the modules its discovery indexes; defaults to the disk. */
 	readSource?: EcoComponentDirPluginOptions['readSource'];
+	/** Takes the stylesheet imports no Page delivers; without it, each fails the build, or warns outside production. */
+	reportUndeliverableStylesheet?: BuildStylesheets['reportUndeliverable'];
 };
 
 /**
@@ -192,7 +202,13 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
 		...overrides,
 		environment: 'server',
 		entrypoints: input.entrypoints,
-		stylesheets: resolveBuildStylesheets(appConfig),
+		stylesheets: resolveBuildStylesheets(
+			appConfig,
+			isProductionRuntime()
+				? (error, stylesheet) =>
+						requireAppRuntime(appConfig).undeliverableStylesheets.set(error.message, { error, stylesheet })
+				: undefined,
+		),
 		assets: resolveAppAssets(appConfig),
 		...(plugins.length > 0 ? { plugins } : {}),
 	};
@@ -208,7 +224,14 @@ export function createServerBuildRequest(appConfig: EcoPagesAppConfig, input: Se
  * Plugins follow {@link resolveBuildPluginOrder}; `excludeAppBuildPlugins` omits app-owned names.
  */
 export function createBrowserBuildRequest(appConfig: EcoPagesAppConfig, input: BrowserBuildRequestInput): BuildOptions {
-	const { excludeAppBuildPlugins, plugins: callerPlugins, define: callerDefines, readSource, ...overrides } = input;
+	const {
+		excludeAppBuildPlugins,
+		plugins: callerPlugins,
+		define: callerDefines,
+		readSource,
+		reportUndeliverableStylesheet,
+		...overrides
+	} = input;
 	const plugins = resolveBuildPluginOrder(appConfig, 'browser', {
 		callerPlugins,
 		excludeAppBuildPlugins,
@@ -223,7 +246,7 @@ export function createBrowserBuildRequest(appConfig: EcoPagesAppConfig, input: B
 		define: { ...environmentOptions.define, ...callerDefines },
 		environment: 'browser',
 		entrypoints: input.entrypoints,
-		stylesheets: resolveBuildStylesheets(appConfig),
+		stylesheets: resolveBuildStylesheets(appConfig, reportUndeliverableStylesheet),
 		assets: resolveAppAssets(appConfig),
 		plugins,
 	};

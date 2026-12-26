@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { onTestFinished, test } from 'vitest';
@@ -41,4 +41,21 @@ test('isDeclaredAppPackageImport detects app-declared dependencies', () => {
 	assert.equal(isDeclaredAppPackageImport('react/jsx-runtime', rootDir), true);
 	assert.equal(isDeclaredAppPackageImport('@acme/ui/button', rootDir), true);
 	assert.equal(isDeclaredAppPackageImport('left-pad', rootDir), false);
+});
+
+test('isWorkspacePackageImport takes a package linked under any version range, as npm workspaces write it', () => {
+	const rootDir = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-npm-workspace-'))));
+	onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }));
+	const write = (file: string, manifest: object) => {
+		mkdirSync(path.dirname(path.join(rootDir, file)), { recursive: true });
+		writeFileSync(path.join(rootDir, file), JSON.stringify(manifest), 'utf-8');
+	};
+	write('app/package.json', { dependencies: { '@acme/shared': '*', installed: '*' } });
+	write('packages/shared/package.json', { name: '@acme/shared' });
+	write('node_modules/installed/package.json', { name: 'installed' });
+	mkdirSync(path.join(rootDir, 'node_modules/@acme'), { recursive: true });
+	symlinkSync(path.join(rootDir, 'packages/shared'), path.join(rootDir, 'node_modules/@acme/shared'), 'dir');
+
+	assert.equal(isWorkspacePackageImport('@acme/shared/save', path.join(rootDir, 'app')), true);
+	assert.equal(isWorkspacePackageImport('installed', path.join(rootDir, 'app')), false);
 });

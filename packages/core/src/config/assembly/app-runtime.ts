@@ -1,3 +1,4 @@
+import type { UndeliverableStylesheetImport } from '../../build/contracts/build-contracts.ts';
 import { path } from '@ecopages/file-system/path';
 import { ProcessedAssetLedger } from '../../assets/asset-processing-service/processed-asset-ledger.ts';
 import { createRequestPipelineMetricsState } from '../../diagnostics/request-pipeline-metrics.ts';
@@ -88,6 +89,14 @@ export interface AppRuntime {
 	 */
 	serverGraphPackageImports: Map<string, ServerGraphPackageImport>;
 	/**
+	 * The stylesheet imports of the production server graph that discovery found no Page for, by message.
+	 *
+	 * @remarks
+	 * A Page may still list the stylesheet in its `dependencies`, which only running its module tells, so
+	 * `buildAppBrowserClient` checks them once every Page is planned.
+	 */
+	undeliverableStylesheets: Map<string, { error: Error; stylesheet: UndeliverableStylesheetImport }>;
+	/**
 	 * The warning of each production server output that imports packages from outside the app folder, by output.
 	 *
 	 * @remarks
@@ -102,7 +111,7 @@ export interface AppRuntime {
 	 * Kept for the build that emitted the graph, so a later build of a view the entry registered by path imports
 	 * those files instead of a second copy (`emitMissingServerModules`).
 	 */
-	serverGraphChunks?: Map<string, string>;
+	serverGraphChunks?: { chunks: Map<string, string>; commonJsFiles: Set<string> };
 	/**
 	 * Whether the export directory is prepared and the Processors are set up, before the build that renders the export
 	 * starts.
@@ -194,6 +203,7 @@ export function createAppRuntime(appConfig: EcoPagesAppConfig, options: AppRunti
 		sourceKeys,
 		staticGenerationActive: false,
 		serverGraphPackageImports: new Map(),
+		undeliverableStylesheets: new Map(),
 		serverGraphPackagesOutsideRoot: new Map(),
 	};
 	appConfig.appRuntime = runtime;

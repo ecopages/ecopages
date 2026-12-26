@@ -362,19 +362,17 @@ ws.onopen = () => {
 
 ## Route Matching
 
-When several patterns match a URL, the most specific one wins:
-
-1. More literal segments beat more dynamic segments.
-2. Fewer dynamic segments beat more dynamic segments.
-3. Longer patterns beat shorter patterns.
+When several patterns match a URL, they are compared segment by segment from the left, as [HTTP routes](/docs/core/routing) are, and the first difference decides: a literal wins over a param. The order you register them in matters only for patterns of the same shape.
 
 ```typescript
-app.websocket('/ws/admin', adminHandler);       // Matches /ws/admin
-app.websocket('/ws/:type', typeHandler);         // Matches /ws/anything
-app.websocket('/ws/:type/:id', detailHandler);   // Matches /ws/anything/something
+app.websocket('/ws/:type', typeHandler);
+app.websocket('/ws/admin', adminHandler); // /ws/admin
+
+app.websocket('/:room/log/live', logHandler);
+app.websocket('/admin/:id/:view', adminViewHandler); // /admin/log/live
 ```
 
-A request to `/ws/admin` matches the literal pattern, not the dynamic one.
+Only the hooks of the route that answers run, its `context()` included.
 
 ## Runtime Compatibility
 

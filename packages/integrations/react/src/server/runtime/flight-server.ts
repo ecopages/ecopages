@@ -16,6 +16,7 @@ import { runWithComponentRenderContext } from '@ecopages/core/integration';
 import { Logger } from '@ecopages/logger';
 import { createElement, Fragment, Suspense, use, useId, type FunctionComponent, type ReactNode } from 'react';
 import { createFromNodeStream } from 'react-server-dom-parcel/client.node';
+import { runWithRenderSignal } from '../../render/render-signal.ts';
 import type { DeclaredIdentity, PartContext } from '../types.ts';
 import type { CallLifetime } from './endpoint.ts';
 import { installModuleRequire, markClientReference } from './client-reference.ts';
@@ -147,10 +148,12 @@ export function createFlightRuntime(renderer: FlightRenderer): FlightRuntime {
 			hasLeft = () => signal.aborted,
 		}: { signal: AbortSignal; identity: DeclaredIdentity; hasLeft?: () => boolean },
 	): FlightRender => {
-		const render = runInsideFlight(describePart(identity), () =>
-			renderer.renderToPipeableStream(model, {
-				onError: (error) => (hasLeft() ? undefined : reportError(error, identity.name)),
-			}),
+		const render = runWithRenderSignal(signal, () =>
+			runInsideFlight(describePart(identity), () =>
+				renderer.renderToPipeableStream(model, {
+					onError: (error) => (hasLeft() ? undefined : reportError(error, identity.name)),
+				}),
+			),
 		);
 		if (signal.aborted) render.abort(signal.reason);
 		else signal.addEventListener('abort', () => render.abort(signal.reason), { once: true });

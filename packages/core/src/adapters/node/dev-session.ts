@@ -43,7 +43,13 @@ export type DevSessionOptions = {
 /** The largest message the hot-update socket takes; the server reads none of them. */
 const HMR_MAX_MESSAGE_BYTES = 64 * 1024;
 
-export async function disposeDevWebSocketServer(websocketServer: WebSocketServer): Promise<void> {
+/** What {@link disposeDevWebSocketServer} needs of a WebSocket server. */
+export type DisposableWebSocketServer = {
+	readonly clients: Iterable<{ terminate(): void }>;
+	close(callback: (error?: Error) => void): void;
+};
+
+export async function disposeDevWebSocketServer(websocketServer: DisposableWebSocketServer): Promise<void> {
 	for (const client of websocketServer.clients) {
 		client.terminate();
 	}

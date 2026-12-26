@@ -128,6 +128,6 @@ A new utility belongs in `utils/` only if more than one layer needs it. A helper
 | `content-hash` | `contentHash` is a SHA-256 hex digest, optionally cut to a prefix of 1 to 64 characters; it throws `RangeError` outside that range. |
 | `deep-merge` | Merges two objects into a new one. Arrays are concatenated, not merged by index, and an `undefined` in the source keeps the target's value. |
 | `regex-escaping` | Escapes a literal string for a regular expression. |
-| `format-error-chain` | Joins an error's stack with each `cause` as `Caused by:` lines, stopping at a repeated error, because the logger prints only `stack`. |
+| `format-error-chain` | Joins an error's stack with the errors of an `AggregateError` and each `cause`, as `Caused by:` lines, because the logger prints only `stack`. A repeated error is named in one line, and a cause that is an object is written as JSON. |
 | `invariant` | Throws a prefixed `Error` when the condition is false and forwards `ErrorOptions`, so a caller can keep the original failure as `cause`. |
 | `ecopages-route-info` | `toEcopagesRouteInfo` and `resolveAppStartRoutes` map static routes to the slim route shape. |

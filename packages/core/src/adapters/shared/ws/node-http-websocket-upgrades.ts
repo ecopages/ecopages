@@ -53,7 +53,20 @@ export type AttachNodeHttpWebSocketUpgradesOptions = {
 	preflight?: NodeHttpWebSocketUpgradePreflight;
 };
 
-const attachedUpgradeServers = new WeakSet<NodeHttpServer>();
+/** The `onMessage`, `onClose` and `onError` hooks that still run, by the server of their connection. */
+const runningHooks = new WeakMap<NodeHttpServer, Set<Promise<void>>>();
+
+/**
+ * Settles once the hooks of `server` that run now have ended, or is `undefined` when none runs.
+ *
+ * @remarks
+ * A stop closes every connection, so what is left then is the async work of the hooks, such as a write to the database.
+ * `onConnect` is not among them: it may run as long as its connection, or never end.
+ */
+export function waitForWebSocketHooks(server: NodeHttpServer): Promise<unknown> | undefined {
+	const running = runningHooks.get(server);
+	return running?.size ? Promise.all(running) : undefined;
+}
 
 /** What `ws` calls a message over `maxPayload`, and a frame too long for it to count. It closes with 1009 for both. */
 const OVER_LIMIT_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -62,6 +75,8 @@ const OVER_LIMIT_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 type ConnectionSettings = {
+	/** Runs a hook of the app, and keeps it among those a stop waits for. */
+	runHook: (...hook: Parameters<typeof runWebSocketHook>) => void;
 	/** Takes the size of each message sent, for the heartbeat. */
 	sent: (byteLength: number) => void;
 	maxMessageSize: number;
@@ -217,7 +232,7 @@ async function setupNodeWebSocketConnection(
 	context: unknown,
 	settings: ConnectionSettings,
 ): Promise<void> {
-	const { maxMessageSize, warnOnce } = settings;
+	const { maxMessageSize, runHook, warnOnce } = settings;
 	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
@@ -244,7 +259,7 @@ async function setupNodeWebSocketConnection(
 				`[WS:${kind}] closed a connection that sent a message over ${maxMessageSize} bytes, or a text too long for a string. Set maxMessageSize on the route to change the limit. Logged once per route.`,
 			);
 		}
-		events.event(() => void runWebSocketHook(kind, 'onError', () => handler.onError?.(socket, error)));
+		events.event(() => runHook(kind, 'onError', () => handler.onError?.(socket, error)));
 	};
 
 	ws.on('message', (data, isBinary) => {
@@ -259,7 +274,7 @@ async function setupNodeWebSocketConnection(
 		}
 		const byteLength = message.kind === 'text' ? Buffer.byteLength(message.text) : message.data.byteLength;
 		const taken = events.message(byteLength, () => {
-			void runWebSocketHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
+			runHook(kind, 'onMessage', () => handler.onMessage?.(socket, message));
 		});
 		if (taken) return;
 		warnOnce(
@@ -272,7 +287,7 @@ async function setupNodeWebSocketConnection(
 		closed.abort();
 		events.dropMessages();
 		const event = toWebSocketCloseInfo(endedByMessageLimit ? 1009 : code, reason.toString());
-		events.event(() => void runWebSocketHook(kind, 'onClose', () => handler.onClose?.(socket, event)));
+		events.event(() => runHook(kind, 'onClose', () => handler.onClose?.(socket, event)));
 	});
 
 	ws.on('error', (error) => {
@@ -319,12 +334,18 @@ export function attachNodeHttpWebSocketUpgrades(
 		return;
 	}
 
-	if (attachedUpgradeServers.has(server)) {
+	if (runningHooks.has(server)) {
 		appLogger.warn('[WS] WebSocket upgrades already attached to this HTTP server; skipping duplicate attach.');
 		return;
 	}
 
-	attachedUpgradeServers.add(server);
+	const running = new Set<Promise<void>>();
+	runningHooks.set(server, running);
+	const runHook: ConnectionSettings['runHook'] = (...hook) => {
+		const run = runWebSocketHook(...hook);
+		running.add(run);
+		void run.then(() => running.delete(run));
+	};
 
 	const warned = new Set<string>();
 	const warnOnce = (message: string): void => {
@@ -409,6 +430,7 @@ export function attachNodeHttpWebSocketUpgrades(
 						void setupNodeWebSocketConnection(ws, match, search, context, {
 							sent,
 							maxMessageSize,
+							runHook,
 							warnOnce,
 						});
 					});

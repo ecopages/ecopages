@@ -104,7 +104,7 @@ A client that sends no `Origin`, such as a script, passes the check, and route m
 | `context()` | Once per upgrade | Build per-connection state. Return value becomes `socket.context`. Rejecting the promise refuses the upgrade with HTTP 403, or with the status of a thrown `HttpError`, so the client never receives `open`. The `signal` of its `request` never aborts; clean up in `onClose`. |
 | `onConnect(socket)` | After upgrade | Register the client, send initial data. If it fails, the connection closes with code 1011. |
 | `onMessage(socket, message)` | Each frame | Handle incoming text or binary frames. |
-| `onClose(socket, event)` | After disconnect | Clean up resources. When the server stops, it is called before the `app.onStop()` callbacks, but async work in it is not awaited. |
+| `onClose(socket, event)` | After disconnect | Clean up resources. When the server stops, it runs before the `app.onStop()` callbacks, and async work in it gets [at least 1 second](/docs/reference/deployment#5-stopping-the-server), or half a second when `ecopages dev` restarts the server. |
 | `onError(socket, error)` | On a connection error | Log the error. It does not receive errors your own hooks throw, so catch those in the hook. |
 
 ```typescript

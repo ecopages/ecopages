@@ -193,7 +193,7 @@ Deploy `dist/` as listed above. Point the platform at `dist/server/app.mjs`, or 
 
 A platform sends `SIGTERM` before it replaces a server, and Ctrl-C sends `SIGINT`. On either, the server of a build:
 
-1. takes no new connections and lets open requests finish for up to 6 seconds. It then closes what is left, WebSocket connections included, which aborts the `request.signal` of a response that still streams and calls the `onClose` hooks. It does not wait for async work in `onClose`;
+1. takes no new connections and lets open requests finish for up to 6 seconds. It then closes what is left, WebSocket connections included, which aborts the `request.signal` of a response that still streams and calls the `onClose` hooks. Async work in WebSocket hooks may run on until those 6 seconds are over, and for at least 1 second after the connections close;
 2. runs your `app.onStop()` callbacks, then tears the Integrations down;
 3. exits with code 0, or with 1 when a callback failed or the stop took longer than 9 seconds. The log says which.
 

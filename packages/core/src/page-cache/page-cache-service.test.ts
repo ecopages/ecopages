@@ -100,7 +100,7 @@ describe('PageCacheService', () => {
 			});
 
 			const result = await service.getOrCreate('/product', renderFn);
-			await service.waitForInFlightRegenerations();
+			await service.waitForRenders();
 
 			expect(result.status).toBe('stale');
 			expect(await service.invalidateByTags(['product:old'])).toBe(0);
@@ -174,15 +174,29 @@ describe('PageCacheService', () => {
 			const render = () => Promise.reject(thrown);
 
 			expect((await service.getOrCreate('/order', render)).html).toBe('<html>stale</html>');
-			await service.waitForInFlightRegenerations();
+			await service.waitForRenders();
 			if (keeps) expect((await service.getOrCreate('/order', render)).status).toBe('stale');
 			else await expect(service.getOrCreate('/order', render)).rejects.toBe(thrown);
-			await service.waitForInFlightRegenerations();
+			await service.waitForRenders();
 			expect(errorSpy).toHaveBeenCalledTimes(keeps ? 2 : 0);
 			errorSpy.mockRestore();
 		});
 
-		test('waitForInFlightRegenerations settles when a regeneration fails', async () => {
+		test('waitForRenders waits for a render that visitors share, also when it fails', async () => {
+			const rendered = Promise.withResolvers<{ html: string; strategy: 'static' }>();
+			const visitors = [1, 2].map(() => service.getOrCreate('/shared', () => rendered.promise));
+			const settled = vi.fn();
+
+			const waiting = service.waitForRenders().then(settled);
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(settled).not.toHaveBeenCalled();
+
+			rendered.reject(new Error('render failed'));
+			await waiting;
+			for (const visitor of visitors) await expect(visitor).rejects.toThrow('render failed');
+		});
+
+		test('waitForRenders settles when a regeneration fails', async () => {
 			const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
 			const revalidateStrategy = { revalidate: 60 };
 			await store.set('/failing-regen', {
@@ -200,7 +214,7 @@ describe('PageCacheService', () => {
 			const stale = await service.getOrCreate('/failing-regen', () => renderResult);
 			expect(stale.status).toBe('stale');
 
-			const waiting = service.waitForInFlightRegenerations();
+			const waiting = service.waitForRenders();
 			failRender(new Error('regenerate failed'));
 			await expect(waiting).resolves.toBeUndefined();
 

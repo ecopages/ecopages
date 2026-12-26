@@ -214,11 +214,12 @@ The default comes from the command line; `finalizeEcoPagesConfig()` and `loadEco
 
 ## Starting and stopping
 
-The app moves through `idle`, `starting`, `ready`, `stopping` and `stopped`:
+The app moves through `idle`, `starting`, `ready`, `stopping` and `stopped`, or `failed`:
 
 - Concurrent `start()` and `fetch()` calls share one readiness promise.
 - `fetch()` checks for a development restart before and after waiting for readiness and answers 503 once one has begun.
 - `stop()` during startup lets the step in flight finish, then releases what startup created, including a server that finished binding. The interrupted `start()` resolves without a server, or rejects when that step failed.
+- A startup that fails releases its session and gives the stop signals back. The app is then `failed`: the next `stop()` runs the `onStop()` callbacks, and the next `start()` or `fetch()` initializes again. A port that cannot be bound keeps the session, so the next `start()` only binds again.
 - A `start()` or `fetch()` called while `stop()` runs waits for it, then creates a fresh server adapter on the same `AppRuntime`. A further `stop()` during that wait cancels it.
 
 Network requests wait until startup is complete. What that takes depends on the start:
@@ -235,18 +236,18 @@ Watch mode creates a `DevSession` after the server binds, through the dev host. 
 
 ### Stopping
 
-A stop is a fixed list of steps (`AppStop` in `adapters/node/app-stop.ts`): close the server, wait for page rebuilds, run the `onStop()` callbacks one by one, dispose the adapter. A failed step does not keep the next ones from running, and `stop()` rejects with all the errors.
+A stop is a fixed list of steps (`AppStop` in `adapters/node/app-stop.ts`): close the server, wait for WebSocket hooks and page renders, run the `onStop()` callbacks one by one, dispose the adapter. A failed step does not keep the next ones from running, and `stop()` rejects with all the errors.
 
-Page rebuilds come before the callbacks because a render may read the database a callback closes. When rebuilds take too long the stop logs a warning and goes on, so one that hangs does not hold up the teardown.
+Hooks and renders come before the callbacks because they may use the database a callback closes. The renders are those of the page cache: rebuilds in the background, and one that several visitors share, which goes on after they left. When they take too long the stop logs a warning and goes on, so one that hangs does not hold up the teardown. `onConnect` is not waited for, since it may run as long as its connection.
 
-| Stop | Open responses, then rebuilds | Whole stop |
-| --- | --- | --- |
-| Server (`SERVER_STOP_LIMITS`) | 6 seconds | 9 seconds, since Docker kills a container after 10 |
-| Development restart (`DEV_RESTART_STOP_LIMITS`) | 1 second | 3 seconds; it then restarts whether or not a callback ended |
+| Stop | Open responses, then hooks and renders | Hooks, in any case | Whole stop |
+| --- | --- | --- | --- |
+| Server (`SERVER_STOP_LIMITS`) | 6 seconds | 1 second | 9 seconds, since Docker kills a container after 10 |
+| Development restart (`DEV_RESTART_STOP_LIMITS`) | 1 second | half a second | 3 seconds; it then restarts whether or not a callback ended |
 
 Past the whole limit the promise rejects and names the step that did not end. The steps are not cancelled, and a later `start()` waits for them.
 
-`stop()` closes every open connection at once, WebSockets included, and goes on once each `onClose` hook was called. `stop(false)`, a stop signal and a development restart let open responses finish first, which is how the request that triggered a restart still gets its 503. No `onClose` hook is called for a connection whose `onConnect` is still running. While the server drains, each response asks the client to close its connection, and a request that a kept-alive connection still brings is answered too.
+`stop()` closes every open connection at once, WebSockets included, and goes on once each `onClose` hook was called and has ended. `stop(false)`, a stop signal and a development restart let open responses finish first, which is how the request that triggered a restart still gets its 503. No `onClose` hook is called for a connection whose `onConnect` is still running. While the server drains, each response asks the client to close its connection, and a request that a kept-alive connection still brings is answered too.
 
 Disposing the adapter cancels queued prewarms, waits for active prewarm renders and Integration `setup()` calls in flight, then calls `teardown()` on activated Integrations.
 
@@ -254,7 +255,7 @@ Disposing the adapter cancels queued prewarms, waits for active prewarm renders 
 
 A production start of a build handles `SIGTERM` and `SIGINT` (`adapters/node/stop-signals.ts`), unless `createApp({ stopSignals: false })`. `ecopages dev`, `build` and `preview` install no handler.
 
-- The handlers are installed when `start()` begins, so a signal during startup runs the callbacks too, and removed when the app has stopped.
+- The handlers are installed when `start()` begins, after a stop that is still running, so a signal during startup runs the callbacks too. They are removed when the app has stopped, and when a start ends without a server.
 - They ignore other listeners of the signal. Libraries add one for their own cleanup, so their number says nothing about who ends the process.
 - Several apps in one process stop together, also when each comes from its own standalone build with its own copy of core: they share one registry on `process`.
 - A signal repeated within half a second counts as the same one, since a terminal sends Ctrl-C to the whole process group and the CLI forwards it too. So does one that waited while a callback blocked the event loop. A later one exits at once with 128 plus the signal number.

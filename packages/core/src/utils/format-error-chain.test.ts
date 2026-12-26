@@ -22,11 +22,36 @@ describe('formatErrorChain', () => {
 		expect(formatErrorChain(error)).toBe(`${error.stack}\nCaused by: plain reason`);
 	});
 
+	test('formats a cause that is an object as JSON', () => {
+		const error = new Error('outer', { cause: { code: 'E1' } });
+
+		expect(formatErrorChain(error)).toBe(`${error.stack}\nCaused by: {"code":"E1"}`);
+	});
+
+	test('formats each error of an AggregateError, and prints a cause they share once', () => {
+		const root = new Error('root failure');
+		const first = new Error('first', { cause: root });
+		const second = new Error('second', { cause: root });
+		const all = new AggregateError([first, second], 'both failed');
+
+		expect(formatErrorChain(all)).toBe(
+			[
+				all.stack,
+				first.stack,
+				`Caused by: ${root.stack}`,
+				second.stack,
+				'Caused by: Error: root failure (see above)',
+			].join('\n'),
+		);
+	});
+
 	test('stops at a circular cause', () => {
 		const first = new Error('first');
 		const second = new Error('second', { cause: first });
 		first.cause = second;
 
-		expect(formatErrorChain(first)).toBe(`${first.stack}\nCaused by: ${second.stack}`);
+		expect(formatErrorChain(first)).toBe(
+			`${first.stack}\nCaused by: ${second.stack}\nCaused by: Error: first (see above)`,
+		);
 	});
 });

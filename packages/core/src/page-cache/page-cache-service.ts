@@ -390,14 +390,17 @@ export class PageCacheService {
 
 	/**
 	 * @remarks
-	 * Shutdown awaits this before Integration teardown so a revalidating cache
-	 * regeneration cannot render against a torn-down Integration. Regeneration
-	 * failures are already logged and do not reject shutdown. The mutation gate
-	 * still drops a write whose generation is older than a later invalidation.
+	 * A stop awaits this before Integration teardown, as long as open work may still run, so a render that ends in time
+	 * does not run against a torn-down Integration. That is a rebuild in the background, and a render that several
+	 * visitors share, which goes on after they have left. Its failure is logged or thrown to them and does not reject
+	 * the stop. The mutation gate still drops a write whose generation is older than a later invalidation.
 	 */
-	async waitForInFlightRegenerations(): Promise<void> {
-		while (this.regenerationPromises.size > 0) {
-			await Promise.allSettled([...this.regenerationPromises.values()]);
+	async waitForRenders(): Promise<void> {
+		while (this.regenerationPromises.size + this.missPromises.size > 0) {
+			await Promise.allSettled([
+				...this.regenerationPromises.values(),
+				...[...this.missPromises.values()].map(({ promise }) => promise),
+			]);
 		}
 	}
 

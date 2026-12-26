@@ -1,6 +1,7 @@
 import { constants } from 'node:os';
 import { appLogger } from '../../global/app-logger.ts';
-import { describeStopFailure, SERVER_STOP_LIMITS } from './app-stop.ts';
+import { formatErrorChain } from '../../utils/format-error-chain.ts';
+import { SERVER_STOP_LIMITS } from './app-stop.ts';
 
 /**
  * How long after the first stop signal another one counts as the same request.
@@ -58,7 +59,7 @@ function onSignal(signal: NodeJS.Signals): void {
 	);
 	void Promise.allSettled([...stopRegistry().stops].map((stop) => stop())).then((results) => {
 		const failures = results.flatMap((result) => (result.status === 'rejected' ? [result.reason as unknown] : []));
-		for (const failure of failures) appLogger.error(`Failed to stop the server: ${describeStopFailure(failure)}`);
+		for (const failure of failures) appLogger.error(`Failed to stop the server: ${formatErrorChain(failure)}`);
 		process.exit(failures.length > 0 ? 1 : 0);
 	});
 }

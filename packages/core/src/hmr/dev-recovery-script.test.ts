@@ -277,13 +277,43 @@ describe('the recovery script of a dev document', () => {
 		expect(browser.values.has(DEV_RECOVERY_STORAGE_KEY)).toBe(true);
 	});
 
+	it.each([
+		['no server listens', () => Promise.reject(new TypeError('Failed to fetch'))],
+		[
+			'the server is stopping for a restart',
+			async () => ({
+				ok: false,
+				status: 503,
+				headers: new Headers({ 'Retry-After': '1' }),
+				text: async () => '',
+			}),
+		],
+	])('reloads once the next server answers when a script fails because %s', async (_name, answer) => {
+		const browser = createBrowser();
+		const fetch = vi.mocked(browser.env.fetch);
+		fetch.mockImplementationOnce(answer).mockImplementationOnce(answer);
+
+		await browser.fail(browser.script('/assets/vendors/hmr-client.abc.js?g=p.1'));
+		await browser.runTimers();
+		expect(browser.env.reload).not.toHaveBeenCalled();
+		await browser.runTimers();
+
+		expect(browser.env.reload).toHaveBeenCalledTimes(1);
+	});
+
 	it('leaves the tab alone when the version cannot be read', async () => {
-		const offline = createBrowser({ current: null });
-		await offline.fail(offline.script('/assets/__eco_dev__/a.js?v=1&g=p.1'));
+		const failing = createBrowser();
+		vi.mocked(failing.env.fetch).mockResolvedValueOnce({
+			ok: false,
+			status: 500,
+			headers: new Headers(),
+			text: async () => '',
+		});
+		await failing.fail(failing.script('/assets/__eco_dev__/a.js?v=1&g=p.1'));
 		const unversioned = createBrowser({ held: null });
 		await unversioned.fail(unversioned.script('/assets/__eco_dev__/a.js?v=1&g=p.1'));
 
-		expect(offline.timers).toHaveLength(0);
+		expect(failing.timers).toHaveLength(0);
 		expect(unversioned.timers).toHaveLength(0);
 	});
 

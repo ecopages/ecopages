@@ -11,7 +11,7 @@ const HMR_CLIENT_SCRIPT = String.raw`<script type="module" src="/assets/vendors/
 const DEV_TOOLBAR_RUNTIME_SCRIPT = String.raw`<script type="module" src="/assets/vendors/ecopages-dev-toolbar\.[0-9a-f]+\.js\?g=[\w.]+" blocking="render" data-eco-dev></script>`;
 /** The meta and the recovery script, which come before the runtimes. */
 const DEV_DOCUMENT_PREAMBLE = (version: string) =>
-	String.raw`<meta name="eco-browser-build" content="${version}" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script src="/assets/__eco_dev__/@recover\.js\?g=[\w.]+" data-eco-dev></script>`;
+	String.raw`<meta name="eco-browser-build" content="${version}" data-eco-dev><meta name="eco-dev-change" content="0" data-eco-dev><script data-eco-script-id="eco-dev-recovery" data-eco-dev>(?:(?!</script>)[\s\S])*</script>`;
 /** Creates a manager for an app whose `node_modules` holds the workspace Dev Toolbar package, or none. */
 async function createManager(options: { toolbarPackage: string; installToolbar: boolean }): Promise<HmrManager> {
 	const rootDir = createTempRoot('ecopages-dev-client-runtimes');
@@ -79,7 +79,7 @@ describe('dev client runtimes', () => {
 
 		const document = await once.text();
 		expect(document.match(new RegExp(DEV_TOOLBAR_RUNTIME_SCRIPT, 'gu'))).toHaveLength(1);
-		expect(document.match(/eco-browser-build/gu)).toHaveLength(1);
+		expect(document.match(/<meta name="eco-browser-build"/gu)).toHaveLength(1);
 	});
 
 	it('keeps the HMR client and leaves the Dev Toolbar runtime out when its package is not installed', async () => {

@@ -33,6 +33,26 @@ import { requireAppRuntime, requireBuildRuntime } from '../utils/app-runtime.ts'
 import { copyRuntimePublicFile } from '../adapters/shared/runtime/copy-runtime-public-dir.ts';
 
 /**
+ * How far a file's timestamp can be behind the clock of this process: Linux and Windows stamp files with the time of
+ * the last timer tick.
+ */
+const TIMESTAMP_LAG_MS = 20;
+
+/**
+ * Whether `filePath` was saved at or after `since`.
+ *
+ * @remarks
+ * For a file of a watched linked package recorded once the build that read it has ended: the watcher reported a save
+ * made during the build before the file was recorded, so it was planned as a file the app had not read, and is planned
+ * again. A file dated later than now says nothing about a save.
+ */
+function savedSince(filePath: string, since: number): boolean {
+	if (!fileSystem.exists(filePath)) return false;
+	const { mtimeMs } = fileSystem.stat(filePath);
+	return mtimeMs >= since - TIMESTAMP_LAG_MS && mtimeMs <= Date.now() + TIMESTAMP_LAG_MS;
+}
+
+/**
  * Configuration options for the ProjectWatcher
  * @interface ProjectWatcherConfig
  * @property {EcoPagesAppConfig} config - The application configuration
@@ -824,6 +844,13 @@ export class ProjectWatcher {
 				isPathInside(resolvedPath, root),
 			);
 			if (matchingWorkspaceRoots.length > 0) {
+				if (
+					readSince !== undefined &&
+					matchingWorkspaceRoots.some((root) => activeWorkspacePackageRoots.has(root)) &&
+					savedSince(resolvedPath, readSince)
+				) {
+					void this.handleFileChange(resolvedPath);
+				}
 				for (const root of matchingWorkspaceRoots) {
 					if (activeWorkspacePackageRoots.has(root)) {
 						if (workspacePackageRootsAdding.has(root)) workspacePackageRootsToRetry.add(root);

@@ -257,6 +257,82 @@ test.each([
 	await eventually(() => expect(broadcasts).toContainEqual(expect.objectContaining({ type: 'reload' })));
 });
 
+test('restarts for a file of a watched linked package that was saved while the build that first read it ran', async () => {
+	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-during-'))));
+	roots.push(root);
+	const rootDir = path.join(root, 'app');
+	const packageDir = path.join(root, 'ui');
+	const readEarlier = path.join(packageDir, 'src/index.ts');
+	const readNow = path.join(packageDir, 'src/second.ts');
+	mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
+	mkdirSync(path.dirname(readEarlier), { recursive: true });
+	writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+	writeFileSync(readEarlier, 'export const value = 1;');
+	writeFileSync(readNow, 'export const second = 1;');
+	writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'ui', module: 'src/index.ts' }));
+	symlinkSync(packageDir, path.join(rootDir, 'node_modules/ui'), 'dir');
+	const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+	const restart = vi.fn(async (_filePath: string) => {});
+	const watcher = new ProjectWatcher({
+		config,
+		hmrManager: createMockHmrManager(),
+		bridge: createMockBridge(),
+		refreshRouterRoutesCallback: async () => {},
+		onRestartRequest: restart,
+		changeDebounceMs: 0,
+	});
+	watchers.push(watcher);
+	const index = requireBuildRuntime(config).buildInputIndex;
+	index.recordWatchPath(readEarlier);
+	await watcher.createWatcherSubscription();
+	const applied: string[] = [];
+	index.subscribeToChanges((files) => applied.push(...files));
+
+	const buildBegan = Date.now();
+	writeFileSync(readNow, 'export const second = 2;');
+	await eventually(() => expect(applied).toContain(readNow));
+	expect(restart).not.toHaveBeenCalled();
+	index.register({ consumer: 'server-route-module', key: 'page' }, [readNow], buildBegan);
+
+	await eventually(() => expect(restart).toHaveBeenCalledWith(readNow));
+}, 30_000);
+
+test('does not restart for a file of a watched linked package that was saved before the build that first read it', async () => {
+	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-before-'))));
+	roots.push(root);
+	const rootDir = path.join(root, 'app');
+	const packageDir = path.join(root, 'ui');
+	const readEarlier = path.join(packageDir, 'src/index.ts');
+	const readNow = path.join(packageDir, 'src/second.ts');
+	mkdirSync(path.join(rootDir, 'node_modules'), { recursive: true });
+	mkdirSync(path.dirname(readEarlier), { recursive: true });
+	writeFileSync(path.join(rootDir, 'package.json'), JSON.stringify({ dependencies: { ui: 'workspace:*' } }));
+	writeFileSync(readEarlier, 'export const value = 1;');
+	writeFileSync(readNow, 'export const second = 1;');
+	writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: 'ui', module: 'src/index.ts' }));
+	symlinkSync(packageDir, path.join(rootDir, 'node_modules/ui'), 'dir');
+	const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+	installFakeFileSystemWatch();
+	const restart = vi.fn(async (_filePath: string) => {});
+	const watcher = new ProjectWatcher({
+		config,
+		hmrManager: createMockHmrManager(),
+		bridge: createMockBridge(),
+		refreshRouterRoutesCallback: async () => {},
+		onRestartRequest: restart,
+		changeDebounceMs: 0,
+	});
+	watchers.push(watcher);
+	const index = requireBuildRuntime(config).buildInputIndex;
+	index.recordWatchPath(readEarlier);
+	await watcher.createWatcherSubscription();
+
+	index.register({ consumer: 'server-route-module', key: 'page' }, [readNow], Date.now() + 1_000);
+	await new Promise((resolve) => setImmediate(resolve));
+
+	expect(restart).not.toHaveBeenCalled();
+});
+
 test('activates a linked package root when a build input is recorded after startup', async () => {
 	const root = path.fromNative(realpathSync(mkdtempSync(path.join(os.tmpdir(), 'eco-workspace-watch-late-'))));
 	roots.push(root);

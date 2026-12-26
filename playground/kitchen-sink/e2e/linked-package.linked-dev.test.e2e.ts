@@ -13,6 +13,16 @@ const ROUTE = '/explicit/package-react-view';
 const PAGE_ROUTE = '/react-lab/';
 
 /**
+ * Writes `original` back to `file` where the test stopped before doing so itself.
+ *
+ * @remarks
+ * Any save of a file of the package restarts the server, even one that changes nothing.
+ */
+function restore(file: string, original: string): void {
+	if (fs.readFileSync(file, 'utf8') !== original) fs.writeFileSync(file, original);
+}
+
+/**
  * @remarks
  * The project links `@ecopages/testing` from a copy outside the repository and outside the app copy
  * (`appOptions.linkOutside`), so the view `app.ts` renders sits where no workspace or app root contains it, and the
@@ -23,6 +33,9 @@ const PAGE_ROUTE = '/react-lab/';
  * supervisor serves its error page, marked by `DEV_START_ERROR_HEADER`, until the next change. The fix relaunches the
  * dev child, and while no server listens the spec asks the open tab for the reload a server sends (`DEV_RELOAD_EVENT`):
  * the tab waits for the dev server and ends on the fixed view, not on the browser's connection error page.
+ *
+ * The test restores the file itself and waits for the tab to show it, so the worker's next test does not open a page
+ * on a server that is about to restart.
  */
 test('serves an edit of a view of a package linked from outside the workspace, and recovers from an error in it', async ({
 	page,
@@ -74,8 +87,11 @@ test('serves an edit of a view of a package linked from outside the workspace, a
 		await waitForReactHydration(page.locator('[data-package-react-inc]'));
 		await page.locator('[data-package-react-inc]').click();
 		await expect(page.locator('[data-package-react-value]')).toHaveText('1');
-	} finally {
+
 		fs.writeFileSync(viewFile, original);
+		await expect(heading).toHaveText('package-react-view', { timeout: HMR_MUTATION_ASSERT_TIMEOUT_MS });
+	} finally {
+		restore(viewFile, original);
 	}
 });
 
@@ -108,7 +124,10 @@ test('an open Page shows the fix of an error in a component of a linked package'
 
 		fs.writeFileSync(file, original.replace('React shell ·', 'Fixed shell ·'));
 		await expect(label).toHaveText('Fixed shell · react-lab-counter', shown);
-	} finally {
+
 		fs.writeFileSync(file, original);
+		await expect(label).toHaveText('React shell · react-lab-counter', shown);
+	} finally {
+		restore(file, original);
 	}
 });

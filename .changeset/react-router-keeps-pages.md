@@ -6,6 +6,8 @@
 
 React router keeps the last 50 pages it fetched, as the browser router does, so a link or a step back to one shows it without a request. A static page is kept until the visitor leaves the site, and a `cache: { revalidate: N }` page for at most N seconds. A `cache: 'dynamic'` page is still fetched on every visit, and so is a view that a handler renders with `ctx.render()`: it is now sent with `Cache-Control: no-store` unless the handler sets that header. Before, the browser router kept such a view until the visitor left the site.
 
+A page of `app.static()` is now sent with the `Cache-Control` of its own cache strategy, as a page in the pages directory is. It was sent without one.
+
 To show a dynamic page again without a request for a short time, set `keepDynamicPages` to a number of seconds:
 
 ```ts

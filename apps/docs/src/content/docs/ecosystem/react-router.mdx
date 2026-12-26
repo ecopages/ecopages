@@ -141,7 +141,7 @@ The router keeps the last 50 pages it fetched in memory, so a link or a step bac
 | `cache: { revalidate: N }` | At most N seconds. An invalidation on the server does not reach the copy before then |
 | `cache: 'dynamic'`, or a view a handler renders with `ctx.render()` | Not kept, unless you set `keepDynamicPages` |
 
-A handler that sets its own `Cache-Control` decides itself: a positive `max-age` keeps the page that long.
+A handler that sets its own `Cache-Control` decides itself. With `no-store` or `no-cache` the page is not kept, a positive `max-age` keeps it that long, and any other value keeps it until the visitor leaves the site.
 
 The router always asks the server for the page that is already shown, so `navigate(location.href, { replace: true })` loads it again. The page the visitor lands on is not kept either: the first return to it fetches it. A link that redirects to another page asks the server on every visit.
 

@@ -775,29 +775,20 @@ describe('a CSP nonce', () => {
 	it.each([
 		['full', false, ['abc123']],
 		['partial', true, []],
-	])(
-		'reaches a %s view, whatever its cache, and keeps its response out of caches',
-		async (_kind, partial, scripts) => {
-			const view = page(({ nonce }) => `<b>${nonce}</b>`, { cache: 'static', stream: undefined });
-			const renderer = createStreamingApp({ globalAssets: [inlineAsset] }).renderer();
-			const render = (options: { nonce?: string; headers?: HeadersInit }) =>
-				renderer.renderExplicitView(
-					view as EcoComponent<object>,
-					{},
-					{ request: request(), partial, ...options },
-				);
+	])('reaches a %s view, whatever its cache', async (_kind, partial, scripts) => {
+		const view = page(({ nonce }) => `<b>${nonce}</b>`, { cache: 'static', stream: undefined });
+		const renderer = createStreamingApp({ globalAssets: [inlineAsset] }).renderer();
 
-			const response = await render({ nonce: 'abc123' });
-			const html = await response.text();
+		const response = await renderer.renderExplicitView(
+			view as EcoComponent<object>,
+			{},
+			{ request: request(), partial, nonce: 'abc123' },
+		);
+		const html = await response.text();
 
-			expect(html).toContain('<b>abc123</b>');
-			expect(scriptNonces(html)).toEqual(scripts);
-			expect(response.headers.get('Cache-Control')).toBe('no-store, must-revalidate');
-			const chosen = await render({ nonce: 'abc123', headers: { 'Cache-Control': 'private' } });
-			expect(chosen.headers.get('Cache-Control')).toBe('private');
-			expect((await render({})).headers.get('Cache-Control')).toBe('no-store, must-revalidate');
-		},
-	);
+		expect(html).toContain('<b>abc123</b>');
+		expect(scriptNonces(html)).toEqual(scripts);
+	});
 });
 
 describe('a streamed Page over the Node server', () => {

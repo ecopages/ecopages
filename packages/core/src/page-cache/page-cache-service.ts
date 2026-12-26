@@ -10,6 +10,7 @@ import { appLogger } from '../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../config/internal-types.ts';
 import type { CacheEntry, CacheResult, CacheStore, CacheStrategy, RenderResult } from './cache.types.ts';
 import { MemoryCacheStore } from './memory-cache-store.ts';
+import { REVALIDATE_HEADER } from './revalidate-header.ts';
 import { BuildInputDependencyIndex, type BuildInputBinding } from '../build/cache/build-input-dependency-index.ts';
 import { normalizePathname } from '../utils/path-pattern.ts';
 
@@ -493,6 +494,13 @@ export function getCacheControlHeader(strategy: CacheStrategy | 'disabled'): str
 	}
 
 	return 'no-store';
+}
+
+/** The headers that say how long caches and client routers may keep HTML of `strategy`. */
+export function getPageCacheHeaders(strategy: CacheStrategy | 'disabled'): Record<string, string> {
+	const headers: Record<string, string> = { 'Cache-Control': getCacheControlHeader(strategy) };
+	if (typeof strategy === 'object') headers[REVALIDATE_HEADER] = String(strategy.revalidate);
+	return headers;
 }
 
 /**

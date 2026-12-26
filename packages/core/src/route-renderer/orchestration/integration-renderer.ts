@@ -58,7 +58,7 @@ import { PageModuleLoaderService } from '../page-loading/page-module-loader.ts';
 import { getComponentIdentity, getComponentOwner } from '../../eco/component-identity.ts';
 import type { StaticComponentRender } from './static-component-renders.ts';
 import { addVaryField } from '../../utils/vary-header.ts';
-import { getCacheControlHeader } from '../../page-cache/page-cache-service.ts';
+import { getPageCacheHeaders } from '../../page-cache/page-cache-service.ts';
 import { assertStreamingPageIsDynamic, isDynamicPage } from '../../eco/page-data-hooks.ts';
 import { isPathInside } from '../../utils/path-containment.ts';
 import { createLiteralPageDeclarationError, isPageDeclaredIn, isUnattributedPage } from '../../eco/page-declaration.ts';
@@ -1469,7 +1469,8 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 	 * A partial render stays on `renderComponentWithForeignChildren` and builds no browser
 	 * assets, because a fragment response carries none. A full render
 	 * goes through {@link IntegrationRenderer.executeExplicitView}, so it receives the
-	 * same layouts, metadata, and client plan as a filesystem Page.
+	 * same layouts, metadata, and client plan as a filesystem Page, and its Cache Strategy
+	 * sets `Cache-Control` unless `ctx.headers` does.
 	 */
 	async renderExplicitView<P>(view: EcoComponent<P>, props: P, ctx: ExplicitViewRenderContext): Promise<Response> {
 		if (ctx.partial) {
@@ -1505,7 +1506,7 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 							session.staticRenders,
 						);
 					}
-					return this.createExplicitViewResponse(rendered.html, ctx);
+					return this.createHtmlResponse(rendered.html, ctx);
 				},
 			).catch((error: unknown) => {
 				delivery.abandon(error);
@@ -1516,17 +1517,14 @@ export abstract class IntegrationRenderer<C = EcoPagesElement> {
 		}
 
 		const result = await this.executeExplicitView(view, props, ctx);
-		const response = this.createExplicitViewResponse(result.body as BodyInit, ctx);
-		if ((view as Partial<EcoPageComponent<unknown>>).stream) addVaryField(response.headers, FINISHED_HTML_HEADER);
-		return response;
-	}
-
-	/** A view is rendered for one request, so no cache may store it, a client router's included, unless the caller says otherwise. */
-	private createExplicitViewResponse(body: BodyInit, ctx: ExplicitViewRenderContext): Response {
-		const response = this.createHtmlResponse(body, ctx);
+		const response = this.createHtmlResponse(result.body as BodyInit, ctx);
 		if (!response.headers.has('Cache-Control')) {
-			response.headers.set('Cache-Control', getCacheControlHeader('dynamic'));
+			const { enabled, defaultStrategy = 'static' } = this.appConfig.cache ?? {};
+			const strategy = enabled === false ? 'disabled' : (result.cacheStrategy ?? defaultStrategy);
+			for (const [name, value] of Object.entries(getPageCacheHeaders(strategy)))
+				response.headers.set(name, value);
 		}
+		if ((view as Partial<EcoPageComponent<unknown>>).stream) addVaryField(response.headers, FINISHED_HTML_HEADER);
 		return response;
 	}
 

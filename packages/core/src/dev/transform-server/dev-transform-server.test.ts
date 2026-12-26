@@ -9,6 +9,7 @@ import { DEV_CURRENT_MODULE_HEADER } from '../../hmr/dev-recovery-events.ts';
 import { withGraphVersion } from '../../hmr/hmr-asset-paths.ts';
 import { DEV_TRANSFORM_URL_PREFIX } from './dev-transform-url.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
+import { getBuildReach } from '../../build/rolldown/build-reach.ts';
 import { contentHash } from '../../utils/content-hash.ts';
 import { createForeignBoundaryPlugin } from '../../build/browser-graph/foreign-boundary-plugin.ts';
 import { foreignBoundaryVariant } from '../../build/browser-graph/foreign-boundary.ts';
@@ -222,6 +223,20 @@ describe('DevTransformServer', () => {
 			expect(response?.status).toBe(200);
 			expect(await response?.text()).toBe(server.getVendorGraphVersion());
 			expect(response?.headers.get('Cache-Control')).toContain('no-store');
+		});
+
+		it('asks again what a linked package reaches once a file changes', async () => {
+			const { rootDir, server } = await createServer();
+			const panel = path.join(path.fromNative(fs.realpathSync(rootDir)), 'panel.js');
+			const reaches = getBuildReach(['node'], ['.css']).reaches;
+			fileSystem.write(panel, 'export const label = 1;');
+			expect(reaches(panel)).toBe(false);
+
+			fileSystem.write(panel, "import './panel.css';\nexport const label = 1;");
+			fileSystem.write(path.join(rootDir, 'panel.css'), '');
+			server.invalidateSource(panel);
+
+			expect(reaches(panel)).toBe(true);
 		});
 
 		it('says whether a URL names an outdated graph or module version', async () => {

@@ -59,10 +59,9 @@ import type {
 
 import {
 	ECOPAGES_PACKAGE_SCOPE,
-	isPrivatePackageFile,
-	NATIVE_MODULE_PATTERN,
+	isEcopagesPackageExternal,
 	publishedEcopagesPackageOf,
-} from './ecopages-packages.ts';
+} from '../../utils/ecopages-packages.ts';
 import { createDeniedFileGuardPlugin, DENIED_FILE_GUARD_RESOLVE_OPTIONS } from './denied-file-guard-plugin.ts';
 import { createOneEcopagesPackagePlugin } from './one-ecopages-package-plugin.ts';
 import {
@@ -75,6 +74,8 @@ import { runtimeResolveConditions } from './resolve-conditions.ts';
 import { RESOLVE_CALL } from '../standalone/plan-standalone-packages.ts';
 import { exportsEcoPageAsDefault } from '../server/view-module.ts';
 import { isScriptModule } from '../../plugins/eco-factory-calls.ts';
+import type { PackageReach } from '../../plugins/package-reach.ts';
+import { COMPILED_SOURCE_FILE, getBuildReach } from './build-reach.ts';
 
 const coreSourceFile = path.fromFileUrl(import.meta.url);
 const MAX_FLATTENED_PRESERVED_MODULE_NAME_BYTES = 120;
@@ -138,8 +139,10 @@ function getAppRootRequire(cache: Map<string, NodeJS.Require>, contextRoot: stri
 	return req;
 }
 
-/** A module Ecopages compiles: TypeScript or JSX. Any other file of a declared package loads in the runtime. */
-const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
+/** The extensions of the stylesheets and assets the build turns into modules. */
+function buildLoadedExtensions(options: BuildOptions): string[] {
+	return [...(options.stylesheets?.extensions ?? ['.css']), ...(options.assets?.extensions ?? [])];
+}
 
 /**
  * Keeps an import of a package the app declares a bare specifier when the file the build resolves it to loads in the
@@ -151,24 +154,29 @@ const COMPILED_SOURCE_FILE = /\.(?:[cm]?ts|tsx|jsx)$/u;
  * made from Rolldown's own resolution of the import (`this.resolve`, with its import kind and the build's
  * conditions), so the file judged is the file the graph would bundle, for a `require()` as for an `import`, and with
  * the conditions of the request or of the runtime alike. The import is bundled when that file is one the build
- * compiles, or an id with a query, a variant of its file a plugin names: TypeScript or JSX ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's
- * class map), or a view of an extension a server graph's Integration owns: an `.html` or `.mdx` file, which the View
+ * compiles, or an id with a query, a variant of its file a plugin names: TypeScript or JSX
+ * ({@link COMPILED_SOURCE_FILE}), a stylesheet, which becomes its module (a CSS Module's class map), or a view of an extension a server graph's Integration owns: an `.html` or `.mdx` file, which the View
  * Reference plugin then rejects with the fixes, or a native script module (`.js`, `.mjs`, `.cjs`) whose default export
  * is a literal `eco.page(...)` call, which becomes a View Reference. A native script module that declares no view
  * stays external although an Integration owns its extension, so with `.js` registered the app's `react` is still the
  * one React its renderer loads. Any other file, `.js`, `.json`, `.node`, `.wasm` or one without an extension, loads in
- * the runtime, and so does an import that does not resolve. Workspace packages are bundled too,
+ * the runtime, unless it is a module that reaches something only a build loads ({@link getBuildReach}), or JSON that
+ * a bundled module of an installed package imports. An import that does not resolve stays external as well. Workspace packages are bundled too,
  * except the Ecopages packages ({@link isEcopagesPackageExternal}). Undeclared compiled packages are handled by
  * {@link createInstalledPackageExternalPlugin}, because isolated installs (pnpm, Bun's isolated linker) do not
  * expose them as bare specifiers to output directories like `.eco/` or `dist/server/`.
  *
- * The output resolves a bare specifier as the app does. A module of an installed package that the graph bundles, as a
- * variant of it, may have another version of the package installed beside it, and then names that file by its path
+ * The output resolves a bare specifier as the app does. A module of an installed package that the graph bundles may
+ * have another version of the package installed beside it, and then names that file by its path
  * ({@link namesInstalledFile}), so it gets what the package itself loads.
  */
-function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot: string): RolldownPlugin {
+function createDeclaredPackageExternalPlugin(
+	options: BuildOptions,
+	contextRoot: string,
+	needsBuild: PackageReach,
+): RolldownPlugin {
 	const viewExtensions = (options.serverGraph?.integrations ?? []).flatMap((integration) => integration.extensions);
-	const loadedExtensions = [...(options.stylesheets?.extensions ?? ['.css']), ...(options.assets?.extensions ?? [])];
+	const loadedExtensions = buildLoadedExtensions(options);
 	const declaresView = (file: string) =>
 		!isScriptModule(file) || exportsEcoPageAsDefault(fileSystem.readFileSync(file), file);
 	const isCompiled = (file: string) =>
@@ -193,7 +201,9 @@ function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot:
 				if (resolved.external || resolved.id.startsWith('\0')) return resolved;
 				const file = fromRolldownModuleId(resolved.id);
 				if (file.includes('?') || isCompiled(file.replace(/#.*$/u, ''))) return resolved;
+				if (isInstalledCompiledModule(file) && needsBuild.reaches(file)) return resolved;
 				if (importer && isInstalledCompiledModule(fromRolldownModuleId(importer).replace(/\?.*$/u, ''))) {
+					if (file.endsWith('.json')) return resolved;
 					const ofApp = await this.resolve(id, appImporter, { ...extraOptions, skipSelf: true });
 					if (ofApp?.id !== resolved.id) return this.resolve(resolved.id, importer, extraOptions);
 				}
@@ -201,26 +211,6 @@ function createDeclaredPackageExternalPlugin(options: BuildOptions, contextRoot:
 			},
 		},
 	};
-}
-
-/**
- * Whether an import of an Ecopages package stays external, so the runtime loads the package itself, from where it is
- * installed or linked.
- *
- * @remarks
- * Core and the Ecopages packages are normal packages in every server build: bundling one would give the output its
- * own copy of core beside the one every other module, Worker and host loads. A workspace link counts too, so the
- * monorepo runs like a published install. The published packages export only modules the runtime loads natively
- * (`check:portability`); a private one is a test fixture, and it and any import that resolves to something else,
- * such as a stylesheet, are compiled with the app.
- */
-function isEcopagesPackageExternal(id: string, resolvedPath: string | undefined): boolean {
-	return (
-		id.startsWith(ECOPAGES_PACKAGE_SCOPE) &&
-		resolvedPath !== undefined &&
-		NATIVE_MODULE_PATTERN.test(resolvedPath) &&
-		!isPrivatePackageFile(resolvedPath)
-	);
 }
 
 /**
@@ -325,14 +315,13 @@ function isInstalledCompiledModule(filePath: string): boolean {
 }
 
 /**
- * Whether `id` names a file by its path from a module that is no ordinary part of that file's package: an absolute path,
- * or a relative one in a variant of an installed compiled module, which is an id with a query.
+ * Whether `id` names a file by its path from a module the graph bundles: an absolute path, or a relative one in a module
+ * under `node_modules`.
  */
 function namesInstalledFile(id: string, importer: string): boolean {
 	if (id.includes('?')) return false;
 	if (path.isAbsolute(id)) return true;
-	const [file, query] = fromRolldownModuleId(importer).split('?');
-	return id.startsWith('.') && query !== undefined && isInstalledCompiledModule(file!);
+	return id.startsWith('.') && fromRolldownModuleId(importer).split('?')[0]!.includes('/node_modules/');
 }
 
 /**
@@ -363,7 +352,7 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * `dist/server/`, that lookup starts from the wrong folder and fails at
  * runtime, and the bundle cannot tell which packages do it. So server builds
  * bundle source code only (the app, workspace packages, TypeScript or JSX
- * packages) and keep every compiled package installed in `node_modules`
+ * packages) and keep every other compiled module installed in `node_modules`
  * external, including the dependencies of bundled workspace packages. The
  * Ecopages packages stay external even when linked from source
  * ({@link isEcopagesPackageExternal}).
@@ -384,8 +373,11 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
  * outside the app folder, naming the entry files by their path in that
  * directory.
  *
+ * A compiled module that reaches something no runtime loads, such as a
+ * stylesheet ({@link getBuildReach}), is bundled instead.
+ *
  * A module of the graph may name an installed file itself, by its absolute path
- * or, in a variant of a package's module, relative to it
+ * or, in a package module the graph bundles, relative to it
  * ({@link namesInstalledFile}). That file stays external as well: the package
  * loads it from there, and a bundled one would be a second instance.
  *
@@ -398,6 +390,7 @@ export function toInstalledPackageExternalId(resolvedPath: string, outdir: strin
 export function createInstalledPackageExternalPlugin(
 	contextRoot: string,
 	outdir: string,
+	needsBuild: PackageReach,
 	report?: { dir: string; onReport: NonNullable<BuildOptions['reportPackagesOutsideRoot']> },
 	onPackageImport?: (packageImport: ServerGraphPackageImport) => void,
 ): RolldownPlugin {
@@ -407,8 +400,9 @@ export function createInstalledPackageExternalPlugin(
 	const outsideRootPackages = new Set<string>();
 	let realOutdir: string | undefined;
 	let realContextRoot: string | undefined;
+	const staysInstalled = (file: string) => isInstalledCompiledModule(file) && !needsBuild.reaches(file);
 	const staysExternal = (id: string, resolvedPath: string) =>
-		isInstalledCompiledModule(resolvedPath) || isEcopagesPackageExternal(id, resolvedPath);
+		staysInstalled(resolvedPath) || isEcopagesPackageExternal(id, resolvedPath);
 	const toExternal = (specifier: string, importer: string | undefined, resolvedPath: string) => {
 		realOutdir ??= realpathOfDirectory(outdir);
 		realContextRoot ??= realpathOfDirectory(contextRoot);
@@ -430,7 +424,7 @@ export function createInstalledPackageExternalPlugin(
 				if (importer && namesInstalledFile(id, importer)) {
 					const resolved = await this.resolve(id, importer, { ...extraOptions, skipSelf: true });
 					const file = resolved && !resolved.external ? fromRolldownModuleId(resolved.id) : undefined;
-					return file && isInstalledCompiledModule(file) ? toExternal(file, importer, file) : null;
+					return file && staysInstalled(file) ? toExternal(file, importer, file) : null;
 				}
 				if (!isUndeclaredPackageImport(id, contextRoot)) {
 					return null;
@@ -773,13 +767,15 @@ function buildRolldownTransformOptions(options: BuildOptions): Record<string, un
 /** The plugins that keep package imports external and report them, as `externalPackages` and `serverGraph` ask. */
 function createPackageImportPlugins(options: BuildOptions, contextRoot: string, outdir: string): RolldownPlugin[] {
 	const onPackageImport = options.serverGraph?.onPackageImport;
+	const needsBuild = getBuildReach(options.conditions ?? runtimeResolveConditions(), buildLoadedExtensions(options));
 	const external =
 		options.externalPackages === true
 			? [
-					createDeclaredPackageExternalPlugin(options, contextRoot),
+					createDeclaredPackageExternalPlugin(options, contextRoot, needsBuild),
 					createInstalledPackageExternalPlugin(
 						contextRoot,
 						outdir,
+						needsBuild,
 						options.reportPackagesOutsideRoot
 							? { dir: options.runtimeOutdir ?? outdir, onReport: options.reportPackagesOutsideRoot }
 							: undefined,
@@ -814,7 +810,6 @@ async function buildRolldownInputPlugins(
 		...(options.environment === 'browser' && options.packageChunks ? [createOneEcopagesPackagePlugin()] : []),
 		createStylesheetModulePlugin(
 			{
-				environment: options.environment,
 				root: contextRoot,
 				deliveredStylesheets: options.deliveredStylesheets,
 				deliveredStylesheetsByEntry: options.deliveredStylesheetsByEntry,

@@ -8,7 +8,13 @@ import {
 	attributeMdxComponentIdentity,
 	createEcoComponentMetaPlugin,
 } from './eco-component-meta-plugin.ts';
-import { hasDiscoveryRecord, isReachedByDiscovery, createDiscoveryCache } from './component-import-discovery.ts';
+import {
+	discoverComponentImports,
+	hasDiscoveryRecord,
+	isReachedByDiscovery,
+	createDiscoveryCache,
+} from './component-import-discovery.ts';
+import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import { createStylesheetKinds, type StylesheetKinds } from './stylesheet-kinds.ts';
 import { Processor } from './processor.ts';
 import { getPluginTransform } from '../__fixtures__/build/transform-plugin.ts';
@@ -373,17 +379,226 @@ export const Button = eco.component({ render: () => '' });`,
 					'ui-kit/dist/button.module.css',
 				);
 			});
-			it('leaves the other imports of a package alone, and the side-effect CSS of a package module as it was', () => {
+			it('delivers the CSS a package module imports for its side effects, in a package that ships no CSS Module', () => {
 				const { root, page } = moduleFixture();
-				installKit(root, { 'dist/button.js': `import './plain.css';\nexport const Button = () => 1;` });
-				writeFileSync(path.join(root, 'node_modules/ui-kit/dist/plain.css'), '.plain {}');
+				installKit(root, {
+					'dist/button.js': `import './plain.css';\nexport const Button = () => 1;`,
+					'dist/plain.css': '.plain {}',
+				});
 
-				const result = page(
-					`import { Button } from 'ui-kit/button';\nimport { eco as e } from '@ecopages/core';`,
+				const result = page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
+
+				const entry = 'package:ui-kit/dist/plain.css';
+				expect(result).toContain(`plainModuleStylesheets: ${JSON.stringify([entry])}`);
+				expect(result).toContain(`packageStylesheets: ${JSON.stringify([entry])}`);
+			});
+			it.each(['export * from', 'export { other } from', 'import * as Other from'])(
+				'follows `%s` in a package module, which runs all it loads',
+				(reexport) => {
+					const { root, page } = moduleFixture();
+					installKit(root, {
+						'dist/button.js': `${reexport} './other.js';\nexport const Button = () => 1;`,
+						'dist/other.js': `import './plain.css';\nexport const other = 1;`,
+						'dist/plain.css': '.plain {}',
+					});
+
+					expect(page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`)).toContain(
+						'ui-kit/dist/plain.css',
+					);
+				},
+			);
+			it('reaches the CSS of a package that another package imports', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, {
+					'dist/button.js': `import './plain.css';\nexport const Button = () => 1;`,
+					'dist/plain.css': '.plain {}',
+				});
+				const wrapper = path.join(root, 'node_modules/wrapper');
+				mkdirSync(wrapper, { recursive: true });
+				writeFileSync(path.join(wrapper, 'package.json'), '{"name":"wrapper","main":"index.js"}');
+				writeFileSync(path.join(wrapper, 'index.js'), `export { Button } from 'ui-kit/button';`);
+
+				expect(page(`import { Button } from 'wrapper';\nconsole.log(Button);`)).toContain(
+					'ui-kit/dist/plain.css',
+				);
+			});
+			const plainKit = {
+				'dist/button.js': `import './plain.css';\nexport const Button = () => 1;`,
+				'dist/plain.css': '.plain {}',
+			};
+			it.each([
+				['a namespace import', `import * as Kit from 'ui-kit/button';\nconsole.log(Kit);`, ''],
+				['a barrel of the app', `import { Button } from './ui';`, `export { Button } from 'ui-kit/button';`],
+				[
+					'a wrapper of the app',
+					`import { Button } from './ui';`,
+					`import { Button } from 'ui-kit/button';\nexport { Button };`,
+				],
+			])('delivers it through %s', (_case, imports, barrel) => {
+				const { root, page } = moduleFixture();
+				installKit(root, plainKit);
+				writeFileSync(path.join(root, 'ui.ts'), barrel);
+
+				expect(page(imports)).toContain('ui-kit/dist/plain.css');
+			});
+			it.each([
+				['an import()', `const load = () => import('ui-kit/button');\nconsole.log(load);`],
+				['an `export *` of the app', `import { Button } from './ui';\nconsole.log(Button);`],
+			])('leaves it to the build to report behind %s', (_case, imports) => {
+				const { root, page } = moduleFixture();
+				installKit(root, plainKit);
+				writeFileSync(path.join(root, 'ui.ts'), `export * from 'ui-kit/button';`);
+
+				expect(page(imports)).not.toContain('plain.css');
+			});
+			it('reads the ES module a browser bundle takes, not the CommonJS one', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, { ...plainKit, 'dist/index.cjs': 'exports.Button = () => 1;' });
+				writeFileSync(
+					path.join(root, 'node_modules/ui-kit/package.json'),
+					JSON.stringify({ name: 'ui-kit', main: 'dist/index.cjs', module: 'dist/button.js' }),
 				);
 
-				expect(result).not.toContain('plain.css');
-				expect(result).not.toContain('button.module.css');
+				expect(page(`import { Button } from 'ui-kit';\nconsole.log(Button);`)).toContain(
+					'ui-kit/dist/plain.css',
+				);
+			});
+			it('orders the CSS of a package as its modules run', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, {
+					'dist/button.js': `export * from './first.js';\nimport './second.js';\nexport const Button = () => 1;`,
+					'dist/first.js': `import './first.css';`,
+					'dist/second.js': `import './second.css';`,
+					'dist/first.css': '',
+					'dist/second.css': '',
+				});
+
+				const result = page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
+
+				expect(result).toContain(
+					JSON.stringify(['package:ui-kit/dist/first.css', 'package:ui-kit/dist/second.css']),
+				);
+			});
+			it('never reads a denied file a package module names', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, { 'dist/button.js': `import '../../../.env.js';\nexport const Button = () => 1;` });
+				writeFileSync(path.join(root, '.env.js'), `import './style.css';`);
+
+				page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
+
+				expect(isReachedByDiscovery(root, path.join(root, 'node_modules/ui-kit/dist/button.js'))).toBe(false);
+			});
+			it.each([
+				['an import()', `export const load = () => import('./other.js');`],
+				['a `.server` module', `export { other } from './other.server.js';`],
+			])('leaves the CSS behind %s of a package module', (_case, source) => {
+				const { root, page } = moduleFixture();
+				installKit(root, {
+					'dist/button.js': `import './plain.css';\n${source}\nexport const Button = () => 1;`,
+					'dist/plain.css': '',
+					'dist/other.js': `import './other.css';`,
+					'dist/other.server.js': `import './other.css';\nexport const other = 1;`,
+					'dist/other.css': '',
+				});
+
+				const result = page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
+
+				expect(result).toContain('ui-kit/dist/plain.css');
+				expect(result).not.toContain('other.css');
+			});
+			it('does not enter a published Ecopages package that a package imports', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, { 'dist/button.js': `import '@ecopages/styled';\nexport const Button = () => 1;` });
+				const published = path.join(root, 'node_modules/@ecopages/styled');
+				mkdirSync(published, { recursive: true });
+				writeFileSync(path.join(published, 'package.json'), '{"name":"@ecopages/styled","main":"index.js"}');
+				writeFileSync(path.join(published, 'index.js'), `import './styled.css';`);
+				writeFileSync(path.join(published, 'styled.css'), '');
+
+				expect(page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`)).not.toContain(
+					'styled.css',
+				);
+			});
+			it('reads a package module whatever the browser may request, and no module of the app', () => {
+				const { root } = moduleFixture();
+				installKit(root, plainKit);
+				writeFileSync(path.join(root, 'secret.ts'), `import './style.css';\nexport const secret = 1;`);
+				const page = path.join(root, 'page.ts');
+				const source = `import { Button } from 'ui-kit/button';\nimport { secret } from './secret';\nconsole.log(Button, secret);`;
+
+				const { plainModuleStylesheets } = discoverComponentImports(
+					parseModuleSource(page, source, { sourceType: 'module' }).program,
+					page,
+					root,
+					{ readSource: () => undefined },
+				);
+
+				expect(plainModuleStylesheets).toEqual([path.join(root, 'node_modules/ui-kit/dist/plain.css')]);
+			});
+			it('finds the TypeScript file a linked package names as JavaScript', () => {
+				const { root, page } = moduleFixture();
+				const linked = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-linked-'))));
+				roots.push(linked);
+				writeFileSync(path.join(linked, 'package.json'), '{"name":"linked-kit","main":"index.ts"}');
+				writeFileSync(
+					path.join(linked, 'index.ts'),
+					`import './index.css';\nimport { Panel } from './panel.js';\nexport { Panel };\nexport * from './view.jsx';`,
+				);
+				writeFileSync(path.join(linked, 'panel.ts'), `import './panel.css';\nexport const Panel = 1;`);
+				writeFileSync(path.join(linked, 'view.tsx'), `import './view.css';\nexport const View = 1;`);
+				for (const name of ['index', 'panel', 'view']) writeFileSync(path.join(linked, `${name}.css`), '');
+				mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+				symlinkSync(linked, path.join(root, 'node_modules/linked-kit'), 'dir');
+
+				const result = page(`import { Panel } from 'linked-kit';\nconsole.log(Panel);`);
+
+				for (const name of ['index', 'panel', 'view']) expect(result).toContain(`linked-kit/${name}.css`);
+			});
+			it.each([
+				['an Integration of the app owns', { name: 'plain', extensions: ['.js'] }, []],
+				['no Integration owns', undefined, ['dist/plain.css']],
+			])('leaves an Eco Component of a package that %s to its declaration', (_case, integration, expected) => {
+				const { root } = moduleFixture();
+				installKit(root, {
+					'dist/button.js': `import { eco } from '@ecopages/core';\nimport './plain.css';\nexport const Button = eco.component({ render: () => '' });`,
+					'dist/plain.css': '',
+				});
+				const page = path.join(root, 'page.ts');
+
+				const { plainModuleStylesheets } = discoverComponentImports(
+					parseModuleSource(page, `import { Button } from 'ui-kit/button';`, { sourceType: 'module' })
+						.program,
+					page,
+					root,
+					{ integrationOf: (file) => (file.endsWith('.js') ? integration : undefined) },
+				);
+
+				expect(plainModuleStylesheets).toEqual(
+					expected.map((file) => path.join(root, 'node_modules/ui-kit', file)),
+				);
+			});
+			it('follows what a linked package exports from', () => {
+				const { root, page } = moduleFixture();
+				const linked = path.fromNative(realpathSync(mkdtempSync(path.join(tmpdir(), 'eco-linked-'))));
+				roots.push(linked);
+				writeFileSync(path.join(linked, 'package.json'), '{"name":"linked-kit","main":"index.ts"}');
+				writeFileSync(path.join(linked, 'index.ts'), `export * from './panel';`);
+				writeFileSync(path.join(linked, 'panel.ts'), `import './panel.css';\nexport const Panel = 1;`);
+				writeFileSync(path.join(linked, 'panel.css'), '');
+				mkdirSync(path.join(root, 'node_modules'), { recursive: true });
+				symlinkSync(linked, path.join(root, 'node_modules/linked-kit'), 'dir');
+
+				expect(page(`import { Panel } from 'linked-kit';\nconsole.log(Panel);`)).toContain(
+					'linked-kit/panel.css',
+				);
+			});
+			it('does not walk a package module that reaches no stylesheet, though its package ships one', () => {
+				const { root, page } = moduleFixture();
+				installKit(root, { 'dist/button.js': `export const Button = () => 1;` });
+
+				page(`import { Button } from 'ui-kit/button';\nconsole.log(Button);`);
+
+				expect(isReachedByDiscovery(root, path.join(root, 'node_modules/ui-kit/dist/button.js'))).toBe(false);
 			});
 			it('fails with the file, the import and the package to install when no Processor scopes CSS Modules', () => {
 				const { root, transform } = fixture();

@@ -1819,6 +1819,9 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      playground-react-server-kit:
+        specifier: workspace:*
+        version: link:../react-server-kit
       playground-react-server-shared:
         specifier: workspace:*
         version: link:../react-server-shared
@@ -1862,6 +1865,12 @@ importers:
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
+
+  playground/react-server-kit:
+    dependencies:
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
 
   playground/react-server-shared:
     dependencies:

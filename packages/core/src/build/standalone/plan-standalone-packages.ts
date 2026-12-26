@@ -106,6 +106,7 @@ export async function planStandalonePackages(options: PlanStandalonePackagesOpti
 		for (const conditionNames of options.conditionSets) {
 			await scanRoots(
 				options.roots,
+				path.join(options.rootDir, 'package.json'),
 				conditionNames,
 				packages,
 				{ rootPackages, namedByPath, unresolved, loadsByComputedName },
@@ -183,9 +184,16 @@ function loadedByComputedName(manifest: PackageManifest): string[] {
 	return [...Object.keys(manifest.optionalDependencies ?? {}), ...requiredPeers];
 }
 
-/** Scans from the roots under `conditionNames`, recording each root's package and each package-to-package import. */
+/**
+ * Scans from the roots under `conditionNames`, recording each root's package and each package-to-package import.
+ *
+ * @remarks
+ * A root its importer cannot resolve is looked up from the app at `appImporter`, where the emitted graph runs. The build
+ * adds such an import to a module of a package that does not depend on what it names.
+ */
 async function scanRoots(
 	roots: readonly StandaloneRoot[],
+	appImporter: string,
 	conditionNames: readonly string[],
 	packages: PackageIndex,
 	found: {
@@ -226,7 +234,10 @@ async function scanRoots(
 				if (isNodeBuiltinSpecifier(source)) return { id: source, external: true };
 				const rootIndex = importer?.startsWith(ROOT_PREFIX) ? Number(importer.slice(ROOT_PREFIX.length)) : -1;
 				const from = rootIndex >= 0 ? toRolldownModuleId(importers[rootIndex]!) : importer;
-				const resolved = await this.resolve(source, from, { ...extraOptions, skipSelf: true });
+				const options = { ...extraOptions, skipSelf: true };
+				const resolved =
+					(await this.resolve(source, from, options)) ??
+					(rootIndex >= 0 ? await this.resolve(source, toRolldownModuleId(appImporter), options) : null);
 				if (resolved === null || resolved.external || resolved.id.startsWith('\0')) {
 					if (rootIndex >= 0) found.unresolved.push({ specifier: source, importer: importers[rootIndex]! });
 					return { id: source, external: true };

@@ -3,11 +3,16 @@ import { path } from '@ecopages/file-system/path';
 
 import { fileSystem } from '@ecopages/file-system';
 import { RESOLVED_ASSETS_VENDORS_DIR } from '../../constants.ts';
-import { resolveAppBuildPlugins } from '../../build/runtime/build-request-policy.ts';
+import { resolveAppBuildPlugins, warnUndeliverableStylesheet } from '../../build/runtime/build-request-policy.ts';
 import type { EcoBuildPlugin } from '../../build/contracts/build-types.ts';
-import type { BuildFailure, BuildResult } from '../../build/contracts/build-contracts.ts';
-import { publishedEcopagesPackageIdentityOf } from '../../build/rolldown/ecopages-packages.ts';
+import type {
+	BuildFailure,
+	BuildResult,
+	UndeliverableStylesheetImport,
+} from '../../build/contracts/build-contracts.ts';
+import { publishedEcopagesPackageIdentityOf } from '../../utils/ecopages-packages.ts';
 import { fileFromRolldownModuleId } from '../../build/rolldown/rolldown-module-id.ts';
+import { forgetPackageReach } from '../../plugins/package-reach.ts';
 import {
 	clearBarePackageResolverCaches,
 	resolveBarePackageBrowserEntry,
@@ -89,6 +94,9 @@ type VendorEntry = {
 	sources: VendorEntrySource[];
 };
 
+/** A stylesheet import no Page was known to deliver, with the warning for it. */
+type UndeliverableImport = UndeliverableStylesheetImport & { error: Error };
+
 /** The result of one build of a vendor graph. */
 type VendorGraphBuild = {
 	/** The registry generation the build started in; a build of an older generation is only a fallback. */
@@ -102,6 +110,8 @@ type VendorGraphBuild = {
 	errors: ReadonlyMap<string, Error>;
 	/** Entries that failed alone while others built; they stay out of later builds of the generation. */
 	failed: ReadonlyMap<string, Error>;
+	/** The stylesheet imports of each entry's modules that no Page was known to deliver when the build ended. */
+	undeliverable: ReadonlyMap<string, readonly UndeliverableImport[]>;
 	/** When the graph failed as a whole; set only on a build that kept the last good outputs. */
 	failedAt?: number;
 };
@@ -436,7 +446,23 @@ export class DevTransformVendorRegistry {
 
 		const output = found.graph.served.get(found.url);
 		if (!output) return null;
+		this.warnUndeliverable(found.graph, pathname);
 		return createVendorResponse(found.url, output.content, output.etag, ifNoneMatch);
+	}
+
+	/**
+	 * Warns about the stylesheets that the modules of the entry at `url` import and no Page delivers.
+	 *
+	 * @remarks
+	 * The graph is built before any Page is compiled, so its build cannot tell. A browser asks for an entry after the
+	 * Page or script that imports it was compiled, and by then a Page that delivers the stylesheet is known.
+	 */
+	private warnUndeliverable(graph: VendorGraph, url: string): void {
+		const entryPath = this.entriesByUrl.get(url)?.entry.entryPath;
+		if (entryPath === undefined) return;
+		for (const { error, reachesPage } of graph.current?.undeliverable.get(entryPath) ?? []) {
+			if (!reachesPage()) warnUndeliverableStylesheet(this.appConfig, error);
+		}
 	}
 
 	/** The `500` the Dev Toolbar entry answers from the moment conflicting roots commit until its rebuild decides. */
@@ -627,6 +653,7 @@ export class DevTransformVendorRegistry {
 	invalidateAll(): void {
 		this.state.reset();
 		clearBarePackageResolverCaches();
+		forgetPackageReach('all');
 		this.sourceFailures.clear();
 		this.packageRoots.clear();
 		this.toolbarRoots = new Map();
@@ -931,6 +958,7 @@ export class DevTransformVendorRegistry {
 	): Promise<VendorGraphBuild> {
 		const readSince = Date.now();
 		const failed = new Map(knownFailed);
+		const undeliverable: UndeliverableImport[] = [];
 		const entryPaths = new Set(entries.map((entry) => entry.entryPath));
 		const finish = (result?: Extract<BuildResult, { success: true }>): VendorGraphBuild => {
 			return {
@@ -942,6 +970,12 @@ export class DevTransformVendorRegistry {
 				),
 				errors: failed,
 				failed,
+				undeliverable: new Map(
+					Object.entries(result?.dependencyGraph.entrypoints ?? {}).map(([entryPath, moduleIds]) => {
+						const files = new Set(moduleIds.map(fileFromRolldownModuleId));
+						return [entryPath, undeliverable.filter(({ importer }) => files.has(importer))];
+					}),
+				),
 			};
 		};
 		const failGraph = (error: Error, entryErrors: ReadonlyMap<string, Error> = new Map()) =>
@@ -953,7 +987,7 @@ export class DevTransformVendorRegistry {
 				return finish();
 			}
 
-			let result = await this.bundleGraph(graph, toBuild, generation);
+			let result = await this.bundleGraph(graph, toBuild, generation, undeliverable);
 			if (!result.success) {
 				const graphError = createPrebundleError(describeEntries(toBuild), result);
 				if (toBuild.length === 1) return failGraph(graphError);
@@ -964,7 +998,7 @@ export class DevTransformVendorRegistry {
 				}
 				for (const [entryPath, error] of isolatedErrors) failed.set(entryPath, error);
 				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
-				result = await this.bundleGraph(graph, toBuild, generation);
+				result = await this.bundleGraph(graph, toBuild, generation, undeliverable);
 			}
 
 			while (result.success) {
@@ -978,7 +1012,7 @@ export class DevTransformVendorRegistry {
 				for (const [entryPath, error] of duplicates) failed.set(entryPath, error);
 				toBuild = toBuild.filter((entry) => !failed.has(entry.entryPath));
 				if (toBuild.length === 0) return finish();
-				result = await this.bundleGraph(graph, toBuild, generation);
+				result = await this.bundleGraph(graph, toBuild, generation, undeliverable);
 			}
 			return failGraph(createPrebundleError(describeEntries(toBuild), result));
 		} catch (error) {
@@ -1120,6 +1154,7 @@ export class DevTransformVendorRegistry {
 			commonJsEntryPaths: lastGood?.commonJsEntryPaths ?? new Set(),
 			errors,
 			failed: failure.failed,
+			undeliverable: lastGood?.undeliverable ?? new Map(),
 			failedAt: this.now(),
 		};
 	}
@@ -1159,11 +1194,15 @@ export class DevTransformVendorRegistry {
 	 * The registry generation enters the build request identity through a plugin that does nothing else, so a build
 	 * of a new generation never shares the in-flight or request-scoped result of one that read the packages before an
 	 * install or invalidation.
+	 *
+	 * @param undeliverable - Receives the stylesheet imports no Page is known to deliver yet, which
+	 * {@link warnUndeliverable} checks once a browser asks for the entry.
 	 */
 	private async bundleGraph(
 		graph: VendorGraph,
 		entries: readonly VendorEntry[],
 		generation: number,
+		undeliverable: UndeliverableImport[] = [],
 	): Promise<BuildResult> {
 		const vendorPlugins = this.resolveVendorBundlePlugins ? await this.resolveVendorBundlePlugins() : [];
 		const graphPlugins = graph.key === 'module-first' ? [this.createBrowserFirstImportsPlugin()] : [];
@@ -1182,6 +1221,8 @@ export class DevTransformVendorRegistry {
 			treeshaking: true,
 			splitting: true,
 			conditions: [...graph.conditions],
+			reportUndeliverableStylesheet: (error, { importer, reachesPage }) =>
+				undeliverable.push({ error, importer, reachesPage }),
 			excludeAppBuildPlugins: resolveAppBuildPlugins(this.appConfig, 'browser').map((plugin) => plugin.name),
 			plugins: [
 				createVendorPinPlugin(entries),

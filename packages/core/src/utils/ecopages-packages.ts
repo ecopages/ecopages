@@ -62,3 +62,23 @@ export function publishedEcopagesPackageIdentityOf(file: string): { name: string
 	const owner = owningPackage(file);
 	return owner && !owner.private && owner.name.startsWith(ECOPAGES_PACKAGE_SCOPE) ? owner : undefined;
 }
+
+/**
+ * Whether an import of an Ecopages package stays external, so the runtime loads the package itself, from where it is
+ * installed or linked.
+ *
+ * @remarks
+ * Core and the Ecopages packages are normal packages in every server build: bundling one would give the output its
+ * own copy of core beside the one every other module, Worker and host loads. A workspace link counts too, so the
+ * monorepo runs like a published install. The published packages export only modules the runtime loads natively
+ * (`check:portability`); a private one is a test fixture, and it and any import that resolves to something else,
+ * such as a stylesheet, are compiled with the app.
+ */
+export function isEcopagesPackageExternal(id: string, resolvedPath: string | undefined): boolean {
+	return (
+		id.startsWith(ECOPAGES_PACKAGE_SCOPE) &&
+		resolvedPath !== undefined &&
+		NATIVE_MODULE_PATTERN.test(resolvedPath) &&
+		!isPrivatePackageFile(resolvedPath)
+	);
+}

@@ -113,7 +113,7 @@ A server component renders `<AddToCart id={id} />` as any other component. An or
 
 The build cannot see everything. It reads the source and renders the static pages, so it misses a handler in spread props or in an installed package when only some requests reach it. Such a request fails, in development and in production, and the error says to make the component an island. It names the component that calls a hook, or the server component that holds a handler.
 
-A `'use client'` file marks browser components too, in your app and in an installed package. Import such a component into a server component and render it. Server code can render what such a file exports or pass it on, not call it or look into it: export `DialogRoot`, not `Dialog.Root`. A package that imports its own CSS files is not supported yet.
+A `'use client'` file marks browser components too, in your app and in an installed package. Import such a component into a server component and render it. Server code can render what such a file exports or pass it on, not call it or look into it: export `DialogRoot`, not `Dialog.Root`. A package may import its own CSS files, and the Page links them ([Stylesheets](/docs/reference/eco-namespace#stylesheets)).
 
 To answer with a 404 or a redirect, a server component, or a component inside it, throws as a Page does: `throw HttpError.NotFound()`, or a `Response` for a [redirect](/docs/core/routing#redirects). The same rules hold: not inside a `<Suspense>` boundary, and not in a refresh, whose answer has another way to [report an error](#refresh).
 

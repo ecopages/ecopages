@@ -4,6 +4,9 @@ import os from 'node:os';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEcoPagesConfig } from '../../config/assembly/finalize-config.ts';
+import { discoverComponentImports } from '../../plugins/component-import-discovery.ts';
+import { getBuildReach } from '../../build/rolldown/build-reach.ts';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { resolveBarePackageBrowserEntry } from '../../plugins/tsconfig-import-resolver.ts';
 import { BrowserBundleService } from '../../assets/browser-bundle.service.ts';
 import { contentHash } from '../../utils/content-hash.ts';
@@ -1335,6 +1338,58 @@ describe('DevTransformVendorRegistry', () => {
 			{ hookContext: unknown },
 		];
 		expect(root.providerContext).toBe(hooks.hookContext);
+	});
+
+	it('warns about CSS a package imports only when the browser asks for it and no page delivers it', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-css');
+		for (const name of ['delivered-kit', 'lost-kit', 'unused-kit']) {
+			writePackage(
+				path.join(modules, name),
+				name,
+				{ type: 'module', main: 'index.js' },
+				{ 'index.js': `import './kit.css';\nexport const name = '${name}';\n`, 'kit.css': '' },
+			);
+		}
+		const warn = vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const config = await finalizeEcoPagesConfig({ rootDir, integrations: [] });
+		const registry = new DevTransformVendorRegistry({ appConfig: config });
+		const [delivered, lost] = await Promise.all(
+			['delivered-kit', 'lost-kit', 'unused-kit'].map((name) => registry.resolveVendorUrl(name)),
+		);
+		const page = path.join(path.fromNative(fs.realpathSync(rootDir)), 'page.ts');
+		discoverComponentImports(
+			parseModuleSource(page, "import { name } from 'delivered-kit';\nconsole.log(name);").program,
+			page,
+			rootDir,
+		);
+
+		expect(warn).not.toHaveBeenCalled();
+		await registry.tryHandleVendorRequest(delivered!);
+		expect(warn).not.toHaveBeenCalled();
+		await registry.tryHandleVendorRequest(lost!);
+		await registry.tryHandleVendorRequest(lost!);
+
+		expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+			expect.stringContaining('lost-kit/index.js: "./kit.css" never reaches a Page'),
+		]);
+	});
+
+	it('asks again what an installed package reaches once an install invalidates it', async () => {
+		const { rootDir, modules } = createAppRoot('dev-transform-vendor-reach');
+		const kit = path.join(modules, 'kit');
+		writePackage(kit, 'kit', { type: 'module', main: 'index.js' }, { 'index.js': 'export const kit = 1;\n' });
+		const reaches = getBuildReach(['node'], ['.css']).reaches;
+		const file = path.join(path.fromNative(fs.realpathSync(kit)), 'index.js');
+		const registry = new DevTransformVendorRegistry({
+			appConfig: await finalizeEcoPagesConfig({ rootDir, integrations: [] }),
+		});
+		expect(reaches(file)).toBe(false);
+		fs.writeFileSync(file, "import './kit.css';\nexport const kit = 2;\n");
+		fs.writeFileSync(path.join(kit, 'kit.css'), '');
+
+		registry.invalidateAll();
+
+		expect(reaches(file)).toBe(true);
 	});
 
 	it('evaluates a CommonJS module required by two packages once', async () => {

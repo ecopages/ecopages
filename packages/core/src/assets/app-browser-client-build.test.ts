@@ -92,19 +92,23 @@ function createGroupedIntegration(name: string, bundleId: string) {
 }
 
 function createTestAppConfig(rootDir: string): EcoPagesAppConfig {
-	return createPartialAppConfig(rootDir, {
-		integrations: [
-			createGroupedIntegration('ecopages-jsx', 'jsx-page'),
-			createGroupedIntegration('lit', 'lit-page'),
-		],
-		absolutePaths: {
-			rootDir,
-			srcDir: path.join(rootDir, 'src'),
-			pagesDir: path.join(rootDir, 'pages'),
-			distDir: path.join(rootDir, 'dist', 'client'),
-			workDir: path.join(rootDir, '.eco'),
+	return createPartialAppConfig(
+		rootDir,
+		{
+			integrations: [
+				createGroupedIntegration('ecopages-jsx', 'jsx-page'),
+				createGroupedIntegration('lit', 'lit-page'),
+			],
+			absolutePaths: {
+				rootDir,
+				srcDir: path.join(rootDir, 'src'),
+				pagesDir: path.join(rootDir, 'pages'),
+				distDir: path.join(rootDir, 'dist', 'client'),
+				workDir: path.join(rootDir, '.eco'),
+			},
 		},
-	});
+		{ undeliverableStylesheets: new Map() },
+	);
 }
 
 type PlannedRoute = {
@@ -341,6 +345,25 @@ test('buildAppBrowserClient passes the stylesheets every planned Page delivers t
 
 	const [, options] = required(bundleGroupedEntries.mock.calls[0]);
 	assert.deepEqual([...(options.deliveredStylesheets ?? [])].sort(), [button, card].sort());
+});
+
+test('buildAppBrowserClient fails on CSS the server graph imports that no planned Page lists', async () => {
+	const appConfig = createTestAppConfig(rootDir);
+	const listed = path.join(rootDir, 'src', 'listed.css');
+	const lost = path.join(rootDir, 'src', 'lost.css');
+	const { undeliverableStylesheets } = requireAppRuntime(appConfig);
+	const record = (stylesheet: string) =>
+		undeliverableStylesheets.set(stylesheet, {
+			error: new Error(`lost ${path.basename(stylesheet)}`),
+			stylesheet: { importer: path.join(rootDir, 'kit.js'), stylesheet, reachesPage: () => false },
+		});
+	const plans = [{ ...createPlan(appConfig, 'lit', [{}]), deliveredStylesheets: [listed] }];
+
+	record(listed);
+	await buildAppBrowserClient(appConfig, plans);
+	record(lost);
+
+	await assert.rejects(buildAppBrowserClient(appConfig, plans), /lost lost\.css/u);
 });
 
 test('buildAppBrowserClient passes each script the stylesheets that every plan bundling it delivers', async () => {

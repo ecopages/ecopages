@@ -16,7 +16,7 @@ import { WORKER_CONSTRUCTOR_PATTERN, findWorkerUrls, isUnbundledWorkerUrl } from
 import { parserLanguage } from './parser-language.ts';
 import { fromRolldownModuleId } from './rolldown-module-id.ts';
 import { isPackageSourceKey, toSourceKey } from '../../utils/source-key.ts';
-import { publishedEcopagesPackageOf } from './ecopages-packages.ts';
+import { publishedEcopagesPackageOf } from '../../utils/ecopages-packages.ts';
 import { createModuleFilesPlugin, type ModuleFilesOptions } from './module-files-plugin.ts';
 import { createBuildOnlyImportGuardPlugin } from './build-only-import-guard-plugin.ts';
 import { SERVE_CONFIG_FILENAME } from '../../deployment/serve-config.ts';

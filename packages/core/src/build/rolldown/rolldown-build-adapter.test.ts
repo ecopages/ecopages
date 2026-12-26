@@ -21,6 +21,8 @@ import { appLogger } from '../../global/app-logger.ts';
 import type { BuildOptions } from '../contracts/build-contracts.ts';
 import { resolveRolldownOptions } from './rolldown-adapter-helpers.ts';
 import { createBuildModuleRecords } from './rolldown-plugin-bridge.ts';
+import { discoverComponentImports } from '../../plugins/component-import-discovery.ts';
+import { parseModuleSource } from '../../cache/module-parse-cache.ts';
 import { RolldownBuildAdapter } from './rolldown-build-adapter.ts';
 import type { ServerGraphPackageImport } from './server-graph-plugins.ts';
 import { defaultResolveConditions } from './resolve-conditions.ts';
@@ -1806,8 +1808,44 @@ describe('RolldownBuildAdapter', () => {
 		return writeFixture('widget-entry.ts', "import { widget } from 'css-widget';\nconsole.log(widget);\n");
 	}
 
-	test("a browser build fails on a package's own side-effect stylesheet import, naming both files", async () => {
+	test.each([
+		['server', 'node'],
+		['browser', 'browser'],
+	] as const)(
+		"a %s build fails on a package's own side-effect stylesheet import no Page gets, naming both files",
+		async (environment, target) => {
+			const entrypoint = writeCssWidgetPackage();
+
+			const result = await new RolldownBuildAdapter().build({
+				environment,
+				entrypoints: [entrypoint],
+				outdir: path.join(workDir, 'dist'),
+				target,
+				format: 'esm',
+				root: workDir,
+				writeToDisk: false,
+			});
+
+			assertBuildFailed(result);
+			const message = result.logs.map((log) => log.message).join('\n');
+			expect(message).toContain('css-widget/index.js');
+			expect(message).toContain('"./style.css"');
+			expect(message).toContain('never reaches a Page');
+		},
+	);
+
+	test.each([
+		['the Pages it builds for', (css: string) => ({ deliveredStylesheets: [css] })],
+		[
+			'every Page that loads the script',
+			(css: string, entry: string) => ({
+				deliveredStylesheets: [],
+				deliveredStylesheetsByEntry: { [entry]: [css] },
+			}),
+		],
+	])("a browser build takes a package's own side-effect stylesheet that %s deliver", async (_case, delivery) => {
 		const entrypoint = writeCssWidgetPackage();
+		const css = path.join(workDir, 'node_modules/css-widget/style.css');
 
 		const result = await new RolldownBuildAdapter().build({
 			environment: 'browser' as const,
@@ -1817,13 +1855,61 @@ describe('RolldownBuildAdapter', () => {
 			format: 'esm',
 			root: workDir,
 			writeToDisk: false,
+			...delivery(css, entrypoint),
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(result.outputs[0]!.content).not.toContain('css-widget-marker');
+	});
+
+	test("a build takes a package's own stylesheet as delivered when discovery reached it, without a list", async () => {
+		const entrypoint = writeCssWidgetPackage();
+		const page = writeFixture('page.ts', "import { widget } from 'css-widget';\nexport default widget;\n");
+		const root = path.fromNative(realpathSync(workDir));
+		discoverComponentImports(
+			parseModuleSource(page, readFileSync(page, 'utf-8')).program,
+			path.join(root, 'page.ts'),
+			workDir,
+		);
+		const reported: string[] = [];
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'browser' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'browser',
+			format: 'esm',
+			root: workDir,
+			writeToDisk: false,
+			stylesheets: {
+				extensions: ['.css'],
+				compileModule: async () => ({ code: 'export default "compiled";' }),
+				reportUndeliverable: (error) => reported.push(error.message),
+			},
+		});
+
+		assertBuildSucceeded(result, 'Build failed');
+		expect(reported).toEqual([]);
+	});
+
+	test("a browser build fails on a package's own side-effect stylesheet that only another script's Pages deliver", async () => {
+		const entrypoint = writeCssWidgetPackage();
+		const css = path.join(workDir, 'node_modules/css-widget/style.css');
+
+		const result = await new RolldownBuildAdapter().build({
+			environment: 'browser' as const,
+			entrypoints: [entrypoint],
+			outdir: path.join(workDir, 'dist'),
+			target: 'browser',
+			format: 'esm',
+			root: workDir,
+			writeToDisk: false,
+			deliveredStylesheets: [css],
+			deliveredStylesheetsByEntry: { [entrypoint]: [] },
 		});
 
 		assertBuildFailed(result);
-		const message = result.logs.map((log) => log.message).join('\n');
-		expect(message).toContain('css-widget/index.js');
-		expect(message).toContain('"./style.css"');
-		expect(message).toContain('never reaches a Page');
+		expect(result.logs.map((log) => log.message).join('\n')).toContain('css-widget/index.js');
 	});
 
 	test("a browser build hands a package's own side-effect stylesheet import to the reporter and builds", async () => {
@@ -2086,7 +2172,7 @@ describe('RolldownBuildAdapter', () => {
 		assertBuildSucceeded(await buildAppToast(entrypoint), 'Build failed');
 	});
 
-	test("a server build gives a package's side-effect stylesheet import an empty module", async () => {
+	test("a server build gives a package's side-effect stylesheet import an empty module when a Page gets it", async () => {
 		const entrypoint = writeCssWidgetPackage();
 
 		const result = await new RolldownBuildAdapter().build({
@@ -2097,6 +2183,7 @@ describe('RolldownBuildAdapter', () => {
 			format: 'esm',
 			root: workDir,
 			writeToDisk: false,
+			deliveredStylesheets: [path.join(workDir, 'node_modules/css-widget/style.css')],
 		});
 
 		assertBuildSucceeded(result, 'Build failed');
@@ -2191,6 +2278,160 @@ describe('RolldownBuildAdapter', () => {
 		const imported = [...code.matchAll(/from ?"([^"]+)"/g)].map(([, specifier]) => specifier);
 		expect(new Set(imported)).toEqual(new Set(['../node_modules/kit/store.js']));
 		expect(code).toContain('local = 1');
+	});
+
+	describe('externalPackages and a package only a build can load', () => {
+		const writeKit = (files: Record<string, string>, manifest: Record<string, unknown> = {}) => {
+			for (const [name, source] of Object.entries(files)) {
+				mkdirSync(path.dirname(path.join(workDir, 'node_modules/kit', name)), { recursive: true });
+				writeFixture(`node_modules/kit/${name}`, source);
+			}
+			writeFixture(
+				'node_modules/kit/package.json',
+				JSON.stringify({ name: 'kit', type: 'module', main: 'index.js', ...manifest }),
+			);
+		};
+		const buildKit = async (source: string, stylesheetExtension = '.css') => {
+			const entrypoint = writeFixture('entry.ts', source);
+			const result = await new RolldownBuildAdapter().build({
+				environment: 'server' as const,
+				entrypoints: [entrypoint],
+				outdir: path.join(workDir, 'dist'),
+				target: 'node',
+				format: 'esm',
+				externalPackages: true,
+				root: workDir,
+				deliveredStylesheets: [path.join(workDir, `node_modules/kit/panel${stylesheetExtension}`)],
+				stylesheets: {
+					extensions: ['.css', stylesheetExtension],
+					compileModule: async () => ({ code: 'export default "";' }),
+				},
+				assets: { extensions: ['.svg'], load: async () => 'icon' },
+			});
+			assertBuildSucceeded(result, 'Build failed');
+			const code = readFileSync(result.outputs[0]!.path, 'utf-8');
+			return {
+				code,
+				imported: new Set([...code.matchAll(/from ?"([^"]+)"/g)].map(([, specifier]) => specifier)),
+				run: () => import(path.toFileUrl(result.outputs[0]!.path).href) as Promise<Record<string, unknown>>,
+			};
+		};
+
+		test.each([
+			['declares', { dependencies: { kit: '1.0.0' } }],
+			['does not declare', {}],
+		])('bundles the modules that reach a stylesheet and no other, when the app %s it', async (_case, manifest) => {
+			writeAppPackageJson(manifest);
+			writeKit({
+				'index.js': "export * from './panel.js';\nexport { store } from './store.js';\n",
+				'panel.js': "import './panel.css';\nimport { store } from './store.js';\nexport const panel = store;\n",
+				'panel.css': '.panel { color: red; }\n',
+				'store.js': 'export const store = { made: "by the runtime" };\n',
+			});
+
+			const built = await buildKit("export { panel, store } from 'kit';\n");
+
+			expect(built.imported).toEqual(new Set(['../node_modules/kit/store.js']));
+			expect(built.code).not.toContain('by the runtime');
+			const { panel, store } = await built.run();
+			expect(panel).toBe(store);
+		});
+
+		test('loads one copy of a module that a bundled JSX file and a bundled script import', async () => {
+			writeAppPackageJson();
+			writeKit(
+				{
+					'index.jsx': "export { store } from './store.js';\nexport { panel } from './panel.js';\n",
+					'panel.js':
+						"import './panel.css';\nimport { store } from './store.js';\nexport const panel = store;\n",
+					'panel.css': '',
+					'store.js': 'export const store = {};\n',
+				},
+				{ main: 'index.jsx' },
+			);
+
+			const { panel, store } = await (await buildKit("export { panel, store } from 'kit';\n")).run();
+
+			expect(panel).toBe(store);
+		});
+
+		test.each([
+			[
+				'a path without its extension',
+				"export { word } from './words';\n",
+				{ 'words.js': "export const word = 'ok';\n" },
+			],
+			['a folder', "export { word } from './words';\n", { 'words/index.js': "export const word = 'ok';\n" }],
+			['a JSX file', "export { word } from './words.jsx';\n", { 'words.jsx': "export const word = 'ok';\n" }],
+			[
+				'JSON without an attribute',
+				"import data from './data.json';\nexport const word = data.word;\n",
+				{ 'data.json': '{ "word": "ok" }' },
+			],
+			['an asset', "import './icon.svg';\nexport const word = 'ok';\n", { 'icon.svg': '<svg/>' }],
+			[
+				'a stylesheet of a Processor',
+				"import './panel.scss';\nexport const word = 'ok';\n",
+				{ 'panel.scss': '' },
+			],
+		])('bundles a module that imports %s', async (_case, helper, files) => {
+			writeAppPackageJson({ dependencies: { kit: '1.0.0' } });
+			writeKit({ 'index.js': "export * from './helper.js';\n", 'helper.js': helper, ...files });
+
+			const built = await buildKit("export { word } from 'kit';\n", '.scss');
+
+			expect(built.imported).not.toContain('../node_modules/kit/helper.js');
+			expect((await built.run()).word).toBe('ok');
+		});
+
+		test('bundles a module that names a file of another package without its extension', async () => {
+			writeAppPackageJson({ dependencies: { kit: '1.0.0' } });
+			writeKit({
+				'index.js': "export { word } from 'dep/words';\n",
+				'node_modules/dep/package.json': '{ "name": "dep", "version": "1.0.0", "type": "module" }',
+				'node_modules/dep/words.js': "export const word = 'ok';\n",
+			});
+
+			const built = await buildKit("export { word } from 'kit';\n");
+
+			expect((await built.run()).word).toBe('ok');
+		});
+
+		test('keeps a package installed whatever a published Ecopages package it imports holds', async () => {
+			writeAppPackageJson({ dependencies: { kit: '1.0.0' } });
+			writeKit({
+				'index.js': "export { word } from '@ecopages/styled';\n",
+				'node_modules/@ecopages/styled/package.json':
+					'{ "name": "@ecopages/styled", "type": "module", "main": "index.js" }',
+				'node_modules/@ecopages/styled/index.js': "export { word } from './words.ts';\n",
+				'node_modules/@ecopages/styled/words.ts': "export const word = 'ok';\n",
+			});
+
+			const built = await buildKit("export { word } from 'kit';\n");
+
+			expect(built.imported).toEqual(new Set(['kit']));
+		});
+
+		test('gives a bundled module the version of a dependency its own package installs', async () => {
+			writeAppPackageJson({ dependencies: { kit: '1.0.0', dep: '1.0.0' } });
+			writeKit({
+				'index.js': "import './panel.css';\nexport { version } from 'dep';\n",
+				'panel.css': '',
+				'node_modules/dep/package.json':
+					'{ "name": "dep", "version": "2.0.0", "type": "module", "main": "index.js" }',
+				'node_modules/dep/index.js': 'export const version = 2;\n',
+			});
+			mkdirSync(path.join(workDir, 'node_modules/dep'), { recursive: true });
+			writeFixture(
+				'node_modules/dep/package.json',
+				'{ "name": "dep", "version": "1.0.0", "type": "module", "main": "index.js" }',
+			);
+			writeFixture('node_modules/dep/index.js', 'export const version = 1;\n');
+
+			const built = await buildKit("export { version } from 'kit';\nexport { version as own } from 'dep';\n");
+
+			expect(await built.run()).toMatchObject({ version: 2, own: 1 });
+		});
 	});
 
 	test('externalPackages resolves undeclared core-owned packages with ESM conditions', async () => {

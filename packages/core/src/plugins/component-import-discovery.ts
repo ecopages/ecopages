@@ -4,9 +4,10 @@ import { parseModuleSource } from '../cache/module-parse-cache.ts';
 import { readJsxImportSourcePragma } from './jsx-import-source.utils.ts';
 import { CSS_MODULE_PROCESSOR_FIX, PLAIN_CSS_KINDS, type StylesheetKinds } from './stylesheet-kinds.ts';
 import { contentHash } from '../utils/content-hash.ts';
-import { findPackageRoot } from '../utils/package-path.ts';
 import { isServerOnlyModuleSpecifier } from '../utils/file-roles.ts';
+import { getPackageReach, type ModuleLoad, type PackageReach } from './package-reach.ts';
 import {
+	clearProjectModuleResolverCaches,
 	isBarePackageImportSpecifier,
 	loadTsconfigPathPrefixes,
 	matchesTsconfigPathPrefix,
@@ -15,7 +16,8 @@ import {
 	resolveProjectModulePath,
 } from './tsconfig-import-resolver.ts';
 import { isEcoFactoryCallee, mayCallEcoFactory } from './eco-factory-calls.ts';
-import { assertBrowserScriptAllowed } from '../utils/denied-browser-files.ts';
+import { assertBrowserScriptAllowed, describeDeniedFile } from '../utils/denied-browser-files.ts';
+import { publishedEcopagesPackageOf } from '../utils/ecopages-packages.ts';
 
 type Node = { type?: string; start?: number; end?: number; [key: string]: unknown };
 
@@ -72,6 +74,7 @@ function isLocalScript(file: string): boolean {
 }
 
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
+const SCRIPT_EXTENSIONS = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts'];
 
 function isInNodeModules(file: string): boolean {
 	return file.split('/').includes('node_modules');
@@ -82,53 +85,55 @@ function isPackageModule(file: string, projectRoot: string): boolean {
 	return isInNodeModules(file) || !path.isWithin(canonicalFile(projectRoot), canonicalFile(file));
 }
 
-const packageCssModules = new Map<string, boolean>();
-
-/**
- * Whether the package that holds `file` ships a CSS Module.
- *
- * @remarks
- * Discovery follows a bare import into a package only when it does, since only a CSS Module of a package module
- * has to be delivered by a declaration, and most packages ship none. The answer is kept per package root for the
- * life of the process; a package is not edited while an app runs.
- */
-function packageShipsCssModules(file: string, kinds: StylesheetKinds): boolean {
-	const root = findPackageRoot(file);
-	if (!root) return false;
-	let ships = packageCssModules.get(root);
-	if (ships === undefined) {
-		ships = containsCssModule(root, kinds);
-		packageCssModules.set(root, ships);
-	}
-	return ships;
-}
-
-function containsCssModule(directory: string, kinds: StylesheetKinds): boolean {
-	return fileSystem
-		.readdir(directory)
-		.some((entry) =>
-			entry.isFile
-				? kinds.isCssModule(entry.name)
-				: entry.isDirectory &&
-					entry.name !== 'node_modules' &&
-					containsCssModule(path.join(directory, entry.name), kinds),
-		);
-}
-
-/** The module a bare import names in a package that ships CSS Modules, or `undefined`. */
-function resolvePackageModule(
-	projectRoot: string,
+/** The file `source` leads to from `importer`, a module of a package or an app module that imports one. */
+function resolvePackageLoad(
 	importer: string,
 	source: string,
-	kinds: StylesheetKinds,
+	{ projectRoot, pathPrefixes }: Pick<DiscoveryState, 'projectRoot' | 'pathPrefixes'>,
 ): string | undefined {
-	let resolved: string | undefined;
+	const isAlias = !/^[.#]/u.test(source) && isLocalSpecifier(source, pathPrefixes);
 	try {
-		resolved = resolvePackageModulePath(projectRoot, importer, source);
+		return isAlias && !isInNodeModules(importer)
+			? resolveProjectModulePath(projectRoot, importer, source, { preserveBarrel: true })
+			: resolvePackageModulePath(projectRoot, importer, source);
 	} catch {
 		return undefined;
 	}
-	return resolved && SCRIPT_FILE.test(resolved) && packageShipsCssModules(resolved, kinds) ? resolved : undefined;
+}
+
+/**
+ * The walk that finds the stylesheets the modules of a package import.
+ *
+ * @remarks
+ * A package module runs all it loads, and its CSS has no declaration of its own, so the walk follows every static
+ * load, `export *` and `import * as` included. It enters no `import()`, `.server` module, denied file or published
+ * Ecopages package, and no module that declares an Eco Component of an Integration, whose own declaration delivers it.
+ */
+function stylesheetReach({ projectRoot, pathPrefixes, stylesheets, integrationOf }: DiscoveryState): PackageReach {
+	const ownedExtensions = SCRIPT_EXTENSIONS.filter((extension) => integrationOf?.(`module${extension}`));
+	const isDeclaration = (file: string) =>
+		ownedExtensions.some((extension) => file.endsWith(extension)) &&
+		indexModule(file, { readSource: readFromDisk }).declaresEcoFactory;
+	const key = ['discovery', projectRoot, stylesheets.extensions.join(','), ownedExtensions.join(',')].join('\0');
+	return getPackageReach(key, () => ({
+		clearLookups: clearProjectModuleResolverCaches,
+		follow(importer, { specifier, dynamic }) {
+			if (dynamic || isServerOnlyModuleSpecifier(specifier)) return undefined;
+			if (stylesheets.isStylesheet(specifier)) return true;
+			const module = resolvePackageLoad(importer, specifier, { projectRoot, pathPrefixes });
+			if (module === undefined) return undefined;
+			if (stylesheets.isStylesheet(module)) return true;
+			return isWalkedPackageModule(module, projectRoot) && !isDeclaration(module) ? module : undefined;
+		},
+	}));
+}
+
+function isWalkedPackageModule(file: string, projectRoot: string): boolean {
+	return (
+		SCRIPT_FILE.test(file) &&
+		publishedEcopagesPackageOf(file) === undefined &&
+		describeDeniedFile(projectRoot, file) === undefined
+	);
 }
 
 /** Whether `source` names a plain stylesheet: one of `kinds`, but not a CSS Module. */
@@ -143,6 +148,8 @@ export type StaticImport = {
 	end: number;
 	/** Named and default value bindings; type-only specifiers are dropped. */
 	bindings: Array<{ imported: string; local: string }>;
+	/** True for `import * as name`. */
+	namespace: boolean;
 	/** True for `import './module'`, which binds nothing. */
 	sideEffectOnly: boolean;
 	/** True when the import carries attributes such as `with { type: 'text' }`. */
@@ -173,6 +180,7 @@ export function collectStaticImports(program: unknown): StaticImport[] {
 			start: statement.start!,
 			end: statement.end!,
 			bindings,
+			namespace: specifiers.some((specifier) => specifier.type === 'ImportNamespaceSpecifier'),
 			sideEffectOnly: specifiers.length === 0,
 			attributed: nodes(statement.attributes).length > 0 || nodes(statement.assertions).length > 0,
 		});
@@ -573,11 +581,11 @@ export function createUndeliverableStylesheetError(projectRoot: string, file: st
 }
 
 /**
- * Builds the error for a side-effect stylesheet import of a package module that reaches a browser build.
+ * Builds the error for a stylesheet a package module imports for its side effects, which no declaration delivers.
  *
  * @remarks
- * Discovery delivers the side-effect stylesheet imports of app modules and of the packages it reaches. A package
- * module's own import reaches the build untouched, so its CSS would never load.
+ * Discovery delivers the CSS of the package modules a declaration imports. CSS behind an `import()`, or in a package
+ * module only a browser script or an endpoint imports, has no declaration to carry it.
  */
 export function createUndeliverablePackageStylesheetError(
 	projectRoot: string,
@@ -586,7 +594,7 @@ export function createUndeliverablePackageStylesheetError(
 ): Error {
 	const module = relativeToRoot(projectRoot, importer);
 	return new Error(
-		`[ecopages] ${module}: ${JSON.stringify(source)} never reaches a Page, because no eco.page(), eco.layout(), eco.html() or eco.component() delivers the stylesheets a package module imports. List the stylesheet in eco.component({ dependencies: { stylesheets } }) of the component that uses the package.`,
+		`[ecopages] ${module}: ${JSON.stringify(source)} never reaches a Page, because no eco.page(), eco.layout(), eco.html() or eco.component() module of a Page that needs it imports ${module} with a static import, directly or through another module. Import the package, or the stylesheet itself, in the one that uses it. An import(), and an "export *" of your own modules, do not count.`,
 	);
 }
 
@@ -601,10 +609,11 @@ export type DiscoveredImports = {
 	components: string[];
 	/** Side-effect stylesheets the declaring module imports itself, in source order. */
 	stylesheets: string[];
-	/** Side-effect stylesheets of the plain local modules the declaring module imports. */
+	/** Stylesheets of the plain local and package modules the declaring module imports. */
 	plainModuleStylesheets: string[];
 	/**
-	 * The entries of `stylesheets` and `plainModuleStylesheets` whose import named a package.
+	 * The entries of `stylesheets` and `plainModuleStylesheets` whose import named a package or is in a module under
+	 * `node_modules`.
 	 *
 	 * @remarks
 	 * Each is the file the import resolved to from the module that names it, so a linked workspace package reaches
@@ -657,10 +666,15 @@ export type DiscoveryOptions = {
 	 *
 	 * @remarks
 	 * The dev transform passes its access policy here, so compiling an allowed module never opens a denied one it
-	 * imports.
+	 * imports. It does not apply to the modules of a package: only the paths of the package's stylesheets come out of
+	 * that walk, which never enters a denied file ({@link stylesheetReach}).
 	 */
 	readSource?: (file: string) => string | undefined;
 };
+
+function readFromDisk(file: string): string {
+	return fileSystem.readFileSync(file);
+}
 
 /** What one plain module and the plain modules it imports contribute to a declaration. */
 type PlainModuleWalk = {
@@ -673,6 +687,16 @@ type PlainModuleWalk = {
 	watchFiles: Set<string>;
 };
 
+function createPlainModuleWalk(): PlainModuleWalk {
+	return {
+		stylesheets: [],
+		packageStylesheets: new Set(),
+		components: new Map(),
+		modules: new Set(),
+		watchFiles: new Set(),
+	};
+}
+
 /**
  * Module indexes and plain module walks shared by the discoveries of one build.
  *
@@ -683,12 +707,10 @@ type PlainModuleWalk = {
 export type DiscoveryCache = {
 	indexes: Map<string, ModuleIndex>;
 	walks: Map<string, PlainModuleWalk>;
-	/** The module a bare import resolves to from a folder, or `null` when discovery does not follow it. */
-	packageModules: Map<string, string | null>;
 };
 
 export function createDiscoveryCache(): DiscoveryCache {
-	return { indexes: new Map(), walks: new Map(), packageModules: new Map() };
+	return { indexes: new Map(), walks: new Map() };
 }
 
 type DiscoveryState = {
@@ -766,21 +788,26 @@ function isFactoryExport(
 /**
  * Follows named re-exports of `exportName` from `file` and lists every module on the way, ending with the
  * module that defines the binding.
+ *
+ * @returns The app's `modules`, and the `packageModule` the last of them exports the binding from, if any.
  */
-function plainBindingModules(file: string, exportName: string, state: DiscoveryState): string[] {
+function plainBindingModules(
+	file: string,
+	exportName: string,
+	state: DiscoveryState,
+): { modules: string[]; packageModule?: PlainModule } {
 	const modules: string[] = [];
 	const seen = new Set<string>();
 	let current: { file: string; imported: string } | undefined = { file, imported: exportName };
 	while (current && !seen.has(`${current.file}\0${current.imported}`)) {
 		seen.add(`${current.file}\0${current.imported}`);
 		modules.push(current.file);
-		current = resolveReexport(
-			current.file,
-			indexModule(current.file, state).namedReexports.get(current.imported),
-			state,
-		);
+		const reexport = indexModule(current.file, state).namedReexports.get(current.imported);
+		const packageModule = reexport && packageModuleOf(reexport.source, current.file, state);
+		if (packageModule) return { modules, packageModule };
+		current = resolveReexport(current.file, reexport, state);
 	}
-	return modules;
+	return { modules };
 }
 
 function resolveStylesheetImportPath(source: string, ownerFile: string, state: DiscoveryState): string | undefined {
@@ -813,7 +840,8 @@ function resolveDeliveredStylesheet(
 	assertBrowserScriptAllowed(state.projectRoot, named);
 	return {
 		file: fileSystem.realpath(named),
-		fromPackage: target.kind === 'css-module' && isPackageModule(importer, state.projectRoot),
+		fromPackage:
+			isInNodeModules(importer) || (target.kind === 'css-module' && isPackageModule(importer, state.projectRoot)),
 	};
 }
 
@@ -854,31 +882,23 @@ function assertSameIntegration(
 	);
 }
 
-/**
- * The module of a package that `entry` imports and discovery walks, or `undefined` when it follows none.
- *
- * @remarks
- * A bare import is followed from any module, and every import from a module installed under `node_modules`, but
- * only into a package that ships a CSS Module (see {@link packageShipsCssModules}).
- */
-function followPackageImport(entry: StaticImport, importer: string, state: DiscoveryState): string | undefined {
-	if (!isInNodeModules(importer) && !isBarePackageImportSpecifier(entry.source, state.projectRoot)) return undefined;
-	const cache = state.cache?.packageModules;
-	if (!cache) return resolvePackageModule(state.projectRoot, importer, entry.source, state.stylesheets);
-	const key = `${path.dirname(importer)}\0${entry.source}`;
-	let module = cache.get(key);
-	if (module === undefined) {
-		module = resolvePackageModule(state.projectRoot, importer, entry.source, state.stylesheets) ?? null;
-		cache.set(key, module);
-	}
-	return module ?? undefined;
+/** A plain module to walk: one of the app, or one of a package, which is walked for its stylesheets alone. */
+type PlainModule = { file: string; ofPackage: boolean };
+
+/** The package module a bare import `source` of `importer` leads to when it reaches a stylesheet, else `undefined`. */
+function packageModuleOf(source: string, importer: string, state: DiscoveryState): PlainModule | undefined {
+	if (!isBarePackageImportSpecifier(source, state.projectRoot)) return undefined;
+	const reach = stylesheetReach(state);
+	const load: ModuleLoad = { specifier: source, dynamic: false, sideEffect: false, attributed: false };
+	const file = reach.follow(importer, load);
+	return typeof file === 'string' && reach.reaches(file) ? { file, ofPackage: true } : undefined;
 }
 
 /** Whether `entry` imports a script module for its bindings or its side effects, not a stylesheet or a `.server` module. */
 function isScriptEdge(entry: StaticImport, state: DiscoveryState): boolean {
 	if (entry.attributed || state.stylesheets.isStylesheet(entry.source) || isServerOnlyModuleSpecifier(entry.source))
 		return false;
-	return entry.sideEffectOnly || entry.bindings.length > 0;
+	return entry.sideEffectOnly || entry.namespace || entry.bindings.length > 0;
 }
 
 /**
@@ -890,15 +910,16 @@ function collectModuleEdges(
 	renderedNames: () => Set<string>,
 	state: DiscoveryState,
 	onComponent: (binding: { imported: string; local: string }, file: string) => void,
-): string[] {
-	const plainModules: string[] = [];
+): PlainModule[] {
+	const plainModules: PlainModule[] = [];
 	for (const entry of imports) {
 		if (!isScriptEdge(entry, state)) continue;
-		if (isInNodeModules(importer) || !isLocalSpecifier(entry.source, state.pathPrefixes)) {
-			const module = followPackageImport(entry, importer, state);
+		if (!isLocalSpecifier(entry.source, state.pathPrefixes)) {
+			const module = packageModuleOf(entry.source, importer, state);
 			if (module) plainModules.push(module);
 			continue;
 		}
+		if (entry.namespace && entry.bindings.length === 0) continue;
 		const resolved = resolveProjectModulePath(state.projectRoot, importer, entry.source, { preserveBarrel: true });
 		if (!resolved) {
 			if (entry.sideEffectOnly) continue;
@@ -906,7 +927,7 @@ function collectModuleEdges(
 		}
 		if (!isLocalScript(resolved)) continue;
 		if (entry.sideEffectOnly) {
-			plainModules.push(resolved);
+			plainModules.push({ file: resolved, ofPackage: false });
 			continue;
 		}
 		for (const binding of entry.bindings) {
@@ -914,20 +935,47 @@ function collectModuleEdges(
 				onComponent(binding, resolved);
 				continue;
 			}
-			const modules = plainBindingModules(resolved, binding.imported, state);
+			const { modules, packageModule } = plainBindingModules(resolved, binding.imported, state);
 			assertSameIntegration(importer, binding.local, modules[modules.length - 1]!, renderedNames, state);
-			plainModules.push(...modules);
+			plainModules.push(...modules.map((file) => ({ file, ofPackage: false })));
+			if (packageModule) plainModules.push(packageModule);
 		}
 	}
 	return plainModules;
 }
 
 /**
+ * Collects the stylesheets the package module `file` and the modules it loads import ({@link stylesheetReach}).
+ */
+function walkPackageModule(file: string, state: DiscoveryState): PlainModuleWalk {
+	const id = `package\0${file}`;
+	const memo = state.cache?.walks.get(id);
+	if (memo) return memo;
+	const walk = createPlainModuleWalk();
+	for (const { module, loads } of stylesheetReach(state).collect(file)) {
+		walk.modules.add(module);
+		if (!isInNodeModules(module)) walk.watchFiles.add(module);
+		collectWalkStylesheets(module, loads.map(toStaticImport), state, walk);
+	}
+	state.cache?.walks.set(id, walk);
+	return walk;
+}
+
+/** The import a package module's load of a stylesheet stands for; an `export ... from` counts as one that binds. */
+function toStaticImport({ specifier, sideEffect, attributed }: ModuleLoad): StaticImport {
+	return {
+		source: specifier,
+		start: 0,
+		end: 0,
+		bindings: sideEffect ? [] : [{ imported: 'default', local: 'default' }],
+		namespace: false,
+		sideEffectOnly: sideEffect,
+		attributed,
+	};
+}
+
+/**
  * Records the stylesheets `file` imports that discovery delivers on `walk`.
- *
- * @remarks
- * A module installed under `node_modules` delivers only its CSS Modules: a package ships built CSS, and the
- * side-effect CSS of its modules is not delivered by discovery.
  */
 function collectWalkStylesheets(
 	file: string,
@@ -936,7 +984,6 @@ function collectWalkStylesheets(
 	walk: PlainModuleWalk,
 ): void {
 	for (const entry of imports) {
-		if (isInNodeModules(file) && !state.stylesheets.isCssModule(entry.source)) continue;
 		const stylesheet = resolveDeliveredStylesheet(entry, file, state);
 		if (!stylesheet) continue;
 		if (!walk.stylesheets.includes(stylesheet.file)) walk.stylesheets.push(stylesheet.file);
@@ -950,9 +997,9 @@ function collectWalkStylesheets(
  * @remarks
  * A module's own stylesheets come before those of the modules it imports, the order collection gives a
  * declaration and the Components it renders. A package stylesheet a module imports is collected in the same
- * place. The walk enters a package's modules only in a package that ships a CSS Module (see
- * {@link packageShipsCssModules}). It stops at Eco modules, other packages and `.server`
- * modules, and follows only static named, default and side-effect imports. An Eco Component it imports is
+ * place. It follows static named, default and side-effect imports, and stops at Eco modules, `.server` modules and
+ * `import()`. A package it imports is walked apart ({@link walkPackageModule}), and so is a module outside the app root,
+ * besides this walk. An Eco Component it imports is
  * recorded on the walk. A walk is kept in the build cache unless it skipped a module still being walked
  * higher up a cycle, since that walk lacks what the skipped module contributes.
  *
@@ -969,13 +1016,7 @@ function walkPlainModule(
 	if (memo) return { walk: memo, pending: new Set() };
 	if (inProgress.has(id)) return { pending: new Set([id]) };
 	const index = indexModule(file, state);
-	const walk: PlainModuleWalk = {
-		stylesheets: [],
-		packageStylesheets: new Set(),
-		components: new Map(),
-		modules: new Set(),
-		watchFiles: new Set(),
-	};
+	const walk = createPlainModuleWalk();
 	if (index.declaresEcoFactory) return { walk, pending: new Set() };
 
 	inProgress.add(id);
@@ -996,8 +1037,13 @@ function walkPlainModule(
 		},
 	);
 	const pending = new Set<string>();
+	if (isPackageModule(file, state.projectRoot)) mergePlainModuleWalk(walk, walkPackageModule(file, state));
 	for (const child of children) {
-		const result = walkPlainModule(child, importQuery, state, inProgress);
+		if (child.ofPackage) {
+			mergePlainModuleWalk(walk, walkPackageModule(child.file, state));
+			continue;
+		}
+		const result = walkPlainModule(child.file, importQuery, state, inProgress);
 		for (const skipped of result.pending) pending.add(skipped);
 		if (result.walk) mergePlainModuleWalk(walk, result.walk);
 	}
@@ -1050,9 +1096,10 @@ function collectOwnStylesheets(
  * declaration too, so their Dependencies reach the Page. Named `export { X } from`
  * barrels are followed for the imported binding only. Imported Eco modules, successful re-export hops and
  * every walked plain module are recorded in `watchFiles` so their edits invalidate caches. Each stylesheet is
- * listed once by real path, and `packageStylesheets` marks those a package import named.
- * `export *`, dynamic imports, namespace imports, packages that ship no CSS Module, and `.server` modules are not
- * followed. `ownerFile` is a real path, as a bundler reports a module id, and every path discovery returns is one.
+ * listed once by real path, and `packageStylesheets` marks those of a package.
+ * In the app, `export *`, dynamic imports, `.server` modules and namespace imports of app modules are not followed; a
+ * namespace import of a package is. A package is entered only for the stylesheets its modules import
+ * ({@link stylesheetReach}). `ownerFile` is a real path, as a bundler reports a module id, and every path discovery returns is one.
  */
 export function discoverComponentImports(
 	program: unknown,
@@ -1078,7 +1125,7 @@ export function discoverComponentImports(
 		ownerFile,
 		ownerSource: options.ownerSource,
 		cache: options.cache,
-		readSource: options.readSource ?? ((file) => fileSystem.readFileSync(file)),
+		readSource: options.readSource ?? readFromDisk,
 		resolved: new Map(),
 		watchFiles: new Set(),
 	};
@@ -1097,16 +1144,12 @@ export function discoverComponentImports(
 			state.watchFiles.add(file);
 		},
 	);
-	const plain: PlainModuleWalk = {
-		stylesheets: [],
-		packageStylesheets: new Set(),
-		components: new Map(),
-		modules: new Set(),
-		watchFiles: new Set(),
-	};
+	const plain = createPlainModuleWalk();
 	const inProgress = new Set([ownerFile]);
-	for (const file of plainModules) {
-		const { walk } = walkPlainModule(file, '', state, inProgress);
+	for (const { file, ofPackage } of plainModules) {
+		const { walk } = ofPackage
+			? { walk: walkPackageModule(file, state) }
+			: walkPlainModule(file, '', state, inProgress);
 		if (walk) mergePlainModuleWalk(plain, walk);
 	}
 	recordDiscoveryOwner(projectRoot, ownerFile, [...plain.modules, ...result.stylesheets, ...plain.stylesheets]);

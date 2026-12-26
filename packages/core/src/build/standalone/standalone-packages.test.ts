@@ -82,6 +82,20 @@ describe('planStandalonePackages', () => {
 		expect(paths(plan.placements)).toEqual({ 'native-host': '1.0.0', 'native-host-arm': '1.0.0' });
 	});
 
+	it('finds a package the build made a linked package import, though only the app installs it', async () => {
+		const app = write(tempDir(), pkg('integration', '1.0.0'));
+		const linked = write(tempDir(), { 'package.json': { name: 'kit' }, 'toggle.js': '' });
+
+		const plan = await planStandalonePackages({
+			roots: [{ specifier: 'integration', importer: path.join(linked, 'toggle.js') }],
+			include: [],
+			rootDir: app,
+			conditionSets,
+		});
+
+		expect(paths(plan.placements)).toEqual({ integration: '1.0.0' });
+	});
+
 	it('reaches the packages a Bun export target imports, which a Node scan never loads', async () => {
 		const app = write(tempDir(), {
 			...pkg(

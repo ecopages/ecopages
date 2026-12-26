@@ -5,6 +5,7 @@ section: rendering
 order: 11
 sources:
   - packages/core/src/plugins/component-import-discovery.ts
+  - packages/core/src/plugins/package-reach.ts
   - packages/core/src/plugins/eco-component-meta-plugin.ts
   - packages/core/src/eco/eco.ts
   - packages/core/src/eco/migration-docs.ts
@@ -85,14 +86,16 @@ The `id` comes from the source alone, so server and browser builds agree on it. 
 | A stylesheet, for its side effects | A stylesheet of the declaration; the import is removed from the output |
 | A CSS Module, in any form | A stylesheet too; a binding import stays, since the module uses the class map |
 | A plain local module, with no `eco.*()` call | Walked in the same way; what it finds belongs to the declaration |
-| `export *`, a namespace import, `import()`, a `.server` module | Not followed |
-| A package module | Followed only when the package ships a CSS Module |
+| `export *`, a namespace import, `import()`, a `.server` module | Not followed; a namespace import of a package is |
+| A package module | Followed only when it reaches a stylesheet, and then through all it loads: `export *` and `import * as` too, but no `import()` |
 
 A plain function has no config to carry Dependencies, so its imports go to the nearest declaration that imports it. Discovery works per module: all declarations in a file share what it finds, even if one of them never renders it.
 
 `export *` and namespace imports are left out on purpose, because following them would pull a whole component kit into the Page. A route that needs such a Component lists it in `dependencies.components`. In development, rendering a Component the route never declared is an error ([From graph to HTML](/dev/graph-to-html)).
 
 Discovery also throws when a module renders a plain component of another Integration that compiles JSX with another runtime. Only an Eco Component can be handed over ([Integrations and Foreign Children](/dev/integrations-foreign-children)).
+
+A package module is different: it runs all it loads, and its CSS has no declaration of its own. `getPackageReach()` (`plugins/package-reach.ts`) walks what a package module loads and keeps the answers for the process. Discovery asks it which modules lead to a stylesheet, resolved as a browser build does, and walks only those. The server build asks it another question, which modules no runtime can load ([Build pipeline](/dev/build-pipeline#which-packages-are-bundled)). In development, a changed file drops the answers that depend on a linked package, and an install drops them all.
 
 Every module on the way becomes a watch file. A browser build does not import the Components it finds through plain modules, since only the server reads them.
 
@@ -103,7 +106,7 @@ The build removes a stylesheet import before it knows who will deliver the CSS. 
 | Import that no Page receives | Production build | Development |
 | --- | --- | --- |
 | Side-effect CSS of an app module | Fails | Fails |
-| Side-effect CSS of a package module, in a browser build | Fails | Warns once |
+| Side-effect CSS of a package module no declaration reaches | Fails | Warns once |
 | A CSS Module whose importer no declaration reaches | Fails | Warns once |
 
 Reach is recorded per declaration, and a new discovery replaces the old record. A module outside the app root, such as a linked workspace package, counts as a package and skips the first check.
@@ -129,7 +132,7 @@ A declaration's own CSS comes first, in import order. A stylesheet that only pla
 
 ## Package stylesheets
 
-`import 'swiper/css'` in a declaration, or in a plain module it reaches, is a package stylesheet when the specifier resolves to a `.css` file:
+A stylesheet that a module under `node_modules` imports itself is a package stylesheet. So is `import 'swiper/css'` in a declaration, or in a plain module it reaches, when the specifier resolves to a `.css` file:
 
 - **A specifier that ends in `.css`** resolves with the package's `style` condition first. It must resolve, or the build fails.
 - **Any other specifier** resolves as a script import would, without `style`. `import 'some-lib'` stays a script import even when the package also publishes a `style` condition.

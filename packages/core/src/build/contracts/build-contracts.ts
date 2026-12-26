@@ -260,13 +260,24 @@ export interface BuildStylesheets {
 	 */
 	compileModule(file: string): Promise<{ code: string; dependencies?: readonly string[] }>;
 	/**
-	 * Receives the error for a package module's own side-effect stylesheet import in a browser build, which then loads
-	 * an empty module. Without it, that error fails the build.
+	 * Receives each stylesheet import that no Page delivers, which then loads as a module without its CSS. Without it,
+	 * the error fails the build.
 	 *
 	 * @remarks
-	 * Development requests set it, so `ecopages dev` warns about such a package instead of stopping.
+	 * Development requests set it, so `ecopages dev` warns about such an import instead of stopping. Server requests of
+	 * a production build set it too, and check again once every Page's stylesheets are known.
 	 */
-	reportUndeliverable?(error: Error): void;
+	reportUndeliverable?(error: Error, stylesheetImport: UndeliverableStylesheetImport): void;
+}
+
+/** A stylesheet import that no Page was known to deliver when its build ended. */
+export interface UndeliverableStylesheetImport {
+	/** The module that imports the stylesheet. */
+	readonly importer: string;
+	/** The stylesheet's file, or `undefined` when the import resolves to none. */
+	readonly stylesheet?: string;
+	/** Whether a Page delivers it by now. In development, a Page is known only once it is compiled. */
+	reachesPage(): boolean;
 }
 
 /**

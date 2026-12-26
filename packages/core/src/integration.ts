@@ -27,7 +27,7 @@ export { normalizeBasePath } from './utils/base-path.ts';
 export { ECO_DOCUMENT_OWNER_ATTRIBUTE } from './router/client/navigation-coordinator.ts';
 export { requireAppRuntime } from './utils/app-runtime.ts';
 /** @internal For the server components of `@ecopages/react`, whose one route runs the middleware of the function a call names. */
-export { flattenMiddleware, isGuardStage } from './middleware/create-middleware.ts';
+export { flattenMiddleware, isAnyoneStage, isGuardStage } from './middleware/create-middleware.ts';
 /** @internal See {@link flattenMiddleware}. */
 export { runMiddlewareChain } from './adapters/shared/http/run-middleware-chain.ts';
 /** @internal For the server components of `@ecopages/react`, whose calls keep the cross-site check when an app turns `csrf` off. */

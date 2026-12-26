@@ -201,6 +201,22 @@ function stagesOf(entry: AnyEcoMiddleware): readonly RuntimeMiddlewareStage[] | 
 }
 
 /**
+ * Says that everyone may use what lists it. It checks nothing.
+ *
+ * @remarks
+ * Use it where a missing guard is reported: on a server function, and on a route beside a guarded wildcard. A search
+ * for it then finds the ones that are public on purpose. A guard that lets everyone through would count as protection.
+ */
+export const anyone = createMiddleware((_context, next) => next());
+
+const [anyoneStage] = collectStages([anyone]);
+
+/** Whether a stage {@link flattenMiddleware} returned is the one of {@link anyone}. */
+export function isAnyoneStage(stage: RuntimeMiddlewareStage): boolean {
+	return stage === anyoneStage;
+}
+
+/**
  * Flattens a middleware list into the ordered functions a request pipeline runs.
  *
  * @remarks

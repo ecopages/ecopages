@@ -81,6 +81,8 @@ export const requireAdmin = createGuard([requireEditor], ({ locals }, next) => {
 
 `requireAdmin` includes `requireEditor`, so list only `requireAdmin`.
 
+Ecopages reports a missing guard on a server function, and on a route beside a guarded wildcard. When everyone may go on there, list `anyone` from `@ecopages/core` instead of a guard that refuses nobody. It checks nothing, and a search for it finds what is public on purpose.
+
 ## Compose stages
 
 `composeMiddleware` joins middleware and inline stages in order. A later stage reads what the earlier ones provided from `ctx.locals`, typed, and the result is itself a middleware you can list or compose again:

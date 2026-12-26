@@ -613,18 +613,46 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 		expect(onMessage).toHaveBeenCalledOnce();
 	});
 
-	it('closes a connection that sends more bytes than the limit while onConnect is pending with 1008', async () => {
+	it.each([
+		['1 MiB under a smaller message limit', 16 * 1024, HELD_MESSAGES_LIMIT.bytes],
+		['a larger message limit of its route', HELD_MESSAGES_LIMIT.bytes * 2, HELD_MESSAGES_LIMIT.bytes * 2],
+	])('holds up to %s while onConnect is pending', async (_name, maxMessageSize, held) => {
 		vi.spyOn(appLogger, 'warn').mockImplementation(() => appLogger);
+		const size = Math.min(maxMessageSize, held / 4);
+		const hold = async (count: number) => {
+			const ready = Promise.withResolvers<void>();
+			const onMessage = vi.fn();
+			const { client, received } = await open({ maxMessageSize, onConnect: () => ready.promise, onMessage });
+			for (let index = 0; index < count; index += 1) client.send(new Uint8Array(size));
+			client.ping();
+			await Promise.race([once(client, 'pong'), once(client, 'close')]);
+			ready.resolve();
+			return { received, onMessage };
+		};
+
+		const within = await hold(held / size);
+		await vi.waitFor(() => expect(within.onMessage).toHaveBeenCalledTimes(held / size));
+		const past = await hold(held / size + 1);
+
+		await vi.waitFor(() => expect(past.received).toEqual(['close 1008']));
+		expect(past.onMessage).not.toHaveBeenCalled();
+	});
+
+	it('holds one message of the size of the route limit', async () => {
 		const ready = Promise.withResolvers<void>();
 		const onMessage = vi.fn();
-		const { client, received } = await open({ onConnect: () => ready.promise, onMessage });
+		const { client } = await open({
+			maxMessageSize: HELD_MESSAGES_LIMIT.bytes * 2,
+			onConnect: () => ready.promise,
+			onMessage,
+		});
 
-		client.send(new Uint8Array(HELD_MESSAGES_LIMIT.bytes + 1));
-
-		await vi.waitFor(() => expect(received).toEqual(['close 1008']));
+		client.send(new Uint8Array(HELD_MESSAGES_LIMIT.bytes * 2));
+		client.ping();
+		await once(client, 'pong');
 		ready.resolve();
-		await new Promise((resolve) => setImmediate(resolve));
-		expect(onMessage).not.toHaveBeenCalled();
+
+		await vi.waitFor(() => expect(onMessage).toHaveBeenCalledOnce());
 	});
 
 	it('answers 500 when the upgrade cannot be handled', async () => {
@@ -775,6 +803,64 @@ describe('attachNodeHttpWebSocketUpgrades connection hooks', () => {
 
 		await vi.waitFor(() => expect(received).toEqual(['next']));
 		expect(failures).toEqual([expect.any(RangeError)]);
+	});
+
+	it('closes a message over the limit of its route, or else of the app, with 1009', async () => {
+		const debug = vi.spyOn(appLogger, 'debug').mockImplementation(() => appLogger);
+		const error = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+		error.mockClear();
+		const onClose = vi.fn();
+		const handler: EcopagesWebSocketHandler = {
+			onMessage: (socket, message) => {
+				if (message.kind === 'binary') socket.send(String(message.data.byteLength));
+			},
+			onClose,
+		};
+		const server = createServer();
+		attachNodeHttpWebSocketUpgrades(server, {
+			runtimeOrigin: 'http://localhost',
+			hostPolicy: anyHostPolicy,
+			basePath: '',
+			maxMessageSize: 16,
+			websocketHandlers: new Map([
+				['/app', handler],
+				['/smaller', { ...handler, maxMessageSize: 8 }],
+				['/larger', { ...handler, maxMessageSize: 32 }],
+				['/unlimited', { ...handler, maxMessageSize: Number.POSITIVE_INFINITY }],
+				['/past-32-bits', { ...handler, maxMessageSize: 2 ** 32 + 1 }],
+			]),
+		});
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+		const { port } = server.address() as AddressInfo;
+		const send = async (route: string, size: number) => {
+			const client = new WebSocket(`ws://127.0.0.1:${port}${route}`);
+			onTestFinished(() => client.terminate());
+			await once(client, 'open');
+			const answer = new Promise<string | number>((resolve) => {
+				client.once('message', (data) => resolve(data.toString()));
+				client.once('close', (code) => resolve(code));
+			});
+			client.send(new Uint8Array(size));
+			const result = await answer;
+			client.close();
+			return result;
+		};
+
+		for (const [route, limit] of [
+			['/app', 16],
+			['/smaller', 8],
+			['/larger', 32],
+		] as const) {
+			expect(await send(route, limit)).toBe(String(limit));
+			expect(await send(route, limit + 1)).toBe(1009);
+		}
+		expect(await send('/unlimited', 1024)).toBe('1024');
+		expect(await send('/past-32-bits', 1024)).toBe('1024');
+
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(8));
+		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Max payload size exceeded'));
+		expect(error).not.toHaveBeenCalled();
 	});
 
 	it('uncorks a socket as often as it says it is corked, also when the count does not go down', () => {
@@ -1255,5 +1341,25 @@ describe.each([
 
 		await answered;
 		expect(lines()).not.toContain('closed');
+	});
+
+	it.skipIf(!isInstalled)('takes a message of 1 MiB by default, and closes a larger one with 1009', async () => {
+		const { port, lines, isRunning } = await serveIn(`{
+			onMessage: (socket, message) => socket.send(String(message.data.byteLength)),
+			onClose: () => console.log('closed'),
+		}`);
+		const client = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+		onTestFinished(() => client.terminate());
+		await once(client, 'open');
+		const reply = once(client, 'message', { signal: AbortSignal.timeout(4000) });
+		client.send(new Uint8Array(1024 * 1024));
+		expect(String((await reply)[0])).toBe(String(1024 * 1024));
+		const closed = once(client, 'close', { signal: AbortSignal.timeout(4000) });
+
+		client.send(new Uint8Array(1024 * 1024 + 1));
+
+		expect((await closed)[0]).toBe(1009);
+		await vi.waitFor(() => expect(lines()).toContain('closed'), { timeout: 4000 });
+		expect(isRunning()).toBe(true);
 	});
 });

@@ -12,6 +12,7 @@ function createMockConfig(processors = new Map<string, Processor>()): EcoPagesAp
 		baseUrlFromDefault: false,
 		basePath: '',
 		maxRequestBodySize: 1024,
+		maxWebSocketMessageSize: 1024,
 		rootDir: '/test/project',
 		appRuntime: createPartialAppRuntime('/test/project'),
 		srcDir: 'src',

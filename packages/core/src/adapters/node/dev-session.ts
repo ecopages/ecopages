@@ -100,6 +100,7 @@ export class DevSession {
 			hostPolicy: this.options.hostPolicy,
 			basePath: appConfig.basePath,
 			websocketHandlers,
+			maxMessageSize: appConfig.maxWebSocketMessageSize,
 			preflight: (request, socket, head) => this.handleHmrUpgrade(request, socket, head),
 		});
 

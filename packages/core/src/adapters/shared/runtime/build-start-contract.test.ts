@@ -431,6 +431,7 @@ describe('build → start contract', () => {
 			{
 				rootDir,
 				baseUrl: 'http://dist-only.com',
+				maxWebSocketMessageSize: 4096,
 				build: { standalone: false },
 				distDir: 'dist',
 				workDir: '.eco',
@@ -473,6 +474,7 @@ describe('build → start contract', () => {
 		const loaded = await loadServeConfig({ dir: serverOutdir, cwd: rootDir });
 		assert.equal(loaded.rootDir, rootDir);
 		assert.equal(loaded.baseUrl, 'http://dist-only.com');
+		assert.equal(loaded.maxWebSocketMessageSize, 4096);
 		assert.deepEqual(
 			loaded.integrations.map(({ name, serve }) => [name, serve.module]),
 			[['html-pages', '@ecopages/core/html-pages/serve']],

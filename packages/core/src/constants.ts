@@ -42,6 +42,11 @@ export const GENERATED_BASE_PATHS = {
  */
 export const DEFAULT_MAX_REQUEST_BODY_SIZE = 10 * 1024 * 1024;
 
+/**
+ * The largest WebSocket message, in bytes, that a connection takes before it is closed with code 1009.
+ */
+export const DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE = 1024 * 1024;
+
 export const DEFAULT_ECOPAGES_PORT = 3000;
 
 export const DEFAULT_ECOPAGES_HOSTNAME = 'localhost';

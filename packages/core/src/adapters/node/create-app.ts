@@ -1,3 +1,4 @@
+import { assertByteLimit } from '../../utils/byte-limit.ts';
 import { appLogger } from '../../global/app-logger.ts';
 import type { EcoPagesAppConfig } from '../../config/internal-types.ts';
 
@@ -446,6 +447,7 @@ export class EcopagesApp implements AsyncDisposable {
 		}
 
 		invariant(handler !== undefined, `app.websocket(): no handler given for "${path}".`);
+		assertByteLimit(`maxMessageSize of app.websocket("${path}")`, handler.maxMessageSize);
 		this.websocketHandlers.set(path, handler);
 		return this;
 	}

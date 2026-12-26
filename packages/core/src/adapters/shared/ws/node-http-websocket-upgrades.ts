@@ -2,6 +2,7 @@ import { sitePathnameOf } from '../http/base-path-mount.ts';
 import type { Duplex } from 'node:stream';
 import type { Server as NodeHttpServer, IncomingMessage } from 'node:http';
 import { WebSocketServer, type RawData, type WebSocket as WsWebSocket } from 'npm-ws';
+import { DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE } from '../../../constants.ts';
 import { HttpError } from '../../../errors/http-error.ts';
 import type { TrustProxy } from '../../../config/user-config-types.ts';
 import { appLogger } from '../../../global/app-logger.ts';
@@ -50,6 +51,11 @@ export type AttachNodeHttpWebSocketUpgradesOptions = {
 	basePath: string;
 	websocketHandlers: Map<string, EcopagesWebSocketHandler<unknown, Record<string, string>>>;
 	preflight?: NodeHttpWebSocketUpgradePreflight;
+	/**
+	 * The largest message of a route without a `maxMessageSize`, {@link DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE} when
+	 * omitted.
+	 */
+	maxMessageSize?: number;
 };
 
 const attachedUpgradeServers = new WeakSet<NodeHttpServer>();
@@ -83,6 +89,17 @@ function adaptNodeWebSocket<TContext, TParams extends Record<string, string>>(
 		},
 		{ kind, params, search, context },
 	);
+}
+
+/**
+ * The `maxPayload` of `ws` for a limit in bytes.
+ *
+ * @remarks
+ * `ws` reads it as a 32-bit integer in which 0 means no limit, so a fraction or a larger number would wrap around.
+ */
+function toMaxPayload(limit: number): number {
+	if (limit === Number.POSITIVE_INFINITY) return 0;
+	return Math.min(Math.max(Math.floor(limit), 1), 2 ** 31 - 1);
 }
 
 function toUpgradeRequest(upgradeUrl: URL, req: IncomingMessage): Request {
@@ -185,11 +202,12 @@ async function setupNodeWebSocketConnection(
 	search: PageQuery,
 	context: unknown,
 	sent: (byteLength: number) => void,
+	maxMessageSize: number,
 ): Promise<void> {
 	const { kind, params } = wsMatch;
 	const handler = wsMatch.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 	const closed = new AbortController();
-	const events = new HeldWebSocketEvents();
+	const events = new HeldWebSocketEvents(maxMessageSize);
 	const socket = adaptNodeWebSocket(
 		ws,
 		kind,
@@ -271,7 +289,17 @@ export function attachNodeHttpWebSocketUpgrades(
 
 	attachedUpgradeServers.add(server);
 
-	const userWss = new WebSocketServer({ noServer: true });
+	const serversByLimit = new Map<number, WebSocketServer>();
+	/** `ws` takes `maxPayload` per server, so each distinct limit has one. */
+	const serverFor = (limit: number): WebSocketServer => {
+		const maxPayload = toMaxPayload(limit);
+		let webSocketServer = serversByLimit.get(maxPayload);
+		if (!webSocketServer) {
+			webSocketServer = new WebSocketServer({ noServer: true, maxPayload });
+			serversByLimit.set(maxPayload, webSocketServer);
+		}
+		return webSocketServer;
+	};
 	const websocketRoutes = compileWebSocketRoutes(options.websocketHandlers);
 	const heartbeat = startWebSocketHeartbeat(server);
 
@@ -325,14 +353,17 @@ export function attachNodeHttpWebSocketUpgrades(
 		const search = parseSearchParams(url.searchParams);
 		const handler = match.handler as EcopagesWebSocketHandler<unknown, Record<string, string>>;
 
+		const maxMessageSize = handler.maxMessageSize ?? options.maxMessageSize ?? DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE;
+		const webSocketServer = serverFor(maxMessageSize);
 		const stopReading = readDuringHandshake(socket, head);
 
 		void resolveNodeContext(toUpgradeRequest(url, req), handler, match.kind, match.params, search)
 			.then(
 				(context) => {
 					const received = stopReading();
-					userWss.handleUpgrade(req, socket, received, (ws) => {
-						void setupNodeWebSocketConnection(ws, match, search, context, heartbeat.watch(ws, socket));
+					webSocketServer.handleUpgrade(req, socket, received, (ws) => {
+						const sent = heartbeat.watch(ws, socket);
+						void setupNodeWebSocketConnection(ws, match, search, context, sent, maxMessageSize);
 					});
 				},
 				(error) => refuseUpgrade(socket, toRefusalStatus(error)),

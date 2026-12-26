@@ -15,7 +15,9 @@ import {
 	DEFAULT_ECOPAGES_PORT,
 	DEFAULT_ECOPAGES_WORK_DIR,
 	DEFAULT_MAX_REQUEST_BODY_SIZE,
+	DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE,
 } from '../../constants.ts';
+import { assertByteLimit } from '../../utils/byte-limit.ts';
 import { assertAllowedHosts } from '../../adapters/shared/http/host-policy.ts';
 import { assertResponseHeaderRules } from '../../adapters/shared/http/response-headers.ts';
 import { DEFAULT_ECO_CONFIG_FILENAME, resolveUserConfigRootDir } from '../resolve-eco-config-path.ts';
@@ -284,20 +286,11 @@ function createAbsolutePaths(
 	};
 }
 
-/**
- * Fails the load of a `maxRequestBodySize` that is not a number of bytes above 0 (`Infinity` is allowed).
- */
-function assertMaxRequestBodySize(size: unknown): void {
-	if (size === undefined || (typeof size === 'number' && size > 0)) return;
-	throw new Error(
-		`Invalid "maxRequestBodySize" option ${String(size)}: use a number of bytes above 0, or Infinity for no limit.`,
-	);
-}
-
-/** @throws When the config's header rules, body size limit, allowed hosts or CSRF options are malformed. */
+/** @throws When the config's header rules, size limits, allowed hosts or CSRF options are malformed. */
 function assertRequestOptions(userConfig: EcoPagesUserConfig): void {
 	if (userConfig.headers !== undefined) assertResponseHeaderRules(userConfig.headers);
-	assertMaxRequestBodySize(userConfig.maxRequestBodySize);
+	assertByteLimit('maxRequestBodySize', userConfig.maxRequestBodySize);
+	assertByteLimit('maxWebSocketMessageSize', userConfig.maxWebSocketMessageSize);
 	assertAllowedHosts(userConfig.allowedHosts);
 	assertCsrfConfig(userConfig.csrf);
 }
@@ -409,6 +402,7 @@ export function resolveServeConfig(
 		allowedHosts: userConfig.allowedHosts,
 		csrf: userConfig.csrf,
 		maxRequestBodySize: userConfig.maxRequestBodySize ?? DEFAULT_MAX_REQUEST_BODY_SIZE,
+		maxWebSocketMessageSize: userConfig.maxWebSocketMessageSize ?? DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE,
 		cache: userConfig.cache,
 		devToolbar: userConfig.devToolbar,
 		build: {

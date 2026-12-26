@@ -179,6 +179,17 @@ export type EcoPagesUserConfig = {
 	maxRequestBodySize?: number;
 
 	/**
+	 * The largest WebSocket message, in bytes, that an `app.websocket()` route takes. A larger one closes the
+	 * connection with code 1009.
+	 *
+	 * @remarks
+	 * A route's `maxMessageSize` wins over it. It does not limit what the server sends. Use `Infinity` for no limit.
+	 *
+	 * @default 1048576 (1 MiB)
+	 */
+	maxWebSocketMessageSize?: number;
+
+	/**
 	 * Whether the request URL takes its host and protocol from `X-Forwarded-Host` and `X-Forwarded-Proto`: `true`
 	 * for both, or `{ host?: boolean; proto?: boolean }` for one of them.
 	 *

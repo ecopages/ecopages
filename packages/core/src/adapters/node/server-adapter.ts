@@ -584,6 +584,7 @@ export class NodeServerAdapter {
 					hostPolicy: this.hostPolicy,
 					basePath: this.appConfig.basePath,
 					websocketHandlers: this.websocketHandlers,
+					maxMessageSize: this.appConfig.maxWebSocketMessageSize,
 				});
 			}
 			this.resolveRequestReadiness();

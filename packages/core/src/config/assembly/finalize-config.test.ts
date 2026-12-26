@@ -120,6 +120,22 @@ describe('finalizeEcoPagesConfig maxRequestBodySize', () => {
 	});
 });
 
+describe('finalizeEcoPagesConfig maxWebSocketMessageSize', () => {
+	test('keeps a size in bytes or Infinity and defaults to 1 MiB', async () => {
+		expect((await finalize({ maxWebSocketMessageSize: 1024 })).maxWebSocketMessageSize).toBe(1024);
+		expect((await finalize({ maxWebSocketMessageSize: Number.POSITIVE_INFINITY })).maxWebSocketMessageSize).toBe(
+			Number.POSITIVE_INFINITY,
+		);
+		expect((await finalize({})).maxWebSocketMessageSize).toBe(1024 * 1024);
+	});
+
+	test.each([0, -1, Number.NaN, '1024', true])('rejects %s', async (size) => {
+		await expect(finalize({ maxWebSocketMessageSize: size as number })).rejects.toThrow(
+			'Invalid "maxWebSocketMessageSize" option',
+		);
+	});
+});
+
 describe('finalizeEcoPagesConfig trustProxy', () => {
 	test('keeps the option and leaves it unset by default', async () => {
 		expect((await finalize({ trustProxy: true })).trustProxy).toBe(true);

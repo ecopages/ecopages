@@ -241,7 +241,7 @@ export async function runWebSocketHook(
 	}
 }
 
-/** How much a connection may hold back for a pending `onConnect`. */
+/** How much a connection may hold back for a pending `onConnect`; a larger message limit raises `bytes` to itself. */
 export const HELD_MESSAGES_LIMIT = { count: 1000, bytes: 1024 * 1024 } as const;
 
 /**
@@ -257,6 +257,12 @@ export class HeldWebSocketEvents {
 	private messages: Array<() => void> = [];
 	private bytes = 0;
 	private events: Array<() => void> = [];
+	private readonly byteLimit: number;
+
+	/** @param maxMessageSize - The largest message of the connection, so that one such message can always be held. */
+	constructor(maxMessageSize: number) {
+		this.byteLimit = Math.max(HELD_MESSAGES_LIMIT.bytes, maxMessageSize);
+	}
 
 	/**
 	 * Runs `deliver` now or once released, unless messages are refused. Returns `false`, and refuses messages from then
@@ -273,7 +279,7 @@ export class HeldWebSocketEvents {
 		}
 		this.messages.push(unlessRefused);
 		this.bytes += byteLength;
-		if (this.messages.length <= HELD_MESSAGES_LIMIT.count && this.bytes <= HELD_MESSAGES_LIMIT.bytes) return true;
+		if (this.messages.length <= HELD_MESSAGES_LIMIT.count && this.bytes <= this.byteLimit) return true;
 		this.refuseMessages();
 		return false;
 	}

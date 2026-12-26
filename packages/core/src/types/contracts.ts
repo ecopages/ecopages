@@ -162,6 +162,11 @@ export interface EcopagesWebSocketHandler<
 	TContext = unknown,
 	TParams extends Record<string, string> = Record<string, string>,
 > {
+	/**
+	 * The largest message, in bytes, this route takes from a client; a larger one closes the connection with code 1009.
+	 * It wins over the app's `maxWebSocketMessageSize`. Use `Infinity` for no limit.
+	 */
+	maxMessageSize?: number;
 	context?(input: WebSocketContextFactoryInput<TParams>): TContext | Promise<TContext>;
 	onConnect?(socket: EcopagesSocket<TContext, TParams>): void | Promise<void>;
 	onMessage?(socket: EcopagesSocket<TContext, TParams>, message: IncomingWebSocketMessage): void | Promise<void>;

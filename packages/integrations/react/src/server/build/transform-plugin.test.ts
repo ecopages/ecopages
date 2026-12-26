@@ -238,8 +238,9 @@ describe('walkServerModule', () => {
 		const uses = clientModules.map((use) => ({ ...use, id: path.relative(root, use.file) }));
 		const calls = findDeclaredCalls(path.join(root, 'part.tsx'), readFileSync(path.join(root, 'part.tsx'), 'utf8'));
 		const browser = createBrowserStub('part.tsx', calls, uses);
-		expect(browser).toContain(`from "${root}/node_modules/maps/browser.js"`);
-		expect(browser).not.toContain(`${root}/node_modules/maps/server.js`);
+		const maps = uses.find(({ id }) => id === 'node_modules/maps/server.js')!;
+		expect(browser).toContain(`from ${JSON.stringify(maps.browserFile)}`);
+		expect(browser).not.toContain(`from ${JSON.stringify(maps.file)}`);
 		expect(browser).toContain('registerClientModule("node_modules/maps/server.js"');
 	});
 

@@ -606,28 +606,35 @@ function createServerWorkerEntriesPlugin(): RolldownPlugin {
  * @remarks
  * Core and the Ecopages packages stay external (`isEcopagesPackageExternal`), so the app, the config and every Worker
  * share the installed copy. An import that reaches one of their modules another way, such as a source path into a
- * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead. A relative id
- * is no such module: it names a file the graph imports and does not bundle.
+ * linked checkout or an alias, would bundle a second copy beside it; the build names the import instead. The module
+ * brings others of Ecopages along, so the error names the one that a file outside Ecopages imports. A relative id is no
+ * such module: it names a file the graph imports and does not bundle.
  */
 function createOneCorePlugin(options: ServerGraphBuildOptions): RolldownPlugin {
 	return {
 		name: 'ecopages-server-graph-one-core',
 		buildEnd(error) {
 			if (error) return;
+			let bundled: { file: string; packageName: string; importer?: string } | undefined;
 			for (const id of this.getModuleIds()) {
 				if (id.startsWith('\0')) continue;
 				const file = fromRolldownModuleId(id);
 				if (!path.isAbsolute(file)) continue;
 				const packageName = publishedEcopagesPackageOf(file);
 				if (!packageName) continue;
-				const importer = this.getModuleInfo(id)?.importers.find(
+				const info = this.getModuleInfo(id);
+				const importer = [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])].find(
 					(candidate) => !publishedEcopagesPackageOf(fromRolldownModuleId(candidate)),
 				);
-				const from = importer ? path.relative(options.appRoot, fromRolldownModuleId(importer)) : 'the graph';
-				this.error(
-					`${from} imports ${file}, a module of ${packageName}, by its path. Import it as ${packageName} or one of its exports, so the app runs on the one installed ${packageName}.`,
-				);
+				bundled = { file, packageName, importer };
+				if (importer) break;
 			}
+			if (!bundled) return;
+			const { file, packageName, importer } = bundled;
+			const from = importer ? path.relative(options.appRoot, fromRolldownModuleId(importer)) : 'the graph';
+			this.error(
+				`${from} imports ${file}, a module of ${packageName}, by its path. Import it as ${packageName} or one of its exports, so the app runs on the one installed ${packageName}.`,
+			);
 		},
 	};
 }

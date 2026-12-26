@@ -613,12 +613,18 @@ describe('createServerGraphPlugins', () => {
 		const root = createRoot();
 		const core = path.resolve(path.dirname(path.fromFileUrl(import.meta.url)), '../../utils/source-key.ts');
 		write(root, 'app.ts', "import 'core-file';\nexport default 1;\n");
-		const build = (id: string, external: boolean) =>
-			buildGraph(root, { app: path.join(root, 'app.ts') }, graphOptions(root), [
+		write(root, 'late.ts', "export default () => import('core-file');\n");
+		const build = (id: string, external: boolean, entry = 'app.ts') =>
+			buildGraph(root, { app: path.join(root, entry) }, graphOptions(root), [
 				{ name: 'core-file', resolveId: (specifier) => (specifier === 'core-file' ? { id, external } : null) },
 			]);
 
-		await expect(build(core, false)).rejects.toThrow('a module of @ecopages/core, by its path');
+		await expect(build(core, false)).rejects.toThrow(
+			`app.ts imports ${core}, a module of @ecopages/core, by its path`,
+		);
+		await expect(build(core, false, 'late.ts')).rejects.toThrow(
+			`late.ts imports ${core}, a module of @ecopages/core`,
+		);
 		await expect(build(path.relative(path.cwd(), core), true)).resolves.toBeDefined();
 	});
 

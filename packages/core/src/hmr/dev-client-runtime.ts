@@ -1,10 +1,10 @@
 import { BROWSER_BUILD_META, DEV_CHANGE_META } from '../client/navigation-attributes.ts';
-import { createDevRecoveryScript, DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
+import { createDevRecoveryTag, DEV_INJECTED_ATTRIBUTE, DEV_RECOVERY_SCRIPT_URL } from './dev-recovery-script.ts';
 import { findElements, parseHtml, type HtmlNode } from '../html/html-source-parser.ts';
 import { stampGraphVersionUrls, withCurrentGraphVersion, type StampOptions } from './graph-version-urls.ts';
 import type { VendorSnapshot } from '../types/dev-transform-types.ts';
 import { stripModuleUrlQuery } from './hmr-asset-paths.ts';
-import { readPolicyNonces } from '../utils/csp-nonce.ts';
+import { allowsInlineScript, readPolicyNonces } from '../utils/csp-nonce.ts';
 
 /** The Browser Runtimes a document loads and the state of the vendor graph they were resolved at, taken together. */
 export type DevRuntimes = {
@@ -44,43 +44,25 @@ function isDevDocument(nodes: readonly HtmlNode[]): boolean {
 	);
 }
 
+/** Whether a `<meta>` sets a policy, which applies to the tags that follow it. */
+function hasMetaPolicy(nodes: readonly HtmlNode[]): boolean {
+	return (
+		findElements(
+			nodes,
+			(element) =>
+				element.tagName === 'meta' &&
+				element.attributes.some(
+					({ name, value }) => name === 'http-equiv' && value.toLowerCase() === 'content-security-policy',
+				),
+		).length > 0
+	);
+}
+
 /** The offset of the start of `<head>`'s content, or of `</html>` for a document without a head. */
 function findDevScriptInsertion(nodes: readonly HtmlNode[]): number | undefined {
 	const [head] = findElements(nodes, (element) => element.tagName === 'head');
 	const [root] = findElements(nodes, (element) => element.tagName === 'html');
 	return head?.startTagEnd ?? (root && root.contentEnd < root.end ? root.contentEnd : undefined);
-}
-
-/** Names the inline recovery script to the routers, so a client navigation never runs it a second time. */
-const DEV_RECOVERY_SCRIPT_ID = 'eco-dev-recovery';
-
-const POLICY_HEADERS = ['Content-Security-Policy', 'Content-Security-Policy-Report-Only'];
-
-/**
- * Whether the recovery script can be written into the document: no policy is known to refuse it.
- *
- * @remarks
- * A policy of a `<meta>` cannot be told the nonce, and a policy the app configures (`hasConfiguredPolicy`) is added
- * after the document is made and replaces the one the response carries. A report-only policy without a nonce would
- * report the tag.
- */
-function allowsInlineScript(
-	nodes: readonly HtmlNode[],
-	headers: Headers,
-	nonce: string | undefined,
-	hasConfiguredPolicy: boolean,
-): boolean {
-	if (hasConfiguredPolicy) return false;
-	const metaPolicies = findElements(
-		nodes,
-		(element) =>
-			element.tagName === 'meta' &&
-			element.attributes.some(
-				({ name, value }) => name === 'http-equiv' && value.toLowerCase() === 'content-security-policy',
-			),
-	);
-	if (metaPolicies.length > 0) return false;
-	return nonce !== undefined || !POLICY_HEADERS.some((name) => headers.has(name));
 }
 
 /**
@@ -105,7 +87,10 @@ function allowsInlineScript(
  * Each runtime script names its runtime in `src`, so a Content Security Policy that allows `'self'` scripts allows it,
  * whatever URL the vendor graph gives the runtime. The recovery script is inline where no policy refuses it, so it
  * runs even when the server is gone before the document asks for anything, and is loaded from
- * {@link DEV_RECOVERY_SCRIPT_URL} otherwise. It is a classic script and comes first, and the
+ * {@link DEV_RECOVERY_SCRIPT_URL} otherwise: under a policy of the response that does not allow it
+ * ({@link allowsInlineScript}), one the app configures (`hasConfiguredPolicy`), which is added after the document is
+ * made and replaces the response's, or, in a document without a head, one of a `<meta>` before the script. It is a
+ * classic script and comes first, and the
  * module scripts run in document order, so in a document with a `<head>`, as every Page's Html shell has, the
  * runtimes run before the page's scripts: the HMR client asks the navigation runtime to preserve reload state before
  * a page script changes the markup the router records. In a document without one they come last, after the page's
@@ -148,9 +133,13 @@ export async function injectDevClientRuntimes(
 	const at = findDevScriptInsertion(nodes);
 	const [nonce] = readPolicyNonces(headers);
 	const scriptAttributes = nonce ? `${DEV_INJECTED_ATTRIBUTE} nonce="${nonce}"` : DEV_INJECTED_ATTRIBUTE;
-	const recovery = allowsInlineScript(nodes, headers, nonce, options.hasConfiguredPolicy === true)
-		? `<script data-eco-script-id="${DEV_RECOVERY_SCRIPT_ID}" ${scriptAttributes}>${createDevRecoveryScript()}</script>`
-		: `<script src="${withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version)}" ${scriptAttributes}></script>`;
+	const hasHead = findElements(nodes, (element) => element.tagName === 'head').length > 0;
+	const inline =
+		!options.hasConfiguredPolicy && allowsInlineScript(headers, nonce) && (hasHead || !hasMetaPolicy(nodes));
+	const recovery = createDevRecoveryTag(
+		` ${scriptAttributes}`,
+		inline ? undefined : withCurrentGraphVersion(DEV_RECOVERY_SCRIPT_URL, version),
+	);
 	const scripts = [
 		`<meta name="${BROWSER_BUILD_META}" content="${version}" ${DEV_INJECTED_ATTRIBUTE}>`,
 		`<meta name="${DEV_CHANGE_META}" content="${options.change}" ${DEV_INJECTED_ATTRIBUTE}>`,

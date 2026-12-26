@@ -54,34 +54,85 @@ describe('injectDevClientRuntimes', () => {
 		expect(scripts.map((script) => script.includes(' blocking="render"'))).toEqual([false, true, true]);
 	});
 
-	it.each<[string, string, Record<string, string>, boolean]>([
-		['a response policy without a nonce', '', { 'Content-Security-Policy': "script-src 'self'" }, false],
-		['a report-only policy', '', { 'Content-Security-Policy-Report-Only': "script-src 'self'" }, false],
+	const inject = async (html: string, headers: [string, string][] = [], hasConfiguredPolicy = false) =>
+		await (
+			await injectDevClientRuntimes(new Response(html, { headers }), {
+				change: 0,
+				hasConfiguredPolicy,
+				resolveRuntimes,
+				isCurrentSnapshot,
+				isVendorOutput,
+				isRetiredVendorOutput,
+			})
+		).text();
+
+	const enforced = (policy: string): [string, string] => ['Content-Security-Policy', policy];
+	const reportOnly = (policy: string): [string, string] => ['Content-Security-Policy-Report-Only', policy];
+	const metaPolicy = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`;
+
+	it.each<[string, [string, string][]]>([
+		['no policy', []],
+		['a policy that names the nonce in script-src', [enforced("script-src 'self' 'nonce-YWJj'")]],
+		['a policy that names the nonce in default-src alone', [enforced("default-src 'nonce-YWJj'")]],
 		[
-			'a policy of a meta element',
-			'<meta http-equiv="Content-Security-Policy" content="script-src \'self\'">',
-			{},
+			'a policy whose script-src-elem names the nonce',
+			[enforced("script-src 'self'; script-src-elem 'nonce-YWJj'")],
+		],
+		[
+			'an enforced and a report-only policy that both name the nonce',
+			[enforced("script-src 'nonce-YWJj'"), reportOnly("script-src 'nonce-YWJj'")],
+		],
+	])('writes the recovery script inline under %s', async (_name, headers) => {
+		const document = await inject('<html><head></head></html>', headers);
+
+		expect(document).toContain('<script data-eco-script-id="eco-dev-recovery" data-eco-dev');
+		expect(document).not.toContain('@recover.js');
+	});
+
+	it('writes the recovery script inline before a meta policy of the head, which it does not apply to', async () => {
+		const document = await inject(`<html><head>${metaPolicy}</head></html>`);
+
+		expect(document).toContain('<script data-eco-script-id="eco-dev-recovery" data-eco-dev>');
+		expect(document).not.toContain('@recover.js');
+	});
+
+	it.each<[string, string, [string, string][], boolean]>([
+		['a response policy without a nonce', '<head></head>', [enforced("script-src 'self'")], false],
+		[
+			'a policy whose nonce is for styles only',
+			'<head></head>',
+			[enforced("script-src 'self'; style-src 'nonce-YWJj'")],
 			false,
 		],
-		['a policy the app configures, which the response does not carry yet', '', {}, true],
+		[
+			'two policies of which one does not name the nonce',
+			'<head></head>',
+			[enforced("script-src 'nonce-YWJj'"), enforced("script-src 'self'")],
+			false,
+		],
+		[
+			'a policy whose script-src-elem does not name the nonce',
+			'<head></head>',
+			[enforced("script-src 'nonce-YWJj'; script-src-elem 'self'")],
+			false,
+		],
+		[
+			'a report-only policy without the nonce beside an enforced one with it',
+			'<head></head>',
+			[enforced("script-src 'nonce-YWJj'"), reportOnly("script-src 'self'")],
+			false,
+		],
+		['a report-only policy alone', '<head></head>', [reportOnly("script-src 'nonce-YWJj'")], false],
+		['a meta policy of a document without a head', `<body>${metaPolicy}</body>`, [], false],
+		['a policy the app configures, which the response does not carry yet', '<head></head>', [], true],
 	])(
 		'loads the recovery script from the server under %s, which would refuse it inline',
-		async (_name, head, headers, hasConfiguredPolicy) => {
-			const response = new Response(`<html><head>${head}</head></html>`, { headers });
+		async (_name, content, headers, hasConfiguredPolicy) => {
+			const document = await inject(`<html>${content}</html>`, headers, hasConfiguredPolicy);
 
-			const document = await (
-				await injectDevClientRuntimes(response, {
-					change: 0,
-					hasConfiguredPolicy,
-					resolveRuntimes,
-					isCurrentSnapshot,
-					isVendorOutput,
-					isRetiredVendorOutput,
-				})
-			).text();
-
-			expect(document).toContain('<script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-dev></script>');
-			expect(document).not.toContain('eco-dev-recovery');
+			expect(document).toContain(
+				'<script src="/assets/__eco_dev__/@recover.js?g=new.1" data-eco-script-id="eco-dev-recovery" data-eco-dev',
+			);
 		},
 	);
 

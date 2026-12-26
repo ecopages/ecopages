@@ -383,7 +383,19 @@ export class HmrManager implements IHmrManager {
 	}
 
 	public serveDevDocument(request: Request, response: Response, change: number): Promise<Response> {
-		return serveDevDocument(request, response, (document) => this.injectDevClientRuntimes(document, change));
+		return serveDevDocument(
+			request,
+			response,
+			(document) => this.injectDevClientRuntimes(document, change),
+			this.hasConfiguredPolicy(),
+		);
+	}
+
+	/** Whether the app configures a Content Security Policy header, enforced or report-only. */
+	private hasConfiguredPolicy(): boolean {
+		return (this.appConfig.headers ?? []).some((rule) =>
+			Object.keys(rule.headers).some((name) => name.toLowerCase().startsWith('content-security-policy')),
+		);
 	}
 
 	/**
@@ -398,9 +410,7 @@ export class HmrManager implements IHmrManager {
 		return injectDevClientRuntimes(response, {
 			resolveRuntimes: () => this.resolveRuntimes(),
 			change,
-			hasConfiguredPolicy: this.appConfig.headers?.some((rule) =>
-				Object.keys(rule.headers).some((name) => name.toLowerCase().startsWith('content-security-policy')),
-			),
+			hasConfiguredPolicy: this.hasConfiguredPolicy(),
 			isCurrentSnapshot: (snapshot) => this.devTransformServer.isCurrentVendorSnapshot(snapshot),
 			isVendorOutput: (pathname) => this.devTransformServer.isVendorOutputUrl(pathname),
 			isRetiredVendorOutput: (pathname) => this.devTransformServer.isRetiredVendorEntryUrl(pathname),

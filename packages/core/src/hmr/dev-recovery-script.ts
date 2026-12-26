@@ -168,6 +168,22 @@ export const DEV_RECOVERY_SOURCE = `function (env) {
 }`;
 
 /**
+ * The tag that adds the recovery script to a document: loaded from `src`, or inline without one.
+ *
+ * @remarks
+ * Both forms carry one `data-eco-script-id`, so a client navigation between a document with one form and a document
+ * with the other never runs the script a second time.
+ *
+ * @param attributes - Further attributes, each after a space.
+ */
+export function createDevRecoveryTag(attributes: string, src?: string): string {
+	const identity = `data-eco-script-id="eco-dev-recovery"${attributes}`;
+	return src === undefined
+		? `<script ${identity}>${createDevRecoveryScript()}</script>`
+		: `<script src="${src}" ${identity}></script>`;
+}
+
+/**
  * The recovery script of a document, inline or answered at {@link DEV_RECOVERY_SCRIPT_URL}:
  * {@link DEV_RECOVERY_SOURCE} applied to the page.
  */

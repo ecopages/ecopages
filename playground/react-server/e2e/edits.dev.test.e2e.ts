@@ -34,7 +34,8 @@ test.afterEach(async () => {
  * Calls the server function until the page shows `answer`.
  *
  * @remarks
- * The files the last test put back can still reload the page once, which drops an answer that was there or on its way.
+ * A file written just before, by this test or put back by the last one, can still reload the page, which drops an answer
+ * that was there or on its way.
  */
 async function callServerTime(page: Page, answer: string): Promise<void> {
 	await expect(async () => {
@@ -204,8 +205,7 @@ test('a secrets file works in a server function, and is an error for browser cod
 		);
 		await page.goto('/server-function/');
 		await hydrate(page);
-		await page.getByRole('button', { name: 'Server time' }).click();
-		await expect(page.getByTestId('answer')).toContainText('"length":16');
+		await callServerTime(page, '"length":16');
 		edit(
 			app,
 			'controls/counter.tsx',

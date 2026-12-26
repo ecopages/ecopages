@@ -142,7 +142,7 @@ The HMR manager sends all standing errors after every event and to each browser 
 `rewriteModuleImports` rewrites each static import, re-export and literal `import()`, in this order:
 
 1. A `node:` builtin fails the module, with an error that points at the importer's browser exports or client-graph boundary.
-2. A relative path, an absolute path or a tsconfig alias becomes the target's transform URL.
+2. An absolute path to a script of an installed package goes to the vendor registry, so it gets the instance a bare import gives. A relative path, any other absolute path or a tsconfig alias becomes the target's transform URL.
 3. A URL, or an absolute path that names no file, is left as written.
 4. Any other bare specifier goes to the vendor registry, which resolves it from the importing module's directory.
 

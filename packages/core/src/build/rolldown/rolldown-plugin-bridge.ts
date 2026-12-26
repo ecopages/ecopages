@@ -201,7 +201,7 @@ type HookScope = {
 };
 
 /**
- * The `onLoad` or `transform` call a builder's `addWatchFile` and `resolve` belong to.
+ * The callback a builder's `addWatchFile` and `resolve` belong to.
  *
  * @remarks
  * Rolldown runs hooks for many modules at once, so the module a call is for travels with its async
@@ -267,7 +267,7 @@ export async function createRolldownPluginBridge(
 		const scope = hookScope.getStore();
 		if (!scope) {
 			throw new Error(
-				`[ecopages] build.${method}() was called outside an onLoad or transform callback of "${name}".`,
+				`[ecopages] build.${method}() was called outside an onResolve, onLoad or transform callback of "${name}".`,
 			);
 		}
 		return scope;
@@ -283,16 +283,19 @@ export async function createRolldownPluginBridge(
 					name,
 					resolveId: {
 						filter: toHookFilter(filter),
-						handler: async (source, _importer, { attributes, importerRawId }) => {
+						async handler(source, _importer, { attributes, importerRawId, kind }) {
 							const importer =
 								importerRawId === undefined ? undefined : fromRolldownModuleId(importerRawId);
 							const resolved = toResolveResult(
 								await attribute(importer, () =>
-									callback({
-										path: source,
-										importer,
-										...(Object.keys(attributes).length ? { attributes } : {}),
-									}),
+									inModule(this, importer ?? source, () =>
+										callback({
+											path: source,
+											importer,
+											...(kind === 'require-call' ? { isRequire: true } : {}),
+											...(Object.keys(attributes).length ? { attributes } : {}),
+										}),
+									),
 								),
 								source,
 								importer,

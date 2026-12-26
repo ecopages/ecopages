@@ -1326,12 +1326,18 @@ importers:
       '@types/react-dom':
         specifier: ^19
         version: 19.3.0(@types/react@19.3.4)
+      cjs-module-lexer:
+        specifier: ^2.3.0
+        version: 2.3.0
       magic-string:
         specifier: ^1.5.2
         version: 1.5.2
       oxc-parser:
         specifier: ^0.163.0
         version: 0.163.0
+      oxc-resolver:
+        specifier: ^11.25.0
+        version: 11.25.0
       react:
         specifier: ^19
         version: 19.3.1
@@ -1813,6 +1819,9 @@ importers:
       '@kitajs/html':
         specifier: ^5.0.1
         version: 5.0.1
+      playground-react-server-kit:
+        specifier: workspace:*
+        version: link:../react-server-kit
       playground-react-server-shared:
         specifier: workspace:*
         version: link:../react-server-shared
@@ -1856,6 +1865,12 @@ importers:
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
+
+  playground/react-server-kit:
+    dependencies:
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
 
   playground/react-server-shared:
     dependencies:
@@ -5601,6 +5616,9 @@ packages:
   chokidar@3.6.0:
     resolution: {integrity: sha512-7VT13fmjotKpGipCW9JEQAusEPE+Ei8nl6/g4FBAmIm0GOOLMua9NDDo/DWp0ZAxCr3cPq5ZpBqmPAQgDda2Pw==}
     engines: {node: '>= 8.10.0'}
+
+  cjs-module-lexer@2.3.0:
+    resolution: {integrity: sha512-lmNyBzi6iYiqyrExTctfmjd8tInx+dHu9PBomTfH5RXS53c27JMFJgzNv5TyAnm3PgGf+MLy0+Ws41/HlVxdKQ==}
 
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
@@ -10479,6 +10497,8 @@ snapshots:
       readdirp: 3.6.0
     optionalDependencies:
       fsevents: 2.3.3
+
+  cjs-module-lexer@2.3.0: {}
 
   class-variance-authority@0.7.1:
     dependencies:

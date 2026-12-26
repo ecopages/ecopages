@@ -11,6 +11,7 @@ import {
 	type BrowserImports,
 	versionedDevTransformModuleUrl,
 } from './dev-transform-import-rewriter.ts';
+import { forgetPackageReach } from '../../plugins/package-reach.ts';
 import { clearProjectModuleResolverCaches } from '../../plugins/tsconfig-import-resolver.ts';
 import { collectImportSites } from './dev-transform-import-rewriter.ts';
 import { parseModuleSource } from '../../cache/module-parse-cache.ts';
@@ -443,6 +444,7 @@ export class DevTransformServer {
 	invalidateSource(sourcePath: string): void {
 		this.state.fileChanged(sourcePath);
 		clearProjectModuleResolverCaches();
+		forgetPackageReach('linked');
 		if (fileSystem.exists(sourcePath)) return;
 		this.graph.evict(sourcePath);
 	}

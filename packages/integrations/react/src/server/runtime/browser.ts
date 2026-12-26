@@ -4,6 +4,7 @@
  * @module
  */
 
+import { findLostInJson } from '@ecopages/core';
 import { foreignBoundaryReference } from '../../hydration/browser/foreign-boundary.ts';
 import { getPageState } from '../../hydration/browser/page-runtime-api.ts';
 import { createElement, type ComponentType } from 'react';
@@ -44,6 +45,7 @@ export function serverPartReference(id: string, name: string): ComponentType<Rec
  * The browser half of a server function: calling it posts the input as JSON and returns the parsed answer.
  *
  * @param readFlight - Reads an answer in React's Flight format. The stub of a function that can send one passes it.
+ * @throws {TypeError} Before the request, for input JSON drops or changes, which the schema on the server could accept.
  */
 export function serverFunctionReference(
 	id: string,
@@ -51,6 +53,12 @@ export function serverFunctionReference(
 	readFlight?: (response: Response) => Promise<unknown> | undefined,
 ) {
 	return async (input?: unknown, options?: CallOptions): Promise<unknown> => {
+		const lost = findLostInJson(input, 'input');
+		if (lost) {
+			throw new TypeError(
+				`${name}: the call got ${lost.what} as ${lost.path}, which JSON drops or changes. Send strings, finite numbers, booleans, null, and plain objects or arrays of them.`,
+			);
+		}
 		const response = await callServerFunction(id, input, options?.signal);
 		if (!response.ok) throw await readFailure(name, response);
 		const streamed = readFlight?.(response);

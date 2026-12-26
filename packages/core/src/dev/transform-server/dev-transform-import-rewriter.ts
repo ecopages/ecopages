@@ -14,6 +14,7 @@ import {
 	VENDOR_URL_PREFIX,
 	withGraphVersion,
 } from '../../hmr/hmr-asset-paths.ts';
+import { toInstalledModuleSpecifier } from '../../plugins/package-specifier.ts';
 import { readModuleVariant } from '../../build/module-variant.ts';
 import type { ModuleVersionUse } from '../../types/dev-transform-types.ts';
 import { resolveDevTransformModuleUrl } from './dev-transform-url.ts';
@@ -523,6 +524,9 @@ function resolveImportTarget(
 	const variant = readModuleVariant(specifier);
 	const withoutQuery = variant ? specifier.replace(/\?.*$/u, '') : specifier;
 	const absolute = resolveAbsoluteModulePath(withoutQuery);
+	if (absolute && !variant && isInstalledScript(absolute)) {
+		return { target: { kind: 'vendor', specifier: absolute }, read: [] };
+	}
 	const { path: resolvedPath, read } = absolute
 		? { path: absolute, read: [] }
 		: resolveProjectModule(projectRoot, sourcePath, withoutQuery, { followBarrel: false });
@@ -646,6 +650,17 @@ function rewriteSite(
  */
 function resolveAbsoluteModulePath(specifier: string): string | undefined {
 	return path.isAbsolute(specifier) && fileSystem.exists(specifier) ? path.resolve(specifier) : undefined;
+}
+
+/**
+ * Whether `file` is a script of an installed package, which the browser gets from the vendor graph.
+ *
+ * @remarks
+ * A module that names such a file by its path, as the code Ecopages generates does, must get the instance a bare import
+ * of the package gives. A workspace package linked into `node_modules` is served as the app's own modules are.
+ */
+function isInstalledScript(file: string): boolean {
+	return /\.[cm]?[jt]sx?$/u.test(file) && toInstalledModuleSpecifier(canonicalPath(file)) !== undefined;
 }
 
 const IDENTIFIER_NAME = /^[$A-Z_a-z][$\w]*$/u;

@@ -24,7 +24,12 @@ import { StaticSiteGenerator } from '../../../static-site-generator/static-site-
 import type { AppHost } from '../../app-host.ts';
 import { createClackDefaultPrompt } from './port-manager-default-prompt.ts';
 import type { StaticGenerationRendererResolver } from '../../../route-renderer/route-renderer.ts';
-import { assertStaticOutput, listServerRequirements } from '../../../build/server-requirements.ts';
+import {
+	assertStaticOutput,
+	listIntegrationRequirements,
+	listServerRequirements,
+	type ServerRequirement,
+} from '../../../build/server-requirements.ts';
 import { copyRuntimePublicDirIfChanged } from './copy-runtime-public-dir.ts';
 import { readEndpointHandlers, type EndpointRouteHandlerOptions } from '../http/endpoint-route-handler.ts';
 import {
@@ -337,14 +342,14 @@ export class ServerStaticBuilder {
 	}
 
 	/**
-	 * Whether the build must emit the server bundle `ecopages start` runs, failing when `build.output: 'static'`
-	 * refuses one.
+	 * What the app's routes and registrations need the server bundle `ecopages start` runs for, failing when
+	 * `build.output: 'static'` refuses it.
 	 *
 	 * @remarks
 	 * Pages and `app.static()` views load from their final paths alongside any declared server files, after the
-	 * Integrations are set up.
+	 * Integrations are set up. It runs before the static export, so a refused app renders nothing.
 	 */
-	private async needsServer(dependencies: StaticBuildDependencies): Promise<boolean> {
+	private async listRouteRequirements(dependencies: StaticBuildDependencies): Promise<ServerRequirement[]> {
 		const { templateRoutes } = dependencies.router;
 		if (templateRoutes.some((route) => route.role === 'page') || (dependencies.staticRoutes?.length ?? 0) > 0) {
 			await setupAppRuntimeIntegrations({ appConfig: this.appConfig });
@@ -352,19 +357,30 @@ export class ServerStaticBuilder {
 		const requirements = await listServerRequirements({
 			templateRoutes,
 			serverRoutes: this.serverRoutes,
-			integrationRequirements: new Map(
-				this.appConfig.integrations.map((integration) => [
-					integration.name,
-					integration.listServerRequirements(this.appConfig),
-				]),
-			),
 			staticRoutes: dependencies.staticRoutes ?? [],
 			loadPage: async (filePath) =>
 				(await dependencies.routeRendererFactory.getPageRenderer(filePath).loadPageModule(filePath)).default,
 			defaultCacheStrategy: this.appConfig.cache?.defaultStrategy,
 		});
 		assertStaticOutput(this.appConfig.build.output, requirements);
-		return requirements.length > 0;
+		return requirements;
+	}
+
+	/**
+	 * The same for what the Integrations name, which can depend on the browser scripts, so it runs after the static
+	 * export built them.
+	 */
+	private listDeclaredRequirements(): ServerRequirement[] {
+		const requirements = listIntegrationRequirements(
+			new Map(
+				this.appConfig.integrations.map((integration) => [
+					integration.name,
+					integration.listServerRequirements(this.appConfig),
+				]),
+			),
+		);
+		assertStaticOutput(this.appConfig.build.output, requirements);
+		return requirements;
 	}
 
 	private async buildPreparedExport(
@@ -396,13 +412,13 @@ export class ServerStaticBuilder {
 			await copyDeclaredServerFiles(this.appConfig);
 		}
 
-		const buildsServerBundle = await this.needsServer(dependencies);
+		const routeRequirements = await this.listRouteRequirements(dependencies);
 
 		for (const route of endpointRoutes) {
 			readEndpointHandlers(await dependencies.importServerModule(route.filePath), route);
 		}
 
-		if (buildsServerBundle && !this.serverGraphEmitted) await this.emitServerGraph(dependencies);
+		if (routeRequirements.length > 0 && !this.serverGraphEmitted) await this.emitServerGraph(dependencies);
 
 		await this.staticSiteGenerator.run({
 			router: dependencies.router,
@@ -413,6 +429,8 @@ export class ServerStaticBuilder {
 			force,
 			keepGoing,
 		});
+		const buildsServerBundle = routeRequirements.length + this.listDeclaredRequirements().length > 0;
+		if (buildsServerBundle && !this.serverGraphEmitted) await this.emitServerGraph(dependencies);
 		await dependencies.writeGeneratedFiles(baseUrl);
 		this.staticSiteGenerator.writeDefaults();
 

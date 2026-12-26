@@ -53,8 +53,14 @@ export type RenderDelivery = {
 	 * {@link signal}. The render must fail with its reason.
 	 */
 	clientSignal?: AbortSignal;
-	/** Reports a boundary that failed while the rest of the render goes on. */
-	onError: (error: unknown, failure: { retriesInBrowser: boolean }) => void;
+	/**
+	 * Reports a boundary that failed while the rest of the render goes on.
+	 *
+	 * @remarks
+	 * Core logs it, unless `isLogged` says that the render did. HTML that is cached fails instead when the browser does not
+	 * retry the boundary.
+	 */
+	onError: (error: unknown, failure: { retriesInBrowser: boolean; isLogged?: boolean }) => void;
 };
 
 /**

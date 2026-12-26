@@ -4,6 +4,7 @@ import type { EcoBuildPlugin } from '@ecopages/core/integration/build';
 import { path } from '@ecopages/file-system/path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RolldownBuildAdapter } from '../../../../../core/src/build/rolldown/rolldown-build-adapter.ts';
+import { mdxDocuments } from './documents.test-helpers.ts';
 import { createBrowserStubPlugin, createServerIdentityPlugin } from './transform-plugin.ts';
 
 const DECLARES = `import { serverFunction as sf } from '@ecopages/react/server';
@@ -33,7 +34,10 @@ const loader = (mdx: string, made: string): EcoBuildPlugin => ({
 
 async function build(environment: 'browser' | 'server', mdx: string, made = 'export const made = 1;') {
 	const app = { rootDir: root, absolutePaths: { srcDir: root } } as Parameters<typeof createBrowserStubPlugin>[0];
-	const own = environment === 'browser' ? createBrowserStubPlugin(app) : createServerIdentityPlugin(app);
+	const own =
+		environment === 'browser'
+			? createBrowserStubPlugin(app, mdxDocuments)
+			: createServerIdentityPlugin(app, mdxDocuments);
 	return await new RolldownBuildAdapter().build({
 		environment,
 		entrypoints: { page: path.join(root, 'page.ts') },

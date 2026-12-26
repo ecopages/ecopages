@@ -112,6 +112,24 @@ describe('StringMarkupRenderer', () => {
 		).rejects.toThrow('Error rendering page: Page failed to render');
 	});
 
+	it('throws the Response of a page as it is, since it answers the request', async () => {
+		const redirect = Response.redirect('https://example.com/sign-in');
+		await expect(
+			createRenderer().render({
+				params: {},
+				query: {},
+				props: {},
+				file: 'file',
+				resolvedDependencies: [],
+				metadata,
+				Page: async () => {
+					throw redirect;
+				},
+				HtmlTemplate,
+			}),
+		).rejects.toBe(redirect);
+	});
+
 	it('keeps the original page error as the cause of the render error', async () => {
 		const renderer = createRenderer();
 		const original = new Error('Page failed to render');

@@ -80,6 +80,8 @@ export class DevServerGraph {
 	private readonly modules: Record<string, string> = {};
 	/** Each emitted module, by source key, with its current file relative to the output directory. */
 	private readonly chunks = new Map<string, string>();
+	/** The emitted files made from CommonJS. A file name has its content's hash, so an entry stays true. */
+	private readonly commonJsFiles = new Set<string>();
 	/** The source of each current file in {@link chunks}, by absolute path, which a reused module's closure leaf names. */
 	private readonly sourceByFile = new Map<string, string>();
 	/** Each module the graph serves, the ones `importModule` is asked for, by source key, with its absolute path. */
@@ -144,6 +146,7 @@ export class DevServerGraph {
 		this.sharedModules = graph.sharedModules;
 		this.viewImporters = graph.viewImporters;
 		for (const [source, file] of graph.chunks) this.addChunk(source, file);
+		for (const file of graph.commonJsFiles) this.commonJsFiles.add(file);
 		this.record(graph, new Map(), new Set());
 		this.entryClosure = new Set([this.appKey, ...(this.closures.get(this.appKey) ?? [])]);
 		this.entryViews = new Set([...graph.views].map((view) => this.sourceKey(view)));
@@ -433,6 +436,7 @@ export class DevServerGraph {
 			outdir: this.outdir,
 			serverEntryPath: this.options.serverEntryPath,
 			reuseModules: reuse,
+			commonJsFiles: this.commonJsFiles,
 			sourceConfig: this.options.sourceConfig,
 			ssrScriptEntries: true,
 			onReusedModule: (file) => {
@@ -440,6 +444,7 @@ export class DevServerGraph {
 			},
 		});
 		if (reached.size > 0) this.requestSharedModulesRestart(reached, entryPaths);
+		for (const file of built.commonJsFiles) this.commonJsFiles.add(file);
 		return built;
 	}
 

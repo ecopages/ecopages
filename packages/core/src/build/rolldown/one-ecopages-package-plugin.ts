@@ -1,7 +1,7 @@
 import { fileSystem } from '@ecopages/file-system';
 import type { ModuleInfo, RolldownPlugin } from 'rolldown';
 import { isPathInside } from '../../utils/path-containment.ts';
-import { publishedEcopagesPackageIdentityOf } from './ecopages-packages.ts';
+import { publishedEcopagesPackageIdentityOf } from '../../utils/ecopages-packages.ts';
 import { fileFromRolldownModuleId, fromRolldownModuleId } from './rolldown-module-id.ts';
 
 type PackageOrigin = { root: string; file: string; info: ModuleInfo };

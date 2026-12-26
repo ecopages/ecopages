@@ -581,6 +581,44 @@ describe('production build with an unbundlable Page script', () => {
 		expect(`${built.stdout}\n${built.stderr}`).toContain('secret.server.ts');
 	});
 
+	it(
+		'takes a stylesheet a package loads later as delivered only when a Page lists it in its dependencies',
+		{ timeout: 180_000 },
+		() => {
+			const appDir = copyAppWithPackage({
+				'eco-late-widget/package.json': JSON.stringify({
+					name: 'eco-late-widget',
+					version: '1.0.0',
+					type: 'module',
+					main: './index.js',
+				}),
+				'eco-late-widget/index.js': "import './style.css';\nexport const widget = 'widget';\n",
+				'eco-late-widget/style.css': '.eco-late-widget-marker { color: red; }\n',
+			});
+			const pagePath = path.join(appDir, 'src/pages/index.kita.tsx');
+			const source = readFileSync(pagePath, 'utf8');
+			const loadsLater = `${source}\nexport const loadWidget = () => import('eco-late-widget');\n`;
+			writeFileSync(pagePath, loadsLater);
+			const unlisted = runCliBuild(appDir);
+			expect(unlisted.status).not.toBe(0);
+			expect(`${unlisted.stdout}\n${unlisted.stderr}`).toContain(
+				'eco-late-widget/index.js: "./style.css" never reaches a Page',
+			);
+
+			writeFileSync(
+				pagePath,
+				loadsLater.replace(
+					'layout: KitaLayout,',
+					"layout: KitaLayout,\n\tdependencies: { stylesheets: ['../../node_modules/eco-late-widget/style.css'] },",
+				),
+			);
+			const listed = runCliBuild(appDir);
+
+			expect(`${listed.stdout}\n${listed.stderr}`).not.toContain('never reaches a Page');
+			expect(listed.status).toBe(0);
+		},
+	);
+
 	it("fails the build when a package's own stylesheet import would never reach a Page", { timeout: 180_000 }, () => {
 		const appDir = copyAppWithPackage({
 			'eco-css-widget/package.json': JSON.stringify({

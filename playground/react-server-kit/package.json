@@ -1,0 +1,13 @@
+{
+	"name": "playground-react-server-kit",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./index.js",
+		"./badge": "./badge.js"
+	},
+	"peerDependencies": {
+		"react": "^19.3.1"
+	}
+}

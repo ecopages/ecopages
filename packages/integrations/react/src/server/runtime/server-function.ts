@@ -28,18 +28,14 @@ export function defineServerFunction<
 	TSchema extends StandardSchema | undefined,
 	TMiddleware extends MiddlewareList,
 	TResult,
->(
-	identity: DeclaredIdentity,
-	options: ServerFunctionOptions<TSchema, TMiddleware, TResult>,
-	flight?: FlightRuntime,
-): () => Promise<never> {
+>(identity: DeclaredIdentity, options: ServerFunctionOptions<TSchema, TMiddleware, TResult>): () => Promise<never> {
 	const reference = () =>
 		Promise.reject(
 			new Error(
 				`${identity.name} (${identity.file}) was called while the server rendered. Call it from an event handler or an effect in the browser; on the server, call the code its handler calls.`,
 			),
 		);
-	define(reference, { ...options, identity, flight } as unknown as DeclaredDefinition);
+	define(reference, { ...options, identity } as unknown as DeclaredDefinition);
 	return reference;
 }
 
@@ -79,6 +75,16 @@ function define(reference: object, definition: DeclaredDefinition): void {
 	const check = readCallerCheck(name, `${name} (${file})`, middleware);
 	definitions.set(reference, { ...rest, ...check });
 	evaluatedCallers.set(id, check.callers);
+}
+
+/**
+ * Gives what `declared` defines, if anything, the runtime that sends its elements.
+ *
+ * @param page - What stands for `declared` in Pages, and is found as the same definition.
+ */
+export function setFlightRuntime(declared: object, flight: FlightRuntime, page = declared): void {
+	const definition = definitions.get(declared);
+	if (definition) definitions.set(page, Object.assign(definition, { flight }));
 }
 
 /** Who may call the function `id`, or `undefined` when no module that declares it has run. */

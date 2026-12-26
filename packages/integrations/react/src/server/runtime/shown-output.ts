@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 /** What a part shows: the output for its props and page, and the number of the request that asked for it. */
 export type ShownOutput = {
-	root: Promise<ReactNode>;
+	root: PromiseLike<ReactNode>;
 	partKey: string;
 	/** The document of the page the output belongs to. */
 	from: Document | undefined;

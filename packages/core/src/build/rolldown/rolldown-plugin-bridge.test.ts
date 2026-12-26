@@ -48,6 +48,40 @@ async function bridgeOne(plugin: EcoBuildPlugin): Promise<Plugin> {
 	return rolldownPlugin;
 }
 
+test('a plugin that resolves an import first can ask the others what it is, without being asked itself', async () => {
+	writeFileSync(path.join(root, 'real.ts'), 'export default 1;\n');
+	writeFileSync(path.join(root, 'entry.ts'), "export { default } from 'alias';\n");
+	const asked: string[] = [];
+	const plugins = await createRolldownPluginBridge(
+		[
+			{
+				name: 'first',
+				setup(build) {
+					build.onResolve({ filter: /^alias$/ }, async ({ path: specifier, importer }) => {
+						asked.push(specifier);
+						const resolved = await build.resolve(specifier, importer!);
+						return { path: `${resolved!.id}?variant` };
+					});
+					build.onLoad({ filter: /\?variant$/ }, () => ({
+						contents: "export default 'variant';",
+						loader: 'js',
+					}));
+				},
+			},
+			{
+				name: 'alias',
+				setup: (build) => build.onResolve({ filter: /^alias$/ }, () => ({ path: path.join(root, 'real.ts') })),
+			},
+		],
+		root,
+	);
+	const bundle = await rolldown({ input: path.join(root, 'entry.ts'), plugins });
+	const { output } = await bundle.generate();
+	await bundle.close();
+	assert.match(output[0].code, /variant/);
+	assert.deepEqual(asked, ['alias']);
+});
+
 let root: string;
 
 beforeEach(() => {
@@ -647,4 +681,29 @@ test('skips onEnd when the build already failed', async () => {
 
 	await assert.rejects(bundle({ 'entry.js': `export const entry = 1;` }, [plugin]), /transform failed/);
 	assert.equal(ended, 0);
+});
+
+test('tells onResolve a require() from an import', async () => {
+	const requested: Record<string, boolean | undefined> = {};
+	writeFileSync(path.join(root, 'entry.cjs'), "require('./required.cjs');\nimport('./imported.cjs');\n");
+	for (const name of ['required', 'imported']) writeFileSync(path.join(root, `${name}.cjs`), 'exports.a = 1;\n');
+	const plugins = await createRolldownPluginBridge(
+		[
+			{
+				name: 'kinds',
+				setup: (build) =>
+					build.onResolve({ filter: /^\.\// }, (args) => {
+						requested[args.path] = args.isRequire;
+						return undefined;
+					}),
+			},
+		],
+		root,
+	);
+
+	const bundle = await rolldown({ input: path.join(root, 'entry.cjs'), plugins });
+	await bundle.generate();
+	await bundle.close();
+
+	assert.deepEqual(requested, { './required.cjs': true, './imported.cjs': undefined });
 });

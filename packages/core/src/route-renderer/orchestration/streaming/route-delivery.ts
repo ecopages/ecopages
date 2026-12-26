@@ -159,12 +159,12 @@ export class RouteDelivery {
 		this.lifetime.abandon(reason);
 	}
 
-	private reportFailure(error: unknown, failure: { retriesInBrowser: boolean }): void {
+	private reportFailure(error: unknown, failure: { retriesInBrowser: boolean; isLogged?: boolean }): void {
 		if (this.options.rejectsFailedBoundaries && !failure.retriesInBrowser) {
 			this.failure ??= { error };
 			return;
 		}
-		this.lifetime.reportError(error);
+		if (!failure.isLogged) this.lifetime.reportError(error);
 	}
 }
 

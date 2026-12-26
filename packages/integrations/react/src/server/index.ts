@@ -8,10 +8,11 @@
  */
 
 import { validateStandardSchema, type MiddlewareList, type StandardSchema } from '@ecopages/core';
-import type { FunctionComponent, ReactNode } from 'react';
-import { createServerPart } from './runtime/server-part.ts';
-import type { FlightRuntime, PartRender } from './runtime/flight-server.ts';
+import { createElement, type FunctionComponent, type ReactNode } from 'react';
 import { MISSING_IDENTITY } from './runtime/missing-identity.ts';
+import { SlotReference } from './runtime/part-context.ts';
+import { assertPartProps } from './runtime/part-props.ts';
+import { getPartSignal } from './runtime/part-signal.ts';
 import { definePartRefresh, defineServerFunction, readRefreshCheck } from './runtime/server-function.ts';
 import type {
 	DeclaredIdentity,
@@ -36,7 +37,7 @@ function requireIdentity(identity: DeclaredIdentity | undefined, caller: string)
  * Declares a component that renders on the server only. The browser gets its HTML, never its code.
  *
  * @remarks
- * The part is sent as HTML alone. When it renders an island (`eco.component({ island })`), takes children or
+ * The part is sent as HTML alone. When it renders an island (`eco.component({ island })`) or a `'use client'` component, takes children or
  * declares `refresh`, it is also sent as React's Flight output, so those pieces work in the browser.
  */
 export function serverComponent<
@@ -47,26 +48,31 @@ export function serverComponent<
 	...build: unknown[]
 ): FunctionComponent<InputOf<TSchema> & { children?: ReactNode }> {
 	const identity = requireIdentity(build[0] as DeclaredIdentity | undefined, 'serverComponent');
-	const flight = build[1] as FlightRuntime | undefined;
 	const { input, render, refresh } = options;
-	const renderParsed = render as PartRender;
-	const renderProps: PartRender = async (props, context) =>
-		renderParsed((await validateStandardSchema(input, props)) as Record<string, unknown>, context);
-	if (!flight) return createServerPart(identity, renderProps) as FunctionComponent<InputOf<TSchema> & object>;
-
-	const part = flight.createPart(identity, renderProps);
+	type Parsed = Parameters<typeof render>[0];
+	const Part = async ({ children, ...props }: Record<string, unknown>): Promise<ReactNode> => {
+		assertPartProps(identity, { children, ...props });
+		const parsed = (await validateStandardSchema(input, props)) as Parsed;
+		return render(parsed, { children: children as ReactNode, signal: getPartSignal() });
+	};
 	if (refresh) {
-		definePartRefresh(part, {
+		definePartRefresh(Part, {
 			identity,
 			input,
 			middleware: refresh.middleware,
 			check: readRefreshCheck(identity, refresh),
-			handler: ({ input: props, signal }) =>
-				flight.renderPart(renderParsed, props as Record<string, unknown>, signal as AbortSignal),
-			flight,
+			handler: ({ input: parsed, signal }) =>
+				createElement(async () =>
+					render(parsed as Parsed, {
+						children: createElement(SlotReference, { name: 'children' }),
+						signal: signal as AbortSignal,
+					}),
+				),
 		});
 	}
-	return part as FunctionComponent<InputOf<TSchema> & object>;
+	return Object.assign(Part, { displayName: identity.name }) as unknown as FunctionComponent<
+		InputOf<TSchema> & object
+	>;
 }
 
 /**
@@ -81,8 +87,5 @@ export function serverFunction<
 	...build: unknown[]
 ): ServerFunction<TSchema, TResult> {
 	const identity = requireIdentity(build[0] as DeclaredIdentity | undefined, 'serverFunction');
-	return defineServerFunction(identity, options, build[1] as FlightRuntime | undefined) as unknown as ServerFunction<
-		TSchema,
-		TResult
-	>;
+	return defineServerFunction(identity, options) as unknown as ServerFunction<TSchema, TResult>;
 }

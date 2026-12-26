@@ -66,6 +66,12 @@ function createLoaderCacheKey(options: {
 	});
 }
 
+/** The MDX loader of one Integration. */
+export type MdxLoaderPlugin = EcoBuildPlugin & {
+	/** The script `filePath` compiles to, from the cache the builds share. For a tool that asks what a document imports. */
+	compile(filePath: string): Promise<string>;
+};
+
 /**
  * Creates an MDX loader that compiles each file once per source revision.
  *
@@ -79,7 +85,7 @@ function createLoaderCacheKey(options: {
  * Only the MDX compile is cached. Component identity attribution runs on every
  * load, so changes to imported components apply without a recompile.
  */
-export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): EcoBuildPlugin {
+export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): MdxLoaderPlugin {
 	const {
 		name,
 		projectRoot,
@@ -104,28 +110,33 @@ export function createMdxLoaderPlugin(options: CreateMdxLoaderPluginOptions): Ec
 		[remarkBasePathLinks, { basePath }],
 	];
 
+	const compileFile = async (filePath: string): Promise<MdxCompileCacheEntry> => {
+		const source = await fileSystem.readFile(filePath);
+		const cached = compileCache.get(filePath);
+		if (cached?.source === source) return cached;
+		const compiled = await compile(new VFile({ path: filePath, value: source }), {
+			...compilerOptions,
+			remarkPlugins,
+			format: resolveCompileFormat(filePath, compilerOptions),
+			SourceMapGenerator: sourceMap.SourceMapGenerator,
+		});
+		const entry = {
+			source,
+			contents: String(compiled.value),
+			map: compiled.map ? { ...compiled.map, sourcesContent: [source] } : undefined,
+		};
+		compileCache.set(filePath, entry);
+		return entry;
+	};
+
 	return {
 		name,
+		compile: async (filePath) => (await compileFile(filePath)).contents,
 		cacheKey: createLoaderCacheKey({ basePath, compilerOptions, extensions, includeSourceMap, loader }),
 		setup(build) {
 			build.onLoad({ filter }, async (args) => {
 				const filePath = args.path.includes('?') ? args.path.split('?')[0] : args.path;
-				const source = await fileSystem.readFile(filePath);
-				let cached = compileCache.get(filePath);
-				if (cached?.source !== source) {
-					const compiled = await compile(new VFile({ path: filePath, value: source }), {
-						...compilerOptions,
-						remarkPlugins,
-						format: resolveCompileFormat(filePath, compilerOptions),
-						SourceMapGenerator: sourceMap.SourceMapGenerator,
-					});
-					cached = {
-						source,
-						contents: String(compiled.value),
-						map: compiled.map ? { ...compiled.map, sourcesContent: [source] } : undefined,
-					};
-					compileCache.set(filePath, cached);
-				}
+				const cached = await compileFile(filePath);
 				recordMdxTransform(options.requestPipelineMetrics);
 
 				const transformed = attributeMdxComponentIdentity(

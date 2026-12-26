@@ -20,6 +20,7 @@ export {
 export { defineWebSocket } from './adapters/shared/ws/define-websocket.ts';
 export { getBasePath, getBaseUrl, toAbsoluteUrl, withBasePath } from './utils/base-path.ts';
 export { toPagePath } from './utils/page-format.ts';
+export { findLostInJson, type LostInJson } from './utils/lost-in-json.ts';
 export { createViewReference } from './build/server/view-reference.ts';
 export { VIEW_REFERENCE, isViewReference } from './types/view-reference.ts';
 export {

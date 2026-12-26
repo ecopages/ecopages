@@ -76,7 +76,7 @@ A hook can start resources shared across the export and return a release functio
 order, then calls `teardown()` for each activated Integration after export finishes, including when route discovery or
 generation fails.
 
-In a production build, core also asks each Integration for three things, in this order: `listProductionServerModuleEntries()`, the source files the server graph needs besides the app's routes; `listServerRequirements(app)`, what the app declares that only a route of the Integration can answer, which decides with the app's own routes whether the build writes a server; and `browserBuilt(outputs)`, called when the browser scripts are written and before any Page renders.
+In a production build, core also asks each Integration for three things, in this order: `listProductionServerModuleEntries()`, the source files the server graph needs besides the app's routes; `browserBuilt(outputs)`, called when the browser scripts are written and before any Page renders; and `listServerRequirements(app)`, what the app declares that only a route of the Integration can answer, which decides with the app's own routes whether the build writes a server. It is asked after the static export, so it can go by what the browser scripts call.
 
 ## Ownership Summary
 

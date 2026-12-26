@@ -15,8 +15,6 @@ export type ServerRequirementsInput = {
 	templateRoutes: readonly Pick<TemplateRoute, 'role' | 'filePath'>[];
 	/** The handlers, groups and WebSockets the app registers, as `GET /api/users` or `WebSocket /ws`. */
 	serverRoutes: readonly string[];
-	/** What each Integration says the app uses that only a server answers. */
-	integrationRequirements: ReadonlyMap<AnyIntegrationPlugin['name'], readonly ServerRequirement[]>;
 	staticRoutes: readonly StaticRoute[];
 	/** The default export of a Page file. */
 	loadPage: (filePath: string) => Promise<unknown>;
@@ -26,13 +24,12 @@ export type ServerRequirementsInput = {
 const REQUEST_TIME_VIEW = 'renders at request time: it is dynamic, revalidating or uses middleware';
 
 /**
- * Lists everything that needs a server, which decides whether `ecopages build` writes `<distDir>/server/`, and
- * which `build.output: 'static'` refuses.
+ * Lists what the app's own routes and registrations need a server for. With {@link listIntegrationRequirements} it
+ * decides whether `ecopages build` writes `<distDir>/server/`, and what `build.output: 'static'` refuses.
  *
  * @remarks
  * A server is needed for endpoints, app handlers and groups, WebSockets, and Pages and `app.static()` views that
- * render at request time, directly or through the app's default Cache Strategy (`pageNeedsServer`). A route of an
- * Integration counts only when the Integration names what the app declares for it. Generated Files
+ * render at request time, directly or through the app's default Cache Strategy (`pageNeedsServer`). Generated Files
  * never count: the build writes them, and any host serves them. An error page renders for a request the app already
  * answers, so it adds nothing. Every Page and view is loaded, even after one already needs a server, so a load
  * failure stops the build.
@@ -42,11 +39,6 @@ export async function listServerRequirements(input: ServerRequirementsInput): Pr
 		source,
 		reason: 'is registered on the app, and only a server answers it',
 	}));
-	for (const [name, declared] of input.integrationRequirements) {
-		for (const { source, reason } of declared) {
-			requirements.push({ source, reason: `${reason} (Integration "${name}")` });
-		}
-	}
 	for (const route of input.templateRoutes) {
 		if (route.role === 'endpoint') {
 			requirements.push({ source: route.filePath, reason: 'is an endpoint, which answers at request time' });
@@ -67,6 +59,17 @@ export async function listServerRequirements(input: ServerRequirementsInput): Pr
 		}
 	}
 	return requirements;
+}
+
+/**
+ * What each Integration says the app uses that only a server answers. A route of an Integration counts only through this.
+ */
+export function listIntegrationRequirements(
+	declared: ReadonlyMap<AnyIntegrationPlugin['name'], readonly ServerRequirement[]>,
+): ServerRequirement[] {
+	return [...declared].flatMap(([name, requirements]) =>
+		requirements.map(({ source, reason }) => ({ source, reason: `${reason} (Integration "${name}")` })),
+	);
 }
 
 /**

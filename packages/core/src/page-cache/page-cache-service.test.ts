@@ -2,6 +2,7 @@
  * Unit tests for PageCacheService
  */
 
+import { HttpError } from '../errors/http-error.ts';
 import { path } from '@ecopages/file-system/path';
 import { describe, expect, test, beforeEach, vi } from 'vitest';
 import { appLogger } from '../global/app-logger.ts';
@@ -154,6 +155,31 @@ describe('PageCacheService', () => {
 			if (startedRenderCount > 0) await allCacheWrites;
 			expect(startedRenderCount).toBe(1);
 			expect(await store.get('/dedup-page')).toMatchObject({ html: '<html>v1</html>' });
+		});
+
+		test.each([
+			['a redirect', () => new Response(null, { status: 307 }), false],
+			['a 404', () => HttpError.NotFound(), false],
+			['a failure', () => new Error('database down'), true],
+		])('after %s, a stale page answers as it should', async (_what, createThrown, keeps) => {
+			const errorSpy = vi.spyOn(appLogger, 'error').mockImplementation(() => appLogger);
+			await store.set('/order', {
+				html: '<html>stale</html>',
+				createdAt: Date.now() - 120000,
+				revalidateAfter: Date.now() - 60000,
+				tags: [],
+				strategy: { revalidate: 60 },
+			});
+			const thrown = createThrown();
+			const render = () => Promise.reject(thrown);
+
+			expect((await service.getOrCreate('/order', render)).html).toBe('<html>stale</html>');
+			await service.waitForInFlightRegenerations();
+			if (keeps) expect((await service.getOrCreate('/order', render)).status).toBe('stale');
+			else await expect(service.getOrCreate('/order', render)).rejects.toBe(thrown);
+			await service.waitForInFlightRegenerations();
+			expect(errorSpy).toHaveBeenCalledTimes(keeps ? 2 : 0);
+			errorSpy.mockRestore();
 		});
 
 		test('waitForInFlightRegenerations settles when a regeneration fails', async () => {

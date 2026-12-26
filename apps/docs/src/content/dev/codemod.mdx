@@ -108,7 +108,7 @@ Each transform has a `*.test.ts` beside it, in the `shared-core` Vitest project 
 
 ## Add a transform
 
-A breaking change with a mechanical migration ships its codemod in the same pull request as its changeset ([AGENTS.md](https://github.com/ecopages/ecopages/blob/next/AGENTS.md)).
+A breaking change with a mechanical migration ships its codemod in the same pull request as its changeset ([AGENTS.md](https://github.com/ecopages/ecopages/blob/next/AGENTS.md)). A one-line config key whose old name fails with an error that names its successor does not need one.
 
 1. Add `src/transforms/<name>.ts`, with a doc comment that shows the source before and after.
 2. Add it to `TRANSFORMS` in `src/cli.ts`, add an `exports` entry and a `transform:*` script to `package.json`, and add a README row with the version that adds it.

@@ -22,7 +22,7 @@ function createRenderer(hydrates = false): ReactRenderer {
 		assetResolver: { processDependencies: async () => [] } as unknown as RendererOptions['assetResolver'],
 		resolvedIntegrationDependencies: [],
 	});
-	vi.spyOn(renderer.pageModuleService, 'shouldHydratePage').mockReturnValue(hydrates);
+	vi.spyOn(renderer, 'hydratePages', 'get').mockReturnValue(hydrates);
 	vi.spyOn(renderer.hydrationAssetService, 'resolveIslandModuleUrl').mockResolvedValue('/island.js');
 	return renderer;
 }

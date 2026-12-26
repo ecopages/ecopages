@@ -23,6 +23,8 @@ export type { AppRuntime } from './config/assembly/app-runtime.ts';
 export { locateFileAssetSource } from './assets/asset-processing-service/file-asset-source.ts';
 export { sourceKeyDir, type SourceKeys } from './utils/source-key.ts';
 export { contentHash } from './utils/content-hash.ts';
+/** @internal Records the clicks made on an Island Host before it hydrates. */
+export { EARLY_CLICK_RECORDER, EARLY_CLICKS_ATTRIBUTE } from './client/early-events.ts';
 export { findLostInJson, type LostInJson } from './utils/lost-in-json.ts';
 export { normalizeBasePath } from './utils/base-path.ts';
 export { ECO_DOCUMENT_OWNER_ATTRIBUTE } from './router/client/navigation-coordinator.ts';

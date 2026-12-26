@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { test as appTest } from '../../app-fixture';
 
@@ -50,6 +52,20 @@ async function expectPolicyPageToWork(page: Page, name: 'policy' | 'policy-next'
 }
 
 /**
+ * Holds back the scripts whose URL matches or contains `held` from now on, until the returned function is called.
+ */
+async function holdScripts(page: Page, held: RegExp | string): Promise<() => void> {
+	const release = Promise.withResolvers<void>();
+	const isHeld = (url: string) => (typeof held === 'string' ? url.includes(held) : held.test(url));
+	await page.route('**/*', async (route) => {
+		const sent = route.request();
+		if (sent.resourceType() === 'script' && isHeld(sent.url())) await release.promise;
+		await route.fallback();
+	});
+	return release.resolve;
+}
+
+/**
  * Leaves out the one report a `style-src` nonce still causes: a nonce cannot allow the `style` attribute of an island
  * wrapper.
  */
@@ -85,6 +101,158 @@ export function registerIslandTests(
 	test: typeof appTest,
 	options: { hasReactRouter: boolean; isDevelopment?: true },
 ): void {
+	/**
+	 * Every script, or in development the island bootstraps: the HMR client of `ecopages dev` blocks rendering, so
+	 * held back the visitor would see nothing to click.
+	 */
+	const heldScripts = options.isDevelopment ? /island-bootstrap/u : /./u;
+
+	test('answers the clicks made on an island before any script ran, and starts no other island', async ({
+		page,
+		app,
+	}) => {
+		const reports = collectReports(page);
+		const release = await holdScripts(page, heldScripts);
+		await page.goto(`${app.url}/early/`, { waitUntil: 'commit' });
+		for (const name of ['early-waiting', 'early-loaded']) {
+			await page.getByTestId(name).click();
+			await page.getByTestId(name).click();
+			await expect(page.getByTestId(name)).toHaveText('0');
+		}
+
+		release();
+
+		await expect(page.getByTestId('early-waiting')).toHaveText('2');
+		await expect(page.getByTestId('early-loaded')).toHaveText('2');
+		await expect(page.getByTestId('early-untouched')).toHaveAttribute('data-mounts', '0');
+		await expect(page.getByTestId('waiting-actions')).toHaveAttribute('data-mounts', '0');
+		expect(reports).toEqual([]);
+	});
+
+	test('keeps what is typed into an island while its code loads, after a click before any script started it', async ({
+		page,
+		app,
+	}) => {
+		const reports = collectReports(page);
+		const releaseScripts = await holdScripts(page, heldScripts);
+		await page.goto(`${app.url}/early/`, { waitUntil: 'commit' });
+		const field = page.getByRole('textbox', { name: 'early-search' });
+		const module = await field.evaluate((element) =>
+			element.closest('[data-eco-late-island-module]')!.getAttribute('data-eco-late-island-module'),
+		);
+		const releaseIsland = await holdScripts(page, module!);
+		await field.click();
+		const loading = page.waitForRequest((sent) => sent.url().includes(module!));
+		releaseScripts();
+		await loading;
+
+		await field.pressSequentially('shoes');
+		await field.press('Enter');
+		await expect(page.getByTestId('early-search')).toBeEmpty();
+		releaseIsland();
+
+		await expect(page.getByTestId('early-search')).toHaveText('shoes');
+		await expect(field).toHaveValue('shoes');
+		expect(reports).toEqual([]);
+	});
+
+	for (const name of ['waiting-actions', 'loaded-actions']) {
+		test(`runs a link, a submit button and a checkbox clicked before their island once: ${name}`, async ({
+			page,
+			app,
+		}) => {
+			const reports = collectReports(page);
+			const loads: string[] = [];
+			page.on('request', (sent) => {
+				if (sent.resourceType() === 'document' && sent.frame() !== page.mainFrame())
+					loads.push(new URL(sent.url()).search);
+			});
+			const release = await holdScripts(page, heldScripts);
+			await page.goto(`${app.url}/early/`, { waitUntil: 'commit' });
+			const checkbox = page.getByRole('checkbox', { name: `check ${name}` });
+
+			await page.getByRole('link', { name: `link ${name}` }).click();
+			await page.getByRole('button', { name: `submit ${name}` }).click();
+			await checkbox.click();
+			await page.getByTestId(`${name}-count`).dblclick();
+			await expect.poll(() => loads.length).toBe(2);
+			release();
+
+			await expect(page.getByTestId(`${name}-count`)).toHaveText('2');
+			await page.waitForTimeout(200);
+			await expect(checkbox).toBeChecked();
+			expect(loads.sort()).toEqual([`?linked=${name}`, `?submitted=${name}`]);
+			expect(reports).toEqual([]);
+		});
+	}
+
+	test('records clicks only on a Page with a React island', async ({ request, app }) => {
+		const read = async (path: string) => (await request.get(`${app.url}${path}`)).text();
+
+		expect(await read('/early/')).toContain('data-eco-script-id="ecopages-early-clicks"');
+		for (const path of ['/plain/', '/plain-react/']) {
+			expect(await read(path)).not.toContain('ecopages-early-clicks');
+		}
+	});
+
+	test('records them with the script whose hash the docs give for a policy', async ({ request, app }) => {
+		const html = await (await request.get(`${app.url}/early/`)).text();
+		const script = /<script[^>]*data-eco-script-id="ecopages-early-clicks"[^>]*>([^]*?)<\/script>/u.exec(html)![1]!;
+		const docs = readFileSync(
+			new URL('../../../apps/docs/src/content/docs/integrations/react.mdx', import.meta.url),
+			'utf8',
+		);
+
+		expect(docs).toContain(`'sha256-${createHash('sha256').update(script).digest('base64')}'`);
+	});
+
+	test('records each click once after links open Pages with and without islands in place', async ({ page, app }) => {
+		const open = async (name: string) => {
+			await page.evaluate(
+				(path) => document.body.insertAdjacentHTML('beforeend', `<a href="/${path}/">open ${path}</a>`),
+				name,
+			);
+			await page.getByRole('link', { name: `open ${name}` }).click();
+			await expect(page.getByRole('heading', { name })).toBeVisible();
+		};
+		const countRecorded = () =>
+			page.evaluate(() => {
+				const host = document.createElement('div');
+				host.setAttribute('data-eco-early-clicks', '');
+				document.body.append(host);
+				host.click();
+				host.remove();
+				return (host as { ecoEarlyEvents?: unknown[] }).ecoEarlyEvents?.length ?? 0;
+			});
+		await page.goto(`${app.url}/plain/`, { waitUntil: 'networkidle' });
+		await markDocument(page);
+		expect(await countRecorded()).toBe(0);
+
+		for (const name of ['early', 'plain', 'early']) {
+			await open(name);
+			expect(await countRecorded()).toBe(1);
+		}
+
+		expect(await isSameDocument(page)).toBe(true);
+		await page.getByTestId('early-loaded').click();
+		await expect(page.getByTestId('early-loaded')).toHaveText('1');
+	});
+
+	for (const policy of ['nonce', 'strict-dynamic']) {
+		test(`records an early click under a policy that allows scripts by nonce: ${policy}`, async ({ page, app }) => {
+			const reports = collectReports(page);
+			const release = await holdScripts(page, heldScripts);
+			await page.goto(`${app.url}/policy/?policy=${policy}`, { waitUntil: 'commit' });
+			const button = page.getByTestId('policy-island');
+			await button.click();
+
+			release();
+
+			await expect(button).toHaveText('1');
+			expect(withoutStyleAttributeReports(reports)).toEqual([]);
+		});
+	}
+
 	test('hydrates the islands inside a Component of another Integration on a React Page', async ({ page, app }) => {
 		const reports = collectReports(page);
 		await page.goto(`${app.url}/react-page/`);
@@ -244,6 +412,35 @@ export function registerIslandTests(
 			await expect(page.getByTestId('visible')).toHaveAttribute('data-mounts', '1');
 			await page.getByTestId('visible').click();
 			await expect(page.getByTestId('visible')).toHaveText('1');
+			expect(reports).toEqual([]);
+		});
+	}
+
+	/** `ecopages dev` sends a streamed Page once all of it is there, so only a start has a stream to click during. */
+	if (!options.hasReactRouter && !options.isDevelopment) {
+		test('answers the clicks made while a Page streams, after it ends', async ({ page, request, app }) => {
+			const reports = collectReports(page);
+			const gate = `gate-${crypto.randomUUID()}`;
+			const release = (name: string) => request.get(`${app.url}/release?gate=${gate}&name=${name}`);
+			await page.goto(`${app.url}/streamed/?gate=${gate}`, { waitUntil: 'commit' });
+			const clickTwice = async (name: string) => {
+				await page.getByTestId(name).click();
+				await page.getByTestId(name).click();
+			};
+
+			await clickTwice('shell-waiting');
+			await clickTwice('shell-loaded');
+			await release('content');
+			await clickTwice('late-waiting');
+			await expect(page.getByText('ended')).toHaveCount(0);
+			for (const name of ['shell-waiting', 'shell-loaded', 'late-waiting']) {
+				await expect(page.getByTestId(name)).toHaveText('0');
+			}
+			await release('end');
+
+			for (const name of ['shell-waiting', 'shell-loaded', 'late-waiting']) {
+				await expect(page.getByTestId(name)).toHaveText('2');
+			}
 			expect(reports).toEqual([]);
 		});
 	}

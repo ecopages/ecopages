@@ -7,6 +7,14 @@ export { DEV_PAGE_REFETCH_HEADER } from './adapters/shared/http/dev-html.ts';
 export { FINISHED_HTML_HEADER } from './route-renderer/orchestration/streaming/finished-html-header.ts';
 /** @internal Lets Integration packages and the Dev Toolbar put the CSP nonce of the document on tags they add. */
 export { adoptDocumentNonce, applyDocumentNonce } from './client/document-nonce.ts';
+/** @internal Replays the clicks made on an Island Host before it hydrated. */
+export {
+	hasEarlyEvents,
+	recordEarlyEvents,
+	type RecordedEvent,
+	replayEarlyEvents,
+	takeEarlyEvents,
+} from './client/early-events.ts';
 /** @internal Starts the Islands of an Integration that have a trigger. */
 export { type LateIslandsOptions, startLateIslands } from './client/late-islands.ts';
 export { manageWindowScroll, type ManageWindowScrollOptions, type WindowScrollBehavior } from './client/scroll.ts';

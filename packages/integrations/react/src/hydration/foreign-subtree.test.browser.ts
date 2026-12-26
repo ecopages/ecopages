@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { createElement, useEffect, useState, type ElementType, type ReactNode } from 'react';
+import { createElement, useEffect, useLayoutEffect, useState, type ElementType, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { eco } from '@ecopages/core';
@@ -45,6 +45,7 @@ function createReactRuntime(errors: unknown[]) {
 		},
 		createElement: createElement as (...args: unknown[]) => unknown,
 		useEffect,
+		useLayoutEffect,
 	};
 }
 

@@ -1,5 +1,6 @@
 import { pageRequest } from '../../../e2e/base-test.ts';
 import { expect, test, type App } from '../../../e2e/app-fixture.ts';
+import type { Page } from '@playwright/test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createDeclaredId } from '../../../packages/integrations/react/src/server/build/find-calls.ts';
@@ -28,6 +29,20 @@ function restoreFiles(): boolean {
 test.afterEach(async () => {
 	if (restoreFiles()) await new Promise((resolve) => setTimeout(resolve, 1000));
 });
+
+/**
+ * Calls the server function until the page shows `answer`.
+ *
+ * @remarks
+ * A file written just before, by this test or put back by the last one, can still reload the page, which drops an answer
+ * that was there or on its way.
+ */
+async function callServerTime(page: Page, answer: string): Promise<void> {
+	await expect(async () => {
+		await page.getByRole('button', { name: 'Server time' }).click();
+		await expect(page.getByTestId('answer')).toContainText(answer, { timeout: 300 });
+	}).toPass();
+}
 
 const markDocument = () => void ((window as Window & { sameDocument?: boolean }).sameDocument = true);
 const isSameDocument = () => (window as Window & { sameDocument?: boolean }).sameDocument === true;
@@ -102,20 +117,15 @@ test('an error in a part is shown, and its fix recovers with no restart', async 
 test('an edit to a server function runs on the next call', async ({ page, app }) => {
 	await page.goto('/server-function/');
 	await hydrate(page);
-	await page.getByRole('button', { name: 'Server time' }).click();
-	await expect(page.getByTestId('answer')).toContainText('"now"');
+	await callServerTime(page, '"now"');
 	edit(app, 'functions/product.ts', '{ now:', '{ edited: true, now:');
-	await expect(async () => {
-		await page.getByRole('button', { name: 'Server time' }).click();
-		await expect(page.getByTestId('answer')).toContainText('"edited":true', { timeout: 300 });
-	}).toPass();
+	await callServerTime(page, '"edited":true');
 });
 
 test('a function added while the server runs answers its first call', async ({ page, app }) => {
 	await page.goto('/server-function/');
 	await hydrate(page);
-	await page.getByRole('button', { name: 'Server time' }).click();
-	await expect(page.getByTestId('answer')).toContainText('"now"');
+	await callServerTime(page, '"now"');
 	const reloaded = page.waitForEvent('load');
 	edit(
 		app,
@@ -195,8 +205,7 @@ test('a secrets file works in a server function, and is an error for browser cod
 		);
 		await page.goto('/server-function/');
 		await hydrate(page);
-		await page.getByRole('button', { name: 'Server time' }).click();
-		await expect(page.getByTestId('answer')).toContainText('"length":16');
+		await callServerTime(page, '"length":16');
 		edit(
 			app,
 			'controls/counter.tsx',

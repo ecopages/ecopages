@@ -18,6 +18,15 @@ export type LateIslandsOptions = {
 	 */
 	wasUsed?(host: HTMLElement): boolean;
 	/**
+	 * Goes on recording a used host while it loads: its clicks, and the events of `types`, which are those its trigger
+	 * names. `signal` aborts when the load ends. Its submits are held here.
+	 *
+	 * @remarks
+	 * Such a host gets no trigger. A bound trigger catches every event on the host until it is ready, the recorded ones
+	 * the Integration dispatches again too, and would run those after the ones made while it loads.
+	 */
+	recordWhileLoading?(host: HTMLElement, types: readonly string[], signal: AbortSignal): void;
+	/**
 	 * Called for a host whose code failed to load, once the events held for it are replayed and before its retry is
 	 * bound.
 	 *
@@ -40,6 +49,33 @@ const RETRY: LoadTrigger = { 'on:interaction': 'click' };
  */
 const WHILE_LOADING: LoadTrigger = { 'on:idle': true };
 
+/** The events `trigger` names, without the clicks and submits every host keeps. */
+function namedEventsOf(trigger: LoadTrigger): string[] {
+	const names = trigger['on:interaction']?.split(',').map((name) => name.trim()) ?? [];
+	return names.filter((name) => name !== '' && name !== 'click' && name !== 'submit');
+}
+
+/** How long a held submit waits for its island, as long as a trigger holds an event. */
+const SUBMIT_LIMIT_MS = 10_000;
+
+/** Holds the submits made in `host` until `ready` settles, and then submits the forms again. */
+function holdSubmits(host: HTMLElement, ready: Promise<void>): void {
+	const holding = new AbortController();
+	const limit = new Promise<void>((resolve) => setTimeout(resolve, SUBMIT_LIMIT_MS));
+	const released = Promise.race([ready.catch(() => {}), limit]).then(() => holding.abort());
+	const hold = (event: SubmitEvent) => {
+		if (event.defaultPrevented) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		const form = event.target as HTMLFormElement;
+		const submitter = event.submitter as HTMLButtonElement | null;
+		void released.then(() => {
+			if (form.isConnected) form.requestSubmit(submitter?.form === form ? submitter : null);
+		});
+	};
+	host.addEventListener('submit', hold, { capture: true, signal: holding.signal });
+}
+
 /**
  * Hydrates the Island Hosts with a trigger, each when its trigger fires, now and after each client navigation.
  *
@@ -52,10 +88,12 @@ export function startLateIslands({
 	triggerAttribute,
 	moduleAttribute,
 	wasUsed = () => false,
+	recordWhileLoading,
 	onLoadFailed = () => {},
 	loadHydration,
 }: LateIslandsOptions): void {
 	const waiting = new Map<HTMLElement, () => void>();
+	const readTrigger = (host: HTMLElement): LoadTrigger => JSON.parse(host.getAttribute(triggerAttribute) ?? '{}');
 
 	/** Releases the hosts that left the page, with what they listen to. */
 	const observer = new MutationObserver((mutations) => {
@@ -125,6 +163,15 @@ export function startLateIslands({
 		started.catch(() => {});
 	};
 
+	/** Starts a used host the Integration goes on recording. */
+	const startRecorded = (host: HTMLElement, record: NonNullable<typeof recordWhileLoading>): void => {
+		const loading = new AbortController();
+		record(host, namedEventsOf(readTrigger(host)), loading.signal);
+		const started = start(host).finally(() => loading.abort());
+		holdSubmits(host, started);
+		started.catch((error) => console.error('[ecopages] An island failed to start:', error));
+	};
+
 	/**
 	 * Lets the next click try a host whose code failed to load.
 	 *
@@ -150,8 +197,9 @@ export function startLateIslands({
 			forget(host);
 		}
 		for (const host of document.querySelectorAll<HTMLElement>(`[${lateModuleAttribute}]`)) {
-			if (wasUsed(host)) bindNow(host);
-			else bind(host, JSON.parse(host.getAttribute(triggerAttribute) ?? '{}'));
+			if (!wasUsed(host)) bind(host, readTrigger(host));
+			else if (recordWhileLoading) startRecorded(host, recordWhileLoading);
+			else bindNow(host);
 		}
 	};
 

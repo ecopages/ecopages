@@ -1,11 +1,18 @@
+import {
+	EARLY_CLICK_RECORDER,
+	EARLY_CLICKS_ATTRIBUTE,
+	replayEarlyEvents,
+	takeEarlyEvents,
+} from '../../../../../core/src/client/early-events.ts';
 import { getRegisteredRerunScript } from '../../../../../core/src/client/navigation-scripts/registry.ts';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import {
 	ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_BOOTSTRAP_SCRIPT_ID,
 	LATE_ISLAND_MODULE_ATTRIBUTE,
 	LATE_ISLAND_TRIGGER_ATTRIBUTE,
 } from '../../bundling/bootstrap-package-paths.ts';
+import { FOREIGN_SUBTREE_TAG } from '../foreign-subtree.ts';
 import './late-island-bootstrap.ts';
 
 const { hydrateIslandHost } = vi.hoisted(() => ({ hydrateIslandHost: vi.fn<(host: HTMLElement) => Promise<void>>() }));
@@ -103,4 +110,49 @@ it('releases the listeners of a host that left the page, and loads nothing for i
 	host.dispatchEvent(new MouseEvent('mouseenter'));
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	expect(hydrateIslandHost).not.toHaveBeenCalled();
+});
+
+beforeAll(() => {
+	const script = document.createElement('script');
+	script.textContent = EARLY_CLICK_RECORDER;
+	document.head.append(script);
+});
+
+/** A host whose clicks are recorded, as React stamps it, with a count of the clicks its button gets. */
+function addRecordedHost(trigger: object) {
+	const host = addHost(trigger);
+	host.setAttribute(EARLY_CLICKS_ATTRIBUTE, '');
+	const button = host.querySelector('button')!;
+	const onClick = vi.fn();
+	button.addEventListener('click', onClick);
+	return { host, button, onClick };
+}
+
+it('starts at once the island that was clicked before its trigger was bound, and no other', async () => {
+	const clicked = addRecordedHost({ 'on:interaction': 'keydown' });
+	const other = addRecordedHost({ 'on:interaction': 'keydown' });
+	clicked.button.click();
+
+	navigate();
+
+	await vi.waitFor(() => expect(hydrateIslandHost).toHaveBeenCalledExactlyOnceWith(clicked.host));
+	expect(other.host.getAttribute(LATE_ISLAND_MODULE_ATTRIBUTE)).toBe('/island.js');
+});
+
+it('drops the clicks made before a load failed', async () => {
+	vi.spyOn(console, 'error').mockImplementation(() => undefined);
+	hydrateIslandHost.mockRejectedValueOnce(new Error('offline'));
+	const { host, button, onClick } = addRecordedHost({ 'on:interaction': 'mouseenter' });
+	button.click();
+
+	navigate();
+	await vi.waitFor(() => expect(hydrateIslandHost).toHaveBeenCalledTimes(1));
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	navigate();
+	await new Promise((resolve) => setTimeout(resolve, 100));
+
+	expect(hydrateIslandHost).toHaveBeenCalledTimes(1);
+	await replayEarlyEvents(host, takeEarlyEvents(host), FOREIGN_SUBTREE_TAG);
+	expect(onClick).toHaveBeenCalledTimes(1);
+	vi.restoreAllMocks();
 });

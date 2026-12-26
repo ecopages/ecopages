@@ -1,7 +1,7 @@
 import { path } from '@ecopages/file-system/path';
 import { fileSystem } from '@ecopages/file-system';
 import { toPackageRootSpecifier } from '../../plugins/package-specifier.ts';
-import { resolveLinkedPackageRoot } from '../../watchers/workspace-package-watch-roots.ts';
+import { resolveLinkedPackageRoot } from '../../utils/linked-package.ts';
 
 const appDeclaredPackageCache = new Map<string, Set<string>>();
 const appWorkspacePackageCache = new Map<string, Set<string>>();

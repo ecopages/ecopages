@@ -5,12 +5,14 @@ import type { LitStaticRenderWorkerErrorMessage } from './lit-static-render-prot
  * Turns an error thrown in the Lit worker into the message posted to the main thread.
  *
  * @remarks
- * `postMessage` cannot carry an `Error` with its class, so the status of an `HttpError` and the status and headers of a `Response` travel as fields. Its body stays
- * behind, since a static build only reports it.
- * Without it a page that throws `HttpError.NotFound()` would reach the main thread as a plain error and render as a 500.
+ * `postMessage` cannot carry an `Error` with its class, so the status of an `HttpError` and the status and headers of a
+ * `Response` travel as fields. The body of a `Response` stays behind, since a static build only reports it. One without
+ * a status, as from `Response.error()`, travels as an error: the main thread could not make it again.
+ * Without the status a page that throws `HttpError.NotFound()` would reach the main thread as a plain error and render as a 500.
  */
 export function toLitStaticRenderErrorMessage(error: unknown, id?: string): LitStaticRenderWorkerErrorMessage {
 	if (error instanceof Response) {
+		if (error.status === 0) return { type: 'error', id, message: 'The Page threw a Response without a status' };
 		const response = { status: error.status, headers: [...error.headers] };
 		return { type: 'error', id, message: `The Page answered with status ${error.status}`, response };
 	}

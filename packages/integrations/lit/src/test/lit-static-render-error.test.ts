@@ -27,6 +27,14 @@ describe('Lit static render worker errors', () => {
 		expect(toLitStaticRenderErrorMessage('nope')).toMatchObject({ type: 'error', message: 'nope' });
 	});
 
+	it('rebuilds a thrown Response without a status as an error, since none can be made with status 0', () => {
+		const rebuilt = fromLitStaticRenderErrorMessage(
+			structuredClone(toLitStaticRenderErrorMessage(Response.error(), '7')),
+		);
+
+		expect(rebuilt).toMatchObject({ message: 'The Page threw a Response without a status' });
+	});
+
 	it('keeps the status and headers of a thrown Response, also of one that was read', async () => {
 		const thrown = new Response('Moved', { status: 307, headers: { Location: '/new' } });
 		await thrown.text();
